@@ -1179,17 +1179,9 @@ pub(super) mod tests {
 
     const DEPOSIT_INTENT: &str = "swap-intent-1";
 
-    /// A swap deposit to a transparent address, signed by Vault once.
-    async fn signed_deposit(
-        path: &str,
-    ) -> (Ordinary, crate::wallet::sync_engine::test_lwd::CapturingLwd) {
+    fn deposit_proposal(path: &str) -> (String, u64) {
         let n = WalletNetwork::Test;
         let uuid = fund_account(path);
-        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast_on(
-            n,
-            u64::from(TIP),
-        )
-        .await;
         let to = zcash_keys::address::Address::Transparent(
             transparent::address::TransparentAddress::PublicKeyHash([7; 20]),
         )
@@ -1206,12 +1198,26 @@ pub(super) mod tests {
             Some("shielded_only".into()),
         )
         .unwrap();
+        (uuid, proposal.proposal_id)
+    }
+
+    /// A swap deposit to a transparent address, signed by Vault once.
+    async fn signed_deposit(
+        path: &str,
+    ) -> (Ordinary, crate::wallet::sync_engine::test_lwd::CapturingLwd) {
+        let n = WalletNetwork::Test;
+        let (uuid, proposal_id) = deposit_proposal(path);
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast_on(
+            n,
+            u64::from(TIP),
+        )
+        .await;
         let mut payment = Payment::prepare(
             path.into(),
             &server.url,
             "test",
             uuid.clone(),
-            proposal.proposal_id,
+            proposal_id,
             "swap-deposit".into(),
             VaultRequestQrProfile::Mobile,
         )
@@ -1260,6 +1266,70 @@ pub(super) mod tests {
             )
             .unwrap();
         (attempt, phases, locked)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn interrupted_deposit_cannot_erase_a_dispatched_attempt_on_retry() {
+        use crate::api::vault_send::{prepare_vault_payment, retained_test_request};
+        use crate::wallet::sync_engine::test_lwd::CapturingLwd;
+        use std::time::Duration;
+
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        let network = WalletNetwork::Test;
+        let (server, gate) = CapturingLwd::start_for_held_broadcast_on(network, TIP.into()).await;
+        let (uuid, proposal_id) = deposit_proposal(path);
+        let payment = prepare_vault_payment(
+            path.into(),
+            server.url.clone(),
+            "test".into(),
+            uuid.clone(),
+            proposal_id,
+            "swap-deposit".into(),
+            VaultRequestQrProfile::Mobile,
+        )
+        .await
+        .unwrap();
+        let signing = identity(path, network, &uuid)
+            .unwrap()
+            .signing_account_context()
+            .unwrap();
+        let request = payment.request().unwrap();
+        let response = sign_frames(&signing, &retained_test_request(&payment));
+        assert!(payment
+            .accept(&request.transport, Some(response.to_vec()))
+            .unwrap());
+
+        let send = |url| payment.broadcast_deposit(url, None, None, DEPOSIT_INTENT.into());
+        let mut first = Box::pin(send(server.url.clone()));
+        tokio::select! {
+            _ = &mut first => panic!("server should be holding the response"),
+            _ = tokio::time::sleep(Duration::from_secs(60)) => panic!("no deposit received"),
+            _ = async {
+                while server.sent_transactions().is_empty() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            } => {}
+        }
+        let dispatched = deposit_state(path);
+        assert_eq!(dispatched.0.as_deref(), Some("submitting"));
+        assert!(dispatched.2 > 0);
+        assert!(payment.cancel().is_err());
+        drop(first);
+        gate.notify_one();
+
+        // A failing endpoint used to clear the checkpoint and unlock the inputs.
+        let failure = send("http://127.0.0.1:1".into()).await.err().unwrap();
+        assert_eq!(failure.message, "Vault payment is closed");
+        payment.cancel().unwrap();
+        assert_eq!(deposit_state(path), dispatched);
+        assert_eq!(server.sent_transactions().len(), 1);
+        assert!(matches!(
+            deposit::attempt(path, &server.url, network, DEPOSIT_INTENT)
+                .await
+                .unwrap(),
+            deposit::Attempt::Pending { .. }
+        ));
     }
 
     /// A route that cannot open fails the deposit before any node saw it.
