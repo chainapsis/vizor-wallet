@@ -1,0 +1,13 @@
+[package]
+name = "vizor-lab"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+orchard = { package = "zakura-orchard", git = "https://github.com/zakura-core/common", rev = "0895cecba5c588b0ac7945af6109d7a5396743b8", default-features = false, features = ["recovery-circuit", "zip32-addresses"] }
+rand = { version = "0.10", default-features = false, features = ["std", "std_rng"] }
+zpq-blake2-144 = { version = "=0.1.0-alpha.1", default-features = false, features = ["sign"] }
