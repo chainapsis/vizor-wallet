@@ -8,6 +8,17 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
 
+/// Ask for permission to use public recovery only if this spend cannot use PIR.
+Future<void> setIronwoodRecoveryPrompt({
+  required BigInt proposalId,
+  required String sendFlowId,
+  required FutureOr<bool> Function() confirmPublic,
+}) => RustLib.instance.api.crateApiPoolMigrationSetIronwoodRecoveryPrompt(
+  proposalId: proposalId,
+  sendFlowId: sendFlowId,
+  confirmPublic: confirmPublic,
+);
+
 /// The transactions that move the account's spendable balance now, in the
 /// order they are sent. Empty when nothing it holds in the source pool can be
 /// moved. That includes Sapling funds of a hardware account, and a key switch on

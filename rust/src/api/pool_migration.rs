@@ -4,12 +4,27 @@
 //! A proposed batch is an ordinary proposal: run it with `execute_proposal`,
 //! or release it with `discard_proposal`.
 
+use flutter_rust_bridge::DartFnFuture;
+
 use crate::wallet::sync::{
     key_switch,
     pool_migration::{self, PoolCrossing},
 };
 
 use super::{sync::parse_network_and_migrate, wallet::catch};
+
+/// Ask for permission to use public recovery only if this spend cannot use PIR.
+pub fn set_ironwood_recovery_prompt(
+    proposal_id: u64,
+    send_flow_id: String,
+    confirm_public: impl Fn() -> DartFnFuture<bool> + Send + Sync + 'static,
+) -> Result<(), String> {
+    key_switch::set_recovery_prompt(
+        proposal_id,
+        &send_flow_id,
+        std::sync::Arc::new(confirm_public),
+    )
+}
 
 /// One transaction of a move. The account receives `input_zatoshi` less
 /// `fee_zatoshi`.

@@ -31,6 +31,8 @@ import '../../../core/storage/linux_secret_operation_guard.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../core/zcash/broadcast_notice_text.dart';
 import '../models/send_funding.dart';
+import '../widgets/ironwood_recovery_prompt.dart';
+import '../../../rust/api/pool_migration.dart' as rust_pool;
 import '../../../rust/api/vault_send.dart';
 import '../../../core/zcash/transparent_ledger_errors.dart';
 import '../../../core/zcash/wallet_error_code.dart';
@@ -1403,6 +1405,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
   var ledgerStarted = false;
   var ledgerReviewing = false;
   var ledgerBonsai = false;
+  var recoveryDeclined = false;
   final owner = ref.context;
   LinuxSecretOperationGuard? secretGuard;
   final syncNotifier = ref.read(syncProvider.notifier);
@@ -1929,6 +1932,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                 inlinePicker: true,
               );
         }
+        await _registerRecoveryPrompt(ref, args, () => recoveryDeclined = true);
+        if (await abortRequested()) throw const _SendAborted();
         if (Platform.isMacOS && !guard.enabled) {
           final password = ref
               .read(appSecurityProvider.notifier)
@@ -2134,7 +2139,9 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
             reviewing: ledgerReviewing,
           )
         : null;
-    if (reviewReturn == null) log('SendBroadcast: ERROR: $e');
+    if (reviewReturn == null && !recoveryDeclined) {
+      log('SendBroadcast: ERROR: $e');
+    }
     // Only Rust can confirm, with its retry code, that a failed native call
     // retained the signed proposal.
     final canRetryBroadcast =
@@ -2164,6 +2171,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       );
       proposalReleased = true;
     }
+    if (recoveryDeclined && proposalConsumed) return aborted();
     if (reviewReturn != null && proposalConsumed) {
       return SendBroadcastOutcome(
         phase: SendBroadcastPhase.aborted,
@@ -2213,6 +2221,65 @@ Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
       );
   if (ref.context.mounted) {
     await ref.read(syncProvider.notifier).refreshAfterSend();
+  }
+}
+
+class PublicRecoveryCancelled implements Exception {
+  const PublicRecoveryCancelled();
+}
+
+/// Only Rust knows whether this proposal spends Ironwood. It retains the
+/// callback only for those inputs and invokes it only when PIR is unavailable.
+Future<void> _registerRecoveryPrompt(
+  WidgetRef ref,
+  SendReviewArgs args,
+  void Function() onDeclined,
+) async {
+  final owner = ref.context;
+  final route = ModalRoute.of(owner);
+  bool current() =>
+      owner.mounted &&
+      (route == null || route.isCurrent) &&
+      !ref.read(appSecurityProvider).requiresUnlock &&
+      ref.read(accountProvider).value?.activeAccountUuid ==
+          args.proposalAccountUuid;
+  await rust_pool.setIronwoodRecoveryPrompt(
+    proposalId: args.proposalId,
+    sendFlowId: args.sendFlowId,
+    confirmPublic: () async {
+      try {
+        if (current() &&
+            await confirmPublicIronwoodRecovery(owner) &&
+            current()) {
+          return true;
+        }
+      } catch (_) {
+        // Losing the signing screen cannot grant public access.
+      }
+      onDeclined();
+      return false;
+    },
+  );
+}
+
+Future<Uint8List?> prepareKeystoneSignRequest(
+  WidgetRef ref,
+  SendReviewArgs args, {
+  required String dbPath,
+  required String lightwalletdUrl,
+}) async {
+  var declined = false;
+  await _registerRecoveryPrompt(ref, args, () => declined = true);
+  try {
+    return await rust_sync.bonsaiKeystoneSignRequest(
+      dbPath: dbPath,
+      lightwalletdUrl: lightwalletdUrl,
+      proposalId: args.proposalId,
+      sendFlowId: args.sendFlowId,
+    );
+  } catch (_) {
+    if (declined) throw const PublicRecoveryCancelled();
+    rethrow;
   }
 }
 

@@ -2581,6 +2581,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get keySwitchPending => 'Migrating to new keys';
 
   @override
+  String get keySwitchPublicRecoveryBody =>
+      'Vizor can switch to public queries for this transaction. The server can see which block ranges you request. Cancel to retry privately later.';
+
+  @override
+  String get keySwitchPublicRecoveryConfirm => 'Use public queries';
+
+  @override
+  String get keySwitchPublicRecoveryTitle =>
+      'Private Ironwood recovery is unavailable';
+
+  @override
   String get keySwitchShareKeys => 'Share your Keystone\'s new keys';
 
   @override
@@ -11111,7 +11122,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsPirCustomOnly =>
-      'Only this server will be used. If it’s unavailable, private queries will wait.';
+      'Private queries use only this server. If it’s unavailable, Ironwood recovery asks before switching to public queries.';
 
   @override
   String get settingsPirCustomServer => 'Custom server';
@@ -11125,13 +11136,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsPirEditCustomServer => 'Edit custom server…';
-
-  @override
-  String get settingsPirEnable => 'Turn on private queries';
-
-  @override
-  String get settingsPirEnableHint =>
-      'Turn on private queries to check servers and change the PIR endpoint.';
 
   @override
   String get settingsPirEndpoint => 'PIR endpoint';

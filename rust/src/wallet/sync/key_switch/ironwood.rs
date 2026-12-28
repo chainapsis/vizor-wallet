@@ -1,5 +1,6 @@
 //! Ironwood witness routing. The scan and Ztreamer determine the block and root.
 use tonic::transport::Channel;
+use zakura_pir_client::recovery_witness::{ztreamer::Error as TreeError, Error, UpdateError};
 use zcash_client_backend::{
     data_api::WalletRead,
     proto::recovery::{block::Selector, recovery_client::RecoveryClient, Block},
@@ -7,12 +8,14 @@ use zcash_client_backend::{
 };
 
 use super::WalletDatabase;
-use crate::wallet::network::{testnet_nu9_activation_height, WalletNetwork};
+use crate::wallet::{
+    network::{testnet_nu9_activation_height, WalletNetwork},
+    pir_config::health::Epoch,
+};
 
 const DEVNET: &str = "https://recovery-pir-devnet.valargroup.dev";
 
 /// Capture the choice once so retries and path reads agree on the source.
-/// A missing server while Private queries is enabled must stop the spend.
 #[derive(Debug, PartialEq)]
 pub(super) enum Recovery {
     Compact,
@@ -20,11 +23,7 @@ pub(super) enum Recovery {
     Unavailable,
 }
 
-pub(super) fn recovery(
-    network: WalletNetwork,
-    private_queries: bool,
-    selected: Option<String>,
-) -> Recovery {
+pub(super) fn recovery(network: WalletNetwork, selected: Option<String>) -> Recovery {
     match network {
         WalletNetwork::Regtest => Recovery::Compact,
         WalletNetwork::Test if testnet_nu9_activation_height().is_some() => {
@@ -34,11 +33,35 @@ pub(super) fn recovery(
                 Recovery::Compact
             }
         }
-        WalletNetwork::Main if !private_queries => Recovery::Compact,
-        // Regular Testnet has no published list. Setting a custom URL opts in.
-        WalletNetwork::Test if selected.is_none() && !private_queries => Recovery::Compact,
         _ => selected.map_or(Recovery::Unavailable, Recovery::Private),
     }
+}
+
+pub(super) type Prompt =
+    std::sync::Arc<dyn Fn() -> flutter_rust_bridge::DartFnFuture<bool> + Send + Sync>;
+
+/// A rejected head, proof, route or local wallet update never authorizes a downgrade.
+pub(super) fn unavailable<E>(error: &TreeError<E>) -> bool {
+    matches!(
+        error,
+        TreeError::Head(Error::Transport(_))
+            | TreeError::Private(UpdateError::Pir(Error::Transport(_)))
+    )
+}
+
+pub(super) async fn require_consent(prompt: Option<&Prompt>) -> Result<(), String> {
+    let prompt = prompt.ok_or("Private Ironwood recovery is unavailable")?;
+    let epoch = Epoch::current();
+    if !tokio::time::timeout(std::time::Duration::from_secs(120), prompt())
+        .await
+        .unwrap_or(false)
+    {
+        return Err("Public Ironwood recovery cancelled".into());
+    }
+    if epoch != Epoch::current() {
+        return Err("The PIR server or network route changed. Try again.".into());
+    }
+    Ok(())
 }
 
 fn devnet_origin() -> &'static str {
@@ -108,37 +131,52 @@ mod tests {
         let base = "https://selected.example/pir";
         for network in [WalletNetwork::Main, WalletNetwork::Test] {
             assert_eq!(
-                recovery(network, true, Some(base.into())),
+                recovery(network, Some(base.into())),
                 Recovery::Private(base.into())
             );
-            assert_eq!(recovery(network, true, None), Recovery::Unavailable);
-            assert_eq!(recovery(network, false, None), Recovery::Compact);
+            assert_eq!(recovery(network, None), Recovery::Unavailable);
         }
-        assert_eq!(
-            recovery(WalletNetwork::Main, false, Some(base.into())),
-            Recovery::Compact
-        );
-        assert_eq!(
-            recovery(WalletNetwork::Test, false, Some(base.into())),
-            Recovery::Private(base.into())
-        );
+    }
+
+    #[test]
+    fn only_outages_at_the_head_or_query_offer_public_recovery() {
+        let outage = || Error::Transport("offline".into());
+        assert!(unavailable::<()>(&TreeError::Head(outage())));
+        assert!(unavailable::<()>(&TreeError::Private(UpdateError::Pir(
+            outage()
+        ))));
+        for error in [
+            TreeError::Invalid,
+            TreeError::Behind,
+            TreeError::Head(Error::Malformed),
+            TreeError::Private(UpdateError::Pir(Error::Pir)),
+            TreeError::Wallet(()),
+        ] {
+            assert!(!unavailable(&error));
+        }
+    }
+
+    #[tokio::test]
+    async fn public_recovery_requires_explicit_consent_each_time() {
+        let yes: Prompt = std::sync::Arc::new(|| Box::pin(async { true }));
+        let no: Prompt = std::sync::Arc::new(|| Box::pin(async { false }));
+        assert!(require_consent(Some(&yes)).await.is_ok());
+        assert!(require_consent(None).await.is_err());
+        assert!(require_consent(Some(&no)).await.is_err());
     }
 
     #[test]
     fn private_forks_do_not_use_a_public_wallet_server() {
         let selected = || Some("https://public.example".to_string());
         configure_testnet_nu9_activation_height(4_795_152).unwrap();
-        assert_eq!(
-            recovery(WalletNetwork::Test, true, selected()),
-            Recovery::Compact
-        );
+        assert_eq!(recovery(WalletNetwork::Test, selected()), Recovery::Compact);
         configure_testnet_nu9_activation_height(4_795_153).unwrap();
         assert_eq!(
-            recovery(WalletNetwork::Test, true, selected()),
+            recovery(WalletNetwork::Test, selected()),
             Recovery::Private(devnet_origin().into())
         );
         assert_eq!(
-            recovery(WalletNetwork::Regtest, true, selected()),
+            recovery(WalletNetwork::Regtest, selected()),
             Recovery::Compact
         );
     }

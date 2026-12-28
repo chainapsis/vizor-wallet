@@ -251,12 +251,17 @@ class _MobileKeystoneSignScreenState
       throw const MobileKeystonePcztSigningAborted();
     }
     if (!widget.args.usesTexFlow && ref.read(bonsaiHardwareEnabledProvider)) {
-      final request = await rust_sync.bonsaiKeystoneSignRequest(
-        dbPath: dbPath,
-        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-        proposalId: widget.args.proposalId,
-        sendFlowId: widget.args.sendFlowId,
-      );
+      final Uint8List? request;
+      try {
+        request = await prepareKeystoneSignRequest(
+          ref,
+          widget.args,
+          dbPath: dbPath,
+          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+        );
+      } on PublicRecoveryCancelled {
+        throw const MobileKeystonePcztSigningAborted();
+      }
       if (!mounted || _cancelRequested || _proposalOwnershipTransferred) {
         throw const MobileKeystonePcztSigningAborted();
       }

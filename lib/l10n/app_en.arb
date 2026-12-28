@@ -3399,6 +3399,18 @@
   "@keySwitchPending": {
     "description": "Title of an activity row or receipt while a move to the account's new keys is pending; the app appends an ellipsis."
   },
+  "keySwitchPublicRecoveryBody": "Vizor can switch to public queries for this transaction. The server can see which block ranges you request. Cancel to retry privately later.",
+  "@keySwitchPublicRecoveryBody": {
+    "description": "[security] Warn before switching from private Ironwood recovery to a public compact scan for a single spend."
+  },
+  "keySwitchPublicRecoveryConfirm": "Use public queries",
+  "@keySwitchPublicRecoveryConfirm": {
+    "description": "[security] Confirm public Ironwood recovery for this transaction only."
+  },
+  "keySwitchPublicRecoveryTitle": "Private Ironwood recovery is unavailable",
+  "@keySwitchPublicRecoveryTitle": {
+    "description": "[security] Title of the warning when the wallet cannot reach a private recovery server."
+  },
   "keySwitchShareKeys": "Share your Keystone's new keys",
   "@keySwitchShareKeys": {
     "description": "Home banner for a Keystone account whose new keys Vizor doesn't have yet. Tapping it shows a QR code for the Keystone. Until then Vizor can't see funds at the new keys."
@@ -14132,9 +14144,9 @@
   "@settingsPirCustomInvalid": {
     "description": "Status shown when the saved custom server URL is invalid."
   },
-  "settingsPirCustomOnly": "Only this server will be used. If it’s unavailable, private queries will wait.",
+  "settingsPirCustomOnly": "Private queries use only this server. If it’s unavailable, Ironwood recovery asks before switching to public queries.",
   "@settingsPirCustomOnly": {
-    "description": "[security] PIR endpoint screen. Explains that a custom server has no fallback."
+    "description": "[security] A custom endpoint never switches to another PIR server. Public recovery requires confirmation."
   },
   "settingsPirCustomServer": "Custom server",
   "@settingsPirCustomServer": {
@@ -14151,14 +14163,6 @@
   "settingsPirEditCustomServer": "Edit custom server…",
   "@settingsPirEditCustomServer": {
     "description": "Button that edits the saved custom private query server."
-  },
-  "settingsPirEnable": "Turn on private queries",
-  "@settingsPirEnable": {
-    "description": "PIR endpoint screen button to enable private queries."
-  },
-  "settingsPirEnableHint": "Turn on private queries to check servers and change the PIR endpoint.",
-  "@settingsPirEnableHint": {
-    "description": "PIR endpoint screen when the wallet is not using PIR."
   },
   "settingsPirEndpoint": "PIR endpoint",
   "@settingsPirEndpoint": {

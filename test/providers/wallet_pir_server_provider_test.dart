@@ -15,6 +15,8 @@ import 'package:zcash_wallet/src/features/settings/widgets/mobile/mobile_private
 import 'package:zcash_wallet/src/features/settings/widgets/wallet_pir_server_popup.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/wallet_pir_server_settings.dart';
 import 'package:zcash_wallet/src/providers/wallet_pir_server_provider.dart';
+import 'package:zcash_wallet/src/providers/app_security_provider.dart';
+import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
 import 'package:zcash_wallet/src/providers/wallet_pir_latency_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
@@ -425,8 +427,40 @@ const _c = ['Server C', 'https://c.example'];
 
 String? _savedBase(_Harness h) => h.store.preference?.preset;
 
+class _Security extends AppSecurityNotifier {
+  @override
+  AppSecurityState build() =>
+      const AppSecurityState(isPasswordConfigured: true, isUnlocked: true);
+  @override
+  void lock() => state = state.copyWith(isUnlocked: false);
+}
+
+class _Direct extends NetworkPrivacyNotifier {
+  @override
+  NetworkPrivacyState build() => const NetworkPrivacyState.off();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'Mainnet keeps a PIR route while private queries are off but respects locking',
+    () {
+      final container = ProviderContainer(
+        overrides: [
+          walletPirConfigSourceProvider.overrideWithValue(_sourceA),
+          privateQueriesControlEnabledProvider.overrideWithValue(false),
+          swapRecoveryUsesServerProvider.overrideWith((_) async => false),
+          appSecurityProvider.overrideWith(_Security.new),
+          networkPrivacyProvider.overrideWith(_Direct.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      expect(container.read(walletPirRouteProvider), isFalse);
+      container.read(appSecurityProvider.notifier).lock();
+      expect(container.read(walletPirRouteProvider), isNull);
+    },
+  );
 
   group('PIR preference migration', () {
     test(

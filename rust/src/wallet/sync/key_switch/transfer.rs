@@ -91,6 +91,7 @@ pub(in super::super) struct Transfer {
     pub(super) payment: Option<Payment>,
     /// Built for a Keystone, whose reply finishes it.
     pub(super) unsigned: Option<Arc<Unsigned>>,
+    pub(super) confirm_public: Option<ironwood::Prompt>,
 }
 
 /// A transaction that waits for its approval, by the seed or by a Keystone.
@@ -130,6 +131,7 @@ impl Transfer {
             sapling: None,
             payment: None,
             unsigned: None,
+            confirm_public: None,
         }
     }
 
@@ -192,7 +194,12 @@ impl Transfer {
         expiry: BlockHeight,
     ) -> Result<Prepared, String> {
         let trees = Trees::new(self.network, channel);
-        let (anchor, paths) = trees.paths(db, Pool::Ironwood, &self.ironwood)?;
+        let (anchor, paths) = trees.paths(
+            db,
+            Pool::Ironwood,
+            &self.ironwood,
+            self.confirm_public.as_ref(),
+        )?;
         let inputs = (self.ironwood.iter().zip(&paths))
             .map(|(note, path)| {
                 let note = *note.note();
@@ -214,7 +221,7 @@ impl Transfer {
         if self.orchard.is_empty() {
             return profile.key_switch(target, &inputs, None);
         }
-        let (anchor, paths) = trees.paths(db, Pool::Orchard, &self.orchard)?;
+        let (anchor, paths) = trees.paths(db, Pool::Orchard, &self.orchard, None)?;
         let paths = paths
             .iter()
             .map(orchard_path)
@@ -297,11 +304,7 @@ impl Trees<'_> {
         Self {
             network,
             name,
-            recovery: ironwood::recovery(
-                network,
-                crate::api::sync::enhance_pir_enabled(),
-                selected_server_base(),
-            ),
+            recovery: ironwood::recovery(network, selected_server_base()),
             server: Ztreamer::new(channel.clone(), name, RootTrust::TrustedEndpoint),
             channel,
         }
@@ -313,14 +316,12 @@ impl Trees<'_> {
         db: &mut WalletDatabase,
         pool: Pool,
         notes: &[Note],
+        prompt: Option<&ironwood::Prompt>,
     ) -> Result<(TreeState, Vec<WalletPath>), String> {
-        let private =
-            pool == Pool::Ironwood && matches!(self.recovery, ironwood::Recovery::Private(_));
-        let tree = if notes.is_empty() {
-            self.newest(db, pool)?
-        } else {
-            Handle::current().block_on(write_between_waits(self.update(db, pool)))?
-        };
+        if notes.is_empty() {
+            return Ok((self.newest(db, pool)?, vec![]));
+        }
+        let (tree, private) = Handle::current().block_on(self.update(db, pool, prompt))?;
         let positions = (notes.iter())
             .map(|note| u64::from(note.note_commitment_tree_position()).try_into())
             .collect::<Result<Vec<u32>, _>>()
@@ -353,44 +354,75 @@ impl Trees<'_> {
                 self.name,
             ));
         }
-        Handle::current().block_on(write_between_waits(self.update(db, pool)))
+        Handle::current()
+            .block_on(self.update(db, pool, None))
+            .map(|(tree, _)| tree)
     }
 
     /// Updates the wallet's part of `pool`'s tree. Other writers can go first while this
     /// downloads. Each write checks what it extends, so an update that met a new block or
     /// another writer can start again.
-    async fn update(&self, db: &mut WalletDatabase, pool: Pool) -> Result<TreeState, String> {
+    async fn update(
+        &self,
+        db: &mut WalletDatabase,
+        pool: Pool,
+        prompt: Option<&ironwood::Prompt>,
+    ) -> Result<(TreeState, bool), String> {
         let last_frozen_block = self
             .network
             .activation_height(NetworkUpgrade::Nu9)
             .map(|height| u32::from(height) - 1)
             .ok_or("The network has no NU9")?;
         let mut attempt = 1;
+        let mut recovery = if pool == Pool::Ironwood {
+            &self.recovery
+        } else {
+            &ironwood::Recovery::Compact
+        };
         loop {
-            let updated = match pool {
-                Pool::Ironwood => match &self.recovery {
-                    ironwood::Recovery::Private(origin) => self
+            // Never hold the wallet write lock while a person considers the warning.
+            if *recovery == ironwood::Recovery::Unavailable {
+                proposal_locks::require_active_session()?;
+                ironwood::require_consent(prompt).await?;
+                proposal_locks::require_active_session()?;
+                recovery = &ironwood::Recovery::Compact;
+                attempt = 1;
+            }
+            let updated = write_between_waits(async {
+                match (pool, recovery) {
+                    (Pool::Ironwood, ironwood::Recovery::Private(origin)) => self
                         .server
                         .update_private(db, origin, &RecoveryTransport::new())
                         .await
                         .map(Some),
-                    ironwood::Recovery::Compact => {
+                    (Pool::Ironwood, ironwood::Recovery::Compact) => {
                         self.server.update_compact(&self.network, db, pool).await
                     }
-                    ironwood::Recovery::Unavailable => {
-                        return Err(
-                            "No PIR server is available. Check the Private queries setting.".into(),
-                        )
+                    (_, ironwood::Recovery::Unavailable) => {
+                        unreachable!("missing server handled before update")
                     }
-                },
-                _ => {
-                    (self.server)
-                        .update_compact_frozen(&self.network, db, pool, last_frozen_block)
-                        .await
+                    _ => {
+                        (self.server)
+                            .update_compact_frozen(&self.network, db, pool, last_frozen_block)
+                            .await
+                    }
                 }
-            };
+            })
+            .await;
             match updated {
-                Ok(tree) => return tree.ok_or_else(|| "The note tree is empty".into()),
+                Ok(tree) => {
+                    return Ok((
+                        tree.ok_or("The note tree is empty")?,
+                        matches!(recovery, ironwood::Recovery::Private(_)),
+                    ))
+                }
+                Err(error)
+                    if matches!(recovery, ironwood::Recovery::Private(_))
+                        && ironwood::unavailable(&error)
+                        && prompt.is_some() =>
+                {
+                    recovery = &ironwood::Recovery::Unavailable;
+                }
                 Err(TreeError::Behind | TreeError::Wallet(_) | TreeError::Compact(_))
                     if attempt < TREE_ATTEMPTS =>
                 {
@@ -507,6 +539,28 @@ pub(crate) async fn finish(
     let made = made.await;
     let sent = transfer.settle(db_path, lightwalletd_url, id, made).await;
     sent.map(Some)
+}
+
+/// A prompt lives only as long as the proposal and only on public networks.
+pub(crate) fn set_recovery_prompt(
+    id: u64,
+    send_flow_id: &str,
+    prompt: ironwood::Prompt,
+) -> Result<(), String> {
+    let mut store = PROPOSAL_STORE
+        .lock()
+        .map_err(|e| format!("Lock proposal store: {e}"))?;
+    if let Some(transfer) = store.transfers.get_mut(&id) {
+        if transfer.send_flow_id != send_flow_id {
+            return Err("Send flow mismatch".into());
+        }
+        if !transfer.ironwood.is_empty()
+            && ironwood::recovery(transfer.network, None) == ironwood::Recovery::Unavailable
+        {
+            transfer.confirm_public = Some(prompt);
+        }
+    }
+    Ok(())
 }
 
 /// The reserved transaction `id`, which stays in the proposal store. `None` if `id` is an
