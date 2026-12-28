@@ -87,7 +87,7 @@ void main() {
         final shell = tester.widget<AppDesktopShell>(
           find.byType(AppDesktopShell),
         );
-        final action = find.text("I'm ready now");
+        final action = find.text('Scan the account QR');
         expect(action, findsOneWidget);
         final box = tester.getRect(action);
         await saveVaultUiCapture(

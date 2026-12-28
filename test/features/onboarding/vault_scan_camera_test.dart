@@ -10,7 +10,7 @@ import 'package:zcash_wallet/src/features/onboarding/vault/vault_scan_camera.dar
 import '../../support/vault_test_async.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_qr_scanner_card.dart'
-    show SigningCameraPreview, QrCameraPickerModal;
+    show QrScanOverlay, QrCameraPickerModal;
 
 const _channel = MethodChannel('dev.steenbakker.mobile_scanner/scanner/method');
 const _camera = {
@@ -460,9 +460,9 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
   if (!desktopCases) return;
 
   Widget desktopView(NativeVaultScanCamera camera) => Center(
-    child: vaultDesktopScanner(
-      camera: camera,
-      child: SigningCameraPreview(preview: camera.view, progress: .5),
+    child: SizedBox(
+      width: 334,
+      child: VaultDesktopScanner(camera: camera, percent: 50),
     ),
   );
 
@@ -535,7 +535,7 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
       expect(find.text('Mac camera'), findsOneWidget);
       expect(
         tester.getTopLeft(selector).dy,
-        greaterThan(tester.getBottomLeft(find.byType(SigningCameraPreview)).dy),
+        greaterThan(tester.getBottomLeft(find.byType(QrScanOverlay)).dy),
       );
       await tester.tap(selector);
       await tester.pumpAndSettle();

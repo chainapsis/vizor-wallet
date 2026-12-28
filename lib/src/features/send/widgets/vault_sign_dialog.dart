@@ -25,10 +25,10 @@ import '../../../rust/api/vault_send.dart';
 import '../../../rust/wallet/vault/qr_transport.dart';
 import '../../keystone/services/keystone_qr_sizing.dart';
 import '../../keystone/widgets/keystone_pczt_qr_stage.dart';
-import '../../keystone/widgets/keystone_qr_scanner_card.dart';
 import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../../keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
 import '../screens/keystone_send_scan_screen.dart';
+import '../../keystone/widgets/keystone_qr_scanner_card.dart' show CameraPermissionPrompt, CameraPermissionIconStyle;
 import '../../hardware_wallet/services/vault_signing_lifecycle.dart';
 import '../../onboarding/vault/vault_scan_camera.dart';
 import '../services/send_flow.dart';
@@ -710,17 +710,10 @@ class _VaultSigningPageState extends State<VaultSigningPage>
         padding: const EdgeInsets.all(AppSpacing.md),
         child: SigningScanPane(
           onBack: () => _close(),
-          instruction: [
-            ?round,
-            caption,
-            if (_percent case final percent?) l.keystoneScanProgress(percent),
-          ].join('\n'),
-          scanner: vaultDesktopScanner(
-            camera: camera,
-            child: SigningCameraPreview(
-              preview: camera?.view ?? const SizedBox.shrink(),
-              progress: _progress,
-            ),
+          instruction: [?round, caption].join('\n'),
+          scanner: SizedBox(
+            width: 334,
+            child: VaultDesktopScanner(camera: camera, percent: _percent),
           ),
         ),
       );

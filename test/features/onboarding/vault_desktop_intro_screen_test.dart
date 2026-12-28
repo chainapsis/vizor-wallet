@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/features/onboarding/vault/vault_account_scan_screen.dart'
     show vaultQuantumSafeAvailableProvider;
 import 'package:zcash_wallet/src/core/widgets/vault_app_icon.dart';
@@ -108,7 +109,7 @@ void main() {
           textScale: 2,
         );
 
-        final action = find.text(l.keystoneImReadyNow);
+        final action = find.widgetWithText(AppButton, l.vaultScanTheAccountQR);
         final lastStep = find.text(l.vaultScanTheAccountQROnVizorVault);
         expect(action.hitTestable(), findsOneWidget);
         final actionRect = tester.getRect(action);
@@ -139,7 +140,9 @@ void main() {
     );
   }
 
-  testWidgets('desktop intro mirrors Keystone How to Connect', (tester) async {
+  testWidgets('desktop intro explains access before opening the Vault camera', (
+    tester,
+  ) async {
     await pump(tester);
 
     expect(
@@ -152,8 +155,6 @@ void main() {
     expect(find.text('Scan Account QR'), findsOneWidget);
     expect(find.byType(VaultAppIcon), findsOneWidget);
     expect(find.text('Connect Vizor Vault'), findsOneWidget);
-    expect(find.text('Prepare your Vizor Vault'), findsOneWidget);
-    expect(find.text('1. Check what Vizor can see'), findsOneWidget);
     expect(
       find.text(
         "Vizor gets viewing access to this account's activity, amounts and "
@@ -161,7 +162,6 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('2. Prepare to connect'), findsOneWidget);
     expect(find.text('On Vizor Vault'), findsOneWidget);
     expect(find.text('Tap Connect wallet.'), findsOneWidget);
     expect(find.text('On Vizor'), findsOneWidget);
@@ -175,7 +175,7 @@ void main() {
   ) async {
     final router = await pump(tester);
 
-    await tester.tap(find.text("I'm ready now"));
+    await tester.tap(find.text('Scan the account QR'));
     await tester.pumpAndSettle();
 
     expect(find.text('scan destination'), findsOneWidget);

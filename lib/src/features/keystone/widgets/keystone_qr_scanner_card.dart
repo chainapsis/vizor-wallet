@@ -90,48 +90,6 @@ class SigningCameraFrame extends StatelessWidget {
   }
 }
 
-/// For transports that already own their camera and decoder.
-class SigningCameraPreview extends StatelessWidget {
-  const SigningCameraPreview({
-    required this.preview,
-    required this.progress,
-    super.key,
-  });
-
-  final Widget preview;
-  final double? progress;
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: _KeystoneQrScannerCardState._cardWidth,
-    child: SigningCameraFrame(
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(
-          _KeystoneQrScannerCardState._cameraRadius,
-        ),
-        child: SizedBox(
-          height: _KeystoneQrScannerCardState._cameraHeight,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              preview,
-              const _ScanOverlay(),
-              if (progress case final value?)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 20,
-                  child: IgnorePointer(
-                    child: Center(child: _QrScanProgressBar(progress: value)),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 class KeystoneQrScannerCard extends StatefulWidget {
   const KeystoneQrScannerCard({
     required this.expectedUrType,
@@ -697,7 +655,7 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
                                           ),
                                         ),
                                       if (canScan && widget.showScanOverlay)
-                                        const _ScanOverlay(),
+                                        const QrScanOverlay(),
                                       if (canScan &&
                                           widget.showScanProgress &&
                                           _scanProgress > 0 &&
@@ -1582,8 +1540,8 @@ class _CameraOptionIndicator extends StatelessWidget {
   }
 }
 
-class _ScanOverlay extends StatelessWidget {
-  const _ScanOverlay();
+class QrScanOverlay extends StatelessWidget {
+  const QrScanOverlay({super.key});
 
   static const _inset = -2.0;
 
@@ -1609,10 +1567,11 @@ class _ScanOverlayPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final side = math.min(_cutoutSize, size.shortestSide * .9);
     final cutout = Rect.fromCenter(
       center: size.center(Offset.zero),
-      width: _cutoutSize,
-      height: _cutoutSize,
+      width: side,
+      height: side,
     );
     final cutoutRRect = RRect.fromRectAndRadius(
       cutout,

@@ -12,7 +12,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zcash_wallet/src/core/widgets/scan_progress_caption.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_pczt_qr_stage.dart';
-import 'package:zcash_wallet/src/features/keystone/widgets/keystone_qr_scanner_card.dart';
 import 'package:zcash_wallet/src/features/airgapped_signing/widgets/airgapped_signing_modal.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
@@ -164,11 +163,16 @@ void _expectHalf(WidgetTester tester) {
       50,
     );
   } else {
+    expect(find.text(testL10n.keystoneScanProgress(50)), findsNothing);
+    expect(
+      find.bySemanticsLabel(testL10n.keystoneScanProgress(50)),
+      findsOneWidget,
+    );
     expect(
       tester
-          .widget<SigningCameraPreview>(find.byType(SigningCameraPreview))
-          .progress,
-      .5,
+          .widget<VaultDesktopScanner>(find.byType(VaultDesktopScanner))
+          .percent,
+      50,
     );
   }
 }
@@ -340,7 +344,7 @@ void _cameraReturnTests() {
         expect(find.byType(KeystonePcztQrStage), findsNothing);
         expect(find.text(l.vaultCameraPermissionHint), findsOneWidget);
         expect(
-          find.byType(mobile ? MobileSigningScanner : SigningCameraPreview),
+          find.byType(mobile ? MobileSigningScanner : VaultDesktopScanner),
           findsOneWidget,
         );
         if (failure == VaultCameraFailure.permissionDenied) {
@@ -1371,7 +1375,12 @@ void main() {
         await tester.pump();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
-        expect(find.textContaining('99%'), findsOneWidget);
+        expect(
+          _mobile
+              ? find.textContaining('99%')
+              : find.bySemanticsLabel(testL10n.keystoneScanProgress(99)),
+          findsOneWidget,
+        );
         if (!stale) {
           await saveVaultUiCapture(
             tester,

@@ -10,13 +10,13 @@ import '../import/desktop_import_navigation.dart';
 import '../mobile/mobile_connect_intro_layout.dart';
 import '../mobile/mobile_onboarding_progress.dart';
 import '../mobile/mobile_onboarding_progress_scope.dart';
-import '../shared/desktop_connect_intro_layout.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_button.dart';
+import 'vault_desktop_widgets.dart';
 import '../shared/onboarding_chrome.dart';
 import 'vault_account_scan_screen.dart' show vaultQuantumSafeAvailableProvider;
 
-/// Intro before the Vizor Vault account scan, in the Keystone intro layout of
-/// each form factor: what viewing access Vizor gets, then how to show the
-/// account QR.
+/// Explain viewing access before asking to open the camera.
 class VaultIntroScreen extends ConsumerWidget {
   const VaultIntroScreen({this.backTarget, super.key});
 
@@ -57,17 +57,66 @@ class VaultIntroScreen extends ConsumerWidget {
               label: context.l10n.onboardingWelcome,
               routePath: '/welcome',
             ),
-        bodyPadding: EdgeInsets.zero,
-        child: DesktopConnectIntroLayout(
-          title: context.l10n.vaultConnectVizorVault,
-          subtitle: context.l10n.vaultPrepareYourVizorVault,
-          firstIconName: AppIcons.eye,
-          preparationIcon: const VaultAppIcon(size: 24),
-          firstTitle: accessTitle,
-          firstBody: DesktopConnectIntroBody(accessBody),
-          stepGroups: [vaultSteps, vizorSteps],
-          continueLabel: context.l10n.keystoneImReadyNow,
-          onContinue: () => _continue(context),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.sm,
+                    ),
+                    child: Column(
+                      children: [
+                        const VaultAppIcon(size: 64),
+                        const SizedBox(height: AppSpacing.md),
+                        VaultDesktopHeading(
+                          title: l10n.vaultConnectVizorVault,
+                          description: accessBody,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: context.colors.background.homeCard,
+                            borderRadius: BorderRadius.circular(AppRadii.large),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(AppSpacing.md),
+                            child: Column(
+                              children: [
+                                _DeviceInstructions(
+                                  icon: AppIcons.qr,
+                                  title: vaultSteps.title,
+                                  steps: vaultSteps.steps,
+                                ),
+                                const SizedBox(height: AppSpacing.md),
+                                _DeviceInstructions(
+                                  icon: AppIcons.monitor,
+                                  title: vizorSteps.title,
+                                  steps: vizorSteps.steps,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                AppButton(
+                  onPressed: () => _continue(context),
+                  leading: const AppIcon(AppIcons.camera),
+                  minWidth: 196,
+                  constrainContent: true,
+                  growWithContent: true,
+                  child: Text(l10n.vaultScanTheAccountQR),
+                ),
+              ],
+            ),
+          ),
         ),
       );
     }
@@ -99,4 +148,46 @@ class VaultIntroScreen extends ConsumerWidget {
       ],
     );
   }
+}
+
+class _DeviceInstructions extends StatelessWidget {
+  const _DeviceInstructions({
+    required this.icon,
+    required this.title,
+    required this.steps,
+  });
+  final String icon;
+  final String title;
+  final List<String> steps;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      AppIcon(icon, size: 20, color: context.colors.icon.brandCrimson),
+      const SizedBox(width: AppSpacing.sm),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: AppTypography.bodyMediumStrong.copyWith(
+                color: context.colors.text.primary,
+              ),
+            ),
+            for (final step in steps) ...[
+              const SizedBox(height: AppSpacing.xxs),
+              Text(
+                step,
+                style: AppTypography.bodyMedium.copyWith(
+                  color: context.colors.text.secondary,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ],
+  );
 }
