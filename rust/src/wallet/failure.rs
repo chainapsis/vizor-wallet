@@ -66,6 +66,9 @@ pub enum FailureCode {
     /// From NU8 a transaction cannot add value to the Sapling pool, so this
     /// payment can never be sent. The recipient needs another address.
     SaplingDepositAfterNu8,
+    /// A payment from an account's new keys to an address without a shielded receiver.
+    /// NU9's Bonsai payments make only Ironwood notes so far.
+    NewKeysNeedShieldedRecipient,
     /// A Quantum-Safe payment that spends more coins than the account's
     /// hardware wallet signs in one payment.
     QuantumSafeSignerLimit(SignerLimit),

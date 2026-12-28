@@ -40,7 +40,7 @@ use crate::wallet::{
 };
 
 use super::{
-    open_wallet_db, open_wallet_db_for_read,
+    key_switch, open_wallet_db, open_wallet_db_for_read,
     send::{
         lock_and_store_proposal, proposed_tx_version_for_send, ConservativeZip317FeeRule,
         RetainAllNotes, WalletFeeRule,
@@ -97,6 +97,8 @@ pub(crate) struct PoolMigrationBatch {
     pub input_zatoshi: u64,
     pub fee_zatoshi: u64,
     pub note_count: u32,
+    /// What the pools' value balances give away.
+    pub public_zatoshi: u64,
 }
 
 pub(crate) struct PoolMigrationBatchProposal {
@@ -125,6 +127,9 @@ pub(crate) fn get_pool_migration_plan(
 ) -> Result<Vec<PoolMigrationBatch>, String> {
     let db = open_wallet_db_for_read(db_path, network)?;
     let account_id = parse_account_uuid(account_uuid)?;
+    if let Some(plan) = key_switch::sapling::plan(&db, network, account_id)? {
+        return Ok(plan);
+    }
     if tx_limits_for_account(&db, account_id)?
         .hardware_signer
         .is_some()
@@ -157,6 +162,17 @@ pub(crate) fn propose_pool_migration_batch(
         super::proposal_locks::require_active_session()?;
         let mut db = open_wallet_db(db_path, network)?;
         let account_id = parse_account_uuid(account_uuid)?;
+        if key_switch::target_height(&db, network)?.is_some() {
+            let approved = (approved_input_zatoshi, approved_fee_zatoshi);
+            return key_switch::sapling::propose(
+                &mut db,
+                db_path,
+                network,
+                account_id,
+                send_flow_id,
+                approved,
+            );
+        }
         let limits = tx_limits_for_account(&db, account_id)?;
         if limits.hardware_signer.is_some() {
             return Err("This account's device cannot sign this move".to_string());
@@ -239,6 +255,7 @@ fn plan_batches(
             input_zatoshi,
             fee_zatoshi,
             note_count: batch.len() as u32,
+            public_zatoshi: input_zatoshi - fee_zatoshi,
         });
     }
     Ok(batches)

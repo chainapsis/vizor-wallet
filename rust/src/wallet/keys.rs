@@ -31,6 +31,7 @@ use crate::wallet::{
         ACCOUNT_MUTATION_DB_BUSY_TIMEOUT, READ_DB_BUSY_TIMEOUT, WALLET_DB_BUSY_TIMEOUT,
     },
     network::WalletNetwork,
+    sync::key_switch,
 };
 
 #[cfg(feature = "bonsai-regtest")]
@@ -366,7 +367,7 @@ fn zip32_account_id(account_index: u32) -> Result<zip32::AccountId, String> {
         .map_err(|_| format!("Invalid ZIP32 account index: {account_index}"))
 }
 
-fn unified_spending_key_for_account(
+pub(crate) fn unified_spending_key_for_account(
     network: WalletNetwork,
     seed: &SecretVec<u8>,
     account_index: u32,
@@ -528,7 +529,9 @@ fn import_ufvk_account(
     let seed_fp = SeedFingerprint::from_seed(seed.expose_secret())
         .ok_or("Invalid seed length for fingerprint")?;
     let account_id = zip32_account_id(account_index)?;
-    let ufvk = software_account_ufvk(network, seed, account_index)?;
+    let usk = unified_spending_key_for_account(network, seed, account_index)?;
+    let ufvk = usk.to_unified_full_viewing_key();
+    let new_key = key_switch::viewing_key_to_store(network, &usk)?;
     let derivation = Zip32Derivation::new(seed_fp, account_id);
     let purpose = AccountPurpose::Spending {
         derivation: Some(derivation),
@@ -541,6 +544,9 @@ fn import_ufvk_account(
         let mut db = open_wallet_db_for_mutation(db_path, network)?;
         db.transactionally_with_extension(|db, ext| {
             let account = db.import_account_ufvk(name, &ufvk, &birthday, purpose, None)?;
+            if let Some(key) = &new_key {
+                db.set_switched_ironwood_key(account.id(), key)?;
+            }
             addresses::record_current_receive(ext, account.id(), &address)?;
             Ok::<_, SqliteClientError>(account.id())
         })
@@ -852,6 +858,8 @@ pub fn init_db_and_create_account(
     name: &str,
 ) -> Result<(String, String), String> {
     let birthday = make_birthday(network, birthday_height)?;
+    let usk = unified_spending_key_for_account(network, seed, 0)?;
+    let new_key = key_switch::viewing_key_to_store(network, &usk)?;
 
     ensure_db_initialized_with_seed(db_path, network, seed)?;
 
@@ -859,7 +867,10 @@ pub fn init_db_and_create_account(
         addresses::ensure_receive_table(db_path)?;
         let mut db = open_wallet_db_for_mutation(db_path, network)?;
         db.transactionally_with_extension(|db, ext| {
-            let (id, usk) = db.create_account(name, seed, &birthday, None)?;
+            let (id, _) = db.create_account(name, seed, &birthday, None)?;
+            if let Some(key) = &new_key {
+                db.set_switched_ironwood_key(id, key)?;
+            }
             let (ua, _) = usk
                 .to_unified_full_viewing_key()
                 .default_address(addresses::receive_address_request())
@@ -889,14 +900,18 @@ pub fn import_derived_account_at_index(
     let birthday = make_birthday(network, birthday_height)?;
     let account_id = zip32_account_id(account_index)?;
 
-    let ufvk = software_account_ufvk(network, seed, account_index)?;
-    let address = addresses::default_receive_address(&ufvk, network)?;
+    let usk = unified_spending_key_for_account(network, seed, account_index)?;
+    let new_key = key_switch::viewing_key_to_store(network, &usk)?;
+    let address = addresses::default_receive_address(&usk.to_unified_full_viewing_key(), network)?;
 
     let account = with_wallet_db_write_lock("keys.import_derived_account_at_index", || {
         addresses::ensure_receive_table(db_path)?;
         let mut db = open_wallet_db_for_mutation(db_path, network)?;
         db.transactionally_with_extension(|db, ext| {
             let (account, _) = db.import_account_hd(name, seed, account_id, &birthday, None)?;
+            if let Some(key) = &new_key {
+                db.set_switched_ironwood_key(account.id(), key)?;
+            }
             addresses::record_current_receive(ext, account.id(), &address)?;
             Ok::<_, SqliteClientError>(account)
         })

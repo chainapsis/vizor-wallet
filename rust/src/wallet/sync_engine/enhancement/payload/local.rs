@@ -5,7 +5,7 @@
 use rusqlite::Connection;
 use zcash_client_backend::{
     data_api::{ll::LowLevelWalletRead, DecryptedTransaction, WalletRead, WalletWrite},
-    decrypt_transaction, DecryptedOutput, TransferType,
+    decrypt_transaction_with_switched_keys, DecryptedOutput, TransferType,
 };
 use zcash_client_sqlite::{error::SqliteClientError, AccountUuid};
 use zcash_primitives::transaction::TxId;
@@ -115,12 +115,13 @@ fn recover(
         let (Some(sender), None) = (funders.next(), funders.next()) else {
             return Ok(());
         };
-        let decrypted = decrypt_transaction(
+        let decrypted = decrypt_transaction_with_switched_keys(
             &network,
             Some(height),
             wallet.chain_height()?,
             &tx,
             &wallet.get_unified_full_viewing_keys()?,
+            &wallet.get_switched_ironwood_keys()?,
         );
         let Some(outputs) = ordered_outputs(decrypted.ironwood_outputs(), sender) else {
             return Ok(());

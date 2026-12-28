@@ -1,0 +1,599 @@
+//! One reserved key switch or payment, from its notes to a stored transaction.
+
+use std::sync::Arc;
+
+use orchard::{
+    circuit::{LegacyLeaf, OrchardRecoveryPath, RecoveryAnchor, RecoveryPath},
+    note::{ExtractedNoteCommitment, Nullifier},
+    note_encryption::CompactAction,
+    ValuePool,
+};
+use secrecy::{ExposeSecret, SecretVec};
+use tokio::runtime::Handle;
+use tonic::transport::Channel;
+use zakura_pir_client::recovery_witness::{
+    ztreamer::{Error as TreeError, RootTrust, Ztreamer},
+    TreeState,
+};
+use zcash_address::ZcashAddress;
+use zcash_client_backend::{
+    data_api::{
+        read_transaction, Account as _, OutputLockStore, SentTransaction, SentTransactionOutput,
+        WalletRead, WalletWrite,
+    },
+    recovery::{
+        transaction::RecoveryKeys,
+        zakura_recovery_tree::{Pool, SectionLevel},
+        RecoveryPath as WalletPath, RecoveryTreeRead,
+    },
+    wallet::{LockOwner, Note as WalletNote, OutputRef, Recipient},
+};
+use zcash_client_sqlite::AccountUuid;
+use zcash_note_encryption::EphemeralKeyBytes;
+use zcash_protocol::{
+    consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters},
+    memo::MemoBytes,
+    value::Zatoshis,
+    PoolType, TxId,
+};
+
+use ::key_switch::{
+    build::{Input, Prepared, Proven, Target},
+    circuits::circuits,
+    device::{Device, Profile},
+    tx::{Memo, H32},
+    wire::Response,
+};
+
+use super::super::{
+    finish_stored_proposal, open_wallet_db, open_wallet_db_for_read, proposal_locks,
+    reserve_proposal_inputs,
+    send::{
+        broadcast_created_transactions, ensure_send_outside_upgrade_edge, live_context,
+        send_proposal_lock_expiry, ExecuteProposalResult,
+    },
+    stored_proposal_lock, WalletDatabase, PROPOSAL_STORE,
+};
+use super::{keystone, sapling::Withdrawal, Note};
+use crate::wallet::{
+    db::with_wallet_db_write_lock, failure::WalletFailure, keys, network::WalletNetwork,
+    sync_engine::open_lwd_transport,
+};
+
+/// How often an update of a note tree starts again when the server and the wallet don't
+/// have the same newest block yet.
+pub(super) const TREE_ATTEMPTS: u32 = 5;
+
+/// A reserved transaction: the notes it spends, and the payment if it isn't a key switch or a
+/// withdrawal from Sapling.
+#[derive(Clone)]
+pub(in super::super) struct Transfer {
+    pub(super) account: AccountUuid,
+    pub(super) network: WalletNetwork,
+    pub(super) send_flow_id: String,
+    pub(super) target_height: BlockHeight,
+    pub(super) ironwood: Vec<Note>,
+    pub(super) orchard: Vec<Note>,
+    pub(super) sapling: Option<Withdrawal>,
+    pub(super) payment: Option<Payment>,
+    /// Built for a Keystone, whose reply finishes it.
+    pub(super) unsigned: Option<Arc<Unsigned>>,
+}
+
+/// A transaction that waits for its approval, by the seed or by a Keystone.
+pub(super) struct Unsigned {
+    prepared: Prepared,
+    profile: Profile,
+    /// Who reserves its notes, and until when.
+    owner: LockOwner,
+    expiry: BlockHeight,
+}
+
+/// Whom a transaction pays.
+#[derive(Clone)]
+pub(super) struct Payment {
+    pub(super) recipient: orchard::Address,
+    /// The address that the user entered, which history shows.
+    pub(super) address: ZcashAddress,
+    pub(super) amount: u64,
+    pub(super) memo: MemoBytes,
+}
+
+impl Transfer {
+    /// A transaction for a block at `target_height` that spends nothing yet.
+    pub(super) fn new(
+        account: AccountUuid,
+        network: WalletNetwork,
+        send_flow_id: &str,
+        target_height: BlockHeight,
+    ) -> Self {
+        Self {
+            account,
+            network,
+            send_flow_id: send_flow_id.to_owned(),
+            target_height,
+            ironwood: Vec::new(),
+            orchard: Vec::new(),
+            sapling: None,
+            payment: None,
+            unsigned: None,
+        }
+    }
+
+    pub(super) fn inputs(&self) -> Vec<OutputRef> {
+        if let Some(withdrawal) = &self.sapling {
+            return withdrawal.inputs.clone();
+        }
+        let pools = [
+            (PoolType::IRONWOOD, &self.ironwood),
+            (PoolType::ORCHARD, &self.orchard),
+        ];
+        let refs = pools.into_iter().flat_map(|(pool, notes)| {
+            (notes.iter())
+                .map(move |note| OutputRef::new(*note.txid(), pool, note.output_index().into()))
+        });
+        refs.collect()
+    }
+
+    /// Reserves its notes and stores it for [`Self::execute`] or [`sign_request`]. The caller
+    /// holds the wallet write lock.
+    pub(super) fn reserve(self, db: &mut WalletDatabase, db_path: &str) -> Result<u64, String> {
+        ensure_send_outside_upgrade_edge(&self.network, self.target_height)?;
+        let expiry = send_proposal_lock_expiry(&self.network, self.target_height);
+        let (inputs, flow) = (self.inputs(), &self.send_flow_id);
+        let (id, _) = reserve_proposal_inputs(db, db_path, self.network, inputs, expiry, flow)?;
+        let mut store = PROPOSAL_STORE
+            .lock()
+            .map_err(|e| format!("Lock proposal store: {e}"))?;
+        store.transfers.insert(id, self);
+        Ok(id)
+    }
+
+    /// Checks that `id` still reserves the notes for `owner`, and extends that to `expiry`.
+    /// The caller holds the wallet write lock.
+    pub(super) fn keep_reserved(
+        &self,
+        db: &mut WalletDatabase,
+        db_path: &str,
+        id: u64,
+        owner: Option<LockOwner>,
+        expiry: BlockHeight,
+    ) -> Result<LockOwner, String> {
+        let lock = stored_proposal_lock(id, &self.send_flow_id)?;
+        if lock.db_path != db_path || owner.is_some_and(|owner| owner != lock.owner) {
+            return Err("The reserved notes changed. Start again.".into());
+        }
+        db.lock_outputs(&self.inputs(), lock.owner, expiry)
+            .map_err(|e| format!("Keep the notes reserved: {e:?}"))?;
+        proposal_locks::update_expiry(db_path, lock.owner, expiry)?;
+        Ok(lock.owner)
+    }
+
+    /// Builds the transaction, on the newest block that the wallet and the server at
+    /// `channel` both have. Runs on a thread that may block.
+    fn prepare(
+        &self,
+        db: &mut WalletDatabase,
+        profile: &Profile,
+        channel: Channel,
+        expiry: BlockHeight,
+    ) -> Result<Prepared, String> {
+        let trees = Trees::new(self.network, channel);
+        let (anchor, paths) = trees.paths(db, Pool::Ironwood, &self.ironwood)?;
+        let inputs = (self.ironwood.iter().zip(&paths))
+            .map(|(note, path)| {
+                let note = *note.note();
+                let leaf = LegacyLeaf::from(&note);
+                let path = RecoveryPath::new(path.path().position(), leaf, siblings(path)?)
+                    .map_err(|e| e.to_string())?;
+                Ok(Input { note, path })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let target = Target {
+            anchor: H32(anchor.root),
+            expiry_height: expiry.into(),
+        };
+        if let Some(payment) = &self.payment {
+            let mut memo: Memo = [0; 512];
+            memo.copy_from_slice(payment.memo.as_array());
+            return profile.payment(target, &inputs, payment.recipient, payment.amount, memo);
+        }
+        if self.orchard.is_empty() {
+            return profile.key_switch(target, &inputs, None);
+        }
+        let (anchor, paths) = trees.paths(db, Pool::Orchard, &self.orchard)?;
+        let paths = paths
+            .iter()
+            .map(orchard_path)
+            .collect::<Result<Vec<_>, _>>()?;
+        let anchor = RecoveryAnchor::from_bytes(anchor.root);
+        profile.key_switch(target, &inputs, Some((anchor, &paths)))
+    }
+
+    /// Stores the finished transaction as sent, with its new notes. The caller holds the
+    /// wallet write lock.
+    fn store(
+        &self,
+        db: &mut WalletDatabase,
+        prepared: &Prepared,
+        proven: &Proven,
+    ) -> Result<TxId, String> {
+        let transaction = read_transaction(&proven.tx.encode(), BranchId::Nu9)
+            .map_err(|e| format!("Read the finished transaction: {e}"))?;
+        let made = prepared.built.iter().flat_map(|built| &built.outputs);
+        let memos = prepared.built.iter().flat_map(|built| &built.memos);
+        let outputs = (made.zip(memos).enumerate())
+            .filter(|(_, (note, _))| note.value().inner() > 0)
+            .map(|(index, (note, memo))| {
+                let paid =
+                    (self.payment.as_ref()).filter(|payment| payment.recipient == note.recipient());
+                let recipient = match paid {
+                    Some(payment) => Recipient::External {
+                        recipient_address: payment.address.clone(),
+                        output_pool: PoolType::IRONWOOD,
+                    },
+                    None => Recipient::InternalShielded {
+                        receiving_account: self.account,
+                        external_address: None,
+                        note: Box::new(WalletNote::Orchard {
+                            note: *note,
+                            pool: ValuePool::Ironwood,
+                        }),
+                    },
+                };
+                Ok(SentTransactionOutput::from_parts(
+                    index,
+                    recipient,
+                    Zatoshis::from_u64(note.value().inner()).map_err(|_| "Bad amount")?,
+                    Some(MemoBytes::from_bytes(memo).map_err(|e| e.to_string())?),
+                ))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let sent = SentTransaction::new(
+            &transaction,
+            time::OffsetDateTime::now_utc(),
+            self.target_height.into(),
+            self.account,
+            &outputs,
+            Zatoshis::from_u64(proven.tx.fee).map_err(|_| "Bad fee")?,
+            &[],
+        );
+        db.store_transactions_to_be_sent(&[sent])
+            .map_err(|e| format!("Store the transaction: {e}"))?;
+        Ok(transaction.txid())
+    }
+}
+
+/// The rehashed note trees, whose roots NU9 proofs refer to, as the server has them.
+pub(super) struct Trees<'a> {
+    network: WalletNetwork,
+    server: Ztreamer<'a>,
+}
+
+impl Trees<'_> {
+    /// The trees of the server at `channel`.
+    pub(super) fn new(network: WalletNetwork, channel: Channel) -> Self {
+        let name = match network {
+            WalletNetwork::Main => "Mainnet",
+            WalletNetwork::Test => "Testnet",
+            WalletNetwork::Regtest => "Regtest",
+        };
+        Self {
+            network,
+            server: Ztreamer::new(channel, name, RootTrust::TrustedEndpoint),
+        }
+    }
+
+    /// The newest anchor of `pool`'s tree, and the path of each of `notes` to it.
+    fn paths(
+        &self,
+        db: &mut WalletDatabase,
+        pool: Pool,
+        notes: &[Note],
+    ) -> Result<(TreeState, Vec<WalletPath>), String> {
+        let tree = self.newest(db, pool)?;
+        let positions = (notes.iter())
+            .map(|note| u64::from(note.note_commitment_tree_position()).try_into())
+            .collect::<Result<Vec<u32>, _>>()
+            .map_err(|_| "A note is past the end of its tree")?;
+        let paths = db
+            .get_recovery_paths(SectionLevel::PRODUCTION, pool, &positions, &tree)
+            .map_err(|e| format!("Read note tree paths: {e}"))?;
+        let paths = (paths.into_iter().zip(&positions))
+            .map(|(path, position)| {
+                path.filter(|path| path.root() == &tree.root && path.path().position() == *position)
+                    .ok_or("A note has no path in its tree yet. Try again in a minute.")
+            })
+            .collect::<Result<_, _>>()?;
+        Ok((tree, paths))
+    }
+
+    /// The newest anchor of `pool`'s tree, once the wallet's part of it is up to date. The
+    /// Sapling and Orchard trees stopped growing at NU9. Runs on a thread that may block.
+    pub(super) fn newest(&self, db: &mut WalletDatabase, pool: Pool) -> Result<TreeState, String> {
+        Handle::current().block_on(self.update(db, pool))
+    }
+
+    /// Updates the wallet's part of `pool`'s tree. This downloads between its writes, so it
+    /// doesn't hold the wallet write lock. Each write checks what it extends, so an update
+    /// that met a new block or another writer can start again.
+    async fn update(&self, db: &mut WalletDatabase, pool: Pool) -> Result<TreeState, String> {
+        let last_frozen_block = self
+            .network
+            .activation_height(NetworkUpgrade::Nu9)
+            .map(|height| u32::from(height) - 1)
+            .ok_or("The network has no NU9")?;
+        let mut attempt = 1;
+        loop {
+            let updated = match pool {
+                Pool::Ironwood => self.server.update_compact(&self.network, db, pool).await,
+                _ => {
+                    (self.server)
+                        .update_compact_frozen(&self.network, db, pool, last_frozen_block)
+                        .await
+                }
+            };
+            match updated {
+                Ok(tree) => return tree.ok_or_else(|| "The note tree is empty".into()),
+                Err(TreeError::Behind | TreeError::Wallet(_) | TreeError::Compact(_))
+                    if attempt < TREE_ATTEMPTS =>
+                {
+                    attempt += 1;
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                }
+                Err(error) => return Err(format!("Update the note tree: {error}")),
+            }
+        }
+    }
+}
+
+/// The siblings of `path`, from the leaf up.
+fn siblings<const N: usize>(path: &WalletPath) -> Result<[Option<[u8; 32]>; N], String> {
+    (path.path().siblings().try_into()).map_err(|_| "A note tree path has the wrong length".into())
+}
+
+/// The path of an Orchard note, whose leaf has the parts of its compact action.
+fn orchard_path(path: &WalletPath) -> Result<OrchardRecoveryPath, String> {
+    let malformed = || "An Orchard leaf is malformed".to_owned();
+    let field = |start: usize| -> Option<[u8; 32]> {
+        path.leaf()
+            .as_bytes()
+            .get(start..start + 32)?
+            .try_into()
+            .ok()
+    };
+    let action = (|| {
+        Some(CompactAction::from_parts(
+            Option::from(Nullifier::from_bytes(&field(32)?))?,
+            Option::from(ExtractedNoteCommitment::from_bytes(&field(0)?))?,
+            EphemeralKeyBytes(field(64)?),
+            path.leaf().as_bytes().get(96..)?.try_into().ok()?,
+        ))
+    })()
+    .ok_or_else(malformed)?;
+    OrchardRecoveryPath::new(path.path().position(), &action, siblings(path)?).ok_or_else(malformed)
+}
+
+/// Takes the reserved transaction `id` out of the proposal store, so that nothing makes it
+/// twice. `None` if `id` is an ordinary proposal.
+pub(in super::super) fn claim(id: u64, send_flow_id: &str) -> Result<Option<Transfer>, String> {
+    proposal_locks::require_active_session()?;
+    let mut store = PROPOSAL_STORE
+        .lock()
+        .map_err(|e| format!("Lock proposal store: {e}"))?;
+    match store.transfers.get(&id) {
+        Some(transfer) if transfer.send_flow_id != send_flow_id => Err("Send flow mismatch".into()),
+        _ => Ok(store.transfers.remove(&id)),
+    }
+}
+
+/// The payload that a Keystone answers to approve the reserved transaction `id`, or `None` if
+/// `id` is an ordinary proposal. Building it takes a few seconds the first time.
+pub(crate) async fn sign_request(
+    db_path: &str,
+    lightwalletd_url: &str,
+    id: u64,
+    send_flow_id: &str,
+) -> Result<Option<Vec<u8>>, String> {
+    let Some(transfer) = peek(id, send_flow_id)? else {
+        return Ok(None);
+    };
+    if let Some(unsigned) = &transfer.unsigned {
+        return Ok(Some(unsigned.prepared.request()));
+    }
+    let profile = keystone::profile(db_path, transfer.account)?
+        .ok_or("The Keystone hasn't shared this account's new keys")?;
+    let unsigned = transfer.build(db_path, lightwalletd_url, id, profile);
+    let unsigned = Arc::new(unsigned.await?);
+    let request = unsigned.prepared.request();
+    let mut store = PROPOSAL_STORE
+        .lock()
+        .map_err(|e| format!("Lock proposal store: {e}"))?;
+    let stored = store.transfers.get_mut(&id).ok_or("Proposal not found")?;
+    stored.unsigned = Some(unsigned);
+    Ok(Some(request))
+}
+
+/// Finishes the reserved transaction `id` with the Keystone's `reply` to [`sign_request`],
+/// stores it, and sends it. `None` if `id` is an ordinary proposal.
+pub(crate) async fn finish(
+    db_path: &str,
+    lightwalletd_url: &str,
+    id: u64,
+    send_flow_id: &str,
+    reply: &[u8],
+) -> Result<Option<ExecuteProposalResult>, WalletFailure> {
+    let Some(transfer) = claim(id, send_flow_id)? else {
+        return Ok(None);
+    };
+    let made = async {
+        let unsigned = (transfer.unsigned.clone()).ok_or("The Keystone wasn't asked yet")?;
+        let response = Response::decode(reply)?;
+        let approve = |prepared: &Prepared| prepared.check(&response).map(|()| response);
+        transfer.make(db_path, id, unsigned, approve).await
+    };
+    let made = made.await;
+    let sent = transfer.settle(db_path, lightwalletd_url, id, made).await;
+    sent.map(Some)
+}
+
+/// The reserved transaction `id`, which stays in the proposal store. `None` if `id` is an
+/// ordinary proposal.
+fn peek(id: u64, send_flow_id: &str) -> Result<Option<Transfer>, String> {
+    let store = PROPOSAL_STORE
+        .lock()
+        .map_err(|e| format!("Lock proposal store: {e}"))?;
+    match store.transfers.get(&id) {
+        Some(transfer) if transfer.send_flow_id != send_flow_id => Err("Send flow mismatch".into()),
+        transfer => Ok(transfer.cloned()),
+    }
+}
+
+impl Transfer {
+    /// Makes the transaction with the seed of a software account, stores it, and sends it.
+    pub(in super::super) async fn execute(
+        self,
+        db_path: &str,
+        lightwalletd_url: &str,
+        id: u64,
+        load_seed: impl FnOnce(WalletNetwork, AccountUuid) -> Result<SecretVec<u8>, String>,
+    ) -> Result<ExecuteProposalResult, WalletFailure> {
+        let made = async {
+            let seed = load_seed(self.network, self.account)?;
+            let (device, index) = device(db_path, self.network, self.account, &seed)?;
+            if let Some(withdrawal) = &self.sapling {
+                let keys = RecoveryKeys::from_seed(&self.network, seed.expose_secret(), index)
+                    .ok_or("The seed has no recovery keys")?;
+                let new = device.profile().new_fvk().clone();
+                return (self.withdraw(db_path, lightwalletd_url, id, withdrawal, keys, new)).await;
+            }
+            let profile = device.profile().clone();
+            let unsigned = self.build(db_path, lightwalletd_url, id, profile).await?;
+            let approve = move |prepared: &Prepared| {
+                let answer = device.answer(&prepared.request(), circuits())?;
+                Response::decode(&answer.response)
+            };
+            self.make(db_path, id, Arc::new(unsigned), approve).await
+        };
+        let made = made.await;
+        self.settle(db_path, lightwalletd_url, id, made).await
+    }
+
+    /// Builds the transaction for the live chain, and reserves its notes until it expires.
+    async fn build(
+        &self,
+        db_path: &str,
+        lightwalletd_url: &str,
+        id: u64,
+        profile: Profile,
+    ) -> Result<Unsigned, String> {
+        let network = self.network;
+        let expiry = live_context(lightwalletd_url, network, self.target_height)
+            .await?
+            .expiry_height;
+        let owner = with_wallet_db_write_lock("key_switch.keep_reserved", || {
+            let mut db = open_wallet_db(db_path, network)?;
+            self.keep_reserved(&mut db, db_path, id, None, expiry)
+        })?;
+        let channel = open_lwd_transport(lightwalletd_url)
+            .await
+            .map_err(|e| format!("Connect to the note tree server: {e}"))?;
+        let (transfer, db_path) = (self.clone(), db_path.to_owned());
+        let built = tokio::task::spawn_blocking(move || {
+            let mut db = open_wallet_db(&db_path, network)?;
+            let prepared = transfer.prepare(&mut db, &profile, channel, expiry)?;
+            Ok(Unsigned {
+                prepared,
+                profile,
+                owner,
+                expiry,
+            })
+        });
+        built
+            .await
+            .map_err(|e| format!("Build the transaction: {e}"))?
+    }
+
+    /// Proves the transaction that `approve` approves, and stores it. The proofs take a while,
+    /// so they are made without the wallet write lock, on a thread that may block.
+    async fn make(
+        &self,
+        db_path: &str,
+        id: u64,
+        unsigned: Arc<Unsigned>,
+        approve: impl FnOnce(&Prepared) -> Result<Response, String> + Send + 'static,
+    ) -> Result<TxId, String> {
+        let (transfer, db_path) = (self.clone(), db_path.to_owned());
+        let made = tokio::task::spawn_blocking(move || {
+            let prepared = &unsigned.prepared;
+            let proven = prepared.prove(approve(prepared)?, circuits());
+            // The proving key takes hundreds of megabytes that nothing else needs.
+            circuits().release();
+            let proven = proven?;
+            with_wallet_db_write_lock("key_switch.store", || {
+                let mut db = open_wallet_db(&db_path, transfer.network)?;
+                let (owner, expiry) = (Some(unsigned.owner), unsigned.expiry);
+                transfer.keep_reserved(&mut db, &db_path, id, owner, expiry)?;
+                db.set_switched_ironwood_key(transfer.account, unsigned.profile.new_fvk())
+                    .map_err(|e| format!("Store the account's new keys: {e}"))?;
+                transfer.store(&mut db, prepared, &proven)
+            })
+        });
+        made.await.map_err(|e| format!("Make the proofs: {e}"))?
+    }
+
+    /// Sends the transaction that was `made` and stored, or frees its notes if it wasn't.
+    async fn settle(
+        &self,
+        db_path: &str,
+        lightwalletd_url: &str,
+        id: u64,
+        made: Result<TxId, String>,
+    ) -> Result<ExecuteProposalResult, WalletFailure> {
+        let settled = finish_stored_proposal(id, &self.send_flow_id, made.is_err());
+        let txid = match (made, settled) {
+            (Ok(txid), settled) => {
+                if let Err(error) = settled {
+                    log::warn!("key switch: stored, but its reservation is left over: {error}");
+                }
+                txid
+            }
+            (Err(error), Ok(())) => return Err(error.into()),
+            (Err(error), Err(cleanup)) => {
+                return Err(format!(
+                    "{error}; additionally failed to release proposal inputs: {cleanup}"
+                )
+                .into())
+            }
+        };
+        let txids = [txid];
+        let sent =
+            broadcast_created_transactions(db_path, lightwalletd_url, self.network, &txids, "send");
+        Ok(sent.await.into_execute_result())
+    }
+}
+
+/// The keys of a software account, from its wallet's `seed`, and its place in that wallet.
+pub(super) fn device(
+    db_path: &str,
+    network: WalletNetwork,
+    account: AccountUuid,
+    seed: &SecretVec<u8>,
+) -> Result<(Device, zip32::AccountId), String> {
+    let account = open_wallet_db_for_read(db_path, network)?
+        .get_account(account)
+        .map_err(|e| e.to_string())?
+        .ok_or("Account not found")?;
+    let derivation = account
+        .source()
+        .key_derivation()
+        .ok_or("No key derivation")?;
+    let index = derivation.account_index();
+    let keys = keys::unified_spending_key_for_account(network, seed, index.into())?;
+    let device = Device::new(*keys.orchard())?;
+    let viewed = account.ufvk().and_then(|ufvk| ufvk.orchard());
+    if viewed.map(|fvk| fvk.to_bytes()) != Some(device.profile().old_fvk().to_bytes()) {
+        return Err("The seed does not belong to this account".into());
+    }
+    Ok((device, index))
+}

@@ -772,6 +772,31 @@ mod tests {
         }
     }
 
+    /// The wallet takes a key switch approval only for the transaction it asked about.
+    #[test]
+    fn an_approval_is_for_one_transaction() {
+        let device = Device::from_seed(&[7; 32]).unwrap();
+        let (tx, draft) = sample(device.profile(), KEY_SWITCH_INPUTS, payload_hashes());
+        let prover = KeySwitchAuthKey::new().unwrap();
+        let answer = device.answer(&request(&tx, &draft, &[]), &prover).unwrap();
+        let approval = Response::decode(&answer.response).unwrap();
+        let prepared = |expiry_height| {
+            let tx = Transaction {
+                expiry_height,
+                ..tx.clone()
+            };
+            crate::build::Prepared {
+                sighash: tx.sighash(),
+                built: Vec::new(),
+                orchard: Vec::new(),
+                tx,
+                opening: None,
+            }
+        };
+        assert_eq!(prepared(tx.expiry_height).check(&approval), Ok(()));
+        assert!(prepared(tx.expiry_height + 1).check(&approval).is_err());
+    }
+
     /// The device refuses old Orchard notes that it can't account for, and any in a payment.
     #[test]
     fn device_refuses_orchard_notes_that_do_not_match() {

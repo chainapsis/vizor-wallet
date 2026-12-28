@@ -234,18 +234,28 @@ pub(super) async fn live_send_context(
     hardware: bool,
 ) -> Result<LiveSendContext, WalletFailure> {
     let min_target_height = BlockHeight::from(proposal.min_target_height());
+    let live = live_context(lightwalletd_url, network, min_target_height).await?;
+    if hardware {
+        live.payment
+            .require_device_support()
+            .map_err(|e| e.to_string())?;
+    }
+    refuse_sapling_deposit_after_nu8(&live.network, proposal)?;
+    Ok(live)
+}
+
+/// The branch and expiry height of a transaction that was proposed for
+/// `min_target_height`, from the live chain tip.
+pub(super) async fn live_context(
+    lightwalletd_url: &str,
+    network: WalletNetwork,
+    min_target_height: BlockHeight,
+) -> Result<LiveSendContext, String> {
     let resolved = sync_engine::resolve_send_network(lightwalletd_url, network, |pending| {
         send_precedes_upgrade(network, min_target_height, pending)
     })
     .await
     .map_err(|e| format!("Read live chain tip before transaction construction: {e}"))?;
-    if hardware {
-        resolved
-            .payment
-            .require_device_support()
-            .map_err(|e| e.to_string())?;
-    }
-    refuse_sapling_deposit_after_nu8(&resolved.network, proposal)?;
     let expiry_height =
         send_expiry_height_for_live_tip(&resolved.network, min_target_height, resolved.tip_height)?;
     let expiry_height = resolved.checked_expiry(min_target_height, expiry_height)?;
@@ -1161,6 +1171,19 @@ fn propose_send_with_request(
     if send_flow_id.is_empty() {
         return Err("Send flow id is required".to_string().into());
     }
+    if let Some((account, to_address, amount_zatoshi, memo)) =
+        request.from_new_keys(db_path, network, account_uuid)?
+    {
+        return super::key_switch::propose_payment(
+            db_path,
+            network,
+            account,
+            send_flow_id,
+            to_address,
+            amount_zatoshi,
+            memo,
+        );
+    }
 
     with_wallet_db_write_lock("send.propose_send", || {
         super::proposal_locks::require_active_session()?;
@@ -1325,6 +1348,17 @@ fn estimate_fee_with_request(
     account_uuid: &str,
     request: SendRequest<'_>,
 ) -> Result<u64, WalletFailure> {
+    if let Some((account, to_address, amount_zatoshi, _)) =
+        request.from_new_keys(db_path, network, account_uuid)?
+    {
+        return super::key_switch::estimate_payment_fee(
+            db_path,
+            network,
+            account,
+            to_address,
+            amount_zatoshi,
+        );
+    }
     let db = open_wallet_db_for_read(db_path, network)?;
     let account_id = parse_account_uuid(account_uuid)?;
     let (proposal, _) = propose_request(
@@ -1359,7 +1393,32 @@ enum SendRequest<'a> {
     PaymentLinkBatch(&'a [(String, u64)]),
 }
 
-impl SendRequest<'_> {
+impl<'a> SendRequest<'a> {
+    /// The payment to make from the account's new keys: the account, recipient, amount and
+    /// memo. `None` if the account has not switched to them.
+    fn from_new_keys(
+        self,
+        db_path: &str,
+        network: WalletNetwork,
+        account_uuid: &str,
+    ) -> Result<Option<(AccountUuid, &'a str, u64, Option<&'a str>)>, String> {
+        let account = parse_account_uuid(account_uuid)?;
+        if !super::key_switch::has_switched(db_path, network, account)? {
+            return Ok(None);
+        }
+        match self {
+            Self::Single {
+                to_address,
+                amount_zatoshi,
+                memo_str,
+            } => Ok(Some((account, to_address, amount_zatoshi, memo_str))),
+            Self::SwapFunding { .. } => Err("Your new keys can't fund a swap yet".into()),
+            Self::PaymentLinkBatch(_) => Err(format!(
+                "{PAYMENT_LINK_BATCH_REJECTION_PREFIX}can't be funded from your new keys yet."
+            )),
+        }
+    }
+
     fn build(self) -> Result<TransactionRequest, String> {
         match self {
             Self::SwapFunding {
@@ -1436,8 +1495,7 @@ fn propose_request(
         _ => None,
     };
     let migration_locks = super::migration::locked_migration_note_refs(db_path, account_uuid)?;
-    let orchard_reserved_for_migration =
-        super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)?;
+    let orchard_reserved_for_migration = orchard_is_reserved(db, db_path, account_uuid, network)?;
     let limits = super::tx_limits::tx_limits_for_account(db, account_id)?;
     let spend_policy = request.spend_policy(orchard_reserved_for_migration);
     let propose = |transaction_request: TransactionRequest, tx_version: Option<TxVersion>| {
@@ -1517,7 +1575,6 @@ pub(crate) fn estimate_send_max(
         memo_str,
         SendPurpose::Ordinary,
     )
-    .map_err(Into::into)
 }
 
 pub(crate) fn estimate_send_max_for_purpose(
@@ -1527,19 +1584,23 @@ pub(crate) fn estimate_send_max_for_purpose(
     to_address: &str,
     memo_str: Option<&str>,
     purpose: SendPurpose,
-) -> Result<SendMaxEstimateResult, String> {
-    let mut db = open_wallet_db_for_read(db_path, network)?;
+) -> Result<SendMaxEstimateResult, WalletFailure> {
     let account_id = parse_account_uuid(account_uuid)?;
+    if super::key_switch::has_switched(db_path, network, account_id)? {
+        return super::key_switch::estimate_largest_payment(
+            db_path, network, account_id, to_address,
+        );
+    }
+    let mut db = open_wallet_db_for_read(db_path, network)?;
     if purpose == SendPurpose::PaymentLinkClaim {
         if let Some(source) = gift_card_input::CardInput::load(&db, db_path, account_id)? {
-            return source.estimate_max(network, to_address, memo_str);
+            return Ok(source.estimate_max(network, to_address, memo_str)?);
         }
     }
     // librustzcash's max-spend proposal path no longer takes a proposed tx
     // version: the version (and its fee shape) is decided when the PCZT is
     // created, so the quote stays aligned with what `propose_send` can build.
-    let orchard_reserved_for_migration =
-        super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)?;
+    let orchard_reserved_for_migration = orchard_is_reserved(&db, db_path, account_uuid, network)?;
     let spend_pools = ordinary_send_spend_pools(orchard_reserved_for_migration);
     let proposal = build_send_max_proposal(
         &mut db,
@@ -1580,6 +1641,7 @@ pub(crate) fn estimate_send_max_for_purpose(
         }
         send_max_attempt(proposed)
     })
+    .map_err(Into::into)
 }
 
 /// The selector's answer to a send-max amount: the estimate of the proposal,
@@ -2123,6 +2185,11 @@ where
             .execute(lightwalletd_url, load_seed)
             .await
             .map_err(Into::into);
+    }
+    if let Some(transfer) = super::key_switch::claim(proposal_id, send_flow_id)? {
+        return transfer
+            .execute(db_path, lightwalletd_url, proposal_id, load_seed)
+            .await;
     }
     let stored = consume_stored_proposal(
         proposal_id,
@@ -5105,6 +5172,18 @@ fn select_send_proposal(
     Ok(result)
 }
 
+/// Whether ordinary transactions must leave the account's Orchard notes alone: a migration
+/// has them, or only a key switch can spend them since NU9.
+pub(super) fn orchard_is_reserved(
+    db: &WalletDatabase,
+    db_path: &str,
+    account_uuid: &str,
+    network: WalletNetwork,
+) -> Result<bool, String> {
+    Ok(super::key_switch::target_height(db, network)?.is_some()
+        || super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)?)
+}
+
 /// Never Sapling: the pool is closing, so its notes leave only through
 /// [`super::pool_migration`], and no shown balance counts them.
 pub(super) fn ordinary_send_spend_pools(
@@ -7919,7 +7998,7 @@ pub(super) async fn broadcast_created_transactions(
 fn validate_raw_tx_bytes_for_broadcast(raw_tx: &[u8]) -> Result<(), String> {
     super::tx_limits::validate_serialized_tx_bytes(
         raw_tx.len(),
-        super::tx_limits::TX_SIZE_BYTES_MAX,
+        super::key_switch::relay_limit(raw_tx).unwrap_or(super::tx_limits::TX_SIZE_BYTES_MAX),
     )
     .map_err(|size_error| format!("Broadcast rejected: {size_error}"))
 }

@@ -405,7 +405,6 @@ pub(crate) fn validate_serialized_tx_bytes(
     raw_tx_len: usize,
     tx_size_bytes_max: u32,
 ) -> Result<(), String> {
-    assert!(tx_size_bytes_max <= TX_SIZE_BYTES_MAX);
     if raw_tx_len > tx_size_bytes_max as usize {
         let raw_tx_bytes = u32::try_from(raw_tx_len).unwrap_or(u32::MAX);
         let exceeded = TxLimitExceeded {

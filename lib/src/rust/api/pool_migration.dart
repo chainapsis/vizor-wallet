@@ -10,8 +10,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 /// The transactions that move the account's spendable balance now, in the
 /// order they are sent. Empty when nothing it holds in the source pool can be
-/// moved, including on hardware accounts. `crossing` is
-/// "sapling_to_ironwood".
+/// moved. That includes Sapling funds of a hardware account, and a key switch on
+/// a Ledger. `crossing` is "sapling_to_ironwood" or "old_keys_to_new_keys".
 Future<List<PoolMigrationBatch>> getPoolMigrationPlan({
   required String dbPath,
   required String network,
@@ -52,15 +52,22 @@ class PoolMigrationBatch {
   final BigInt feeZatoshi;
   final int noteCount;
 
+  /// The amount that anyone can read off the blockchain, or zero.
+  final BigInt publicZatoshi;
+
   const PoolMigrationBatch({
     required this.inputZatoshi,
     required this.feeZatoshi,
     required this.noteCount,
+    required this.publicZatoshi,
   });
 
   @override
   int get hashCode =>
-      inputZatoshi.hashCode ^ feeZatoshi.hashCode ^ noteCount.hashCode;
+      inputZatoshi.hashCode ^
+      feeZatoshi.hashCode ^
+      noteCount.hashCode ^
+      publicZatoshi.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -69,7 +76,8 @@ class PoolMigrationBatch {
           runtimeType == other.runtimeType &&
           inputZatoshi == other.inputZatoshi &&
           feeZatoshi == other.feeZatoshi &&
-          noteCount == other.noteCount;
+          noteCount == other.noteCount &&
+          publicZatoshi == other.publicZatoshi;
 }
 
 class PoolMigrationBatchProposal {

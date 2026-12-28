@@ -1452,6 +1452,56 @@ fn golden_orchard_to_ironwood_transition_is_a_migration() {
     );
 }
 
+/// A key switch is one migration from the old keys, whichever pools its notes were in, and
+/// also in a wallet restored from its words, which has no record of making it.
+#[test]
+fn golden_key_switch_is_one_migration_from_the_old_keys() {
+    let mut lines = vec![];
+    for (pools, restored) in [
+        (&[Pool::Ironwood][..], false),
+        (&[Pool::Orchard, Pool::Ironwood], false),
+        (&[Pool::Ironwood], true),
+    ] {
+        let mut w = wallet();
+        let inputs: Vec<_> = (pools.iter())
+            .map(|&pool| w.fund(w.a, pool, 1_000_000))
+            .collect();
+        let value = 1_000_000 * inputs.len() as u64 - 20_000;
+        let created = (!restored).then_some(CREATED);
+        let tx = w.tx(0xb6, Some(190), created, Some(20_000));
+        for input in inputs {
+            w.spend(input, tx);
+        }
+        w.recv(tx, Pool::Ironwood, 0, w.a, value, Recv::Int, None);
+        w.conn
+            .execute(
+                "UPDATE ironwood_received_notes SET switched_recipient = zeroblob(43)
+                 WHERE transaction_id = ?1",
+                [tx],
+            )
+            .unwrap();
+        if !restored {
+            w.sent(tx, Pool::Ironwood, 0, w.a, Some(w.a), None, value, None);
+        }
+        let history = w.history(w.a, None);
+        let row = history
+            .iter()
+            .find(|row| tag(&row.txid_hex) == "b6")
+            .unwrap();
+        assert_eq!(row.migration_source_pool.as_deref(), Some("old_keys"));
+        lines.extend(w.rows(w.a, &[0xb6]));
+    }
+    check(
+        "rows",
+        lines,
+        r#"
+            b6 migration 980000 pool=ironwood/- fee=Known:20000 incl=0 complete=1 prov=0 mined=190 delta=-20000 t=0
+            b6 migration 1980000 pool=ironwood/- fee=Known:20000 incl=0 complete=1 prov=0 mined=190 delta=-20000 t=0
+            b6 migration 980000 pool=ironwood/- fee=Known:20000 incl=0 complete=0 prov=0 mined=190 delta=-20000 t=0
+        "#,
+    );
+}
+
 /// Was `history_hides_change_only_internal_tx`.
 #[test]
 fn golden_change_only_transaction_is_hidden() {

@@ -9,8 +9,7 @@ use key_switch::{
     wire::{self, Response},
 };
 use orchard::{
-    circuit::KeySwitchOrchardWitness,
-    hardware_wallet::{TrapdoorSecret, KEY_SWITCH_ORCHARD_INPUTS},
+    hardware_wallet::TrapdoorSecret,
     keys::{FullViewingKey, Scope},
     note_encryption::OrchardDomain,
     Address, Note,
@@ -267,22 +266,13 @@ impl Phone {
         notes.sort_by_key(|owned| std::cmp::Reverse(owned.value()));
         let batch = KeySwitchBatch::next(notes.len(), old.len());
         notes.truncate(batch.ironwood_notes());
-        let mut witnesses = Vec::new();
-        if let Some(tree) = &tree {
-            let proofs = old.chunks(KEY_SWITCH_ORCHARD_INPUTS);
-            for notes in proofs.take(batch.orchard) {
-                let paths = notes.iter().map(|note| tree.path(note.position));
-                let paths = paths.collect::<Option<Vec<_>>>();
-                witnesses.push(KeySwitchOrchardWitness::new(
-                    profile.old_fvk().clone(),
-                    tree.anchor(),
-                    &paths.ok_or("note not in the Orchard tree")?,
-                    rand::rng(),
-                )?);
-            }
-        }
-        let orchard = tree.filter(|_| !witnesses.is_empty());
-        let orchard = orchard.map(|tree| (tree.anchor(), witnesses));
+        let old = old.iter().take(batch.orchard_notes());
+        let paths = (tree.iter())
+            .flat_map(|tree| old.clone().map(|note| tree.path(note.position)))
+            .collect::<Option<Vec<_>>>()
+            .ok_or("note not in the Orchard tree")?;
+        let orchard = tree.filter(|_| !paths.is_empty());
+        let orchard = orchard.map(|tree| (tree.anchor(), &paths[..]));
         profile.key_switch(chain.target(), &chain.inputs(&notes)?, orchard)
     }
 

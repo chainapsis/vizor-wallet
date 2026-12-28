@@ -6,8 +6,9 @@
 use orchard::{
     circuit::{
         ironwood_joinsplit::{BonsaiAuthorization, JoinSplitWitness},
-        KeyCommitment, KeyCommitmentExtra, KeyCommitmentTrapdoor, KeySwitchOrchardWitness,
-        RecoveryAnchor, RecoveryPath,
+        KeyCommitment, KeyCommitmentExtra, KeyCommitmentTrapdoor, KeySwitchAuthKey,
+        KeySwitchAuthProof, KeySwitchOrchardWitness, OrchardRecoveryPath, RecoveryAnchor,
+        RecoveryPath,
     },
     hardware_wallet::{KEY_SWITCH_INPUTS, KEY_SWITCH_ORCHARD_INPUTS},
     keys::{FullViewingKey, Scope},
@@ -131,6 +132,24 @@ impl Prepared {
         .encode()
     }
 
+    /// Checks that `response` approves this key switch and not another, like the one before
+    /// it. Proving a payment checks its signature.
+    pub fn check(&self, response: &Response) -> Result<(), String> {
+        let Response::KeySwitch { auth_proof } = response else {
+            return Ok(());
+        };
+        let commitment = *self.tx.kind.commitment().ok_or("not a key switch")?;
+        let proof = KeySwitchAuthProof::from_bytes(auth_proof.clone());
+        KeySwitchAuthKey::new()?
+            .verify(
+                &KeyCommitment::from_bytes(commitment),
+                &self.sighash,
+                &proof,
+            )
+            .then_some(())
+            .ok_or_else(|| "The signature is for another transaction".into())
+    }
+
     /// The transaction with its proofs, once `response` approves it.
     pub fn prove(&self, response: Response, circuits: &Circuits) -> Result<Proven, String> {
         match response {
@@ -241,16 +260,23 @@ pub struct Proven {
 }
 
 impl Profile {
-    /// Builds a key switch of the Ironwood notes `inputs`, and of the old Orchard notes of
-    /// each witness in `orchard`, whose paths lead to its anchor. All of it goes to the
-    /// wallet's new change address. See [`KeySwitchBatch`] for how many notes fit.
+    /// Builds a key switch of the Ironwood notes `inputs`, and of the old Orchard notes with
+    /// the paths in `orchard`, which lead to its anchor. All of it goes to the wallet's new
+    /// change address. See [`KeySwitchBatch`] for how many notes fit.
     pub fn key_switch(
         &self,
         target: Target,
         inputs: &[Input],
-        orchard: Option<(RecoveryAnchor, Vec<KeySwitchOrchardWitness>)>,
+        orchard: Option<(RecoveryAnchor, &[OrchardRecoveryPath])>,
     ) -> Result<Prepared, String> {
-        let bundle = orchard.as_ref().map(|(anchor, witnesses)| OrchardBundle {
+        let mut witnesses = Vec::new();
+        if let Some((anchor, paths)) = orchard {
+            for paths in paths.chunks(KEY_SWITCH_ORCHARD_INPUTS) {
+                let (old, rng) = (self.old.clone(), rand::rng());
+                witnesses.push(KeySwitchOrchardWitness::new(old, anchor, paths, rng)?);
+            }
+        }
+        let bundle = orchard.map(|(anchor, _)| OrchardBundle {
             spends: witnesses
                 .iter()
                 .map(|witness| OrchardSpend::new(&witness.nullifiers(), witness.value_balance()))
@@ -259,7 +285,7 @@ impl Profile {
             proofs: Vec::new(),
         });
         let mut prepared = self.key_switch_of(target, inputs, bundle)?;
-        prepared.orchard = orchard.map_or_else(Vec::new, |(_, witnesses)| witnesses);
+        prepared.orchard = witnesses;
         Ok(prepared)
     }
 

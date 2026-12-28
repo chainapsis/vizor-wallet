@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `active_sync_account`, `api_broadcast_notices`, `api_proposal_result`, `api_send_max_result`, `api_transaction_info`, `catch`, `enhance_pir_enabled`, `fetch_block_time`, `migration_status_from_balance`, `near_swap_privacy_enabled`, `parse_network_and_migrate`, `payment_link_batch_pairs`, `require_bonsai_funding`, `run_full_sync_internal`, `to_wallet_action_sigs`, `to_wallet_migration_schedule`, `to_wallet_signed_messages`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `MempoolObserverState`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Set the desired sync mode. 0=none, 1=foreground, 2=background.
 /// The running sync loop checks this each batch and exits if mismatched.
@@ -1640,7 +1640,8 @@ Future<BigInt> estimateSwapFundingFee({
   amountZatoshi: amountZatoshi,
 );
 
-/// Discover indexed Quantum-Safe receipts. A false result asks the unlocked signer for keys.
+/// Discover indexed Quantum-Safe receipts. A false result asks the unlocked signer for keys,
+/// which include a software account's new Ironwood keys from NU9 on.
 /// Seed material is optional and zeroized on every path.
 Future<bool> refreshBonsaiAccount({
   required String dbPath,
@@ -1695,16 +1696,46 @@ Future<void> bonsaiKeystoneProvision({
 /// when the proposal is an ordinary one, as every proposal is without `bonsai-hardware`.
 /// With `signed_pczt`, the payload Keystone signed first, returns instead the second
 /// payload of a payment to a TEX address, or `None` for any other payment.
+///
+/// A key switch or a payment from new keys returns its own payload, built on the newest block
+/// of `lightwalletd_url`.
 Future<Uint8List?> bonsaiKeystoneSignRequest({
   required String dbPath,
+  required String lightwalletdUrl,
   required BigInt proposalId,
   required String sendFlowId,
   Uint8List? signedPczt,
 }) => RustLib.instance.api.crateApiSyncBonsaiKeystoneSignRequest(
   dbPath: dbPath,
+  lightwalletdUrl: lightwalletdUrl,
   proposalId: proposalId,
   sendFlowId: sendFlowId,
   signedPczt: signedPczt,
+);
+
+/// The `zcash-pczt` payload that asks a Keystone for the account's new keys, which its key
+/// switches and later payments need, or `None` when the wallet has them.
+Future<Uint8List?> keystoneNewKeysRequest({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+}) => RustLib.instance.api.crateApiSyncKeystoneNewKeysRequest(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+);
+
+/// Stores the new keys from the Keystone's reply to [`keystone_new_keys_request`].
+Future<void> storeKeystoneNewKeys({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required List<int> reply,
+}) => RustLib.instance.api.crateApiSyncStoreKeystoneNewKeys(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  reply: reply,
 );
 
 /// How long the Keystone takes to sign a reviewed Quantum-Safe proposal and Vizor to scan
@@ -1723,6 +1754,9 @@ Future<ApiKeystoneSigningTime?> bonsaiKeystoneSigningTime({
 /// Stores and broadcasts a Quantum-Safe payment from the PCZT Keystone signed for
 /// [`bonsai_keystone_sign_request`]. A payment to a TEX address also needs
 /// `payment_pczt`, the PCZT Keystone signed second.
+///
+/// The reply to the payload of a key switch or a payment from new keys goes in
+/// `signed_pczt`.
 Future<ExecuteProposalResult> bonsaiKeystoneFinish({
   required String dbPath,
   required String lightwalletdUrl,
@@ -2307,6 +2341,10 @@ enum ApiWalletErrorCode {
   /// A payment into Sapling after NU8, which consensus refuses. Retrying
   /// cannot help; the recipient needs another address.
   saplingDepositAfterNu8,
+
+  /// A payment from an account's new keys to an address without a shielded
+  /// receiver. The recipient needs another address.
+  newKeysNeedShieldedRecipient,
 
   /// A Quantum-Safe payment needing more coins than the account's hardware
   /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
@@ -3601,6 +3639,33 @@ class NoteConsolidationStatus {
           poolName == other.poolName;
 }
 
+/// The funds at an account's old addresses once NU9 has replaced their keys.
+class OldKeysBalance {
+  final BigInt spendable;
+  final BigInt pending;
+
+  /// Whether the account has received funds at its new addresses.
+  final bool switched;
+
+  const OldKeysBalance({
+    required this.spendable,
+    required this.pending,
+    required this.switched,
+  });
+
+  @override
+  int get hashCode => spendable.hashCode ^ pending.hashCode ^ switched.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OldKeysBalance &&
+          runtimeType == other.runtimeType &&
+          spendable == other.spendable &&
+          pending == other.pending &&
+          switched == other.switched;
+}
+
 class OrchardMigrationImmediatePlan {
   final BigInt totalInputZatoshi;
   final BigInt feeZatoshi;
@@ -4756,15 +4821,20 @@ class WalletBalance {
   /// Notes at or below the ZIP-317 marginal fee, excluded from normal spendability.
   final BigInt uneconomicValue;
 
-  /// Sum of the shielded balances an ordinary send can spend. Use this for
+  /// The shielded balance an ordinary send can spend. Use this for
   /// "available to send".
   final BigInt spendable;
+
+  /// The funds that need a key switch, part of `orchard` and `ironwood`. Null
+  /// before NU9.
+  final OldKeysBalance? oldKeys;
 
   /// Sum of owner-locked balances. Like `spendable` and `total`, without
   /// Sapling, which only a pool migration spends and shows.
   final BigInt locked;
 
-  /// Sum of spendable + locked + pending balances, transparent included.
+  /// Sum of the balances of every pool but Sapling, locked and pending
+  /// amounts included.
   final BigInt total;
 
   /// The pending value that waits only on confirmations, by pool and
@@ -4804,6 +4874,7 @@ class WalletBalance {
     required this.valuePendingSpendability,
     required this.uneconomicValue,
     required this.spendable,
+    this.oldKeys,
     required this.locked,
     required this.total,
     required this.pendingSpendable,
@@ -4838,6 +4909,7 @@ class WalletBalance {
       valuePendingSpendability.hashCode ^
       uneconomicValue.hashCode ^
       spendable.hashCode ^
+      oldKeys.hashCode ^
       locked.hashCode ^
       total.hashCode ^
       pendingSpendable.hashCode ^
@@ -4874,6 +4946,7 @@ class WalletBalance {
           valuePendingSpendability == other.valuePendingSpendability &&
           uneconomicValue == other.uneconomicValue &&
           spendable == other.spendable &&
+          oldKeys == other.oldKeys &&
           locked == other.locked &&
           total == other.total &&
           pendingSpendable == other.pendingSpendable &&

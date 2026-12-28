@@ -1,9 +1,13 @@
-//! One-step moves of an account's balance from one shielded pool to another.
+//! One-step moves of an account's balance from one shielded pool to another, or from its old
+//! keys to its new ones.
 //!
 //! A proposed batch is an ordinary proposal: run it with `execute_proposal`,
 //! or release it with `discard_proposal`.
 
-use crate::wallet::sync::pool_migration::{self, PoolCrossing};
+use crate::wallet::sync::{
+    key_switch,
+    pool_migration::{self, PoolCrossing},
+};
 
 use super::{sync::parse_network_and_migrate, wallet::catch};
 
@@ -13,6 +17,8 @@ pub struct PoolMigrationBatch {
     pub input_zatoshi: u64,
     pub fee_zatoshi: u64,
     pub note_count: u32,
+    /// The amount that anyone can read off the blockchain, or zero.
+    pub public_zatoshi: u64,
 }
 
 pub struct PoolMigrationBatchProposal {
@@ -29,14 +35,15 @@ impl From<pool_migration::PoolMigrationBatch> for PoolMigrationBatch {
             input_zatoshi: batch.input_zatoshi,
             fee_zatoshi: batch.fee_zatoshi,
             note_count: batch.note_count,
+            public_zatoshi: batch.public_zatoshi,
         }
     }
 }
 
 /// The transactions that move the account's spendable balance now, in the
 /// order they are sent. Empty when nothing it holds in the source pool can be
-/// moved, including on hardware accounts. `crossing` is
-/// "sapling_to_ironwood".
+/// moved. That includes Sapling funds of a hardware account, and a key switch on
+/// a Ledger. `crossing` is "sapling_to_ironwood" or "old_keys_to_new_keys".
 pub fn get_pool_migration_plan(
     db_path: String,
     network: String,
@@ -45,12 +52,12 @@ pub fn get_pool_migration_plan(
 ) -> Result<Vec<PoolMigrationBatch>, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
-        let plan = pool_migration::get_pool_migration_plan(
-            &db_path,
-            network,
-            &account_uuid,
-            PoolCrossing::parse(&crossing)?,
-        )?;
+        let plan = if crossing == key_switch::MIGRATION {
+            key_switch::get_plan(&db_path, network, &account_uuid)?
+        } else {
+            let crossing = PoolCrossing::parse(&crossing)?;
+            pool_migration::get_pool_migration_plan(&db_path, network, &account_uuid, crossing)?
+        };
         Ok(plan.into_iter().map(Into::into).collect())
     })
 }
@@ -69,15 +76,26 @@ pub fn propose_pool_migration_batch(
 ) -> Result<PoolMigrationBatchProposal, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
-        let proposal = pool_migration::propose_pool_migration_batch(
-            &db_path,
-            network,
-            &account_uuid,
-            PoolCrossing::parse(&crossing)?,
-            &send_flow_id,
-            approved_input_zatoshi,
-            approved_fee_zatoshi,
-        )?;
+        let proposal = if crossing == key_switch::MIGRATION {
+            key_switch::propose(
+                &db_path,
+                network,
+                &account_uuid,
+                &send_flow_id,
+                approved_input_zatoshi,
+                approved_fee_zatoshi,
+            )?
+        } else {
+            pool_migration::propose_pool_migration_batch(
+                &db_path,
+                network,
+                &account_uuid,
+                PoolCrossing::parse(&crossing)?,
+                &send_flow_id,
+                approved_input_zatoshi,
+                approved_fee_zatoshi,
+            )?
+        };
         Ok(PoolMigrationBatchProposal {
             proposal_id: proposal.proposal_id,
             input_zatoshi: proposal.batch.input_zatoshi,
