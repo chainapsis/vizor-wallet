@@ -1,0 +1,2921 @@
+{
+  "binding_proof": {
+    "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+    "member_count": 2,
+    "members": [
+      {
+        "ordinal": 0,
+        "request_digest": "a6cb0c804cea1f11fc5abeb2a70fb27e27cca70e7c3c1f299e8f3950403669c0",
+        "request_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "review_hash": "ff027f8a16e0a678c401a22b6074631d147d85eaaa47a79bc264a12a1da4e769"
+      },
+      {
+        "ordinal": 1,
+        "request_digest": "34ae93913df7f1356c67bb76d5a17e4990ec657d4b8423b3abade30f7b46a550",
+        "request_id": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+        "review_hash": "464bcd004ccc9efbce3687be4d3f204948e467a46f36567b290afacba31f4585"
+      }
+    ],
+    "network": "mainnet",
+    "operation_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "request_digest": "8a2f352ba07c82a9840cf64b690cb19e05c2ed3e6eed7b75ea7a7554b455aaa3",
+    "review_binding": "e705be233f8e8c9b11e78a67b0029f62602d3e5e82a3d3dfd02960e3c5e4a723"
+  },
+  "cases": [
+    {
+      "id": "valid",
+      "review": {
+        "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+        "content": {
+          "change_index_unusual": false,
+          "fee_above_standard": false,
+          "fee_zat": 20000,
+          "members": [
+            {
+              "amounts": {
+                "change_zat": 640000,
+                "destination_zat": 350000,
+                "unlisted_change_zat": 640000
+              },
+              "change_index_unusual": false,
+              "ordinal": 0,
+              "review": {
+                "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+                "action_counts": [
+                  {
+                    "actions": 0,
+                    "pool": "transparent"
+                  },
+                  {
+                    "actions": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "actions": 2,
+                    "pool": "ironwood"
+                  }
+                ],
+                "change_index_unusual": false,
+                "consensus_branch_id": 933566043,
+                "conventional_fee_zat": 10000,
+                "effect_hash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "expiry_height": 3428203,
+                "external_debit_zat": 360000,
+                "external_payment_zat": 350000,
+                "fee_above_standard": false,
+                "fee_overpay_zat": 0,
+                "fee_zat": 10000,
+                "inputs": [
+                  {
+                    "action_index": 0,
+                    "address_source": "standard",
+                    "authorization": "preauthorized_dummy",
+                    "nullifier": "f6891a0346a2dfc8951ef37abd3907b29bff0dacb9886a1797028ff29f6a9b1b",
+                    "pool": "ironwood",
+                    "randomized_key": "61e1808e354385db85c1073b411fdb109d7e64682493ffcf3b5ec9fb66b2b6aa",
+                    "value_zat": 0
+                  },
+                  {
+                    "action_index": 1,
+                    "address_source": "standard",
+                    "authorization": "required",
+                    "nullifier": "6a4a081cd85ee6ca12164a10b6fe8aa92d2a50b0354c702c7f9f8678c99a1e27",
+                    "pool": "ironwood",
+                    "randomized_key": "eb1dcdac35bb26c2cada5d00a399a34c45fe3588315661f658bd56cd959e512f",
+                    "value_zat": 1000000
+                  }
+                ],
+                "network": "mainnet",
+                "opaque_zero_outputs": [],
+                "outputs": [
+                  {
+                    "action_index": 0,
+                    "address": "u1n7w2h597jtxxlw9vsj7x402kz6m4mnph4nvm9qyl7yhal7xc3wn74zd7mnh8nnrmycmn0z88qewhpn4r24wxl30pd4mvej6xrujqvzz2",
+                    "address_kind": "unified",
+                    "amount_zat": 640000,
+                    "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "empty",
+                    "pool": "ironwood",
+                    "receiver_hex": "42cb233f4170901522452911d3a11fec739b81f4dbaf7d4004570cdf1b1363c93091afabf7ca3aa1a92780",
+                    "receiver_kind": "orchard",
+                    "role": "owned_internal"
+                  },
+                  {
+                    "action_index": 1,
+                    "address": "u1gwuuzf0njqmmchen89d9smsr2m733rcwv9vl5f49vjnf8p5dqvrwhtmymtnhka8y2lqts08nvkdmwcj4m93guskzdxmexmqgruey8a5h",
+                    "address_kind": "unified",
+                    "amount_zat": 350000,
+                    "memo_hex": "496e646570656e64656e74207061796d656e7420320000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "text",
+                    "pool": "ironwood",
+                    "receiver_hex": "c712b8806ee74a274da5a3a6c57a580d21372c2b793f56583999a21a1871cc600f270a66d72498a2318a1f",
+                    "receiver_kind": "orchard",
+                    "role": "external_payment"
+                  }
+                ],
+                "pool_balances": [
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "input_zat": 1000000,
+                    "net_zat": 10000,
+                    "output_zat": 990000,
+                    "pool": "ironwood"
+                  },
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "transparent"
+                  }
+                ],
+                "quantum_safe_inputs": [],
+                "request_digest": "a6cb0c804cea1f11fc5abeb2a70fb27e27cca70e7c3c1f299e8f3950403669c0",
+                "request_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+                "required_signatures": [
+                  {
+                    "action_index": 1,
+                    "pool": "ironwood"
+                  }
+                ],
+                "resource_usage": {
+                  "required_signatures": 1,
+                  "review_protobuf_bytes": 1815,
+                  "signer_pczt_bytes": 1333,
+                  "total_actions": 2
+                },
+                "review_hash": "ff027f8a16e0a678c401a22b6074631d147d85eaaa47a79bc264a12a1da4e769",
+                "schema_version": 1,
+                "scope": {
+                  "kind": "single"
+                },
+                "shielded_sighash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "transaction_version": 6,
+                "transparent_inputs": []
+              }
+            },
+            {
+              "amounts": {
+                "change_zat": 890000,
+                "destination_zat": 100000,
+                "unlisted_change_zat": 890000
+              },
+              "change_index_unusual": false,
+              "ordinal": 1,
+              "review": {
+                "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+                "action_counts": [
+                  {
+                    "actions": 0,
+                    "pool": "transparent"
+                  },
+                  {
+                    "actions": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "actions": 2,
+                    "pool": "ironwood"
+                  }
+                ],
+                "change_index_unusual": false,
+                "consensus_branch_id": 933566043,
+                "conventional_fee_zat": 10000,
+                "effect_hash": "2bd947caadf8a170a204ed77be98d5a0a7693282fa3b35bb7ffd7dc534e993cf",
+                "expiry_height": 3428203,
+                "external_debit_zat": 110000,
+                "external_payment_zat": 100000,
+                "fee_above_standard": false,
+                "fee_overpay_zat": 0,
+                "fee_zat": 10000,
+                "inputs": [
+                  {
+                    "action_index": 0,
+                    "address_source": "standard",
+                    "authorization": "required",
+                    "nullifier": "1ceb539eea23a55722e7d205ddde1c9316a4eebfd9843b36067b39f8da2a823c",
+                    "pool": "ironwood",
+                    "randomized_key": "5c23081a64a4f80599b9257496a67c5f10001199669d1b60d0949454c0dca984",
+                    "value_zat": 1000000
+                  },
+                  {
+                    "action_index": 1,
+                    "address_source": "standard",
+                    "authorization": "preauthorized_dummy",
+                    "nullifier": "70349c8d84c5f0add9d284fe55f70ac8a1b8970d0c33c61c8fad39481f6b472d",
+                    "pool": "ironwood",
+                    "randomized_key": "5e432d747b23954ebf2649b7ec54ffae882f96565310a8fd209dab4019283d28",
+                    "value_zat": 0
+                  }
+                ],
+                "network": "mainnet",
+                "opaque_zero_outputs": [],
+                "outputs": [
+                  {
+                    "action_index": 0,
+                    "address": "u120szge242mmwk4uk6umw55hqzm7gvhl8kw5vepvjxch9ccrdwa0lrrjscn96shfgern3wssl9mug9t5e39l88xglv2yawnh9uvp0x5z2",
+                    "address_kind": "unified",
+                    "amount_zat": 890000,
+                    "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "empty",
+                    "pool": "ironwood",
+                    "receiver_hex": "d1e5c571f8ef07dcd0d0adaafe84b3f32a57458475b8c2495cf536837eae8082c532d70194705344e7508e",
+                    "receiver_kind": "orchard",
+                    "role": "owned_internal"
+                  },
+                  {
+                    "action_index": 1,
+                    "address": "u1a03mla07lms967eqhyrav7447449ratdg0afsufk304pxf4w8xnvj383p0a9qstpqmmu84mn5yjmsa3yz2759lk78qdcmla4jqvh32lp",
+                    "address_kind": "unified",
+                    "amount_zat": 100000,
+                    "memo_hex": "496e646570656e64656e74207061796d656e7420330000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "text",
+                    "pool": "ironwood",
+                    "receiver_hex": "8fdc5c61fcdb344209cc1177ba063fa1c33d5a8e61df5c5f151c900253a746791184c68f605e6b98464799",
+                    "receiver_kind": "orchard",
+                    "role": "external_payment"
+                  }
+                ],
+                "pool_balances": [
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "input_zat": 1000000,
+                    "net_zat": 10000,
+                    "output_zat": 990000,
+                    "pool": "ironwood"
+                  },
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "transparent"
+                  }
+                ],
+                "quantum_safe_inputs": [],
+                "request_digest": "34ae93913df7f1356c67bb76d5a17e4990ec657d4b8423b3abade30f7b46a550",
+                "request_id": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+                "required_signatures": [
+                  {
+                    "action_index": 0,
+                    "pool": "ironwood"
+                  }
+                ],
+                "resource_usage": {
+                  "required_signatures": 1,
+                  "review_protobuf_bytes": 1815,
+                  "signer_pczt_bytes": 1333,
+                  "total_actions": 2
+                },
+                "review_hash": "464bcd004ccc9efbce3687be4d3f204948e467a46f36567b290afacba31f4585",
+                "schema_version": 1,
+                "scope": {
+                  "kind": "single"
+                },
+                "shielded_sighash": "2bd947caadf8a170a204ed77be98d5a0a7693282fa3b35bb7ffd7dc534e993cf",
+                "transaction_version": 6,
+                "transparent_inputs": []
+              }
+            }
+          ],
+          "pools": [
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "transparent"
+            },
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "orchard"
+            },
+            {
+              "external_output_zat": 450000,
+              "input_zat": 2000000,
+              "net_zat": "470000",
+              "owned_output_zat": 1530000,
+              "pool": "ironwood"
+            }
+          ],
+          "presentation": {
+            "action": "send",
+            "external_outgoing_zat": 450000,
+            "headline_zat": 450000,
+            "recipient_count": 2,
+            "unlisted_change_zat": 1530000
+          },
+          "total_leaving_zat": 470000,
+          "verified_intermediates": []
+        },
+        "member_count": 2,
+        "network": "mainnet",
+        "operation_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "profile": "signing_request",
+        "projected_response_geometry": {
+          "canonical_bytes": 286,
+          "fragment_count": 1,
+          "max_qr_side": null,
+          "qr_payload_bytes": null
+        },
+        "purpose": "payment",
+        "request_digest": "8a2f352ba07c82a9840cf64b690cb19e05c2ed3e6eed7b75ea7a7554b455aaa3",
+        "review_binding": "e705be233f8e8c9b11e78a67b0029f62602d3e5e82a3d3dfd02960e3c5e4a723",
+        "schema_version": 1
+      },
+      "status": 0
+    },
+    {
+      "id": "wrong_member_schema",
+      "review": {
+        "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+        "content": {
+          "change_index_unusual": false,
+          "fee_above_standard": false,
+          "fee_zat": 20000,
+          "members": [
+            {
+              "amounts": {
+                "change_zat": 640000,
+                "destination_zat": 350000,
+                "unlisted_change_zat": 640000
+              },
+              "change_index_unusual": false,
+              "ordinal": 0,
+              "review": {
+                "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+                "action_counts": [
+                  {
+                    "actions": 0,
+                    "pool": "transparent"
+                  },
+                  {
+                    "actions": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "actions": 2,
+                    "pool": "ironwood"
+                  }
+                ],
+                "change_index_unusual": false,
+                "consensus_branch_id": 933566043,
+                "conventional_fee_zat": 10000,
+                "effect_hash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "expiry_height": 3428203,
+                "external_debit_zat": 360000,
+                "external_payment_zat": 350000,
+                "fee_above_standard": false,
+                "fee_overpay_zat": 0,
+                "fee_zat": 10000,
+                "inputs": [
+                  {
+                    "action_index": 0,
+                    "address_source": "standard",
+                    "authorization": "preauthorized_dummy",
+                    "nullifier": "f6891a0346a2dfc8951ef37abd3907b29bff0dacb9886a1797028ff29f6a9b1b",
+                    "pool": "ironwood",
+                    "randomized_key": "61e1808e354385db85c1073b411fdb109d7e64682493ffcf3b5ec9fb66b2b6aa",
+                    "value_zat": 0
+                  },
+                  {
+                    "action_index": 1,
+                    "address_source": "standard",
+                    "authorization": "required",
+                    "nullifier": "6a4a081cd85ee6ca12164a10b6fe8aa92d2a50b0354c702c7f9f8678c99a1e27",
+                    "pool": "ironwood",
+                    "randomized_key": "eb1dcdac35bb26c2cada5d00a399a34c45fe3588315661f658bd56cd959e512f",
+                    "value_zat": 1000000
+                  }
+                ],
+                "network": "mainnet",
+                "opaque_zero_outputs": [],
+                "outputs": [
+                  {
+                    "action_index": 0,
+                    "address": "u1n7w2h597jtxxlw9vsj7x402kz6m4mnph4nvm9qyl7yhal7xc3wn74zd7mnh8nnrmycmn0z88qewhpn4r24wxl30pd4mvej6xrujqvzz2",
+                    "address_kind": "unified",
+                    "amount_zat": 640000,
+                    "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "empty",
+                    "pool": "ironwood",
+                    "receiver_hex": "42cb233f4170901522452911d3a11fec739b81f4dbaf7d4004570cdf1b1363c93091afabf7ca3aa1a92780",
+                    "receiver_kind": "orchard",
+                    "role": "owned_internal"
+                  },
+                  {
+                    "action_index": 1,
+                    "address": "u1gwuuzf0njqmmchen89d9smsr2m733rcwv9vl5f49vjnf8p5dqvrwhtmymtnhka8y2lqts08nvkdmwcj4m93guskzdxmexmqgruey8a5h",
+                    "address_kind": "unified",
+                    "amount_zat": 350000,
+                    "memo_hex": "496e646570656e64656e74207061796d656e7420320000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "text",
+                    "pool": "ironwood",
+                    "receiver_hex": "c712b8806ee74a274da5a3a6c57a580d21372c2b793f56583999a21a1871cc600f270a66d72498a2318a1f",
+                    "receiver_kind": "orchard",
+                    "role": "external_payment"
+                  }
+                ],
+                "pool_balances": [
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "input_zat": 1000000,
+                    "net_zat": 10000,
+                    "output_zat": 990000,
+                    "pool": "ironwood"
+                  },
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "transparent"
+                  }
+                ],
+                "quantum_safe_inputs": [],
+                "request_digest": "a6cb0c804cea1f11fc5abeb2a70fb27e27cca70e7c3c1f299e8f3950403669c0",
+                "request_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+                "required_signatures": [
+                  {
+                    "action_index": 1,
+                    "pool": "ironwood"
+                  }
+                ],
+                "resource_usage": {
+                  "required_signatures": 1,
+                  "review_protobuf_bytes": 1815,
+                  "signer_pczt_bytes": 1333,
+                  "total_actions": 2
+                },
+                "review_hash": "ff027f8a16e0a678c401a22b6074631d147d85eaaa47a79bc264a12a1da4e769",
+                "schema_version": 99,
+                "scope": {
+                  "kind": "single"
+                },
+                "shielded_sighash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "transaction_version": 6,
+                "transparent_inputs": []
+              }
+            },
+            {
+              "amounts": {
+                "change_zat": 890000,
+                "destination_zat": 100000,
+                "unlisted_change_zat": 890000
+              },
+              "change_index_unusual": false,
+              "ordinal": 1,
+              "review": {
+                "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+                "action_counts": [
+                  {
+                    "actions": 0,
+                    "pool": "transparent"
+                  },
+                  {
+                    "actions": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "actions": 2,
+                    "pool": "ironwood"
+                  }
+                ],
+                "change_index_unusual": false,
+                "consensus_branch_id": 933566043,
+                "conventional_fee_zat": 10000,
+                "effect_hash": "2bd947caadf8a170a204ed77be98d5a0a7693282fa3b35bb7ffd7dc534e993cf",
+                "expiry_height": 3428203,
+                "external_debit_zat": 110000,
+                "external_payment_zat": 100000,
+                "fee_above_standard": false,
+                "fee_overpay_zat": 0,
+                "fee_zat": 10000,
+                "inputs": [
+                  {
+                    "action_index": 0,
+                    "address_source": "standard",
+                    "authorization": "required",
+                    "nullifier": "1ceb539eea23a55722e7d205ddde1c9316a4eebfd9843b36067b39f8da2a823c",
+                    "pool": "ironwood",
+                    "randomized_key": "5c23081a64a4f80599b9257496a67c5f10001199669d1b60d0949454c0dca984",
+                    "value_zat": 1000000
+                  },
+                  {
+                    "action_index": 1,
+                    "address_source": "standard",
+                    "authorization": "preauthorized_dummy",
+                    "nullifier": "70349c8d84c5f0add9d284fe55f70ac8a1b8970d0c33c61c8fad39481f6b472d",
+                    "pool": "ironwood",
+                    "randomized_key": "5e432d747b23954ebf2649b7ec54ffae882f96565310a8fd209dab4019283d28",
+                    "value_zat": 0
+                  }
+                ],
+                "network": "mainnet",
+                "opaque_zero_outputs": [],
+                "outputs": [
+                  {
+                    "action_index": 0,
+                    "address": "u120szge242mmwk4uk6umw55hqzm7gvhl8kw5vepvjxch9ccrdwa0lrrjscn96shfgern3wssl9mug9t5e39l88xglv2yawnh9uvp0x5z2",
+                    "address_kind": "unified",
+                    "amount_zat": 890000,
+                    "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "empty",
+                    "pool": "ironwood",
+                    "receiver_hex": "d1e5c571f8ef07dcd0d0adaafe84b3f32a57458475b8c2495cf536837eae8082c532d70194705344e7508e",
+                    "receiver_kind": "orchard",
+                    "role": "owned_internal"
+                  },
+                  {
+                    "action_index": 1,
+                    "address": "u1a03mla07lms967eqhyrav7447449ratdg0afsufk304pxf4w8xnvj383p0a9qstpqmmu84mn5yjmsa3yz2759lk78qdcmla4jqvh32lp",
+                    "address_kind": "unified",
+                    "amount_zat": 100000,
+                    "memo_hex": "496e646570656e64656e74207061796d656e7420330000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "text",
+                    "pool": "ironwood",
+                    "receiver_hex": "8fdc5c61fcdb344209cc1177ba063fa1c33d5a8e61df5c5f151c900253a746791184c68f605e6b98464799",
+                    "receiver_kind": "orchard",
+                    "role": "external_payment"
+                  }
+                ],
+                "pool_balances": [
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "input_zat": 1000000,
+                    "net_zat": 10000,
+                    "output_zat": 990000,
+                    "pool": "ironwood"
+                  },
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "transparent"
+                  }
+                ],
+                "quantum_safe_inputs": [],
+                "request_digest": "34ae93913df7f1356c67bb76d5a17e4990ec657d4b8423b3abade30f7b46a550",
+                "request_id": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+                "required_signatures": [
+                  {
+                    "action_index": 0,
+                    "pool": "ironwood"
+                  }
+                ],
+                "resource_usage": {
+                  "required_signatures": 1,
+                  "review_protobuf_bytes": 1815,
+                  "signer_pczt_bytes": 1333,
+                  "total_actions": 2
+                },
+                "review_hash": "464bcd004ccc9efbce3687be4d3f204948e467a46f36567b290afacba31f4585",
+                "schema_version": 1,
+                "scope": {
+                  "kind": "single"
+                },
+                "shielded_sighash": "2bd947caadf8a170a204ed77be98d5a0a7693282fa3b35bb7ffd7dc534e993cf",
+                "transaction_version": 6,
+                "transparent_inputs": []
+              }
+            }
+          ],
+          "pools": [
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "transparent"
+            },
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "orchard"
+            },
+            {
+              "external_output_zat": 450000,
+              "input_zat": 2000000,
+              "net_zat": "470000",
+              "owned_output_zat": 1530000,
+              "pool": "ironwood"
+            }
+          ],
+          "presentation": {
+            "action": "send",
+            "external_outgoing_zat": 450000,
+            "headline_zat": 450000,
+            "recipient_count": 2,
+            "unlisted_change_zat": 1530000
+          },
+          "total_leaving_zat": 470000,
+          "verified_intermediates": []
+        },
+        "member_count": 2,
+        "network": "mainnet",
+        "operation_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "profile": "signing_request",
+        "projected_response_geometry": {
+          "canonical_bytes": 286,
+          "fragment_count": 1,
+          "max_qr_side": null,
+          "qr_payload_bytes": null
+        },
+        "purpose": "payment",
+        "request_digest": "8a2f352ba07c82a9840cf64b690cb19e05c2ed3e6eed7b75ea7a7554b455aaa3",
+        "review_binding": "e705be233f8e8c9b11e78a67b0029f62602d3e5e82a3d3dfd02960e3c5e4a723",
+        "schema_version": 1
+      },
+      "status": 0
+    },
+    {
+      "id": "wrong_binding",
+      "review": {
+        "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+        "content": {
+          "change_index_unusual": false,
+          "fee_above_standard": false,
+          "fee_zat": 20000,
+          "members": [
+            {
+              "amounts": {
+                "change_zat": 640000,
+                "destination_zat": 350000,
+                "unlisted_change_zat": 640000
+              },
+              "change_index_unusual": false,
+              "ordinal": 0,
+              "review": {
+                "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+                "action_counts": [
+                  {
+                    "actions": 0,
+                    "pool": "transparent"
+                  },
+                  {
+                    "actions": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "actions": 2,
+                    "pool": "ironwood"
+                  }
+                ],
+                "change_index_unusual": false,
+                "consensus_branch_id": 933566043,
+                "conventional_fee_zat": 10000,
+                "effect_hash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "expiry_height": 3428203,
+                "external_debit_zat": 360000,
+                "external_payment_zat": 350000,
+                "fee_above_standard": false,
+                "fee_overpay_zat": 0,
+                "fee_zat": 10000,
+                "inputs": [
+                  {
+                    "action_index": 0,
+                    "address_source": "standard",
+                    "authorization": "preauthorized_dummy",
+                    "nullifier": "f6891a0346a2dfc8951ef37abd3907b29bff0dacb9886a1797028ff29f6a9b1b",
+                    "pool": "ironwood",
+                    "randomized_key": "61e1808e354385db85c1073b411fdb109d7e64682493ffcf3b5ec9fb66b2b6aa",
+                    "value_zat": 0
+                  },
+                  {
+                    "action_index": 1,
+                    "address_source": "standard",
+                    "authorization": "required",
+                    "nullifier": "6a4a081cd85ee6ca12164a10b6fe8aa92d2a50b0354c702c7f9f8678c99a1e27",
+                    "pool": "ironwood",
+                    "randomized_key": "eb1dcdac35bb26c2cada5d00a399a34c45fe3588315661f658bd56cd959e512f",
+                    "value_zat": 1000000
+                  }
+                ],
+                "network": "mainnet",
+                "opaque_zero_outputs": [],
+                "outputs": [
+                  {
+                    "action_index": 0,
+                    "address": "u1n7w2h597jtxxlw9vsj7x402kz6m4mnph4nvm9qyl7yhal7xc3wn74zd7mnh8nnrmycmn0z88qewhpn4r24wxl30pd4mvej6xrujqvzz2",
+                    "address_kind": "unified",
+                    "amount_zat": 640000,
+                    "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "empty",
+                    "pool": "ironwood",
+                    "receiver_hex": "42cb233f4170901522452911d3a11fec739b81f4dbaf7d4004570cdf1b1363c93091afabf7ca3aa1a92780",
+                    "receiver_kind": "orchard",
+                    "role": "owned_internal"
+                  },
+                  {
+                    "action_index": 1,
+                    "address": "u1gwuuzf0njqmmchen89d9smsr2m733rcwv9vl5f49vjnf8p5dqvrwhtmymtnhka8y2lqts08nvkdmwcj4m93guskzdxmexmqgruey8a5h",
+                    "address_kind": "unified",
+                    "amount_zat": 350000,
+                    "memo_hex": "496e646570656e64656e74207061796d656e7420320000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "text",
+                    "pool": "ironwood",
+                    "receiver_hex": "c712b8806ee74a274da5a3a6c57a580d21372c2b793f56583999a21a1871cc600f270a66d72498a2318a1f",
+                    "receiver_kind": "orchard",
+                    "role": "external_payment"
+                  }
+                ],
+                "pool_balances": [
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "input_zat": 1000000,
+                    "net_zat": 10000,
+                    "output_zat": 990000,
+                    "pool": "ironwood"
+                  },
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "transparent"
+                  }
+                ],
+                "quantum_safe_inputs": [],
+                "request_digest": "a6cb0c804cea1f11fc5abeb2a70fb27e27cca70e7c3c1f299e8f3950403669c0",
+                "request_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+                "required_signatures": [
+                  {
+                    "action_index": 1,
+                    "pool": "ironwood"
+                  }
+                ],
+                "resource_usage": {
+                  "required_signatures": 1,
+                  "review_protobuf_bytes": 1815,
+                  "signer_pczt_bytes": 1333,
+                  "total_actions": 2
+                },
+                "review_hash": "ff027f8a16e0a678c401a22b6074631d147d85eaaa47a79bc264a12a1da4e769",
+                "schema_version": 1,
+                "scope": {
+                  "kind": "single"
+                },
+                "shielded_sighash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "transaction_version": 6,
+                "transparent_inputs": []
+              }
+            },
+            {
+              "amounts": {
+                "change_zat": 890000,
+                "destination_zat": 100000,
+                "unlisted_change_zat": 890000
+              },
+              "change_index_unusual": false,
+              "ordinal": 1,
+              "review": {
+                "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+                "action_counts": [
+                  {
+                    "actions": 0,
+                    "pool": "transparent"
+                  },
+                  {
+                    "actions": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "actions": 2,
+                    "pool": "ironwood"
+                  }
+                ],
+                "change_index_unusual": false,
+                "consensus_branch_id": 933566043,
+                "conventional_fee_zat": 10000,
+                "effect_hash": "2bd947caadf8a170a204ed77be98d5a0a7693282fa3b35bb7ffd7dc534e993cf",
+                "expiry_height": 3428203,
+                "external_debit_zat": 110000,
+                "external_payment_zat": 100000,
+                "fee_above_standard": false,
+                "fee_overpay_zat": 0,
+                "fee_zat": 10000,
+                "inputs": [
+                  {
+                    "action_index": 0,
+                    "address_source": "standard",
+                    "authorization": "required",
+                    "nullifier": "1ceb539eea23a55722e7d205ddde1c9316a4eebfd9843b36067b39f8da2a823c",
+                    "pool": "ironwood",
+                    "randomized_key": "5c23081a64a4f80599b9257496a67c5f10001199669d1b60d0949454c0dca984",
+                    "value_zat": 1000000
+                  },
+                  {
+                    "action_index": 1,
+                    "address_source": "standard",
+                    "authorization": "preauthorized_dummy",
+                    "nullifier": "70349c8d84c5f0add9d284fe55f70ac8a1b8970d0c33c61c8fad39481f6b472d",
+                    "pool": "ironwood",
+                    "randomized_key": "5e432d747b23954ebf2649b7ec54ffae882f96565310a8fd209dab4019283d28",
+                    "value_zat": 0
+                  }
+                ],
+                "network": "mainnet",
+                "opaque_zero_outputs": [],
+                "outputs": [
+                  {
+                    "action_index": 0,
+                    "address": "u120szge242mmwk4uk6umw55hqzm7gvhl8kw5vepvjxch9ccrdwa0lrrjscn96shfgern3wssl9mug9t5e39l88xglv2yawnh9uvp0x5z2",
+                    "address_kind": "unified",
+                    "amount_zat": 890000,
+                    "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "empty",
+                    "pool": "ironwood",
+                    "receiver_hex": "d1e5c571f8ef07dcd0d0adaafe84b3f32a57458475b8c2495cf536837eae8082c532d70194705344e7508e",
+                    "receiver_kind": "orchard",
+                    "role": "owned_internal"
+                  },
+                  {
+                    "action_index": 1,
+                    "address": "u1a03mla07lms967eqhyrav7447449ratdg0afsufk304pxf4w8xnvj383p0a9qstpqmmu84mn5yjmsa3yz2759lk78qdcmla4jqvh32lp",
+                    "address_kind": "unified",
+                    "amount_zat": 100000,
+                    "memo_hex": "496e646570656e64656e74207061796d656e7420330000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "text",
+                    "pool": "ironwood",
+                    "receiver_hex": "8fdc5c61fcdb344209cc1177ba063fa1c33d5a8e61df5c5f151c900253a746791184c68f605e6b98464799",
+                    "receiver_kind": "orchard",
+                    "role": "external_payment"
+                  }
+                ],
+                "pool_balances": [
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "input_zat": 1000000,
+                    "net_zat": 10000,
+                    "output_zat": 990000,
+                    "pool": "ironwood"
+                  },
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "transparent"
+                  }
+                ],
+                "quantum_safe_inputs": [],
+                "request_digest": "34ae93913df7f1356c67bb76d5a17e4990ec657d4b8423b3abade30f7b46a550",
+                "request_id": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+                "required_signatures": [
+                  {
+                    "action_index": 0,
+                    "pool": "ironwood"
+                  }
+                ],
+                "resource_usage": {
+                  "required_signatures": 1,
+                  "review_protobuf_bytes": 1815,
+                  "signer_pczt_bytes": 1333,
+                  "total_actions": 2
+                },
+                "review_hash": "464bcd004ccc9efbce3687be4d3f204948e467a46f36567b290afacba31f4585",
+                "schema_version": 1,
+                "scope": {
+                  "kind": "single"
+                },
+                "shielded_sighash": "2bd947caadf8a170a204ed77be98d5a0a7693282fa3b35bb7ffd7dc534e993cf",
+                "transaction_version": 6,
+                "transparent_inputs": []
+              }
+            }
+          ],
+          "pools": [
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "transparent"
+            },
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "orchard"
+            },
+            {
+              "external_output_zat": 450000,
+              "input_zat": 2000000,
+              "net_zat": "470000",
+              "owned_output_zat": 1530000,
+              "pool": "ironwood"
+            }
+          ],
+          "presentation": {
+            "action": "send",
+            "external_outgoing_zat": 450000,
+            "headline_zat": 450000,
+            "recipient_count": 2,
+            "unlisted_change_zat": 1530000
+          },
+          "total_leaving_zat": 470000,
+          "verified_intermediates": []
+        },
+        "member_count": 2,
+        "network": "mainnet",
+        "operation_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "profile": "signing_request",
+        "projected_response_geometry": {
+          "canonical_bytes": 286,
+          "fragment_count": 1,
+          "max_qr_side": null,
+          "qr_payload_bytes": null
+        },
+        "purpose": "payment",
+        "request_digest": "8a2f352ba07c82a9840cf64b690cb19e05c2ed3e6eed7b75ea7a7554b455aaa3",
+        "review_binding": "0705be233f8e8c9b11e78a67b0029f62602d3e5e82a3d3dfd02960e3c5e4a723",
+        "schema_version": 1
+      },
+      "status": 0
+    },
+    {
+      "id": "member_count",
+      "review": {
+        "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+        "content": {
+          "change_index_unusual": false,
+          "fee_above_standard": false,
+          "fee_zat": 20000,
+          "members": [
+            {
+              "amounts": {
+                "change_zat": 640000,
+                "destination_zat": 350000,
+                "unlisted_change_zat": 640000
+              },
+              "change_index_unusual": false,
+              "ordinal": 0,
+              "review": {
+                "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+                "action_counts": [
+                  {
+                    "actions": 0,
+                    "pool": "transparent"
+                  },
+                  {
+                    "actions": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "actions": 2,
+                    "pool": "ironwood"
+                  }
+                ],
+                "change_index_unusual": false,
+                "consensus_branch_id": 933566043,
+                "conventional_fee_zat": 10000,
+                "effect_hash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "expiry_height": 3428203,
+                "external_debit_zat": 360000,
+                "external_payment_zat": 350000,
+                "fee_above_standard": false,
+                "fee_overpay_zat": 0,
+                "fee_zat": 10000,
+                "inputs": [
+                  {
+                    "action_index": 0,
+                    "address_source": "standard",
+                    "authorization": "preauthorized_dummy",
+                    "nullifier": "f6891a0346a2dfc8951ef37abd3907b29bff0dacb9886a1797028ff29f6a9b1b",
+                    "pool": "ironwood",
+                    "randomized_key": "61e1808e354385db85c1073b411fdb109d7e64682493ffcf3b5ec9fb66b2b6aa",
+                    "value_zat": 0
+                  },
+                  {
+                    "action_index": 1,
+                    "address_source": "standard",
+                    "authorization": "required",
+                    "nullifier": "6a4a081cd85ee6ca12164a10b6fe8aa92d2a50b0354c702c7f9f8678c99a1e27",
+                    "pool": "ironwood",
+                    "randomized_key": "eb1dcdac35bb26c2cada5d00a399a34c45fe3588315661f658bd56cd959e512f",
+                    "value_zat": 1000000
+                  }
+                ],
+                "network": "mainnet",
+                "opaque_zero_outputs": [],
+                "outputs": [
+                  {
+                    "action_index": 0,
+                    "address": "u1n7w2h597jtxxlw9vsj7x402kz6m4mnph4nvm9qyl7yhal7xc3wn74zd7mnh8nnrmycmn0z88qewhpn4r24wxl30pd4mvej6xrujqvzz2",
+                    "address_kind": "unified",
+                    "amount_zat": 640000,
+                    "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "empty",
+                    "pool": "ironwood",
+                    "receiver_hex": "42cb233f4170901522452911d3a11fec739b81f4dbaf7d4004570cdf1b1363c93091afabf7ca3aa1a92780",
+                    "receiver_kind": "orchard",
+                    "role": "owned_internal"
+                  },
+                  {
+                    "action_index": 1,
+                    "address": "u1gwuuzf0njqmmchen89d9smsr2m733rcwv9vl5f49vjnf8p5dqvrwhtmymtnhka8y2lqts08nvkdmwcj4m93guskzdxmexmqgruey8a5h",
+                    "address_kind": "unified",
+                    "amount_zat": 350000,
+                    "memo_hex": "496e646570656e64656e74207061796d656e7420320000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "text",
+                    "pool": "ironwood",
+                    "receiver_hex": "c712b8806ee74a274da5a3a6c57a580d21372c2b793f56583999a21a1871cc600f270a66d72498a2318a1f",
+                    "receiver_kind": "orchard",
+                    "role": "external_payment"
+                  }
+                ],
+                "pool_balances": [
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "input_zat": 1000000,
+                    "net_zat": 10000,
+                    "output_zat": 990000,
+                    "pool": "ironwood"
+                  },
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "transparent"
+                  }
+                ],
+                "quantum_safe_inputs": [],
+                "request_digest": "a6cb0c804cea1f11fc5abeb2a70fb27e27cca70e7c3c1f299e8f3950403669c0",
+                "request_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+                "required_signatures": [
+                  {
+                    "action_index": 1,
+                    "pool": "ironwood"
+                  }
+                ],
+                "resource_usage": {
+                  "required_signatures": 1,
+                  "review_protobuf_bytes": 1815,
+                  "signer_pczt_bytes": 1333,
+                  "total_actions": 2
+                },
+                "review_hash": "ff027f8a16e0a678c401a22b6074631d147d85eaaa47a79bc264a12a1da4e769",
+                "schema_version": 1,
+                "scope": {
+                  "kind": "single"
+                },
+                "shielded_sighash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "transaction_version": 6,
+                "transparent_inputs": []
+              }
+            }
+          ],
+          "pools": [
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "transparent"
+            },
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "orchard"
+            },
+            {
+              "external_output_zat": 450000,
+              "input_zat": 2000000,
+              "net_zat": "470000",
+              "owned_output_zat": 1530000,
+              "pool": "ironwood"
+            }
+          ],
+          "presentation": {
+            "action": "send",
+            "external_outgoing_zat": 450000,
+            "headline_zat": 450000,
+            "recipient_count": 2,
+            "unlisted_change_zat": 1530000
+          },
+          "total_leaving_zat": 470000,
+          "verified_intermediates": []
+        },
+        "member_count": 2,
+        "network": "mainnet",
+        "operation_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "profile": "signing_request",
+        "projected_response_geometry": {
+          "canonical_bytes": 286,
+          "fragment_count": 1,
+          "max_qr_side": null,
+          "qr_payload_bytes": null
+        },
+        "purpose": "payment",
+        "request_digest": "8a2f352ba07c82a9840cf64b690cb19e05c2ed3e6eed7b75ea7a7554b455aaa3",
+        "review_binding": "e705be233f8e8c9b11e78a67b0029f62602d3e5e82a3d3dfd02960e3c5e4a723",
+        "schema_version": 1
+      },
+      "status": 0
+    },
+    {
+      "id": "member_order",
+      "review": {
+        "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+        "content": {
+          "change_index_unusual": false,
+          "fee_above_standard": false,
+          "fee_zat": 20000,
+          "members": [
+            {
+              "amounts": {
+                "change_zat": 890000,
+                "destination_zat": 100000,
+                "unlisted_change_zat": 890000
+              },
+              "change_index_unusual": false,
+              "ordinal": 1,
+              "review": {
+                "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+                "action_counts": [
+                  {
+                    "actions": 0,
+                    "pool": "transparent"
+                  },
+                  {
+                    "actions": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "actions": 2,
+                    "pool": "ironwood"
+                  }
+                ],
+                "change_index_unusual": false,
+                "consensus_branch_id": 933566043,
+                "conventional_fee_zat": 10000,
+                "effect_hash": "2bd947caadf8a170a204ed77be98d5a0a7693282fa3b35bb7ffd7dc534e993cf",
+                "expiry_height": 3428203,
+                "external_debit_zat": 110000,
+                "external_payment_zat": 100000,
+                "fee_above_standard": false,
+                "fee_overpay_zat": 0,
+                "fee_zat": 10000,
+                "inputs": [
+                  {
+                    "action_index": 0,
+                    "address_source": "standard",
+                    "authorization": "required",
+                    "nullifier": "1ceb539eea23a55722e7d205ddde1c9316a4eebfd9843b36067b39f8da2a823c",
+                    "pool": "ironwood",
+                    "randomized_key": "5c23081a64a4f80599b9257496a67c5f10001199669d1b60d0949454c0dca984",
+                    "value_zat": 1000000
+                  },
+                  {
+                    "action_index": 1,
+                    "address_source": "standard",
+                    "authorization": "preauthorized_dummy",
+                    "nullifier": "70349c8d84c5f0add9d284fe55f70ac8a1b8970d0c33c61c8fad39481f6b472d",
+                    "pool": "ironwood",
+                    "randomized_key": "5e432d747b23954ebf2649b7ec54ffae882f96565310a8fd209dab4019283d28",
+                    "value_zat": 0
+                  }
+                ],
+                "network": "mainnet",
+                "opaque_zero_outputs": [],
+                "outputs": [
+                  {
+                    "action_index": 0,
+                    "address": "u120szge242mmwk4uk6umw55hqzm7gvhl8kw5vepvjxch9ccrdwa0lrrjscn96shfgern3wssl9mug9t5e39l88xglv2yawnh9uvp0x5z2",
+                    "address_kind": "unified",
+                    "amount_zat": 890000,
+                    "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "empty",
+                    "pool": "ironwood",
+                    "receiver_hex": "d1e5c571f8ef07dcd0d0adaafe84b3f32a57458475b8c2495cf536837eae8082c532d70194705344e7508e",
+                    "receiver_kind": "orchard",
+                    "role": "owned_internal"
+                  },
+                  {
+                    "action_index": 1,
+                    "address": "u1a03mla07lms967eqhyrav7447449ratdg0afsufk304pxf4w8xnvj383p0a9qstpqmmu84mn5yjmsa3yz2759lk78qdcmla4jqvh32lp",
+                    "address_kind": "unified",
+                    "amount_zat": 100000,
+                    "memo_hex": "496e646570656e64656e74207061796d656e7420330000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "text",
+                    "pool": "ironwood",
+                    "receiver_hex": "8fdc5c61fcdb344209cc1177ba063fa1c33d5a8e61df5c5f151c900253a746791184c68f605e6b98464799",
+                    "receiver_kind": "orchard",
+                    "role": "external_payment"
+                  }
+                ],
+                "pool_balances": [
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "input_zat": 1000000,
+                    "net_zat": 10000,
+                    "output_zat": 990000,
+                    "pool": "ironwood"
+                  },
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "transparent"
+                  }
+                ],
+                "quantum_safe_inputs": [],
+                "request_digest": "34ae93913df7f1356c67bb76d5a17e4990ec657d4b8423b3abade30f7b46a550",
+                "request_id": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+                "required_signatures": [
+                  {
+                    "action_index": 0,
+                    "pool": "ironwood"
+                  }
+                ],
+                "resource_usage": {
+                  "required_signatures": 1,
+                  "review_protobuf_bytes": 1815,
+                  "signer_pczt_bytes": 1333,
+                  "total_actions": 2
+                },
+                "review_hash": "464bcd004ccc9efbce3687be4d3f204948e467a46f36567b290afacba31f4585",
+                "schema_version": 1,
+                "scope": {
+                  "kind": "single"
+                },
+                "shielded_sighash": "2bd947caadf8a170a204ed77be98d5a0a7693282fa3b35bb7ffd7dc534e993cf",
+                "transaction_version": 6,
+                "transparent_inputs": []
+              }
+            },
+            {
+              "amounts": {
+                "change_zat": 640000,
+                "destination_zat": 350000,
+                "unlisted_change_zat": 640000
+              },
+              "change_index_unusual": false,
+              "ordinal": 0,
+              "review": {
+                "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+                "action_counts": [
+                  {
+                    "actions": 0,
+                    "pool": "transparent"
+                  },
+                  {
+                    "actions": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "actions": 2,
+                    "pool": "ironwood"
+                  }
+                ],
+                "change_index_unusual": false,
+                "consensus_branch_id": 933566043,
+                "conventional_fee_zat": 10000,
+                "effect_hash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "expiry_height": 3428203,
+                "external_debit_zat": 360000,
+                "external_payment_zat": 350000,
+                "fee_above_standard": false,
+                "fee_overpay_zat": 0,
+                "fee_zat": 10000,
+                "inputs": [
+                  {
+                    "action_index": 0,
+                    "address_source": "standard",
+                    "authorization": "preauthorized_dummy",
+                    "nullifier": "f6891a0346a2dfc8951ef37abd3907b29bff0dacb9886a1797028ff29f6a9b1b",
+                    "pool": "ironwood",
+                    "randomized_key": "61e1808e354385db85c1073b411fdb109d7e64682493ffcf3b5ec9fb66b2b6aa",
+                    "value_zat": 0
+                  },
+                  {
+                    "action_index": 1,
+                    "address_source": "standard",
+                    "authorization": "required",
+                    "nullifier": "6a4a081cd85ee6ca12164a10b6fe8aa92d2a50b0354c702c7f9f8678c99a1e27",
+                    "pool": "ironwood",
+                    "randomized_key": "eb1dcdac35bb26c2cada5d00a399a34c45fe3588315661f658bd56cd959e512f",
+                    "value_zat": 1000000
+                  }
+                ],
+                "network": "mainnet",
+                "opaque_zero_outputs": [],
+                "outputs": [
+                  {
+                    "action_index": 0,
+                    "address": "u1n7w2h597jtxxlw9vsj7x402kz6m4mnph4nvm9qyl7yhal7xc3wn74zd7mnh8nnrmycmn0z88qewhpn4r24wxl30pd4mvej6xrujqvzz2",
+                    "address_kind": "unified",
+                    "amount_zat": 640000,
+                    "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "empty",
+                    "pool": "ironwood",
+                    "receiver_hex": "42cb233f4170901522452911d3a11fec739b81f4dbaf7d4004570cdf1b1363c93091afabf7ca3aa1a92780",
+                    "receiver_kind": "orchard",
+                    "role": "owned_internal"
+                  },
+                  {
+                    "action_index": 1,
+                    "address": "u1gwuuzf0njqmmchen89d9smsr2m733rcwv9vl5f49vjnf8p5dqvrwhtmymtnhka8y2lqts08nvkdmwcj4m93guskzdxmexmqgruey8a5h",
+                    "address_kind": "unified",
+                    "amount_zat": 350000,
+                    "memo_hex": "496e646570656e64656e74207061796d656e7420320000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "text",
+                    "pool": "ironwood",
+                    "receiver_hex": "c712b8806ee74a274da5a3a6c57a580d21372c2b793f56583999a21a1871cc600f270a66d72498a2318a1f",
+                    "receiver_kind": "orchard",
+                    "role": "external_payment"
+                  }
+                ],
+                "pool_balances": [
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "input_zat": 1000000,
+                    "net_zat": 10000,
+                    "output_zat": 990000,
+                    "pool": "ironwood"
+                  },
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "transparent"
+                  }
+                ],
+                "quantum_safe_inputs": [],
+                "request_digest": "a6cb0c804cea1f11fc5abeb2a70fb27e27cca70e7c3c1f299e8f3950403669c0",
+                "request_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+                "required_signatures": [
+                  {
+                    "action_index": 1,
+                    "pool": "ironwood"
+                  }
+                ],
+                "resource_usage": {
+                  "required_signatures": 1,
+                  "review_protobuf_bytes": 1815,
+                  "signer_pczt_bytes": 1333,
+                  "total_actions": 2
+                },
+                "review_hash": "ff027f8a16e0a678c401a22b6074631d147d85eaaa47a79bc264a12a1da4e769",
+                "schema_version": 1,
+                "scope": {
+                  "kind": "single"
+                },
+                "shielded_sighash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "transaction_version": 6,
+                "transparent_inputs": []
+              }
+            }
+          ],
+          "pools": [
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "transparent"
+            },
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "orchard"
+            },
+            {
+              "external_output_zat": 450000,
+              "input_zat": 2000000,
+              "net_zat": "470000",
+              "owned_output_zat": 1530000,
+              "pool": "ironwood"
+            }
+          ],
+          "presentation": {
+            "action": "send",
+            "external_outgoing_zat": 450000,
+            "headline_zat": 450000,
+            "recipient_count": 2,
+            "unlisted_change_zat": 1530000
+          },
+          "total_leaving_zat": 470000,
+          "verified_intermediates": []
+        },
+        "member_count": 2,
+        "network": "mainnet",
+        "operation_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "profile": "signing_request",
+        "projected_response_geometry": {
+          "canonical_bytes": 286,
+          "fragment_count": 1,
+          "max_qr_side": null,
+          "qr_payload_bytes": null
+        },
+        "purpose": "payment",
+        "request_digest": "8a2f352ba07c82a9840cf64b690cb19e05c2ed3e6eed7b75ea7a7554b455aaa3",
+        "review_binding": "e705be233f8e8c9b11e78a67b0029f62602d3e5e82a3d3dfd02960e3c5e4a723",
+        "schema_version": 1
+      },
+      "status": 0
+    },
+    {
+      "id": "request_digest_mismatch",
+      "review": {
+        "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+        "content": {
+          "change_index_unusual": false,
+          "fee_above_standard": false,
+          "fee_zat": 20000,
+          "members": [
+            {
+              "amounts": {
+                "change_zat": 640000,
+                "destination_zat": 350000,
+                "unlisted_change_zat": 640000
+              },
+              "change_index_unusual": false,
+              "ordinal": 0,
+              "review": {
+                "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+                "action_counts": [
+                  {
+                    "actions": 0,
+                    "pool": "transparent"
+                  },
+                  {
+                    "actions": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "actions": 2,
+                    "pool": "ironwood"
+                  }
+                ],
+                "change_index_unusual": false,
+                "consensus_branch_id": 933566043,
+                "conventional_fee_zat": 10000,
+                "effect_hash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "expiry_height": 3428203,
+                "external_debit_zat": 360000,
+                "external_payment_zat": 350000,
+                "fee_above_standard": false,
+                "fee_overpay_zat": 0,
+                "fee_zat": 10000,
+                "inputs": [
+                  {
+                    "action_index": 0,
+                    "address_source": "standard",
+                    "authorization": "preauthorized_dummy",
+                    "nullifier": "f6891a0346a2dfc8951ef37abd3907b29bff0dacb9886a1797028ff29f6a9b1b",
+                    "pool": "ironwood",
+                    "randomized_key": "61e1808e354385db85c1073b411fdb109d7e64682493ffcf3b5ec9fb66b2b6aa",
+                    "value_zat": 0
+                  },
+                  {
+                    "action_index": 1,
+                    "address_source": "standard",
+                    "authorization": "required",
+                    "nullifier": "6a4a081cd85ee6ca12164a10b6fe8aa92d2a50b0354c702c7f9f8678c99a1e27",
+                    "pool": "ironwood",
+                    "randomized_key": "eb1dcdac35bb26c2cada5d00a399a34c45fe3588315661f658bd56cd959e512f",
+                    "value_zat": 1000000
+                  }
+                ],
+                "network": "mainnet",
+                "opaque_zero_outputs": [],
+                "outputs": [
+                  {
+                    "action_index": 0,
+                    "address": "u1n7w2h597jtxxlw9vsj7x402kz6m4mnph4nvm9qyl7yhal7xc3wn74zd7mnh8nnrmycmn0z88qewhpn4r24wxl30pd4mvej6xrujqvzz2",
+                    "address_kind": "unified",
+                    "amount_zat": 640000,
+                    "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "empty",
+                    "pool": "ironwood",
+                    "receiver_hex": "42cb233f4170901522452911d3a11fec739b81f4dbaf7d4004570cdf1b1363c93091afabf7ca3aa1a92780",
+                    "receiver_kind": "orchard",
+                    "role": "owned_internal"
+                  },
+                  {
+                    "action_index": 1,
+                    "address": "u1gwuuzf0njqmmchen89d9smsr2m733rcwv9vl5f49vjnf8p5dqvrwhtmymtnhka8y2lqts08nvkdmwcj4m93guskzdxmexmqgruey8a5h",
+                    "address_kind": "unified",
+                    "amount_zat": 350000,
+                    "memo_hex": "496e646570656e64656e74207061796d656e7420320000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "text",
+                    "pool": "ironwood",
+                    "receiver_hex": "c712b8806ee74a274da5a3a6c57a580d21372c2b793f56583999a21a1871cc600f270a66d72498a2318a1f",
+                    "receiver_kind": "orchard",
+                    "role": "external_payment"
+                  }
+                ],
+                "pool_balances": [
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "input_zat": 1000000,
+                    "net_zat": 10000,
+                    "output_zat": 990000,
+                    "pool": "ironwood"
+                  },
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "transparent"
+                  }
+                ],
+                "quantum_safe_inputs": [],
+                "request_digest": "a6cb0c804cea1f11fc5abeb2a70fb27e27cca70e7c3c1f299e8f3950403669c0",
+                "request_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+                "required_signatures": [
+                  {
+                    "action_index": 1,
+                    "pool": "ironwood"
+                  }
+                ],
+                "resource_usage": {
+                  "required_signatures": 1,
+                  "review_protobuf_bytes": 1815,
+                  "signer_pczt_bytes": 1333,
+                  "total_actions": 2
+                },
+                "review_hash": "ff027f8a16e0a678c401a22b6074631d147d85eaaa47a79bc264a12a1da4e769",
+                "schema_version": 1,
+                "scope": {
+                  "kind": "single"
+                },
+                "shielded_sighash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "transaction_version": 6,
+                "transparent_inputs": []
+              }
+            },
+            {
+              "amounts": {
+                "change_zat": 890000,
+                "destination_zat": 100000,
+                "unlisted_change_zat": 890000
+              },
+              "change_index_unusual": false,
+              "ordinal": 1,
+              "review": {
+                "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+                "action_counts": [
+                  {
+                    "actions": 0,
+                    "pool": "transparent"
+                  },
+                  {
+                    "actions": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "actions": 2,
+                    "pool": "ironwood"
+                  }
+                ],
+                "change_index_unusual": false,
+                "consensus_branch_id": 933566043,
+                "conventional_fee_zat": 10000,
+                "effect_hash": "2bd947caadf8a170a204ed77be98d5a0a7693282fa3b35bb7ffd7dc534e993cf",
+                "expiry_height": 3428203,
+                "external_debit_zat": 110000,
+                "external_payment_zat": 100000,
+                "fee_above_standard": false,
+                "fee_overpay_zat": 0,
+                "fee_zat": 10000,
+                "inputs": [
+                  {
+                    "action_index": 0,
+                    "address_source": "standard",
+                    "authorization": "required",
+                    "nullifier": "1ceb539eea23a55722e7d205ddde1c9316a4eebfd9843b36067b39f8da2a823c",
+                    "pool": "ironwood",
+                    "randomized_key": "5c23081a64a4f80599b9257496a67c5f10001199669d1b60d0949454c0dca984",
+                    "value_zat": 1000000
+                  },
+                  {
+                    "action_index": 1,
+                    "address_source": "standard",
+                    "authorization": "preauthorized_dummy",
+                    "nullifier": "70349c8d84c5f0add9d284fe55f70ac8a1b8970d0c33c61c8fad39481f6b472d",
+                    "pool": "ironwood",
+                    "randomized_key": "5e432d747b23954ebf2649b7ec54ffae882f96565310a8fd209dab4019283d28",
+                    "value_zat": 0
+                  }
+                ],
+                "network": "mainnet",
+                "opaque_zero_outputs": [],
+                "outputs": [
+                  {
+                    "action_index": 0,
+                    "address": "u120szge242mmwk4uk6umw55hqzm7gvhl8kw5vepvjxch9ccrdwa0lrrjscn96shfgern3wssl9mug9t5e39l88xglv2yawnh9uvp0x5z2",
+                    "address_kind": "unified",
+                    "amount_zat": 890000,
+                    "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "empty",
+                    "pool": "ironwood",
+                    "receiver_hex": "d1e5c571f8ef07dcd0d0adaafe84b3f32a57458475b8c2495cf536837eae8082c532d70194705344e7508e",
+                    "receiver_kind": "orchard",
+                    "role": "owned_internal"
+                  },
+                  {
+                    "action_index": 1,
+                    "address": "u1a03mla07lms967eqhyrav7447449ratdg0afsufk304pxf4w8xnvj383p0a9qstpqmmu84mn5yjmsa3yz2759lk78qdcmla4jqvh32lp",
+                    "address_kind": "unified",
+                    "amount_zat": 100000,
+                    "memo_hex": "496e646570656e64656e74207061796d656e7420330000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "text",
+                    "pool": "ironwood",
+                    "receiver_hex": "8fdc5c61fcdb344209cc1177ba063fa1c33d5a8e61df5c5f151c900253a746791184c68f605e6b98464799",
+                    "receiver_kind": "orchard",
+                    "role": "external_payment"
+                  }
+                ],
+                "pool_balances": [
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "input_zat": 1000000,
+                    "net_zat": 10000,
+                    "output_zat": 990000,
+                    "pool": "ironwood"
+                  },
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "transparent"
+                  }
+                ],
+                "quantum_safe_inputs": [],
+                "request_digest": "34ae93913df7f1356c67bb76d5a17e4990ec657d4b8423b3abade30f7b46a550",
+                "request_id": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+                "required_signatures": [
+                  {
+                    "action_index": 0,
+                    "pool": "ironwood"
+                  }
+                ],
+                "resource_usage": {
+                  "required_signatures": 1,
+                  "review_protobuf_bytes": 1815,
+                  "signer_pczt_bytes": 1333,
+                  "total_actions": 2
+                },
+                "review_hash": "464bcd004ccc9efbce3687be4d3f204948e467a46f36567b290afacba31f4585",
+                "schema_version": 1,
+                "scope": {
+                  "kind": "single"
+                },
+                "shielded_sighash": "2bd947caadf8a170a204ed77be98d5a0a7693282fa3b35bb7ffd7dc534e993cf",
+                "transaction_version": 6,
+                "transparent_inputs": []
+              }
+            }
+          ],
+          "pools": [
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "transparent"
+            },
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "orchard"
+            },
+            {
+              "external_output_zat": 450000,
+              "input_zat": 2000000,
+              "net_zat": "470000",
+              "owned_output_zat": 1530000,
+              "pool": "ironwood"
+            }
+          ],
+          "presentation": {
+            "action": "send",
+            "external_outgoing_zat": 450000,
+            "headline_zat": 450000,
+            "recipient_count": 2,
+            "unlisted_change_zat": 1530000
+          },
+          "total_leaving_zat": 470000,
+          "verified_intermediates": []
+        },
+        "member_count": 2,
+        "network": "mainnet",
+        "operation_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "profile": "signing_request",
+        "projected_response_geometry": {
+          "canonical_bytes": 286,
+          "fragment_count": 1,
+          "max_qr_side": null,
+          "qr_payload_bytes": null
+        },
+        "purpose": "payment",
+        "request_digest": "0a2f352ba07c82a9840cf64b690cb19e05c2ed3e6eed7b75ea7a7554b455aaa3",
+        "review_binding": "e705be233f8e8c9b11e78a67b0029f62602d3e5e82a3d3dfd02960e3c5e4a723",
+        "schema_version": 1
+      },
+      "status": 0
+    },
+    {
+      "id": "account_commitment_mismatch",
+      "review": {
+        "account_commitment": "0e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+        "content": {
+          "change_index_unusual": false,
+          "fee_above_standard": false,
+          "fee_zat": 20000,
+          "members": [
+            {
+              "amounts": {
+                "change_zat": 640000,
+                "destination_zat": 350000,
+                "unlisted_change_zat": 640000
+              },
+              "change_index_unusual": false,
+              "ordinal": 0,
+              "review": {
+                "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+                "action_counts": [
+                  {
+                    "actions": 0,
+                    "pool": "transparent"
+                  },
+                  {
+                    "actions": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "actions": 2,
+                    "pool": "ironwood"
+                  }
+                ],
+                "change_index_unusual": false,
+                "consensus_branch_id": 933566043,
+                "conventional_fee_zat": 10000,
+                "effect_hash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "expiry_height": 3428203,
+                "external_debit_zat": 360000,
+                "external_payment_zat": 350000,
+                "fee_above_standard": false,
+                "fee_overpay_zat": 0,
+                "fee_zat": 10000,
+                "inputs": [
+                  {
+                    "action_index": 0,
+                    "address_source": "standard",
+                    "authorization": "preauthorized_dummy",
+                    "nullifier": "f6891a0346a2dfc8951ef37abd3907b29bff0dacb9886a1797028ff29f6a9b1b",
+                    "pool": "ironwood",
+                    "randomized_key": "61e1808e354385db85c1073b411fdb109d7e64682493ffcf3b5ec9fb66b2b6aa",
+                    "value_zat": 0
+                  },
+                  {
+                    "action_index": 1,
+                    "address_source": "standard",
+                    "authorization": "required",
+                    "nullifier": "6a4a081cd85ee6ca12164a10b6fe8aa92d2a50b0354c702c7f9f8678c99a1e27",
+                    "pool": "ironwood",
+                    "randomized_key": "eb1dcdac35bb26c2cada5d00a399a34c45fe3588315661f658bd56cd959e512f",
+                    "value_zat": 1000000
+                  }
+                ],
+                "network": "mainnet",
+                "opaque_zero_outputs": [],
+                "outputs": [
+                  {
+                    "action_index": 0,
+                    "address": "u1n7w2h597jtxxlw9vsj7x402kz6m4mnph4nvm9qyl7yhal7xc3wn74zd7mnh8nnrmycmn0z88qewhpn4r24wxl30pd4mvej6xrujqvzz2",
+                    "address_kind": "unified",
+                    "amount_zat": 640000,
+                    "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "empty",
+                    "pool": "ironwood",
+                    "receiver_hex": "42cb233f4170901522452911d3a11fec739b81f4dbaf7d4004570cdf1b1363c93091afabf7ca3aa1a92780",
+                    "receiver_kind": "orchard",
+                    "role": "owned_internal"
+                  },
+                  {
+                    "action_index": 1,
+                    "address": "u1gwuuzf0njqmmchen89d9smsr2m733rcwv9vl5f49vjnf8p5dqvrwhtmymtnhka8y2lqts08nvkdmwcj4m93guskzdxmexmqgruey8a5h",
+                    "address_kind": "unified",
+                    "amount_zat": 350000,
+                    "memo_hex": "496e646570656e64656e74207061796d656e7420320000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "text",
+                    "pool": "ironwood",
+                    "receiver_hex": "c712b8806ee74a274da5a3a6c57a580d21372c2b793f56583999a21a1871cc600f270a66d72498a2318a1f",
+                    "receiver_kind": "orchard",
+                    "role": "external_payment"
+                  }
+                ],
+                "pool_balances": [
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "input_zat": 1000000,
+                    "net_zat": 10000,
+                    "output_zat": 990000,
+                    "pool": "ironwood"
+                  },
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "transparent"
+                  }
+                ],
+                "quantum_safe_inputs": [],
+                "request_digest": "a6cb0c804cea1f11fc5abeb2a70fb27e27cca70e7c3c1f299e8f3950403669c0",
+                "request_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+                "required_signatures": [
+                  {
+                    "action_index": 1,
+                    "pool": "ironwood"
+                  }
+                ],
+                "resource_usage": {
+                  "required_signatures": 1,
+                  "review_protobuf_bytes": 1815,
+                  "signer_pczt_bytes": 1333,
+                  "total_actions": 2
+                },
+                "review_hash": "ff027f8a16e0a678c401a22b6074631d147d85eaaa47a79bc264a12a1da4e769",
+                "schema_version": 1,
+                "scope": {
+                  "kind": "single"
+                },
+                "shielded_sighash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "transaction_version": 6,
+                "transparent_inputs": []
+              }
+            },
+            {
+              "amounts": {
+                "change_zat": 890000,
+                "destination_zat": 100000,
+                "unlisted_change_zat": 890000
+              },
+              "change_index_unusual": false,
+              "ordinal": 1,
+              "review": {
+                "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+                "action_counts": [
+                  {
+                    "actions": 0,
+                    "pool": "transparent"
+                  },
+                  {
+                    "actions": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "actions": 2,
+                    "pool": "ironwood"
+                  }
+                ],
+                "change_index_unusual": false,
+                "consensus_branch_id": 933566043,
+                "conventional_fee_zat": 10000,
+                "effect_hash": "2bd947caadf8a170a204ed77be98d5a0a7693282fa3b35bb7ffd7dc534e993cf",
+                "expiry_height": 3428203,
+                "external_debit_zat": 110000,
+                "external_payment_zat": 100000,
+                "fee_above_standard": false,
+                "fee_overpay_zat": 0,
+                "fee_zat": 10000,
+                "inputs": [
+                  {
+                    "action_index": 0,
+                    "address_source": "standard",
+                    "authorization": "required",
+                    "nullifier": "1ceb539eea23a55722e7d205ddde1c9316a4eebfd9843b36067b39f8da2a823c",
+                    "pool": "ironwood",
+                    "randomized_key": "5c23081a64a4f80599b9257496a67c5f10001199669d1b60d0949454c0dca984",
+                    "value_zat": 1000000
+                  },
+                  {
+                    "action_index": 1,
+                    "address_source": "standard",
+                    "authorization": "preauthorized_dummy",
+                    "nullifier": "70349c8d84c5f0add9d284fe55f70ac8a1b8970d0c33c61c8fad39481f6b472d",
+                    "pool": "ironwood",
+                    "randomized_key": "5e432d747b23954ebf2649b7ec54ffae882f96565310a8fd209dab4019283d28",
+                    "value_zat": 0
+                  }
+                ],
+                "network": "mainnet",
+                "opaque_zero_outputs": [],
+                "outputs": [
+                  {
+                    "action_index": 0,
+                    "address": "u120szge242mmwk4uk6umw55hqzm7gvhl8kw5vepvjxch9ccrdwa0lrrjscn96shfgern3wssl9mug9t5e39l88xglv2yawnh9uvp0x5z2",
+                    "address_kind": "unified",
+                    "amount_zat": 890000,
+                    "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "empty",
+                    "pool": "ironwood",
+                    "receiver_hex": "d1e5c571f8ef07dcd0d0adaafe84b3f32a57458475b8c2495cf536837eae8082c532d70194705344e7508e",
+                    "receiver_kind": "orchard",
+                    "role": "owned_internal"
+                  },
+                  {
+                    "action_index": 1,
+                    "address": "u1a03mla07lms967eqhyrav7447449ratdg0afsufk304pxf4w8xnvj383p0a9qstpqmmu84mn5yjmsa3yz2759lk78qdcmla4jqvh32lp",
+                    "address_kind": "unified",
+                    "amount_zat": 100000,
+                    "memo_hex": "496e646570656e64656e74207061796d656e7420330000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "text",
+                    "pool": "ironwood",
+                    "receiver_hex": "8fdc5c61fcdb344209cc1177ba063fa1c33d5a8e61df5c5f151c900253a746791184c68f605e6b98464799",
+                    "receiver_kind": "orchard",
+                    "role": "external_payment"
+                  }
+                ],
+                "pool_balances": [
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "input_zat": 1000000,
+                    "net_zat": 10000,
+                    "output_zat": 990000,
+                    "pool": "ironwood"
+                  },
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "transparent"
+                  }
+                ],
+                "quantum_safe_inputs": [],
+                "request_digest": "34ae93913df7f1356c67bb76d5a17e4990ec657d4b8423b3abade30f7b46a550",
+                "request_id": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+                "required_signatures": [
+                  {
+                    "action_index": 0,
+                    "pool": "ironwood"
+                  }
+                ],
+                "resource_usage": {
+                  "required_signatures": 1,
+                  "review_protobuf_bytes": 1815,
+                  "signer_pczt_bytes": 1333,
+                  "total_actions": 2
+                },
+                "review_hash": "464bcd004ccc9efbce3687be4d3f204948e467a46f36567b290afacba31f4585",
+                "schema_version": 1,
+                "scope": {
+                  "kind": "single"
+                },
+                "shielded_sighash": "2bd947caadf8a170a204ed77be98d5a0a7693282fa3b35bb7ffd7dc534e993cf",
+                "transaction_version": 6,
+                "transparent_inputs": []
+              }
+            }
+          ],
+          "pools": [
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "transparent"
+            },
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "orchard"
+            },
+            {
+              "external_output_zat": 450000,
+              "input_zat": 2000000,
+              "net_zat": "470000",
+              "owned_output_zat": 1530000,
+              "pool": "ironwood"
+            }
+          ],
+          "presentation": {
+            "action": "send",
+            "external_outgoing_zat": 450000,
+            "headline_zat": 450000,
+            "recipient_count": 2,
+            "unlisted_change_zat": 1530000
+          },
+          "total_leaving_zat": 470000,
+          "verified_intermediates": []
+        },
+        "member_count": 2,
+        "network": "mainnet",
+        "operation_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "profile": "signing_request",
+        "projected_response_geometry": {
+          "canonical_bytes": 286,
+          "fragment_count": 1,
+          "max_qr_side": null,
+          "qr_payload_bytes": null
+        },
+        "purpose": "payment",
+        "request_digest": "8a2f352ba07c82a9840cf64b690cb19e05c2ed3e6eed7b75ea7a7554b455aaa3",
+        "review_binding": "e705be233f8e8c9b11e78a67b0029f62602d3e5e82a3d3dfd02960e3c5e4a723",
+        "schema_version": 1
+      },
+      "status": 0
+    },
+    {
+      "id": "conflicting_fee_flag",
+      "review": {
+        "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+        "content": {
+          "change_index_unusual": false,
+          "fee_above_standard": true,
+          "fee_zat": 20000,
+          "members": [
+            {
+              "amounts": {
+                "change_zat": 640000,
+                "destination_zat": 350000,
+                "unlisted_change_zat": 640000
+              },
+              "change_index_unusual": false,
+              "ordinal": 0,
+              "review": {
+                "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+                "action_counts": [
+                  {
+                    "actions": 0,
+                    "pool": "transparent"
+                  },
+                  {
+                    "actions": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "actions": 2,
+                    "pool": "ironwood"
+                  }
+                ],
+                "change_index_unusual": false,
+                "consensus_branch_id": 933566043,
+                "conventional_fee_zat": 10000,
+                "effect_hash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "expiry_height": 3428203,
+                "external_debit_zat": 360000,
+                "external_payment_zat": 350000,
+                "fee_above_standard": false,
+                "fee_overpay_zat": 0,
+                "fee_zat": 10000,
+                "inputs": [
+                  {
+                    "action_index": 0,
+                    "address_source": "standard",
+                    "authorization": "preauthorized_dummy",
+                    "nullifier": "f6891a0346a2dfc8951ef37abd3907b29bff0dacb9886a1797028ff29f6a9b1b",
+                    "pool": "ironwood",
+                    "randomized_key": "61e1808e354385db85c1073b411fdb109d7e64682493ffcf3b5ec9fb66b2b6aa",
+                    "value_zat": 0
+                  },
+                  {
+                    "action_index": 1,
+                    "address_source": "standard",
+                    "authorization": "required",
+                    "nullifier": "6a4a081cd85ee6ca12164a10b6fe8aa92d2a50b0354c702c7f9f8678c99a1e27",
+                    "pool": "ironwood",
+                    "randomized_key": "eb1dcdac35bb26c2cada5d00a399a34c45fe3588315661f658bd56cd959e512f",
+                    "value_zat": 1000000
+                  }
+                ],
+                "network": "mainnet",
+                "opaque_zero_outputs": [],
+                "outputs": [
+                  {
+                    "action_index": 0,
+                    "address": "u1n7w2h597jtxxlw9vsj7x402kz6m4mnph4nvm9qyl7yhal7xc3wn74zd7mnh8nnrmycmn0z88qewhpn4r24wxl30pd4mvej6xrujqvzz2",
+                    "address_kind": "unified",
+                    "amount_zat": 640000,
+                    "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "empty",
+                    "pool": "ironwood",
+                    "receiver_hex": "42cb233f4170901522452911d3a11fec739b81f4dbaf7d4004570cdf1b1363c93091afabf7ca3aa1a92780",
+                    "receiver_kind": "orchard",
+                    "role": "owned_internal"
+                  },
+                  {
+                    "action_index": 1,
+                    "address": "u1gwuuzf0njqmmchen89d9smsr2m733rcwv9vl5f49vjnf8p5dqvrwhtmymtnhka8y2lqts08nvkdmwcj4m93guskzdxmexmqgruey8a5h",
+                    "address_kind": "unified",
+                    "amount_zat": 350000,
+                    "memo_hex": "496e646570656e64656e74207061796d656e7420320000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "text",
+                    "pool": "ironwood",
+                    "receiver_hex": "c712b8806ee74a274da5a3a6c57a580d21372c2b793f56583999a21a1871cc600f270a66d72498a2318a1f",
+                    "receiver_kind": "orchard",
+                    "role": "external_payment"
+                  }
+                ],
+                "pool_balances": [
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "input_zat": 1000000,
+                    "net_zat": 10000,
+                    "output_zat": 990000,
+                    "pool": "ironwood"
+                  },
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "transparent"
+                  }
+                ],
+                "quantum_safe_inputs": [],
+                "request_digest": "a6cb0c804cea1f11fc5abeb2a70fb27e27cca70e7c3c1f299e8f3950403669c0",
+                "request_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+                "required_signatures": [
+                  {
+                    "action_index": 1,
+                    "pool": "ironwood"
+                  }
+                ],
+                "resource_usage": {
+                  "required_signatures": 1,
+                  "review_protobuf_bytes": 1815,
+                  "signer_pczt_bytes": 1333,
+                  "total_actions": 2
+                },
+                "review_hash": "ff027f8a16e0a678c401a22b6074631d147d85eaaa47a79bc264a12a1da4e769",
+                "schema_version": 1,
+                "scope": {
+                  "kind": "single"
+                },
+                "shielded_sighash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "transaction_version": 6,
+                "transparent_inputs": []
+              }
+            },
+            {
+              "amounts": {
+                "change_zat": 890000,
+                "destination_zat": 100000,
+                "unlisted_change_zat": 890000
+              },
+              "change_index_unusual": false,
+              "ordinal": 1,
+              "review": {
+                "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+                "action_counts": [
+                  {
+                    "actions": 0,
+                    "pool": "transparent"
+                  },
+                  {
+                    "actions": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "actions": 2,
+                    "pool": "ironwood"
+                  }
+                ],
+                "change_index_unusual": false,
+                "consensus_branch_id": 933566043,
+                "conventional_fee_zat": 10000,
+                "effect_hash": "2bd947caadf8a170a204ed77be98d5a0a7693282fa3b35bb7ffd7dc534e993cf",
+                "expiry_height": 3428203,
+                "external_debit_zat": 110000,
+                "external_payment_zat": 100000,
+                "fee_above_standard": false,
+                "fee_overpay_zat": 0,
+                "fee_zat": 10000,
+                "inputs": [
+                  {
+                    "action_index": 0,
+                    "address_source": "standard",
+                    "authorization": "required",
+                    "nullifier": "1ceb539eea23a55722e7d205ddde1c9316a4eebfd9843b36067b39f8da2a823c",
+                    "pool": "ironwood",
+                    "randomized_key": "5c23081a64a4f80599b9257496a67c5f10001199669d1b60d0949454c0dca984",
+                    "value_zat": 1000000
+                  },
+                  {
+                    "action_index": 1,
+                    "address_source": "standard",
+                    "authorization": "preauthorized_dummy",
+                    "nullifier": "70349c8d84c5f0add9d284fe55f70ac8a1b8970d0c33c61c8fad39481f6b472d",
+                    "pool": "ironwood",
+                    "randomized_key": "5e432d747b23954ebf2649b7ec54ffae882f96565310a8fd209dab4019283d28",
+                    "value_zat": 0
+                  }
+                ],
+                "network": "mainnet",
+                "opaque_zero_outputs": [],
+                "outputs": [
+                  {
+                    "action_index": 0,
+                    "address": "u120szge242mmwk4uk6umw55hqzm7gvhl8kw5vepvjxch9ccrdwa0lrrjscn96shfgern3wssl9mug9t5e39l88xglv2yawnh9uvp0x5z2",
+                    "address_kind": "unified",
+                    "amount_zat": 890000,
+                    "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "empty",
+                    "pool": "ironwood",
+                    "receiver_hex": "d1e5c571f8ef07dcd0d0adaafe84b3f32a57458475b8c2495cf536837eae8082c532d70194705344e7508e",
+                    "receiver_kind": "orchard",
+                    "role": "owned_internal"
+                  },
+                  {
+                    "action_index": 1,
+                    "address": "u1a03mla07lms967eqhyrav7447449ratdg0afsufk304pxf4w8xnvj383p0a9qstpqmmu84mn5yjmsa3yz2759lk78qdcmla4jqvh32lp",
+                    "address_kind": "unified",
+                    "amount_zat": 100000,
+                    "memo_hex": "496e646570656e64656e74207061796d656e7420330000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "text",
+                    "pool": "ironwood",
+                    "receiver_hex": "8fdc5c61fcdb344209cc1177ba063fa1c33d5a8e61df5c5f151c900253a746791184c68f605e6b98464799",
+                    "receiver_kind": "orchard",
+                    "role": "external_payment"
+                  }
+                ],
+                "pool_balances": [
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "input_zat": 1000000,
+                    "net_zat": 10000,
+                    "output_zat": 990000,
+                    "pool": "ironwood"
+                  },
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "transparent"
+                  }
+                ],
+                "quantum_safe_inputs": [],
+                "request_digest": "34ae93913df7f1356c67bb76d5a17e4990ec657d4b8423b3abade30f7b46a550",
+                "request_id": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+                "required_signatures": [
+                  {
+                    "action_index": 0,
+                    "pool": "ironwood"
+                  }
+                ],
+                "resource_usage": {
+                  "required_signatures": 1,
+                  "review_protobuf_bytes": 1815,
+                  "signer_pczt_bytes": 1333,
+                  "total_actions": 2
+                },
+                "review_hash": "464bcd004ccc9efbce3687be4d3f204948e467a46f36567b290afacba31f4585",
+                "schema_version": 1,
+                "scope": {
+                  "kind": "single"
+                },
+                "shielded_sighash": "2bd947caadf8a170a204ed77be98d5a0a7693282fa3b35bb7ffd7dc534e993cf",
+                "transaction_version": 6,
+                "transparent_inputs": []
+              }
+            }
+          ],
+          "pools": [
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "transparent"
+            },
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "orchard"
+            },
+            {
+              "external_output_zat": 450000,
+              "input_zat": 2000000,
+              "net_zat": "470000",
+              "owned_output_zat": 1530000,
+              "pool": "ironwood"
+            }
+          ],
+          "presentation": {
+            "action": "send",
+            "external_outgoing_zat": 450000,
+            "headline_zat": 450000,
+            "recipient_count": 2,
+            "unlisted_change_zat": 1530000
+          },
+          "total_leaving_zat": 470000,
+          "verified_intermediates": []
+        },
+        "member_count": 2,
+        "network": "mainnet",
+        "operation_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "profile": "signing_request",
+        "projected_response_geometry": {
+          "canonical_bytes": 286,
+          "fragment_count": 1,
+          "max_qr_side": null,
+          "qr_payload_bytes": null
+        },
+        "purpose": "payment",
+        "request_digest": "8a2f352ba07c82a9840cf64b690cb19e05c2ed3e6eed7b75ea7a7554b455aaa3",
+        "review_binding": "e705be233f8e8c9b11e78a67b0029f62602d3e5e82a3d3dfd02960e3c5e4a723",
+        "schema_version": 1
+      },
+      "status": 0
+    },
+    {
+      "id": "oversized_geometry",
+      "review": {
+        "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+        "content": {
+          "change_index_unusual": false,
+          "fee_above_standard": false,
+          "fee_zat": 20000,
+          "members": [
+            {
+              "amounts": {
+                "change_zat": 640000,
+                "destination_zat": 350000,
+                "unlisted_change_zat": 640000
+              },
+              "change_index_unusual": false,
+              "ordinal": 0,
+              "review": {
+                "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+                "action_counts": [
+                  {
+                    "actions": 0,
+                    "pool": "transparent"
+                  },
+                  {
+                    "actions": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "actions": 2,
+                    "pool": "ironwood"
+                  }
+                ],
+                "change_index_unusual": false,
+                "consensus_branch_id": 933566043,
+                "conventional_fee_zat": 10000,
+                "effect_hash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "expiry_height": 3428203,
+                "external_debit_zat": 360000,
+                "external_payment_zat": 350000,
+                "fee_above_standard": false,
+                "fee_overpay_zat": 0,
+                "fee_zat": 10000,
+                "inputs": [
+                  {
+                    "action_index": 0,
+                    "address_source": "standard",
+                    "authorization": "preauthorized_dummy",
+                    "nullifier": "f6891a0346a2dfc8951ef37abd3907b29bff0dacb9886a1797028ff29f6a9b1b",
+                    "pool": "ironwood",
+                    "randomized_key": "61e1808e354385db85c1073b411fdb109d7e64682493ffcf3b5ec9fb66b2b6aa",
+                    "value_zat": 0
+                  },
+                  {
+                    "action_index": 1,
+                    "address_source": "standard",
+                    "authorization": "required",
+                    "nullifier": "6a4a081cd85ee6ca12164a10b6fe8aa92d2a50b0354c702c7f9f8678c99a1e27",
+                    "pool": "ironwood",
+                    "randomized_key": "eb1dcdac35bb26c2cada5d00a399a34c45fe3588315661f658bd56cd959e512f",
+                    "value_zat": 1000000
+                  }
+                ],
+                "network": "mainnet",
+                "opaque_zero_outputs": [],
+                "outputs": [
+                  {
+                    "action_index": 0,
+                    "address": "u1n7w2h597jtxxlw9vsj7x402kz6m4mnph4nvm9qyl7yhal7xc3wn74zd7mnh8nnrmycmn0z88qewhpn4r24wxl30pd4mvej6xrujqvzz2",
+                    "address_kind": "unified",
+                    "amount_zat": 640000,
+                    "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "empty",
+                    "pool": "ironwood",
+                    "receiver_hex": "42cb233f4170901522452911d3a11fec739b81f4dbaf7d4004570cdf1b1363c93091afabf7ca3aa1a92780",
+                    "receiver_kind": "orchard",
+                    "role": "owned_internal"
+                  },
+                  {
+                    "action_index": 1,
+                    "address": "u1gwuuzf0njqmmchen89d9smsr2m733rcwv9vl5f49vjnf8p5dqvrwhtmymtnhka8y2lqts08nvkdmwcj4m93guskzdxmexmqgruey8a5h",
+                    "address_kind": "unified",
+                    "amount_zat": 350000,
+                    "memo_hex": "496e646570656e64656e74207061796d656e7420320000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "text",
+                    "pool": "ironwood",
+                    "receiver_hex": "c712b8806ee74a274da5a3a6c57a580d21372c2b793f56583999a21a1871cc600f270a66d72498a2318a1f",
+                    "receiver_kind": "orchard",
+                    "role": "external_payment"
+                  }
+                ],
+                "pool_balances": [
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "input_zat": 1000000,
+                    "net_zat": 10000,
+                    "output_zat": 990000,
+                    "pool": "ironwood"
+                  },
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "transparent"
+                  }
+                ],
+                "quantum_safe_inputs": [],
+                "request_digest": "a6cb0c804cea1f11fc5abeb2a70fb27e27cca70e7c3c1f299e8f3950403669c0",
+                "request_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+                "required_signatures": [
+                  {
+                    "action_index": 1,
+                    "pool": "ironwood"
+                  }
+                ],
+                "resource_usage": {
+                  "required_signatures": 1,
+                  "review_protobuf_bytes": 1815,
+                  "signer_pczt_bytes": 1333,
+                  "total_actions": 2
+                },
+                "review_hash": "ff027f8a16e0a678c401a22b6074631d147d85eaaa47a79bc264a12a1da4e769",
+                "schema_version": 1,
+                "scope": {
+                  "kind": "single"
+                },
+                "shielded_sighash": "2c430c8e61e02c954a075e4bf058749454aed03c263ca2ced3e272186c6dd8a9",
+                "transaction_version": 6,
+                "transparent_inputs": []
+              }
+            },
+            {
+              "amounts": {
+                "change_zat": 890000,
+                "destination_zat": 100000,
+                "unlisted_change_zat": 890000
+              },
+              "change_index_unusual": false,
+              "ordinal": 1,
+              "review": {
+                "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+                "action_counts": [
+                  {
+                    "actions": 0,
+                    "pool": "transparent"
+                  },
+                  {
+                    "actions": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "actions": 2,
+                    "pool": "ironwood"
+                  }
+                ],
+                "change_index_unusual": false,
+                "consensus_branch_id": 933566043,
+                "conventional_fee_zat": 10000,
+                "effect_hash": "2bd947caadf8a170a204ed77be98d5a0a7693282fa3b35bb7ffd7dc534e993cf",
+                "expiry_height": 3428203,
+                "external_debit_zat": 110000,
+                "external_payment_zat": 100000,
+                "fee_above_standard": false,
+                "fee_overpay_zat": 0,
+                "fee_zat": 10000,
+                "inputs": [
+                  {
+                    "action_index": 0,
+                    "address_source": "standard",
+                    "authorization": "required",
+                    "nullifier": "1ceb539eea23a55722e7d205ddde1c9316a4eebfd9843b36067b39f8da2a823c",
+                    "pool": "ironwood",
+                    "randomized_key": "5c23081a64a4f80599b9257496a67c5f10001199669d1b60d0949454c0dca984",
+                    "value_zat": 1000000
+                  },
+                  {
+                    "action_index": 1,
+                    "address_source": "standard",
+                    "authorization": "preauthorized_dummy",
+                    "nullifier": "70349c8d84c5f0add9d284fe55f70ac8a1b8970d0c33c61c8fad39481f6b472d",
+                    "pool": "ironwood",
+                    "randomized_key": "5e432d747b23954ebf2649b7ec54ffae882f96565310a8fd209dab4019283d28",
+                    "value_zat": 0
+                  }
+                ],
+                "network": "mainnet",
+                "opaque_zero_outputs": [],
+                "outputs": [
+                  {
+                    "action_index": 0,
+                    "address": "u120szge242mmwk4uk6umw55hqzm7gvhl8kw5vepvjxch9ccrdwa0lrrjscn96shfgern3wssl9mug9t5e39l88xglv2yawnh9uvp0x5z2",
+                    "address_kind": "unified",
+                    "amount_zat": 890000,
+                    "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "empty",
+                    "pool": "ironwood",
+                    "receiver_hex": "d1e5c571f8ef07dcd0d0adaafe84b3f32a57458475b8c2495cf536837eae8082c532d70194705344e7508e",
+                    "receiver_kind": "orchard",
+                    "role": "owned_internal"
+                  },
+                  {
+                    "action_index": 1,
+                    "address": "u1a03mla07lms967eqhyrav7447449ratdg0afsufk304pxf4w8xnvj383p0a9qstpqmmu84mn5yjmsa3yz2759lk78qdcmla4jqvh32lp",
+                    "address_kind": "unified",
+                    "amount_zat": 100000,
+                    "memo_hex": "496e646570656e64656e74207061796d656e7420330000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "memo_kind": "text",
+                    "pool": "ironwood",
+                    "receiver_hex": "8fdc5c61fcdb344209cc1177ba063fa1c33d5a8e61df5c5f151c900253a746791184c68f605e6b98464799",
+                    "receiver_kind": "orchard",
+                    "role": "external_payment"
+                  }
+                ],
+                "pool_balances": [
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "orchard"
+                  },
+                  {
+                    "input_zat": 1000000,
+                    "net_zat": 10000,
+                    "output_zat": 990000,
+                    "pool": "ironwood"
+                  },
+                  {
+                    "input_zat": 0,
+                    "net_zat": 0,
+                    "output_zat": 0,
+                    "pool": "transparent"
+                  }
+                ],
+                "quantum_safe_inputs": [],
+                "request_digest": "34ae93913df7f1356c67bb76d5a17e4990ec657d4b8423b3abade30f7b46a550",
+                "request_id": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+                "required_signatures": [
+                  {
+                    "action_index": 0,
+                    "pool": "ironwood"
+                  }
+                ],
+                "resource_usage": {
+                  "required_signatures": 1,
+                  "review_protobuf_bytes": 1815,
+                  "signer_pczt_bytes": 1333,
+                  "total_actions": 2
+                },
+                "review_hash": "464bcd004ccc9efbce3687be4d3f204948e467a46f36567b290afacba31f4585",
+                "schema_version": 1,
+                "scope": {
+                  "kind": "single"
+                },
+                "shielded_sighash": "2bd947caadf8a170a204ed77be98d5a0a7693282fa3b35bb7ffd7dc534e993cf",
+                "transaction_version": 6,
+                "transparent_inputs": []
+              }
+            }
+          ],
+          "pools": [
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "transparent"
+            },
+            {
+              "external_output_zat": 0,
+              "input_zat": 0,
+              "net_zat": "0",
+              "owned_output_zat": 0,
+              "pool": "orchard"
+            },
+            {
+              "external_output_zat": 450000,
+              "input_zat": 2000000,
+              "net_zat": "470000",
+              "owned_output_zat": 1530000,
+              "pool": "ironwood"
+            }
+          ],
+          "presentation": {
+            "action": "send",
+            "external_outgoing_zat": 450000,
+            "headline_zat": 450000,
+            "recipient_count": 2,
+            "unlisted_change_zat": 1530000
+          },
+          "total_leaving_zat": 470000,
+          "verified_intermediates": []
+        },
+        "member_count": 2,
+        "network": "mainnet",
+        "operation_id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "profile": "signing_request",
+        "projected_response_geometry": {
+          "canonical_bytes": 286,
+          "fragment_count": 150,
+          "max_qr_side": null,
+          "qr_payload_bytes": null
+        },
+        "purpose": "payment",
+        "request_digest": "8a2f352ba07c82a9840cf64b690cb19e05c2ed3e6eed7b75ea7a7554b455aaa3",
+        "review_binding": "e705be233f8e8c9b11e78a67b0029f62602d3e5e82a3d3dfd02960e3c5e4a723",
+        "schema_version": 1
+      },
+      "status": 0
+    }
+  ],
+  "input_pczt_sha256": [
+    "9d75d6975c09f7e6d9a45e067899b12cccba96ec76ce057d9a79b7efd10c419c",
+    "27dc9aac514175cf45fddd7e553b89a64a350ffe88a3b37cad29da11d6ac1c4e",
+    "d189c2ac5acd9bee2ba6218a7d86c388d7c447662d240dada1b3a16a01384600"
+  ],
+  "input_producer": "vault_test_host::fixture::build_independent_batch_item_for_seed_and_network; public SYNTHETIC_VAULT_SEED",
+  "normalized_fields": [],
+  "predecessor_review": {
+    "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+    "content": {
+      "change_index_unusual": false,
+      "fee_above_standard": false,
+      "fee_zat": 10000,
+      "members": [
+        {
+          "amounts": {
+            "change_zat": 790000,
+            "destination_zat": 200000,
+            "unlisted_change_zat": 790000
+          },
+          "change_index_unusual": false,
+          "ordinal": 0,
+          "review": {
+            "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",
+            "action_counts": [
+              {
+                "actions": 0,
+                "pool": "transparent"
+              },
+              {
+                "actions": 0,
+                "pool": "orchard"
+              },
+              {
+                "actions": 2,
+                "pool": "ironwood"
+              }
+            ],
+            "change_index_unusual": false,
+            "consensus_branch_id": 933566043,
+            "conventional_fee_zat": 10000,
+            "effect_hash": "56ab068d82fef271b9a6ab17f2cd68a0779858ca2a2cb2a87a8fdb4cf120ae58",
+            "expiry_height": 3428203,
+            "external_debit_zat": 210000,
+            "external_payment_zat": 200000,
+            "fee_above_standard": false,
+            "fee_overpay_zat": 0,
+            "fee_zat": 10000,
+            "inputs": [
+              {
+                "action_index": 0,
+                "address_source": "standard",
+                "authorization": "preauthorized_dummy",
+                "nullifier": "dc3119b736ecfcbc44daef2f794665a40083de5616a0c933b52797651af94829",
+                "pool": "ironwood",
+                "randomized_key": "27e6717ff41d8f3c9a5fed20921639c8de55667a955c605abaee1ebdd3f1c909",
+                "value_zat": 0
+              },
+              {
+                "action_index": 1,
+                "address_source": "standard",
+                "authorization": "required",
+                "nullifier": "3acab0ef380bfee1e8c825b65736496b3e61552dea63f04f0f376288a5059e2f",
+                "pool": "ironwood",
+                "randomized_key": "99e3b7d5124dfc9812f2cf8e7ff7b22d467772bcc8cb1d2b9b5f5ec316831d36",
+                "value_zat": 1000000
+              }
+            ],
+            "network": "mainnet",
+            "opaque_zero_outputs": [],
+            "outputs": [
+              {
+                "action_index": 0,
+                "address": "u1y7xzu93l6wm3hjctslysp76zzmglnepnz46386nhnkl66w7qg8pzlqgr06t376f6zmqduf3g0y905lcn2nqlhjt3yw5nxpthtqy8dfwq",
+                "address_kind": "unified",
+                "amount_zat": 200000,
+                "memo_hex": "496e646570656e64656e74207061796d656e7420310000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                "memo_kind": "text",
+                "pool": "ironwood",
+                "receiver_hex": "cfbcf13af05834e3d7df44f5448451c7fbc2d2f4f20f0695f89ce88fb25fd785a29a9e685d616edcd14d1a",
+                "receiver_kind": "orchard",
+                "role": "external_payment"
+              },
+              {
+                "action_index": 1,
+                "address": "u1q4xjgtgm3qzsv8q7tjcfdfjhtm6qg8amcu68pp3cs842vfujgcsz7gvk7u7qju2gl8cgrgcv5t33s2dhryt8k48f0fgsgccj9umewsmf",
+                "address_kind": "unified",
+                "amount_zat": 790000,
+                "memo_hex": "f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                "memo_kind": "empty",
+                "pool": "ironwood",
+                "receiver_hex": "79504ba65554c37805c2c95e7c648de6e2329988a8f5cba68dddcc7143365d11b283f19d5962da737012b7",
+                "receiver_kind": "orchard",
+                "role": "owned_internal"
+              }
+            ],
+            "pool_balances": [
+              {
+                "input_zat": 0,
+                "net_zat": 0,
+                "output_zat": 0,
+                "pool": "orchard"
+              },
+              {
+                "input_zat": 1000000,
+                "net_zat": 10000,
+                "output_zat": 990000,
+                "pool": "ironwood"
+              },
+              {
+                "input_zat": 0,
+                "net_zat": 0,
+                "output_zat": 0,
+                "pool": "transparent"
+              }
+            ],
+            "quantum_safe_inputs": [],
+            "request_digest": "c9c8d5e5d2abb61b900ce74aec3cf31428e91ff6ee6b8d3b1095ad91b277ece4",
+            "request_id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+            "required_signatures": [
+              {
+                "action_index": 1,
+                "pool": "ironwood"
+              }
+            ],
+            "resource_usage": {
+              "required_signatures": 1,
+              "review_protobuf_bytes": 1815,
+              "signer_pczt_bytes": 1333,
+              "total_actions": 2
+            },
+            "review_hash": "a297678c1df11bc767f7235c0cb6e742e939b84f2a4c8dbfdd6b8972c0ac3aff",
+            "schema_version": 1,
+            "scope": {
+              "kind": "single"
+            },
+            "shielded_sighash": "56ab068d82fef271b9a6ab17f2cd68a0779858ca2a2cb2a87a8fdb4cf120ae58",
+            "transaction_version": 6,
+            "transparent_inputs": []
+          }
+        }
+      ],
+      "pools": [
+        {
+          "external_output_zat": 0,
+          "input_zat": 0,
+          "net_zat": "0",
+          "owned_output_zat": 0,
+          "pool": "transparent"
+        },
+        {
+          "external_output_zat": 0,
+          "input_zat": 0,
+          "net_zat": "0",
+          "owned_output_zat": 0,
+          "pool": "orchard"
+        },
+        {
+          "external_output_zat": 200000,
+          "input_zat": 1000000,
+          "net_zat": "210000",
+          "owned_output_zat": 790000,
+          "pool": "ironwood"
+        }
+      ],
+      "presentation": {
+        "action": "send",
+        "external_outgoing_zat": 200000,
+        "headline_zat": 200000,
+        "recipient_count": 1,
+        "unlisted_change_zat": 790000
+      },
+      "total_leaving_zat": 210000,
+      "verified_intermediates": []
+    },
+    "member_count": 1,
+    "network": "mainnet",
+    "operation_id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+    "profile": "signing_request",
+    "projected_response_geometry": {
+      "canonical_bytes": 212,
+      "fragment_count": 1,
+      "max_qr_side": null,
+      "qr_payload_bytes": null
+    },
+    "purpose": "payment",
+    "request_digest": "f1d02951e0faaff755e966823cf61117bdb5216367706b0cda0fa4b9b368ce85",
+    "review_binding": "acda08ce502d15814e314692065456975c86917b2d578da66ea38397a3f29284",
+    "schema_version": 1
+  },
+  "producer": "round_api::prepare_request/finish/scan_begin/acknowledge_hidden/review",
+  "public_fixture": true,
+  "rust_semantics": {
+    "same_operation_changed_authority_status": 3
+  },
+  "schema": "vault.batch-review-adapter-contract.v1"
+}
