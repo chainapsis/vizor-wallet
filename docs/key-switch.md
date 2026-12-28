@@ -111,3 +111,24 @@ answers as the device would. The app and the script pass the QR codes through
 files in the folder that `NU9_QR_BRIDGE` names, so neither needs a camera. Only
 debug builds have this bridge. When you connect it, enter 4793853 as the wallet
 birthday height, or the sync starts far before the network's own blocks.
+
+### How the NU9 devnet recovers spend paths
+
+Vizor still scans compact blocks to discover notes in all three pools. When
+spending, it reconstructs Sapling and Orchard paths from compact data up to
+the last block before NU9. On the Testnet fork with NU9 at 4,795,153, it
+gets missing Ironwood paths by private information retrieval (PIR).
+It checks the publisher's head against the scanned block and Ztreamer's
+Ironwood root before making encrypted queries. Notes in the same group can
+share a query. Cached paths and notes in the unfinished group may need no
+query. An unavailable or invalid PIR reply stops the spend. Retrying does
+not switch Ironwood to a compact scan.
+
+A Sapling withdrawal or Orchard-only key switch only needs the Ironwood
+destination root. A combined switch uses both the frozen Orchard paths
+and the verified Ironwood paths in the same transaction.
+
+For a debug build with a local publisher following this same fork, set
+`VIZOR_RECOVERY_WITNESS_PIR_URL=http://127.0.0.1:29874` at launch.
+The default is the shared devnet's HTTPS service. The loopback override
+requires direct mode. Other networks keep their existing recovery method.

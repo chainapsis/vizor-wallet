@@ -30,7 +30,7 @@ use zcash_client_backend::{
     recovery::{
         transaction::RecoveryKeys,
         zakura_recovery_tree::{Pool, SectionLevel},
-        RecoveryPath as WalletPath, RecoveryTreeRead,
+        RecoveryHeadRead, RecoveryPath as WalletPath, RecoveryTreeRead,
     },
     wallet::{LockOwner, Note as WalletNote, OutputRef, Recipient},
 };
@@ -60,13 +60,13 @@ use super::super::{
     },
     stored_proposal_lock, WalletDatabase, PROPOSAL_STORE,
 };
-use super::{keystone, sapling::Withdrawal, Note};
+use super::{ironwood, keystone, sapling::Withdrawal, Note};
 use crate::wallet::{
     db::{with_wallet_db_write_lock, writers_waiting},
     failure::WalletFailure,
     keys,
     network::WalletNetwork,
-    sync_engine::open_lwd_transport,
+    sync_engine::{enhancement::RecoveryTransport, open_lwd_transport},
 };
 
 /// How often an update of a note tree starts again when the server and the wallet don't
@@ -280,6 +280,7 @@ impl Transfer {
 pub(super) struct Trees<'a> {
     network: WalletNetwork,
     server: Ztreamer<'a>,
+    channel: Channel,
 }
 
 impl Trees<'_> {
@@ -292,7 +293,8 @@ impl Trees<'_> {
         };
         Self {
             network,
-            server: Ztreamer::new(channel, name, RootTrust::TrustedEndpoint),
+            server: Ztreamer::new(channel.clone(), name, RootTrust::TrustedEndpoint),
+            channel,
         }
     }
 
@@ -303,14 +305,25 @@ impl Trees<'_> {
         pool: Pool,
         notes: &[Note],
     ) -> Result<(TreeState, Vec<WalletPath>), String> {
-        let tree = self.newest(db, pool)?;
+        let private = pool == Pool::Ironwood && ironwood::origin(self.network).is_some();
+        let tree = if notes.is_empty() {
+            self.newest(db, pool)?
+        } else {
+            Handle::current().block_on(write_between_waits(self.update(db, pool)))?
+        };
         let positions = (notes.iter())
             .map(|note| u64::from(note.note_commitment_tree_position()).try_into())
             .collect::<Result<Vec<u32>, _>>()
             .map_err(|_| "A note is past the end of its tree")?;
-        let paths = db
-            .get_recovery_paths(SectionLevel::PRODUCTION, pool, &positions, &tree)
-            .map_err(|e| format!("Read note tree paths: {e}"))?;
+        let paths = if private {
+            positions
+                .iter()
+                .map(|&position| db.get_recovery_path_at_head(position, &tree))
+                .collect::<Result<Vec<_>, _>>()
+        } else {
+            db.get_recovery_paths(SectionLevel::PRODUCTION, pool, &positions, &tree)
+        }
+        .map_err(|e| format!("Read note tree paths: {e}"))?;
         let paths = (paths.into_iter().zip(&positions))
             .map(|(path, position)| {
                 path.filter(|path| path.root() == &tree.root && path.path().position() == *position)
@@ -323,6 +336,9 @@ impl Trees<'_> {
     /// The newest anchor of `pool`'s tree, once the wallet's part of it is up to date. The
     /// Sapling and Orchard trees stopped growing at NU9. Runs on a thread that may block.
     pub(super) fn newest(&self, db: &mut WalletDatabase, pool: Pool) -> Result<TreeState, String> {
+        if pool == Pool::Ironwood && ironwood::origin(self.network).is_some() {
+            return Handle::current().block_on(ironwood::output_anchor(db, self.channel.clone()));
+        }
         Handle::current().block_on(write_between_waits(self.update(db, pool)))
     }
 
@@ -338,7 +354,14 @@ impl Trees<'_> {
         let mut attempt = 1;
         loop {
             let updated = match pool {
-                Pool::Ironwood => self.server.update_compact(&self.network, db, pool).await,
+                Pool::Ironwood => match ironwood::origin(self.network) {
+                    Some(origin) => self
+                        .server
+                        .update_private(db, origin, &RecoveryTransport::new())
+                        .await
+                        .map(Some),
+                    None => self.server.update_compact(&self.network, db, pool).await,
+                },
                 _ => {
                     (self.server)
                         .update_compact_frozen(&self.network, db, pool, last_frozen_block)
