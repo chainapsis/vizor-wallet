@@ -301,19 +301,45 @@ void _cameraReturnTests() {
       }
       for (final failure in VaultCameraFailure.values) {
         final camera = _Camera()..failure = failure;
+        final pending =
+            !mobile && failure == VaultCameraFailure.permissionDenied
+            ? Completer<VaultRoundPlan>()
+            : null;
         final transport = _Transport();
         final result = showVaultSigningPage(
           context: tester.element(find.byType(Scaffold)),
           builder: (_) => VaultSigningPage(
             valid: () => true,
             camera: () => camera,
-            prepare: (_) async => _plan(transport),
+            prepare: (_) async => pending?.future ?? _plan(transport),
             accept: (_, _) => throw StateError('Cannot accept before startup'),
           ),
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump();
+        if (pending != null) {
+          final stage = find.byType(KeystonePcztQrStage);
+          final before = tester.getRect(stage);
+          final tools = [
+            find.text(l.keystoneEnlargeQr),
+            find.text(l.vaultDesktopScanHelp),
+          ];
+          for (final tool in tools) {
+            expect(Visibility.of(tester.element(tool)), isFalse);
+            expect(tool.hitTestable(), findsNothing);
+            expect(Focus.of(tester.element(tool)).canRequestFocus, isFalse);
+          }
+          await capture('preparing');
+          pending.complete(_plan(transport));
+          await tester.pump();
+          await tester.pump();
+          expect(tester.getRect(stage), before);
+          for (final tool in tools) {
+            expect(tool.hitTestable(), findsOneWidget);
+            expect(Focus.of(tester.element(tool)).canRequestFocus, isTrue);
+          }
+        }
         expect(find.byType(Dialog), findsNothing);
         expect(
           tester.getSize(find.byType(VaultSigningPage)),

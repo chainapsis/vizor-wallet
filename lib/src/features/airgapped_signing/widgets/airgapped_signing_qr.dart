@@ -229,13 +229,19 @@ class _AirgappedSigningQrState extends State<AirgappedSigningQr> {
           ),
           const SizedBox(height: AppSpacing.xs),
           if (widget.auxiliaryAction case final action?)
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: AppSpacing.xs,
-              children: [
-                IntrinsicWidth(child: enlarge),
-                IntrinsicWidth(child: action),
-              ],
+            Visibility(
+              visible: _ready,
+              maintainState: true,
+              maintainAnimation: true,
+              maintainSize: true,
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: AppSpacing.xs,
+                children: [
+                  IntrinsicWidth(child: enlarge),
+                  IntrinsicWidth(child: action),
+                ],
+              ),
             )
           else
             enlarge,
