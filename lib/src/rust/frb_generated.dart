@@ -262,6 +262,7 @@ abstract class RustLibApi extends BaseApi {
     required String dbPath,
     required String network,
     required String intentId,
+    required String expectedTxid,
   });
 
   void crateApiPirConfigAcknowledgeWalletPirHealth({
@@ -3479,6 +3480,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String dbPath,
     required String network,
     required String intentId,
+    required String expectedTxid,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -3487,6 +3489,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(dbPath, serializer);
           sse_encode_String(network, serializer);
           sse_encode_String(intentId, serializer);
+          sse_encode_String(expectedTxid, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -3499,7 +3502,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiVaultSendAcknowledgeVaultDepositConstMeta,
-        argValues: [dbPath, network, intentId],
+        argValues: [dbPath, network, intentId, expectedTxid],
         apiImpl: this,
       ),
     );
@@ -3508,7 +3511,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiVaultSendAcknowledgeVaultDepositConstMeta =>
       const TaskConstMeta(
         debugName: "acknowledge_vault_deposit",
-        argNames: ["dbPath", "network", "intentId"],
+        argNames: ["dbPath", "network", "intentId", "expectedTxid"],
       );
 
   @override

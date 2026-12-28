@@ -12803,6 +12803,49 @@ void main() {
     );
   });
 
+  testWidgets('a late Vault result cannot replace a newer deposit hash', (
+    tester,
+  ) async {
+    final service = _FakeVaultDepositService();
+    final sessionStore = _FakeSwapPersistenceStore();
+    await startVaultSwap(
+      tester,
+      service: service,
+      sessionStore: sessionStore,
+      swapProvider: _FakeSwapProvider(),
+      signer:
+          (ref, {required accountUuid, required open, valid, guidance}) async =>
+              open(VaultRequestQrProfile.desktop),
+    );
+    final notifier = tester
+        .widget<UncontrolledProviderScope>(
+          find.byType(UncontrolledProviderScope).first,
+        )
+        .container
+        .read(swapStateProvider.notifier);
+    await notifier.submitDepositTransactionForIntent(
+      intentId: 't1live-deposit',
+      accountUuid: 'account-1',
+      txHash: 'replacement-txid',
+    );
+    service._attempts.add(VaultDepositAttemptState.pending);
+    service.attemptTxidOverride = 'replacement-txid';
+
+    await expectLater(
+      notifier.recordVaultDepositResultForIntent(
+        intentId: 't1live-deposit',
+        accountUuid: 'account-1',
+        result: const SwapHardwareBroadcastResult(
+          txHash: 'vault-txid',
+          status: 'broadcasted',
+        ),
+      ),
+      throwsStateError,
+    );
+    expect(sessionStore.savedIntents.single.depositTxHash, 'replacement-txid');
+    expect(service.acknowledged, ['t1live-deposit']);
+  });
+
   testWidgets('a cancelled Vault round releases the deposit and removes the '
       'unsent intent', (tester) async {
     final service = _FakeVaultDepositService();
@@ -15519,6 +15562,8 @@ class _FakeVaultDepositService implements SwapVaultDepositService {
   final attemptChecks = <String>[];
   final acknowledged = <String>[];
   var settled = false;
+  var _broadcasted = false;
+  String? attemptTxidOverride;
   final _deposit = SwapVaultDeposit(
     accountUuid: 'account-1',
     proposalId: BigInt.one,
@@ -15577,6 +15622,7 @@ class _FakeVaultDepositService implements SwapVaultDepositService {
     if (dieAfterBroadcast) {
       return Completer<SwapHardwareBroadcastResult>().future;
     }
+    _broadcasted = true;
     return const SwapHardwareBroadcastResult(
       txHash: 'vault-txid',
       status: 'broadcasted',
@@ -15587,19 +15633,24 @@ class _FakeVaultDepositService implements SwapVaultDepositService {
   Future<VaultDepositAttempt> attempt(String intentId) async {
     attemptChecks.add(intentId);
     final state = _attempts.isEmpty
-        ? VaultDepositAttemptState.closed
+        ? (_broadcasted
+              ? VaultDepositAttemptState.result
+              : VaultDepositAttemptState.closed)
         : _attempts.removeAt(0);
     return VaultDepositAttempt(
       state: state,
-      txid: state == VaultDepositAttemptState.closed ? null : 'vault-txid',
+      txid: state == VaultDepositAttemptState.closed
+          ? null
+          : attemptTxidOverride ?? 'vault-txid',
       status: state == VaultDepositAttemptState.result ? 'broadcasted' : null,
       notices: const [],
     );
   }
 
   @override
-  Future<void> acknowledge(String intentId) async {
+  Future<void> acknowledge(String intentId, String txid) async {
     acknowledged.add(intentId);
+    _broadcasted = false;
   }
 }
 

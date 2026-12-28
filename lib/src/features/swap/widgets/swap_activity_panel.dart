@@ -556,20 +556,11 @@ class _SwapActivityDetailSurfaceState
             l10n.swapKeystoneStatusUncertain;
         return;
       }
-      await swapNotifier.submitDepositTransactionForIntent(
+      await swapNotifier.recordVaultDepositResultForIntent(
         intentId: request.intentId,
         accountUuid: request.accountUuid,
-        txHash: result.txHash,
-        broadcastStatus: result.status,
-        broadcastMessage: result.message,
-        broadcastNotices: result.notices,
+        result: result,
       );
-      try {
-        // Rust retains the transaction even after the intent records it.
-        await service.acknowledge(request.intentId);
-      } catch (error) {
-        log('SwapVaultDeposit: acknowledgment failed: $error');
-      }
       sent = result.isCertain
           ? l10n.swapPanelDepositSent
           : l10n.swapPanelDepositChecking;

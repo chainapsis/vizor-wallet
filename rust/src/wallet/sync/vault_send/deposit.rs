@@ -203,25 +203,48 @@ pub(crate) fn record_result(
     db_path: &str,
     network: WalletNetwork,
     intent_id: &str,
+    prepared_txid: &str,
     result: &StoreAndBroadcastPcztsResult,
-) -> Result<(), String> {
-    if result.status == StoreAndBroadcastPcztsResult::EXPIRED {
-        return close(db_path, network, intent_id, &[STATE_SUBMITTING], None).map(|_| ());
-    }
+) -> Result<bool, String> {
     let notices = broadcast_notice::notices_to_json(&result.notices)?;
     with_wallet_db_write_lock("vault_deposit.record_result", || {
-        let conn = open_wallet_raw_conn_with_timeout(db_path, WALLET_DB_BUSY_TIMEOUT)?;
+        let mut conn = open_wallet_raw_conn_with_timeout(db_path, WALLET_DB_BUSY_TIMEOUT)?;
         ensure_table(&conn)?;
-        set_result(
-            &conn,
-            network,
-            intent_id,
-            &result.txids,
-            &result.status,
-            result.message.as_deref(),
-            notices.as_deref(),
-            None,
-        )
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let Some(row) = load(&tx, network, intent_id)? else {
+            return Ok(false);
+        };
+        // Successful local storage releases the proposal lock before this
+        // callback runs. The prepared transaction identifies this attempt
+        // even after that lock has gone away.
+        if row.state != STATE_SUBMITTING || row.txids != [prepared_txid] {
+            return Ok(false);
+        }
+        if !result.txids.is_empty() && result.txids != prepared_txid {
+            return Err("Vault deposit result transaction changed".into());
+        }
+        if result.status == StoreAndBroadcastPcztsResult::EXPIRED {
+            tx.execute(
+                &format!("DELETE FROM {TABLE} WHERE network = ?1 AND intent_id = ?2"),
+                params![network_name(network), intent_id],
+            )
+            .map_err(|e| format!("Close expired Vault deposit: {e}"))?;
+            proposal_locks::release_operation(&tx, &row.operation_id)?;
+        } else {
+            set_result(
+                &tx,
+                network,
+                intent_id,
+                &result.txids,
+                &result.status,
+                result.message.as_deref(),
+                notices.as_deref(),
+                Some(&row),
+            )?;
+        }
+        tx.commit()
+            .map_err(|e| format!("Commit Vault deposit result: {e}"))?;
+        Ok(true)
     })
 }
 
@@ -297,6 +320,7 @@ pub(crate) fn acknowledge(
     db_path: &str,
     network: WalletNetwork,
     intent_id: &str,
+    expected_txid: &str,
 ) -> Result<(), String> {
     let released = with_wallet_db_write_lock("vault_deposit.acknowledge", || {
         let mut connection = open_wallet_raw_conn_with_timeout(db_path, WALLET_DB_BUSY_TIMEOUT)?;
@@ -306,6 +330,9 @@ pub(crate) fn acknowledge(
         let Some(row) = load(&tx, network, intent_id)? else {
             return Ok(false);
         };
+        if row.txids.first().map(String::as_str) != Some(expected_txid) {
+            return Err("The Vault deposit attempt changed before acknowledgment".into());
+        }
         if row.state == STATE_RECORDED {
             return Ok(false);
         }
@@ -1017,7 +1044,7 @@ mod tests {
         )
         .unwrap();
         // Acknowledging before a result is refused: the deposit may be out.
-        assert!(acknowledge(&path, NETWORK, INTENT).is_err());
+        assert!(acknowledge(&path, NETWORK, INTENT, &deposit_txid().to_string()).is_err());
         let result = StoreAndBroadcastPcztsResult {
             txids: deposit_txid().to_string(),
             status: "broadcast_unknown".into(),
@@ -1028,12 +1055,13 @@ mod tests {
             frozen_pool: None,
             notices: Vec::new(),
         };
-        record_result(&path, NETWORK, INTENT, &result).unwrap();
+        record_result(&path, NETWORK, INTENT, &deposit_txid().to_string(), &result).unwrap();
         assert_eq!(row(&path).unwrap().state, STATE_RESULT);
-        acknowledge(&path, NETWORK, INTENT).unwrap();
+        acknowledge(&path, NETWORK, INTENT, &deposit_txid().to_string()).unwrap();
         let recorded = row(&path).unwrap();
         assert_eq!(recorded.state, STATE_RECORDED);
-        acknowledge(&path, NETWORK, INTENT).unwrap();
+        assert!(acknowledge(&path, NETWORK, INTENT, "another-txid").is_err());
+        acknowledge(&path, NETWORK, INTENT, &deposit_txid().to_string()).unwrap();
         assert_eq!(row(&path).unwrap(), recorded);
         // As for a Ledger acknowledgment: a broadcast that may be on the
         // network keeps its inputs retained until expiry.
@@ -1132,8 +1160,8 @@ mod tests {
             frozen_pool: None,
             notices: Vec::new(),
         };
-        record_result(&path, network, INTENT, &result).unwrap();
-        acknowledge(&path, network, INTENT).unwrap();
+        record_result(&path, network, INTENT, &deposit_txid().to_string(), &result).unwrap();
+        acknowledge(&path, network, INTENT, &deposit_txid().to_string()).unwrap();
 
         // The intent recorded it, yet the submitted inputs stay reserved.
         let conn = Connection::open(&path).unwrap();
@@ -1185,8 +1213,62 @@ mod tests {
             frozen_pool: None,
             notices: Vec::new(),
         };
-        record_result(&path, NETWORK, INTENT, &result).unwrap();
+        record_result(&path, NETWORK, INTENT, &deposit_txid().to_string(), &result).unwrap();
         assert!(row(&path).is_none());
+    }
+
+    #[test]
+    fn late_result_cannot_change_replacement_attempt() {
+        let (_directory, path) = wallet();
+        let scanned = (1005, BlockHash([1; 32]));
+        chain_tables(&path, scanned);
+        let old = LockOwner::new([1; 32]);
+        reserve(&path, old);
+        checkpoint(
+            &path,
+            NETWORK,
+            "account",
+            INTENT,
+            old,
+            &[(deposit_txid(), 1000)],
+        )
+        .unwrap();
+        let checked = row(&path).unwrap();
+        assert!(close_expired(&path, NETWORK, INTENT, &checked, scanned).unwrap());
+        let new = LockOwner::new([2; 32]);
+        reserve(&path, new);
+        let replacement = TxId::from_bytes([8; 32]);
+        checkpoint(
+            &path,
+            NETWORK,
+            "account",
+            INTENT,
+            new,
+            &[(replacement, 1100)],
+        )
+        .unwrap();
+        let expected = row(&path).unwrap();
+        for status in ["expired", "broadcasted", "broadcast_unknown"] {
+            let result = StoreAndBroadcastPcztsResult {
+                txids: deposit_txid().to_string(),
+                status: status.into(),
+                broadcasted_count: u32::from(status == "broadcasted"),
+                total_count: 1,
+                message: None,
+                broadcast_failure_kind: None,
+                frozen_pool: None,
+                notices: vec![],
+            };
+            assert!(
+                !record_result(&path, NETWORK, INTENT, &deposit_txid().to_string(), &result)
+                    .unwrap()
+            );
+            assert_eq!(row(&path), Some(expected.clone()));
+            assert_eq!(lock_phase(&path, new).unwrap().0, "signed");
+        }
+        // A late acknowledgment must also leave the replacement alone.
+        assert!(acknowledge(&path, NETWORK, INTENT, &deposit_txid().to_string()).is_err());
+        assert_eq!(row(&path), Some(expected));
     }
 
     /// The wallet tables the expiry recheck reads.
@@ -1237,7 +1319,7 @@ mod tests {
         let pending = load(&conn, WalletNetwork::Test, INTENT).unwrap().unwrap();
 
         // The first operation on the old wallet may itself be an acknowledgment.
-        acknowledge(&path, NETWORK, INTENT).unwrap();
+        acknowledge(&path, NETWORK, INTENT, &deposit_txid().to_string()).unwrap();
         result.state = STATE_RECORDED.into();
         ensure_table(&conn).unwrap();
         assert_eq!(
@@ -1285,7 +1367,7 @@ mod tests {
         .unwrap();
         let conn = Connection::open(&path).unwrap();
         set_result(&conn, NETWORK, INTENT, "", "broadcasted", None, None, None).unwrap();
-        acknowledge(&path, NETWORK, INTENT).unwrap();
+        acknowledge(&path, NETWORK, INTENT, &deposit_txid().to_string()).unwrap();
         let recorded = row(&path).unwrap();
         let second = LockOwner::new([2; 32]);
         reserve(&path, second);

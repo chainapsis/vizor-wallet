@@ -107,9 +107,10 @@ pub fn acknowledge_vault_deposit(
     db_path: String,
     network: String,
     intent_id: String,
+    expected_txid: String,
 ) -> Result<(), String> {
     let network = parse_network_and_migrate(&db_path, &network)?;
-    deposit::acknowledge(&db_path, network, &intent_id)
+    deposit::acknowledge(&db_path, network, &intent_id, &expected_txid)
 }
 
 const BUSY: &str = "Vault payment is busy";
@@ -310,24 +311,38 @@ impl VaultPayment {
         output_params_path: Option<String>,
         intent_id: String,
     ) -> Result<StoreAndBroadcastPcztsResult, ApiWalletError> {
-        let result = broadcast_slot(&self.inner, async |payment| {
-            payment
-                .broadcast_deposit(
-                    &lightwalletd_url,
-                    spend_params_path.as_deref(),
-                    output_params_path.as_deref(),
-                    &intent_id,
-                )
-                .await
-        })
-        .await?;
+        // Keep the slot locked, but move the payment into this future. Its first
+        // suspension is after the durable checkpoint. If dropped, only chain
+        // recovery may settle it: a failed resend cannot prove the first call
+        // never reached a node. An explicit refusal still permits cleanup or retry.
+        let mut slot = self
+            .inner
+            .try_lock()
+            .map_err(|_| WalletFailure::from(BUSY))?;
+        let mut payment = slot.take().ok_or_else(|| WalletFailure::from(CLOSED))?;
+        let result = match payment
+            .broadcast_deposit(
+                &lightwalletd_url,
+                spend_params_path.as_deref(),
+                output_params_path.as_deref(),
+                &intent_id,
+            )
+            .await
+        {
+            Ok(result) => result,
+            Err(error) => {
+                *slot = Some(payment);
+                return Err(error.into());
+            }
+        };
         Ok(result.into())
     }
 }
 
 // The async guard owns the slot through submission. All bridge calls use
 // try_lock so cancellation cannot wait for success and then see a closed slot.
-// A failed or dropped future leaves ownership available for retry or discard.
+// Ordinary sends retain ownership on failure or drop. Deposits use the
+// single-use handoff in broadcast_deposit instead.
 async fn broadcast_slot<T, R>(
     slot: &Mutex<Option<T>>,
     send: impl AsyncFnOnce(&mut T) -> Result<R, WalletFailure>,

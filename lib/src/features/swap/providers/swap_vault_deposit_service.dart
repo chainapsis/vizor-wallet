@@ -151,7 +151,7 @@ abstract interface class SwapVaultDepositService {
   Future<VaultDepositAttempt> attempt(String intentId);
 
   /// Marks the result recorded without permitting a replacement deposit.
-  Future<void> acknowledge(String intentId);
+  Future<void> acknowledge(String intentId, String txid);
 }
 
 class RustSwapVaultDepositService implements SwapVaultDepositService {
@@ -290,11 +290,12 @@ class RustSwapVaultDepositService implements SwapVaultDepositService {
   }
 
   @override
-  Future<void> acknowledge(String intentId) async {
+  Future<void> acknowledge(String intentId, String txid) async {
     await acknowledgeVaultDeposit(
       dbPath: await getWalletDbPath(),
       network: _ref.read(rpcEndpointFailoverProvider).current.networkName,
       intentId: intentId,
+      expectedTxid: txid,
     );
   }
 }
