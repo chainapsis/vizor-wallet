@@ -202,13 +202,21 @@ class VaultQrControls extends StatelessWidget {
                 child: TextButton(
                   key: const ValueKey('vault_qr_density'),
                   onPressed: () => onChanged((p) => p.changeDensity()),
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(0, side),
-                    overlayColor: colors.text.accent,
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    enabledMouseCursor: SystemMouseCursors.click,
-                  ),
+                  style:
+                      TextButton.styleFrom(
+                        minimumSize: const Size(0, side),
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        enabledMouseCursor: SystemMouseCursors.click,
+                      ).copyWith(
+                        overlayColor: WidgetStateProperty<Color?>.fromMap({
+                          WidgetState.pressed | WidgetState.focused: colors
+                              .text
+                              .accent
+                              .withValues(alpha: .1),
+                          WidgetState.hovered: Colors.transparent,
+                        }),
+                      ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

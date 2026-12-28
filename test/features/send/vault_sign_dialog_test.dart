@@ -748,6 +748,20 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(transport.reads.length, reads);
     await capture('paused');
+    final density = find.byKey(const ValueKey('vault_qr_density'));
+    await expectHoverCursor(tester, density);
+    final ink = tester.widget<InkWell>(
+      find.descendant(of: density, matching: find.byType(InkWell)),
+    );
+    final overlay = ink.overlayColor!;
+    expect(overlay.resolve({WidgetState.hovered}), Colors.transparent);
+    for (final state in [WidgetState.pressed, WidgetState.focused]) {
+      expect(overlay.resolve({state})?.a, greaterThan(0));
+      expect(
+        overlay.resolve({state, WidgetState.hovered}),
+        overlay.resolve({state}),
+      );
+    }
     await press('next');
     final stepped = (paused + 1) % count;
     expect(transport.reads.last, (stepped, false));
