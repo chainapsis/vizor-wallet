@@ -13,9 +13,9 @@
 //! account's store (`pq_store`), so a discovery cut short resumes.
 //!
 //! A pass runs through [`run_detached`], on a thread and runtime of its own,
-//! and stops at its deadline. A pass abandoned past [`CANCEL_GRACE`] keeps the
-//! account's turn until it returns, so no other pass shares its store, and its
-//! wallet handle refuses to commit.
+//! and stops at its deadline or while [`set_paused`] holds. A pass abandoned
+//! past [`CANCEL_GRACE`] keeps the account's turn until it returns, so no other
+//! pass shares its store, and its wallet handle refuses to commit.
 //!
 //! Logs carry outcome and variant names, never keys, addresses or adapter
 //! text.
@@ -27,7 +27,7 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use zakura_pir_client::transparent::engine_store::SqliteStore;
 use zakura_pir_client::transparent::{
@@ -54,12 +54,25 @@ use crate::wallet::pir_config::{health, PirProduct};
 use crate::wallet::sync_engine::enhancement::{
     may_raise, transparent_ledger_mode_for, RoutedExchange,
 };
+use crate::wallet::sync_engine::watch_for_exit;
 
-/// Waits between passes that failed. After the last, discovery gives up.
-const FAILURE_BACKOFF: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(5)];
-/// How often to ask again for a publication that ends below the wallet's tip,
-/// or a service that is at capacity.
-const POLL: Duration = Duration::from_secs(3);
+/// Set while account deletion, a reset or turning Private queries off drains
+/// discovery. Dart holds it for the whole drain, so a discovery that starts
+/// late stops as well.
+static PAUSED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn set_paused(paused: bool) {
+    PAUSED.store(paused, Ordering::SeqCst);
+}
+
+/// When a [`discover`] that may run until `until` has to stop.
+pub(crate) fn stops_at(until: Instant) -> impl Fn() -> bool + Copy + Send + Sync + 'static {
+    move || {
+        Instant::now() >= until
+            || PAUSED.load(Ordering::SeqCst)
+            || crate::wallet::sync::proposal_locks::is_shutting_down()
+    }
+}
 
 /// What a finished discovery found.
 #[derive(Debug, PartialEq, Eq)]
@@ -74,8 +87,8 @@ pub(crate) enum Found {
 /// the cases apart by it (`private_retrieval.dart`), so neither changes alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Stop {
-    /// Time ran out with more to retrieve, or before the service reached the
-    /// wallet's tip. What was retrieved is kept.
+    /// The service has not reached the wallet's tip or is busy, or discovery
+    /// was stopped with more to retrieve. What was retrieved is kept.
     Pending,
     /// The wallet has not scanned its own tip yet. A caller catches up first,
     /// as after any other tip race.
@@ -123,7 +136,10 @@ fn durable_mode(db: &WalletDatabase) -> Result<TransparentLedgerMode, String> {
 }
 
 /// Reads `account`'s watched post-quantum keys through the wallet's tip, in as
-/// many passes as it takes until `until`.
+/// many passes as the budgets take, unless `should_exit` holds first.
+///
+/// It never waits for the service: one that is behind or failing ends it at
+/// once, and Dart asks again later without holding up account deletion.
 ///
 /// A wallet this build selects private recovery for, but whose durable policy
 /// is still weaker, is raised first, as the coordinator does.
@@ -132,62 +148,30 @@ pub(crate) async fn discover(
     db_path: &str,
     network: WalletNetwork,
     account: AccountUuid,
-    until: Instant,
+    should_exit: impl Fn() -> bool + Copy + Send + Sync + 'static,
 ) -> Result<Found, Stop> {
     if durable_mode(db).map_err(|_| Stop::Failed)? != TransparentLedgerMode::PrivateRequired {
         raise_to_required(db, db_path, || may_raise(db_path, network))
             .await
             .map_err(|_| Stop::Failed)?;
     }
-    let mut turn = tokio::time::timeout_at(until.into(), turn(db_path, account))
-        .await
-        .map_err(|_| Stop::Pending)?;
-    let mut failures = 0;
+    let mut turn = tokio::select! {
+        biased;
+        _ = watch_for_exit(&should_exit) => return Err(Stop::Pending),
+        turn = turn(db_path, account) => turn,
+    };
     let mut reset = false;
-    let mut reported_behind = false;
     loop {
-        // Read for every pass: the app may have moved to another server.
-        let (returned, result) = match origin_for(network, source_origin(db_path)) {
-            Some(origin) => pass(turn, db_path, network, account, origin, until).await?,
-            None => (turn, Err(Stop::Unavailable)),
-        };
+        let (returned, passed) = pass(turn, db_path, network, account, should_exit).await?;
         turn = returned;
-        let wait = match result {
-            Ok(Passed::Found(found)) => return Ok(found),
-            Ok(Passed::Unscanned) => return Err(Stop::Unscanned),
-            Ok(Passed::Again) => Duration::ZERO,
-            Ok(Passed::Later) => POLL,
-            Ok(Passed::Behind(scope)) => {
-                // Once per discovery, so waiting for a block is not taken for
-                // a service that has stopped.
-                if let Some(scope) = scope.filter(|_| !reported_behind) {
-                    reported_behind = true;
-                    scope.report(health::Outcome::Behind);
-                }
-                POLL
-            }
+        match passed {
+            Passed::Found(found) => return Ok(found),
+            Passed::Again => {}
             // The pass deleted the store; one that is refused again has some
             // other fault.
-            Ok(Passed::Reset) if !reset => {
-                reset = true;
-                Duration::ZERO
-            }
-            Ok(Passed::Reset) => return Err(Stop::Failed),
-            Err(stop) => {
-                let Some(wait) = FAILURE_BACKOFF.get(failures) else {
-                    return Err(stop);
-                };
-                failures += 1;
-                *wait
-            }
-        };
-        if Instant::now() + wait >= until {
-            return Err(match result {
-                Err(stop) => stop,
-                Ok(_) => Stop::Pending,
-            });
+            Passed::Reset if !reset => reset = true,
+            Passed::Reset => return Err(Stop::Failed),
         }
-        tokio::time::sleep(wait).await;
     }
 }
 
@@ -212,36 +196,33 @@ enum Passed {
     Found(Found),
     /// More to retrieve now.
     Again,
-    /// More to retrieve once the service or the chain settles.
-    Later,
-    /// The publication ends below the wallet's tip.
-    Behind(Option<health::Scope>),
     /// The store no longer continues the publication and was deleted.
     Reset,
-    Unscanned,
 }
 
-/// Runs one pass, holding `turn` until it has really returned. `Err` when the
-/// deadline passed or the pass could not run.
+/// Runs one pass against the server now selected, holding `turn` until it has
+/// really returned.
 async fn pass(
     turn: Turn,
     db_path: &str,
     network: WalletNetwork,
     account: AccountUuid,
-    origin: String,
-    until: Instant,
-) -> Result<(Turn, Result<Passed, Stop>), Stop> {
+    should_exit: impl Fn() -> bool + Copy + Send + Sync + 'static,
+) -> Result<(Turn, Passed), Stop> {
     #[cfg(test)]
     let Some(transport) = super::pir::test_transport::get(db_path) else {
         // No test reaches the live service by accident.
+        return Err(Stop::Unavailable);
+    };
+    // Taken before the server is read, so a move after that is noticed.
+    let epoch = health::Epoch::current();
+    let Some(origin) = origin_for(network, source_origin(db_path)) else {
         return Err(Stop::Unavailable);
     };
     let scope = health::Scope::product(&origin, PirProduct::Transparent);
     let cancel = Arc::new(AtomicBool::new(false));
     let stop = cancel.clone();
     let path = db_path.to_owned();
-    let should_exit =
-        move || Instant::now() >= until || crate::wallet::sync::proposal_locks::is_shutting_down();
     let ran = run_detached("pq-transparent-pir", cancel, &should_exit, move |io| {
         let exit = move || stop.load(Ordering::SeqCst) || should_exit();
         let result = (|| {
@@ -263,9 +244,12 @@ async fn pass(
             return Err(Stop::Failed);
         }
     };
-    let result = match result {
-        // Requests refused at the deadline say nothing about the service.
-        Err(_) if exiting => return Err(Stop::Pending),
+    match result {
+        // Requests refused while stopping say nothing about the service.
+        Err(_) if exiting => Err(Stop::Pending),
+        // Nor do those refused because the app moved to another server or
+        // route meanwhile. The next pass uses that one.
+        Err(_) if epoch != health::Epoch::current() => Ok((turn, Passed::Again)),
         Err((stop, name)) => {
             log::warn!("private post-quantum discovery: pass failed ({name})");
             if let Some(scope) = scope.filter(|_| stop == Stop::Incompatible) {
@@ -273,9 +257,8 @@ async fn pass(
             }
             Err(stop)
         }
-        Ok(outcome) => Ok(interpret(outcome, scope)?),
-    };
-    Ok((turn, result))
+        Ok(outcome) => Ok((turn, interpret(outcome, scope)?)),
+    }
 }
 
 fn interpret(outcome: PqPirSyncOutcome, scope: Option<health::Scope>) -> Result<Passed, Stop> {
@@ -284,37 +267,34 @@ fn interpret(outcome: PqPirSyncOutcome, scope: Option<health::Scope>) -> Result<
             if let Some(scope) = scope {
                 scope.report(health::Outcome::Success);
             }
-            ("complete", Passed::Found(Found::Complete))
+            ("complete", Ok(Passed::Found(Found::Complete)))
         }
         PqPirSyncOutcome::Provision(range) => {
-            ("needs keys", Passed::Found(Found::Provision(range)))
+            ("needs keys", Ok(Passed::Found(Found::Provision(range))))
         }
         PqPirSyncOutcome::More { reason, .. } => match reason {
             PqPirIncompleteReason::QueryBudget
             | PqPirIncompleteReason::ByteBudget
-            | PqPirIncompleteReason::PendingLimit => ("budget reached", Passed::Again),
-            PqPirIncompleteReason::Overloaded { .. } => ("overloaded", Passed::Later),
-            PqPirIncompleteReason::StaleRevision { .. } => ("stale revision", Passed::Later),
-            PqPirIncompleteReason::ContentFailed { .. } => ("failed entries", Passed::Later),
+            | PqPirIncompleteReason::PendingLimit => ("budget reached", Ok(Passed::Again)),
+            PqPirIncompleteReason::Overloaded { .. } => ("overloaded", Err(Stop::Pending)),
+            PqPirIncompleteReason::StaleRevision { .. } => ("stale revision", Err(Stop::Pending)),
+            PqPirIncompleteReason::ContentFailed { .. } => ("failed entries", Err(Stop::Pending)),
         },
         // Retrying cannot help until a new publication replaces the entry.
-        PqPirSyncOutcome::ContentHeld { .. } => {
-            log::warn!("private post-quantum discovery: entries held");
-            return Err(Stop::Failed);
-        }
+        PqPirSyncOutcome::ContentHeld { .. } => ("entries held", Err(Stop::Failed)),
         PqPirSyncOutcome::Wait { reason, .. } => match reason {
-            PqPirWaitReason::TipBlockUnknown { .. } => ("tip not scanned", Passed::Unscanned),
-            PqPirWaitReason::PublicationBehind { .. } => {
-                ("publication behind", Passed::Behind(scope))
-            }
+            PqPirWaitReason::TipBlockUnknown { .. } => ("tip not scanned", Err(Stop::Unscanned)),
+            // Normal for the seconds after each block, so it is not reported
+            // against the server. Transparent recovery reports real lag.
+            PqPirWaitReason::PublicationBehind { .. } => ("publication behind", Err(Stop::Pending)),
             PqPirWaitReason::ChainChanged | PqPirWaitReason::ChainUnknown { .. } => {
-                ("chain changed", Passed::Later)
+                ("chain changed", Err(Stop::Pending))
             }
         },
-        PqPirSyncOutcome::ResetRequired { .. } => ("store reset", Passed::Reset),
+        PqPirSyncOutcome::ResetRequired { .. } => ("store reset", Ok(Passed::Reset)),
     };
     log::info!("private post-quantum discovery: {name}");
-    Ok(passed)
+    passed
 }
 
 /// One library pass over `account`'s store. A store the library says cannot

@@ -2273,6 +2273,11 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   int _balanceReadVersion = 0;
   Timer? _switchLabelTimer;
 
+  /// Asks a private query server again that had not reached the wallet's tip.
+  /// It waits here, not in Rust, where it would hold up account deletion.
+  Timer? _privateDiscoveryRetry;
+  static const _privateDiscoveryRetryDelay = Duration(seconds: 10);
+
   /// Reads share a start order, but only supersede data they publish.
   int _accountReadSequence = 0;
   int _committedBalanceReadSequence = 0;
@@ -2463,6 +2468,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       // until the Rust isolate pool tears it down.
       rust_sync.stopMempoolObserver();
       _switchLabelTimer?.cancel();
+      _privateDiscoveryRetry?.cancel();
       _lifecycleListener?.dispose();
       _stopPolling();
     });
@@ -2639,6 +2645,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     required bool switching,
   }) {
     _switchLabelTimer?.cancel();
+    _privateDiscoveryRetry?.cancel();
     _cancelSwapFilterRetry();
     ++_balanceReadVersion;
     _authoritativeBalanceRecovery = null;
@@ -2802,6 +2809,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     _queuedSyncStart = null;
     ++_syncGen;
     _switchLabelTimer?.cancel();
+    _privateDiscoveryRetry?.cancel();
     ++_sensitiveStateEpoch;
     ++_progressEventVersion;
     ++_balanceReadVersion;
@@ -3947,6 +3955,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     _deferredSyncLatestTipHeight = null;
     ++_syncGen;
     _switchLabelTimer?.cancel();
+    _privateDiscoveryRetry?.cancel();
     ++_sensitiveStateEpoch;
     ++_progressEventVersion;
     ++_balanceReadVersion;
@@ -5351,8 +5360,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   ///
   /// Under Private queries each completed sync starts it too, because Rust's
   /// sync hook discovers only in public mode. [tipHeight] is that sync's tip,
-  /// which the state may not show yet.
+  /// which the state may not show yet. A server publishes a block some seconds
+  /// after the wallet scans it, so that discovery asks again until it has.
   void _discoverSelectedQuantumSafeAccount({int tipHeight = 0}) {
+    _privateDiscoveryRetry?.cancel();
     final account = ref.read(accountProvider).value?.activeAccount;
     if (account == null ||
         !quantumSafeAccountSupported(
@@ -5380,6 +5391,20 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         }
       } catch (e) {
         log('SyncNotifier: Quantum-Safe discovery pending: $e');
+        if (privateDiscoveryFailure(e) != PrivateDiscoveryFailure.pending ||
+            !ref.mounted ||
+            _isShuttingDown ||
+            _requiresUnlock ||
+            _getActiveAccountUuid() != accountUuid) {
+          return;
+        }
+        _privateDiscoveryRetry?.cancel();
+        _privateDiscoveryRetry = Timer(_privateDiscoveryRetryDelay, () {
+          // The next completed sync starts over.
+          if (canRunAppProcessWork(isInForeground: _isInForeground)) {
+            _discoverSelectedQuantumSafeAccount(tipHeight: tip);
+          }
+        });
       }
     }());
   }

@@ -315,6 +315,23 @@ void main() {
     },
   );
 
+  test('reset stops a running discovery instead of waiting it out', () async {
+    api.gate = Completer<bool>();
+    final work = c.read(quantumSafeDiscoveryProvider).refresh('a');
+    final stopped = expectLater(work, throwsA(anything));
+    await api.started.future;
+    final lifecycle = c.read(quantumSafeOperationLifecycleProvider);
+    final drain = lifecycle.quiesceAndDrain();
+    expect(api.pauses, [true]);
+    api.gate!.completeError('stopped');
+    await drain;
+    await stopped;
+    // It stays paused until the wallet change is over.
+    expect(api.pauses, [true]);
+    lifecycle.resume();
+    expect(api.pauses, [true, false]);
+  });
+
   test('lock during seedless discovery prevents any secret use', () async {
     api.gate = Completer<bool>();
     final work = c.read(quantumSafeDiscoveryProvider).refresh('a');
@@ -720,7 +737,7 @@ void main() {
   group('private discovery', () {
     const pending = 'private post-quantum discovery is still catching up';
     const rounds = BonsaiReceiveAddressNotifier.maxPendingRetries;
-    const delay = BonsaiReceiveAddressNotifier.pendingRetryDelay;
+    const delay = BonsaiReceiveAddressNotifier.privateRetryDelay;
     final provider = bonsaiReceiveAddressProvider('a');
 
     void receive(void Function(FakeAsync async) body) => fakeAsync((async) {
@@ -768,14 +785,45 @@ void main() {
       });
     });
 
-    test('Receive reports an incompatible server without more waiting', () {
+    test('Receive asks a failing server three times', () {
+      const down = 'private post-quantum discovery failed: server unavailable';
+      api.failures.addAll([down, down, down]);
+      receive((async) {
+        async.elapse(delay);
+        expect(api.calls, 2);
+        expect(c.read(provider).isLoading, isTrue);
+        async.elapse(delay);
+        expect(
+          privateDiscoveryFailure(c.read(provider).error),
+          PrivateDiscoveryFailure.server,
+        );
+        async.elapse(delay * 3);
+        expect(api.calls, 3);
+      });
+    });
+
+    test('waiting for the server does not hold up a reset', () {
+      api.failures.add(pending);
+      receive((async) {
+        expect(c.read(provider).isLoading, isTrue);
+        final lifecycle = c.read(quantumSafeOperationLifecycleProvider);
+        var drained = false;
+        lifecycle.quiesceAndDrain().then((_) => drained = true);
+        async.flushMicrotasks();
+        expect(drained, isTrue);
+        expect(api.pauses, isEmpty);
+        lifecycle.resume();
+      });
+    });
+
+    test('Receive reports an older server without asking it again', () {
       api.failures.add(
         'private post-quantum discovery failed: incompatible server',
       );
       receive((async) {
         expect(
           privateDiscoveryFailure(c.read(provider).error),
-          PrivateDiscoveryFailure.server,
+          PrivateDiscoveryFailure.incompatible,
         );
         async.elapse(delay * 3);
         expect(api.calls, 1);
@@ -932,6 +980,12 @@ class _Api implements RustLibApi {
   int calls = 0, secretCalls = 0, addressCalls = 0;
   final networks = <String>[];
 
+  final pauses = <bool>[];
+
+  @override
+  void crateApiSyncPausePrivatePostQuantumDiscovery({required bool paused}) =>
+      pauses.add(paused);
+
   /// Errors the next discoveries end with, before any succeeds.
   final failures = <String>[];
   bool storedKey = false;
@@ -953,6 +1007,7 @@ class _Api implements RustLibApi {
     storedKey = false;
     networks.clear();
     failures.clear();
+    pauses.clear();
     cachedAddress = null;
     cachedReads = 0;
     failCachedRead = false;

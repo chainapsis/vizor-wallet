@@ -616,10 +616,14 @@ pub(crate) async fn refresh(
     uuid: &str,
     seed: Option<SecretVec<u8>>,
 ) -> Result<bool, String> {
-    let complete =
-        within_refresh_limit(refresh_inner(path, client, uuid, seed.map(KeySource::Seed)))
-            .await?
-            .is_none();
+    let complete = within_refresh_limit(refresh_inner(
+        path,
+        Some(client),
+        uuid,
+        seed.map(KeySource::Seed),
+    ))
+    .await?
+    .is_none();
     if complete {
         rebroadcast_account(path, client, url, uuid).await;
     }
@@ -648,17 +652,39 @@ async fn discover(
     seed: Option<SecretVec<u8>>,
 ) -> Result<Option<std::ops::Range<PqKeyIndex>>, String> {
     let (mut client, stopped_at) = within_refresh_limit(async {
-        let mut client = crate::wallet::sync_engine::open_lwd_channel(url)
-            .await
-            .map_err(error)?;
-        let stopped_at = refresh_inner(path, &mut client, uuid, seed.map(KeySource::Seed)).await?;
+        let mut client = public_channel(path, url).await?;
+        let source = seed.map(KeySource::Seed);
+        let stopped_at = refresh_inner(path, client.as_mut(), uuid, source).await?;
         Ok((client, stopped_at))
     })
     .await?;
-    if stopped_at.is_none() {
-        rebroadcast_account(path, &mut client, url, uuid).await;
+    if let (None, Some(client)) = (&stopped_at, client.as_mut()) {
+        rebroadcast_account(path, client, url, uuid).await;
     }
     Ok(stopped_at)
+}
+
+/// A channel to `url`, or none under Private queries: discovery then asks only
+/// the transparent PIR service, as often as every few seconds.
+async fn public_channel(
+    path: &str,
+    url: &str,
+) -> Result<
+    Option<
+        zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<
+            tonic::transport::Channel,
+        >,
+    >,
+    String,
+> {
+    let db = open_wallet_db_for_read(path, bonsai_network())?;
+    if private_discovery::required(&db, path, bonsai_network())? {
+        return Ok(None);
+    }
+    crate::wallet::sync_engine::open_lwd_channel(url)
+        .await
+        .map(Some)
+        .map_err(error)
 }
 
 /// Fails `work` once it has run for a minute, so a stalled server can't hold the
@@ -710,10 +736,11 @@ const PRIVATE_REFRESH_LIMIT: std::time::Duration = std::time::Duration::from_sec
 
 /// Discovers `uuid`'s Bonsai receipts, provisioning keys from `source`. Without a
 /// source, provisions from stored hardware keys, then returns the key range discovery
-/// stopped at for another signer to provide.
+/// stopped at for another signer to provide. Without a `client` it is private
+/// whatever the policy says by now.
 async fn refresh_inner(
     path: &str,
-    client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
+    client: Option<&mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>>,
     uuid: &str,
     source: Option<KeySource>,
 ) -> Result<Option<std::ops::Range<PqKeyIndex>>, String> {
@@ -724,20 +751,13 @@ async fn refresh_inner(
     account(&db, id)?;
     recover_unsigned(path, &mut db, id)?;
     let private = private_discovery::required(&db, path, bonsai_network())?;
+    let mut client = client.filter(|_| !private);
     let mut until = std::time::Instant::now() + PRIVATE_REFRESH_LIMIT;
     // Network calls never hold Vizor's process-wide wallet write lock.
     loop {
         proposal_locks::require_active_session()?;
         // Never the index under a private policy: it would learn every PQ address.
-        let missing = if private {
-            match private_discovery::discover(&mut db, path, bonsai_network(), id, until)
-                .await
-                .map_err(error)?
-            {
-                private_discovery::Found::Complete => None,
-                private_discovery::Found::Provision(range) => Some(range),
-            }
-        } else {
+        let missing = if let Some(client) = client.as_deref_mut() {
             match db
                 .sync_pq_transparent_account(client, id, crate::wallet::confirmations_policy())
                 .await
@@ -745,6 +765,15 @@ async fn refresh_inner(
             {
                 BonsaiSync::Complete(_) => None,
                 BonsaiSync::Provision(range) => Some(range),
+            }
+        } else {
+            let stop = private_discovery::stops_at(until);
+            match private_discovery::discover(&mut db, path, bonsai_network(), id, stop)
+                .await
+                .map_err(error)?
+            {
+                private_discovery::Found::Complete => None,
+                private_discovery::Found::Provision(range) => Some(range),
             }
         };
         match missing {

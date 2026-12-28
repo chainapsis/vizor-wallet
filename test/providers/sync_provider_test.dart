@@ -383,6 +383,43 @@ void main() {
       },
     );
 
+    testWidgets('a server behind the wallet is asked again until it is not', (
+      tester,
+    ) async {
+      await start(privateQueries: true);
+      var behind = true;
+      discovery.onRefresh = () {
+        if (behind) {
+          throw 'private post-quantum discovery is still catching up';
+        }
+      };
+      await progress(100);
+      await tester.pump(Duration.zero);
+      expect(discovery.accounts, hasLength(1));
+      await tester.pump(const Duration(seconds: 9));
+      expect(discovery.accounts, hasLength(1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(discovery.accounts, hasLength(2));
+      behind = false;
+      await tester.pump(const Duration(seconds: 10));
+      expect(discovery.accounts, hasLength(3));
+      await tester.pump(const Duration(seconds: 30));
+      expect(discovery.accounts, hasLength(3));
+      notifier.stopTipChecksForTesting();
+    });
+
+    testWidgets('a failed private server waits for the next sync', (
+      tester,
+    ) async {
+      await start(privateQueries: true);
+      discovery.onRefresh = () =>
+          throw 'private post-quantum discovery failed: incompatible server';
+      await progress(100);
+      await tester.pump(const Duration(seconds: 30));
+      expect(discovery.accounts, hasLength(1));
+      notifier.stopTipChecksForTesting();
+    });
+
     testWidgets('private queries discover the account just selected', (
       tester,
     ) async {

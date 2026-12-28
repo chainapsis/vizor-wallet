@@ -314,16 +314,18 @@ final bonsaiReceiveAddressProvider = NotifierProvider.autoDispose
 class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
   BonsaiReceiveAddressNotifier(this.accountUuid);
 
-  /// Between private discoveries that ended with more to do.
-  static const pendingRetryDelay = Duration(seconds: 3);
+  /// Between private discoveries that did not finish.
+  static const privateRetryDelay = Duration(seconds: 5);
 
-  /// How many of those, at up to a minute each, before Receive offers another
-  /// server instead of more waiting.
-  static const maxPendingRetries = 3;
+  /// How often to ask again before Receive offers another server: about three
+  /// minutes for one that is catching up, less for one that fails.
+  static const maxPendingRetries = 36;
+  static const maxServerRetries = 2;
 
   final String accountUuid;
   int _pendingRetries = 0;
-  Timer? _pendingRetry;
+  int _serverRetries = 0;
+  Timer? _privateRetry;
   int _generation = 0;
   bool _reading = false;
   bool _pendingRead = false;
@@ -350,10 +352,10 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     _pendingRead = false;
     _retryPreparation = false;
     _preparationPrompt = null;
-    _pendingRetries = 0;
+    _pendingRetries = _serverRetries = 0;
     ref.onDispose(() {
       _generation++;
-      _pendingRetry?.cancel();
+      _privateRetry?.cancel();
     });
     if (locked ||
         account.$1 != accountUuid ||
@@ -439,7 +441,8 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
       // differs from a transient read failure, which preserves the last success.
       // After a failure the slot was never filled, so the error stays.
       if (address != null) {
-        _pendingRetries = 0;
+        _privateRetry?.cancel();
+        _pendingRetries = _serverRetries = 0;
         state = AsyncData(address);
       } else if (!state.hasError) {
         state = ref.read(accountProvider).value?.activeAccount?.isLedger == true
@@ -450,7 +453,7 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
             : const AsyncLoading();
       }
     } catch (e, stack) {
-      if (_continueWhilePending(e, generation)) return;
+      if (_retriesPrivately(e, generation)) return;
       if (ref.mounted &&
           generation == _generation &&
           (!state.hasValue ||
@@ -478,30 +481,44 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     }
   }
 
-  /// Keeps the address loading while private discovery still has more to
-  /// retrieve or waits for its server, and asks again shortly. A Ledger's
-  /// address waits for the discovery each sync starts, which asks no device.
-  bool _continueWhilePending(Object error, int generation) {
-    if (privateDiscoveryFailure(error) != PrivateDiscoveryFailure.pending ||
+  /// Keeps the address loading while asking a private query server again may
+  /// help. The wait is here rather than in Rust, so that nothing holds up
+  /// account deletion. A Ledger's address waits for the discovery each sync
+  /// starts, which asks no device.
+  bool _retriesPrivately(Object error, int generation) {
+    final failure = privateDiscoveryFailure(error);
+    if (failure == null ||
+        failure == PrivateDiscoveryFailure.incompatible ||
         !ref.mounted ||
         generation != _generation ||
-        state.hasValue) {
+        !state.isLoading) {
       return false;
     }
+    final pending = failure == PrivateDiscoveryFailure.pending;
     if (ref.read(accountProvider).value?.activeAccount?.isLedger == true) {
+      if (!pending) return false;
       state = AsyncError(
         const HardwareAddressSyncPending(),
         StackTrace.current,
       );
       return true;
     }
-    if (_pendingRetries >= maxPendingRetries) return false;
-    _pendingRetries++;
-    _pendingRetry?.cancel();
-    _pendingRetry = Timer(
-      pendingRetryDelay,
-      () => unawaited(_reload(generation, prepare: true)),
-    );
+    if (pending
+        ? _pendingRetries++ >= maxPendingRetries
+        : _serverRetries++ >= maxServerRetries) {
+      return false;
+    }
+    _schedulePrivateRetry(generation);
     return true;
+  }
+
+  void _schedulePrivateRetry(int generation) {
+    _privateRetry?.cancel();
+    _privateRetry = Timer(privateRetryDelay, () {
+      // A cached read in flight would swallow the retry.
+      _reading
+          ? _schedulePrivateRetry(generation)
+          : unawaited(_reload(generation, prepare: true));
+    });
   }
 }

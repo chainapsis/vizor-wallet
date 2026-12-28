@@ -39,9 +39,12 @@ enum PrivateDiscoveryFailure {
   /// continues from there.
   pending,
 
-  /// The server is unreachable, incompatible or answered wrongly, after
-  /// several tries. The user can try again or pick another server.
+  /// The server is unreachable or answered wrongly. It may recover.
   server,
+
+  /// The server is older than v13, which added post-quantum addresses. Only
+  /// another server can help.
+  incompatible,
 }
 
 /// Null for any other error.
@@ -52,9 +55,13 @@ PrivateDiscoveryFailure? privateDiscoveryFailure(Object? error) {
   )) {
     return PrivateDiscoveryFailure.pending;
   }
-  return text.contains(
-        'private post-quantum discovery failed', // l10n-ignore: matched Rust error text
-      )
-      ? PrivateDiscoveryFailure.server
-      : null;
+  if (!text.contains(
+    'private post-quantum discovery failed', // l10n-ignore: matched Rust error text
+  )) {
+    return null;
+  }
+  const older = 'incompatible server'; // l10n-ignore: matched Rust error text
+  return text.contains(older)
+      ? PrivateDiscoveryFailure.incompatible
+      : PrivateDiscoveryFailure.server;
 }

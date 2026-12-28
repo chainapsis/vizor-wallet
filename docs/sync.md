@@ -310,11 +310,18 @@ would learn every PQ address.
 - Progress is durable in one store per account and server generation
   (`{db}.tpir/pq`, `pq_store.rs`), so a pass that stops early resumes. Account
   deletion, a reset and turning Private queries off remove it.
-- One call runs for at most 55 s. A service that is still behind the wallet, or
-  has more to return, ends it with "still catching up". Receive then keeps
-  loading and asks again (`BonsaiReceiveAddressNotifier.maxPendingRetries`).
-- An unreachable or incompatible service (a v12 server has no PQ data) is asked
-  three times, then Receive offers another try and the server list.
+- One call asks once and never waits for the service, and runs for at most
+  55 s. It opens no lightwalletd connection. A service that has not reached the wallet's tip, normal for the
+  seconds after each block, ends it with "still catching up". The waiting is a
+  Dart timer: the sync provider asks again after 10 s and Receive, which keeps
+  loading, after 5 s for about three minutes.
+- Receive asks a failing service three times, then offers another try and the
+  server list. A service older than v13 has no PQ data, so that shows at once.
+- Account deletion, a reset and turning Private queries off stop a running
+  discovery (`pausePrivatePostQuantumDiscovery`, held by
+  `QuantumSafeOperationLifecycle` while it drains) instead of waiting it out.
+  Turning the setting off also needs that because Windows won't delete a store
+  a discovery holds open.
 - PQ payments stay off. The SDK broadcasts one only in public mode, so
   `refusePostQuantumPaymentProvider` refuses it before it is prepared, and the
   vault explains that. A payment signed earlier waits until Private queries is

@@ -11,6 +11,7 @@ import '../core/storage/enhance_pir_preference_store.dart';
 import '../core/storage/linux_keyring_coordinator.dart';
 import '../core/storage/wallet_paths.dart';
 import '../features/migration/services/ironwood_migration_background_credential_store.dart';
+import '../features/send/services/quantum_safe_operation_lifecycle.dart';
 import '../rust/api/sync.dart' as rust_sync;
 import 'account_provider.dart';
 import 'sync_provider.dart';
@@ -311,7 +312,11 @@ class EnhancePirNotifier extends Notifier<bool> {
       await _clearOptOutMarker();
       rethrow;
     }
+    final discovery = ref.read(quantumSafeOperationLifecycleProvider);
     try {
+      // Lowering deletes the files a private discovery holds open, which
+      // Windows refuses.
+      await discovery.quiesceAndDrain();
       // Adopted at once, before any further wait, so the visible state and
       // the account-switch cache demote as soon as the policy changed.
       ref
@@ -330,6 +335,8 @@ class EnhancePirNotifier extends Notifier<bool> {
         log('Could not retain private background recovery: $error');
       }
       return EnhancePirTransition.optOutPending;
+    } finally {
+      discovery.resume();
     }
     rust_sync.setEnhancePirEnabled(enabled: false);
     state = false;

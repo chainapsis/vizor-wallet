@@ -9,6 +9,7 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/storage/enhance_pir_preference_store.dart';
 import 'package:zcash_wallet/src/core/storage/linux_keyring_coordinator.dart';
+import 'package:zcash_wallet/src/features/send/services/quantum_safe_operation_lifecycle.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
@@ -432,6 +433,44 @@ void main() {
       expect(store.value, isTrue);
       expect(api.values, [true]);
       expect(container.read(enhancePirProvider), isTrue);
+    },
+  );
+  test(
+    'turning off waits for private discovery to let go of its files',
+    () async {
+      final events = <String>[];
+      final store = _Store();
+      final sync = _Sync()..gate.complete();
+      final container = setup(
+        store,
+        sync,
+        initialEnabled: true,
+        background: _Background(events),
+        reconciler: _Reconciler(events),
+        extra: [
+          quantumSafeOperationLifecycleProvider.overrideWithValue(
+            QuantumSafeOperationLifecycle(
+              pauseDiscovery: (paused) => events.add('paused:$paused'),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final running = Completer<void>();
+      final discovery = container
+          .read(quantumSafeOperationLifecycleProvider)
+          .run(() => running.future);
+      final off = container.read(enhancePirProvider.notifier).set(false);
+      await pumpEventQueue();
+      expect(events, ['paused:true']);
+      running.complete();
+      await Future.wait([discovery, off]);
+      expect(events.take(3), [
+        'paused:true',
+        'reconcile:false',
+        'paused:false',
+      ]);
+      expect(container.read(enhancePirProvider), isFalse);
     },
   );
   test(

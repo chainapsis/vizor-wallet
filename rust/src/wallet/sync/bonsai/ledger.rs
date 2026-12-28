@@ -54,19 +54,17 @@ pub(crate) async fn refresh(
     uuid: &str,
     app_version: String,
 ) -> Result<bool, String> {
-    let mut client = crate::wallet::sync_engine::open_lwd_channel(url)
-        .await
-        .map_err(error)?;
+    let mut client = public_channel(path, url).await?;
     let complete = refresh_inner(
         path,
-        &mut client,
+        client.as_mut(),
         uuid,
         Some(KeySource::Ledger(app_version)),
     )
     .await?
     .is_none();
-    if complete {
-        rebroadcast_account(path, &mut client, url, uuid).await;
+    if let (true, Some(client)) = (complete, client.as_mut()) {
+        rebroadcast_account(path, client, url, uuid).await;
     }
     Ok(complete)
 }
