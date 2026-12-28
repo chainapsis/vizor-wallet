@@ -11,6 +11,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zcash_wallet/src/core/widgets/scan_progress_caption.dart';
+import 'package:zcash_wallet/src/core/widgets/mobile/sync_keep_awake_native_host.dart';
+import 'package:zcash_wallet/src/providers/sync_keep_awake_provider.dart';
+import 'package:zcash_wallet/src/services/native_screen_awake.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_pczt_qr_stage.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_qr_scanner_card.dart';
 import 'package:zcash_wallet/src/features/airgapped_signing/widgets/airgapped_signing_modal.dart';
@@ -1003,6 +1006,112 @@ void main() {
       expect(transport.closed, isTrue);
     },
   );
+  for (final interruptedBy in ['background', 'camera failure']) {
+    testWidgets('Vault keeps the round after $interruptedBy', (tester) async {
+      final awake = <bool>[];
+      const channel = MethodChannel(kNativeScreenAwakeChannelName);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        awake.add(call.arguments['enabled'] as bool);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [syncKeepAwakeActiveProvider.overrideWithValue(false)],
+          child: SyncKeepAwakeNativeHost(
+            child: MaterialApp(
+              localizationsDelegates: appLocalizationsDelegates,
+              builder: (_, child) =>
+                  AppTheme(data: AppThemeData.light, child: child!),
+              home: const Scaffold(),
+            ),
+          ),
+        ),
+      );
+      final transport = _Transport();
+      final cameras = [
+        _Camera()..isRunning = true,
+        _Camera()..isRunning = true,
+      ];
+      final accepted = Completer<VaultPayment>();
+      var prepares = 0, starts = 0, accepts = 0;
+      final result = showVaultSigningPage(
+        context: tester.element(find.byType(Scaffold)),
+        builder: (_) => VaultSigningPage(
+          valid: () => true,
+          camera: () => cameras[starts++],
+          prepare: (_) async {
+            prepares++;
+            return _plan(transport);
+          },
+          accept: (_, _) {
+            accepts++;
+            return accepted.future;
+          },
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(awake, _mobile ? [true] : isEmpty);
+      await tester.tap(find.text(_next(testL10n)));
+      cameras.first.startup.complete();
+      await tester.pump();
+      cameras.first.source.add(Uint8List.fromList([1]));
+      await tester.pumpAndSettle();
+      _expectHalf(tester);
+      final failed = interruptedBy == 'camera failure';
+      if (failed) {
+        cameras.first.source.addError(
+          const VaultCameraException(VaultCameraFailure.unavailable),
+        );
+        await tester.pumpAndSettle();
+      }
+      final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+      lifecycle(AppLifecycleState.inactive);
+      lifecycle(AppLifecycleState.hidden);
+      await tester.pump();
+      expect(cameras.first.stopped, isTrue);
+      expect(transport.closed, isFalse);
+      expect(starts, 1);
+      expect(awake, _mobile ? [true, false] : isEmpty);
+      lifecycle(AppLifecycleState.inactive);
+      lifecycle(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      if (failed) {
+        expect(starts, 1);
+        await tester.tap(find.text(testL10n.commonTryAgain));
+        await tester.pump();
+      } else {
+        _expectHalf(tester);
+      }
+      expect(starts, 2);
+      if (_mobile) expect(awake, [true, false, true]);
+      expect(find.byKey(const ValueKey('preview')), findsOneWidget);
+      cameras.last.startup.complete();
+      await tester.pump();
+      cameras.last.source.add(Uint8List.fromList([2]));
+      await tester.pump();
+      expect(accepts, 1);
+      expect(cameras.last.stopped, isTrue);
+      lifecycle(AppLifecycleState.inactive);
+      lifecycle(AppLifecycleState.hidden);
+      final payment = _Payment();
+      accepted.complete(payment);
+      await tester.pump();
+      expect(find.byType(VaultSigningPage), findsOneWidget);
+      expect(transport.closed, isFalse);
+      lifecycle(AppLifecycleState.inactive);
+      lifecycle(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.byType(VaultSigningPage), findsNothing);
+      expect(await result, same(payment));
+      expect(transport.received, [1, 2]);
+      expect((prepares, starts, accepts), (1, 2, 1));
+      expect(transport.closed, isTrue);
+      if (_mobile) expect(awake.last, isFalse);
+    });
+  }
   testWidgets(
     'invalidResponse remains retryable on the same transport and completes on rescan',
     (tester) async {
@@ -1055,6 +1164,9 @@ void main() {
       expect(find.text(testL10n.commonTryAgain), findsOneWidget);
       expect(find.text(testL10n.commonCancel), findsOneWidget);
 
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
       await tester.tap(find.text(testL10n.commonTryAgain));
       cameras[1].startup.complete();
       await tester.pump();

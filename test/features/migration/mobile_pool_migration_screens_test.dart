@@ -55,6 +55,7 @@ void main() {
   testWidgets('canceling the second Vault round keeps the first transfer', (
     tester,
   ) async {
+    harness.installParams();
     var rounds = 0;
     harness
       ..plan = poolMigrationTestPlan([200004000, 50004000])
@@ -67,7 +68,7 @@ void main() {
       ..outcomes = [PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded)];
     await pump(tester, location: _crossing.reviewRoute);
     await tester.tap(confirm);
-    await tester.pumpAndSettle();
+    await harness.settleVault(tester, () => rounds == 2);
     expect(rounds, 2);
     expect(harness.broadcasts.single, isA<VaultSignedReview>());
     expect(harness.discarded, [BigInt.two]);

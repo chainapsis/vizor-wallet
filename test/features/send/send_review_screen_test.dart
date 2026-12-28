@@ -53,6 +53,8 @@ import 'package:zcash_wallet/src/features/ledger/services/ledger_device_selectio
 import 'package:zcash_wallet/src/features/send/models/send_funding.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_status_screen.dart';
+import 'package:zcash_wallet/src/rust/wallet/vault/qr_transport.dart'
+    show VaultRequestQrProfile;
 import 'package:zcash_wallet/src/rust/api/vault_send.dart' show VaultPayment;
 import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart'
@@ -119,6 +121,27 @@ void main() {
   });
 
   for (final type in ['unified', 'tex']) {
+    testWidgets('Vault $type preparation uses active fallback', (tester) async {
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          _reviewArgs(addressType: type),
+          bootstrap: _bootstrap(
+            isHardware: true,
+            hardwareSignerKind: HardwareSignerKind.vault,
+            zip32AccountIndex: 0,
+          ),
+          useFallback: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm with Vault'));
+      await _flushRealAsync(tester);
+      expect(rustApi.vaultEndpoints, [
+        ('main', 'https://fallback.example:443'),
+      ]);
+    });
+
     testWidgets('Ledger $type PCZT uses active fallback', (tester) async {
       await _setDesktopViewport(tester);
       await tester.pumpWidget(
@@ -3994,6 +4017,22 @@ class _RustApiFake implements RustLibApi {
   final proposedAccounts = <String>[];
   final proposedConsolidationCalls = <(String, int, int?)>[];
   final pcztUrls = <String>[];
+  final vaultEndpoints = <(String, String)>[];
+
+  @override
+  Future<VaultPayment> crateApiVaultSendPrepareVaultPayment({
+    required String dbPath,
+    required String lightwalletdUrl,
+    required String network,
+    required String accountUuid,
+    required BigInt proposalId,
+    required String sendFlowId,
+    required VaultRequestQrProfile qrProfile,
+  }) async {
+    vaultEndpoints.add((network, lightwalletdUrl));
+    throw StateError('Stop at Vault preparation');
+  }
+
   int createPcztCalls = 0;
   final createdProposalIds = <BigInt>[];
   int prepareBatchCalls = 0;
@@ -4024,6 +4063,7 @@ class _RustApiFake implements RustLibApi {
     proposedAccounts.clear();
     proposedConsolidationCalls.clear();
     pcztUrls.clear();
+    vaultEndpoints.clear();
     createPcztCalls = 0;
     createdProposalIds.clear();
     prepareBatchCalls = 0;

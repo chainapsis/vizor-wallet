@@ -44,7 +44,41 @@ void main() {
 
   final confirm = find.byKey(const ValueKey('pool_migration_confirm'));
 
+  for (final download in [false, true]) {
+    testWidgets(
+      'missing proof files release the batch before Vault signs (download=$download)',
+      (tester) async {
+        harness.installParams(missing: true, blockDownload: download);
+        var approvals = 0;
+        harness.vaultSigner =
+            (
+              ref, {
+              required accountUuid,
+              required open,
+              valid,
+              guidance,
+            }) async {
+              approvals++;
+              return _Payment();
+            };
+        await pump(tester, location: _crossing.reviewRoute);
+        await tester.tap(confirm);
+        final prompt = find.byType(SaplingParamsPrompt);
+        await harness.settleVault(tester, () => prompt.evaluate().isNotEmpty);
+        expect(prompt, findsOneWidget);
+        expect(approvals, 0);
+        await tester.tap(find.text(download ? 'Download' : 'Cancel'));
+        await harness.settleVault(tester, () => harness.discarded.isNotEmpty);
+        expect(harness.discarded, [BigInt.one]);
+        expect(harness.broadcasts, isEmpty);
+        expect(approvals, 0);
+        expect(harness.location, _crossing.reviewRoute);
+      },
+    );
+  }
+
   testWidgets('Vault signs each batch separately', (tester) async {
+    harness.installParams();
     final payments = <VaultPayment>[];
     harness
       ..plan = poolMigrationTestPlan([300004000, 100004000])
@@ -61,7 +95,7 @@ void main() {
       );
     await pump(tester, location: _crossing.reviewRoute);
     await tester.tap(confirm);
-    await tester.pumpAndSettle();
+    await harness.settleVault(tester, () => payments.length == 2);
     expect(payments, hasLength(2));
     expect(
       harness.broadcasts.cast<VaultSignedReview>().map((a) => a.payment),
@@ -72,12 +106,13 @@ void main() {
   testWidgets('canceling Vault releases the proposal without sending', (
     tester,
   ) async {
+    harness.installParams();
     harness.vaultSigner =
         (ref, {required accountUuid, required open, valid, guidance}) async =>
             null;
     await pump(tester, location: _crossing.reviewRoute);
     await tester.tap(confirm);
-    await tester.pumpAndSettle();
+    await harness.settleVault(tester, () => harness.discarded.isNotEmpty);
     expect(harness.discarded, hasLength(1));
     expect(harness.broadcasts, isEmpty);
     expect(harness.location, _crossing.reviewRoute);

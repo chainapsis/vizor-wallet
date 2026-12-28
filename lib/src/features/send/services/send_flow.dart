@@ -1476,6 +1476,47 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       endpoint = route.current;
     }
 
+    // A block can arrive after signing but before Rust stores the payment.
+    // Vault can also report terminal failures with the same tip error text.
+    Future<T> submitSigned<T>(Future<T> Function() submit) async {
+      Object? retainedFailure;
+      try {
+        return await retryAfterQuantumSafeTipRace(
+          () async {
+            retainedFailure = null;
+            try {
+              return await submit();
+            } catch (error) {
+              if (walletErrorCode(error) ==
+                  rust_sync.ApiWalletErrorCode.retryAfterRecovery) {
+                retainedFailure = error;
+              }
+              rethrow;
+            }
+          },
+          canRetry: () => vault == null || retainedFailure != null,
+          catchUp: () async {
+            await syncNotifier.catchUpToTip(
+              accountUuid: args.proposalAccountUuid,
+            );
+            await refreshRetryEndpoint();
+            // The wallet balance can be ready while PQ history is still behind.
+            await ref
+                .read(quantumSafeDiscoveryProvider)
+                .refresh(args.proposalAccountUuid);
+          },
+          beforeRetry: refreshRetryEndpoint,
+        );
+      } on _SendAborted {
+        rethrow;
+      } catch (error) {
+        // A failed catch-up leaves the last signed request open in Rust.
+        final retained = retainedFailure;
+        if (retained != null && !identical(error, retained)) throw retained;
+        rethrow;
+      }
+    }
+
     var saplingParams = await loadSaplingParamsStatus();
 
     if (args.needsSaplingParams) {
@@ -1548,36 +1589,43 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         isLedgerBonsaiProposal(ref, args);
 
     if (vault != null) {
-      // Signing context mismatches are terminal, even on a retry.
-      vaultPreparing = false;
-      final account = ref.read(accountProvider).value?.activeAccount;
-      if (!isHardware ||
-          account?.isVaultSigner != true ||
-          endpoint.networkName != vault.network ||
-          ref.read(appSecurityProvider).requiresUnlock ||
-          ledger != null ||
-          keystone != null) {
-        throw StateError('Vault signing context changed');
+      final rust_sync.StoreAndBroadcastPcztsResult result;
+      try {
+        result = await submitSigned(() {
+          // Signing context mismatches are terminal, even on a retry.
+          vaultPreparing = false;
+          final account = ref.read(accountProvider).value?.activeAccount;
+          if (!isHardware ||
+              account?.isVaultSigner != true ||
+              endpoint.networkName != vault.network ||
+              ref.read(appSecurityProvider).requiresUnlock ||
+              ledger != null ||
+              keystone != null) {
+            throw StateError('Vault signing context changed');
+          }
+          requireSendSigner(
+            account: account,
+            accountUuid: args.proposalAccountUuid,
+            network: vault.network,
+            flowKind: args.flowKind,
+            fundingPool: args.fundingPool,
+            addressType: args.addressType,
+            requiresTransparentInputs: args.requiresTransparentInputs,
+          );
+          vaultSubmitting = true;
+          return vault.payment.broadcast(
+            lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+            spendParamsPath: args.needsSaplingParams
+                ? saplingParams.spendPath
+                : null,
+            outputParamsPath: args.needsSaplingParams
+                ? saplingParams.outputPath
+                : null,
+          );
+        });
+      } on _SendAborted {
+        return aborted();
       }
-      requireSendSigner(
-        account: account,
-        accountUuid: args.proposalAccountUuid,
-        network: vault.network,
-        flowKind: args.flowKind,
-        fundingPool: args.fundingPool,
-        addressType: args.addressType,
-        requiresTransparentInputs: args.requiresTransparentInputs,
-      );
-      vaultSubmitting = true;
-      final result = await vault.payment.broadcast(
-        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-        spendParamsPath: args.needsSaplingParams
-            ? saplingParams.spendPath
-            : null,
-        outputParamsPath: args.needsSaplingParams
-            ? saplingParams.outputPath
-            : null,
-      );
       vaultSubmitting = false;
       proposalReleased = true;
       txids = result.txids;
@@ -1687,55 +1735,23 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         }
         final signed = Uint8List.fromList(first);
 
-        // A block that lands while the device signs fails the pre-broadcast
-        // check before anything is stored, and the signature stays valid, so
-        // catch up and submit the same signed PCZT again.
         keystoneRustAttempted = true;
-        Object? lastFailure;
         final rust_sync.ExecuteProposalResult result;
         try {
-          result = await retryAfterQuantumSafeTipRace(
-            () async {
-              try {
-                return await rust_sync.bonsaiKeystoneFinish(
-                  dbPath: dbPath,
-                  lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-                  proposalId: args.proposalId,
-                  sendFlowId: args.sendFlowId,
-                  signedPczt: signed,
-                  paymentPczt: payment.isEmpty
-                      ? null
-                      : Uint8List.fromList(payment.single),
-                );
-              } catch (e) {
-                lastFailure = e;
-                rethrow;
-              }
-            },
-            catchUp: () async {
-              await syncNotifier.catchUpToTip(
-                accountUuid: args.proposalAccountUuid,
-              );
-              await refreshRetryEndpoint();
-              // The wallet balance can be ready while PQ history is still behind.
-              await ref
-                  .read(quantumSafeDiscoveryProvider)
-                  .refresh(args.proposalAccountUuid);
-            },
-            beforeRetry: refreshRetryEndpoint,
+          result = await submitSigned(
+            () => rust_sync.bonsaiKeystoneFinish(
+              dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+              proposalId: args.proposalId,
+              sendFlowId: args.sendFlowId,
+              signedPczt: signed,
+              paymentPczt: payment.isEmpty
+                  ? null
+                  : Uint8List.fromList(payment.single),
+            ),
           );
         } on _SendAborted {
           return aborted();
-        } catch (e) {
-          // A failed catch-up between attempts leaves Rust's request open.
-          final failure = lastFailure;
-          if (failure != null &&
-              !identical(e, failure) &&
-              walletErrorCode(failure) ==
-                  rust_sync.ApiWalletErrorCode.retryAfterRecovery) {
-            throw failure;
-          }
-          rethrow;
         }
         txids = result.txids;
         broadcastComplete = result.status == 'broadcasted';
