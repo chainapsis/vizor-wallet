@@ -10,6 +10,7 @@ import 'package:zcash_wallet/src/core/theme/app_typography.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/features/settings/screens/wallet_pir_endpoint_screen.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/wallet_pir_server_settings.dart';
+import 'package:zcash_wallet/src/providers/wallet_pir_server_provider.dart';
 import 'package:zcash_wallet/widgetbook/pir_endpoint_preview.dart';
 
 import '../../support/test_l10n.dart';
@@ -112,6 +113,39 @@ void runPirEndpointTests(Widget Function(List<Override>) app) {
     );
     await open(tester);
   }
+
+  testWidgets('Public Testnet PIR endpoint saves and removes a custom URL', (
+    tester,
+  ) async {
+    final servers = _Servers();
+    await tester.binding.setSurfaceSize(
+      mobile ? const Size(390, 844) : const Size(1080, 720),
+    );
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      app([
+        ...servers.overrides(enabled: false, onProbe: () => servers.probes++),
+        walletPirCustomOnlyProvider.overrideWithValue(true),
+      ]),
+    );
+    await tester.pumpAndSettle();
+    if (mobile) await tester.scrollUntilVisible(row, 300);
+    await open(tester);
+    expect(find.text('Juniper'), findsNothing);
+    final input = find.byType(EditableText);
+    await tester.enterText(input, 'https://test.example/pir');
+    await tester.pumpAndSettle();
+    await tester.tap(update);
+    await tester.pumpAndSettle();
+    expect(servers.saved, 'custom:https://test.example/pir');
+    await open(tester);
+    await tester.enterText(input, '');
+    await tester.pumpAndSettle();
+    await tester.tap(update);
+    await tester.pumpAndSettle();
+    expect(servers.saved, isNull);
+    expect(servers.probes, 0);
+  });
 
   testWidgets(
     'PIR endpoint keeps GitHub behind the operator menu and preserves the draft',

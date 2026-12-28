@@ -66,6 +66,7 @@ use crate::wallet::{
     failure::WalletFailure,
     keys,
     network::WalletNetwork,
+    pir_config::selected_server_base,
     sync_engine::{enhancement::RecoveryTransport, open_lwd_transport},
 };
 
@@ -279,6 +280,8 @@ impl Transfer {
 /// The rehashed note trees, whose roots NU9 proofs refer to, as the server has them.
 pub(super) struct Trees<'a> {
     network: WalletNetwork,
+    name: &'static str,
+    recovery: ironwood::Recovery,
     server: Ztreamer<'a>,
     channel: Channel,
 }
@@ -293,6 +296,12 @@ impl Trees<'_> {
         };
         Self {
             network,
+            name,
+            recovery: ironwood::recovery(
+                network,
+                crate::api::sync::enhance_pir_enabled(),
+                selected_server_base(),
+            ),
             server: Ztreamer::new(channel.clone(), name, RootTrust::TrustedEndpoint),
             channel,
         }
@@ -305,7 +314,8 @@ impl Trees<'_> {
         pool: Pool,
         notes: &[Note],
     ) -> Result<(TreeState, Vec<WalletPath>), String> {
-        let private = pool == Pool::Ironwood && ironwood::origin(self.network).is_some();
+        let private =
+            pool == Pool::Ironwood && matches!(self.recovery, ironwood::Recovery::Private(_));
         let tree = if notes.is_empty() {
             self.newest(db, pool)?
         } else {
@@ -336,8 +346,12 @@ impl Trees<'_> {
     /// The newest anchor of `pool`'s tree, once the wallet's part of it is up to date. The
     /// Sapling and Orchard trees stopped growing at NU9. Runs on a thread that may block.
     pub(super) fn newest(&self, db: &mut WalletDatabase, pool: Pool) -> Result<TreeState, String> {
-        if pool == Pool::Ironwood && ironwood::origin(self.network).is_some() {
-            return Handle::current().block_on(ironwood::output_anchor(db, self.channel.clone()));
+        if pool == Pool::Ironwood && self.recovery != ironwood::Recovery::Compact {
+            return Handle::current().block_on(ironwood::output_anchor(
+                db,
+                self.channel.clone(),
+                self.name,
+            ));
         }
         Handle::current().block_on(write_between_waits(self.update(db, pool)))
     }
@@ -354,13 +368,20 @@ impl Trees<'_> {
         let mut attempt = 1;
         loop {
             let updated = match pool {
-                Pool::Ironwood => match ironwood::origin(self.network) {
-                    Some(origin) => self
+                Pool::Ironwood => match &self.recovery {
+                    ironwood::Recovery::Private(origin) => self
                         .server
                         .update_private(db, origin, &RecoveryTransport::new())
                         .await
                         .map(Some),
-                    None => self.server.update_compact(&self.network, db, pool).await,
+                    ironwood::Recovery::Compact => {
+                        self.server.update_compact(&self.network, db, pool).await
+                    }
+                    ironwood::Recovery::Unavailable => {
+                        return Err(
+                            "No PIR server is available. Check the Private queries setting.".into(),
+                        )
+                    }
                 },
                 _ => {
                     (self.server)
