@@ -23,10 +23,10 @@ import '../../../providers/signer_capabilities.dart';
 import '../../../rust/api/vault_batch.dart';
 import '../../../rust/api/vault_send.dart';
 import '../../../rust/wallet/vault/qr_transport.dart';
-import '../../keystone/services/keystone_qr_sizing.dart';
 import '../../keystone/widgets/keystone_pczt_qr_stage.dart';
 import '../../keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
 import 'vault_desktop_signing.dart';
+import 'vault_qr_playback.dart';
 import '../../keystone/widgets/keystone_qr_scanner_card.dart'
     show CameraPermissionPrompt, CameraPermissionIconStyle;
 import '../../hardware_wallet/services/vault_signing_lifecycle.dart';
@@ -243,7 +243,8 @@ class _VaultSigningPageState extends State<VaultSigningPage>
   QrImage? _frame;
   Timer? _timer;
   bool _cameraReady = false;
-  bool _canReduce = false, _reducePending = false;
+  VaultQrPlayback? _position;
+  VaultQrPlayback? _displayed;
   // The native camera suppresses consecutive duplicates. A static response
   // may arrive just once while startup or the last request frame is pending.
   Uint8List? _pendingResponse;
@@ -292,9 +293,9 @@ class _VaultSigningPageState extends State<VaultSigningPage>
         return;
       }
       _transport = transport;
-      _reducePending = false;
-      _canReduce = await transport.canReduceRequestDensity();
+      final layout = await transport.requestPlayback();
       if (!_active || !identical(transport, _transport)) return;
+      _position = VaultQrPlayback(layout);
       await _next();
     } catch (error) {
       _requestTooLarge =
@@ -307,35 +308,50 @@ class _VaultSigningPageState extends State<VaultSigningPage>
     }
   }
 
-  void _reduce() {
-    if (!_active || !_canReduce || _scanning) return;
-    // Serialize the density change with the next frame on the same round.
-    setState(() {
-      _canReduce = false;
-      _reducePending = true;
-    });
+  bool get _showingQr => _active && _foreground && !_scanning;
+
+  void _select(VaultQrAction action) {
+    final position = _position;
+    if (!_showingQr || position == null || _frame == null) return;
+    _timer?.cancel();
+    _position = action(position);
+    unawaited(_next());
   }
 
-  Future<void> _next() async {
-    if (!_active || !_foreground || _scanning || _busy || _transport == null) {
-      return;
-    }
+  Future<void> _next({bool advance = false}) async {
+    final transport = _transport;
+    if (!_showingQr || _busy || transport == null || _position == null) return;
     _busy = true;
     try {
-      if (_reducePending) {
-        _reducePending = false;
-        await _transport!.reduceRequestDensity();
-        if (!_active || !_foreground || _scanning) return;
+      // Keep one read in flight. A manual action supersedes an autoplay
+      // tick, so pausing always freezes the visible frame, not the next one.
+      while (_showingQr) {
+        final selected = _position!;
+        final target = advance ? selected.advance() : selected;
+        advance = false;
+        final frame = await transport.requestFrame(
+          index: target.index,
+          lowDensity: target.low,
+        );
+        try {
+          if (!_showingQr) return;
+          if (_position != selected) continue;
+          final image = encodeVaultRequest(frame);
+          setState(() {
+            _frame = image;
+            _displayed = _position = target;
+          });
+        } finally {
+          frame.fillRange(0, frame.length, 0);
+        }
+        if (target.playing) {
+          _timer = Timer(
+            const Duration(milliseconds: 140),
+            () => _next(advance: true),
+          );
+        }
+        break;
       }
-      final frame = await _transport!.nextRequestFrame();
-      try {
-        if (!_active || !_foreground || _scanning) return;
-        final image = encodeVaultRequest(frame);
-        setState(() => _frame = image);
-      } finally {
-        frame.fillRange(0, frame.length, 0);
-      }
-      _timer = Timer(const Duration(milliseconds: 140), _next);
     } catch (error) {
       _requestTooLarge = error == VaultRoundTransportError.requestTooLarge;
       _updateRequired = _isUnsupportedVaultRequest(error);
@@ -503,6 +519,7 @@ class _VaultSigningPageState extends State<VaultSigningPage>
       setState(() {
         _scanning = _cameraReady = false;
         _transport = null;
+        _displayed = _position = null;
         _frame = null;
         _progress = null;
       });
@@ -591,7 +608,7 @@ class _VaultSigningPageState extends State<VaultSigningPage>
     final camera = _camera;
     final failure = _cameraError;
     final ready = frame != null && !_failed;
-    final reduce = ready && _canReduce ? _reduce : null;
+
     final error = _expired
         ? l.vaultResponseExpired
         : _requestTooLarge
@@ -700,27 +717,16 @@ class _VaultSigningPageState extends State<VaultSigningPage>
         isFailed: false,
         onCancel: () => _close(),
         onNext: ready ? _scan : null,
-        // Keep the optional tool with the QR, outside the fixed navigation.
         qrAction: Visibility(
-          visible: reduce != null,
+          visible: ready,
           maintainSize: true,
           maintainAnimation: true,
           maintainState: true,
-          child: AppButton(
-            key: const ValueKey('vault_sign_auxiliary_action'),
-            variant: AppButtonVariant.secondary,
-            leading: const AppIcon(AppIcons.qr),
-            size: AppButtonSize.medium,
-            growWithContent: true,
-            constrainContent: true,
-            onPressed: reduce,
-            child: Text(l.vaultDesktopReduceDensity),
-          ),
+          child: VaultQrControls(position: _displayed, onChanged: _select),
         ),
         allowQrContentScrolling: true,
         wholePixelModules: true,
-        minimumQrModulePixels: 3,
-        sizing: ready ? KeystoneQrSizing.single(frame.moduleCount) : null,
+        fillQrSurface: true,
         showCancelAction: true,
         qrBuilder: (size) => Semantics(
           label: l.vaultAnimatedVaultSigningRequestQR,
@@ -746,16 +752,16 @@ class _VaultSigningPageState extends State<VaultSigningPage>
                   ? l.vaultDesktopResponseHint
                   : l.vaultCameraPermissionHint)
             : widget.guidance ?? l.vaultDesktopRequestHint,
-        stageBuilder: (height) => _scanning
+        stage: _scanning
             ? VaultDesktopScanner(
                 camera: camera,
                 percent: _percent,
                 signing: true,
               )
             : VaultDesktopRequest(
-                viewportHeight: height,
                 frame: frame,
-                onReduce: reduce,
+                position: _displayed,
+                onChanged: _select,
               ),
         action: _scanning
             ? null

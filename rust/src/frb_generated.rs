@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.11.1";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1526244013;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 898050834;
 
 // Section: executor
 
@@ -503,59 +503,6 @@ fn wire__crate__api__vault_send__VaultPayment_request_impl(
         },
     )
 }
-fn wire__crate__api__vault_batch__VaultRoundTransport_can_reduce_request_density_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "VaultRoundTransport_can_reduce_request_density",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VaultRoundTransport>,
-            >>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| {
-                transform_result_sse::<_, ()>((move || {
-                    let mut api_that_guard = None;
-                    let decode_indices_ =
-                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
-                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, false,
-                            ),
-                        ]);
-                    for i in decode_indices_ {
-                        match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
-                            _ => unreachable!(),
-                        }
-                    }
-                    let api_that_guard = api_that_guard.unwrap();
-                    let output_ok = Result::<_, ()>::Ok(
-                        crate::api::vault_batch::VaultRoundTransport::can_reduce_request_density(
-                            &*api_that_guard,
-                        ),
-                    )?;
-                    Ok(output_ok)
-                })())
-            }
-        },
-    )
-}
 fn wire__crate__api__vault_batch__VaultRoundTransport_cancel_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -718,7 +665,7 @@ fn wire__crate__api__vault_batch__VaultRoundTransport_receive_response_frame_imp
         },
     )
 }
-fn wire__crate__api__vault_batch__VaultRoundTransport_reduce_request_density_impl(
+fn wire__crate__api__vault_batch__VaultRoundTransport_request_frame_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -726,7 +673,65 @@ fn wire__crate__api__vault_batch__VaultRoundTransport_reduce_request_density_imp
 ) {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "VaultRoundTransport_reduce_request_density",
+            debug_name: "VaultRoundTransport_request_frame",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VaultRoundTransport>,
+            >>::sse_decode(&mut deserializer);
+            let api_index = <u32>::sse_decode(&mut deserializer);
+            let api_low_density = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::vault_batch::VaultRoundTransportError>(
+                    (move || {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::vault_batch::VaultRoundTransport::request_frame(
+                                &*api_that_guard,
+                                api_index,
+                                api_low_density,
+                            )?;
+                        Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__vault_batch__VaultRoundTransport_request_playback_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "VaultRoundTransport_request_playback",
             port: Some(port_),
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
@@ -762,7 +767,7 @@ fn wire__crate__api__vault_batch__VaultRoundTransport_reduce_request_density_imp
                         }
                         let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
-                            crate::api::vault_batch::VaultRoundTransport::reduce_request_density(
+                            crate::api::vault_batch::VaultRoundTransport::request_playback(
                                 &*api_that_guard,
                             )?;
                         Ok(output_ok)
@@ -21106,6 +21111,22 @@ impl SseDecode for crate::api::vault_send::VaultPreparedTransaction {
     }
 }
 
+impl SseDecode for crate::api::vault_batch::VaultRequestPlayback {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_frameCount = <u32>::sse_decode(deserializer);
+        let mut var_cycleLength = <u32>::sse_decode(deserializer);
+        let mut var_lowDensityFrameCount = <u32>::sse_decode(deserializer);
+        let mut var_lowDensityCycleLength = <u32>::sse_decode(deserializer);
+        return crate::api::vault_batch::VaultRequestPlayback {
+            frame_count: var_frameCount,
+            cycle_length: var_cycleLength,
+            low_density_frame_count: var_lowDensityFrameCount,
+            low_density_cycle_length: var_lowDensityCycleLength,
+        };
+    }
+}
+
 impl SseDecode for crate::wallet::vault::qr_transport::VaultRequestQrProfile {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -21541,11 +21562,11 @@ fn pde_ffi_dispatcher_primary_impl(
 5 => wire__crate__api__vault_send__VaultPayment_complete_migration_impl(port, ptr, rust_vec_len, data_len),
 7 => wire__crate__api__vault_send__VaultPayment_prepared_transactions_impl(port, ptr, rust_vec_len, data_len),
 8 => wire__crate__api__vault_send__VaultPayment_request_impl(port, ptr, rust_vec_len, data_len),
-9 => wire__crate__api__vault_batch__VaultRoundTransport_can_reduce_request_density_impl(port, ptr, rust_vec_len, data_len),
-10 => wire__crate__api__vault_batch__VaultRoundTransport_cancel_impl(port, ptr, rust_vec_len, data_len),
-11 => wire__crate__api__vault_batch__VaultRoundTransport_next_request_frame_impl(port, ptr, rust_vec_len, data_len),
-12 => wire__crate__api__vault_batch__VaultRoundTransport_receive_response_frame_impl(port, ptr, rust_vec_len, data_len),
-13 => wire__crate__api__vault_batch__VaultRoundTransport_reduce_request_density_impl(port, ptr, rust_vec_len, data_len),
+9 => wire__crate__api__vault_batch__VaultRoundTransport_cancel_impl(port, ptr, rust_vec_len, data_len),
+10 => wire__crate__api__vault_batch__VaultRoundTransport_next_request_frame_impl(port, ptr, rust_vec_len, data_len),
+11 => wire__crate__api__vault_batch__VaultRoundTransport_receive_response_frame_impl(port, ptr, rust_vec_len, data_len),
+12 => wire__crate__api__vault_batch__VaultRoundTransport_request_frame_impl(port, ptr, rust_vec_len, data_len),
+13 => wire__crate__api__vault_batch__VaultRoundTransport_request_playback_impl(port, ptr, rust_vec_len, data_len),
 14 => wire__crate__api__vault_voting__VaultVoting_accept_impl(port, ptr, rust_vec_len, data_len),
 15 => wire__crate__api__vault_voting__VaultVoting_cancel_impl(port, ptr, rust_vec_len, data_len),
 16 => wire__crate__api__vault_voting__VaultVoting_request_impl(port, ptr, rust_vec_len, data_len),
@@ -27737,6 +27758,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::vault_send::VaultPreparedTran
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::vault_batch::VaultRequestPlayback {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.frame_count.into_into_dart().into_dart(),
+            self.cycle_length.into_into_dart().into_dart(),
+            self.low_density_frame_count.into_into_dart().into_dart(),
+            self.low_density_cycle_length.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::vault_batch::VaultRequestPlayback
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::vault_batch::VaultRequestPlayback>
+    for crate::api::vault_batch::VaultRequestPlayback
+{
+    fn into_into_dart(self) -> crate::api::vault_batch::VaultRequestPlayback {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::wallet::vault::qr_transport::VaultRequestQrProfile {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -32865,6 +32909,16 @@ impl SseEncode for crate::api::vault_send::VaultPreparedTransaction {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.txid, serializer);
         <u32>::sse_encode(self.expiry_height, serializer);
+    }
+}
+
+impl SseEncode for crate::api::vault_batch::VaultRequestPlayback {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.frame_count, serializer);
+        <u32>::sse_encode(self.cycle_length, serializer);
+        <u32>::sse_encode(self.low_density_frame_count, serializer);
+        <u32>::sse_encode(self.low_density_cycle_length, serializer);
     }
 }
 

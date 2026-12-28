@@ -666,6 +666,7 @@ class _MobileKeystonePcztSigningFlowState
 class MobileSigningRequest extends StatelessWidget {
   const MobileSigningRequest({
     this.qrAction,
+    this.fillQrSurface = false,
     required this.keyPrefix,
     required this.progress,
     required this.onCancel,
@@ -698,6 +699,7 @@ class MobileSigningRequest extends StatelessWidget {
   final KeystoneQrSizing? sizing;
   final Widget Function(double) qrBuilder;
   final Widget? qrAction;
+  final bool fillQrSurface;
   final int? minimumQrModulePixels;
   final bool wholePixelModules;
   final bool allowQrContentScrolling;
@@ -759,7 +761,13 @@ class MobileSigningRequest extends StatelessWidget {
           .min(_mobileKeystoneQrFrameSize, math.min(width, availableForQr))
           .clamp(minimumLogicalSize, _mobileKeystoneQrFrameSize)
           .toDouble();
-      if (wholePixelModules && allowQrContentScrolling && sizing != null) {
+      if (fillQrSurface && allowQrContentScrolling) {
+        // Hold the square and its controls still while live frames change
+        // density. The renderer still snaps modules to whole physical pixels.
+        frameSize = math.min(360.0, math.min(width, viewportHeight ?? height));
+      } else if (wholePixelModules &&
+          allowQrContentScrolling &&
+          sizing != null) {
         // Spend scrollable room on the next whole-pixel pitch rather than
         // paying for the wider border by making the data pattern smaller.
         frameSize = math.min(
@@ -775,6 +783,10 @@ class MobileSigningRequest extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             qrBuilder(frameSize),
+            if (qrAction case final action?) ...[
+              const SizedBox(height: AppSpacing.xs),
+              action,
+            ],
             const SizedBox(height: _mobileKeystoneQrPromptGap),
             if (message != null)
               _KeystoneSigningPromptText(
@@ -783,10 +795,6 @@ class MobileSigningRequest extends StatelessWidget {
               )
             else
               _KeystoneScanPrompt(color: colors.text.primary),
-            if (qrAction case final action?) ...[
-              const SizedBox(height: AppSpacing.xs),
-              action,
-            ],
           ],
         ),
       );

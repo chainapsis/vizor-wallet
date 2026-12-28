@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show PointerDeviceKind;
 
 import 'package:zcash_wallet/src/rust/wallet/vault/qr_transport.dart';
 
@@ -14,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/core/widgets/scan_progress_caption.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_pczt_qr_stage.dart';
 import 'package:zcash_wallet/src/features/airgapped_signing/widgets/airgapped_signing_modal.dart';
@@ -47,26 +47,47 @@ class _DenseTransport extends _Transport {
   _DenseTransport(this.bytes);
   final int bytes;
   @override
-  Future<Uint8List> nextRequestFrame() async =>
-      Uint8List.fromList([8, 1, 16, 4, ...List.filled(bytes, 0xab)]);
+  Future<Uint8List> requestFrame({
+    required int index,
+    required bool lowDensity,
+  }) async => Uint8List.fromList([8, 1, 16, 4, ...List.filled(bytes, 0xab)]);
 }
 
 class _Transport implements VaultRoundTransport {
-  int sent = 0;
+  final reads = <(int, bool)>[];
+  Completer<Uint8List>? pending;
   bool canReduce = false;
-  int reductions = 0;
   @override
-  Future<bool> canReduceRequestDensity() async => canReduce;
-  @override
-  Future<void> reduceRequestDensity() async {
-    reductions++;
+  Future<VaultRequestPlayback> requestPlayback() async {
+    final count = canReduce ? (_mobile ? 4 : 2) : 1;
+    return VaultRequestPlayback(
+      frameCount: count,
+      cycleLength: canReduce ? count * 2 : 1,
+      lowDensityFrameCount: canReduce ? count * 2 : 0,
+      lowDensityCycleLength: canReduce ? count * 4 : 0,
+    );
   }
 
   final received = <int>[];
   bool closed = false;
   @override
-  Future<Uint8List> nextRequestFrame() async =>
-      Uint8List.fromList([8, 1, 16, 4, ++sent]);
+  Future<Uint8List> requestFrame({
+    required int index,
+    required bool lowDensity,
+  }) async {
+    reads.add((index, lowDensity));
+    if (pending case final wait?) return wait.future;
+    final size = _mobile ? (lowDensity ? 210 : 394) : (lowDensity ? 394 : 764);
+    return Uint8List.fromList([
+      8,
+      1,
+      16,
+      4,
+      index,
+      if (canReduce) ...List.generate(size - 5, (i) => (i * 61 + index) % 256),
+    ]);
+  }
+
   @override
   Future<void> cancel() async {
     closed = true;
@@ -315,7 +336,7 @@ void _cameraReturnTests() {
             !mobile && failure == VaultCameraFailure.permissionDenied
             ? Completer<VaultRoundPlan>()
             : null;
-        final transport = _Transport();
+        final transport = _Transport()..canReduce = large;
         final result = showVaultSigningPage(
           context: tester.element(find.byType(Scaffold)),
           builder: (_) => VaultSigningPage(
@@ -332,8 +353,10 @@ void _cameraReturnTests() {
           final stage = find.byType(KeystonePcztQrStage);
           final before = tester.getRect(stage);
           final tools = [
-            find.text(l.keystoneEnlargeQr),
-            find.text(l.vaultDesktopScanHelp),
+            find.descendant(
+              of: find.byKey(const ValueKey('keystone_qr_enlarge')),
+              matching: find.byType(AppIcon),
+            ),
           ];
           for (final tool in tools) {
             expect(Visibility.of(tester.element(tool)), isFalse);
@@ -358,7 +381,7 @@ void _cameraReturnTests() {
         expect(find.byType(KeystonePcztQrStage), findsOneWidget);
         final request = tester.getRect(find.byType(KeystonePcztQrStage));
         final qr = request.size;
-        expect(qr.width, qr.height);
+        expect(qr.width, closeTo(qr.height, 1e-6));
         expect(qr.width, greaterThan(0));
         expect(
           find.byType(mobile ? MobileSigningRequest : VaultDesktopSigningModal),
@@ -397,6 +420,17 @@ void _cameraReturnTests() {
           findsOneWidget,
         );
         if (failure == VaultCameraFailure.permissionDenied) {
+          if (!large) {
+            expect(transport.reads, hasLength(1));
+            expect(
+              find.byKey(const ValueKey('vault_qr_playback')),
+              findsNothing,
+            );
+            expect(
+              find.byKey(const ValueKey('vault_qr_density')),
+              findsNothing,
+            );
+          }
           await capture('request');
           final instruction = find.text(
             mobile
@@ -589,9 +623,69 @@ void main() {
       },
     );
   }
+  testWidgets(
+    'manual steps supersede an outstanding autoplay read and wipe its bytes',
+    (tester) async {
+      await tester.runAsync(loadFigmaCompareFonts);
+      tester.view.physicalSize = _mobile
+          ? const Size(390, 844)
+          : const Size(1080, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final transport = _Transport()..canReduce = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          builder: (_, child) =>
+              AppTheme(data: AppThemeData.light, child: child!),
+          home: const Scaffold(),
+        ),
+      );
+      final result = showVaultSigningPage(
+        context: tester.element(find.byType(Scaffold)),
+        builder: (_) => VaultSigningPage(
+          valid: () => true,
+          prepare: (_) async => _plan(transport),
+          accept: (_, _) => throw StateError('Unexpected response'),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      final pending = transport.pending = Completer<Uint8List>();
+      await tester.pump(const Duration(milliseconds: 150));
+      final reads = transport.reads.length;
+      final current = (transport.reads.last.$1 - 1) % (_mobile ? 4 : 2);
+      for (final name in ['playback', 'density', 'previous']) {
+        await tester.tap(find.byKey(ValueKey('vault_qr_$name')));
+        await tester.pump();
+      }
+      expect(transport.reads, hasLength(reads));
+      expect(find.byTooltip(testL10n.vaultQrPause), findsOneWidget);
+      final stale = Uint8List.fromList([8, 1, 16, 4, 12]);
+      transport.pending = null;
+      pending.complete(stale);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(stale, everyElement(0));
+      expect(transport.reads, hasLength(reads + 1));
+      expect(transport.reads.last, (
+        (current * 2 - 1) % (_mobile ? 8 : 4),
+        true,
+      ));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(await result, isNull);
+    },
+  );
   testWidgets('shared signing controls keep the original live transport', (
     tester,
   ) async {
+    tester.view.physicalSize = _mobile
+        ? const Size(390, 844)
+        : const Size(1080, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final transport = _Transport()..canReduce = true;
     final camera = _Camera()..isRunning = true;
     const key = ValueKey('live-signing');
@@ -623,57 +717,63 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    final next = find.text(testL10n.commonNextStep);
-    final readyBounds = _mobile ? tester.getRect(next) : null;
-    if (_mobile) {
-      await tester.tap(find.text(testL10n.vaultDesktopReduceDensity));
-    } else {
-      expect(find.text(testL10n.vaultDesktopScanTips), findsNothing);
-      final action = find.text(testL10n.vaultDesktopResponseAction);
-      final position = tester.getRect(action);
-      await tester.tap(find.text(testL10n.vaultDesktopScanHelp));
-      await tester.pumpAndSettle();
-      expect(transport.reductions, 0);
-      expect(find.text(testL10n.vaultDesktopScanTips), findsOneWidget);
-      expect(tester.getRect(action), position);
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(
-        location: tester.getCenter(find.text(testL10n.vaultDesktopScanTips)),
-      );
-      await tester.pumpAndSettle();
-      final scrollbar = find.byKey(const ValueKey('vault_sign_scrollbar'));
-      final viewport = tester.getRect(scrollbar);
-      final expandedQr = tester.getRect(find.byType(KeystonePcztQrStage));
-      expect(expandedQr.top, greaterThanOrEqualTo(viewport.top));
-      expect(expandedQr.bottom, lessThanOrEqualTo(viewport.bottom));
-      final bar = tester.widget<RawScrollbar>(scrollbar);
-      expect(bar.thumbVisibility, isTrue);
-      expect(bar.crossAxisMargin, 6);
-      expect(
-        tester.getTopRight(scrollbar).dx,
-        tester.getTopRight(find.byKey(const ValueKey('vault_sign_modal'))).dx,
-      );
-      await saveVaultUiCapture(
-        tester,
-        find.byKey(key),
-        'scan-help',
-        settle: false,
-      );
-      await mouse.removePointer();
-      await tester.tap(find.text(testL10n.vaultDesktopReduceDensity));
-      await tester.pump();
-      expect(find.text(testL10n.vaultDesktopScanTips), findsNothing);
-      expect(find.text(testL10n.vaultDesktopScanHelp), findsOneWidget);
-    }
-    await tester.pump(const Duration(milliseconds: 160));
     await tester.pump();
-    expect(transport.reductions, 1);
-    expect(
-      find.text(testL10n.vaultDesktopReduceDensity).hitTestable(),
-      findsNothing,
+    final next = find.text(_next(testL10n));
+    final readyBounds = tester.getRect(next);
+    final qr = find.byType(KeystonePcztQrStage);
+    final initialQr = tester.getRect(qr);
+    final playback = find.byKey(const ValueKey('vault_qr_playback'));
+    final initialButton = tester.getRect(playback);
+    final platform = _mobile ? 'mobile' : 'desktop';
+    Future<void> capture(String name) => saveVaultUiCapture(
+      tester,
+      find.byKey(key),
+      '$platform-$name',
+      settle: false,
     );
-    if (_mobile) expect(tester.getRect(next), readyBounds);
+    Future<void> press(String name) async {
+      await tester.tap(find.byKey(ValueKey('vault_qr_$name')).hitTestable());
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+    }
+
+    final count = _mobile ? 4 : 2;
+    await capture('playing');
+    await press('playback');
+    final paused = transport.reads.last.$1;
+    expect(paused, lessThan(count));
+    expect(find.text('${paused + 1}/$count'), findsOneWidget);
+    final reads = transport.reads.length;
+    await tester.pump(const Duration(seconds: 1));
+    expect(transport.reads.length, reads);
+    await capture('paused');
+    await press('next');
+    final stepped = (paused + 1) % count;
+    expect(transport.reads.last, (stepped, false));
+    await press('density');
+    expect(transport.reads.last, (stepped * 2, true));
+    await tester.pump(const Duration(milliseconds: 250));
+    await capture('low');
+    expect(tester.getRect(playback), initialButton);
+    expect(tester.getRect(next), readyBounds);
+    expect(tester.getRect(qr), initialQr);
+    await press('density');
+    expect(transport.reads.last, (stepped, false));
+    await press('previous');
+    expect(transport.reads.last, (paused, false));
+    await press('playback');
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(transport.reads.last, (paused + 1, false));
+    await press('density');
+    expect(transport.reads.last.$2, isTrue);
+    await capture('low-playing');
+    await press('density');
+    expect(transport.reads.last.$2, isFalse);
+    expect(tester.getRect(next), readyBounds);
     if (_mobile) {
+      await press('previous');
+      final frozen = transport.reads.last;
       await tester.tap(find.text(testL10n.commonNextStep));
       await tester.pump();
       final torch = find.byKey(const ValueKey('vault_sign_flashlight_action'));
@@ -699,6 +799,8 @@ void main() {
       await tester.pump();
       expect(camera.stopped, isTrue);
       expect(find.byType(MobileSigningRequest), findsOneWidget);
+      expect(transport.reads.last, frozen);
+      expect(find.byTooltip(testL10n.vaultQrPlay), findsOneWidget);
     } else {
       await tester.tap(find.byKey(const ValueKey('keystone_qr_enlarge')));
       await tester.pump();
@@ -727,9 +829,17 @@ void main() {
         'desktop-focus',
         settle: false,
       );
+      await press('next');
+      await press('density');
+      final manual = transport.reads.last;
+      await tester.pump(const Duration(milliseconds: 250));
+      await capture('focus-paused');
+      expect(transport.reads.last, manual);
       await tester.tap(find.byKey(const ValueKey('keystone_qr_close_focus')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
+      expect(transport.reads.last, manual);
+      expect(find.byTooltip(testL10n.vaultQrPlay), findsOneWidget);
     }
     expect(prepares, 1);
     expect(transport.closed, isFalse);

@@ -12121,9 +12121,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get vaultCouldNotStartTheScannerTryAgain => '无法启动扫描器。请重试。';
 
   @override
-  String get vaultDesktopReduceDensity => '降低二维码密度';
-
-  @override
   String get vaultDesktopRequestHint => '用 Vizor Vault 扫描此二维码，在手机上核对详情后再签名。';
 
   @override
@@ -12137,12 +12134,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get vaultDesktopResponseTitle => '扫描已签名的二维码';
-
-  @override
-  String get vaultDesktopScanHelp => '扫码帮助';
-
-  @override
-  String get vaultDesktopScanTips => '请将整个白色边框对准取景框，扫描时保持手机稳定。';
 
   @override
   String get vaultFoundSeeBody => '余额、活动记录和留言';
@@ -12193,6 +12184,21 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get vaultPreparingCamera => '正在准备相机…';
+
+  @override
+  String get vaultQrLowDensity => '低密度';
+
+  @override
+  String get vaultQrNextFrame => '下一帧';
+
+  @override
+  String get vaultQrPause => '暂停播放';
+
+  @override
+  String get vaultQrPlay => '继续播放';
+
+  @override
+  String get vaultQrPreviousFrame => '上一帧';
 
   @override
   String get vaultQuantumSafeAccountMismatch => '此二维码属于其他账户。请扫描此 Vault 账户的二维码。';

@@ -28,7 +28,16 @@ pub struct VaultRoundResponseProgress {
     pub native_receipt: bool,
 }
 
+/// Original frames come first, followed by repair frames for autoplay.
+pub struct VaultRequestPlayback {
+    pub frame_count: u32,
+    pub cycle_length: u32,
+    pub low_density_frame_count: u32,
+    pub low_density_cycle_length: u32,
+}
+
 struct Transport {
+    low_density: Option<(vault_protocol::QrFrameEncoder, usize)>,
     encoder: vault_protocol::QrFrameEncoder,
     cycle_len: usize,
     cursor: usize,
@@ -69,9 +78,23 @@ pub(crate) fn pending_round_transport(
         .map_err(request_error)?;
     let cycle_len = crate::wallet::vault::qr_transport::request_cycle_length(&encoder)
         .map_err(request_error)?;
+    // Reuse the exact same partition and checksum in both directions.
+    // Only the number of shards in a QR changes. Never cache rendered frames.
+    let low_density = if encoder.packing() > 1 {
+        let low = qr_profile
+            .encoded_request(MessageKind::RoundRequest, request)
+            .and_then(|encoder| encoder.with_packing(1))
+            .map_err(request_error)?;
+        crate::wallet::vault::qr_transport::request_cycle_length(&low)
+            .ok()
+            .map(|len| (low, len))
+    } else {
+        None
+    };
     let decoder = SigningRoundResponseReassembler::for_pending_untimed(has_bonsai);
     Ok(VaultRoundTransport {
         inner: Mutex::new(Some(Transport {
+            low_density,
             encoder,
             cycle_len,
             cursor: 0,
@@ -111,32 +134,58 @@ impl VaultRoundTransport {
         Ok(std::mem::take(&mut *frame))
     }
 
-    /// Only the QR grouping changes. Preserve the next shard index, the
-    /// response decoder, its clock and the signing owner's immutable request.
-    pub fn can_reduce_request_density(&self) -> bool {
-        self.inner.lock().ok().is_some_and(|guard| {
-            guard
-                .as_ref()
-                .is_some_and(|state| !state.received && state.encoder.packing() > 1)
-        })
-    }
-
-    pub fn reduce_request_density(&self) -> Result<(), VaultRoundTransportError> {
-        let mut guard = self
+    pub fn request_playback(&self) -> Result<VaultRequestPlayback, VaultRoundTransportError> {
+        let guard = self
             .inner
             .lock()
             .map_err(|_| VaultRoundTransportError::Closed)?;
-        let mut state = guard.take().ok_or(VaultRoundTransportError::Closed)?;
-        if state.received || state.encoder.packing() <= 1 {
-            *guard = Some(state);
+        let state = guard
+            .as_ref()
+            .filter(|s| !s.received)
+            .ok_or(VaultRoundTransportError::Closed)?;
+        let (low_density_frame_count, low_density_cycle_length) =
+            state.low_density.as_ref().map_or((0, 0), |(low, length)| {
+                (low.fragment_count() as u32, *length as u32)
+            });
+        Ok(VaultRequestPlayback {
+            frame_count: state.encoder.fragment_count() as u32,
+            cycle_length: state.cycle_len as u32,
+            low_density_frame_count,
+            low_density_cycle_length,
+        })
+    }
+
+    /// Zero-based random access without advancing the sequential reader or
+    /// replacing the response decoder, its clock or the round owner.
+    pub fn request_frame(
+        &self,
+        index: u32,
+        low_density: bool,
+    ) -> Result<Vec<u8>, VaultRoundTransportError> {
+        let guard = self
+            .inner
+            .lock()
+            .map_err(|_| VaultRoundTransportError::Closed)?;
+        let state = guard
+            .as_ref()
+            .filter(|s| !s.received)
+            .ok_or(VaultRoundTransportError::Closed)?;
+        let (encoder, length) = if low_density {
+            let (low, length) = state
+                .low_density
+                .as_ref()
+                .ok_or(VaultRoundTransportError::InvalidRequest)?;
+            (low, *length)
+        } else {
+            (&state.encoder, state.cycle_len)
+        };
+        if index as usize >= length {
             return Err(VaultRoundTransportError::InvalidRequest);
         }
-        state.cursor *= state.encoder.packing();
-        state.encoder = state.encoder.with_packing(1).map_err(request_error)?;
-        state.cycle_len = crate::wallet::vault::qr_transport::request_cycle_length(&state.encoder)
+        let mut frame = encoder
+            .frame_with_sequence(index + 1)
             .map_err(request_error)?;
-        *guard = Some(state);
-        Ok(())
+        Ok(std::mem::take(&mut *frame))
     }
 
     pub fn receive_response_frame(
@@ -305,6 +354,52 @@ mod tests {
     }
 
     #[test]
+    fn indexed_playback_can_switch_back_mid_request_and_rejects_invalid_indices() {
+        let session =
+            vault_round_transport(REQUEST.to_vec(), VaultRequestQrProfile::Desktop).unwrap();
+        let playback = session.request_playback().unwrap();
+        assert_eq!((playback.frame_count, playback.cycle_length), (2, 4));
+        assert_eq!(
+            (
+                playback.low_density_frame_count,
+                playback.low_density_cycle_length
+            ),
+            (4, 8)
+        );
+        let mut rx = SigningRoundRequestReassembler::new_untimed();
+        for (index, low) in [(0, true), (1, true), (1, false)] {
+            let frame = session.request_frame(index, low).unwrap();
+            let status = rx.receive(&frame, Duration::ZERO).unwrap();
+            if !low {
+                assert!(
+                    matches!(status, SigningRoundRequestReceiveStatus::Complete(value) if value.encode().unwrap() == REQUEST)
+                );
+            }
+        }
+        for index in 0..playback.cycle_length {
+            assert_eq!(
+                session.next_request_frame().unwrap(),
+                session.request_frame(index, false).unwrap()
+            );
+        }
+        for (index, low) in [(4, false), (8, true), (u32::MAX, true)] {
+            assert_eq!(
+                session.request_frame(index, low),
+                Err(VaultRoundTransportError::InvalidRequest)
+            );
+        }
+        session.cancel().unwrap();
+        assert_eq!(
+            session.request_frame(0, true),
+            Err(VaultRoundTransportError::Closed)
+        );
+        assert!(matches!(
+            session.request_playback(),
+            Err(VaultRoundTransportError::Closed)
+        ));
+    }
+
+    #[test]
     fn lowering_density_keeps_the_next_shard_and_response_owner() {
         let session =
             vault_round_transport(REQUEST.to_vec(), VaultRequestQrProfile::Mobile).unwrap();
@@ -318,11 +413,11 @@ mod tests {
             panic!("missing first shards")
         };
         assert_eq!(unique_fragments, 2);
-        assert!(session.can_reduce_request_density());
-        session.reduce_request_density().unwrap();
-        assert!(!session.can_reduce_request_density());
+        let playback = session.request_playback().unwrap();
+        assert_eq!(playback.low_density_frame_count, expected_fragments as u32);
+        assert_eq!(playback.frame_count * 2, playback.low_density_frame_count);
         for received in 3..=expected_fragments {
-            let next = session.next_request_frame().unwrap();
+            let next = session.request_frame(received as u32 - 1, true).unwrap();
             assert!(next.len() < first.len());
             match rx.receive(&next, Duration::ZERO).unwrap() {
                 SigningRoundRequestReceiveStatus::Pending {

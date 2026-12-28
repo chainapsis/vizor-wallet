@@ -21,10 +21,6 @@ Future<VaultRoundTransport> vaultRoundTransport({
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VaultRoundTransport>>
 abstract class VaultRoundTransport implements RustOpaqueInterface {
-  /// Only the QR grouping changes. Preserve the next shard index, the
-  /// response decoder, its clock and the signing owner's immutable request.
-  Future<bool> canReduceRequestDensity();
-
   /// Drops this round's encoder and pending response, without touching its owner.
   Future<void> cancel();
 
@@ -34,7 +30,46 @@ abstract class VaultRoundTransport implements RustOpaqueInterface {
     required List<int> frame,
   });
 
-  Future<void> reduceRequestDensity();
+  /// Zero-based random access without advancing the sequential reader or
+  /// replacing the response decoder, its clock or the round owner.
+  Future<Uint8List> requestFrame({
+    required int index,
+    required bool lowDensity,
+  });
+
+  Future<VaultRequestPlayback> requestPlayback();
+}
+
+/// Original frames come first, followed by repair frames for autoplay.
+class VaultRequestPlayback {
+  final int frameCount;
+  final int cycleLength;
+  final int lowDensityFrameCount;
+  final int lowDensityCycleLength;
+
+  const VaultRequestPlayback({
+    required this.frameCount,
+    required this.cycleLength,
+    required this.lowDensityFrameCount,
+    required this.lowDensityCycleLength,
+  });
+
+  @override
+  int get hashCode =>
+      frameCount.hashCode ^
+      cycleLength.hashCode ^
+      lowDensityFrameCount.hashCode ^
+      lowDensityCycleLength.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VaultRequestPlayback &&
+          runtimeType == other.runtimeType &&
+          frameCount == other.frameCount &&
+          cycleLength == other.cycleLength &&
+          lowDensityFrameCount == other.lowDensityFrameCount &&
+          lowDensityCycleLength == other.lowDensityCycleLength;
 }
 
 /// Received bytes still require the selected native owner's full acceptance.

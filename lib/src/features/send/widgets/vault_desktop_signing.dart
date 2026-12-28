@@ -5,7 +5,6 @@ import 'package:pretty_qr_code/pretty_qr_code.dart' show QrImage;
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_pane_scroll_scaffold.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_modal_card.dart' show appModalShadow;
 import '../../../core/widgets/vault_app_icon.dart';
@@ -13,6 +12,7 @@ import '../../airgapped_signing/widgets/airgapped_signing_focus.dart';
 import '../../airgapped_signing/widgets/airgapped_signing_qr.dart';
 import '../../keystone/widgets/keystone_pczt_qr_stage.dart';
 import '../../onboarding/vault/vault_desktop_widgets.dart';
+import 'vault_qr_playback.dart';
 
 /// The request and camera share a square and a fixed header. Recovery replaces
 /// both steps inside the same dialog, with its own exit action.
@@ -21,23 +21,23 @@ class VaultDesktopSigningModal extends StatelessWidget {
     required this.scanning,
     required this.onCancel,
     required this.description,
-    required this.stageBuilder,
+    required this.stage,
     this.action,
     this.round,
     super.key,
   });
 
-  VaultDesktopSigningModal.failure({
+  const VaultDesktopSigningModal.failure({
     required Widget child,
     required this.action,
     this.onCancel,
     super.key,
-  }) : stageBuilder = ((_) => child),
+  }) : stage = child,
        scanning = onCancel != null,
        description = null,
        round = null;
 
-  final Widget Function(double viewportHeight) stageBuilder;
+  final Widget stage;
   final bool scanning;
   final VoidCallback? onCancel;
   final String? description;
@@ -96,7 +96,7 @@ class VaultDesktopSigningModal extends StatelessWidget {
     final side = (space.maxHeight - top - controls - (wide ? 48 : heading))
         .clamp(270.0, _surfaceWidth);
     Widget scrollBody(double viewportHeight) {
-      final content = stageBuilder(viewportHeight);
+      final content = this.stage;
       if (description == null) {
         return ConstrainedBox(
           constraints: BoxConstraints(minHeight: viewportHeight),
@@ -285,105 +285,33 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// Help stays open across live frames. Only the explicit density action asks
-/// the existing transport to change the request encoding.
-class VaultDesktopRequest extends StatefulWidget {
+class VaultDesktopRequest extends StatelessWidget {
   const VaultDesktopRequest({
-    required this.viewportHeight,
     required this.frame,
-    required this.onReduce,
+    required this.position,
+    required this.onChanged,
     super.key,
   });
 
-  final double viewportHeight;
   final QrImage? frame;
-  final VoidCallback? onReduce;
+  final VaultQrPlayback? position;
+  final ValueChanged<VaultQrAction> onChanged;
 
   @override
-  State<VaultDesktopRequest> createState() => _VaultDesktopRequestState();
-}
-
-class _VaultDesktopRequestState extends State<VaultDesktopRequest> {
-  bool _expanded = false;
-
-  void _toggle() {
-    setState(() => _expanded = !_expanded);
-    if (!_expanded) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _expanded) {
-        Scrollable.ensureVisible(context, alignment: 1);
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l = context.l10n;
-    // When opening help, scroll to a complete QR and its tools instead of
-    // leaving a clipped fragment of the instructions beneath the header.
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        minHeight: _expanded
-            ? (widget.viewportHeight - AppSpacing.s).clamp(0.0, double.infinity)
-            : 0,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AirgappedSigningQr(
-            phase: widget.frame == null
-                ? KeystonePcztQrStagePhase.preparing
-                : KeystonePcztQrStagePhase.ready,
-            urParts: const [],
-            liveImage: widget.frame,
-            liveScanTitle: l.vaultScanWithVizorVault,
-            fillSurface: true,
-            error: null,
-            auxiliaryAction: Semantics(
-              expanded: _expanded,
-              child: AppButton(
-                variant: AppButtonVariant.ghost,
-                size: AppButtonSize.medium,
-                growWithContent: true,
-                constrainContent: true,
-                onPressed: _toggle,
-                leading: const AppIcon(AppIcons.help),
-                child: Text(l.vaultDesktopScanHelp),
-              ),
-            ),
-          ),
-          if (_expanded)
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  l.vaultDesktopScanTips,
-                  style: AppTypography.bodyMedium.copyWith(
-                    color: context.colors.text.secondary,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                if (widget.onReduce case final reduce?) ...[
-                  const SizedBox(height: AppSpacing.xs),
-                  AppButton(
-                    variant: AppButtonVariant.secondary,
-                    size: AppButtonSize.medium,
-                    growWithContent: true,
-                    constrainContent: true,
-                    leading: const AppIcon(AppIcons.qr),
-                    onPressed: () {
-                      _toggle();
-                      reduce();
-                    },
-                    child: Text(l.vaultDesktopReduceDensity),
-                  ),
-                ],
-                const SizedBox(height: AppSpacing.xs),
-              ],
-            ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => AirgappedSigningQr(
+    phase: frame == null
+        ? KeystonePcztQrStagePhase.preparing
+        : KeystonePcztQrStagePhase.ready,
+    urParts: const [],
+    liveImage: frame,
+    liveScanTitle: context.l10n.vaultScanWithVizorVault,
+    fillSurface: true,
+    error: null,
+    controlsBuilder: (resize, enlarged) => VaultQrControls(
+      position: position,
+      onChanged: onChanged,
+      onResize: resize,
+      enlarged: enlarged,
+    ),
+  );
 }

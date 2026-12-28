@@ -481,8 +481,11 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
             onCancel: () {},
             scanning: true,
             description: testL10n.vaultDesktopResponseHint,
-            stageBuilder: (_) =>
-                VaultDesktopScanner(camera: camera, percent: 50, signing: true),
+            stage: VaultDesktopScanner(
+              camera: camera,
+              percent: 50,
+              signing: true,
+            ),
           ),
         ),
       ),
