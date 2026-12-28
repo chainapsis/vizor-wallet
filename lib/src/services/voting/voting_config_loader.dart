@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import '../../core/config/network_config.dart';
 import '../../rust/api/voting.dart' as rust_config_api;
 import '../../rust/third_party/zcash_voting/config.dart' as rust_config;
-import '../../rust/third_party/zcash_voting/wire.dart' as rust_wire;
 import 'voting_endpoint_mapper.dart';
 import 'voting_http.dart';
 import 'voting_models.dart';
@@ -194,18 +193,20 @@ class VotingConfigMirrorFailure {
 /// signal rather than silently classifying a novel error as a network blip.
 /// Renders a mirror failure for a log line.
 ///
-/// The config resolver is called through the generated bridge functions
-/// directly, so an SDK rejection arrives as a bare `VotingErrorView`, whose
-/// `toString` is `Instance of 'VotingErrorView'`. Interpolating it raw turns
-/// the one diagnostic that says *why* a mirror was rejected into no
-/// information at all, which is exactly the case an integrity failure has to
-/// be legible in.
+/// A resolver rejection keeps its code, so the log says whether the mirror
+/// served a config this build is too old for.
 String describeVotingConfigMirrorError(Object error) {
-  if (error is rust_wire.VotingErrorView) {
-    return '${error.kind.name}: ${error.message}';
+  if (error is rust_config_api.ApiVotingConfigError) {
+    return '${error.code.name}: ${error.message}';
   }
   return '$error';
 }
+
+/// Whether [error] is a config that needs a newer Vizor. Neither a retry nor
+/// another mirror can load it.
+bool votingConfigNeedsAppUpdate(Object error) =>
+    error is rust_config_api.ApiVotingConfigError &&
+    error.code == rust_config_api.ApiVotingConfigErrorCode.unsupportedVersion;
 
 VotingConfigMirrorFailureKind classifyVotingConfigMirrorFailure(Object error) {
   if (error is VotingHttpException ||

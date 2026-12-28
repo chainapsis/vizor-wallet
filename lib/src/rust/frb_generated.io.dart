@@ -270,6 +270,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiTransparentLedgerMode dco_decode_api_transparent_ledger_mode(dynamic raw);
 
   @protected
+  ApiVotingConfigError dco_decode_api_voting_config_error(dynamic raw);
+
+  @protected
+  ApiVotingConfigErrorCode dco_decode_api_voting_config_error_code(dynamic raw);
+
+  @protected
   ApiVotingEligibility dco_decode_api_voting_eligibility(dynamic raw);
 
   @protected
@@ -1977,6 +1983,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiTransparentLedgerMode sse_decode_api_transparent_ledger_mode(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ApiVotingConfigError sse_decode_api_voting_config_error(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ApiVotingConfigErrorCode sse_decode_api_voting_config_error_code(
     SseDeserializer deserializer,
   );
 
@@ -4171,6 +4187,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_api_transparent_ledger_mode(
     ApiTransparentLedgerMode self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_api_voting_config_error(
+    ApiVotingConfigError self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_api_voting_config_error_code(
+    ApiVotingConfigErrorCode self,
     SseSerializer serializer,
   );
 
