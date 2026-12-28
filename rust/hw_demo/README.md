@@ -248,7 +248,7 @@ workflow do not share accounts or storage with this screen.
 
 Use a Regtest mining build of [Zakura #3145](https://github.com/zakura-core/zakura/pull/3145),
 [Ztreamer #483](https://github.com/zcashlabs/ztreamer/pull/483) and the historical
-funder from [wallet-libraries #661](https://github.com/zakura-core/wallet-libraries/pull/661).
+funder from [wallet-libraries #669](https://github.com/zakura-core/wallet-libraries/pull/669).
 Install grpcurl and use the repository Flutter SDK through FVM.
 Build the funder from the wallet-libraries checkout in its own workspace.
 
