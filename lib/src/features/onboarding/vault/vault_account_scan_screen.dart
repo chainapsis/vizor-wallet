@@ -878,31 +878,34 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
                 onRetry: _busy ? null : _errorAction,
               ),
             )
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadii.large),
-                  child: AspectRatio(
-                    aspectRatio: 1,
-                    child: ColoredBox(
-                      color: context.colors.background.neutralSubtleOpacity,
-                      child: _camera?.view ?? const SizedBox.shrink(),
+          : vaultDesktopScanner(
+              camera: _camera,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadii.large),
+                    child: AspectRatio(
+                      aspectRatio: 1,
+                      child: ColoredBox(
+                        color: context.colors.background.neutralSubtleOpacity,
+                        child: _camera?.view ?? const SizedBox.shrink(),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Semantics(
-                  liveRegion: false,
-                  child: !_busy && _scanProgressPercent != null
-                      ? ScanProgressCaption(
-                          key: ValueKey(_scan.state.sourceParts),
-                          percent: _scanProgressPercent!,
-                          builder: statusText,
-                        )
-                      : statusText(status),
-                ),
-              ],
+                  const SizedBox(height: AppSpacing.md),
+                  Semantics(
+                    liveRegion: false,
+                    child: !_busy && _scanProgressPercent != null
+                        ? ScanProgressCaption(
+                            key: ValueKey(_scan.state.sourceParts),
+                            percent: _scanProgressPercent!,
+                            builder: statusText,
+                          )
+                        : statusText(status),
+                  ),
+                ],
+              ),
             ),
     );
     return OnboardingPaneChrome(
@@ -933,7 +936,11 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
                   color: context.colors.text.secondary,
                 ),
               ),
-              const SizedBox(height: AppSpacing.lg),
+              SizedBox(
+                height: MediaQuery.sizeOf(context).height < 760
+                    ? AppSpacing.sm
+                    : AppSpacing.lg,
+              ),
               content,
             ],
           ),

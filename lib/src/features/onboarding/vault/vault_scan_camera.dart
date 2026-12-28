@@ -8,11 +8,13 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../core/formatting/vault_qr_frame.dart';
 import '../../../services/qr_scanner.dart';
 import '../../../services/camera_permission_settings.dart';
+import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/layout/app_form_factor.dart';
 import '../../keystone/widgets/keystone_qr_scanner_card.dart'
-    show QrCameraControlRow, QrCameraPickerModal;
+    show QrCameraPickerModal;
 
 enum VaultCameraFailure {
   permissionDenied,
@@ -54,7 +56,6 @@ abstract interface class VaultScanCamera {
 
 abstract interface class VaultSigningCamera implements VaultScanCamera {
   Future<void> toggleTorch();
-  Widget viewWithGuide(Widget? guide);
 }
 
 /// The supplied controller captures the widget's initial start and teardown.
@@ -117,16 +118,20 @@ class NativeVaultScanCamera implements VaultSigningCamera {
   }
 
   @override
-  Widget get view => viewWithGuide(null);
-
-  @override
-  Widget viewWithGuide(Widget? guide) {
+  Widget get view {
     _viewCreated = true;
-    return _VaultScanCameraView(
+    return ValueListenableBuilder<bool>(
       key: ObjectKey(_controller),
-      controller: _controller,
-      onFailure: _reportFailure,
-      guide: guide,
+      valueListenable: _controller.retirementStarted,
+      builder: (_, retiring, child) =>
+          retiring ? const SizedBox.shrink() : child!,
+      child: MobileScanner(
+        controller: _controller,
+        onDetect: null,
+        errorBuilder: (_, _) => const SizedBox.shrink(),
+        placeholderBuilder: (_) => const SizedBox.shrink(),
+        fit: BoxFit.cover,
+      ),
     );
   }
 
@@ -152,23 +157,38 @@ class NativeVaultScanCamera implements VaultSigningCamera {
   }
 }
 
-class _VaultScanCameraView extends StatefulWidget {
-  const _VaultScanCameraView({
+/// Keep the preview, guide and progress together above the device selector.
+/// Device changes must not remount the scanner or push a second route.
+Widget vaultDesktopScanner({
+  required VaultScanCamera? camera,
+  required Widget child,
+}) {
+  if (!_desktopCameraPicker || camera is! NativeVaultScanCamera) return child;
+  return _DesktopCameraPicker(
+    key: ObjectKey(camera._controller),
+    controller: camera._controller,
+    onFailure: camera._reportFailure,
+    child: child,
+  );
+}
+
+class _DesktopCameraPicker extends StatefulWidget {
+  const _DesktopCameraPicker({
     super.key,
     required this.controller,
     required this.onFailure,
-    required this.guide,
+    required this.child,
   });
 
-  final Widget? guide;
+  final Widget child;
   final _OwnedMobileScannerController controller;
   final ValueChanged<VaultCameraFailure> onFailure;
 
   @override
-  State<_VaultScanCameraView> createState() => _VaultScanCameraViewState();
+  State<_DesktopCameraPicker> createState() => _DesktopCameraPickerState();
 }
 
-class _VaultScanCameraViewState extends State<_VaultScanCameraView> {
+class _DesktopCameraPickerState extends State<_DesktopCameraPicker> {
   List<MobileScannerCameraInfo> _cameras = const [];
   bool _switching = false;
   bool _cameraPickerOpen = false;
@@ -220,55 +240,23 @@ class _VaultScanCameraViewState extends State<_VaultScanCameraView> {
   Widget build(BuildContext context) {
     if (widget.controller._retiring) return const SizedBox.shrink();
     return Stack(
-      fit: StackFit.expand,
+      alignment: Alignment.center,
       children: [
-        MobileScanner(
-          controller: widget.controller,
-          onDetect: null,
-          errorBuilder: (_, _) => const SizedBox.shrink(),
-          placeholderBuilder: (_) => const SizedBox.shrink(),
-          fit: BoxFit.cover,
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            widget.child,
+            if (_cameras.length > 1)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
+                child: ValueListenableBuilder<MobileScannerState>(
+                  valueListenable: widget.controller,
+                  builder: _buildSelector,
+                ),
+              ),
+          ],
         ),
-        ?widget.guide,
-        if (_desktopCameraPicker && _cameras.length > 1)
-          Positioned(
-            left: 12,
-            right: 12,
-            bottom: 12,
-            child: ValueListenableBuilder<MobileScannerState>(
-              valueListenable: widget.controller,
-              builder: (context, state, _) {
-                final selected = _cameras.any((c) => c.id == state.camera?.id)
-                    ? state.camera?.id
-                    : null;
-                return ColoredBox(
-                  color: context.colors.background.ground,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.s,
-                      vertical: AppSpacing.sm,
-                    ),
-                    child: QrCameraControlRow(
-                      key: const ValueKey('vault_scan_camera_picker'),
-                      label: selected == null
-                          ? context.l10n.vaultSelectCamera
-                          : _cameras.firstWhere((c) => c.id == selected).name,
-                      canChooseCamera:
-                          _cameras.length > 1 &&
-                          !_switching &&
-                          state.isInitialized &&
-                          !widget.controller._retiring,
-                      disabled: _switching,
-                      onTap: () => setState(
-                        () => _cameraPickerOpen = !_cameraPickerOpen,
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        if (_desktopCameraPicker && _cameraPickerOpen && _cameras.length > 1)
+        if (_cameraPickerOpen)
           AppPaneModalOverlay(
             onDismiss: () => setState(() => _cameraPickerOpen = false),
             child: QrCameraPickerModal(
@@ -279,6 +267,42 @@ class _VaultScanCameraViewState extends State<_VaultScanCameraView> {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _buildSelector(
+    BuildContext context,
+    MobileScannerState state,
+    Widget? child,
+  ) {
+    final selected = _cameras
+        .where((c) => c.id == state.camera?.id)
+        .firstOrNull;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 360),
+      child: IntrinsicWidth(
+        child: Semantics(
+          label: context.l10n.commonCamera,
+          child: AppButton(
+            key: const ValueKey('vault_scan_camera_picker'),
+            variant: AppButtonVariant.secondary,
+            size: AppButtonSize.mediumLarge,
+            height: 40,
+            growWithContent: true,
+            constrainContent: true,
+            leading: const AppIcon(AppIcons.camera),
+            trailing: const AppIcon(AppIcons.expand),
+            onPressed: !_switching && state.isInitialized
+                ? () => setState(() => _cameraPickerOpen = true)
+                : null,
+            child: Text(
+              selected?.name ?? context.l10n.vaultSelectCamera,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

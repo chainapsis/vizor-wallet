@@ -107,9 +107,6 @@ class _RetryableResponseTransport extends _Transport {
 }
 
 class _Camera implements VaultSigningCamera {
-  @override
-  Widget viewWithGuide(Widget? guide) =>
-      Stack(fit: StackFit.expand, children: [view, ?guide]);
   int torchCalls = 0;
   @override
   Future<void> toggleTorch() async {

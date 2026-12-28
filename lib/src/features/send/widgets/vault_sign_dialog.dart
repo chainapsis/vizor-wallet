@@ -715,11 +715,12 @@ class _VaultSigningPageState extends State<VaultSigningPage>
             caption,
             if (_percent case final percent?) l.keystoneScanProgress(percent),
           ].join('\n'),
-          scanner: SigningCameraPreview(
-            previewBuilder: (guide) => camera is VaultSigningCamera
-                ? camera.viewWithGuide(guide)
-                : camera?.view ?? const SizedBox.shrink(),
-            progress: _progress,
+          scanner: vaultDesktopScanner(
+            camera: camera,
+            child: SigningCameraPreview(
+              preview: camera?.view ?? const SizedBox.shrink(),
+              progress: _progress,
+            ),
           ),
         ),
       );

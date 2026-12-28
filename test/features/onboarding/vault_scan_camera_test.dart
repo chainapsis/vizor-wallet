@@ -10,7 +10,7 @@ import 'package:zcash_wallet/src/features/onboarding/vault/vault_scan_camera.dar
 import '../../support/vault_test_async.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_qr_scanner_card.dart'
-    show QrCameraControlRow, QrCameraPickerModal;
+    show SigningCameraPreview, QrCameraPickerModal;
 
 const _channel = MethodChannel('dev.steenbakker.mobile_scanner/scanner/method');
 const _camera = {
@@ -40,6 +40,7 @@ const _builtIn = {
 void main() => runVaultScanCameraTests();
 
 void runVaultScanCameraTests({bool desktopCases = true}) {
+  final selector = find.byKey(const ValueKey('vault_scan_camera_picker'));
   test('unavailable camera copy fits the form factor', () {
     expect(
       VaultCameraFailure.unavailable.message(testL10n),
@@ -140,7 +141,7 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
           );
           await drive(tester, camera.initialized);
           await flush(tester);
-          expect(find.byType(QrCameraControlRow), findsNothing);
+          expect(selector, findsNothing);
           expect(find.byType(QrCameraPickerModal), findsNothing);
           final args =
               calls.lastWhere((call) => call.method == 'start').arguments
@@ -458,6 +459,13 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
 
   if (!desktopCases) return;
 
+  Widget desktopView(NativeVaultScanCamera camera) => Center(
+    child: vaultDesktopScanner(
+      camera: camera,
+      child: SigningCameraPreview(preview: camera.view, progress: .5),
+    ),
+  );
+
   cameraTestWidgets(
     'desktop switch-start failure reaches the owner as a safe cause',
     (tester) async {
@@ -470,17 +478,12 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: appSupportedLocales(),
 
-          home: AppTheme(data: AppThemeData.light, child: camera.view),
+          home: AppTheme(data: AppThemeData.light, child: desktopView(camera)),
         ),
       );
       await drive(tester, camera.initialized);
       await flush(tester);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(QrCameraControlRow),
-          matching: find.byType(GestureDetector),
-        ),
-      );
+      await tester.tap(selector);
       await tester.pumpAndSettle();
       startFails = true;
       await tester.tap(find.text('Mac camera').last);
@@ -512,7 +515,10 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
           home: Builder(
             builder: (context) {
               routeCurrent = ModalRoute.isCurrentOf(context);
-              return AppTheme(data: AppThemeData.light, child: camera.view);
+              return AppTheme(
+                data: AppThemeData.light,
+                child: desktopView(camera),
+              );
             },
           ),
         ),
@@ -525,18 +531,15 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
             as Map)['cameraId'],
         _builtIn['id'],
       );
+      expect(selector.hitTestable(), findsOneWidget);
+      expect(find.text('Mac camera'), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('vault_scan_camera_picker')),
-        findsOneWidget,
+        tester.getTopLeft(selector).dy,
+        greaterThan(tester.getBottomLeft(find.byType(SigningCameraPreview)).dy),
       );
-      await tester.tap(
-        find.descendant(
-          of: find.byKey(const ValueKey('vault_scan_camera_picker')),
-          matching: find.byType(GestureDetector),
-        ),
-      );
+      await tester.tap(selector);
       await tester.pumpAndSettle();
-      expect(find.byType(QrCameraControlRow), findsOneWidget);
+      expect(selector, findsOneWidget);
       expect(find.byType(QrCameraPickerModal), findsOneWidget);
       expect(
         routeCurrent,
@@ -552,6 +555,7 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
             as Map)['cameraId'],
         _camera['id'],
       );
+      expect(find.text('Fixture camera'), findsOneWidget);
       // A switch replaces the platform event stream; hot-plug must still work.
       await tester.runAsync(() async {
         await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
@@ -564,10 +568,7 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
         );
       });
       await flush(tester);
-      expect(
-        find.byKey(const ValueKey('vault_scan_camera_picker')),
-        findsNothing,
-      );
+      expect(selector, findsNothing);
       final retirement = camera.retire();
       await tester.pumpWidget(const SizedBox.shrink());
       expect(await drive(tester, retirement), isTrue);
@@ -586,24 +587,15 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: appSupportedLocales(),
 
-          home: AppTheme(data: AppThemeData.light, child: camera.view),
+          home: AppTheme(data: AppThemeData.light, child: desktopView(camera)),
         ),
       );
       await drive(tester, camera.initialized);
       await flush(tester);
       expect(camera.isRunning, isTrue, reason: calls.toString());
       switchingStop = Completer<void>();
-      expect(
-        find.byKey(const ValueKey('vault_scan_camera_picker')),
-        findsOneWidget,
-        reason: calls.toString(),
-      );
-      await tester.tap(
-        find.descendant(
-          of: find.byKey(const ValueKey('vault_scan_camera_picker')),
-          matching: find.byType(GestureDetector),
-        ),
-      );
+      expect(selector, findsOneWidget, reason: calls.toString());
+      await tester.tap(selector);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Mac camera').last);
       await tester.pump(const Duration(milliseconds: 400));
@@ -630,15 +622,12 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: appSupportedLocales(),
 
-        home: AppTheme(data: AppThemeData.light, child: camera.view),
+        home: AppTheme(data: AppThemeData.light, child: desktopView(camera)),
       ),
     );
     await drive(tester, camera.initialized);
     await flush(tester);
-    expect(
-      find.byKey(const ValueKey('vault_scan_camera_picker')),
-      findsNothing,
-    );
+    expect(selector, findsNothing);
     expect(await drive(tester, camera.retire()), isTrue);
     await tester.pumpWidget(const SizedBox.shrink());
     await flush(tester);
@@ -653,7 +642,7 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: appSupportedLocales(),
 
-          home: AppTheme(data: AppThemeData.light, child: camera.view),
+          home: AppTheme(data: AppThemeData.light, child: desktopView(camera)),
         ),
       );
       await drive(tester, camera.initialized);
@@ -673,10 +662,7 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
       }
 
       await devices([_camera, _builtIn]);
-      expect(
-        find.byKey(const ValueKey('vault_scan_camera_picker')),
-        findsOneWidget,
-      );
+      expect(selector, findsOneWidget);
       // The active device can disappear while two other cameras remain.
       await devices([
         _builtIn,
@@ -684,10 +670,7 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
       ]);
       expect(find.text('Select camera'), findsOneWidget);
       await devices([_builtIn]);
-      expect(
-        find.byKey(const ValueKey('vault_scan_camera_picker')),
-        findsNothing,
-      );
+      expect(selector, findsNothing);
       final retirement = camera.retire();
       await tester.pumpWidget(const SizedBox.shrink());
       expect(await drive(tester, retirement), isTrue);
@@ -705,18 +688,13 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: appSupportedLocales(),
 
-        home: AppTheme(data: AppThemeData.light, child: camera.view),
+        home: AppTheme(data: AppThemeData.light, child: desktopView(camera)),
       ),
     );
     await drive(tester, camera.initialized);
     await flush(tester);
     start = Completer<Map<String, Object>>();
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('vault_scan_camera_picker')),
-        matching: find.byType(GestureDetector),
-      ),
-    );
+    await tester.tap(selector);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Mac camera').last);
     await tester.pump(const Duration(milliseconds: 400));
@@ -746,18 +724,13 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: appSupportedLocales(),
 
-        home: AppTheme(data: AppThemeData.light, child: camera.view),
+        home: AppTheme(data: AppThemeData.light, child: desktopView(camera)),
       ),
     );
     await drive(tester, camera.initialized);
     await flush(tester);
     stopFails = true;
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('vault_scan_camera_picker')),
-        matching: find.byType(GestureDetector),
-      ),
-    );
+    await tester.tap(selector);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Mac camera').last);
     await tester.pump(const Duration(milliseconds: 400));
@@ -780,7 +753,7 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: appSupportedLocales(),
 
-        home: AppTheme(data: AppThemeData.light, child: first.view),
+        home: AppTheme(data: AppThemeData.light, child: desktopView(first)),
       ),
     );
     await drive(tester, first.initialized);
@@ -792,16 +765,13 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: appSupportedLocales(),
 
-        home: AppTheme(data: AppThemeData.light, child: second.view),
+        home: AppTheme(data: AppThemeData.light, child: desktopView(second)),
       ),
     );
     await drive(tester, second.initialized);
     await flush(tester);
     expect(second.isRunning, isTrue);
-    expect(
-      find.byKey(const ValueKey('vault_scan_camera_picker')),
-      findsOneWidget,
-    );
+    expect(selector, findsOneWidget);
     final retirement = second.retire();
     await tester.pumpWidget(const SizedBox.shrink());
     expect(await drive(tester, retirement), isTrue);

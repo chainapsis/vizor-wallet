@@ -93,13 +93,12 @@ class SigningCameraFrame extends StatelessWidget {
 /// For transports that already own their camera and decoder.
 class SigningCameraPreview extends StatelessWidget {
   const SigningCameraPreview({
-    required this.previewBuilder,
+    required this.preview,
     required this.progress,
     super.key,
   });
 
-  /// The camera owner places its controls above the guide.
-  final Widget Function(Widget guide) previewBuilder;
+  final Widget preview;
   final double? progress;
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -111,22 +110,21 @@ class SigningCameraPreview extends StatelessWidget {
         ),
         child: SizedBox(
           height: _KeystoneQrScannerCardState._cameraHeight,
-          child: previewBuilder(
-            Stack(
-              fit: StackFit.expand,
-              children: [
-                const _ScanOverlay(),
-                if (progress case final value?)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 20,
-                    child: IgnorePointer(
-                      child: Center(child: _QrScanProgressBar(progress: value)),
-                    ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              preview,
+              const _ScanOverlay(),
+              if (progress case final value?)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 20,
+                  child: IgnorePointer(
+                    child: Center(child: _QrScanProgressBar(progress: value)),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
       ),
