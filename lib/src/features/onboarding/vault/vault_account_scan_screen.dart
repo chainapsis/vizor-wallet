@@ -13,7 +13,7 @@ import '../../../core/layout/mobile/app_mobile_sheet.dart';
 import '../../../core/config/network_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
-import '../../../core/widgets/scan_progress_caption.dart';
+import 'vault_desktop_widgets.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/sync_provider.dart';
@@ -259,6 +259,7 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
   bool _foreground = true;
   bool _acceptingFrames = false;
   bool _busy = false;
+  bool _checkingAccount = false;
   bool _leaving = false;
   bool _allowPop = false;
   bool _resumeOnStay = false;
@@ -340,6 +341,7 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
     _acceptingFrames = false;
     setState(() {
       _busy = true;
+      _checkingAccount = false;
       _error = null;
       _cameraFailure = null;
       _existingAccount = null;
@@ -511,7 +513,10 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
     final epoch = ++_epoch;
     final l10n = context.l10n;
     _acceptingFrames = false;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _checkingAccount = true;
+    });
     await _serialize(() async {
       final stopped = await _stopCurrent();
       if (!_current(epoch) || !_foreground) return;
@@ -854,17 +859,9 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
   }
 
   Widget _buildDesktop(BuildContext context) {
-    final status = _busy
-        ? context.l10n.vaultPreparingCamera
-        : context.l10n.vaultWaitingForTheAccountQR;
-    Widget statusText(String text) => Text(
-      text,
-      textAlign: TextAlign.center,
-      style: AppTypography.bodyMedium.copyWith(
-        color: context.colors.text.primary,
-      ),
-    );
-    final content = ConstrainedBox(
+    final l = context.l10n;
+    final percent = _busy ? null : _scanProgressPercent;
+    Widget content(double height) => ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 400),
       child: _error != null
           ? Semantics(
@@ -879,71 +876,44 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
                 onRetry: _busy ? null : _errorAction,
               ),
             )
-          : vaultDesktopScanner(
-              camera: _camera,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(AppRadii.large),
-                    child: AspectRatio(
-                      aspectRatio: 1,
-                      child: ColoredBox(
-                        color: context.colors.background.neutralSubtleOpacity,
-                        child: _camera?.view ?? const SizedBox.shrink(),
-                      ),
-                    ),
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VaultDesktopHeading(
+                  title: l.vaultScanTheAccountQR,
+                  description: _checkingAccount
+                      ? l.onboardingCheckingAccounts
+                      : _busy
+                      ? l.vaultPreparingCamera
+                      : l.vaultOnVizorVaultOpenConnectAWallet,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                // Keep the progress track and device selector in the pane.
+                SizedBox(
+                  width: (height - 210).clamp(284.0, 400.0),
+                  child: VaultDesktopScanner(
+                    camera: _camera,
+                    percent: percent,
+                    ready: _acceptingFrames,
                   ),
-                  const SizedBox(height: AppSpacing.md),
-                  Semantics(
-                    liveRegion: false,
-                    child: !_busy && _scanProgressPercent != null
-                        ? ScanProgressCaption(
-                            key: ValueKey(_scan.state.sourceParts),
-                            percent: _scanProgressPercent!,
-                            builder: statusText,
-                          )
-                        : statusText(status),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
     );
     return OnboardingPaneChrome(
-      // The connect instructions live on the How to Connect step.
       backTarget: OnboardingBackTarget.callback(
-        label: _fromReceive
-            ? context.l10n.commonBack
-            : context.l10n.keystoneStepHowToConnect,
+        label: _fromReceive ? l.commonBack : l.keystoneStepHowToConnect,
         onTap: () => unawaited(_back()),
       ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                context.l10n.vaultConnectVizorVault,
-                textAlign: TextAlign.center,
-                style: AppTypography.displayLarge.copyWith(
-                  color: context.colors.text.primary,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                context.l10n.vaultScanTheAccountQR,
-                style: AppTypography.bodyMedium.copyWith(
-                  color: context.colors.text.secondary,
-                ),
-              ),
-              SizedBox(
-                height: MediaQuery.sizeOf(context).height < 760
-                    ? AppSpacing.sm
-                    : AppSpacing.lg,
-              ),
-              content,
-            ],
+      overlay: const VaultDesktopBrandOverlay(),
+      child: LayoutBuilder(
+        builder: (_, space) => Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.s,
+              vertical: AppSpacing.sm,
+            ),
+            child: content(space.maxHeight),
           ),
         ),
       ),

@@ -2,6 +2,8 @@ import '../../support/test_l10n.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:zcash_wallet/src/features/keystone/widgets/keystone_qr_scanner_card.dart'
+    show QrScanOverlay;
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -52,7 +54,14 @@ void main() {
     h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));
     await tester.pump();
     await tester.pump();
-    expect(find.text('Scanning... 50%'), findsOneWidget);
+    expect(find.text('Scanning... 50%'), findsNothing);
+    expect(find.bySemanticsLabel('Scanning... 50%'), findsOneWidget);
+    expect(
+      tester
+          .widget<VaultDesktopScanner>(find.byType(VaultDesktopScanner))
+          .percent,
+      50,
+    );
   });
 
   testWidgets(
@@ -161,19 +170,34 @@ void main() {
     (tester) async {
       final api = ScanApi()..response = Completer();
       final opened = <String>[];
+      final camera = Camera();
       final h = await mount(
         tester,
         api: api,
+        camera: camera,
         existingAccountLookup: (draft) async {
           expect(draft.canonicalBytes, [1, 2, 3]);
           return 'existing';
         },
         openExistingAccount: (uuid) async => opened.add(uuid),
       );
+      if (kAppFormFactor == AppFormFactor.desktop) {
+        expect(find.text(testL10n.vaultPreparingCamera), findsOneWidget);
+        expect(find.byType(QrScanOverlay), findsNothing);
+      }
+      camera.initialization.complete();
+      await settle(tester);
+      if (kAppFormFactor == AppFormFactor.desktop) {
+        expect(find.byType(QrScanOverlay), findsOneWidget);
+      }
       h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));
       api.response!.complete(complete());
       await settle(tester);
       expect(find.text('Open account'), findsNothing);
+      if (kAppFormFactor == AppFormFactor.desktop) {
+        expect(find.text(testL10n.onboardingCheckingAccounts), findsOneWidget);
+        expect(find.byType(QrScanOverlay), findsNothing);
+      }
       h.cameras.first.stopped.complete(true);
       await settle(tester);
       expect(find.text('This account is already in Vizor.'), findsOneWidget);
@@ -334,7 +358,10 @@ void main() {
         scanLocation:
             '/onboarding/vault/scan?entry=import-method&from=add-account',
       );
-      expect(find.textContaining('Connect wallet'), findsNothing);
+      expect(
+        find.text('On Vizor Vault, open Connect wallet, then scan that QR.'),
+        findsOneWidget,
+      );
       expect(find.textContaining('viewing access'), findsNothing);
       await tester.tap(find.text('How to Connect'));
       await tester.pump();
@@ -365,7 +392,7 @@ void main() {
     gate.complete('/elsewhere');
     await settle(tester);
     expect(find.text('Other route'), findsNothing);
-    expect(find.text('Waiting for the account QR'), findsOneWidget);
+    expect(find.byType(VaultDesktopScanner), findsOneWidget);
     expect(h.cameras[1].retireCalls, 0);
     expect(h.api.opened, ['test', 'test']);
   });

@@ -102,10 +102,24 @@ void main() {
         qrProfile: VaultRequestQrProfile.mobile,
       );
       addTearDown(transport.cancel);
+      final layout = await transport.requestPlayback();
+      expect(layout.frameCount, greaterThan(2));
+      expect(layout.lowDensityFrameCount, layout.frameCount * 2);
+      // Send the second pair as two individual QRs in reverse order, then
+      // switch back to grouped frames without restarting the Vault scanner.
+      final frames = [
+        (0, false),
+        (3, true),
+        (2, true),
+        for (var i = 2; i < layout.frameCount; i++) (i, false),
+      ];
       Map<String, dynamic>? review;
-      for (var i = 0; i < 256; i++) {
+      for (final (index, lowDensity) in frames) {
         final result = await send('feed', {
-          'frame': await transport.nextRequestFrame(),
+          'frame': await transport.requestFrame(
+            index: index,
+            lowDensity: lowDensity,
+          ),
         });
         if (result['event'] == 'reviewed') {
           review = result;

@@ -21500,6 +21500,36 @@ abstract class AppLocalizations {
   /// **'Could not start the scanner. Try again.'**
   String get vaultCouldNotStartTheScannerTryAgain;
 
+  /// [security] Desktop Vizor Vault signing dialog. Default instruction above a request QR. The user must check the details on the other device before signing.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan this QR with Vizor Vault. Review the details on your phone before signing.'**
+  String get vaultDesktopRequestHint;
+
+  /// [security] Desktop Vizor Vault signing dialog. Title above the request QR. The phone running Vizor Vault signs the request.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign on your phone'**
+  String get vaultDesktopRequestTitle;
+
+  /// [security] Desktop Vizor Vault signing dialog. Button opening this computer’s camera to read the signed QR on the phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan signed QR'**
+  String get vaultDesktopResponseAction;
+
+  /// [security] Desktop Vizor Vault signing dialog. Above the camera preview while the computer reads a signed QR from the phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold your phone up to this computer’s camera until the scan finishes.'**
+  String get vaultDesktopResponseHint;
+
+  /// [security] Desktop Vizor Vault signing dialog. Title above the camera preview for the signed QR from Vizor Vault.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the signed QR'**
+  String get vaultDesktopResponseTitle;
+
   /// [security] On the screen after a Vizor Vault's account QR is scanned, what Vizor can see once the vault is connected. Under vaultFoundSeeTitle.
   ///
   /// In en, this message translates to:
@@ -21596,6 +21626,36 @@ abstract class AppLocalizations {
   /// **'Preparing camera…'**
   String get vaultPreparingCamera;
 
+  /// Vizor Vault signing request QR controls. Switch to less data per QR frame and more frames.
+  ///
+  /// In en, this message translates to:
+  /// **'Low density'**
+  String get vaultQrLowDensity;
+
+  /// Vizor Vault signing request QR controls. Pause and show the following frame.
+  ///
+  /// In en, this message translates to:
+  /// **'Next frame'**
+  String get vaultQrNextFrame;
+
+  /// Vizor Vault signing request QR controls. Stop automatic QR playback.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause playback'**
+  String get vaultQrPause;
+
+  /// Vizor Vault signing request QR controls. Resume automatic QR playback.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume playback'**
+  String get vaultQrPlay;
+
+  /// Vizor Vault signing request QR controls. Pause and show the preceding frame.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous frame'**
+  String get vaultQrPreviousFrame;
+
   /// [security] Account QR scan error when adding Quantum-Safe to an existing Vault account and the scanned account does not match.
   ///
   /// In en, this message translates to:
@@ -21631,12 +21691,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Payments to Quantum-Safe addresses are public on chain.'**
   String get vaultQuantumSafePublic;
-
-  /// [security] Vault signing request guidance for payments spending Quantum-Safe inputs.
-  ///
-  /// In en, this message translates to:
-  /// **'Check the payment in Vizor Vault before signing. For 6 or more inputs, consider combining 3–5 at a time first to make scanning easier.'**
-  String get vaultQuantumSafeSigningGuidance;
 
   /// [security] Vault QR signing warning about linking transactions when signing again after expiry.
   ///

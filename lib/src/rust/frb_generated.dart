@@ -93,7 +93,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.11.1';
 
   @override
-  int get rustContentHash => 1526244013;
+  int get rustContentHash => 898050834;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -149,10 +149,6 @@ abstract class RustLibApi extends BaseApi {
     required VaultPayment that,
   });
 
-  Future<bool> crateApiVaultBatchVaultRoundTransportCanReduceRequestDensity({
-    required VaultRoundTransport that,
-  });
-
   Future<void> crateApiVaultBatchVaultRoundTransportCancel({
     required VaultRoundTransport that,
   });
@@ -167,7 +163,14 @@ abstract class RustLibApi extends BaseApi {
     required List<int> frame,
   });
 
-  Future<void> crateApiVaultBatchVaultRoundTransportReduceRequestDensity({
+  Future<Uint8List> crateApiVaultBatchVaultRoundTransportRequestFrame({
+    required VaultRoundTransport that,
+    required int index,
+    required bool lowDensity,
+  });
+
+  Future<VaultRequestPlayback>
+  crateApiVaultBatchVaultRoundTransportRequestPlayback({
     required VaultRoundTransport that,
   });
 
@@ -2642,44 +2645,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<bool> crateApiVaultBatchVaultRoundTransportCanReduceRequestDensity({
-    required VaultRoundTransport that,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport(
-            that,
-            serializer,
-          );
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 9,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_bool,
-          decodeErrorData: null,
-        ),
-        constMeta:
-            kCrateApiVaultBatchVaultRoundTransportCanReduceRequestDensityConstMeta,
-        argValues: [that],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta
-  get kCrateApiVaultBatchVaultRoundTransportCanReduceRequestDensityConstMeta =>
-      const TaskConstMeta(
-        debugName: "VaultRoundTransport_can_reduce_request_density",
-        argNames: ["that"],
-      );
-
-  @override
   Future<void> crateApiVaultBatchVaultRoundTransportCancel({
     required VaultRoundTransport that,
   }) {
@@ -2694,7 +2659,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 9,
             port: port_,
           );
         },
@@ -2730,7 +2695,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 10,
             port: port_,
           );
         },
@@ -2771,7 +2736,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 11,
             port: port_,
           );
         },
@@ -2795,7 +2760,49 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiVaultBatchVaultRoundTransportReduceRequestDensity({
+  Future<Uint8List> crateApiVaultBatchVaultRoundTransportRequestFrame({
+    required VaultRoundTransport that,
+    required int index,
+    required bool lowDensity,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport(
+            that,
+            serializer,
+          );
+          sse_encode_u_32(index, serializer);
+          sse_encode_bool(lowDensity, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 12,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_prim_u_8_strict,
+          decodeErrorData: sse_decode_vault_round_transport_error,
+        ),
+        constMeta: kCrateApiVaultBatchVaultRoundTransportRequestFrameConstMeta,
+        argValues: [that, index, lowDensity],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiVaultBatchVaultRoundTransportRequestFrameConstMeta =>
+      const TaskConstMeta(
+        debugName: "VaultRoundTransport_request_frame",
+        argNames: ["that", "index", "lowDensity"],
+      );
+
+  @override
+  Future<VaultRequestPlayback>
+  crateApiVaultBatchVaultRoundTransportRequestPlayback({
     required VaultRoundTransport that,
   }) {
     return handler.executeNormal(
@@ -2814,11 +2821,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_unit,
+          decodeSuccessData: sse_decode_vault_request_playback,
           decodeErrorData: sse_decode_vault_round_transport_error,
         ),
         constMeta:
-            kCrateApiVaultBatchVaultRoundTransportReduceRequestDensityConstMeta,
+            kCrateApiVaultBatchVaultRoundTransportRequestPlaybackConstMeta,
         argValues: [that],
         apiImpl: this,
       ),
@@ -2826,9 +2833,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   TaskConstMeta
-  get kCrateApiVaultBatchVaultRoundTransportReduceRequestDensityConstMeta =>
+  get kCrateApiVaultBatchVaultRoundTransportRequestPlaybackConstMeta =>
       const TaskConstMeta(
-        debugName: "VaultRoundTransport_reduce_request_density",
+        debugName: "VaultRoundTransport_request_playback",
         argNames: ["that"],
       );
 
@@ -22076,6 +22083,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  VaultRequestPlayback dco_decode_vault_request_playback(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return VaultRequestPlayback(
+      frameCount: dco_decode_u_32(arr[0]),
+      cycleLength: dco_decode_u_32(arr[1]),
+      lowDensityFrameCount: dco_decode_u_32(arr[2]),
+      lowDensityCycleLength: dco_decode_u_32(arr[3]),
+    );
+  }
+
+  @protected
   VaultRequestQrProfile dco_decode_vault_request_qr_profile(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return VaultRequestQrProfile.values[raw as int];
@@ -28872,6 +28893,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  VaultRequestPlayback sse_decode_vault_request_playback(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_frameCount = sse_decode_u_32(deserializer);
+    var var_cycleLength = sse_decode_u_32(deserializer);
+    var var_lowDensityFrameCount = sse_decode_u_32(deserializer);
+    var var_lowDensityCycleLength = sse_decode_u_32(deserializer);
+    return VaultRequestPlayback(
+      frameCount: var_frameCount,
+      cycleLength: var_cycleLength,
+      lowDensityFrameCount: var_lowDensityFrameCount,
+      lowDensityCycleLength: var_lowDensityCycleLength,
+    );
+  }
+
+  @protected
   VaultRequestQrProfile sse_decode_vault_request_qr_profile(
     SseDeserializer deserializer,
   ) {
@@ -34675,6 +34713,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_vault_request_playback(
+    VaultRequestPlayback self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.frameCount, serializer);
+    sse_encode_u_32(self.cycleLength, serializer);
+    sse_encode_u_32(self.lowDensityFrameCount, serializer);
+    sse_encode_u_32(self.lowDensityCycleLength, serializer);
+  }
+
+  @protected
   void sse_encode_vault_request_qr_profile(
     VaultRequestQrProfile self,
     SseSerializer serializer,
@@ -35063,11 +35113,6 @@ class VaultRoundTransportImpl extends RustOpaque
         .rust_arc_decrement_strong_count_VaultRoundTransportPtr,
   );
 
-  /// Only the QR grouping changes. Preserve the next shard index, the
-  /// response decoder, its clock and the signing owner's immutable request.
-  Future<bool> canReduceRequestDensity() => RustLib.instance.api
-      .crateApiVaultBatchVaultRoundTransportCanReduceRequestDensity(that: this);
-
   /// Drops this round's encoder and pending response, without touching its owner.
   Future<void> cancel() => RustLib.instance.api
       .crateApiVaultBatchVaultRoundTransportCancel(that: this);
@@ -35083,8 +35128,19 @@ class VaultRoundTransportImpl extends RustOpaque
         frame: frame,
       );
 
-  Future<void> reduceRequestDensity() => RustLib.instance.api
-      .crateApiVaultBatchVaultRoundTransportReduceRequestDensity(that: this);
+  /// Zero-based random access without advancing the sequential reader or
+  /// replacing the response decoder, its clock or the round owner.
+  Future<Uint8List> requestFrame({
+    required int index,
+    required bool lowDensity,
+  }) => RustLib.instance.api.crateApiVaultBatchVaultRoundTransportRequestFrame(
+    that: this,
+    index: index,
+    lowDensity: lowDensity,
+  );
+
+  Future<VaultRequestPlayback> requestPlayback() => RustLib.instance.api
+      .crateApiVaultBatchVaultRoundTransportRequestPlayback(that: this);
 }
 
 @sealed

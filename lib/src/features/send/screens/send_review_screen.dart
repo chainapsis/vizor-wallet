@@ -1470,13 +1470,18 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
             subtitle:
                 _keystoneUrPartsByRound.length == 2 || _reviewArgs.vaultTex
                 ? context.l10n.sendKeystoneTransactionOfTwo(_keystoneRound + 1)
-                : context.l10n.commonScanWithYourKeystone,
-            instruction:
-                _keystoneError ??
-                (!_keystoneRequestReady
-                    ? context.l10n.sendKeystoneScanNow
-                    : context.l10n.commonKeystoneAfterScan),
-            primaryLabel: !_keystoneRequestReady
+                : keystonePhase == AirgappedSigningModalPhase.ready
+                ? context.l10n.commonScanWithYourKeystone
+                : null,
+            instruction: keystonePhase != AirgappedSigningModalPhase.ready
+                ? null
+                : _keystoneError ??
+                      (!_keystoneRequestReady
+                          ? context.l10n.sendKeystoneScanNow
+                          : context.l10n.commonKeystoneAfterScan),
+            primaryLabel: keystonePhase == AirgappedSigningModalPhase.failed
+                ? null
+                : !_keystoneRequestReady
                 ? context.l10n.commonPreparing
                 : context.l10n.commonGetSignature,
             onPrimary:
@@ -1487,6 +1492,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                 : null,
             secondaryLabel: _cancelling
                 ? context.l10n.commonCancelling
+                : keystonePhase == AirgappedSigningModalPhase.failed
+                ? context.l10n.commonClose
                 : context.l10n.commonCancel,
             onSecondary: _cancelling
                 ? null

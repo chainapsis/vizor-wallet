@@ -14,7 +14,7 @@ import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/layout/app_form_factor.dart';
 import '../../keystone/widgets/keystone_qr_scanner_card.dart'
-    show QrCameraPickerModal;
+    show QrCameraPickerModal, QrScanOverlay;
 
 enum VaultCameraFailure {
   permissionDenied,
@@ -55,6 +55,7 @@ abstract interface class VaultScanCamera {
 }
 
 abstract interface class VaultSigningCamera implements VaultScanCamera {
+  ValueListenable<MobileScannerState> get scannerState;
   Future<void> toggleTorch();
 }
 
@@ -102,6 +103,9 @@ class NativeVaultScanCamera implements VaultSigningCamera {
   bool get isRunning => _controller.value.isRunning;
   @override
   VaultCameraFailure get failure => _controller.failure;
+
+  @override
+  ValueListenable<MobileScannerState> get scannerState => _controller;
 
   @override
   Future<void> toggleTorch() async {
@@ -157,30 +161,109 @@ class NativeVaultScanCamera implements VaultSigningCamera {
   }
 }
 
-/// Keep the preview, guide and progress together above the device selector.
-/// Device changes must not remount the scanner or push a second route.
-Widget vaultDesktopScanner({
-  required VaultScanCamera? camera,
-  required Widget child,
-}) {
-  if (!_desktopCameraPicker || camera is! NativeVaultScanCamera) return child;
-  return _DesktopCameraPicker(
-    key: ObjectKey(camera._controller),
-    controller: camera._controller,
-    onFailure: camera._reportFailure,
-    child: child,
-  );
+/// Both desktop Vault flows keep camera controls outside the clear QR area.
+/// A device change must not remount the scanner or push another route.
+class VaultDesktopScanner extends StatelessWidget {
+  const VaultDesktopScanner({
+    required this.camera,
+    required this.percent,
+    this.signing = false,
+    this.ready = true,
+    super.key,
+  });
+
+  final VaultScanCamera? camera;
+  final int? percent;
+  final bool signing;
+  final bool ready;
+
+  @override
+  Widget build(BuildContext context) {
+    final camera = this.camera;
+    final colors = context.colors;
+    final preview = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadii.large),
+          child: AspectRatio(
+            aspectRatio: signing ? 1 : 1.06,
+            child: ColoredBox(
+              color: colors.background.neutralSubtleOpacity,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  camera?.view ?? const SizedBox.shrink(),
+                  if (ready)
+                    const QrScanOverlay()
+                  else
+                    ColoredBox(
+                      color: colors.background.ground,
+                      child: Center(
+                        child: AppIcon(
+                          AppIcons.loader,
+                          size: 24,
+                          color: colors.icon.regular,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        // Reserve the track before the first frame to keep the camera still.
+        const SizedBox(height: AppSpacing.sm),
+        SizedBox(
+          height: 5,
+          child: percent == null
+              ? null
+              : Semantics(
+                  label: context.l10n.keystoneScanProgress(percent!),
+                  child: FractionallySizedBox(
+                    widthFactor: signing ? .66 : .5,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(AppRadii.full),
+                      child: ColoredBox(
+                        color: colors.background.neutralSubtleOpacity,
+                        child: FractionallySizedBox(
+                          alignment: AlignmentDirectional.centerStart,
+                          widthFactor: percent! / 100,
+                          child: ColoredBox(
+                            color: colors.background.brandCrimsonStrong,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+      ],
+    );
+    if (!_desktopCameraPicker || camera is! NativeVaultScanCamera) {
+      return preview;
+    }
+    return _DesktopCameraPicker(
+      key: ObjectKey(camera._controller),
+      controller: camera._controller,
+      signing: signing,
+      onFailure: camera._reportFailure,
+      child: preview,
+    );
+  }
 }
 
 class _DesktopCameraPicker extends StatefulWidget {
   const _DesktopCameraPicker({
     super.key,
     required this.controller,
+    required this.signing,
     required this.onFailure,
     required this.child,
   });
 
   final Widget child;
+  final bool signing;
   final _OwnedMobileScannerController controller;
   final ValueChanged<VaultCameraFailure> onFailure;
 
@@ -258,12 +341,18 @@ class _DesktopCameraPickerState extends State<_DesktopCameraPicker> {
         ),
         if (_cameraPickerOpen)
           AppPaneModalOverlay(
+            scrimColor: context.colors.background.base,
             onDismiss: () => setState(() => _cameraPickerOpen = false),
-            child: QrCameraPickerModal(
-              cameras: _cameras,
-              selectedCameraId: widget.controller.value.camera?.id,
-              onSelect: (camera) => _selectCamera(camera.id),
-              onCancel: () => setState(() => _cameraPickerOpen = false),
+            child: SingleChildScrollView(
+              child: QrCameraPickerModal(
+                cameras: _cameras,
+                maxListHeight: widget.signing
+                    ? QrCameraPickerModal.threeRowHeight
+                    : QrCameraPickerModal.defaultListHeight,
+                selectedCameraId: widget.controller.value.camera?.id,
+                onSelect: (camera) => _selectCamera(camera.id),
+                onCancel: () => setState(() => _cameraPickerOpen = false),
+              ),
             ),
           ),
       ],

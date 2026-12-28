@@ -63,6 +63,95 @@ Widget _app(
 
 void main() {
   setUpAll(loadAppTestFonts);
+  testWidgets(
+    'inactive requests hide QR tools and keep error recovery available',
+    (tester) async {
+      final boundary = GlobalKey();
+      for (final failed in [false, true]) {
+        await tester.pumpWidget(
+          _app(
+            AirgappedSigningModal(
+              phase: failed
+                  ? AirgappedSigningModalPhase.failed
+                  : AirgappedSigningModalPhase.preparing,
+              title: 'Confirm with Keystone',
+              subtitle: null,
+              instruction: null,
+              error: failed ? 'Cannot prepare request' : null,
+              primaryLabel: failed ? 'Try again' : 'Preparing',
+              onPrimary: failed ? () {} : null,
+              secondaryLabel: 'Cancel',
+              onSecondary: () {},
+            ),
+            boundary,
+          ),
+        );
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('keystone_qr_enlarge')).hitTestable(),
+          findsNothing,
+        );
+        expect(find.text('Cancel').hitTestable(), findsOneWidget);
+        if (failed) {
+          expect(find.text('Cannot prepare request'), findsOneWidget);
+          expect(find.text('Try again').hitTestable(), findsOneWidget);
+          expect(find.byType(KeystonePcztQrStage), findsNothing);
+        } else {
+          expect(
+            Visibility.of(
+              tester.element(find.byKey(const ValueKey('keystone_qr_enlarge'))),
+            ),
+            isFalse,
+          );
+        }
+      }
+    },
+  );
+
+  testWidgets('wide signing request keeps its QR and cancel target in place', (
+    tester,
+  ) async {
+    await const VotingDisplayProfile('Wide', Size(1440, 900), 1).apply(tester);
+    final boundary = GlobalKey();
+    Future<void> pumpRequest(bool ready) async {
+      await tester.pumpWidget(
+        _app(
+          AirgappedSigningModal(
+            phase: ready
+                ? AirgappedSigningModalPhase.ready
+                : AirgappedSigningModalPhase.preparing,
+            urParts: ready ? votingQrFrames : const [],
+            error: null,
+            title: 'Sign',
+            subtitle: ready ? 'Scan with Keystone' : null,
+            instruction: ready ? 'Scan the QR to sign.' : null,
+            primaryLabel: ready ? 'Get signature' : 'Preparing',
+            onPrimary: ready ? () {} : null,
+            secondaryLabel: 'Cancel',
+            onSecondary: () {},
+          ),
+          boundary,
+        ),
+      );
+      await tester.pump();
+    }
+
+    await pumpRequest(false);
+    final qr = find.byKey(const ValueKey('keystone_qr_normal'));
+    final cancel = find.byKey(
+      const ValueKey('keystone_signing_secondary_action'),
+    );
+    final title = find.text('Sign');
+    final heading = tester.getRect(title);
+    final placeholder = tester.getRect(qr);
+    final cancelTarget = tester.getRect(cancel);
+    await pumpRequest(true);
+    expect(tester.getRect(title), heading);
+    expect(tester.getRect(qr), placeholder);
+    expect(tester.getRect(cancel), cancelTarget);
+    expect(cancel.hitTestable(), findsOneWidget);
+  });
+
   for (final profile in [
     ...desktopVotingProfiles,
     const VotingDisplayProfile('Desktop at 150%', Size(1080, 720), 1.5),

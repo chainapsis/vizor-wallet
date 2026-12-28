@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -31,10 +32,12 @@ const _mobileFormFactor = kAppFormFactor == AppFormFactor.mobile;
 /// the two operations the mobile scanner chrome is allowed to invoke.
 class KeystoneQrScannerControls {
   const KeystoneQrScannerControls({
+    required this.scannerState,
     required this.toggleTorch,
     required this.focusCenter,
   });
 
+  final ValueListenable<MobileScannerState> scannerState;
   final Future<void> Function() toggleTorch;
   final Future<void> Function() focusCenter;
 }
@@ -88,48 +91,6 @@ class SigningCameraFrame extends StatelessWidget {
       child: child,
     );
   }
-}
-
-/// For transports that already own their camera and decoder.
-class SigningCameraPreview extends StatelessWidget {
-  const SigningCameraPreview({
-    required this.preview,
-    required this.progress,
-    super.key,
-  });
-
-  final Widget preview;
-  final double? progress;
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: _KeystoneQrScannerCardState._cardWidth,
-    child: SigningCameraFrame(
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(
-          _KeystoneQrScannerCardState._cameraRadius,
-        ),
-        child: SizedBox(
-          height: _KeystoneQrScannerCardState._cameraHeight,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              preview,
-              const _ScanOverlay(),
-              if (progress case final value?)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 20,
-                  child: IgnorePointer(
-                    child: Center(child: _QrScanProgressBar(progress: value)),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 class KeystoneQrScannerCard extends StatefulWidget {
@@ -257,6 +218,7 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _controller = widget.controller ?? _createController();
+    _controller.addListener(_closeTipsIfInactive);
     _restriction = CameraRestrictionProbe(_controller)
       ..addListener(_handleRestrictionChanged);
     _camerasSubscription = _controller.camerasStream.listen(_applyCameras);
@@ -291,6 +253,7 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
       if (!mounted || callback != widget.onControlsReady) return;
       callback(
         KeystoneQrScannerControls(
+          scannerState: _controller,
           toggleTorch: _toggleTorch,
           focusCenter: _focusCenter,
         ),
@@ -385,6 +348,13 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
       _troubleScanningPopoverOpen = false;
       _cameraPickerOpen = !_cameraPickerOpen;
     });
+  }
+
+  void _closeTipsIfInactive() {
+    if (_troubleScanningPopoverOpen &&
+        _cameraAccessStatus(_controller.value) != _CameraAccessStatus.active) {
+      _dismissTroubleScanning();
+    }
   }
 
   void _toggleTroubleScanning() {
@@ -576,6 +546,7 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _camerasSubscription?.cancel();
+    _controller.removeListener(_closeTipsIfInactive);
     _restriction.dispose();
     if (widget.controller == null) _controller.dispose();
     super.dispose();
@@ -697,7 +668,7 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
                                           ),
                                         ),
                                       if (canScan && widget.showScanOverlay)
-                                        const _ScanOverlay(),
+                                        const QrScanOverlay(),
                                       if (canScan &&
                                           widget.showScanProgress &&
                                           _scanProgress > 0 &&
@@ -872,11 +843,7 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
                         final active =
                             _cameraAccessStatus(scannerState) ==
                             _CameraAccessStatus.active;
-                        // Mobile has no footer at all — the scan screen is a
-                        // single camera workflow, and the back camera is the
-                        // only camera. Desktop keeps the link + camera
-                        // controls in every state.
-                        if (_mobileFormFactor) {
+                        if (_mobileFormFactor || !active) {
                           return const SizedBox.shrink();
                         }
                         return Column(
@@ -892,17 +859,15 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
                                   horizontal: AppSpacing.s,
                                   vertical: AppSpacing.sm,
                                 ),
-                                child: !active
-                                    ? const SizedBox.shrink()
-                                    : QrCameraControlRow(
-                                        label: _cameraLabel(scannerState),
-                                        canChooseCamera:
-                                            _cameras.length > 1 &&
-                                            !widget.decoding &&
-                                            scannerState.isInitialized,
-                                        disabled: widget.decoding,
-                                        onTap: _toggleCameraPicker,
-                                      ),
+                                child: QrCameraControlRow(
+                                  label: _cameraLabel(scannerState),
+                                  canChooseCamera:
+                                      _cameras.length > 1 &&
+                                      !widget.decoding &&
+                                      scannerState.isInitialized,
+                                  disabled: widget.decoding,
+                                  onTap: _toggleCameraPicker,
+                                ),
                               ),
                             ),
                           ],
@@ -1342,11 +1307,16 @@ class QrCameraPickerModal extends StatelessWidget {
     required this.selectedCameraId,
     required this.onSelect,
     required this.onCancel,
+    this.maxListHeight = defaultListHeight,
   });
 
+  static const defaultListHeight = 152.0;
+  static const threeRowHeight =
+      3 * _CameraOptionCard.height + 2 * AppSpacing.xs;
   static const _cardWidth = 344.0;
   static const _buttonWidth = 280.0;
 
+  final double maxListHeight;
   final List<MobileScannerCameraInfo> cameras;
   final String? selectedCameraId;
   final ValueChanged<MobileScannerCameraInfo> onSelect;
@@ -1371,7 +1341,7 @@ class QrCameraPickerModal extends StatelessWidget {
           const _CameraPickerHeader(),
           const SizedBox(height: AppSpacing.sm),
           ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 152),
+            constraints: BoxConstraints(maxHeight: maxListHeight),
             child: ListView.separated(
               shrinkWrap: true,
               padding: EdgeInsets.zero,
@@ -1446,6 +1416,7 @@ class _CameraOptionCard extends StatelessWidget {
     required this.onTap,
   });
 
+  static const height = 56.0;
   final MobileScannerCameraInfo camera;
   final bool selected;
   final VoidCallback onTap;
@@ -1487,7 +1458,7 @@ class _CameraOptionCard extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-          height: 56,
+          height: height,
           padding: const EdgeInsets.only(
             left: AppSpacing.xs,
             right: AppSpacing.s,
@@ -1582,8 +1553,8 @@ class _CameraOptionIndicator extends StatelessWidget {
   }
 }
 
-class _ScanOverlay extends StatelessWidget {
-  const _ScanOverlay();
+class QrScanOverlay extends StatelessWidget {
+  const QrScanOverlay({super.key});
 
   static const _inset = -2.0;
 
@@ -1609,10 +1580,11 @@ class _ScanOverlayPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final side = math.min(_cutoutSize, size.shortestSide * .9);
     final cutout = Rect.fromCenter(
       center: size.center(Offset.zero),
-      width: _cutoutSize,
-      height: _cutoutSize,
+      width: side,
+      height: side,
     );
     final cutoutRRect = RRect.fromRectAndRadius(
       cutout,

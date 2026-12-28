@@ -1,4 +1,6 @@
 import '../../support/test_l10n.dart';
+import '../../figma_compare/figma_compare_font_loader.dart';
+import 'package:zcash_wallet/src/features/send/widgets/vault_desktop_signing.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'dart:async';
 
@@ -10,7 +12,7 @@ import 'package:zcash_wallet/src/features/onboarding/vault/vault_scan_camera.dar
 import '../../support/vault_test_async.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_qr_scanner_card.dart'
-    show SigningCameraPreview, QrCameraPickerModal;
+    show QrScanOverlay, QrCameraPickerModal;
 
 const _channel = MethodChannel('dev.steenbakker.mobile_scanner/scanner/method');
 const _camera = {
@@ -459,10 +461,59 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
 
   if (!desktopCases) return;
 
+  cameraTestWidgets('short signing modal keeps the camera selector in view', (
+    tester,
+  ) async {
+    await tester.runAsync(loadFigmaCompareFonts);
+    cameras = [
+      _camera,
+      _builtIn,
+      {..._camera, 'id': 'phone', 'name': 'Phone camera', 'isDefault': false},
+    ];
+    final camera = NativeVaultScanCamera();
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: appSupportedLocales(),
+        home: AppTheme(
+          data: AppThemeData.light,
+          child: VaultDesktopSigningModal(
+            onCancel: () {},
+            scanning: true,
+            description: testL10n.vaultDesktopResponseHint,
+            stage: VaultDesktopScanner(
+              camera: camera,
+              percent: 50,
+              signing: true,
+            ),
+          ),
+        ),
+      ),
+    );
+    await drive(tester, camera.initialized);
+    await flush(tester);
+    expect(selector.hitTestable(), findsOneWidget);
+    expect(
+      tester.getBottomRight(selector).dy,
+      lessThanOrEqualTo(
+        tester.getBottomRight(find.byType(SingleChildScrollView)).dy,
+      ),
+    );
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+    expect(find.text('Mac camera').hitTestable(), findsOneWidget);
+    expect(find.text('Phone camera').hitTestable(), findsOneWidget);
+    expect(
+      tester.getBottomRight(find.text('Phone camera')).dy,
+      lessThan(tester.getBottomRight(find.byType(ListView)).dy),
+    );
+    expect(await drive(tester, camera.retire()), isTrue);
+  });
+
   Widget desktopView(NativeVaultScanCamera camera) => Center(
-    child: vaultDesktopScanner(
-      camera: camera,
-      child: SigningCameraPreview(preview: camera.view, progress: .5),
+    child: SizedBox(
+      width: 334,
+      child: VaultDesktopScanner(camera: camera, percent: 50),
     ),
   );
 
@@ -535,7 +586,7 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
       expect(find.text('Mac camera'), findsOneWidget);
       expect(
         tester.getTopLeft(selector).dy,
-        greaterThan(tester.getBottomLeft(find.byType(SigningCameraPreview)).dy),
+        greaterThan(tester.getBottomLeft(find.byType(QrScanOverlay)).dy),
       );
       await tester.tap(selector);
       await tester.pumpAndSettle();

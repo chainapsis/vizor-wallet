@@ -295,6 +295,9 @@ class KeystoneShieldMorph {
   void setBounds(KeystoneShieldAnchorKind kind, Rect rect) {
     if (_disposed || rect.isEmpty || _bounds[kind] == rect) return;
     _bounds[kind] = rect;
+    // A torch may first appear after permission is granted. Do not restart
+    // an in-flight camera transition for this optional particle target.
+    if (kind == KeystoneShieldAnchorKind.torch) return;
     // A held QR follows layout changes directly. Restarting it here creates a
     // feedback loop when the enabled footer's border changes its own height.
     if (kind == KeystoneShieldAnchorKind.qr && qrReady) {
@@ -343,7 +346,7 @@ class KeystoneShieldMorph {
       case KeystoneShieldFocusStage.scanner:
         final frame = _bounds[KeystoneShieldAnchorKind.frame];
         final torch = _bounds[KeystoneShieldAnchorKind.torch];
-        if (frame == null || torch == null || _torch == null) return null;
+        if (frame == null) return null;
         final points = <ShieldParticleSample>[];
         for (final metric in mobileScanViewfinderPath(
           frame.size,
@@ -364,6 +367,7 @@ class KeystoneShieldMorph {
           }
         }
         _scannerFrameCount = points.length;
+        if (torch == null || _torch == null) return points;
         points.addAll(
           _torch!.map(
             (p) => ShieldParticleSample(

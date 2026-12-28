@@ -200,11 +200,14 @@ void main() {
           );
           expect(find.text('Vault found'), findsOneWidget);
           // Without a name, the product takes the name's place and style.
-          final product = find.text('Vizor Vault');
+          final product = find.descendant(
+            of: find.byKey(const ValueKey('vault_account_confirmation_card')),
+            matching: find.text('Vizor Vault'),
+          );
           expect(product, findsOneWidget);
           if (name != null) expect(find.text(name), findsOneWidget);
           expect(
-            tester.widget<Text>(find.text(name ?? 'Vizor Vault')).style,
+            tester.widget<Text>(name == null ? product : find.text(name)).style,
             AppTypography.headlineSmall.copyWith(
               color: AppThemeData.light.colors.text.homeCard,
             ),

@@ -1999,6 +1999,7 @@ class _KeystoneMemoNavigationButton extends StatelessWidget {
     final colors = context.colors;
     return IconButton(
       onPressed: onPressed,
+      style: const ButtonStyle(mouseCursor: WidgetStateMouseCursor.clickable),
       tooltip: tooltip,
       iconSize: 16,
       padding: EdgeInsets.zero,

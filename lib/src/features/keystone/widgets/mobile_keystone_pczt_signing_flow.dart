@@ -4,7 +4,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart' show Colors, Icons, TextDecoration;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
+import 'scanner_torch.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -606,6 +608,7 @@ class _MobileKeystonePcztSigningFlowState
       signingContextLabel: widget.signingContextLabel,
       caption: _scannerCaption,
       percent: _showScannerProgressCaption ? _scanProgress : null,
+      torchState: widget.forceScannerActiveForTesting ? null : scanController,
       onToggleTorch: () => unawaited(_toggleTorchIfRunning()),
       onShowQr: _decoding ? null : _backToQr,
       preview: (context, scanWindow) {
@@ -662,6 +665,8 @@ class _MobileKeystonePcztSigningFlowState
 
 class MobileSigningRequest extends StatelessWidget {
   const MobileSigningRequest({
+    this.qrAction,
+    this.fillQrSurface = false,
     required this.keyPrefix,
     required this.progress,
     required this.onCancel,
@@ -693,6 +698,8 @@ class MobileSigningRequest extends StatelessWidget {
   final VoidCallback? onNext;
   final KeystoneQrSizing? sizing;
   final Widget Function(double) qrBuilder;
+  final Widget? qrAction;
+  final bool fillQrSurface;
   final int? minimumQrModulePixels;
   final bool wholePixelModules;
   final bool allowQrContentScrolling;
@@ -754,7 +761,13 @@ class MobileSigningRequest extends StatelessWidget {
           .min(_mobileKeystoneQrFrameSize, math.min(width, availableForQr))
           .clamp(minimumLogicalSize, _mobileKeystoneQrFrameSize)
           .toDouble();
-      if (wholePixelModules && allowQrContentScrolling && sizing != null) {
+      if (fillQrSurface && allowQrContentScrolling) {
+        // Hold the square and its controls still while live frames change
+        // density. The renderer still snaps modules to whole physical pixels.
+        frameSize = math.min(360.0, math.min(width, viewportHeight ?? height));
+      } else if (wholePixelModules &&
+          allowQrContentScrolling &&
+          sizing != null) {
         // Spend scrollable room on the next whole-pixel pitch rather than
         // paying for the wider border by making the data pattern smaller.
         frameSize = math.min(
@@ -770,6 +783,10 @@ class MobileSigningRequest extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             qrBuilder(frameSize),
+            if (qrAction case final action?) ...[
+              const SizedBox(height: AppSpacing.xs),
+              action,
+            ],
             const SizedBox(height: _mobileKeystoneQrPromptGap),
             if (message != null)
               _KeystoneSigningPromptText(
@@ -915,6 +932,7 @@ class MobileSigningScanner extends StatelessWidget {
     this.signingContextLabel,
     required this.caption,
     this.percent,
+    this.torchState,
     this.onToggleTorch,
     this.onShowQr,
     this.errorOverlay,
@@ -928,6 +946,7 @@ class MobileSigningScanner extends StatelessWidget {
   final String? signingContextLabel;
   final String caption;
   final int? percent;
+  final ValueListenable<MobileScannerState>? torchState;
   final VoidCallback? onToggleTorch;
   final VoidCallback? onShowQr;
   final Widget Function(double)? errorOverlay;
@@ -1179,14 +1198,17 @@ class MobileSigningScanner extends StatelessWidget {
                           _mobileKeystoneScanActionSize,
                     ),
                   ),
-                  child: _KeystoneScannerIconButton(
-                    controlKey: _key('flashlight_action'),
-                    semanticLabel: context.l10n.commonToggleFlashlight,
-                    onTap: onToggleTorch,
-                    child: const Icon(
-                      Icons.flashlight_on_outlined,
-                      color: _mobileKeystoneLightText,
-                      size: _mobileKeystoneFlashlightIconSize,
+                  child: ScannerTorch(
+                    state: torchState,
+                    child: _KeystoneScannerIconButton(
+                      controlKey: _key('flashlight_action'),
+                      semanticLabel: context.l10n.commonToggleFlashlight,
+                      onTap: onToggleTorch,
+                      child: const Icon(
+                        Icons.flashlight_on_outlined,
+                        color: _mobileKeystoneLightText,
+                        size: _mobileKeystoneFlashlightIconSize,
+                      ),
                     ),
                   ),
                 ),

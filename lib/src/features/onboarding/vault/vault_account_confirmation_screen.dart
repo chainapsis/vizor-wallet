@@ -22,6 +22,7 @@ import '../mobile/mobile_onboarding_scaffold.dart';
 import '../shared/onboarding_chrome.dart';
 import '../shared/onboarding_flow_args.dart';
 import 'vault_account_scan_controller.dart';
+import 'vault_desktop_widgets.dart';
 import 'vault_account_scan_screen.dart';
 
 /// The vault whose account QR was scanned, and what connecting it allows. For an
@@ -173,6 +174,7 @@ class _VaultAccountConfirmationScreenState
       );
     }
     return OnboardingPaneChrome(
+      overlay: const VaultDesktopBrandOverlay(),
       backTarget: OnboardingBackTarget.route(
         label: l10n.vaultScanAccountQR,
         routePath: adding
@@ -187,14 +189,8 @@ class _VaultAccountConfirmationScreenState
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  style: AppTypography.displayLarge.copyWith(
-                    color: context.colors.text.accent,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.base),
+                VaultDesktopHeading(title: title),
+                const SizedBox(height: AppSpacing.md),
                 ...cards,
                 const SizedBox(height: AppSpacing.md),
                 Center(child: action),

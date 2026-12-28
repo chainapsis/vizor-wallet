@@ -12130,6 +12130,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get vaultCouldNotStartTheScannerTryAgain => '无法启动扫描器。请重试。';
 
   @override
+  String get vaultDesktopRequestHint => '用 Vizor Vault 扫描此二维码，在手机上核对详情后再签名。';
+
+  @override
+  String get vaultDesktopRequestTitle => '在手机上签名';
+
+  @override
+  String get vaultDesktopResponseAction => '扫描已签名的二维码';
+
+  @override
+  String get vaultDesktopResponseHint => '将手机屏幕对准这台电脑的相机，直到扫描完成。';
+
+  @override
+  String get vaultDesktopResponseTitle => '扫描已签名的二维码';
+
+  @override
   String get vaultFoundSeeBody => '余额、活动记录和留言';
 
   @override
@@ -12180,6 +12195,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get vaultPreparingCamera => '正在准备相机…';
 
   @override
+  String get vaultQrLowDensity => '低密度';
+
+  @override
+  String get vaultQrNextFrame => '下一帧';
+
+  @override
+  String get vaultQrPause => '暂停播放';
+
+  @override
+  String get vaultQrPlay => '继续播放';
+
+  @override
+  String get vaultQrPreviousFrame => '上一帧';
+
+  @override
   String get vaultQuantumSafeAccountMismatch => '此二维码属于其他账户。请扫描此 Vault 账户的二维码。';
 
   @override
@@ -12197,10 +12227,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get vaultQuantumSafePublic => '发往 Quantum-Safe 地址的付款在链上公开。';
-
-  @override
-  String get vaultQuantumSafeSigningGuidance =>
-      '签名前请在 Vizor Vault 中核对付款详情。如果有 6 个或更多输入，建议先每次合并 3 到 5 个，方便扫码。';
 
   @override
   String get vaultResponseExpired =>

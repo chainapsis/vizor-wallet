@@ -75,6 +75,7 @@ class AppToast extends StatelessWidget {
             onPressed: onDismiss,
             constraints: const BoxConstraints.tightFor(width: 44, height: 44),
             style: const ButtonStyle(
+              mouseCursor: WidgetStateMouseCursor.clickable,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             icon: Semantics(
@@ -185,6 +186,7 @@ class AppToast extends StatelessWidget {
     final actionButton = TextButton(
       onPressed: action.onPressed,
       style: ButtonStyle(
+        mouseCursor: WidgetStateMouseCursor.clickable,
         foregroundColor: WidgetStatePropertyAll(textColor),
         textStyle: WidgetStatePropertyAll(actionStyle),
         padding: const WidgetStatePropertyAll(EdgeInsets.zero),

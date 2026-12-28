@@ -393,6 +393,7 @@ class _KeystoneShieldSigningOverlayState
 
   @override
   Widget build(BuildContext context) {
+    final qrReady = _phase == _KeystoneShieldPhase.ready && _urParts.isNotEmpty;
     final isBroadcasting = _phase == _KeystoneShieldPhase.broadcasting;
     final isBroadcastWarning = _phase == _KeystoneShieldPhase.broadcastWarning;
     final isFailed = _phase == _KeystoneShieldPhase.failed;
@@ -428,17 +429,21 @@ class _KeystoneShieldSigningOverlayState
                   ? context.l10n.homeShieldBalanceTitle
                   : isBroadcasting
                   ? context.l10n.commonSubmittingTransaction
-                  : context.l10n.homeShieldScanToSign,
+                  : qrReady
+                  ? context.l10n.homeShieldScanToSign
+                  : null,
               instruction: isBroadcasting
                   ? context.l10n.commonKeepVizorOpenWhileTheTransaction
-                  : isFailed || isBroadcastWarning
+                  : !qrReady
                   ? null
                   : context.l10n.homeShieldAfterScan,
               primaryLabel: canRetry
                   ? context.l10n.commonTryAgain
                   : isFailed || isBroadcastWarning || isBroadcasting
                   ? null
-                  : context.l10n.homeShieldGetSignature,
+                  : qrReady
+                  ? context.l10n.homeShieldGetSignature
+                  : context.l10n.commonPreparing,
               onPrimary: canRetry
                   ? _retryBroadcast
                   : _phase == _KeystoneShieldPhase.ready

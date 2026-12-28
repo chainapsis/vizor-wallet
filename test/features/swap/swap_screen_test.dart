@@ -13313,12 +13313,17 @@ void main() {
       expect(hardwareSigningService.proofDrafts, hasLength(1));
       expect(sessionStore.savedIntents, isEmpty);
       expect(find.text('Sign ZEC deposit on Keystone'), findsOneWidget);
-      // Matches the home shielding overlay: the modal stays in the preparing
-      // phase (no separate 'Preparing' button label) and 'Get signature'
-      // is rendered but inert until proving completes.
-      expect(find.text('Preparing'), findsNothing);
-      expect(find.text('Get signature'), findsOneWidget);
-      await tester.tap(find.text('Get signature'));
+      final primary = find.byKey(
+        const ValueKey('keystone_signing_primary_action'),
+      );
+      final enlarge = find
+          .byKey(const ValueKey('keystone_qr_enlarge'))
+          .hitTestable();
+      expect(find.text('Preparing'), findsOneWidget);
+      expect(find.text('Get signature'), findsNothing);
+      expect(tester.widget<AppButton>(primary).onPressed, isNull);
+      expect(enlarge, findsNothing);
+      await tester.tap(find.text('Preparing'));
       await tester.pump();
       expect(hardwareSigningService.proofDrafts, hasLength(1));
       expect(find.text('Sign ZEC deposit on Keystone'), findsOneWidget);
@@ -13327,7 +13332,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
+      expect(find.text('Preparing'), findsNothing);
       expect(find.text('Get signature'), findsOneWidget);
+      expect(tester.widget<AppButton>(primary).onPressed, isNotNull);
+      expect(enlarge, findsOneWidget);
     },
   );
 

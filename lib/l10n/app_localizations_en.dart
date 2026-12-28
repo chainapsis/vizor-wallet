@@ -13250,6 +13250,23 @@ class AppLocalizationsEn extends AppLocalizations {
       'Could not start the scanner. Try again.';
 
   @override
+  String get vaultDesktopRequestHint =>
+      'Scan this QR with Vizor Vault. Review the details on your phone before signing.';
+
+  @override
+  String get vaultDesktopRequestTitle => 'Sign on your phone';
+
+  @override
+  String get vaultDesktopResponseAction => 'Scan signed QR';
+
+  @override
+  String get vaultDesktopResponseHint =>
+      'Hold your phone up to this computer’s camera until the scan finishes.';
+
+  @override
+  String get vaultDesktopResponseTitle => 'Scan the signed QR';
+
+  @override
   String get vaultFoundSeeBody => 'Balance, activity and messages';
 
   @override
@@ -13301,6 +13318,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultPreparingCamera => 'Preparing camera…';
 
   @override
+  String get vaultQrLowDensity => 'Low density';
+
+  @override
+  String get vaultQrNextFrame => 'Next frame';
+
+  @override
+  String get vaultQrPause => 'Pause playback';
+
+  @override
+  String get vaultQrPlay => 'Resume playback';
+
+  @override
+  String get vaultQrPreviousFrame => 'Previous frame';
+
+  @override
   String get vaultQuantumSafeAccountMismatch =>
       'This QR is for a different account. Scan the QR for this Vault account.';
 
@@ -13321,10 +13353,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get vaultQuantumSafePublic =>
       'Payments to Quantum-Safe addresses are public on chain.';
-
-  @override
-  String get vaultQuantumSafeSigningGuidance =>
-      'Check the payment in Vizor Vault before signing. For 6 or more inputs, consider combining 3–5 at a time first to make scanning easier.';
 
   @override
   String get vaultResponseExpired =>

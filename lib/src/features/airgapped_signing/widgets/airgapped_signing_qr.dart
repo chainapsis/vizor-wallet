@@ -22,6 +22,8 @@ class AirgappedSigningQr extends StatefulWidget {
     this.previousSurfaceSize = 264,
     this.minimumPatternSize = 360,
     this.liveScanTitle,
+    this.controlsBuilder,
+    this.fillSurface = false,
     super.key,
   });
 
@@ -30,6 +32,11 @@ class AirgappedSigningQr extends StatefulWidget {
   final QrImage? liveImage;
   final String? error;
   final String? liveScanTitle;
+  final Widget Function(VoidCallback resize, bool enlarged)? controlsBuilder;
+
+  /// Keep a fixed outer square while live frames change module count.
+  /// KeystoneQrGrid still rounds the module pitch inside that square.
+  final bool fillSurface;
   final double previousSurfaceSize;
   final double minimumPatternSize;
 
@@ -55,6 +62,7 @@ class _AirgappedSigningQrState extends State<AirgappedSigningQr> {
   void didUpdateWidget(covariant AirgappedSigningQr oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.liveImage != widget.liveImage ||
+        oldWidget.controlsBuilder != widget.controlsBuilder ||
         !listEquals(oldWidget.urParts, widget.urParts)) {
       _sizing = _measure();
       if (widget.liveImage != null && _ready) {
@@ -139,30 +147,46 @@ class _AirgappedSigningQrState extends State<AirgappedSigningQr> {
                               ? const SizedBox.shrink()
                               : LayoutBuilder(
                                   builder: (_, space) => _qr(
-                                    _sizing.fitWithin(
-                                      math.min(
-                                        preferred,
-                                        math.min(
-                                          space.maxWidth,
-                                          space.maxHeight,
-                                        ),
-                                      ),
-                                      ratio,
-                                    ),
+                                    widget.fillSurface
+                                        ? math.min(
+                                            space.maxWidth,
+                                            space.maxHeight,
+                                          )
+                                        : _sizing.fitWithin(
+                                            math.min(
+                                              preferred,
+                                              math.min(
+                                                space.maxWidth,
+                                                space.maxHeight,
+                                              ),
+                                            ),
+                                            ratio,
+                                          ),
                                     enlarged: true,
                                   ),
                                 ),
                         ),
                       ),
                       const SizedBox(height: AppSpacing.sm),
-                      AppButton(
-                        key: const ValueKey('keystone_qr_close_focus'),
-                        variant: AppButtonVariant.ghost,
-                        constrainContent: true,
-                        growWithContent: true,
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: Text(context.l10n.commonClose),
-                      ),
+                      if (widget.controlsBuilder != null)
+                        ListenableBuilder(
+                          listenable: _liveRevision,
+                          builder: (_, _) => mounted && _ready
+                              ? widget.controlsBuilder!(
+                                  () => Navigator.of(context).pop(),
+                                  true,
+                                )
+                              : const SizedBox.shrink(),
+                        )
+                      else
+                        AppButton(
+                          key: const ValueKey('keystone_qr_close_focus'),
+                          variant: AppButtonVariant.ghost,
+                          constrainContent: true,
+                          growWithContent: true,
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: Text(context.l10n.commonClose),
+                        ),
                     ],
                   ),
                 );
@@ -188,26 +212,39 @@ class _AirgappedSigningQrState extends State<AirgappedSigningQr> {
         _sizing.sizePreservingPattern(widget.previousSurfaceSize, ratio),
       );
       final size = math.min(preferred, space.maxWidth);
+      final enlarge = AppButton(
+        key: const ValueKey('keystone_qr_enlarge'),
+        focusNode: _expandFocus,
+        size: AppButtonSize.large,
+        variant: AppButtonVariant.ghost,
+        constrainContent: true,
+        growWithContent: true,
+        onPressed: _ready ? _enlarge : null,
+        child: Text(context.l10n.keystoneEnlargeQr),
+      );
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Flexible(
             child: LayoutBuilder(
               builder: (_, qrSpace) => _qr(
-                _sizing.fitWithin(math.min(size, qrSpace.maxHeight), ratio),
+                widget.fillSurface
+                    ? math.min(space.maxWidth, qrSpace.maxHeight)
+                    : _sizing.fitWithin(
+                        math.min(size, qrSpace.maxHeight),
+                        ratio,
+                      ),
                 enlarged: false,
               ),
             ),
           ),
           const SizedBox(height: AppSpacing.xs),
-          AppButton(
-            key: const ValueKey('keystone_qr_enlarge'),
-            focusNode: _expandFocus,
-            variant: AppButtonVariant.ghost,
-            constrainContent: true,
-            growWithContent: true,
-            onPressed: _ready ? _enlarge : null,
-            child: Text(context.l10n.keystoneEnlargeQr),
+          Visibility(
+            visible: _ready,
+            maintainSize: true,
+            maintainAnimation: true,
+            maintainState: true,
+            child: widget.controlsBuilder?.call(_enlarge, false) ?? enlarge,
           ),
         ],
       );

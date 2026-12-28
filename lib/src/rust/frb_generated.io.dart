@@ -1748,6 +1748,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   VaultPreparedTransaction dco_decode_vault_prepared_transaction(dynamic raw);
 
   @protected
+  VaultRequestPlayback dco_decode_vault_request_playback(dynamic raw);
+
+  @protected
   VaultRequestQrProfile dco_decode_vault_request_qr_profile(dynamic raw);
 
   @protected
@@ -3948,6 +3951,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VaultPreparedTransaction sse_decode_vault_prepared_transaction(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultRequestPlayback sse_decode_vault_request_playback(
     SseDeserializer deserializer,
   );
 
@@ -6638,6 +6646,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_vault_prepared_transaction(
     VaultPreparedTransaction self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_vault_request_playback(
+    VaultRequestPlayback self,
     SseSerializer serializer,
   );
 
