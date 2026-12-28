@@ -25,10 +25,11 @@ import '../../../rust/api/vault_send.dart';
 import '../../../rust/wallet/vault/qr_transport.dart';
 import '../../keystone/services/keystone_qr_sizing.dart';
 import '../../keystone/widgets/keystone_pczt_qr_stage.dart';
-import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
+import '../../airgapped_signing/widgets/airgapped_signing_qr.dart';
 import '../../keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
-import '../screens/keystone_send_scan_screen.dart';
-import '../../keystone/widgets/keystone_qr_scanner_card.dart' show CameraPermissionPrompt, CameraPermissionIconStyle;
+import 'vault_desktop_signing.dart';
+import '../../keystone/widgets/keystone_qr_scanner_card.dart'
+    show CameraPermissionPrompt, CameraPermissionIconStyle;
 import '../../hardware_wallet/services/vault_signing_lifecycle.dart';
 import '../../onboarding/vault/vault_scan_camera.dart';
 import '../services/send_flow.dart';
@@ -613,7 +614,9 @@ class _VaultSigningPageState extends State<VaultSigningPage>
               child: Center(
                 child: SingleChildScrollView(
                   child: CameraPermissionPrompt(
-                    backgroundColor: context.colors.background.window,
+                    backgroundColor: mobile
+                        ? context.colors.background.window
+                        : context.colors.background.base,
                     icon: failure == null ? AppIcons.qr : AppIcons.cameraDenied,
                     title: _expired
                         ? l.commonTransactionExpired
@@ -705,41 +708,45 @@ class _VaultSigningPageState extends State<VaultSigningPage>
           ),
         ),
       );
-    } else if (_scanning) {
-      content = Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: SigningScanPane(
-          onBack: () => _close(),
-          instruction: [?round, caption].join('\n'),
-          scanner: SizedBox(
-            width: 334,
-            child: VaultDesktopScanner(camera: camera, percent: _percent),
-          ),
-        ),
-      );
     } else {
-      content = Center(
-        child: AirgappedSigningModal(
-          phase: ready
-              ? AirgappedSigningModalPhase.ready
-              : AirgappedSigningModalPhase.preparing,
-          liveImage: frame,
-          error: null,
-          title: l.vaultConfirmWithVizorVault,
-          liveScanTitle: l.vaultScanWithVizorVault,
-          subtitle: round ?? l.vaultScanWithVizorVault,
-          instruction: guidance,
-          auxiliaryAction: reduce == null
-              ? null
-              : TextButton(
-                  onPressed: reduce,
-                  child: Text(l.keystoneScanIssuesTitle),
+      content = VaultDesktopSigningStep(
+        scanning: _scanning,
+        round: round,
+        description: _scanning ? caption : guidance,
+        stage: _scanning
+            ? VaultDesktopScanner(camera: camera, percent: _percent)
+            : AirgappedSigningQr(
+                phase: ready
+                    ? KeystonePcztQrStagePhase.ready
+                    : KeystonePcztQrStagePhase.preparing,
+                urParts: const [],
+                liveImage: frame,
+                liveScanTitle: l.vaultScanWithVizorVault,
+                error: null,
+                auxiliaryAction: reduce == null
+                    ? null
+                    : AppButton(
+                        variant: AppButtonVariant.ghost,
+                        size: AppButtonSize.medium,
+                        growWithContent: true,
+                        constrainContent: true,
+                        onPressed: reduce,
+                        child: Text(l.keystoneScanIssuesTitle),
+                      ),
+              ),
+        action: _scanning
+            ? null
+            : AppButton(
+                expand: true,
+                growWithContent: true,
+                constrainContent: true,
+                leading: const AppIcon(AppIcons.camera),
+                onPressed: ready ? _scan : null,
+                child: Text(
+                  ready ? l.vaultScanTheSignedResponse : l.commonPreparing,
+                  textAlign: TextAlign.center,
                 ),
-          primaryLabel: ready ? l.commonGetSignature : l.commonPreparing,
-          onPrimary: ready ? _scan : null,
-          secondaryLabel: l.commonCancel,
-          onSecondary: () => _close(),
-        ),
+              ),
       );
     }
     return CallbackShortcuts(
@@ -749,10 +756,15 @@ class _VaultSigningPageState extends State<VaultSigningPage>
       child: Focus(
         autofocus: true,
         child: Scaffold(
-          backgroundColor: !mobile && !_failed && !_scanning
-              ? Colors.transparent
-              : context.colors.background.window,
-          body: content,
+          backgroundColor: mobile
+              ? context.colors.background.window
+              : Colors.transparent,
+          body: mobile
+              ? content
+              : VaultDesktopSigningModal(
+                  onCancel: _failed ? null : () => _close(),
+                  child: content,
+                ),
         ),
       ),
     );

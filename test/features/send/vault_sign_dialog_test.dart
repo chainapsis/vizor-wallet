@@ -24,6 +24,7 @@ import 'package:zcash_wallet/src/features/onboarding/vault/vault_scan_camera.dar
 import 'package:zcash_wallet/src/features/send/models/send_funding.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart';
+import 'package:zcash_wallet/src/features/send/widgets/vault_desktop_signing.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/signer_capabilities.dart';
 import 'package:zcash_wallet/src/rust/api/vault_batch.dart';
@@ -152,7 +153,7 @@ VaultRoundPlan _plan(
 
 const _mobile = kAppFormFactor == AppFormFactor.mobile;
 String _next(AppLocalizations l) =>
-    _mobile ? l.commonNextStep : l.commonGetSignature;
+    _mobile ? l.commonNextStep : l.vaultScanTheSignedResponse;
 
 void _expectHalf(WidgetTester tester) {
   if (_mobile) {
@@ -319,9 +320,18 @@ void _cameraReturnTests() {
         expect(qr.width, qr.height);
         expect(qr.width, greaterThan(0));
         expect(
-          find.byType(mobile ? MobileSigningRequest : AirgappedSigningModal),
+          find.byType(mobile ? MobileSigningRequest : VaultDesktopSigningModal),
           findsOneWidget,
         );
+        final modal = find.byKey(const ValueKey('vault_sign_modal'));
+        final bounds = mobile ? null : tester.getRect(modal);
+        if (!mobile) {
+          expect(
+            find.bySemanticsLabel(l.ledgerProcedureStep('1', '2')),
+            findsOneWidget,
+          );
+          expect(find.text('Request QR'), findsNothing);
+        }
         expect(find.textContaining('Keystone'), findsNothing);
         expect(
           find.text(l.vaultVizorVaultWillShowTheSameTransaction),
@@ -341,6 +351,14 @@ void _cameraReturnTests() {
           if (large) await capture('instructions');
         }
         await press(_next(l));
+        if (!mobile) {
+          expect(tester.getRect(modal), bounds);
+          expect(
+            find.bySemanticsLabel(l.ledgerProcedureStep('2', '2')),
+            findsOneWidget,
+          );
+          expect(find.text('Signed QR'), findsNothing);
+        }
         expect(find.byType(KeystonePcztQrStage), findsNothing);
         expect(find.text(l.vaultCameraPermissionHint), findsOneWidget);
         expect(
@@ -369,6 +387,7 @@ void _cameraReturnTests() {
           camera.source.addError(VaultCameraException(failure));
         }
         await tester.pumpAndSettle();
+        if (!mobile) expect(tester.getRect(modal), bounds);
         expect(find.text(failure.title(l)), findsOneWidget);
         expect(find.text(failure.message(l)), findsOneWidget);
         expect(camera.stopped, isTrue);

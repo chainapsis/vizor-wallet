@@ -22,6 +22,7 @@ class AirgappedSigningQr extends StatefulWidget {
     this.previousSurfaceSize = 264,
     this.minimumPatternSize = 360,
     this.liveScanTitle,
+    this.auxiliaryAction,
     super.key,
   });
 
@@ -30,6 +31,7 @@ class AirgappedSigningQr extends StatefulWidget {
   final QrImage? liveImage;
   final String? error;
   final String? liveScanTitle;
+  final Widget? auxiliaryAction;
   final double previousSurfaceSize;
   final double minimumPatternSize;
 
@@ -188,6 +190,18 @@ class _AirgappedSigningQrState extends State<AirgappedSigningQr> {
         _sizing.sizePreservingPattern(widget.previousSurfaceSize, ratio),
       );
       final size = math.min(preferred, space.maxWidth);
+      final enlarge = AppButton(
+        key: const ValueKey('keystone_qr_enlarge'),
+        focusNode: _expandFocus,
+        size: widget.auxiliaryAction == null
+            ? AppButtonSize.large
+            : AppButtonSize.medium,
+        variant: AppButtonVariant.ghost,
+        constrainContent: true,
+        growWithContent: true,
+        onPressed: _ready ? _enlarge : null,
+        child: Text(context.l10n.keystoneEnlargeQr),
+      );
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -200,15 +214,17 @@ class _AirgappedSigningQrState extends State<AirgappedSigningQr> {
             ),
           ),
           const SizedBox(height: AppSpacing.xs),
-          AppButton(
-            key: const ValueKey('keystone_qr_enlarge'),
-            focusNode: _expandFocus,
-            variant: AppButtonVariant.ghost,
-            constrainContent: true,
-            growWithContent: true,
-            onPressed: _ready ? _enlarge : null,
-            child: Text(context.l10n.keystoneEnlargeQr),
-          ),
+          if (widget.auxiliaryAction case final action?)
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: AppSpacing.xs,
+              children: [
+                IntrinsicWidth(child: enlarge),
+                IntrinsicWidth(child: action),
+              ],
+            )
+          else
+            enlarge,
         ],
       );
     },

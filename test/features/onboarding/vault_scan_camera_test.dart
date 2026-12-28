@@ -1,4 +1,6 @@
 import '../../support/test_l10n.dart';
+import '../../figma_compare/figma_compare_font_loader.dart';
+import 'package:zcash_wallet/src/features/send/widgets/vault_desktop_signing.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'dart:async';
 
@@ -458,6 +460,45 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
   );
 
   if (!desktopCases) return;
+
+  cameraTestWidgets('short signing modal keeps the camera selector in view', (
+    tester,
+  ) async {
+    await tester.runAsync(loadFigmaCompareFonts);
+    cameras = [_camera, _builtIn];
+    final camera = NativeVaultScanCamera();
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: appSupportedLocales(),
+        home: AppTheme(
+          data: AppThemeData.light,
+          child: VaultDesktopSigningModal(
+            onCancel: () {},
+            child: VaultDesktopSigningStep(
+              scanning: true,
+              round: null,
+              description: testL10n.vaultScanTheQROnVizorVault,
+              stage: VaultDesktopScanner(camera: camera, percent: 50),
+            ),
+          ),
+        ),
+      ),
+    );
+    await drive(tester, camera.initialized);
+    await flush(tester);
+    expect(selector.hitTestable(), findsOneWidget);
+    expect(
+      tester.getBottomRight(selector).dy,
+      lessThanOrEqualTo(
+        tester.getBottomRight(find.byType(SingleChildScrollView)).dy,
+      ),
+    );
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+    expect(find.text('Mac camera').hitTestable(), findsOneWidget);
+    expect(await drive(tester, camera.retire()), isTrue);
+  });
 
   Widget desktopView(NativeVaultScanCamera camera) => Center(
     child: SizedBox(
