@@ -1,0 +1,112 @@
+# Key switch
+
+NU9 replaces the keys that spend Orchard and Ironwood funds with a Bonsai key,
+which a quantum computer cannot forge. A wallet moves its funds to the new key
+with a transaction called a key switch. After the network's cutover, only the
+new key can spend.
+
+This is a draft. NU9 runs on test networks only, and its formats still change.
+
+## What the user sees
+
+1. **Home** shows a banner with the amount that needs the switch. The balance
+   is one number over old and new keys.
+2. **The switch** has the screens of the other one-step moves: an
+   introduction, a review with the fee, one button, and a page that says it was
+   sent. A Keystone account scans in between, see below.
+3. **Activity** shows one row for it, and the balance drops by the fee.
+4. **Receive** shows a new address once nothing is left at the old ones. The
+   old address keeps working.
+5. **Send** works as before. It spends the new keys' funds.
+6. **A late payment to an old address** raises the balance and brings the
+   banner back with that amount.
+
+A wallet with many notes needs more than one transaction. The review shows the
+total, and one button runs them all.
+
+## One account, two viewing keys
+
+The new keys belong to the account the user already has. Its new viewing key is
+the old one with another `rivk`, which commits to the Bonsai public key. `ak`
+and `nk` stay, so a note has the same nullifier under both.
+
+The wallet library stores the new viewing key with the account and marks each
+note received under it. So balances, activity, restoring and the mempool need
+no special cases. A second hidden account would have needed one in every
+feature that lists accounts, sums a balance or shows a transaction.
+
+Where the new viewing key comes from:
+
+- **A software account** derives it from the seed when the account is made. So a
+  restored wallet finds its switched funds in the first sync.
+- **A software account from an older version** gets it once it is unlocked and
+  synced, in the step that also fetches missing Quantum-Safe keys
+  (`refresh_bonsai_account`). The blocks since NU9 are then scanned again. This
+  is how a second device finds funds that the first one switched. That step
+  does not run with Private queries on, and the wallet then learns the key at
+  its own first key switch.
+- **A Keystone account** gets it from the device by QR, once, at its first key
+  switch. A restored Keystone account whose funds are at new addresses shows
+  "Share your Keystone's new keys" on Home. Until then its balance leaves those
+  funds out.
+
+Blocks before NU9 are not tried with the new key, so scanning them costs what
+it did before.
+
+## Which notes a transaction spends
+
+| Transaction | Spends |
+| --- | --- |
+| Key switch | Notes at old addresses: Ironwood, and Orchard from before that pool closed |
+| Send from an account that has switched | Notes at new addresses, at most 15 |
+| Send from an account that has not switched | Ironwood notes at old addresses, until the cutover |
+| Sapling move after NU9 | Sapling notes, see [Sapling migration](sapling-migration.md#after-nu9) |
+
+An account has switched once it received something at a new address. Funds at
+old addresses then count in the balance and not in what it can spend. The
+banner names them. New keys can pay only addresses with an Ironwood receiver.
+
+A key switch takes up to three groups of ten notes, one or two of them Ironwood
+and the rest Orchard. A payment takes up to 15 notes. Both stay under the
+320,000 bytes that nodes relay. The largest seen on the test network were
+304,676 and 257,018 bytes.
+
+## A Keystone account
+
+The device signs, and the phone or computer makes the proofs. One dialog runs
+the whole exchange:
+
+1. If the wallet lacks the account's new keys, it asks for them with one QR
+   code and one scan back.
+2. For each transaction it shows a request, and scans the approval. A reply for
+   another transaction or another account is refused.
+
+Closing the dialog frees the notes and returns to the review.
+
+The transaction is stored before it is sent, as for a software account, and not
+sent first as other Keystone payments are. Sync sends it again if no server
+took it, so an unclear answer cannot lose it.
+
+A Ledger can't approve a key switch yet.
+
+## Where the code is
+
+| Part | Place |
+| --- | --- |
+| Building and proving key switches and payments, and the Keystone request | `rust/key_switch`, shared with the demo in `rust/hw_demo` |
+| Planning, storing and broadcasting them | `key_switch` in `rust/src/wallet/sync` |
+| Merkle paths in the rehashed note trees | The wallet library's `recovery` module, updated from the server |
+| Banner, screens and progress | `PoolCrossing.oldKeysToNewKeys` in `lib/src/features/migration` |
+| Keystone dialogs | `keystone_bonsai_keys_dialog.dart` and `keystone_approval_dialog.dart` |
+
+## Testing
+
+`scripts/nu9-devnet/run-macos.sh` opens the app on the NU9 test network with a
+picker of funded test wallets.
+
+`scripts/nu9-devnet/keystone.sh <wallet> <copy>` stands in for a Keystone. It
+holds the words of a test wallet, shows what the app asks it to approve, and
+answers as the device would. The app and the script pass the QR codes through
+files in the folder that `NU9_QR_BRIDGE` names, so neither needs a camera. Only
+debug builds have this bridge. When you connect it, enter 4793853 as the wallet
+birthday height, or the sync starts far before the network's own blocks.

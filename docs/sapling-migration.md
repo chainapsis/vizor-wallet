@@ -93,6 +93,26 @@ the source pool `sapling`. This also works for a move made in another wallet,
 because the wallet database is asked whether the transaction spent Sapling
 notes.
 
+## After NU9
+
+From NU9 on, Sapling funds leave with another kind of transaction, a recovery.
+Its proof shows that the notes come from the wallet's seed, which a quantum
+computer cannot forge. The screens and the banner stay the same. What differs:
+
+- It pays the account's [new keys](key-switch.md), so these funds need no key
+  switch afterwards.
+- It takes one or two notes and costs 0.00128 ZEC. The two oldest go first, or
+  the two largest if the oldest two don't cover the fee. Ten notes take five
+  transactions.
+- It needs no Sapling parameters, so nothing is downloaded.
+- It is built on the wallet's newest block, and the wallet must be synced to it.
+  If a block arrives first, Vizor starts again. Proving holds the wallet write
+  lock. On a Mac the whole move took 9 to 13 seconds.
+- It expires after 20 blocks.
+
+The code is `sapling.rs` in `rust/src/wallet/sync/key_switch`, and the wallet
+library picks the notes and makes the proof. NU9 runs on test networks only.
+
 ## When the pool is frozen
 
 Nodes that enforce a freeze refuse the transaction with this text:
