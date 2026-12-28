@@ -1187,8 +1187,16 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     };
     final entries = (draft['accounts'] as List).cast<Map<String, dynamic>>();
     final hardwareUuidsByUfvk = <String, String>{};
-    if (entries.any((entry) => entry['isHardware'] == true)) {
-      for (final account in current.accounts.where((item) => item.isHardware)) {
+    if (entries.any(
+      (entry) =>
+          entry['isHardware'] == true &&
+          HardwareSignerKind.fromJson(entry['hardwareSignerKind']) !=
+              HardwareSignerKind.vault,
+    )) {
+      // Vault exports omit Sapling and can look like a same-seed Keystone.
+      for (final account in current.accounts.where(
+        (item) => item.isHardware && !item.isVaultSigner,
+      )) {
         final ufvk = await rust_wallet.getAccountUfvk(
           dbPath: dbPath,
           network: network,
@@ -1211,6 +1219,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
           ? HardwareSignerKind.fromJson(input['hardwareSignerKind']) ??
                 HardwareSignerKind.unavailable
           : HardwareSignerKind.keystone;
+      String? uuid;
       if (journalKind == HardwareSignerKind.vault) {
         final fingerprint = input['seedFingerprint'];
         if (index != 0 ||
@@ -1222,35 +1231,42 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         }
         _requireVaultAccountNetwork(network, await _getNetwork());
         requireCurrentSession();
-      }
-      // Recover only the exact native hardware account, never a saved QR envelope.
-      final vaultMatches = journalKind == HardwareSignerKind.vault
-          ? current.accounts
-                .where(
-                  (account) =>
-                      account.isVaultSigner &&
-                      account.zip32AccountIndex == index &&
-                      hardwareUuidsByUfvk[input['ufvk']] == account.uuid,
-                )
-                .toList()
-          : const <AccountInfo>[];
-      if (journalKind == HardwareSignerKind.vault && vaultMatches.length != 1) {
-        throw StateError(
-          'Vault account recovery does not match its native identity.',
+
+        // The setup journal contains the complete Vault key. Match it against
+        // the native identity even when several Vault accounts use index zero.
+        final seedFingerprint = Uint8List.fromList(fingerprint.cast<int>());
+        for (final candidate in current.accounts) {
+          if (!candidate.isVaultSigner ||
+              candidate.zip32AccountIndex != index) {
+            continue;
+          }
+          final matches = await rust_vault.vaultAccountIdentityMatches(
+            dbPath: dbPath,
+            walletNetwork: network,
+            accountUuid: candidate.uuid,
+            accountIndex: index,
+            ufvk: input['ufvk'] as String,
+            seedFingerprint: seedFingerprint,
+          );
+          requireCurrentSession();
+          if (!matches) continue;
+          if (uuid != null) {
+            throw StateError('Vault account recovery identity is ambiguous.');
+          }
+          uuid = candidate.uuid;
+        }
+        _requireVaultAccountNetwork(network, await _getNetwork());
+        requireCurrentSession();
+      } else if (isHardware) {
+        uuid = hardwareUuidsByUfvk[input['ufvk'] as String];
+      } else {
+        uuid = await rust_wallet.findSoftwareAccountForMnemonic(
+          mnemonic: secret!.encodeForStorage(),
+          network: network,
+          dbPath: dbPath,
+          zip32AccountIndex: index,
         );
       }
-      final uuid = isHardware
-          ? journalKind == HardwareSignerKind.vault
-                ? vaultMatches.length == 1
-                      ? vaultMatches.single.uuid
-                      : null
-                : hardwareUuidsByUfvk[input['ufvk'] as String]
-          : await rust_wallet.findSoftwareAccountForMnemonic(
-              mnemonic: secret!.encodeForStorage(),
-              network: network,
-              dbPath: dbPath,
-              zip32AccountIndex: index,
-            );
       // An interrupted package may contain entries not yet imported. Never
       // create them during unlock; restore only accounts present in this DB.
       if (uuid == null) continue;
@@ -1264,26 +1280,6 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         if (journalKind == HardwareSignerKind.unavailable ||
             journalKind != account.hardwareSignerKind ||
             account.zip32AccountIndex != index) {
-          throw StateError(
-            'Linked account recovery does not match the authoritative signer.',
-          );
-        }
-      }
-      if (account.isVaultSigner) {
-        final matches = await rust_vault.vaultAccountIdentityMatches(
-          dbPath: dbPath,
-          walletNetwork: network,
-          accountUuid: account.uuid,
-          accountIndex: index,
-          ufvk: input['ufvk'] as String,
-          seedFingerprint: Uint8List.fromList(
-            (input['seedFingerprint'] as List).cast<int>(),
-          ),
-        );
-        requireCurrentSession();
-        _requireVaultAccountNetwork(network, await _getNetwork());
-        requireCurrentSession();
-        if (!matches) {
           throw StateError(
             'Linked account recovery does not match the authoritative signer.',
           );
