@@ -102,7 +102,7 @@ impl Session {
         let mut rows = vec![];
         for (name, pool) in POOLS {
             let proposal = operations::proposal(&original, pool)?;
-            let inputs = proposal.payment();
+            let terms = proposal.terms();
             if let Some(receipt) = self.receipts.get_mut(name) {
                 let mut amounts = if pool == Pool::Sapling {
                     // The compact spend identifies the mined transaction. Check its full
@@ -130,14 +130,14 @@ impl Session {
                 };
                 amounts.sort_unstable();
                 if !amounts.is_empty() {
-                    ensure!(amounts == inputs.outputs(), "Wrong {name} output values");
+                    ensure!(amounts == terms.outputs(), "Wrong {name} output values");
                     receipt.status = "Mined";
                 } else if receipt.status == "Mined" {
                     receipt.status = "Unknown";
                 }
             }
             rows.push(serde_json::json!({
-                "pool":name, "notes":inputs.inputs().len(), "value":inputs.value(), "fee":inputs.fee(),
+                "pool":name, "notes":terms.inputs().len(), "value":terms.value(), "fee":terms.fee(),
                 "receipt":self.receipts.get(name)
             }));
         }
@@ -150,7 +150,7 @@ impl Session {
         let pool = self.authorize(name, reviewed)?;
         let mut live = Wallet::restore(&records, SENDER)?;
         let quote = operations::proposal(&original, pool)?;
-        let id = operations::create(channel, &mut live, quote.payment()).await?;
+        let id = operations::create(channel, &mut live, quote.terms()).await?;
         let receipt = self.receipts.entry(name.into()).or_insert(Receipt {
             id: id.to_string(),
             status: "Unknown",

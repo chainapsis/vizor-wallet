@@ -242,7 +242,7 @@ Orchard pins the digest of every statement but the one for old Orchard notes, so
 ## PQ shielded transactions on Regtest
 
 The separate `pq-shielded-demo` feature enables a software wallet in the demo
-entry point. It uses public Regtest accounts. The [wallet backend](https://github.com/zakura-core/wallet-libraries/pull/672)
+entry point. It uses public Regtest accounts. The [wallet backend](https://github.com/zakura-core/wallet-libraries/pull/677)
 selects two notes and quotes the destination amounts and fee. After confirmation,
 it checks the proposal against the live wallet, calls Common for proofs and
 saves the signed transaction in SQLite. Vizor reads it back by ID to submit
@@ -252,12 +252,12 @@ workflow do not share accounts or storage with this screen.
 
 Use a Regtest mining build of [Zakura #3171](https://github.com/zakura-core/zakura/pull/3171),
 [Ztreamer with NU9 key-switch scanning](https://github.com/zcashlabs/ztreamer/pull/486) and the historical
-funder from [wallet-libraries #669](https://github.com/zakura-core/wallet-libraries/pull/669).
+funder from [wallet-libraries #676](https://github.com/zakura-core/wallet-libraries/pull/676).
 Install grpcurl and use the repository Flutter SDK through FVM.
 Build the funder from the wallet-libraries checkout in its own workspace.
 
 ```sh
-FUNDING=zakura/pir-client/tests/recovery_witness/regtest/funder
+FUNDING=zakura/pir-client/tests/pq_shielded/regtest/funder
 cargo build --release --locked --manifest-path "$FUNDING/Cargo.toml"
 export PQ_SHIELDED_FUNDER="$PWD/$FUNDING/target/release/regtest-funder"
 ```

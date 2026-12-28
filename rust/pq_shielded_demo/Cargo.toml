@@ -20,11 +20,11 @@ sapling = { package = "zakura-sapling-crypto", git = "https://github.com/zakura-
 zcash_address = { package = "zakura-address", git = "https://github.com/zakura-core/common.git", rev = "f831021a56751823bd25080e4607a073880fe7a3", optional = true }
 zcash_primitives = { package = "zakura-primitives", git = "https://github.com/zakura-core/common.git", rev = "f831021a56751823bd25080e4607a073880fe7a3" }
 zcash_protocol = { package = "zakura-protocol", git = "https://github.com/zakura-core/common.git", rev = "f831021a56751823bd25080e4607a073880fe7a3", features = ["local-consensus"] }
-zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev = "61169aaa389218a065ab2ce59279f715c6679e91" }
-zcash_client_backend = { package = "zakura-client-backend", git = "https://github.com/zakura-core/wallet-libraries", rev = "61169aaa389218a065ab2ce59279f715c6679e91", features = ["orchard", "test-dependencies", "pq-shielded-transactions"] }
-zcash_client_sqlite = { package = "zakura-client-sqlite", git = "https://github.com/zakura-core/wallet-libraries", rev = "61169aaa389218a065ab2ce59279f715c6679e91", features = ["orchard", "test-dependencies", "transparent-inputs", "unstable", "recovery-trees"] }
-zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "61169aaa389218a065ab2ce59279f715c6679e91", default-features = false, features = ["recovery-witness-wallet", "sqlite", "lightwalletd"] }
-zakura-recovery-tree = { git = "https://github.com/zakura-core/wallet-libraries", rev = "61169aaa389218a065ab2ce59279f715c6679e91" }
+zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev = "67e6de5b5dc358c4b5647a8dbd47c712d62360a5" }
+zcash_client_backend = { package = "zakura-client-backend", git = "https://github.com/zakura-core/wallet-libraries", rev = "67e6de5b5dc358c4b5647a8dbd47c712d62360a5", features = ["orchard", "test-dependencies", "pq-shielded-transactions"] }
+zcash_client_sqlite = { package = "zakura-client-sqlite", git = "https://github.com/zakura-core/wallet-libraries", rev = "67e6de5b5dc358c4b5647a8dbd47c712d62360a5", features = ["orchard", "test-dependencies", "transparent-inputs", "unstable", "recovery-trees"] }
+zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "67e6de5b5dc358c4b5647a8dbd47c712d62360a5", default-features = false, features = ["recovery-witness-wallet", "sqlite", "lightwalletd"] }
+zakura-recovery-tree = { git = "https://github.com/zakura-core/wallet-libraries", rev = "67e6de5b5dc358c4b5647a8dbd47c712d62360a5" }
 
 [features]
 driver = ["dep:sapling", "dep:zcash_address"]

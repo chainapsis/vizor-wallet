@@ -8,7 +8,9 @@ use zakura_pir_client::recovery_witness::ztreamer::{RootTrust, Ztreamer};
 use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, SeedPqSigner};
 use zakura_recovery_tree::Pool;
 use zcash_client_backend::{
-    pq_shielded::{self, IronwoodReceiver, Payment, Proposal, Request, SpendingKeys, propose},
+    pq_shielded::{
+        self, IronwoodReceiver, Proposal, Request, ReviewedTerms, SpendingKeys, propose,
+    },
     pq_transparent::{PqTransparentReceiver, export_pq_receivers},
 };
 use zcash_client_sqlite::AccountUuid;
@@ -48,10 +50,14 @@ pub fn proposal(wallet: &Wallet, pool: Pool) -> Result<Proposal<AccountUuid>> {
     Ok(propose(&wallet.db, &network(), wallet.account, request)?)
 }
 
-pub async fn create(channel: Channel, wallet: &mut Wallet, reviewed: &Payment) -> Result<TxId> {
+pub async fn create(
+    channel: Channel,
+    wallet: &mut Wallet,
+    reviewed: &ReviewedTerms,
+) -> Result<TxId> {
     let pool = reviewed.pool();
     let live = propose(&wallet.db, &network(), wallet.account, reviewed.request())?;
-    let current = live.payment();
+    let current = live.terms();
     ensure!(
         current.inputs() == reviewed.inputs()
             && current.value() == reviewed.value()
