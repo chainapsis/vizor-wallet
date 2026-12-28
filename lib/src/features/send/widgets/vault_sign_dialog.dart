@@ -697,10 +697,23 @@ class _VaultSigningPageState extends State<VaultSigningPage>
         isFailed: false,
         onCancel: () => _close(),
         onNext: ready ? _scan : null,
-        requestAuxiliaryActionLabel: reduce == null
-            ? null
-            : l.keystoneScanIssuesTitle,
-        onRequestAuxiliaryAction: reduce,
+        // Keep the optional tool with the QR, outside the fixed navigation.
+        qrAction: Visibility(
+          visible: reduce != null,
+          maintainSize: true,
+          maintainAnimation: true,
+          maintainState: true,
+          child: AppButton(
+            key: const ValueKey('vault_sign_auxiliary_action'),
+            variant: AppButtonVariant.secondary,
+            leading: const AppIcon(AppIcons.qr),
+            size: AppButtonSize.medium,
+            growWithContent: true,
+            constrainContent: true,
+            onPressed: reduce,
+            child: Text(l.vaultDesktopReduceDensity),
+          ),
+        ),
         allowQrContentScrolling: true,
         wholePixelModules: true,
         minimumQrModulePixels: 3,

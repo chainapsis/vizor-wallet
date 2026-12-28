@@ -662,6 +662,7 @@ class _MobileKeystonePcztSigningFlowState
 
 class MobileSigningRequest extends StatelessWidget {
   const MobileSigningRequest({
+    this.qrAction,
     required this.keyPrefix,
     required this.progress,
     required this.onCancel,
@@ -693,6 +694,7 @@ class MobileSigningRequest extends StatelessWidget {
   final VoidCallback? onNext;
   final KeystoneQrSizing? sizing;
   final Widget Function(double) qrBuilder;
+  final Widget? qrAction;
   final int? minimumQrModulePixels;
   final bool wholePixelModules;
   final bool allowQrContentScrolling;
@@ -778,6 +780,10 @@ class MobileSigningRequest extends StatelessWidget {
               )
             else
               _KeystoneScanPrompt(color: colors.text.primary),
+            if (qrAction case final action?) ...[
+              const SizedBox(height: AppSpacing.xs),
+              action,
+            ],
           ],
         ),
       );

@@ -613,8 +613,10 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
+    final next = find.text(testL10n.commonNextStep);
+    final readyBounds = _mobile ? tester.getRect(next) : null;
     if (_mobile) {
-      await tester.tap(find.text(testL10n.keystoneScanIssuesTitle));
+      await tester.tap(find.text(testL10n.vaultDesktopReduceDensity));
     } else {
       expect(find.text(testL10n.vaultDesktopScanTips), findsNothing);
       final action = find.text(testL10n.vaultDesktopResponseAction);
@@ -656,7 +658,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 160));
     await tester.pump();
     expect(transport.reductions, 1);
-    expect(find.text(testL10n.keystoneScanIssuesTitle), findsNothing);
+    expect(
+      find.text(testL10n.vaultDesktopReduceDensity).hitTestable(),
+      findsNothing,
+    );
+    if (_mobile) expect(tester.getRect(next), readyBounds);
     if (_mobile) {
       await tester.tap(find.text(testL10n.commonNextStep));
       camera.startup.complete();
