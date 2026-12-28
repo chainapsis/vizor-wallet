@@ -567,35 +567,26 @@ fn migration_status_with_projection_height(
             return Ok(status);
         }
     }
-    if orchard_pending == 0 && !orchard_migratable {
-        if let Some(run) = latest_completed_run(&conn, account_uuid, network)? {
-            let current_scanned_height = projection_scanned_height
-                .map(Ok)
-                .unwrap_or_else(|| migration_projection_scanned_height(db_path, network))?;
-            let mut status = status_for_run(&conn, run, current_scanned_height)?;
-            // Completed runs are receipts, not resumable work. Preserve their
-            // target values for completion UI without exposing an active run.
-            status.active_run_id = None;
-            return Ok(status);
-        }
-    }
-    let schedule_delays = schedule_delays_in_blocks(
-        network,
-        configured_timing_policy(network),
-        0,
-        wallet_next_height(&conn)?,
-    );
     let phase = if orchard_pending > 0 {
         PHASE_WAITING_FOR_SPENDABLE_ORCHARD
     } else if orchard_migratable {
         PHASE_READY_TO_PREPARE
-    } else if target.is_some_and(|height| network.is_nu_active(NetworkUpgrade::Nu6_3, height.into()))
+    } else if target
+        .is_some_and(|height| network.is_nu_active(NetworkUpgrade::Nu6_3, height.into()))
         && super::send::get_orchard_migration_immediate_plan(db_path, network, account_uuid)?
             .is_some()
     {
         // Immediate pays its fee from Orchard alone. Earlier Ironwood
         // outputs may still be pending or may already have been spent.
         PHASE_READY_IMMEDIATE
+    } else if let Some(run) = latest_completed_run(&conn, account_uuid, network)? {
+        // Show a Private receipt only when no Orchard migration is available.
+        let current_scanned_height = projection_scanned_height
+            .map(Ok)
+            .unwrap_or_else(|| migration_projection_scanned_height(db_path, network))?;
+        let mut status = status_for_run(&conn, run, current_scanned_height)?;
+        status.active_run_id = None;
+        return Ok(status);
     } else if ironwood_spendable > 0 {
         PHASE_COMPLETE
     } else if ironwood_pending > 0 {
@@ -603,6 +594,13 @@ fn migration_status_with_projection_height(
     } else {
         PHASE_NO_ORCHARD_FUNDS
     };
+
+    let schedule_delays = schedule_delays_in_blocks(
+        network,
+        configured_timing_policy(network),
+        0,
+        wallet_next_height(&conn)?,
+    );
 
     Ok(MigrationStatus {
         phase: phase.to_string(),
