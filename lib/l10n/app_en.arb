@@ -3707,7 +3707,7 @@
   },
   "keystoneScanProgress": "Scanning... {progress}%",
   "@keystoneScanProgress": {
-    "description": "Caption on the mobile Keystone scanner while an animated QR code is partially read. {progress} is a whole percentage from 1 to 99.",
+    "description": "Caption on the Keystone scanner while an animated QR code is partially read. {progress} is a whole percentage from 1 to 99.",
     "placeholders": {
       "progress": {
         "type": "int",

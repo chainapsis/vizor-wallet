@@ -12,6 +12,7 @@ import '../../../core/layout/app_main_sidebar.dart';
 import '../../../core/navigation/external_action_guard_hold.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_back_link.dart';
+import '../../../core/widgets/scan_progress_caption.dart';
 import '../../../core/zcash/wallet_error_code.dart';
 import '../../../rust/api/keystone.dart' as rust_keystone;
 import '../../../rust/api/sync.dart' as rust_sync;
@@ -80,6 +81,7 @@ class KeystoneSendScanScreen extends ConsumerStatefulWidget {
 class _KeystoneSendScanScreenState extends ConsumerState<KeystoneSendScanScreen>
     with ExternalActionGuardHoldMixin {
   bool _decoding = false;
+  int _progress = 0;
   String? _error;
 
   @override
@@ -125,6 +127,7 @@ class _KeystoneSendScanScreenState extends ConsumerState<KeystoneSendScanScreen>
       if (!mounted) return;
       setState(() {
         _decoding = false;
+        _progress = 0;
         _error = context.l10n.sendKeystoneScanDecodeFailed;
       });
     }
@@ -165,6 +168,9 @@ class _KeystoneSendScanScreenState extends ConsumerState<KeystoneSendScanScreen>
         child: SigningScanPane(
           onBack: _goBack,
           instruction: _scanHint(context.l10n),
+          percent: _progress > 0 && _progress < 100 && !_decoding
+              ? _progress
+              : null,
           scanner: KeystoneQrScannerCard(
             expectedUrType: widget.args.expectedUrType,
             decoding: _decoding,
@@ -172,6 +178,7 @@ class _KeystoneSendScanScreenState extends ConsumerState<KeystoneSendScanScreen>
             onProgress: (progress) {
               if (!mounted) return;
               setState(() {
+                _progress = progress;
                 if (progress > 0) _error = null;
               });
             },
@@ -191,14 +198,24 @@ class SigningScanPane extends StatelessWidget {
     required this.onBack,
     required this.instruction,
     required this.scanner,
+    this.percent,
     super.key,
   });
   final VoidCallback onBack;
   final String instruction;
   final Widget scanner;
+
+  /// How much of a reply of many QR codes is read, shown in place of
+  /// [instruction] once a scan is under way.
+  final int? percent;
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    Widget caption(String text) => Text(
+      text,
+      style: AppTypography.bodyMediumStrong.copyWith(color: colors.text.accent),
+      textAlign: TextAlign.center,
+    );
     return Column(
       children: [
         Align(
@@ -222,13 +239,12 @@ class SigningScanPane extends StatelessWidget {
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      instruction,
-                      style: AppTypography.bodyMediumStrong.copyWith(
-                        color: colors.text.accent,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
+                    percent == null
+                        ? caption(instruction)
+                        : ScanProgressCaption(
+                            percent: percent!,
+                            builder: caption,
+                          ),
                     const SizedBox(height: AppSpacing.base),
                     scanner,
                   ],

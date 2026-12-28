@@ -4880,7 +4880,7 @@ abstract class AppLocalizations {
   /// **'Open the Zcash account QR on Keystone, then scan again.'**
   String get keystoneScanOpenAccountQr;
 
-  /// Caption on the mobile Keystone scanner while an animated QR code is partially read. {progress} is a whole percentage from 1 to 99.
+  /// Caption on the Keystone scanner while an animated QR code is partially read. {progress} is a whole percentage from 1 to 99.
   ///
   /// In en, this message translates to:
   /// **'Scanning... {progress}%'**

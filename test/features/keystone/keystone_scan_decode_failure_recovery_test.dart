@@ -210,6 +210,27 @@ void main() {
     _drainFrameworkErrors(tester);
   });
 
+  testWidgets('send scan says how much of a long reply it has read', (
+    tester,
+  ) async {
+    _rust.completes = false;
+    await tester.pumpWidget(_host(const KeystoneSendScanScreen()));
+    await tester.pump();
+    _drainFrameworkErrors(tester);
+    const hint = 'Hold the QR code steady in front of your camera';
+    expect(find.text(hint), findsOneWidget);
+    await _detect(tester, 'ur:type/part-1');
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Scanning... 10%'), findsOneWidget);
+    expect(find.text(hint), findsNothing);
+
+    // A reply it can't use starts over with the hint.
+    _rust.completes = true;
+    await _detect(tester, 'ur:type/malformed');
+    expect(find.text(hint), findsOneWidget);
+    _drainFrameworkErrors(tester);
+  });
+
   testWidgets('a screen still using the payload keeps the scan session', (
     tester,
   ) async {
