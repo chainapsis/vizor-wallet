@@ -265,6 +265,7 @@ class _Header extends StatelessWidget {
                         tooltip: context.l10n.commonCancel,
                         onPressed: onCancel,
                         style: IconButton.styleFrom(
+                          enabledMouseCursor: SystemMouseCursors.click,
                           backgroundColor:
                               colors.background.neutralSubtleOpacity,
                           minimumSize: const Size.square(36),

@@ -34,6 +34,7 @@ import 'package:zcash_wallet/src/providers/signer_capabilities.dart';
 import 'package:zcash_wallet/src/rust/api/vault_batch.dart';
 import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 
+import '../../support/hover_cursor.dart';
 import '../../support/vault_ui_capture.dart';
 import '../../support/test_l10n.dart';
 
@@ -804,6 +805,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump();
       expect(find.text('Review').hitTestable(), findsNothing);
+      final close = find.byKey(const ValueKey('vault_sign_cancel'));
+      if (!_mobile) await expectHoverCursor(tester, close);
       if (exit == 'back') {
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
         await tester.pump();
@@ -836,6 +839,7 @@ void main() {
       } else {
         await tester.tap(find.text(_next(testL10n)));
         await tester.pump();
+        if (!_mobile) await expectHoverCursor(tester, close);
         if (exit == 'escape') {
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         } else {
