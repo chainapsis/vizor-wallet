@@ -9,6 +9,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:zcash_wallet/src/features/address_scan/widgets/mobile_address_scan_card.dart';
+import 'package:zcash_wallet/src/features/address_scan/widgets/mobile_address_scan_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/rust/api/vault.dart' as native;
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
@@ -28,6 +29,40 @@ void main() {
     (size: const Size(411, 914), scale: 1.0),
     (size: const Size(320, 568), scale: 2.0),
   ]) {
+    testWidgets(
+      'Vault caption clears the QR guide at ${viewport.size} scale=${viewport.scale}',
+      (tester) async {
+        final camera = Camera()..initialization.complete();
+        await mount(
+          tester,
+          camera: camera,
+          size: viewport.size,
+          textScale: viewport.scale,
+          theme: AppThemeData.dark,
+          themedScaffold: true,
+        );
+        final guide = tester.getRect(find.byType(MobileScanViewfinderCorners));
+        final card = tester.getRect(find.byType(MobileAddressScanCardContent));
+        void checkCaption(String label) {
+          final caption = tester.getRect(find.text(label));
+          expect(
+            caption.top,
+            greaterThanOrEqualTo(guide.bottom + AppSpacing.sm),
+          );
+          expect(caption.bottom, lessThan(card.bottom));
+        }
+
+        checkCaption('Scan the Vizor Vault account QR');
+        camera.stream.add(Uint8List.fromList([8, 1, 16, 1]));
+        await settle(tester);
+        checkCaption('Scanning... 50%');
+        await saveVaultUiCapture(
+          tester,
+          find.byKey(const ValueKey('vault_scan_capture')),
+          'scan-mobile-${viewport.size.width.toInt()}-progress',
+        );
+      },
+    );
     for (final dark in [false, true]) {
       for (final denied in [false, true]) {
         testWidgets(

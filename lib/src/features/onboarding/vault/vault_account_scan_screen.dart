@@ -807,6 +807,7 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
         // Only an error-free scan mounts the camera preview.
         cameraView: _camera?.view,
         caption: kVaultAccountScanCaption.text(context.l10n),
+        captionBelowViewfinder: true,
         progressPercent: _scanProgressPercent,
         progressKey: ValueKey(_scan.state.sourceParts),
         cameraHeight: cameraHeight,

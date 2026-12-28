@@ -395,6 +395,7 @@ class MobileAddressScanCardContent extends StatelessWidget {
     this.error,
     this.progressPercent,
     this.progressKey,
+    this.captionBelowViewfinder = false,
     this.unavailableDescription,
     this.permissionBuilder,
     this.cameraHeight,
@@ -412,6 +413,7 @@ class MobileAddressScanCardContent extends StatelessWidget {
   final String? error;
   final int? progressPercent;
   final Key? progressKey;
+  final bool captionBelowViewfinder;
   final String? unavailableDescription;
   final MobileQrPermissionBuilder? permissionBuilder;
   final double? cameraHeight;
@@ -436,6 +438,57 @@ class MobileAddressScanCardContent extends StatelessWidget {
     return (media.size.height - reserved).clamp(420.0, double.infinity);
   }
 
+  /// White caption under the viewfinder (Figma 4697:106404).
+  Widget _buildCaption(BuildContext context) {
+    Widget label(String text) => Text(
+      text,
+      textAlign: TextAlign.center,
+      style: AppTypography.bodyMediumStrong.copyWith(
+        color: const Color(0xFFFFFFFF),
+      ),
+    );
+    final content = progressPercent != null
+        ? ScanProgressCaption(
+            key: progressKey,
+            percent: progressPercent!,
+            builder: label,
+          )
+        : label(error ?? caption ?? context.l10n.addressScanZcashPrompt);
+    if (!captionBelowViewfinder) {
+      return Positioned(
+        left: 0,
+        right: 0,
+        bottom: 110,
+        child: Center(child: SizedBox(width: 152, child: content)),
+      );
+    }
+
+    // Measure from the center of the guide so shorter cards keep the same gap.
+    return FractionallySizedBox(
+      alignment: Alignment.bottomCenter,
+      heightFactor: .5,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.sm,
+          _ScanScrimPainter.windowSize / 2 + AppSpacing.sm,
+          AppSpacing.sm,
+          AppSpacing.s,
+        ),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: ConstrainedBox(
+              // Wrap long instructions before fitting them into the free space.
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: content,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final showsCamera =
@@ -451,21 +504,7 @@ class MobileAddressScanCardContent extends StatelessWidget {
           ),
         if (status == AddressQrCameraStatus.active) ...[
           const Positioned.fill(child: _ScanViewfinder()),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 110,
-            child: progressPercent != null
-                ? ScanProgressCaption(
-                    key: progressKey,
-                    percent: progressPercent!,
-                    builder: (text) => _ScanCaption(text: text),
-                  )
-                : _ScanCaption(
-                    text:
-                        error ?? caption ?? context.l10n.addressScanZcashPrompt,
-                  ),
-          ),
+          _buildCaption(context),
           if (onTorch case final onTorch?)
             Positioned(
               top: AppSpacing.base,
@@ -579,29 +618,6 @@ class _CameraGlyphButton extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: enabled ? onTap : null,
         child: SizedBox(width: 40, height: 40, child: Center(child: icon)),
-      ),
-    );
-  }
-}
-
-/// White caption under the viewfinder (Figma 4697:106404).
-class _ScanCaption extends StatelessWidget {
-  const _ScanCaption({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: SizedBox(
-        width: 152,
-        child: Text(
-          text,
-          textAlign: TextAlign.center,
-          style: AppTypography.bodyMediumStrong.copyWith(
-            color: const Color(0xFFFFFFFF),
-          ),
-        ),
       ),
     );
   }
