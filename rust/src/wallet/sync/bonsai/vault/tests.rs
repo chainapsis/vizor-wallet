@@ -757,10 +757,10 @@ async fn restart_preserves_only_persisted_transactions() {
                 HASH,
             )
             .await;
-            assert_eq!(
-                round.broadcast(&server.url).await.unwrap().status,
-                "pending_broadcast"
-            );
+            let result: crate::api::sync::StoreAndBroadcastPcztsResult =
+                round.broadcast(&server.url).await.unwrap().into();
+            assert_eq!(result.status, "pending_broadcast");
+            assert_eq!(result.broadcast_failure_kind.as_deref(), Some("unknown"));
             assert_eq!(server.count("/SendTransaction"), 0);
             conn.execute_batch("DROP TRIGGER reject_receipt").unwrap();
         }

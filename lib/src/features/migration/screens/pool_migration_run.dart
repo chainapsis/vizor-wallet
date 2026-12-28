@@ -10,6 +10,7 @@ import '../../../core/l10n/l10n.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/block_spacing_provider.dart';
 import '../../../providers/sync_provider.dart';
+import '../../send/services/sapling_params.dart';
 import '../../send/services/send_flow.dart';
 import '../../send/widgets/vault_sign_dialog.dart';
 import '../models/ironwood_migration_presentation.dart';
@@ -213,6 +214,15 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         return;
       }
       if (account.isVaultSigner) {
+        // Resolve the download before the user approves this batch on Vault.
+        if (args.needsSaplingParams) {
+          final error = await _prepareVaultParams(l10n, current);
+          if (error != null || !current()) {
+            await release();
+            _end(PoolMigrationPhase.failed, error);
+            return;
+          }
+        }
         try {
           final result = await prepareSendStatus(
             ref,
@@ -271,6 +281,28 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       }
     }
     _end(PoolMigrationPhase.sent);
+  }
+
+  Future<String?> _prepareVaultParams(
+    AppLocalizations l10n,
+    bool Function() current,
+  ) async {
+    try {
+      final params = await loadSaplingParamsStatus();
+      if (params.complete || !current()) return null;
+      if (!await confirmSaplingParamsDownload()) {
+        return l10n.sendBroadcastCancelledBeforeParams;
+      }
+      if (!current()) return null;
+      await downloadMissingSaplingParams(
+        params,
+        log: (message) => log('PoolMigration: $message'),
+      );
+      if ((await loadSaplingParamsStatus()).complete) return null;
+    } catch (error) {
+      log('PoolMigration: preparing proving parameters failed: $error');
+    }
+    return l10n.commonProvingParamsFailed;
   }
 
   void _end(PoolMigrationPhase phase, [String? reason]) {

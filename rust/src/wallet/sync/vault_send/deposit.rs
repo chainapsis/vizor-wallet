@@ -1,13 +1,13 @@
 //! Durable Vault swap and Pay deposits.
 //!
-//! A deposit is checkpointed the way a Ledger signed operation is. Before the
-//! first broadcast attempt, one SQLite transaction inserts an attempt row
+//! A deposit is checkpointed the way a Ledger signed operation is. On the
+//! final Vault response, one SQLite transaction inserts an attempt row
 //! that links the prepared transaction to its swap intent, and transfers the
 //! proposal's process-scoped reservation to that attempt with
 //! [`proposal_locks::checkpoint_owner`], retained until expiry. From then on
 //! Rust alone decides whether the deposit may be signed again
-//! ([`attempt`]). The row closes when the result is acknowledged, when the
-//! transaction provably can no longer be mined, or when the broadcast fails
+//! ([`attempt`]). Acknowledgment retains the result. The row closes only
+//! on proven expiry or when submission fails
 //! before anything reached a node ([`close_unsent`]). A failure Rust marks
 //! retryable keeps it open, for the same signatures to be sent again.
 
@@ -29,6 +29,8 @@ const TABLE: &str = "vizor_vault_deposit_attempts";
 const STATE_SUBMITTING: &str = "submitting";
 /// A broadcast result the swap intent has not recorded yet.
 const STATE_RESULT: &str = "result";
+/// The intent recorded the result. Keep guarding the order against a second deposit.
+const STATE_RECORDED: &str = "recorded";
 
 /// What a restored swap intent may do with its Vault deposit.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,22 +75,48 @@ fn operation_id(intent_id: &str) -> String {
 }
 
 fn ensure_table(conn: &Connection) -> Result<(), String> {
-    conn.execute_batch(&format!(
-        "CREATE TABLE IF NOT EXISTS {TABLE} (
+    const DEFINITION: &str = "(
             network TEXT NOT NULL,
             intent_id TEXT NOT NULL,
             account_uuid TEXT NOT NULL,
             operation_id TEXT NOT NULL,
             txids TEXT NOT NULL,
             expiry_height INTEGER NOT NULL,
-            state TEXT NOT NULL CHECK(state IN ('submitting', 'result')),
+            state TEXT NOT NULL CHECK(state IN ('submitting', 'result', 'recorded')),
             status TEXT,
             message TEXT,
             notices TEXT,
             PRIMARY KEY (network, intent_id)
-        )"
+        )";
+    conn.execute_batch(&format!("CREATE TABLE IF NOT EXISTS {TABLE} {DEFINITION}"))
+        .map_err(|e| format!("Initialize Vault deposit attempts: {e}"))?;
+    let schema: String = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [TABLE],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Read Vault deposit schema: {e}"))?;
+    if schema.contains("'recorded'") {
+        return Ok(());
+    }
+
+    // SQLite cannot widen a CHECK in place. Keep every in-flight deposit
+    // guarded even if copying the rows or replacing the table fails.
+    const COLUMNS: &str = "network, intent_id, account_uuid, operation_id, txids,
+                          expiry_height, state, status, message, notices";
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| format!("Begin Vault deposit migration: {e}"))?;
+    tx.execute_batch(&format!(
+        "CREATE TABLE {TABLE}_upgrade {DEFINITION};
+         INSERT INTO {TABLE}_upgrade ({COLUMNS}) SELECT {COLUMNS} FROM {TABLE};
+         DROP TABLE {TABLE};
+         ALTER TABLE {TABLE}_upgrade RENAME TO {TABLE};"
     ))
-    .map_err(|e| format!("Initialize Vault deposit attempts: {e}"))
+    .map_err(|e| format!("Migrate Vault deposit states: {e}"))?;
+    tx.commit()
+        .map_err(|e| format!("Commit Vault deposit migration: {e}"))
 }
 
 /// Records the deposit's prepared transaction for `intent_id` and transfers
@@ -284,7 +312,7 @@ pub(crate) fn close_unsent(
     )
 }
 
-/// Closes an attempt whose result the intent has recorded. Its reservation
+/// Marks the result recorded without reopening the order. Its reservation
 /// is released only when a Ledger acknowledgment would release it: a
 /// broadcast whose wallet storage failed keeps its inputs until expiry or
 /// until sync reconciles the spend.
@@ -305,6 +333,9 @@ pub(crate) fn acknowledge(
         if row.txids.first().map(String::as_str) != Some(expected_txid) {
             return Err("The Vault deposit attempt changed before acknowledgment".into());
         }
+        if row.state == STATE_RECORDED {
+            return Ok(false);
+        }
         if row.state != STATE_RESULT {
             return Err(format!(
                 "The Vault deposit attempt is {}, with no result to acknowledge",
@@ -312,8 +343,8 @@ pub(crate) fn acknowledge(
             ));
         }
         tx.execute(
-            &format!("DELETE FROM {TABLE} WHERE network = ?1 AND intent_id = ?2"),
-            params![network_name(network), intent_id],
+            &format!("UPDATE {TABLE} SET state = ?3 WHERE network = ?1 AND intent_id = ?2"),
+            params![network_name(network), intent_id, STATE_RECORDED],
         )
         .map_err(|e| format!("Acknowledge Vault deposit: {e}"))?;
         let release = crate::wallet::ledger::acknowledgment_releases_reservation(
@@ -559,7 +590,7 @@ fn close_expired(
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| format!("Begin Vault deposit expiry: {e}"))?;
         if load(&tx, network, intent_id)?.as_ref() != Some(checked)
-            || checked.state != STATE_SUBMITTING
+            || !matches!(checked.state.as_str(), STATE_SUBMITTING | STATE_RECORDED)
         {
             return Ok(false);
         }
@@ -614,13 +645,16 @@ pub(crate) async fn attempt(
         return Ok(Attempt::Closed);
     };
     let txid = row.txids.first().cloned().unwrap_or_default();
-    if row.state == STATE_RESULT {
-        return Ok(Attempt::Result(DepositResult {
-            txid,
-            status: row.status.unwrap_or_default(),
-            message: row.message,
+    let stored_result = || {
+        Attempt::Result(DepositResult {
+            txid: txid.clone(),
+            status: row.status.clone().unwrap_or_default(),
+            message: row.message.clone(),
             notices: broadcast_notice::notices_from_json(row.notices.as_deref()),
-        }));
+        })
+    };
+    if row.state == STATE_RESULT {
+        return Ok(stored_result());
     }
     let settlement = settle(
         row.expiry_height,
@@ -632,6 +666,10 @@ pub(crate) async fn attempt(
     )
     .await?;
     match settlement {
+        // A stale or restored intent may have lost its transaction ID.
+        Settlement::Pending | Settlement::Mined if row.state == STATE_RECORDED => {
+            Ok(stored_result())
+        }
         Settlement::Pending => Ok(Attempt::Pending { txid }),
         Settlement::Mined => {
             with_wallet_db_write_lock("vault_deposit.record_mined", || {
@@ -1013,19 +1051,18 @@ mod tests {
             broadcasted_count: 0,
             total_count: 1,
             message: None,
+            broadcast_failure_kind: None,
+            frozen_pool: None,
             notices: Vec::new(),
         };
-        record_result(
-            &path,
-            NETWORK,
-            INTENT,
-            &deposit_txid().to_string(),
-            &result,
-        )
-        .unwrap();
+        record_result(&path, NETWORK, INTENT, &deposit_txid().to_string(), &result).unwrap();
         assert_eq!(row(&path).unwrap().state, STATE_RESULT);
         acknowledge(&path, NETWORK, INTENT, &deposit_txid().to_string()).unwrap();
-        assert!(row(&path).is_none());
+        let recorded = row(&path).unwrap();
+        assert_eq!(recorded.state, STATE_RECORDED);
+        assert!(acknowledge(&path, NETWORK, INTENT, "another-txid").is_err());
+        acknowledge(&path, NETWORK, INTENT, &deposit_txid().to_string()).unwrap();
+        assert_eq!(row(&path).unwrap(), recorded);
         // As for a Ledger acknowledgment: a broadcast that may be on the
         // network keeps its inputs retained until expiry.
         let (phase, retain, _) = lock_phase(&path, owner).unwrap();
@@ -1119,20 +1156,19 @@ mod tests {
             broadcasted_count: 1,
             total_count: 1,
             message: Some("Broadcast succeeded but local storage failed".into()),
+            broadcast_failure_kind: None,
+            frozen_pool: None,
             notices: Vec::new(),
         };
-        record_result(
-            &path,
-            network,
-            INTENT,
-            &deposit_txid().to_string(),
-            &result,
-        )
-        .unwrap();
+        record_result(&path, network, INTENT, &deposit_txid().to_string(), &result).unwrap();
         acknowledge(&path, network, INTENT, &deposit_txid().to_string()).unwrap();
 
         // The intent recorded it, yet the submitted inputs stay reserved.
-        assert!(row(&path).is_none());
+        let conn = Connection::open(&path).unwrap();
+        assert_eq!(
+            load(&conn, network, INTENT).unwrap().unwrap().state,
+            STATE_RECORDED
+        );
         assert!(locked());
         assert!(lock_phase(&path, owner).unwrap().1);
 
@@ -1173,16 +1209,11 @@ mod tests {
             broadcasted_count: 0,
             total_count: 1,
             message: None,
+            broadcast_failure_kind: None,
+            frozen_pool: None,
             notices: Vec::new(),
         };
-        record_result(
-            &path,
-            NETWORK,
-            INTENT,
-            &deposit_txid().to_string(),
-            &result,
-        )
-        .unwrap();
+        record_result(&path, NETWORK, INTENT, &deposit_txid().to_string(), &result).unwrap();
         assert!(row(&path).is_none());
     }
 
@@ -1224,16 +1255,14 @@ mod tests {
                 broadcasted_count: u32::from(status == "broadcasted"),
                 total_count: 1,
                 message: None,
+                broadcast_failure_kind: None,
+                frozen_pool: None,
                 notices: vec![],
             };
-            assert!(!record_result(
-                &path,
-                NETWORK,
-                INTENT,
-                &deposit_txid().to_string(),
-                &result
-            )
-            .unwrap());
+            assert!(
+                !record_result(&path, NETWORK, INTENT, &deposit_txid().to_string(), &result)
+                    .unwrap()
+            );
             assert_eq!(row(&path), Some(expected.clone()));
             assert_eq!(lock_phase(&path, new).unwrap().0, "signed");
         }
@@ -1255,6 +1284,108 @@ mod tests {
             params![scanned.0, scanned.1 .0.as_slice()],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn legacy_deposits_survive_upgrade_and_acknowledgment_then_expire() {
+        let (_directory, path) = wallet();
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE vizor_vault_deposit_attempts (
+                network TEXT NOT NULL,
+                intent_id TEXT NOT NULL,
+                account_uuid TEXT NOT NULL,
+                operation_id TEXT NOT NULL,
+                txids TEXT NOT NULL,
+                expiry_height INTEGER NOT NULL,
+                state TEXT NOT NULL CHECK(state IN ('submitting', 'result')),
+                status TEXT,
+                message TEXT,
+                notices TEXT,
+                PRIMARY KEY (network, intent_id)
+            );",
+        )
+        .unwrap();
+        conn.execute(
+            &format!(
+                "INSERT INTO {TABLE} VALUES
+                 ('main', ?1, 'alice', ?2, ?3, 1000, 'result', 'broadcast_unknown', 'pending', '[]'),
+                 ('test', ?1, 'bob', ?2, ?4, 1100, 'submitting', NULL, NULL, NULL)"
+            ),
+            params![INTENT, operation_id(INTENT), deposit_txid().to_string(), TxId::from_bytes([8; 32]).to_string()],
+        )
+        .unwrap();
+        let mut result = load(&conn, NETWORK, INTENT).unwrap().unwrap();
+        let pending = load(&conn, WalletNetwork::Test, INTENT).unwrap().unwrap();
+
+        // The first operation on the old wallet may itself be an acknowledgment.
+        acknowledge(&path, NETWORK, INTENT, &deposit_txid().to_string()).unwrap();
+        result.state = STATE_RECORDED.into();
+        ensure_table(&conn).unwrap();
+        assert_eq!(
+            load(&conn, NETWORK, INTENT).unwrap().as_ref(),
+            Some(&result)
+        );
+        assert_eq!(
+            load(&conn, WalletNetwork::Test, INTENT).unwrap(),
+            Some(pending.clone())
+        );
+        assert!(conn
+            .execute(&format!("UPDATE {TABLE} SET state = 'invalid'"), [])
+            .is_err());
+
+        let scanned = (1005, BlockHash([1; 32]));
+        chain_tables(&path, scanned);
+        assert!(close_expired(&path, NETWORK, INTENT, &result, scanned).unwrap());
+        assert_eq!(load(&conn, NETWORK, INTENT).unwrap(), None);
+        assert_eq!(
+            load(&conn, WalletNetwork::Test, INTENT).unwrap(),
+            Some(pending)
+        );
+        let tx = conn.unchecked_transaction().unwrap();
+        assert_eq!(
+            delete_for_account_with_tx(&tx, WalletNetwork::Test, "bob").unwrap(),
+            1
+        );
+    }
+
+    #[test]
+    fn only_verified_expiry_reopens_a_recorded_order() {
+        let (_directory, path) = wallet();
+        let scanned = (1005, BlockHash([1; 32]));
+        chain_tables(&path, scanned);
+        let first = LockOwner::new([1; 32]);
+        reserve(&path, first);
+        checkpoint(
+            &path,
+            NETWORK,
+            "account",
+            INTENT,
+            first,
+            &[(deposit_txid(), 1000)],
+        )
+        .unwrap();
+        let conn = Connection::open(&path).unwrap();
+        set_result(&conn, NETWORK, INTENT, "", "broadcasted", None, None, None).unwrap();
+        acknowledge(&path, NETWORK, INTENT, &deposit_txid().to_string()).unwrap();
+        let recorded = row(&path).unwrap();
+        let second = LockOwner::new([2; 32]);
+        reserve(&path, second);
+        let replacement = [(TxId::from_bytes([8; 32]), 1100)];
+        let replace = || checkpoint(&path, NETWORK, "account", INTENT, second, &replacement);
+        assert!(replace().is_err());
+        assert!(!close_unsent(&path, NETWORK, INTENT, first).unwrap());
+        assert!(!close_expired(
+            &path,
+            NETWORK,
+            INTENT,
+            &recorded,
+            (1005, BlockHash([2; 32]))
+        )
+        .unwrap());
+        assert!(replace().is_err());
+        assert!(close_expired(&path, NETWORK, INTENT, &recorded, scanned).unwrap());
+        replace().unwrap();
     }
 
     #[test]

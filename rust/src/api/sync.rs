@@ -1795,6 +1795,24 @@ pub struct StoreAndBroadcastPcztsResult {
     pub message: Option<String>,
     /// `message` as sentences; see [`BroadcastNotice`].
     pub notices: Vec<BroadcastNotice>,
+    /// For stored Quantum-Safe payments, distinguishes rejection from an unknown result.
+    pub broadcast_failure_kind: Option<String>,
+    pub frozen_pool: Option<String>,
+}
+
+impl From<wallet_sync::StoreAndBroadcastPcztsResult> for StoreAndBroadcastPcztsResult {
+    fn from(result: wallet_sync::StoreAndBroadcastPcztsResult) -> Self {
+        Self {
+            txids: result.txids,
+            status: result.status,
+            broadcasted_count: result.broadcasted_count,
+            total_count: result.total_count,
+            message: result.message,
+            notices: api_broadcast_notices(result.notices),
+            broadcast_failure_kind: result.broadcast_failure_kind,
+            frozen_pool: result.frozen_pool,
+        }
+    }
 }
 
 pub struct SendMaxEstimateResult {
@@ -4739,14 +4757,7 @@ pub async fn store_and_broadcast_signed_pczts_for_proposal(
         output_params_path.as_deref(),
     )
     .await?;
-    Ok(StoreAndBroadcastPcztsResult {
-        txids: result.txids,
-        status: result.status,
-        broadcasted_count: result.broadcasted_count,
-        total_count: result.total_count,
-        message: result.message,
-        notices: api_broadcast_notices(result.notices),
-    })
+    Ok(result.into())
 }
 
 /// Apply a compact Keystone batch response to wallet-owned proof PCZTs,
@@ -4811,14 +4822,7 @@ pub async fn store_and_broadcast_pczts_with_keystone_signatures_for_proposal(
         output_params_path.as_deref(),
     )
     .await?;
-    Ok(StoreAndBroadcastPcztsResult {
-        txids: result.txids,
-        status: result.status,
-        broadcasted_count: result.broadcasted_count,
-        total_count: result.total_count,
-        message: result.message,
-        notices: api_broadcast_notices(result.notices),
-    })
+    Ok(result.into())
 }
 
 /// Computes the stable transaction ID before a finalized PCZT crosses the

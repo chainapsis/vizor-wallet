@@ -12925,6 +12925,83 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  for (final payMode in [false, true]) {
+    testWidgets(
+      'private Vault deposit only offers in-wallet funding (Pay=$payMode)',
+      (tester) async {
+        final intent = _persistedIntent(
+          id: 't1live-deposit',
+          txHash: null,
+          status: SwapIntentStatus.awaitingDeposit,
+        ).copyWith(privateAddress: true, payMode: payMode);
+        await restoreVaultSwap(
+          tester,
+          sessionStore: _FakeSwapPersistenceStore(initialIntents: [intent]),
+          service: _FakeVaultDepositService(),
+          swapProvider: awaitingDepositProvider(),
+        );
+        expect(find.text('Deposit ZEC'), findsOneWidget);
+        final card = find.byKey(const ValueKey('swap_private_deposit_card'));
+        final icon = tester.widget<SwapAssetIcon>(
+          find.descendant(of: card, matching: find.byType(SwapAssetIcon)),
+        );
+        expect(icon.asset, SwapAsset.zec);
+        expect(
+          find.descendant(
+            of: card,
+            matching: find.text(testL10n.swapDepositPrivateGuidance),
+          ),
+          findsOneWidget,
+        );
+        final button = find.byKey(
+          const ValueKey('swap_deposit_confirm_button'),
+        );
+        expect(
+          tester.getTopLeft(button).dy - tester.getBottomLeft(card).dy,
+          AppSpacing.lg,
+        );
+        expect(find.text(intent.sellAmount), findsOneWidget);
+        expect(find.text(intent.id), findsNothing);
+        expect(
+          find.byKey(const ValueKey('swap_activity_deposit_qr_panel')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('swap_deposit_details')),
+          findsNothing,
+        );
+      },
+    );
+  }
+
+  testWidgets(
+    'a restored Vault order recovers its recorded deposit without signing again',
+    (tester) async {
+      final intent = _persistedIntent(
+        id: 't1live-deposit',
+        txHash: null,
+        status: SwapIntentStatus.awaitingDeposit,
+      );
+      final sessionStore = _FakeSwapPersistenceStore(initialIntents: [intent]);
+      final service = _FakeVaultDepositService(
+        attempts: [VaultDepositAttemptState.result],
+      );
+      await restoreVaultSwap(
+        tester,
+        sessionStore: sessionStore,
+        service: service,
+        swapProvider: awaitingDepositProvider(),
+      );
+      expect(find.byType(SwapHardwareZecDepositPageContent), findsNothing);
+      expect(
+        sessionStore.intentsFor('account-1').single.depositTxHash,
+        'vault-txid',
+      );
+      expect(service.acknowledged, [intent.id]);
+      expect(service.calls, isEmpty);
+    },
+  );
+
   testWidgets('a Vault deposit killed after its broadcast restores as '
       'pending while Rust holds its attempt open', (tester) async {
     final sessionStore = _FakeSwapPersistenceStore();
@@ -12942,6 +13019,7 @@ void main() {
     // network and its result never came back.
     expect(firstRun.attemptChecks, ['t1live-deposit']);
     expect(firstRun.calls, ['propose', 'open', 'broadcast']);
+    expect(find.byType(SwapHardwareZecDepositPageContent), findsNothing);
 
     // The process dies: only the saved intent and Rust's attempt survive.
     await tester.pumpWidget(const SizedBox.shrink());
@@ -15503,7 +15581,11 @@ class _FakeVaultDepositService implements SwapVaultDepositService {
   }
 
   @override
-  VaultPaymentOpener opener(SwapVaultDeposit deposit) => (_) async {
+  VaultPaymentOpener opener(
+    SwapVaultDeposit deposit, {
+    required String intentId,
+  }) => (_) async {
+    expect(intentId, 't1live-deposit');
     calls.add('open');
     return _FakeVaultPayment();
   };

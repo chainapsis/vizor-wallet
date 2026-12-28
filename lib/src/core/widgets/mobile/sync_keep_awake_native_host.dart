@@ -21,6 +21,21 @@ class SyncKeepAwakeNativeHost extends ConsumerStatefulWidget {
     super.key,
   });
 
+  /// Both the native switch and the privacy timer observe this hold.
+  static Future<T> keepAwakeDuring<T>(
+    BuildContext context,
+    Future<T> Function() operation,
+  ) {
+    final host = context
+        .findAncestorStateOfType<_SyncKeepAwakeNativeHostState>();
+    if (host == null || kAppFormFactor != AppFormFactor.mobile) {
+      return operation();
+    }
+    return host.ref
+        .read(vaultSigningKeepAwakeProvider.notifier)
+        .during(operation);
+  }
+
   final Widget child;
   final NativeScreenAwakeBridge bridge;
   final List<Duration> retryDelays;

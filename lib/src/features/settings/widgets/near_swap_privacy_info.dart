@@ -22,6 +22,9 @@ enum NearSwapPrivacyDescription {
   /// The setting is on.
   on,
 
+  /// Vault must also allow signing for one-time addresses.
+  vault,
+
   /// The setting is off and could be turned on. Swaps then use a fresh address
   /// of the wallet.
   off,
@@ -35,6 +38,7 @@ enum NearSwapPrivacyDescription {
   /// The subtitle in the display language.
   String text(AppLocalizations l10n) => switch (this) {
     NearSwapPrivacyDescription.on => l10n.settingsNearSwapPrivacyOn,
+    NearSwapPrivacyDescription.vault => l10n.settingsNearSwapPrivacyVault,
     NearSwapPrivacyDescription.off => l10n.settingsNearSwapPrivacyOff,
     NearSwapPrivacyDescription.unknown => l10n.settingsNearSwapPrivacyUnknown,
     NearSwapPrivacyDescription.hardware => l10n.settingsNearSwapPrivacyHardware,
@@ -59,12 +63,14 @@ final nearSwapPrivacySettingProvider = Provider<NearSwapPrivacySetting?>((ref) {
   if (!ref.watch(nearSwapPrivacySettingAvailableProvider)) return null;
   final enabled = ref.watch(nearSwapPrivacyProvider);
   final account = ref.watch(accountProvider).value?.activeAccount;
+  final signer = account == null
+      ? null
+      : SignerCapabilities.of(
+          account,
+          network: ref.watch(rpcEndpointProvider).networkName,
+        );
   final available =
-      account != null &&
-      SignerCapabilities.of(
-        account,
-        network: ref.watch(rpcEndpointProvider).networkName,
-      ).allows(SignerCapability.privateSwap);
+      signer != null && signer.allows(SignerCapability.privateSwap);
   return (
     enabled: enabled ?? false,
     available: available,
@@ -72,9 +78,11 @@ final nearSwapPrivacySettingProvider = Provider<NearSwapPrivacySetting?>((ref) {
         ? NearSwapPrivacyDescription.hardware
         : enabled == null
         ? NearSwapPrivacyDescription.unknown
-        : enabled
-        ? NearSwapPrivacyDescription.on
-        : NearSwapPrivacyDescription.off,
+        : !enabled
+        ? NearSwapPrivacyDescription.off
+        : signer.isUsableVault
+        ? NearSwapPrivacyDescription.vault
+        : NearSwapPrivacyDescription.on,
     transition: ref.watch(nearSwapPrivacyTransitionProvider),
     checkingPastSwaps:
         enabled == true && available && ref.watch(swapPastSwapsCheckProvider),

@@ -27,7 +27,7 @@ Future<VaultDepositAttempt> vaultDepositAttempt({
   intentId: intentId,
 );
 
-/// Closes a Vault deposit attempt whose result the swap intent recorded.
+/// Marks the deposit result recorded while retaining the order guard.
 Future<void> acknowledgeVaultDeposit({
   required String dbPath,
   required String network,
@@ -48,6 +48,7 @@ Future<VaultPayment> prepareVaultPayment({
   required BigInt proposalId,
   required String sendFlowId,
   required VaultRequestQrProfile qrProfile,
+  String? depositIntentId,
 }) => RustLib.instance.api.crateApiVaultSendPrepareVaultPayment(
   dbPath: dbPath,
   lightwalletdUrl: lightwalletdUrl,
@@ -56,6 +57,7 @@ Future<VaultPayment> prepareVaultPayment({
   proposalId: proposalId,
   sendFlowId: sendFlowId,
   qrProfile: qrProfile,
+  depositIntentId: depositIntentId,
 );
 
 /// Builds the one Immediate Ironwood migration transaction for the approved
@@ -95,11 +97,8 @@ abstract class VaultPayment implements RustOpaqueInterface {
     String? outputParamsPath,
   });
 
-  /// Broadcasts a swap or Pay deposit for `intent_id`. Before the first
-  /// attempt the wallet database records the prepared transaction against
-  /// the intent and retains its inputs, in one transaction; the attempt
-  /// stays open until [`acknowledge_vault_deposit`] or
-  /// [`vault_deposit_attempt`] closes it. An error coded
+  /// Broadcasts the deposit checkpointed when Vault signed for `intent_id`.
+  /// Its record survives acknowledgment. An error coded
   /// `RetryAfterRecovery` keeps the attempt and this payment for the same
   /// signatures to be sent again; any other error was raised before the
   /// deposit reached a node, and closes the attempt this payment holds

@@ -190,3 +190,101 @@ fn private_migration_entries_refuse_a_vault_account() {
     // Immediate migration stays available for the same account.
     prepare(&funded).unwrap().cancel().unwrap();
 }
+
+#[test]
+fn immediate_migration_uses_a_small_note_in_place_of_padding() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().to_str().unwrap();
+    let network = WalletNetwork::Test;
+    // After NU7 the second note fills a paid action. A third would cost
+    // another 1,000 zatoshi and add nothing to the Ironwood output.
+    let (uuid, _) = fund_note_values(path, Funding::Orchard, &[1_000, 2_500, 1_000]);
+    let plan = crate::wallet::sync::get_orchard_migration_immediate_plan(path, network, &uuid)
+        .unwrap()
+        .expect("two paid Orchard actions can cover the fee");
+    assert_eq!(plan.input_note_count, 2);
+    assert_eq!(plan.total_input_zatoshi, 3_500);
+    assert_eq!(plan.fee_zatoshi, 3_000);
+    assert_eq!(plan.migrated_zatoshi, 500);
+    let migration = Migration::prepare_immediate(
+        path.into(),
+        network,
+        uuid,
+        plan,
+        VaultRequestQrProfile::Mobile,
+    )
+    .unwrap();
+    assert!(!migration.request().unwrap().is_empty());
+    migration.cancel().unwrap();
+}
+
+#[test]
+fn immediate_migration_sizes_vault_requests_by_scope_and_releases_only_the_batch() {
+    use crate::wallet::sync::get_orchard_migration_immediate_plan;
+
+    assert_eq!(
+        crate::wallet::sync::tx_limits::immediate_orchard_input_limit(
+            true,
+            Some(keys::HardwareSignerKind::Vault)
+        ),
+        31
+    );
+    let mut sizes = Vec::new();
+    for pool in [Funding::Orchard, Funding::OrchardChange] {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        let (uuid, _) = fund_notes(path, pool, 70);
+        let review = || {
+            get_orchard_migration_immediate_plan(path, WalletNetwork::Test, &uuid)
+                .unwrap()
+                .unwrap()
+        };
+        let plan = review();
+        sizes.push(plan.input_note_count);
+        for profile in [
+            VaultRequestQrProfile::Mobile,
+            VaultRequestQrProfile::Desktop,
+        ] {
+            let migration = Migration::prepare_immediate(
+                path.into(),
+                WalletNetwork::Test,
+                uuid.clone(),
+                plan,
+                profile,
+            )
+            .unwrap();
+            assert!(!migration.request().unwrap().is_empty());
+            let rest = review();
+            assert_eq!(plan.input_note_count + rest.input_note_count, 70);
+            assert_eq!(
+                plan.total_input_zatoshi + rest.total_input_zatoshi,
+                70_000_000
+            );
+            migration.cancel().unwrap();
+            assert_eq!(review(), plan);
+        }
+    }
+    assert!(
+        sizes[0] < sizes[1],
+        "external notes need more space: {sizes:?}"
+    );
+    assert_eq!(sizes[1], 63);
+}
+
+#[test]
+fn deleting_an_account_with_an_open_immediate_migration_releases_the_writer() {
+    let funded = funded(1);
+    let migration = prepare(&funded).unwrap();
+    let request_id = migration.request_id().to_owned();
+    let (done, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let removed = keys::delete_account(&funded.path, WalletNetwork::Test, &funded.uuid);
+        crate::wallet::db::with_wallet_db_write_lock("test.after_delete", || ());
+        done.send(removed).unwrap();
+    });
+    result
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .unwrap()
+        .unwrap();
+    assert!(crate::wallet::sync::keystone_migration_proof_status(&request_id).is_err());
+}

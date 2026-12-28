@@ -1287,7 +1287,7 @@ pub fn existing_software_seed_account_state(
     })
 }
 
-/// The account whose viewing key `seed` derives at `account_index`, if any.
+/// The software account whose viewing key `seed` derives at `account_index`, if any.
 pub fn software_account_uuid_for_seed(
     db_path: &str,
     network: WalletNetwork,
@@ -1306,6 +1306,10 @@ pub fn software_account_uuid_for_seed(
             .get_account(id)
             .map_err(|e| format!("Failed to get account: {e}"))?
             .ok_or_else(|| format!("Account not found: {}", id.expose_uuid()))?;
+        // A Vault account of the same words has the same complete viewing key.
+        if hardware_signer_kind(account.source()).is_some() {
+            continue;
+        }
         if account
             .ufvk()
             .map(|ufvk| ufvk.encode(&network))
@@ -1602,16 +1606,15 @@ pub fn delete_account(
         crate::wallet::sync_engine::payment_checks::forget(db_path, Some(account_id));
         crate::wallet::wallet_summary_cache::evict_db(db_path);
         crate::wallet::sync::history_pages::evict_db(db_path);
-        if let Err(error) = crate::wallet::sync::discard_keystone_migration_requests_for_account(
-            account_uuid,
-            network,
-        ) {
-            log::warn!(
-                "Failed to discard Keystone migration requests after deleting account: {error}"
-            );
-        }
         Ok::<_, String>(())
     })?;
+    // After the lock: a one-step request releases its inputs through the same
+    // write lock when it is dropped.
+    if let Err(error) =
+        crate::wallet::sync::discard_keystone_migration_requests_for_account(account_uuid, network)
+    {
+        log::warn!("Failed to discard Keystone migration requests after deleting account: {error}");
+    }
     if let Err(error) = crate::wallet::sync_engine::transparent_ledger::pir::remove_companions(
         db_path,
         account_uuid,
@@ -2612,6 +2615,30 @@ mod tests {
                 "uivktest1"
             }));
         }
+    }
+
+    #[test]
+    fn software_account_lookup_skips_a_vault_with_the_same_seed() {
+        let network = WalletNetwork::Test;
+        let seed = SecretVec::new(vec![7; 32]);
+        let account = other_vault_account(network);
+        assert_eq!(
+            software_account_ufvk(network, &seed, 0)
+                .unwrap()
+                .encode(&network)
+                .unwrap(),
+            account.ufvk()
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.sqlite");
+        let path = path.to_str().unwrap();
+        let admitted = account.admit(network).unwrap();
+        import_vault_account(path, network, "Vault", &admitted, 3_500_123).unwrap();
+
+        assert_eq!(
+            software_account_uuid_for_seed(path, network, &seed, 0).unwrap(),
+            None
+        );
     }
 
     #[test]

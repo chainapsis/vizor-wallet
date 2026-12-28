@@ -447,14 +447,36 @@ void main() {
   });
 
   for (final (signer, mined) in [
-    for (final signer in ['Ledger', 'Keystone'])
+    for (final signer in ['Ledger', 'Keystone', 'Vault'])
       for (final mined in [false, true]) (signer, mined),
   ]) {
     testWidgets(
       'a queued $signer payment recovers on ${mined ? "mining" : "mempool observation"}',
       (tester) async {
         await _setDesktopViewport(tester);
-        if (signer == 'Keystone') {
+        if (signer == 'Vault') {
+          final payment = _SignedPayment()
+            ..failure = null
+            ..result = const StoreAndBroadcastPcztsResult(
+              notices: [],
+              txids: _txid,
+              status: 'broadcast_unknown',
+              broadcastedCount: 0,
+              totalCount: 1,
+            );
+          await tester.pumpWidget(
+            _harness(
+              VaultSignedReview(
+                _reviewArgs(fundingPool: 'shielded_only'),
+                kZcashDefaultNetworkName,
+                payment: payment,
+              ),
+              isHardware: true,
+            ),
+          );
+          await tester.pump();
+          await _flushBroadcast(tester);
+        } else if (signer == 'Keystone') {
           rustApi.executeResult = _executeResult(status: 'pending_broadcast');
           await tester.pumpWidget(
             _harness(
@@ -521,6 +543,63 @@ void main() {
         expect(rustApi.discardCalls, isEmpty);
       },
     );
+  }
+
+  for (final (kind, partial, guidance) in [
+    ('unknown', false, testL10n.sendBroadcastLocalRetry),
+    ('rejected', false, testL10n.sendBroadcastRejectedLocal),
+    ('unknown', true, testL10n.sendBroadcastPartial),
+  ]) {
+    testWidgets('stored Vault Quantum-Safe payment shows retry guidance '
+        '($kind, partial=$partial)', (tester) async {
+      await _setDesktopViewport(tester);
+      const diagnostic = 'raw network diagnostic';
+      final payment = _SignedPayment()
+        ..failure = null
+        ..result = StoreAndBroadcastPcztsResult(
+          notices: const [],
+          txids: partial ? '$_txid,$_secondTxid' : _txid,
+          status: partial ? 'partial_broadcast' : 'pending_broadcast',
+          broadcastedCount: partial ? 1 : 0,
+          totalCount: partial ? 2 : 1,
+          broadcastFailureKind: kind,
+          message: diagnostic,
+        );
+      final args = VaultSignedReview(
+        _reviewArgs(
+          fundingPool: 'quantum_safe_only',
+          address: partial ? _texAddress : _address,
+          addressType: partial ? 'tex' : 'unified',
+        ),
+        kZcashDefaultNetworkName,
+        payment: payment,
+      );
+      await tester.pumpWidget(_harness(args, isHardware: true));
+      await tester.pump();
+      await _flushBroadcast(tester);
+      expect(find.text(guidance), findsOneWidget);
+      expect(find.textContaining(diagnostic), findsNothing);
+      expect(_sendStatusTerminal(tester), isFalse);
+
+      final evidence = ProviderScope.containerOf(
+        tester.element(find.byType(MaterialApp)),
+        listen: false,
+      ).read(pendingActivityEvidenceProvider.notifier);
+      if (partial) {
+        evidence.observe(accountUuid: args.proposalAccountUuid, txids: [_txid]);
+        await tester.pump();
+        expect(find.text(guidance), findsOneWidget);
+      }
+      evidence.observe(
+        accountUuid: args.proposalAccountUuid,
+        txids: [partial ? _secondTxid : _txid],
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(guidance), findsNothing);
+      expect(find.text('Sent successfully'), findsOneWidget);
+      expect(_sendStatusTerminal(tester), isTrue);
+    });
   }
 
   testWidgets('pending consolidation returns without dropping the stored tx', (
@@ -2501,6 +2580,13 @@ RpcEndpointConfig _fixedRpcEndpoint(String networkName) {
 }
 
 class _SignedPayment implements VaultPayment {
+  StoreAndBroadcastPcztsResult result = const StoreAndBroadcastPcztsResult(
+    notices: [],
+    txids: _txid,
+    status: 'broadcasted',
+    broadcastedCount: 1,
+    totalCount: 1,
+  );
   int calls = 0;
   int cancels = 0;
   ApiWalletErrorCode? failure = ApiWalletErrorCode.retryAfterRecovery;
@@ -2515,13 +2601,7 @@ class _SignedPayment implements VaultPayment {
     if (failure case final code?) {
       throw ApiWalletError(code: code, message: 'retry after sync');
     }
-    return const StoreAndBroadcastPcztsResult(
-      notices: [],
-      txids: _txid,
-      status: 'broadcasted',
-      broadcastedCount: 1,
-      totalCount: 1,
-    );
+    return result;
   }
 
   @override

@@ -3284,7 +3284,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ledgerFailureMsgMigrationTooLarge =>
-      'This migration step is too large for your Ledger to sign. Vizor can’t split it yet.';
+      'This migration transaction is too large for your Ledger to sign.';
 
   @override
   String get ledgerFailureMsgOpenZcash => 'Open the Zcash app on your Ledger.';
@@ -4390,7 +4390,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationHowFrozenBody =>
-      'A one-time migration to Ironwood is required to spend your existing shielded balance.';
+      'You need to migrate your existing shielded balance to Ironwood before you can spend it.';
 
   @override
   String get migrationHowFrozenTitle =>
@@ -4457,7 +4457,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String migrationImmediateTradeoffBody(String amount, String highlight) {
-    return 'Crosses in one visible step — your $amount and timing are $highlight.';
+    return 'The amount ($amount) and timing of this transaction are public and $highlight.';
   }
 
   @override
@@ -4474,6 +4474,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationImmediateTradeoffTitle => 'Privacy trade-off';
+
+  @override
+  String get migrationImmediateTransactionTime => 'Est. transaction time';
 
   @override
   String get migrationImmediateUnavailable => 'Unavailable';
@@ -5176,7 +5179,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String migrationMobileOptionImmediateBody(String estimate) {
-    return 'Migrates your entire balance in one batch. Fast ($estimate) but less private.';
+    return 'Fast ($estimate per transaction) but less private. You may need to approve several transactions.';
   }
 
   @override
@@ -5647,7 +5650,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationOptionImmediateBody =>
-      'Migrates your entire balance in one batch. Fast but less private.';
+      'Fast but less private. You may need to approve more than one transaction.';
 
   @override
   String get migrationOptionPrivate => 'Private';
@@ -11006,6 +11009,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Vizor couldn\'t read your saved choice. Set it again to swap.';
 
   @override
+  String get settingsNearSwapPrivacyVault =>
+      'Swaps use one-time Zcash addresses. To spend payouts and refunds, turn on One-time address signing in Vizor Vault under Settings > Experimental.';
+
+  @override
   String get settingsNewBadge => 'New';
 
   @override
@@ -12330,6 +12337,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get swapDepositOneTimeAddress => 'One-time address';
+
+  @override
+  String get swapDepositPrivateGuidance =>
+      'Use this wallet to receive refunds.';
 
   @override
   String get swapDepositRecoveryHelp => 'What if I deposit incorrectly?';

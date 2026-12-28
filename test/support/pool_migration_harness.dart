@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +24,7 @@ import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 import '../fakes/fake_sync_notifier.dart';
+import 'wallet_path_read_blocker.dart';
 
 const poolMigrationTestCrossing = PoolCrossing.saplingToIronwood;
 
@@ -127,6 +129,34 @@ class PoolMigrationHarness {
   }
 
   bool askForParams = false;
+
+  /// Give the real parameter check an isolated wallet directory.
+  void installParams({bool missing = false, bool blockDownload = false}) {
+    final root = Directory.systemTemp.createTempSync('pool_migration_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    WalletPathReadBlocker().complete(root.path);
+    if (blockDownload) {
+      // Force directory creation to fail before any network access.
+      File('${root.path}/sapling_params').createSync();
+      return;
+    }
+    if (missing) return;
+    final dir = Directory('${root.path}/sapling_params')..createSync();
+    for (final name in ['spend', 'output']) {
+      File('${dir.path}/sapling-$name.params').createSync();
+    }
+  }
+
+  /// Let the support directory IO finish for each batch.
+  Future<void> settleVault(WidgetTester tester, bool Function() done) async {
+    for (var i = 0; i < 100 && !done(); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 25));
+    }
+    await tester.pumpAndSettle();
+  }
 
   Future<void> pump(WidgetTester tester, {String? location}) async {
     router = GoRouter(

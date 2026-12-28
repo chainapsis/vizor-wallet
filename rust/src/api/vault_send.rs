@@ -16,6 +16,9 @@ use zeroize::Zeroizing;
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct VaultPayment {
+    // Short synchronous operations take this before inner. Cancellation
+    // waits here, never on the async owner held through a network send.
+    preparation: std::sync::Mutex<()>,
     inner: Mutex<Option<Payment>>,
     profile: VaultRequestQrProfile,
 }
@@ -99,7 +102,7 @@ pub async fn vault_deposit_attempt(
     )
 }
 
-/// Closes a Vault deposit attempt whose result the swap intent recorded.
+/// Marks the deposit result recorded while retaining the order guard.
 pub fn acknowledge_vault_deposit(
     db_path: String,
     network: String,
@@ -121,8 +124,9 @@ pub async fn prepare_vault_payment(
     proposal_id: u64,
     send_flow_id: String,
     qr_profile: VaultRequestQrProfile,
+    deposit_intent_id: Option<String>,
 ) -> Result<VaultPayment, String> {
-    let payment = Payment::prepare(
+    let mut payment = Payment::prepare(
         db_path,
         &lightwalletd_url,
         &network,
@@ -132,7 +136,11 @@ pub async fn prepare_vault_payment(
         qr_profile,
     )
     .await?;
+    if let Some(intent_id) = deposit_intent_id {
+        payment.bind_deposit(intent_id)?;
+    }
     Ok(VaultPayment {
+        preparation: std::sync::Mutex::new(()),
         inner: Mutex::new(Some(payment)),
         profile: qr_profile,
     })
@@ -165,6 +173,7 @@ pub fn prepare_vault_immediate_migration(
         qr_profile,
     )?;
     Ok(VaultPayment {
+        preparation: std::sync::Mutex::new(()),
         inner: Mutex::new(Some(Payment::Migration(migration))),
         profile: qr_profile,
     })
@@ -197,6 +206,7 @@ impl VaultPayment {
     /// status (`get_keystone_proof_status`).
     #[flutter_rust_bridge::frb(sync)]
     pub fn migration_request_id(&self) -> Result<String, String> {
+        let _preparing = self.preparation.try_lock().map_err(|_| BUSY)?;
         let owner = self.inner.try_lock().map_err(|_| BUSY)?;
         match owner.as_ref() {
             Some(Payment::Migration(migration)) => Ok(migration.request_id().to_string()),
@@ -206,6 +216,7 @@ impl VaultPayment {
     }
 
     pub fn request(&self) -> Result<VaultRoundPlan, String> {
+        let _preparing = self.preparation.try_lock().map_err(|_| BUSY)?;
         let slot = self.inner.try_lock().map_err(|_| BUSY)?;
         let payment = slot.as_ref().ok_or(CLOSED)?;
         let request = payment.request()?;
@@ -236,6 +247,7 @@ impl VaultPayment {
         response: Option<Vec<u8>>,
     ) -> Result<bool, String> {
         let response = response.map(Zeroizing::new);
+        let _preparing = self.preparation.try_lock().map_err(|_| BUSY)?;
         let mut slot = self.inner.try_lock().map_err(|_| BUSY)?;
         let payment = slot.as_mut().ok_or(CLOSED)?;
         let response = match response {
@@ -249,6 +261,7 @@ impl VaultPayment {
 
     /// Recovery records these before the first broadcast attempt.
     pub fn prepared_transactions(&self) -> Result<Vec<VaultPreparedTransaction>, String> {
+        let _preparing = self.preparation.try_lock().map_err(|_| BUSY)?;
         let slot = self.inner.try_lock().map_err(|_| BUSY)?;
         let payment = slot.as_ref().ok_or(CLOSED)?;
         Ok(payment
@@ -262,6 +275,7 @@ impl VaultPayment {
     }
 
     pub fn cancel(&self) -> Result<(), String> {
+        let _preparing = self.preparation.lock().map_err(|_| BUSY)?;
         cancel_slot(&self.inner, Payment::cancel)
     }
 
@@ -281,21 +295,11 @@ impl VaultPayment {
                 .await
         })
         .await?;
-        Ok(StoreAndBroadcastPcztsResult {
-            txids: result.txids,
-            status: result.status,
-            broadcasted_count: result.broadcasted_count,
-            total_count: result.total_count,
-            message: result.message,
-            notices: api_broadcast_notices(result.notices),
-        })
+        Ok(result.into())
     }
 
-    /// Broadcasts a swap or Pay deposit for `intent_id`. Before the first
-    /// attempt the wallet database records the prepared transaction against
-    /// the intent and retains its inputs, in one transaction; the attempt
-    /// stays open until [`acknowledge_vault_deposit`] or
-    /// [`vault_deposit_attempt`] closes it. An error coded
+    /// Broadcasts the deposit checkpointed when Vault signed for `intent_id`.
+    /// Its record survives acknowledgment. An error coded
     /// `RetryAfterRecovery` keeps the attempt and this payment for the same
     /// signatures to be sent again; any other error was raised before the
     /// deposit reached a node, and closes the attempt this payment holds
@@ -315,7 +319,7 @@ impl VaultPayment {
             .inner
             .try_lock()
             .map_err(|_| WalletFailure::from(BUSY))?;
-        let payment = slot.take().ok_or_else(|| WalletFailure::from(CLOSED))?;
+        let mut payment = slot.take().ok_or_else(|| WalletFailure::from(CLOSED))?;
         let result = match payment
             .broadcast_deposit(
                 &lightwalletd_url,
@@ -331,14 +335,7 @@ impl VaultPayment {
                 return Err(error.into());
             }
         };
-        Ok(StoreAndBroadcastPcztsResult {
-            txids: result.txids,
-            status: result.status,
-            broadcasted_count: result.broadcasted_count,
-            total_count: result.total_count,
-            message: result.message,
-            notices: api_broadcast_notices(result.notices),
-        })
+        Ok(result.into())
     }
 }
 
@@ -348,10 +345,10 @@ impl VaultPayment {
 // single-use handoff in broadcast_deposit instead.
 async fn broadcast_slot<T, R>(
     slot: &Mutex<Option<T>>,
-    send: impl AsyncFnOnce(&T) -> Result<R, WalletFailure>,
+    send: impl AsyncFnOnce(&mut T) -> Result<R, WalletFailure>,
 ) -> Result<R, WalletFailure> {
     let mut owner = slot.try_lock().map_err(|_| BUSY)?;
-    let result = send(owner.as_ref().ok_or(CLOSED)?).await?;
+    let result = send(owner.as_mut().ok_or(CLOSED)?).await?;
     owner.take();
     Ok(result)
 }
@@ -378,6 +375,33 @@ pub(crate) fn retained_test_request(payment: &VaultPayment) -> Zeroizing<Vec<u8>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancel_waits_for_preparation_but_never_for_a_send() {
+        use std::{sync::mpsc, time::Duration};
+        let payment = VaultPayment {
+            preparation: std::sync::Mutex::new(()),
+            inner: Mutex::new(None),
+            profile: VaultRequestQrProfile::Mobile,
+        };
+        std::thread::scope(|scope| {
+            let preparing = payment.preparation.lock().unwrap();
+            let slot = payment.inner.try_lock().unwrap();
+            let (done, result) = mpsc::channel();
+            let owner = &payment;
+            scope.spawn(move || done.send(owner.cancel()).unwrap());
+            assert_eq!(
+                result.recv_timeout(Duration::from_millis(50)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            );
+            drop(slot);
+            drop(preparing);
+            assert_eq!(result.recv_timeout(Duration::from_secs(2)).unwrap(), Ok(()));
+        });
+        let _sending = payment.inner.try_lock().unwrap();
+        assert_eq!(payment.cancel(), Err(BUSY.into()));
+    }
+
     #[test]
     fn failed_release_keeps_the_owner_for_retry() {
         let slot = Mutex::new(Some(17));

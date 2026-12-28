@@ -124,7 +124,7 @@ use super::broadcast_notice::BroadcastNotice;
 use super::hardware_authority::{CATCH_UP_POLL, CATCH_UP_WAIT};
 use super::migration::MIN_IRONWOOD_MIGRATION_OUTPUT_ZATOSHI;
 use super::migration_wallet_ops::{
-    migration_locked_input_policy, select_spendable_orchard_v2_notes,
+    migration_locked_input_policy, select_spendable_orchard_v2_notes, OrchardReceivedNote,
 };
 use super::{
     consume_stored_proposal, finish_stored_proposal, open_readonly_conn, open_wallet_db,
@@ -2835,51 +2835,13 @@ fn build_orchard_migration_immediate_pczt(
         // Held like scheduled parts: sent this close to an upgrade, it could
         // miss the last old-branch block and keep its inputs spent for weeks.
         network_upgrade::ensure_migration_can_start(&network, signed_target_height)?;
-        let orchard_notes = select_spendable_orchard_v2_notes(&db, account_id, anchor_height)?
-            .into_iter()
-            .map(|note| {
-                db.get_spendable_note(
-                    note.txid(),
-                    ShieldedPool::Orchard,
-                    note.output_index() as u32,
-                    target_height,
-                    LockFilter::Policy(&LockedInputPolicy::Exclude),
-                )
-                .map_err(|e| format!("Revalidate Immediate migration input: {e}"))
-                .map(|spendable| spendable.map(|_| note))
-            })
-            .collect::<Result<Vec<_>, String>>()?
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>();
-        let valued_notes = orchard_notes
-            .into_iter()
-            .map(|note| {
-                let value = note
-                    .note_value()
-                    .map(u64::from)
-                    .map_err(|e| format!("{e}"))?;
-                Ok((note, value))
-            })
-            .collect::<Result<Vec<_>, String>>()?;
-        let plan = immediate_migration_plan_for_values(
-            network,
-            target_height.into(),
-            valued_notes.iter().map(|(_, value)| *value),
+        let (plan, orchard_notes) = immediate_migration_batch(
+            &db, network, account_id, target_height, anchor_height,
         )?
-        .ok_or("No spendable Orchard notes are available for Immediate migration".to_string())?;
+        .ok_or("No spendable Orchard notes are available for Immediate migration")?;
         if plan != approved_plan {
             return Err(
                 "Immediate migration plan changed. Review the updated amount and fee.".to_string(),
-            );
-        }
-        let orchard_notes = valued_notes
-            .into_iter()
-            .filter_map(|(note, value)| (value > 0).then_some(note))
-            .collect::<Vec<_>>();
-        if orchard_notes.is_empty() {
-            return Err(
-                "No spendable Orchard notes are available for Immediate migration".to_string(),
             );
         }
         let locked_outputs = orchard_notes
@@ -5173,7 +5135,8 @@ fn validate_vault_payment_link_batch<NoteRef>(
             ),
         ));
     }
-    let (protocol_network, vault_branch, branch) = vault_payment_limit(network, proposal)?;
+    let (protocol_network, vault_branch, branch) =
+        vault_payment_limit(network, proposal.min_target_height().into())?;
     let (shape, view) = vault_payment_link_batch_counts(proposal, branch)?;
     if !crate::wallet::vault::signing::policy::admits_one_payment(
         protocol_network,
@@ -5193,11 +5156,10 @@ fn vault_batch_too_large() -> WalletFailure {
     )
 }
 
-/// The SDK's policy for `network` and the proposal's consensus branch, plus
-/// the branch itself for counting the step.
-fn vault_payment_limit<NoteRef>(
+/// The SDK's policy for the target branch, plus the branch for counting actions.
+fn vault_payment_limit(
     network: WalletNetwork,
-    proposal: &Proposal<WalletFeeRule, NoteRef>,
+    target_height: BlockHeight,
 ) -> Result<
     (
         vault_protocol::NetworkId,
@@ -5211,8 +5173,7 @@ fn vault_payment_limit<NoteRef>(
         WalletNetwork::Test => vault_protocol::NetworkId::Testnet,
         WalletNetwork::Regtest => return Err("Vizor Vault does not sign on regtest".into()),
     };
-    let branch =
-        consensus::BranchId::for_height(&network, BlockHeight::from(proposal.min_target_height()));
+    let branch = consensus::BranchId::for_height(&network, target_height);
     let vault_branch = vault_core::SupportedConsensusBranch::try_from(u32::from(branch))
         .map_err(|_| format!("Vizor Vault cannot sign for consensus branch {branch:?}"))?;
     Ok((protocol_network, vault_branch, branch))
@@ -5227,7 +5188,8 @@ pub(super) fn validate_vault_ordinary_send<NoteRef>(
     db: &WalletDatabase,
     account_id: AccountUuid,
 ) -> Result<(), WalletFailure> {
-    let (protocol_network, vault_branch, branch) = vault_payment_limit(network, proposal)?;
+    let (protocol_network, vault_branch, branch) =
+        vault_payment_limit(network, proposal.min_target_height().into())?;
     for step_index in 0..proposal.steps().len() {
         let (shape, view) = vault_payment_counts(proposal, step_index, branch, &mut |address| {
             crate::wallet::sync::vault_send::transparent_keys::own_key(

@@ -121,6 +121,9 @@ class _IronwoodMigrationPrepareScreenState
       data: (status) {
         if (_routeShouldResumeMigration(status)) {
           _go('/migration/private/status');
+        } else if (status.phase == kIronwoodMigrationReadyImmediatePhase &&
+            inputs.orchardBalance > BigInt.zero) {
+          _go('/migration/immediate/review');
         } else if (inputs.hasOrchardFunds &&
             _routeShouldStartMigration(status.phase)) {
           _go('/migration/intro');

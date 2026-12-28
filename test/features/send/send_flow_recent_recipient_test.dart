@@ -80,7 +80,8 @@ void main() {
     void Function(WidgetRef)? onRef,
   }) async {
     rustApi.status = status;
-    final nativeLedger = quantumSafe && !software && !keystone;
+    final nativeLedger =
+        quantumSafe && !software && !keystone && vaultPayment == null;
     final store = _MemoryRecentStore();
     late WidgetRef widgetRef;
     await tester.pumpWidget(
@@ -362,7 +363,7 @@ void main() {
     expect(lastOutcome?.activityTxid, _fundingTxid);
   });
 
-  for (final wallet in ['Keystone', 'software', 'Ledger']) {
+  for (final wallet in ['Keystone', 'software', 'Ledger', 'Vault']) {
     final software = wallet == 'software';
     final keystone = wallet == 'Keystone';
     testWidgets('a $wallet deposit retries on the fallback server', (
@@ -377,6 +378,7 @@ void main() {
         quantumSafe: true,
         flowKind: SendFlowKind.quantumSafeMoveIn,
         endpoint: endpoint,
+        vaultPayment: wallet == 'Vault' ? _TipRacePayment(rustApi) : null,
         onCatchUp: (ref) async {
           final switched = await ref
               .read(rpcEndpointFailoverProvider.notifier)
@@ -418,6 +420,8 @@ void main() {
           software: software,
           quantumSafe: true,
           endpoint: endpoint,
+          fromVault: wallet == 'Vault',
+          vaultPayment: wallet == 'Vault' ? _TipRacePayment(rustApi) : null,
           onCatchUp: (_) async => endpoint.selectCustomServer(),
         );
 
@@ -427,6 +431,49 @@ void main() {
         expect(rustApi.attemptUrls, [
           endpoint.initial.normalizedLightwalletdUrl,
         ]);
+      },
+    );
+  }
+
+  testWidgets('Vault never replays a tip error without a retained payment', (
+    tester,
+  ) async {
+    final payment = _TipRacePayment(rustApi, code: ApiWalletErrorCode.other);
+    rustApi.tipRaces = 1;
+    await broadcast(tester, vaultPayment: payment, fromVault: true);
+    expect(lastOutcome?.phase, SendBroadcastPhase.failed);
+    expect(lastOutcome?.canRetryBroadcast, isFalse);
+    expect(_syncSteps, isEmpty);
+    expect(rustApi.attemptUrls, hasLength(1));
+    expect(payment.cancels, 1);
+  });
+
+  testWidgets('Vault keeps a non-tip retry code for manual recovery only', (
+    tester,
+  ) async {
+    final payment = _TipRacePayment(rustApi, message: 'transport error');
+    rustApi.tipRaces = 1;
+    await broadcast(tester, vaultPayment: payment, fromVault: true);
+    expect(lastOutcome?.phase, SendBroadcastPhase.failed);
+    expect(lastOutcome?.canRetryBroadcast, isTrue);
+    expect(_syncSteps, isEmpty);
+    expect(rustApi.attemptUrls, hasLength(1));
+    expect(payment.cancels, 0);
+  });
+
+  for (final failedCatchUp in [true, false]) {
+    testWidgets(
+      'Vault retains the signed payment when retry fails (catch-up=$failedCatchUp)',
+      (tester) async {
+        final payment = _TipRacePayment(rustApi);
+        rustApi.tipRaces = 3;
+        if (failedCatchUp) _catchUpFailure = StateError('sync timed out');
+        await broadcast(tester, vaultPayment: payment, fromVault: true);
+        expect(lastOutcome?.phase, SendBroadcastPhase.failed);
+        expect(lastOutcome?.canRetryBroadcast, isTrue);
+        expect(lastOutcome?.proposalConsumed, isFalse);
+        expect(rustApi.attemptUrls, hasLength(failedCatchUp ? 1 : 3));
+        expect(payment.cancels, 0);
       },
     );
   }
@@ -679,6 +726,42 @@ class _FakeLedgerSignedOperationService
 
   @override
   Future<void> acknowledge(String operationId) async {}
+}
+
+class _TipRacePayment extends Fake implements VaultPayment {
+  _TipRacePayment(
+    this.api, {
+    this.code = ApiWalletErrorCode.retryAfterRecovery,
+    this.message = 'Sync Quantum-Safe funds before sending',
+  });
+
+  final _ProposalRustApi api;
+  final ApiWalletErrorCode code;
+  final String message;
+  int cancels = 0;
+
+  @override
+  Future<StoreAndBroadcastPcztsResult> broadcast({
+    required String lightwalletdUrl,
+    String? spendParamsPath,
+    String? outputParamsPath,
+  }) async {
+    api.attemptUrls.add(lightwalletdUrl);
+    if (api.tipRaces > 0) {
+      api.tipRaces--;
+      throw ApiWalletError(code: code, message: message);
+    }
+    return StoreAndBroadcastPcztsResult(
+      notices: const [],
+      txids: _fundingTxid,
+      status: 'broadcasted',
+      broadcastedCount: 1,
+      totalCount: 1,
+    );
+  }
+
+  @override
+  Future<void> cancel() async => cancels++;
 }
 
 class _RefusedVaultPayment extends Fake implements VaultPayment {
