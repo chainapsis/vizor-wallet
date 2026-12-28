@@ -581,9 +581,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityTitleMigrated => '已迁移到 Ironwood';
 
   @override
-  String get activityTitleMigrating => '正在迁移到 Ironwood...';
-
-  @override
   String get activityTitleMigratingVerb => '正在迁移到 Ironwood';
 
   @override
@@ -2436,6 +2433,40 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get incomingLinkPaymentBusy => '请先完成或取消当前操作，再打开此收款请求。';
+
+  @override
+  String keySwitchBody(String amount) {
+    return '你的 $amount 仍由旧密钥持有。新的抗量子密钥来自同一助记词，无需重新备份。资金转移前，你会先查看迁移计划。';
+  }
+
+  @override
+  String get keySwitchDone => '已迁移到新密钥';
+
+  @override
+  String get keySwitchFrom => '旧密钥';
+
+  @override
+  String get keySwitchNewKeys => '新密钥';
+
+  @override
+  String get keySwitchOldKeys => '旧密钥';
+
+  @override
+  String get keySwitchPending => '正在迁移到新密钥';
+
+  @override
+  String get keySwitchShareKeys => '共享 Keystone 的新密钥';
+
+  @override
+  String keySwitchSubmittedBody(String amount) {
+    return '$amount 正在转移到你的新密钥。';
+  }
+
+  @override
+  String get keySwitchTagline => '转移资金后即可继续使用。';
+
+  @override
+  String get keySwitchTitle => 'Zcash 启用了新密钥';
 
   @override
   String get keyringLockedBody =>
@@ -8060,6 +8091,12 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get poolMigrationPrivateBody => '区块链上只会显示手续费和迁移时间。';
+
+  @override
+  String get poolMigrationPrivateTitle => '迁移金额不会公开';
+
+  @override
   String poolMigrationPublicBody(String amount) {
     return '$amount 和迁移时间会显示在区块链上，可能与你的钱包关联。';
   }
@@ -9020,6 +9057,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendErrorNetwork => '网络错误。请检查网络连接后重试。';
+
+  @override
+  String get sendErrorNewKeysShieldedOnly => '新密钥目前只能向隐私地址付款。请向收款方索取统一地址。';
 
   @override
   String get sendErrorPartiallySent => '此交易的部分内容已发送。重试前，请在“活动记录”中查看已完成的部分。';

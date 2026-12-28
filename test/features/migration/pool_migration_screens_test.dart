@@ -243,6 +243,19 @@ void main() {
       expect(harness.discarded, [BigInt.one]);
     });
 
+    testWidgets('goes back to the review after a cancel on the Keystone', (
+      tester,
+    ) async {
+      harness.outcomes = [
+        PoolMigrationHarness.outcome(SendBroadcastPhase.aborted),
+      ];
+      await approve(tester);
+      await tester.pumpAndSettle();
+      expect(harness.discarded, [BigInt.one]);
+      expect(harness.reviews, 2);
+      expect(tester.widget<AppButton>(confirm).onPressed, isNotNull);
+    });
+
     testWidgets('releases the notes when the screen closes first', (
       tester,
     ) async {

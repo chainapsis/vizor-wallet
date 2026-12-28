@@ -20,8 +20,11 @@ const _crossing = PoolCrossing.saplingToIronwood;
 const _mobile = kAppFormFactor == AppFormFactor.mobile;
 
 /// 3.067 ZEC, in one transaction or three.
-PoolMigrationPlan _plan(int batches) => PoolMigrationPlan(
-  crossing: _crossing,
+PoolMigrationPlan _plan(
+  int batches, [
+  PoolCrossing crossing = _crossing,
+]) => PoolMigrationPlan(
+  crossing: crossing,
   accountUuid: 'preview-account-1',
   batches: [
     for (final zatoshi
@@ -32,6 +35,10 @@ PoolMigrationPlan _plan(int batches) => PoolMigrationPlan(
         inputZatoshi: BigInt.from(zatoshi),
         feeZatoshi: BigInt.from(6000),
         noteCount: 4,
+        // Orchard notes give their amount away in a key switch, Ironwood's don't.
+        publicZatoshi: crossing == _crossing
+            ? BigInt.from(zatoshi - 6000)
+            : BigInt.zero,
       ),
   ],
 );
@@ -53,10 +60,29 @@ Widget buildPoolMigrationHomePausedUseCase(BuildContext context) =>
 Widget buildPoolMigrationHomeBlockedUseCase(BuildContext context) =>
     _scope(blocked: true);
 
-Widget buildPoolMigrationIntroUseCase(BuildContext context) => _scope(
+Widget buildPoolMigrationIntroUseCase(BuildContext context) =>
+    _intro(_crossing);
+
+Widget buildKeySwitchHomeUseCase(BuildContext context) =>
+    _scope(crossing: PoolCrossing.oldKeysToNewKeys);
+
+Widget buildKeySwitchIntroUseCase(BuildContext context) =>
+    _intro(PoolCrossing.oldKeysToNewKeys);
+
+Widget buildKeySwitchReviewUseCase(BuildContext context) =>
+    _review(null, batches: 1, crossing: PoolCrossing.oldKeysToNewKeys);
+
+Widget buildKeySwitchSentUseCase(BuildContext context) => _review(
+  const [SendBroadcastPhase.succeeded],
+  batches: 1,
+  crossing: PoolCrossing.oldKeysToNewKeys,
+);
+
+Widget _intro(PoolCrossing crossing) => _scope(
+  crossing: crossing,
   screen: _mobile
-      ? const MobilePoolMigrationIntroScreen(crossing: _crossing)
-      : const PoolMigrationIntroScreen(crossing: _crossing),
+      ? MobilePoolMigrationIntroScreen(crossing: crossing)
+      : PoolMigrationIntroScreen(crossing: crossing),
 );
 
 Widget buildPoolMigrationReviewUseCase(BuildContext context) =>
@@ -90,6 +116,7 @@ Widget _review(
   List<SendBroadcastPhase>? outcomes, {
   int batches = 3,
   String? frozenPool,
+  PoolCrossing crossing = _crossing,
 }) {
   var sent = 0;
   Future<SendBroadcastOutcome> broadcast({
@@ -112,12 +139,13 @@ Widget _review(
 
   final screen = _mobile
       ? MobilePoolMigrationReviewScreen(
-          crossing: _crossing,
+          crossing: crossing,
           broadcast: broadcast,
         )
-      : PoolMigrationReviewScreen(crossing: _crossing, broadcast: broadcast);
+      : PoolMigrationReviewScreen(crossing: crossing, broadcast: broadcast);
   return _scope(
     batches: batches,
+    crossing: crossing,
     screen: outcomes == null ? screen : _Approve(child: screen),
   );
 }
@@ -168,23 +196,26 @@ Widget _scope({
   bool blocked = false,
   bool leavesOrchard = false,
   bool saplingOnly = false,
+  PoolCrossing crossing = _crossing,
   Widget? screen,
 }) => buildHomeCaptureScope(
   child: screen == null ? null : _PreviewRouter(child: screen),
   leavesOrchard: leavesOrchard,
   saplingOnly: saplingOnly ? _plan(batches).inputZatoshi : null,
   overrides: [
-    poolMigrationOfferProvider(_crossing).overrideWithValue(
-      blocked ? null : PoolMigrationOffer.of(_plan(batches), paused: paused),
+    poolMigrationOfferProvider(crossing).overrideWithValue(
+      blocked
+          ? null
+          : PoolMigrationOffer.of(_plan(batches, crossing), paused: paused),
     ),
     unmovablePoolBalanceProvider(
-      _crossing,
+      crossing,
     ).overrideWithValue(blocked ? BigInt.from(306700000) : null),
     poolMigrationReviewPlanProvider(
-      _crossing,
-    ).overrideWith((_) async => _plan(batches)),
+      crossing,
+    ).overrideWith((_) async => _plan(batches, crossing)),
     poolMigrationServiceProvider.overrideWithValue(const _PreviewService()),
-    poolPauseProvider(_crossing).overrideWith(() => _PreviewPause(_crossing)),
+    poolPauseProvider(crossing).overrideWith(() => _PreviewPause(crossing)),
   ],
 );
 

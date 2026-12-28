@@ -2554,6 +2554,32 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     log('AccountNotifier: active address updated for $accountUuid');
   }
 
+  /// Reads the active account's receive address again. It changes on its own
+  /// once the account's new keys take over from its old ones.
+  Future<void> refreshActiveAddress() async {
+    final accountUuid = state.value?.activeAccountUuid;
+    if (accountUuid == null) return;
+    final sessionGeneration = _storage.sessionGeneration;
+    final String address;
+    try {
+      address = await rust_wallet.getUnifiedAddress(
+        dbPath: await _getDbPath(),
+        network: await _getNetwork(),
+        accountUuid: accountUuid,
+      );
+    } catch (e) {
+      log('refreshActiveAddress: failed to get address: $e');
+      return;
+    }
+    if (!ref.mounted ||
+        ref.read(appSecurityProvider).requiresUnlock ||
+        !_storage.isSessionGenerationCurrent(sessionGeneration) ||
+        state.value?.activeAddress == address) {
+      return;
+    }
+    updateActiveAddressForAccount(accountUuid, address);
+  }
+
   /// Import a hardware wallet account using UFVK from Keystone.
   ///
   /// Keystone accounts may be the first account in the wallet. If no `Derived`

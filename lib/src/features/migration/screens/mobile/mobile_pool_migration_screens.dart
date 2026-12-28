@@ -37,7 +37,7 @@ class MobilePoolMigrationIntroScreen extends ConsumerWidget {
                   ),
                   child: plan == null
                       ? Text(
-                          l10n.poolMigrationNothing(crossing.from),
+                          l10n.poolMigrationNothing(crossing.from(l10n)),
                           textAlign: TextAlign.center,
                           style: AppTypography.bodyMedium.copyWith(
                             color: colors.text.primary,
@@ -117,7 +117,7 @@ class MobilePoolMigrationIntroScreen extends ConsumerWidget {
 class MobilePoolMigrationReviewScreen extends ConsumerStatefulWidget {
   const MobilePoolMigrationReviewScreen({
     required this.crossing,
-    this.broadcast = runSendBroadcast,
+    this.broadcast = broadcastPoolMigration,
     super.key,
   });
 
@@ -152,7 +152,10 @@ class _MobilePoolMigrationReviewScreenState
   @override
   void runEnded() {
     // The sent page plays its own, with its effect.
-    if (phase != PoolMigrationPhase.sent) unawaited(AppHaptics.sendFailure());
+    if (phase != PoolMigrationPhase.sent &&
+        phase != PoolMigrationPhase.review) {
+      unawaited(AppHaptics.sendFailure());
+    }
   }
 
   @override
@@ -190,7 +193,7 @@ class _MobilePoolMigrationReviewScreenState
     amount: review.amount,
     fee: review.fee,
     completion: review.completion,
-    tradeoffTitle: l10n.poolMigrationPublicTitle,
+    tradeoffTitle: review.tradeoffTitle,
     tradeoff: review.tradeoff,
     message: review.message,
     backLabel: stuck ? null : l10n.commonBack,
@@ -293,7 +296,7 @@ class _MobilePoolMigrationSentPage extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSpacing.s),
                   Text(
-                    l10n.migrationMobileFastSubmittedBody(amount),
+                    crossing.submitted(l10n, amount),
                     textAlign: TextAlign.center,
                     style: AppTypography.bodyMedium.copyWith(
                       color: colors.text.primary,

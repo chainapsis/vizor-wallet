@@ -35,6 +35,7 @@ PoolMigrationPlan poolMigrationTestPlan(List<int> zatoshi) => PoolMigrationPlan(
         inputZatoshi: BigInt.from(value),
         feeZatoshi: BigInt.from(4000),
         noteCount: 1,
+        publicZatoshi: BigInt.from(value - 4000),
       ),
   ],
 );
@@ -91,7 +92,10 @@ class PoolMigrationHarness {
   }) => SendBroadcastOutcome(
     phase: phase,
     txid: txid,
-    proposalConsumed: phase != SendBroadcastPhase.failed,
+    proposalConsumed: switch (phase) {
+      SendBroadcastPhase.failed || SendBroadcastPhase.aborted => false,
+      _ => true,
+    },
     frozenPool: frozenPool,
     statusMessage: phase == SendBroadcastPhase.pendingBroadcast
         ? message
@@ -131,9 +135,7 @@ class PoolMigrationHarness {
                         ? MobileMigrationBannerMark.warning
                         : MobileMigrationBannerMark.pulse,
                     background: cta.background,
-                    onTap: cta.route == null
-                        ? null
-                        : () => context.push(cta.route!),
+                    onTap: cta.onTap(context, context.push),
                   ),
               ],
             ),

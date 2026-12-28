@@ -67,24 +67,24 @@ final poolMigrationOfferProvider =
           : PoolMigrationOffer.of(plan, paused: pause != null);
     });
 
-/// What a hardware account holds in the source pool. No device signs a spend
-/// from one, so the funds can only be named, not moved.
+/// What the active account holds in the source when its hardware wallet can't
+/// sign the move, so the funds can only be named.
 final unmovablePoolBalanceProvider = Provider.family<BigInt?, PoolCrossing>((
   ref,
   crossing,
 ) {
-  final hardwareAccount = ref.watch(
+  final holder = ref.watch(
     accountProvider.select((state) {
       final account = state.value?.activeAccount;
-      return account != null && account.isHardware ? account.uuid : null;
+      return account == null || crossing.movableBy(account)
+          ? null
+          : account.uuid;
     }),
   );
-  if (hardwareAccount == null) return null;
+  if (holder == null) return null;
   final balance = ref.watch(
     syncProvider.select((value) {
-      final sync = (value.value ?? SyncState()).scopedToAccount(
-        hardwareAccount,
-      );
+      final sync = (value.value ?? SyncState()).scopedToAccount(holder);
       return crossing.spendable(sync) + crossing.pending(sync);
     }),
   );

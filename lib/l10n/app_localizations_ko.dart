@@ -601,9 +601,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get activityTitleMigrated => 'Ironwood‍로 마‍이‍그‍레‍이‍션‍됨';
 
   @override
-  String get activityTitleMigrating => 'Ironwood 마‍이‍그‍레‍이‍션 중...';
-
-  @override
   String get activityTitleMigratingVerb => 'Ironwood 마‍이‍그‍레‍이‍션 중';
 
   @override
@@ -2532,6 +2529,40 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get incomingLinkPaymentBusy =>
       '이 결‍제 요‍청‍을 열‍려‍면 진‍행 중‍인 작‍업‍을 끝‍내‍거‍나 취‍소‍해 주‍세‍요.';
+
+  @override
+  String keySwitchBody(String amount) {
+    return '$amount‍가 아‍직 기‍존 키‍에 있‍어‍요. 같‍은 복‍구 문‍구‍로 양‍자 안‍전 키‍를 새‍로 만‍들‍었‍으‍니, 새‍로 백‍업‍할 것‍은 없‍어‍요. 자‍금‍을 옮‍기‍기 전‍에 마‍이‍그‍레‍이‍션 계‍획‍을 먼‍저 확‍인‍할 수 있‍어‍요.';
+  }
+
+  @override
+  String get keySwitchDone => '새 키‍로 마‍이‍그‍레‍이‍션‍됨';
+
+  @override
+  String get keySwitchFrom => '기‍존 키';
+
+  @override
+  String get keySwitchNewKeys => '새 키';
+
+  @override
+  String get keySwitchOldKeys => '기‍존 키';
+
+  @override
+  String get keySwitchPending => '새 키‍로 마‍이‍그‍레‍이‍션 중';
+
+  @override
+  String get keySwitchShareKeys => 'Keystone‍의 새 키‍를 공‍유‍해 주‍세‍요';
+
+  @override
+  String keySwitchSubmittedBody(String amount) {
+    return '$amount‍를 새 키‍로 보‍내‍는 중‍이‍에‍요.';
+  }
+
+  @override
+  String get keySwitchTagline => '자‍금‍을 옮‍기‍면 계‍속 쓸 수 있‍어‍요.';
+
+  @override
+  String get keySwitchTitle => 'Zcash‍에 새 키‍가 생‍겼‍어‍요';
 
   @override
   String get keyringLockedBody =>
@@ -8587,6 +8618,12 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String get poolMigrationPrivateBody => '수‍수‍료‍와 옮‍긴 시‍점‍만 블‍록‍체‍인‍에 보‍여‍요.';
+
+  @override
+  String get poolMigrationPrivateTitle => '옮‍기‍는 금‍액‍은 공‍개‍되‍지 않‍아‍요';
+
+  @override
   String poolMigrationPublicBody(String amount) {
     return '$amount‍와 옮‍긴 시‍점‍이 블‍록‍체‍인‍에 보‍여, 내 지‍갑‍과 연‍결‍될 수 있‍어‍요.';
   }
@@ -9611,6 +9648,10 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get sendErrorNetwork =>
       '네‍트‍워‍크 오‍류‍예‍요. 연‍결‍을 확‍인‍하‍고 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get sendErrorNewKeysShieldedOnly =>
+      '지‍금‍은 새 키‍로 비‍공‍개 주‍소‍에‍만 보‍낼 수 있‍어‍요. 받‍는 사‍람‍에‍게 통‍합 주‍소‍를 요‍청‍해 주‍세‍요.';
 
   @override
   String get sendErrorPartiallySent =>

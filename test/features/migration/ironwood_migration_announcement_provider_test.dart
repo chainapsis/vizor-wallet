@@ -331,6 +331,29 @@ void main() {
     expect(ledger.first, isTrue);
   });
 
+  test('leaves Orchard funds to the key switch from NU9', () async {
+    final container = _container(
+      ironwoodActiveAtTip: true,
+      syncState: _readySyncState().copyWith(
+        oldKeys: rust_sync.OldKeysBalance(
+          spendable: BigInt.from(1_095_000),
+          pending: BigInt.zero,
+          switched: false,
+        ),
+      ),
+    );
+    addTearDown(container.dispose);
+
+    await _settleCoreProviders(container);
+    final state = await container.read(ironwoodHomeMigrationCtaProvider.future);
+
+    expect(state.visible, isFalse);
+    expect(
+      container.read(ironwoodHomeBalancePresentationProvider),
+      IronwoodHomeBalancePresentationMode.allShielded,
+    );
+  });
+
   test('home CTA shows start when migration is ready', () async {
     final container = _container(ironwoodActiveAtTip: true);
     addTearDown(container.dispose);

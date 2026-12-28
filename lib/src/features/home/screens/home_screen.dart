@@ -1271,9 +1271,7 @@ class _HomeDesktopPane extends StatelessWidget {
                               stopped: cta.warns,
                               background: cta.background,
                               animateIndicator: animateMigrationCta,
-                              onTap: cta.route == null
-                                  ? null
-                                  : () => context.go(cta.route!),
+                              onTap: cta.onTap(context, context.go),
                             ),
                           ),
                         ],

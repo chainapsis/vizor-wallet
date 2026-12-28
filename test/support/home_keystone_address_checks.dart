@@ -90,9 +90,9 @@ void registerHomeKeystoneAddressChecks(
     await tester.tap(setup);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    final request = tester.widget<KeystoneBonsaiKeysDialog>(
-      find.byType(KeystoneBonsaiKeysDialog),
-    );
+    final request = tester
+        .widget<KeystoneBonsaiKeysDialog>(find.byType(KeystoneBonsaiKeysDialog))
+        .args;
     expect(request.accountUuid, 'account-1');
     expect(request.first, ['ur:zcash-pczt/test']);
     await tester.tap(

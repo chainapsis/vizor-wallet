@@ -620,9 +620,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityTitleMigrated => 'Migrated to Ironwood';
 
   @override
-  String get activityTitleMigrating => 'Migrating to Ironwood...';
-
-  @override
   String get activityTitleMigratingVerb => 'Migrating to Ironwood';
 
   @override
@@ -2562,6 +2559,40 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get incomingLinkPaymentBusy =>
       'Finish or cancel your current task to open this payment request.';
+
+  @override
+  String keySwitchBody(String amount) {
+    return 'Your $amount is still held by your old keys. Your new quantum-safe keys come from the same secret passphrase, so there\'s nothing new to back up. You\'ll review the migration plan before any funds move.';
+  }
+
+  @override
+  String get keySwitchDone => 'Migrated to new keys';
+
+  @override
+  String get keySwitchFrom => 'old keys';
+
+  @override
+  String get keySwitchNewKeys => 'New keys';
+
+  @override
+  String get keySwitchOldKeys => 'Old keys';
+
+  @override
+  String get keySwitchPending => 'Migrating to new keys';
+
+  @override
+  String get keySwitchShareKeys => 'Share your Keystone\'s new keys';
+
+  @override
+  String keySwitchSubmittedBody(String amount) {
+    return '$amount is on its way to your new keys.';
+  }
+
+  @override
+  String get keySwitchTagline => 'Move your funds to keep using them.';
+
+  @override
+  String get keySwitchTitle => 'Zcash has new keys';
 
   @override
   String get keyringLockedBody =>
@@ -8715,6 +8746,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get poolMigrationPrivateBody =>
+      'Only the fee and the time of the move are visible on the blockchain.';
+
+  @override
+  String get poolMigrationPrivateTitle => 'The amount you move stays private';
+
+  @override
   String poolMigrationPublicBody(String amount) {
     return '$amount and the time of the move are visible on the blockchain and may be linked to your wallet.';
   }
@@ -9850,6 +9888,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sendErrorNetwork =>
       'Network error. Check your connection and try again.';
+
+  @override
+  String get sendErrorNewKeysShieldedOnly =>
+      'Your new keys can only pay shielded addresses for now. Ask the recipient for a unified address.';
 
   @override
   String get sendErrorPartiallySent =>

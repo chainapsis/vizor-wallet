@@ -4737,6 +4737,31 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     mobile: true,
   ),
   FigmaCompareScenario(
+    id: 'key-switch-home',
+    description: 'Home with funds at old keys, after NU9',
+    builder: buildKeySwitchHomeUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-intro',
+    description: 'Why funds move to new keys, and what moves',
+    builder: buildKeySwitchIntroUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-review',
+    description: 'Key switch that makes no amount public',
+    builder: buildKeySwitchReviewUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-sent',
+    description: 'Key switch submitted; desktop returns Home instead',
+    builder: buildKeySwitchSentUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
     id: 'mobile-ironwood-migration-intro',
     description: 'Mobile About Ironwood migration screen',
     builder: buildMobileIronwoodMigrationIntroUseCase,

@@ -1258,9 +1258,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                     ? MobileMigrationBannerMark.warning
                     : MobileMigrationBannerMark.pulse,
                 background: cta.background,
-                onTap: cta.route == null
-                    ? null
-                    : () => context.push(cta.route!),
+                onTap: cta.onTap(context, context.push),
               ),
             ],
             if (widget.ironwoodMigrationCta.visible) ...[

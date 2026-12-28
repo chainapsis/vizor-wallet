@@ -29,7 +29,7 @@ class PoolMigrationIntroScreen extends ConsumerWidget {
         child: plan == null
             ? Center(
                 child: Text(
-                  l10n.poolMigrationNothing(crossing.from),
+                  l10n.poolMigrationNothing(crossing.from(l10n)),
                   textAlign: TextAlign.center,
                   style: AppTypography.bodyMedium.copyWith(
                     color: colors.text.primary,
@@ -109,7 +109,7 @@ class PoolMigrationIntroScreen extends ConsumerWidget {
 class PoolMigrationReviewScreen extends ConsumerStatefulWidget {
   const PoolMigrationReviewScreen({
     required this.crossing,
-    this.broadcast = runSendBroadcast,
+    this.broadcast = broadcastPoolMigration,
     super.key,
   });
 
@@ -182,7 +182,7 @@ class _PoolMigrationReviewScreenState
         amount: review.amount,
         fee: review.fee,
         completion: review.completion,
-        tradeoffTitle: l10n.poolMigrationPublicTitle,
+        tradeoffTitle: review.tradeoffTitle,
         tradeoff: review.tradeoff,
         message: review.message,
         backLabel: stuck ? null : l10n.commonBack,

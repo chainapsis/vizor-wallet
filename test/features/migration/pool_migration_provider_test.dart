@@ -8,6 +8,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/features/keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
@@ -23,11 +24,13 @@ const _crossing = PoolCrossing.saplingToIronwood;
 const _software = 'software';
 const _other = 'other';
 const _ledger = 'ledger';
+const _keystone = 'keystone';
 
 void main() {
   late _Service service;
   late FakeSyncNotifier sync;
   late ProviderContainer container;
+  List<int>? keysRequest;
 
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
@@ -52,6 +55,9 @@ void main() {
         accountProvider.overrideWith(_Accounts.new),
         syncProvider.overrideWith(() => sync = FakeSyncNotifier(state)),
         poolMigrationServiceProvider.overrideWithValue(service),
+        keystoneNewKeysRequestProvider.overrideWith(
+          (_, _) async => keysRequest,
+        ),
         poolPauseProvider.overrideWith2(
           (crossing) => PoolPauseNotifier(
             crossing,
@@ -333,6 +339,44 @@ void main() {
     });
   });
 
+  test('asks a Keystone for its new keys once there are any', () async {
+    await launch(_state(account: _keystone), account: _keystone);
+    keysRequest = [1];
+    bool missing() => container.read(keystoneNewKeysMissingProvider);
+    container.listen(keystoneNewKeysMissingProvider, (_, _) {});
+    await settle();
+    expect(missing(), isFalse);
+
+    sync.emit(
+      _state(
+        account: _keystone,
+        oldKeys: rust_sync.OldKeysBalance(
+          spendable: BigInt.zero,
+          pending: BigInt.zero,
+          switched: false,
+        ),
+      ),
+    );
+    await settle();
+    expect(missing(), isTrue);
+
+    keysRequest = null;
+    container.invalidate(keystoneNewKeysRequestProvider(_keystone));
+    await settle();
+    expect(missing(), isFalse);
+  });
+
+  test('takes the Sapling parameters only before NU9', () {
+    const crossing = PoolCrossing.saplingToIronwood;
+    final oldKeys = rust_sync.OldKeysBalance(
+      spendable: BigInt.zero,
+      pending: BigInt.zero,
+      switched: false,
+    );
+    expect(crossing.needsSaplingParams(_state()), isTrue);
+    expect(crossing.needsSaplingParams(_state(oldKeys: oldKeys)), isFalse);
+  });
+
   test('names what a hardware account cannot move', () async {
     service.worthMoving = false;
     await launch(
@@ -371,6 +415,7 @@ class _Service extends Fake implements PoolMigrationService {
             inputZatoshi: BigInt.from(accountUuid == _other ? 70 : worth),
             feeZatoshi: BigInt.from(4),
             noteCount: 1,
+            publicZatoshi: BigInt.zero,
           ),
       ],
     );
@@ -390,7 +435,9 @@ SyncState _state({
   bool complete = true,
   bool known = true,
   List<rust_sync.TransactionInfo> transactions = const [],
+  rust_sync.OldKeysBalance? oldKeys,
 }) => SyncState(
+  oldKeys: oldKeys,
   accountUuid: account,
   hasAccountScopedData: true,
   isSyncing: syncing,
@@ -446,6 +493,13 @@ AppBootstrapState _bootstrap(String account) => AppBootstrapState(
         order: 2,
         isHardware: true,
         hardwareSignerKind: HardwareSignerKind.ledger,
+      ),
+      AccountInfo(
+        uuid: _keystone,
+        name: 'Keystone',
+        order: 3,
+        isHardware: true,
+        hardwareSignerKind: HardwareSignerKind.keystone,
       ),
     ],
     activeAccountUuid: account,

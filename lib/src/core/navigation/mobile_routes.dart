@@ -569,16 +569,12 @@ List<RouteBase> _walletRoutes() {
     ),
     GoRoute(
       path: '/keystone/share-keys',
-      pageBuilder: (context, state) {
-        final args = state.extra! as KeystoneKeyRequestArgs;
-        return _mobilePage(
-          key: state.pageKey,
-          child: KeystoneBonsaiKeysDialog(
-            accountUuid: args.accountUuid,
-            first: args.first,
-          ),
-        );
-      },
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: KeystoneBonsaiKeysDialog(
+          args: state.extra! as KeystoneKeyRequestArgs,
+        ),
+      ),
     ),
     GoRoute(
       path: '/send/keystone-sign',

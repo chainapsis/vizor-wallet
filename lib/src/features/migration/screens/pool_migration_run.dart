@@ -7,16 +7,19 @@ import 'package:go_router/go_router.dart';
 import '../../../../main.dart' show log;
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
+import '../../../providers/account_provider.dart';
 import '../../../providers/block_spacing_provider.dart';
 import '../../../providers/sync_provider.dart';
+import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../send/services/send_flow.dart';
+import '../../send/widgets/keystone_approval_dialog.dart';
 import '../models/ironwood_migration_presentation.dart';
 import '../models/pool_crossing.dart';
 import '../providers/pool_migration_provider.dart';
 import '../services/pool_migration_service.dart';
 import '../widgets/pool_migration_text.dart';
 
-/// Sends one proposed transaction; `runSendBroadcast` outside tests.
+/// Sends one proposed transaction; [broadcastPoolMigration] outside tests.
 typedef PoolMigrationBroadcast =
     Future<SendBroadcastOutcome> Function({
       required WidgetRef ref,
@@ -26,8 +29,49 @@ typedef PoolMigrationBroadcast =
       Future<bool> Function()? shouldAbort,
     });
 
+/// Sends one transaction of a move. A Keystone account approves it on the
+/// device first, and shares its new keys before the first one.
+Future<SendBroadcastOutcome> broadcastPoolMigration({
+  required WidgetRef ref,
+  required AppLocalizations l10n,
+  required SendReviewArgs args,
+  required Future<bool> Function() confirmSaplingParamsDownload,
+  Future<bool> Function()? shouldAbort,
+}) async {
+  final account = args.proposalAccountUuid;
+  KeystoneBroadcastArgs? keystone;
+  if (ref.read(accountProvider.notifier).isKeystoneAccount(account)) {
+    try {
+      keystone = await shareKeystoneNewKeys(ref.context, account)
+          ? await approveWithKeystone(ref, args)
+          : null;
+    } catch (error) {
+      log('PoolMigration: the Keystone could not be asked: $error');
+      return SendBroadcastOutcome(
+        phase: SendBroadcastPhase.failed,
+        proposalConsumed: false,
+        error: poolMigrationErrorText(l10n, error),
+      );
+    }
+    if (keystone == null) {
+      return const SendBroadcastOutcome(
+        phase: SendBroadcastPhase.aborted,
+        proposalConsumed: false,
+      );
+    }
+  }
+  return runSendBroadcast(
+    ref: ref,
+    l10n: l10n,
+    args: args,
+    keystone: keystone,
+    confirmSaplingParamsDownload: confirmSaplingParamsDownload,
+    shouldAbort: shouldAbort,
+  );
+}
+
 enum PoolMigrationPhase {
-  /// Nothing was sent yet.
+  /// Nothing was sent yet, or the user cancelled on the Keystone's screen.
   review,
   moving,
 
@@ -53,6 +97,7 @@ class PoolMigrationReview {
     required this.amount,
     required this.fee,
     required this.completion,
+    required this.tradeoffTitle,
     required this.tradeoff,
     required this.message,
     required this.step,
@@ -64,7 +109,8 @@ class PoolMigrationReview {
   final String fee;
   final String completion;
 
-  /// What the move gives away.
+  /// What the move gives away, if anything.
+  final String tradeoffTitle;
   final String tradeoff;
 
   /// Why the move cannot go on, or null.
@@ -123,6 +169,7 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       syncProvider.select((sync) => sync.value?.chainTipHeight ?? 0),
     );
     final total = plan?.batches.length ?? 0;
+    final private = plan != null && !empty && plan.publicZatoshi == BigInt.zero;
     final action = stuck || empty
         ? PoolMigrationAction.leave
         : unreadable
@@ -142,14 +189,25 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         l10n,
         ref.watch(blockSpacingProvider).fromTip(tip),
       ),
-      tradeoff: total > 1
+      tradeoffTitle: private
+          ? l10n.poolMigrationPrivateTitle
+          : l10n.poolMigrationPublicTitle,
+      tradeoff: private
+          ? l10n.poolMigrationPrivateBody
+          : total > 1
           ? l10n.poolMigrationPublicBodyMany('$total')
-          : l10n.poolMigrationPublicBody(amount),
+          : l10n.poolMigrationPublicBody(
+              plan == null || empty
+                  ? placeholder
+                  : poolMigrationAmountText(ref, plan.publicZatoshi),
+            ),
       message: switch (phase) {
         PoolMigrationPhase.queued => l10n.poolMigrationQueued,
-        PoolMigrationPhase.paused => l10n.poolMigrationRefused(crossing.from),
+        PoolMigrationPhase.paused => l10n.poolMigrationRefused(
+          crossing.from(l10n),
+        ),
         PoolMigrationPhase.failed when _reason != null => _reason,
-        _ when empty => l10n.poolMigrationNothing(crossing.from),
+        _ when empty => l10n.poolMigrationNothing(crossing.from(l10n)),
         _ when unreadable => poolMigrationErrorText(l10n, planAsync.error!),
         PoolMigrationPhase.failed => l10n.migrationErrorStart,
         _ => null,
@@ -223,6 +281,7 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           _end(PoolMigrationPhase.failed, outcome.error);
           return;
         case SendBroadcastPhase.aborted:
+          _end(PoolMigrationPhase.review);
           return;
       }
     }
@@ -236,7 +295,8 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       _reason = reason;
     });
     // What is left to move, and what it costs, may have changed.
-    if (phase == PoolMigrationPhase.failed) {
+    if (phase == PoolMigrationPhase.failed ||
+        phase == PoolMigrationPhase.review) {
       ref.invalidate(poolMigrationReviewPlanProvider(crossing));
     }
     runEnded();

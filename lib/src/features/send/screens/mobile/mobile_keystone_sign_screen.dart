@@ -200,6 +200,10 @@ class _MobileKeystoneSignScreenState
       // Leg B spends leg A's output, so its request needs the signed leg A.
       final payment = await rust_sync.bonsaiKeystoneSignRequest(
         dbPath: dbPath,
+        lightwalletdUrl: ref
+            .read(rpcEndpointFailoverProvider)
+            .current
+            .normalizedLightwalletdUrl,
         proposalId: widget.args.proposalId,
         sendFlowId: widget.args.sendFlowId,
         signedPczt: Uint8List.fromList(_rounds.signatures.first),
@@ -249,6 +253,7 @@ class _MobileKeystoneSignScreenState
     if (!widget.args.usesTexFlow && ref.read(bonsaiHardwareEnabledProvider)) {
       final request = await rust_sync.bonsaiKeystoneSignRequest(
         dbPath: dbPath,
+        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
         proposalId: widget.args.proposalId,
         sendFlowId: widget.args.sendFlowId,
       );

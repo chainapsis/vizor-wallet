@@ -2412,7 +2412,11 @@ void main() {
       await tester.pumpAndSettle();
       final result = router.push<bool>(
         '/keystone/share-keys',
-        extra: (accountUuid: 'account-1', first: const ['ur:zcash-pczt/test']),
+        extra: (
+          accountUuid: 'account-1',
+          first: const ['ur:zcash-pczt/test'],
+          answer: (List<int> _) async => null as List<String>?,
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));

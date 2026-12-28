@@ -9,7 +9,7 @@ import '../../../rust/api/pool_migration.dart' as rust_pool;
 import '../../send/services/send_flow.dart';
 import '../models/pool_crossing.dart';
 
-/// The transactions that move an account out of a pool, in sending order.
+/// The transactions of a move, in sending order.
 class PoolMigrationPlan {
   const PoolMigrationPlan({
     required this.crossing,
@@ -21,22 +21,26 @@ class PoolMigrationPlan {
   final String accountUuid;
   final List<rust_pool.PoolMigrationBatch> batches;
 
-  /// What leaves the source pool, fees included.
+  /// What leaves the source, fees included.
   BigInt get inputZatoshi =>
       batches.fold(BigInt.zero, (sum, batch) => sum + batch.inputZatoshi);
 
   BigInt get feeZatoshi =>
       batches.fold(BigInt.zero, (sum, batch) => sum + batch.feeZatoshi);
 
-  /// What arrives in the destination pool.
+  /// What arrives.
   BigInt get receivedZatoshi => inputZatoshi - feeZatoshi;
+
+  /// What anyone can read off the blockchain.
+  BigInt get publicZatoshi =>
+      batches.fold(BigInt.zero, (sum, batch) => sum + batch.publicZatoshi);
 }
 
 final poolMigrationServiceProvider = Provider<PoolMigrationService>(
   PoolMigrationService.new,
 );
 
-/// Plans a one-step move out of a closing pool and proposes its transactions.
+/// Plans a one-step move and proposes its transactions.
 /// `runSendBroadcast` sends each proposal, as it does for a payment.
 class PoolMigrationService {
   PoolMigrationService(this._ref);
@@ -81,6 +85,7 @@ class PoolMigrationService {
     rust_pool.PoolMigrationBatch batch,
   ) async {
     final sendFlowId = newSendFlowId();
+    final sync = _ref.read(syncProvider).value ?? SyncState();
     final proposal = await _ref
         .read(syncProvider.notifier)
         .runWithAuthoritativeSpendable(
@@ -104,7 +109,9 @@ class PoolMigrationService {
       addressType: 'unified',
       amountZatoshi: batch.inputZatoshi - batch.feeZatoshi,
       feeZatoshi: batch.feeZatoshi,
-      needsSaplingParams: true,
+      needsSaplingParams: plan.crossing.needsSaplingParams(
+        sync.scopedToAccount(plan.accountUuid),
+      ),
       flowKind: SendFlowKind.poolMigration,
     );
   }

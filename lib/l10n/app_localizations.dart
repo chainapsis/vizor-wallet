@@ -1131,13 +1131,7 @@ abstract class AppLocalizations {
   /// **'Migrated to Ironwood'**
   String get activityTitleMigrated;
 
-  /// Title of the mobile receipt of a pending Ironwood migration.
-  ///
-  /// In en, this message translates to:
-  /// **'Migrating to Ironwood...'**
-  String get activityTitleMigrating;
-
-  /// Title of a pending Ironwood migration activity row; the app appends an ellipsis.
+  /// Title of a pending Ironwood migration activity row or receipt; the app appends an ellipsis.
   ///
   /// In en, this message translates to:
   /// **'Migrating to Ironwood'**
@@ -4423,6 +4417,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Finish or cancel your current task to open this payment request.'**
   String get incomingLinkPaymentBusy;
+
+  /// [security] Key switch introduction, under the picture: where the funds are and why no new backup is needed. {amount} is a ZEC amount with its ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Your {amount} is still held by your old keys. Your new quantum-safe keys come from the same secret passphrase, so there\'s nothing new to back up. You\'ll review the migration plan before any funds move.'**
+  String keySwitchBody(String amount);
+
+  /// Title of an activity row or receipt for funds moved from the account's old keys to its new ones.
+  ///
+  /// In en, this message translates to:
+  /// **'Migrated to new keys'**
+  String get keySwitchDone;
+
+  /// Fills {from} in the poolMigration messages for a key switch, such as "Migrate 3 ZEC from old keys".
+  ///
+  /// In en, this message translates to:
+  /// **'old keys'**
+  String get keySwitchFrom;
+
+  /// Where a key switch moves funds: a name under its picture, in its history row and in its receipt.
+  ///
+  /// In en, this message translates to:
+  /// **'New keys'**
+  String get keySwitchNewKeys;
+
+  /// Where a key switch takes funds from: a name under its picture, in its history row and in its receipt.
+  ///
+  /// In en, this message translates to:
+  /// **'Old keys'**
+  String get keySwitchOldKeys;
+
+  /// Title of an activity row or receipt while a move to the account's new keys is pending; the app appends an ellipsis.
+  ///
+  /// In en, this message translates to:
+  /// **'Migrating to new keys'**
+  String get keySwitchPending;
+
+  /// Home banner for a Keystone account whose new keys Vizor doesn't have yet. Tapping it shows a QR code for the Keystone. Until then Vizor can't see funds at the new keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Share your Keystone\'s new keys'**
+  String get keySwitchShareKeys;
+
+  /// Mobile page shown once a key switch was sent. {amount} is a ZEC amount with its ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} is on its way to your new keys.'**
+  String keySwitchSubmittedBody(String amount);
+
+  /// Line under keySwitchTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Move your funds to keep using them.'**
+  String get keySwitchTagline;
+
+  /// Title of the key switch introduction.
+  ///
+  /// In en, this message translates to:
+  /// **'Zcash has new keys'**
+  String get keySwitchTitle;
 
   /// [security] Body of the Linux keyring screen when the system keyring is locked; mentions the keyring password prompt.
   ///
@@ -14282,6 +14336,18 @@ abstract class AppLocalizations {
   /// **'There\'s nothing to migrate from {from} right now.'**
   String poolMigrationNothing(String from);
 
+  /// [security] Under poolMigrationPrivateTitle on the migration review.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the fee and the time of the move are visible on the blockchain.'**
+  String get poolMigrationPrivateBody;
+
+  /// [security] Title of the review's note when the migration makes no amount public. Pairs with poolMigrationPublicTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'The amount you move stays private'**
+  String get poolMigrationPrivateTitle;
+
   /// [security] Privacy note on the migration review, for one transaction. {amount} includes the ticker.
   ///
   /// In en, this message translates to:
@@ -15929,6 +15995,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Network error. Check your connection and try again.'**
   String get sendErrorNetwork;
+
+  /// Error when an account that switched to its new keys pays an address without a shielded receiver. Retrying cannot help.
+  ///
+  /// In en, this message translates to:
+  /// **'Your new keys can only pay shielded addresses for now. Ask the recipient for a unified address.'**
+  String get sendErrorNewKeysShieldedOnly;
 
   /// [security] Error when part of a multi-transaction send was already broadcast; the user must check Activity before retrying to avoid paying twice.
   ///

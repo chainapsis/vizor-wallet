@@ -814,13 +814,9 @@
   "@activityTitleMigrated": {
     "description": "Title of an activity row or receipt for funds moved from Orchard to Ironwood."
   },
-  "activityTitleMigrating": "Migrating to Ironwood...",
-  "@activityTitleMigrating": {
-    "description": "Title of the mobile receipt of a pending Ironwood migration."
-  },
   "activityTitleMigratingVerb": "Migrating to Ironwood",
   "@activityTitleMigratingVerb": {
-    "description": "Title of a pending Ironwood migration activity row; the app appends an ellipsis."
+    "description": "Title of a pending Ironwood migration activity row or receipt; the app appends an ellipsis."
   },
   "activityTitleMigrationFailed": "Migration failed",
   "@activityTitleMigrationFailed": {
@@ -3373,6 +3369,56 @@
   "incomingLinkPaymentBusy": "Finish or cancel your current task to open this payment request.",
   "@incomingLinkPaymentBusy": {
     "description": "Toast shown when a payment request link is opened while the user is in the middle of a task."
+  },
+  "keySwitchBody": "Your {amount} is still held by your old keys. Your new quantum-safe keys come from the same secret passphrase, so there's nothing new to back up. You'll review the migration plan before any funds move.",
+  "@keySwitchBody": {
+    "description": "[security] Key switch introduction, under the picture: where the funds are and why no new backup is needed. {amount} is a ZEC amount with its ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "keySwitchDone": "Migrated to new keys",
+  "@keySwitchDone": {
+    "description": "Title of an activity row or receipt for funds moved from the account's old keys to its new ones."
+  },
+  "keySwitchFrom": "old keys",
+  "@keySwitchFrom": {
+    "description": "Fills {from} in the poolMigration messages for a key switch, such as \"Migrate 3 ZEC from old keys\"."
+  },
+  "keySwitchNewKeys": "New keys",
+  "@keySwitchNewKeys": {
+    "description": "Where a key switch moves funds: a name under its picture, in its history row and in its receipt."
+  },
+  "keySwitchOldKeys": "Old keys",
+  "@keySwitchOldKeys": {
+    "description": "Where a key switch takes funds from: a name under its picture, in its history row and in its receipt."
+  },
+  "keySwitchPending": "Migrating to new keys",
+  "@keySwitchPending": {
+    "description": "Title of an activity row or receipt while a move to the account's new keys is pending; the app appends an ellipsis."
+  },
+  "keySwitchShareKeys": "Share your Keystone's new keys",
+  "@keySwitchShareKeys": {
+    "description": "Home banner for a Keystone account whose new keys Vizor doesn't have yet. Tapping it shows a QR code for the Keystone. Until then Vizor can't see funds at the new keys."
+  },
+  "keySwitchSubmittedBody": "{amount} is on its way to your new keys.",
+  "@keySwitchSubmittedBody": {
+    "description": "Mobile page shown once a key switch was sent. {amount} is a ZEC amount with its ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "keySwitchTagline": "Move your funds to keep using them.",
+  "@keySwitchTagline": {
+    "description": "Line under keySwitchTitle."
+  },
+  "keySwitchTitle": "Zcash has new keys",
+  "@keySwitchTitle": {
+    "description": "Title of the key switch introduction."
   },
   "keyringLockedBody": "Vizor cannot access your system keyring. Unlock the keyring, then choose Retry. A system prompt may ask for your keyring password.",
   "@keyringLockedBody": {
@@ -11148,6 +11194,14 @@
       }
     }
   },
+  "poolMigrationPrivateBody": "Only the fee and the time of the move are visible on the blockchain.",
+  "@poolMigrationPrivateBody": {
+    "description": "[security] Under poolMigrationPrivateTitle on the migration review."
+  },
+  "poolMigrationPrivateTitle": "The amount you move stays private",
+  "@poolMigrationPrivateTitle": {
+    "description": "[security] Title of the review's note when the migration makes no amount public. Pairs with poolMigrationPublicTitle."
+  },
   "poolMigrationPublicBody": "{amount} and the time of the move are visible on the blockchain and may be linked to your wallet.",
   "@poolMigrationPublicBody": {
     "description": "[security] Privacy note on the migration review, for one transaction. {amount} includes the ticker.",
@@ -12531,6 +12585,10 @@
   "sendErrorNetwork": "Network error. Check your connection and try again.",
   "@sendErrorNetwork": {
     "description": "Error shown when the wallet could not reach the network while sending."
+  },
+  "sendErrorNewKeysShieldedOnly": "Your new keys can only pay shielded addresses for now. Ask the recipient for a unified address.",
+  "@sendErrorNewKeysShieldedOnly": {
+    "description": "Error when an account that switched to its new keys pays an address without a shielded receiver. Retrying cannot help."
   },
   "sendErrorPartiallySent": "Some parts of this transaction were sent. Open Activity to see what went through before you try again.",
   "@sendErrorPartiallySent": {

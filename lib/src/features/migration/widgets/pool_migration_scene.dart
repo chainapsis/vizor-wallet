@@ -8,8 +8,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../models/pool_crossing.dart';
 
-/// The introduction's picture as the diagram of the move: each pool's name and
-/// amount stand under the side of the picture that is that pool.
+/// The introduction's picture as the diagram of the move: the name and amount
+/// of each side stand under its side of the picture.
 class PoolMigrationScene extends StatelessWidget {
   const PoolMigrationScene({
     required this.crossing,
@@ -30,9 +30,10 @@ class PoolMigrationScene extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final colors = context.colors;
-    Widget pool(String name, Color color, CrossAxisAlignment side) => Flexible(
+    final sides = crossing.sides(l10n);
+    Widget side(String name, Color color, CrossAxisAlignment align) => Flexible(
       child: Column(
-        crossAxisAlignment: side,
+        crossAxisAlignment: align,
         children: [
           Text(name, style: AppTypography.labelLarge.copyWith(color: color)),
           const SizedBox(height: 2),
@@ -77,14 +78,14 @@ class PoolMigrationScene extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  pool(
-                    crossing.sourceLabel(l10n),
+                  side(
+                    sides.source,
                     colors.text.secondary,
                     CrossAxisAlignment.start,
                   ),
                   const SizedBox(width: AppSpacing.sm),
-                  pool(
-                    l10n.migrationPoolIronwood,
+                  side(
+                    sides.destination,
                     colors.text.positiveStrong,
                     CrossAxisAlignment.end,
                   ),

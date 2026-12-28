@@ -810,6 +810,14 @@ bool sendNeedsWalletSync(String raw) {
       lower.contains('wallet must sync');
 }
 
+/// User copy for Rust's refusal to pay an address without a shielded receiver
+/// from an account's new keys, or null for other errors.
+String? newKeysRecipientMessage(AppLocalizations l10n, Object error) =>
+    walletErrorCode(error) ==
+        rust_sync.ApiWalletErrorCode.newKeysNeedShieldedRecipient
+    ? l10n.sendErrorNewKeysShieldedOnly
+    : null;
+
 bool isSendShortfall(String lower) =>
     lower.contains('insufficient') || lower.contains('not enough');
 
@@ -828,6 +836,8 @@ String friendlyProposeSendError(
       privacyModeEnabled: privacyModeEnabled,
     );
   }
+  final newKeysRecipient = newKeysRecipientMessage(l10n, error);
+  if (newKeysRecipient != null) return newKeysRecipient;
   final raw = error.toString();
   final txLimit = parseTxLimitExceededError(raw);
   if (txLimit != null) {

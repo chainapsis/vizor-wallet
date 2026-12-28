@@ -37,7 +37,7 @@ import '../../send/widgets/send_status_content_view.dart';
 import '../../send/widgets/send_verify_address_overlay.dart';
 import '../../swap/models/swap_fiat_value_formatting.dart';
 import '../activity_row_mapper.dart'
-    show migrationSourceBalance, transactionShowsZeroAmount;
+    show migrationText, transactionShowsZeroAmount;
 import '../gift_card_activity_index.dart';
 import '../transaction_completeness.dart';
 import '../vault_activity.dart';
@@ -653,8 +653,8 @@ class _ActivityTransactionStatusScreenState
                 ? tx.expiredUnmined
                       ? context.l10n.activityTitleMigrationFailed
                       : tx.minedHeight == BigInt.zero
-                      ? context.l10n.activityTitleMigratingVerb
-                      : context.l10n.activityTitleMigrated
+                      ? migrationText(context.l10n, tx).pending
+                      : migrationText(context.l10n, tx).done
                 : context.l10n.activityTitleTransaction,
             textAlign: TextAlign.center,
             style: AppTypography.bodyLarge.copyWith(
@@ -695,12 +695,12 @@ class _ActivityTransactionStatusScreenState
               if (isMigration) ...[
                 ReviewListRow(
                   label: context.l10n.activityReceiptFrom,
-                  value: migrationSourceBalance(context.l10n, tx),
+                  value: migrationText(context.l10n, tx).from,
                   leadingIconName: AppIcons.migrationSplit,
                 ),
                 ReviewListRow(
                   label: context.l10n.commonTo,
-                  value: context.l10n.activityBalanceIronwood,
+                  value: migrationText(context.l10n, tx).to,
                   leadingIconName: AppIcons.shieldKeyhole,
                 ),
                 const ReviewWrapDivider(),

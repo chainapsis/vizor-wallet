@@ -17,6 +17,7 @@ import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_segmented_control.dart';
 import '../../rust/api/hw_demo.dart';
 import '../../services/native_screen_awake.dart';
+import '../../services/qr_bridge.dart';
 import '../../services/qr_scanner.dart';
 import '../keystone/widgets/keystone_pczt_qr_stage.dart';
 import '../keystone/widgets/keystone_signing_qr.dart';
@@ -55,18 +56,10 @@ class HwDemoScreen extends StatefulWidget {
 }
 
 class _HwDemoScreenState extends State<HwDemoScreen> {
-  /// A folder that stands in for the camera, for runs against the Keystone
-  /// simulator: the request's frames go to `vizor_out.txt`, and the frames the
-  /// simulator shows are read from `sim_out.txt`.
-  static const _bridgeDir = String.fromEnvironment('VIZOR_E2E_QR_BRIDGE_DIR');
-
   Map<String, dynamic>? _snapshot;
   String? _busy = 'Compiling the circuits';
   String? _error;
   Timer? _bridge;
-  String? _bridgeRequest;
-  DateTime _bridgeShownAt = DateTime.now();
-  String? _bridgeReply;
 
   /// How much of the Keystone's reply has been scanned, in percent. The scanner
   /// covers the panel that shows it, and doesn't rebuild with this screen.
@@ -81,11 +74,13 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
     _open();
     // The Keystone's proof and scanning it back both outlast the auto-lock.
     if (_isPhone) unawaited(const NativeScreenAwakeBridge().setEnabled(true));
-    if (_bridgeDir.isNotEmpty) {
-      _bridge = Timer.periodic(
-        const Duration(seconds: 1),
-        (_) => _pollBridge(),
-      );
+    if (qrBridgeEnabled) {
+      _bridge = watchQrBridge((frames) async {
+        final asked = _snapshot?['keystone']?['frames'] as List?;
+        if (asked == null || asked.isEmpty) return;
+        await _run('qr:${frames.join('\n')}', 'Reading the Keystone reply');
+        await _finishReply();
+      });
     }
   }
 
@@ -94,30 +89,6 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
     _bridge?.cancel();
     _scanned.dispose();
     super.dispose();
-  }
-
-  /// Writes a new request's frames to the bridge, and passes on a reply the
-  /// simulator showed after it.
-  Future<void> _pollBridge() async {
-    final keystone = _snapshot?['keystone'] as Map<String, dynamic>?;
-    final frames = (keystone?['frames'] as List?)?.join('\n') ?? '';
-    if (_busy != null || frames.isEmpty) return;
-    if (frames != _bridgeRequest) {
-      await File('$_bridgeDir/vizor_out.txt').writeAsString('$frames\n');
-      _bridgeRequest = frames;
-      _bridgeShownAt = DateTime.now();
-      return;
-    }
-    final reply = File('$_bridgeDir/sim_out.txt');
-    if (!reply.existsSync() ||
-        !reply.lastModifiedSync().isAfter(_bridgeShownAt)) {
-      return;
-    }
-    final text = await reply.readAsString();
-    if (text.trim().isEmpty || text == _bridgeReply) return;
-    _bridgeReply = text;
-    await _run('qr:$text', 'Reading the Keystone reply');
-    await _finishReply();
   }
 
   /// Lets the wallet prove and the node verify once the Keystone's whole reply is

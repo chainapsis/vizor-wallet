@@ -53,7 +53,7 @@ import '../../activity_row_mapper.dart'
         activityKindIconName,
         formatActivityTimestamp,
         giftCardActivityTitle,
-        migrationSourceBalance,
+        migrationText,
         transactionActivityPool,
         transactionShowsZeroAmount;
 import '../../gift_card_activity_index.dart';
@@ -205,9 +205,10 @@ class _MobileTransactionStatusScreenState
       };
     }
     if (_isMigration) {
+      final text = migrationText(context.l10n, receiptTransaction);
       return switch (_phase) {
-        _TxPhase.pending => context.l10n.activityTitleMigrating,
-        _TxPhase.succeeded => context.l10n.activityTitleMigrated,
+        _TxPhase.pending => '${text.pending}...',
+        _TxPhase.succeeded => text.done,
         _TxPhase.failed => context.l10n.activityTitleMigrationFailed,
       };
     }
@@ -605,7 +606,7 @@ class _MobileTransactionStatusScreenState
               leadingIconName: AppIcons.shieldKeyhole,
               leadingIconColor: colors.icon.success,
               leadingIconLabel: 'Ironwood', // l10n-ignore: product name
-              text: l10n.activityBalanceIronwood,
+              text: migrationText(l10n, tx).to,
             ),
           )
         : _isShielding || _isConsolidation
@@ -641,7 +642,7 @@ class _MobileTransactionStatusScreenState
             value: _ValueWithIcon(
               leadingIconName: AppIcons.migrationSplit,
               leadingIconColor: colors.icon.regular,
-              text: migrationSourceBalance(l10n, tx),
+              text: migrationText(l10n, tx).from,
             ),
           )
         : null;

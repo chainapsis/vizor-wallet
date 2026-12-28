@@ -2490,10 +2490,12 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       final limit = quantumSafeSignerLimit(e);
       final insufficientFunds = isSendShortfall(lower);
       setState(() {
+        final recipient = newKeysRecipientMessage(context.l10n, e);
         _feeZatoshi = null;
         _reviewFeeQuote = null;
         _isRefreshingReviewFee = false;
-        _reviewFeeRetryAvailable = limit == null && !insufficientFunds;
+        _reviewFeeRetryAvailable =
+            limit == null && !insufficientFunds && recipient == null;
         if (limit != null) {
           _amountError = '';
           _amountSignerLimit = limit;
@@ -2502,9 +2504,11 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           _amountError = _notEnoughZecText;
           _reviewFeeNotice = _notEnoughZecText;
         } else {
-          _reviewFeeNotice = lower.contains('sync')
-              ? context.l10n.sendErrorSyncFinishing
-              : context.l10n.sendFeeUnavailableTryAgain;
+          _reviewFeeNotice =
+              recipient ??
+              (lower.contains('sync')
+                  ? context.l10n.sendErrorSyncFinishing
+                  : context.l10n.sendFeeUnavailableTryAgain);
         }
       });
     }

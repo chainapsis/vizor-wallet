@@ -1,11 +1,12 @@
 import 'package:flutter/painting.dart' show Alignment, Offset;
 
 import '../../../core/l10n/l10n.dart';
+import '../../../providers/account_models.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
 
-/// The picture a crossing is told with: the pool the funds leave stands on the
-/// left, the one they reach on the right, and light runs from one to the other.
+/// The picture a crossing is told with: what the funds leave stands on the
+/// left, what they reach on the right, and light runs from one to the other.
 class PoolCrossingScene {
   const PoolCrossingScene({
     required this.picture,
@@ -27,16 +28,16 @@ class PoolCrossingScene {
   final List<Offset> light;
 }
 
-/// A shielded pool that is closing and the pool its funds move to.
+/// Funds an upgrade leaves behind, and where they move to: out of a closing
+/// pool, or from the account's old keys to its new ones.
 ///
-/// Screens and providers read what differs between pools from here instead of
+/// Screens and providers read what differs between moves from here instead of
 /// branching on a pool's name. A new crossing is a value here and in Rust's
-/// `PoolCrossing`.
+/// `api::pool_migration`.
 enum PoolCrossing {
   saplingToIronwood(
     id: 'sapling_to_ironwood',
     sourcePool: 'sapling',
-    from: 'Sapling', // l10n-ignore: product name
     scene: PoolCrossingScene(
       picture: 'assets/illustrations/sapling_migration.webp',
       banner: Alignment(0, 0.14),
@@ -60,12 +61,40 @@ enum PoolCrossing {
       ],
     ),
     routeBase: '/migration/sapling',
+  ),
+
+  /// From NU9 on. It takes the account's Orchard funds along.
+  oldKeysToNewKeys(
+    id: 'old_keys_to_new_keys',
+    sourcePool: 'old_keys',
+    scene: PoolCrossingScene(
+      picture: 'assets/illustrations/key_switch.webp',
+      banner: Alignment(0, -0.1),
+      arrival: Alignment(0.55, 0),
+      light: [
+        Offset(0.164, 0.636),
+        Offset(0.231, 0.696),
+        Offset(0.305, 0.636),
+        Offset(0.357, 0.544),
+        Offset(0.423, 0.517),
+        Offset(0.490, 0.575),
+        Offset(0.557, 0.557),
+        Offset(0.601, 0.451),
+        Offset(0.660, 0.399),
+        Offset(0.734, 0.412),
+        Offset(0.809, 0.465),
+        Offset(0.853, 0.557),
+        Offset(0.838, 0.662),
+        Offset(0.794, 0.754),
+        Offset(0.749, 0.838),
+      ],
+    ),
+    routeBase: '/migration/keys',
   );
 
   const PoolCrossing({
     required this.id,
     required this.sourcePool,
-    required this.from,
     required this.scene,
     required this.routeBase,
   });
@@ -73,11 +102,8 @@ enum PoolCrossing {
   /// Rust's name for the crossing.
   final String id;
 
-  /// Rust's name for the source pool, in history rows and node refusals.
+  /// Rust's name for the source, in history rows and node refusals.
   final String sourcePool;
-
-  /// The source pool's name, the same in every language.
-  final String from;
 
   final PoolCrossingScene scene;
 
@@ -85,10 +111,24 @@ enum PoolCrossing {
   String get introRoute => '$routeBase/intro';
   String get reviewRoute => '$routeBase/review';
 
-  /// The source pool's name in the diagram.
-  String sourceLabel(AppLocalizations l10n) => switch (this) {
-    saplingToIronwood => l10n.migrationPoolSapling,
+  /// What the funds leave, inside a sentence.
+  String from(AppLocalizations l10n) => switch (this) {
+    saplingToIronwood => 'Sapling', // l10n-ignore: product name
+    oldKeysToNewKeys => l10n.keySwitchFrom,
   };
+
+  /// The two sides of the diagram.
+  ({String source, String destination}) sides(AppLocalizations l10n) =>
+      switch (this) {
+        saplingToIronwood => (
+          source: l10n.migrationPoolSapling,
+          destination: l10n.migrationPoolIronwood,
+        ),
+        oldKeysToNewKeys => (
+          source: l10n.keySwitchOldKeys,
+          destination: l10n.keySwitchNewKeys,
+        ),
+      };
 
   /// What the introduction says under the picture.
   ({String title, String tagline, String body}) introduction(
@@ -100,14 +140,39 @@ enum PoolCrossing {
       tagline: l10n.saplingMigrationTagline,
       body: l10n.saplingMigrationBody(amount),
     ),
+    oldKeysToNewKeys => (
+      title: l10n.keySwitchTitle,
+      tagline: l10n.keySwitchTagline,
+      body: l10n.keySwitchBody(amount),
+    ),
+  };
+
+  /// What the page says once the move is out.
+  String submitted(AppLocalizations l10n, String amount) => switch (this) {
+    saplingToIronwood => l10n.migrationMobileFastSubmittedBody(amount),
+    oldKeysToNewKeys => l10n.keySwitchSubmittedBody(amount),
+  };
+
+  /// Whether proving the move takes the downloaded Sapling parameters. From NU9
+  /// Sapling funds leave with another kind of proof.
+  bool needsSaplingParams(SyncState sync) =>
+      this == saplingToIronwood && sync.oldKeys == null;
+
+  /// Whether [account] can sign the move. No device signs a Sapling spend, and
+  /// a Ledger can't approve a key switch yet.
+  bool movableBy(AccountInfo account) => switch (this) {
+    saplingToIronwood => !account.isHardware,
+    oldKeysToNewKeys => !account.isLedger,
   };
 
   BigInt spendable(SyncState sync) => switch (this) {
     saplingToIronwood => sync.saplingBalance,
+    oldKeysToNewKeys => sync.oldKeys?.spendable ?? BigInt.zero,
   };
 
   BigInt pending(SyncState sync) => switch (this) {
     saplingToIronwood => sync.saplingPendingBalance,
+    oldKeysToNewKeys => sync.oldKeys?.pending ?? BigInt.zero,
   };
 
   /// Whether [sync]'s account holds funds in a closing pool. Its shown balance
