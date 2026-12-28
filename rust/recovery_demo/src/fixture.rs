@@ -1,5 +1,7 @@
 //! External checks run after the Flutter process exits.
+mod inputs;
 use super::*;
+use inputs::Inputs;
 use orchard::keys::{FullViewingKey, Scope};
 use zcash_address::unified::{self, Encoding};
 use zcash_primitives::transaction::v7::{
@@ -12,7 +14,7 @@ use zcash_primitives::transaction::v7::{
 use zcash_protocol::consensus::NetworkType;
 
 pub fn miner(faucet: &str) -> Result<String> {
-    let receiver = FullViewingKey::from(&transfer::key(SENDER)).address_at(0u32, Scope::External);
+    let receiver = FullViewingKey::from(&inputs::key(SENDER)).address_at(0u32, Scope::External);
     let mut hash = [0; 20];
     hex::decode_to_slice(faucet, &mut hash)?;
     Ok(unified::Address::try_from_items(

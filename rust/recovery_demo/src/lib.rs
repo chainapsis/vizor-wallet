@@ -9,8 +9,8 @@ use anyhow::{Context, Result, ensure};
 use scan::{ACTIVATION, Client, RECIPIENT, SENDER, Wallet, blocks, connect};
 use serde::Serialize;
 use std::{collections::BTreeMap, sync::Mutex};
-use transfer::Inputs;
 use zakura_recovery_tree::Pool;
+use zcash_client_backend::data_api::WalletRead;
 use zcash_client_backend::proto::service::RawTransaction;
 
 const POOLS: [(&str, Pool); 3] = [
@@ -29,6 +29,8 @@ struct Receipt {
 struct Session {
     anchor: String,
     receipts: BTreeMap<String, Receipt>,
+    // Keep the in-memory SQLite snapshots and their signed bytes for the demo session.
+    senders: BTreeMap<String, Wallet>,
 }
 
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
@@ -66,25 +68,26 @@ impl Session {
             "Regtest chain changed. Restart the demo."
         );
         // Read all quotes at the same pre-activation block, even after a
-        // withdrawal. Compact blocks alone do not report old Orchard spends.
+        // withdrawal, so confirmed transfers still show the original quote.
         let historical = &records[..ACTIVATION as usize - 1];
         let original = Wallet::restore(historical, SENDER)?;
         let receiver = Wallet::restore(&records, RECIPIENT)?;
         let mut rows = vec![];
         for (name, pool) in POOLS {
-            let inputs = Inputs::load(&original, historical, pool)?;
+            let proposal = transfer::proposal(&original, pool)?;
+            let inputs = proposal.payment();
             if let Some(receipt) = self.receipts.get_mut(name) {
                 let mut amounts = receiver.received(&receipt.id)?;
                 amounts.sort_unstable();
                 if !amounts.is_empty() {
-                    ensure!(amounts == inputs.outputs()?, "Wrong {name} output values");
+                    ensure!(amounts == inputs.outputs(), "Wrong {name} output values");
                     receipt.status = "Mined";
                 } else if receipt.status == "Mined" {
                     receipt.status = "Unknown";
                 }
             }
             rows.push(serde_json::json!({
-                "pool":name, "notes":2, "value":inputs.value(), "fee":inputs.fee(),
+                "pool":name, "notes":inputs.inputs().len(), "value":inputs.value(), "fee":inputs.fee(),
                 "receipt":self.receipts.get(name)
             }));
         }
@@ -96,22 +99,24 @@ impl Session {
         let (name, reviewed) = action.split_once(':').context("Missing reviewed block")?;
         let pool = self.authorize(name, reviewed)?;
         let mut live = Wallet::restore(&records, SENDER)?;
-        let inputs = Inputs::load(&live, &records, pool)?;
-        let quoted = Inputs::load(&original, historical, pool)?;
-        ensure!(
-            inputs.nullifiers() == quoted.nullifiers() && inputs.value() == quoted.value(),
-            "Inputs changed since review"
-        );
-        let signed = transfer::prove(channel, &mut live, inputs).await?;
+        let quote = transfer::proposal(&original, pool)?;
+        let id = transfer::create(channel, &mut live, quote.payment()).await?;
         let receipt = self.receipts.entry(name.into()).or_insert(Receipt {
-            id: signed.id,
+            id: id.to_string(),
             status: "Unknown",
         });
+        let stored = self
+            .senders
+            .entry(name.into())
+            .or_insert(live)
+            .db
+            .get_transaction(id)?
+            .context("Missing signed recovery")?;
+        ensure!(stored.txid() == id, "Stored recovery ID mismatch");
+        let mut data = vec![];
+        stored.write(&mut data)?;
         if let Ok(reply) = client
-            .send_transaction(RawTransaction {
-                data: signed.data,
-                height: 0,
-            })
+            .send_transaction(RawTransaction { data, height: 0 })
             .await
         {
             receipt.status = if reply.into_inner().error_code == 0 {

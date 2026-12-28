@@ -242,7 +242,11 @@ Orchard pins the digest of every statement but the one for old Orchard notes, so
 ## Software recovery to Ironwood
 
 The separate `recovery-demo` feature enables a software wallet in the demo
-entry point. It uses public Regtest accounts and keeps receipts in memory.
+entry point. It uses public Regtest accounts. The [wallet backend](https://github.com/zakura-core/wallet-libraries/pull/670)
+selects two notes and quotes both outputs and the fee. After confirmation,
+it checks the proposal against the live wallet, calls Common for proofs and
+saves the signed transaction in SQLite. Vizor reads it back by ID to submit
+through Ztreamer. The databases and receipts live only in memory.
 Start a fresh chain for every session. The normal wallet and the Keystone
 workflow do not share accounts or storage with this screen.
 
