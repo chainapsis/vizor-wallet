@@ -12,7 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zcash_wallet/src/core/widgets/scan_progress_caption.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/sync_keep_awake_native_host.dart';
-import 'package:zcash_wallet/src/providers/sync_keep_awake_provider.dart';
+import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/services/native_screen_awake.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_pczt_qr_stage.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_qr_scanner_card.dart';
@@ -33,6 +34,7 @@ import 'package:zcash_wallet/src/providers/signer_capabilities.dart';
 import 'package:zcash_wallet/src/rust/api/vault_batch.dart';
 import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 
+import '../../fakes/fake_sync_notifier.dart';
 import '../../support/vault_ui_capture.dart';
 import '../../support/test_l10n.dart';
 
@@ -1018,7 +1020,10 @@ void main() {
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [syncKeepAwakeActiveProvider.overrideWithValue(false)],
+          overrides: [
+            appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+            syncProvider.overrideWith(FakeSyncNotifier.new),
+          ],
           child: SyncKeepAwakeNativeHost(
             child: MaterialApp(
               localizationsDelegates: appLocalizationsDelegates,

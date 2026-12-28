@@ -21,24 +21,19 @@ class SyncKeepAwakeNativeHost extends ConsumerStatefulWidget {
     super.key,
   });
 
-  /// Share the native switch with sync without changing its privacy timer.
+  /// Both the native switch and the privacy timer observe this hold.
   static Future<T> keepAwakeDuring<T>(
     BuildContext context,
     Future<T> Function() operation,
-  ) async {
+  ) {
     final host = context
         .findAncestorStateOfType<_SyncKeepAwakeNativeHostState>();
     if (host == null || kAppFormFactor != AppFormFactor.mobile) {
       return operation();
     }
-    host._holds++;
-    try {
-      host._updateAwake();
-      return await operation();
-    } finally {
-      host._holds--;
-      if (host.mounted) host._updateAwake();
-    }
+    return host.ref
+        .read(vaultSigningKeepAwakeProvider.notifier)
+        .during(operation);
   }
 
   final Widget child;
@@ -59,7 +54,6 @@ class _SyncKeepAwakeNativeHostState
   bool _lastAppliedEnabled = false;
   bool _nativeStateUncertain = false;
   bool _isDisposed = false;
-  int _holds = 0;
   int _requestGeneration = 0;
   Future<void> _nativeQueue = Future<void>.value();
 
@@ -85,7 +79,7 @@ class _SyncKeepAwakeNativeHostState
       // Keep observing while inactive; a short-circuit here drops the provider
       // subscription, and resume's one-time read cannot restore it.
       final active = ref.watch(syncKeepAwakeActiveProvider);
-      _requestNativeState(_isInForeground && (active || _holds > 0));
+      _requestNativeState(_isInForeground && active);
     }
     return widget.child;
   }
@@ -110,13 +104,7 @@ class _SyncKeepAwakeNativeHostState
   void _handleLifecycleResume() {
     if (_isInForeground) return;
     _isInForeground = true;
-    _updateAwake();
-  }
-
-  void _updateAwake() {
-    _requestNativeState(
-      _isInForeground && (_holds > 0 || ref.read(syncKeepAwakeActiveProvider)),
-    );
+    _requestNativeState(ref.read(syncKeepAwakeActiveProvider));
   }
 
   void _requestNativeState(
