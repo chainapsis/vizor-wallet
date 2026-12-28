@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use ur_registry::{error::URError, traits::RegistryItem, zcash::zcash_pczt::ZcashPczt};
 
-use crate::{fountain::Decoder, wire::HardwareSigner};
+use crate::{fountain::Decoder, keystone::HardwareSigner};
 
 /// The bytes each frame carries, as in Vizor's Keystone requests.
 const FRAGMENT_BYTES: usize = 140;

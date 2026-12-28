@@ -9,9 +9,9 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 # files with rustdoc on every `cargo test`.
 doctest = false
 
-# The demo crate shares this manifest's [patch.crates-io] pins and lockfile.
+# The key switch and its demo share this manifest's [patch.crates-io] pins and lockfile.
 [workspace]
-members = ["hw_demo"]
+members = ["hw_demo", "key_switch"]
 exclude = ["examples"]
 
 [dependencies]

@@ -4,10 +4,17 @@
 
 use std::time::Instant;
 
+use key_switch::{
+    build::{authorization, Prepared},
+    circuits::Statement,
+    config::{BONSAI_PROFILE, COIN_TYPE, ZATOSHIS},
+    tx::{short, zec, Kind, EMPTY_MEMO},
+    wire::Response,
+};
 use orchard::{
     circuit::{
         ironwood_joinsplit::BonsaiAuthorization, KeyCommitment, KeyCommitmentExtra,
-        KeySwitchAuthProof,
+        KeySwitchAuthKey, KeySwitchAuthProof,
     },
     hardware_wallet::DeviceSecrets,
     keys::{FullViewingKey, SpendingKey},
@@ -16,12 +23,7 @@ use orchard::{
 use zpq_blake2_144::{KeyMode, SigningKey};
 
 use super::{bob, fact, mallory, millis, Demo, WALLET};
-use crate::{
-    config::{BONSAI_PROFILE, COIN_TYPE, ZATOSHIS},
-    phone::{self, Keys, Phone, Prepared},
-    tx::{short, zec, Kind, EMPTY_MEMO},
-    wire::Response,
-};
+use crate::phone::{self, Keys, Phone};
 
 /// A negative case, for the UI.
 pub(crate) struct Case {
@@ -224,7 +226,7 @@ fn unauthorized_switch(demo: &mut Demo, step: &str) -> Result<(), String> {
 
     let other = random_key()?;
     let (extra, trapdoor) = prepared.opening.as_ref().ok_or("not a key switch")?;
-    let auth = demo.circuits.auth()?;
+    let auth = auth_key(demo)?;
     let start = Instant::now();
     let auth_proof = auth.prove(&other, extra, trapdoor, &prepared.sighash)?;
     let elapsed = start.elapsed().as_millis() as u64;
@@ -268,7 +270,7 @@ fn borrowed_commitment(demo: &mut Demo, step: &str) -> Result<(), String> {
         auth_proof: Vec::new(),
     };
     prepared.sighash = prepared.tx.sighash();
-    let auth = demo.circuits.auth()?;
+    let auth = auth_key(demo)?;
     let auth_proof = auth.prove(&carol, extra, &trapdoor, &prepared.sighash)?;
     let verifies = auth.verify(&commitment, &prepared.sighash, &auth_proof);
     demo.note(
@@ -305,13 +307,13 @@ fn replayed_authorization(demo: &mut Demo, step: &str) -> Result<(), String> {
         Option::<Nullifier>::from(Nullifier::from_bytes(&first.joinsplits[0].nullifiers[0].0));
     let extra = KeyCommitmentExtra::for_key_switch(&nullifier.ok_or("invalid nullifier")?);
     let mut prepared = demo.phone.key_switch(&demo.chain)?;
-    prepared.opening = Some((extra, demo.phone.trapdoor(&extra)?));
+    prepared.opening = Some((extra, demo.phone.profile()?.trapdoor(&extra)));
     prepared.tx.kind = Kind::KeySwitch {
         commitment: *commitment,
         auth_proof: Vec::new(),
     };
     prepared.sighash = prepared.tx.sighash();
-    let verifies = demo.circuits.auth()?.verify(
+    let verifies = auth_key(demo)?.verify(
         &KeyCommitment::from_bytes(*commitment),
         &first.sighash(),
         &KeySwitchAuthProof::from_bytes(auth_proof.clone()),
@@ -350,7 +352,7 @@ fn stolen_orchard_proof(demo: &mut Demo, step: &str) -> Result<(), String> {
         secret: DeviceSecrets::derive(&carol).trapdoor_secret.to_bytes(),
         public_key: phone_made_signer().public_key(),
     });
-    let theirs = wallet.key_switch_of(&demo.chain, Vec::new(), Some(bundle))?;
+    let theirs = (wallet.profile()?).key_switch_of(demo.chain.target(), &[], Some(bundle))?;
     demo.note(
         step,
         "Attacker",
@@ -363,7 +365,7 @@ fn stolen_orchard_proof(demo: &mut Demo, step: &str) -> Result<(), String> {
         ],
     );
     let (extra, trapdoor) = theirs.opening.as_ref().ok_or("not a key switch")?;
-    let auth = demo.circuits.auth()?;
+    let auth = auth_key(demo)?;
     let auth_proof = auth.prove(&carol, extra, trapdoor, &theirs.sighash)?;
     let proven = theirs.prove_key_switch(auth_proof.as_bytes().to_vec(), demo.circuits)?;
     demo.log_proven(step, "Attacker", &proven);
@@ -378,13 +380,14 @@ pub(crate) fn tampered(
     prepared: Prepared,
     response: Response,
 ) -> Result<(), String> {
-    let authorization = phone::authorization(response)?;
+    let authorization = authorization(response)?;
     let proven = prepared.prove_payment(&authorization, demo.circuits)?;
     demo.log_proven(step, "Attacker", &proven);
     let amount = prepared.built[0].outputs[0].value().inner();
     let memo = prepared.built[0].memos[0];
-    let inputs = prepared.inputs.clone();
-    let changed = (demo.phone).payment_from(&demo.chain, inputs, mallory(), amount, memo)?;
+    let notes: Vec<_> = demo.phone.spent(&prepared).cloned().collect();
+    let (target, inputs) = (demo.chain.target(), demo.chain.inputs(&notes)?);
+    let changed = (demo.phone.profile()?).payment(target, &inputs, mallory(), amount, memo)?;
     demo.note(
         step,
         "Attacker",
@@ -442,6 +445,11 @@ fn attempt(
             let _ = demo.submit(step, proven.tx);
         }
     }
+}
+
+/// The statement that the Keystone proves.
+fn auth_key(demo: &Demo) -> Result<KeySwitchAuthKey, String> {
+    (demo.circuits).compile(Statement::Authorization, KeySwitchAuthKey::new)
 }
 
 /// A spending key from fresh randomness, for an attacker.

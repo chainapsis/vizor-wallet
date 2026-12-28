@@ -1948,6 +1948,7 @@ dependencies = [
  "crc",
  "getrandom 0.2.17",
  "hex",
+ "key_switch",
  "minicbor",
  "orchard",
  "rand 0.10.3",
@@ -2384,6 +2385,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cb26cec98cce3a3d96cbb7bced3c4b16e3d13f27ec56dbd62cbc8f39cfb9d653"
 dependencies = [
  "cpufeatures 0.2.17",
+]
+
+[[package]]
+name = "key_switch"
+version = "0.0.0"
+dependencies = [
+ "blake2b_simd",
+ "hex",
+ "rand 0.10.3",
+ "serde",
+ "zakura-note-encryption 8.0.0-alpha.9",
+ "zakura-orchard 8.0.0-alpha.9",
+ "zakura-primitives 8.0.0-alpha.9",
+ "zip32 0.2.1",
+ "zpq-blake2-144",
 ]
 
 [[package]]

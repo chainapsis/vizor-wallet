@@ -6,8 +6,14 @@
 
 use std::{collections::BTreeSet, time::Instant};
 
+use key_switch::{
+    build::{Input, Target},
+    circuits::Circuits,
+    config::EXPIRY_DELTA,
+    tx::{hex_bytes, Kind, Output, Payload, Transaction, EMPTY_MEMO, H32},
+};
 use orchard::{
-    circuit::{LegacyLeaf, OrchardRecoveryTree, RecoveryPath, RecoveryTree},
+    circuit::{LegacyLeaf, OrchardRecoveryTree, RecoveryTree},
     keys::OutgoingViewingKey,
     note::{ExtractedNoteCommitment, Nullifier, RandomSeed, Rho},
     note_encryption::{CompactAction, OrchardDomain, OrchardNoteEncryption},
@@ -19,10 +25,9 @@ use serde_json::json;
 use zcash_note_encryption::{Domain, EphemeralKeyBytes, ShieldedOutput, COMPACT_NOTE_SIZE};
 
 use crate::{
-    circuits::Circuits,
     node::{Failure, Node},
-    phone::random,
-    tx::{hex_bytes, Kind, Output, Payload, Transaction, EMPTY_MEMO, H32},
+    phone::{random, OwnedNote},
+    verify::{self, KeySwitchKeys},
 };
 
 /// A block: one transaction, or notes the chain minted.
@@ -205,9 +210,24 @@ impl Chain {
         self.blocks.len() as u32
     }
 
-    /// The path of `note` at `position` to the current root.
-    pub fn path(&self, position: u32, note: &Note) -> Option<RecoveryPath> {
-        self.notes()?.path(position, LegacyLeaf::from(note))
+    /// What a transaction for the next block is built on.
+    pub fn target(&self) -> Target {
+        Target {
+            anchor: self.anchor(),
+            expiry_height: self.height() + EXPIRY_DELTA,
+        }
+    }
+
+    /// The `notes` with their paths to the current root.
+    pub fn inputs(&self, notes: &[OwnedNote]) -> Result<Vec<Input>, String> {
+        let tree = self.notes().ok_or("the tree has no note")?;
+        let input = |owned: &OwnedNote| {
+            let note = owned.note();
+            let path = tree.path(owned.position, LegacyLeaf::from(&note));
+            path.map(|path| Input { note, path })
+        };
+        let inputs = notes.iter().map(input).collect::<Option<_>>();
+        inputs.ok_or_else(|| "note not in the tree".into())
     }
 
     /// Makes the notes the wallets start with, each a value to an address: `orchard` in the
@@ -459,16 +479,14 @@ impl Chain {
                 auth_proof,
             } => {
                 // A node has these keys ready, so compiling them isn't part of the check's time.
-                let keys = circuits
-                    .auth()
-                    .and_then(|auth| Ok((auth, circuits.orchard()?)));
+                let keys = KeySwitchKeys::new(circuits);
                 let proofs = match tx.orchard {
                     Some(_) => "the authorization proof and every validity and Orchard proof",
                     None => "the authorization proof and every validity proof",
                 };
                 check(format!("{proofs} verify for C"), &mut || {
-                    keys.as_ref().is_ok_and(|(auth, orchard)| {
-                        circuits.verify_key_switch(auth, orchard, tx, commitment, auth_proof)
+                    keys.as_ref().is_ok_and(|keys| {
+                        verify::key_switch(circuits, keys, tx, commitment, auth_proof)
                     })
                 })
             }
@@ -476,7 +494,7 @@ impl Chain {
                 for (i, (joinsplit, proof)) in tx.joinsplits.iter().zip(&tx.proofs).enumerate() {
                     check(
                         format!("JoinSplit {i}: payment proof verifies"),
-                        &mut || circuits.verify_payment(joinsplit, tx.anchor.0, sighash, proof),
+                        &mut || verify::payment(circuits, joinsplit, tx.anchor.0, sighash, proof),
                     );
                 }
             }

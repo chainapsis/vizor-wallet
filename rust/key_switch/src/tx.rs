@@ -5,8 +5,7 @@
 //! No spec defines these bundles yet. The JoinSplit bundle follows the Ironwood bundle's
 //! shape, and the values `config` marks provisional are working choices.
 
-use alloc::{format, string::String, vec, vec::Vec};
-use core::fmt;
+use std::fmt;
 
 use orchard::{
     bundle::{
@@ -104,7 +103,7 @@ pub mod hex_bytes {
 pub type Memo = [u8; 512];
 
 /// ZIP 302's empty memo.
-pub(crate) const EMPTY_MEMO: Memo = {
+pub const EMPTY_MEMO: Memo = {
     let mut memo = [0; 512];
     memo[0] = 0xf6;
     memo
@@ -173,7 +172,6 @@ pub struct Output {
 impl Output {
     /// Encrypts `note` and `memo` to the note's recipient and to the holder of `ovk`, and
     /// makes the output's payload.
-    #[cfg(feature = "std")]
     pub fn encrypt(ovk: &OutgoingViewingKey, note: &Note, memo: &Memo) -> Result<Self, String> {
         let (output, payload) = JoinSplitOutput::encrypt(Some(ovk), *note, *memo, &mut rand::rng())
             .map_err(|error| format!("{error}"))?;
@@ -195,7 +193,7 @@ impl Output {
     }
 
     /// The output with orchard's `output` and this `payload`.
-    pub(crate) fn from_parts(output: &JoinSplitOutput, payload: Payload) -> Self {
+    pub fn from_parts(output: &JoinSplitOutput, payload: Payload) -> Self {
         Self {
             cmx: H32(output.cmx().to_bytes()),
             epk: H32(output.ephemeral_key().0),

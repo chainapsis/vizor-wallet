@@ -203,28 +203,35 @@ cd rust && HW_DEMO_NODE=127.0.0.1:18232 cargo test -p hw_demo --test flow key_sw
 | Bonsai signature | Real | The Bonsai Lite profile, regular mode, from the 0.1.0-alpha.1 release of `zpq-blake2-144` |
 | Notes, nullifiers, keys | Real | Orchard V3 notes, V2 ones in the old Orchard pool, and ZIP 32 keys |
 | Contexts and domains | Real, working values | The transcript domains, the hash that ties an address to a Bonsai key (`bonsai_viewing_key` in orchard) and the PRF^expand bytes that derive the Bonsai key and `s` from `sk` (`DeviceSecrets`), and `r` from `s` (`TrapdoorSecret`). A ZIP fixes them once the flow works end to end |
-| Transaction format and SigHash | Real, working values | v7 transactions (ZIP 248) with a fee bundle, a JoinSplit bundle and, for old Orchard notes, a bundle for those, the txid and the variant 0 SigHash (`src/tx.rs`). The device computes the SigHash itself. The branch id is NU9's and the fee is what Zakura nodes ask for. No spec defines the last two bundles yet, so their types and variants (4, 4) and (3, 4), encodings, digests and flags byte are working values, the ones the draft Zakura node reads |
+| Transaction format and SigHash | Real, working values | v7 transactions (ZIP 248) with a fee bundle, a JoinSplit bundle and, for old Orchard notes, a bundle for those, the txid and the variant 0 SigHash (`key_switch/src/tx.rs`). The device computes the SigHash itself. The branch id is NU9's and the fee is what Zakura nodes ask for. No spec defines the last two bundles yet, so their types and variants (4, 4) and (3, 4), encodings, digests and flags byte are working values, the ones the draft Zakura node reads |
 | Note encryption | Real, working values | Ironwood note ciphertexts on chain, encrypted with ECDH and found by trial decryption. The 3 and 4 ZEC payments to Bob carry a text memo, and every other output has an empty one. The sender can recover each output from its `outCiphertext`, under a key derived from the output's `rho` because a JoinSplit has no value commitment. Every output has a 1,600-byte payload, an ML-KEM-1024 ciphertext for a key that is thrown away, so it looks like an output that is encrypted to an ML-KEM key too. Nothing is post-quantum private yet |
 | Alice's wallet | Real | A software wallet that does what the hardware wallet does: a Bonsai key derived from her `sk`, her own key switch, then payments with the same proof |
 | Hardware wallet | Real | The hardware wallet key switch firmware on a ForgeBox: it derives its keys from its seed, keeps its Bonsai key's public part in flash under a MAC, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device |
 | Node | Stand-in, or real with `HW_DEMO_NODE` | The in-process demo chain (`src/chain.rs`) keeps the note commitment tree, the nullifier set, the anchors and the outputs, and runs the real verifiers. It checks JoinSplits with the wallet's key, which is slower than the small verifier a real node would keep. With `HW_DEMO_NODE`, a Zakura node with the draft key switch rules does all of it on a Regtest chain |
-| Request format | Stand-in | A request carries the unsigned v7 transaction, for each JoinSplit the full input notes and each output's address, value, `rseed` and memo, and for each proof over old Orchard notes those notes, in the demo's own envelope (`HWKS`, `src/wire.rs`) inside a `zcash-pczt` UR. The device parses the transaction, rebuilds what it spends and makes from the notes and refuses any difference. No PCZT format covers these bundles yet, so the real envelope isn't decided |
+| Request format | Stand-in | A request carries the unsigned v7 transaction, for each JoinSplit the full input notes and each output's address, value, `rseed` and memo, and for each proof over old Orchard notes those notes, in the demo's own envelope (`HWKS`, `key_switch/src/wire.rs`) inside a `zcash-pczt` UR. The device parses the transaction, rebuilds what it spends and makes from the notes and refuses any difference. No PCZT format covers these bundles yet, so the real envelope isn't decided |
 | Closed Orchard pool | Stand-in | Six notes stand in for the whole pool. The proof uses a rehash of the pool's tree, which the wallet builds here from every note. The real pool is far too large for a wallet to do that, and how it gets its notes' paths isn't decided |
 | Starting funds | Stand-in | The demo chain mints each wallet's starting notes as encrypted outputs. On a Zakura node, block rewards that the app mines pay them |
 
-The app's What's real dialog shows the same list from `src/config.rs`, plus the circuit digests and the crate revisions this build links.
+The app's What's real dialog shows the same list from `src/parts.rs`, plus the circuit digests and the crate revisions this build links.
 
 ## Layout
 
-- `src/wire.rs`: the QR payloads. `HardwareSigner` carries exact bytes in both directions.
-- `src/device.rs`: the device. `Profile` is what it shares at pairing, and checks a request and builds its review without the seed: it parses the unsigned transaction and rebuilds each JoinSplit, its ciphertexts and the SigHash from the full notes. It holds the old viewing key, `s` and the new viewing key it derives from the Bonsai public key. `Device` derives `sk` from the seed and the Bonsai key and `s` from `sk`, and answers only what the profile checked. `VirtualKeystone` wraps them for the in-process flow. The firmware's `zcash_hw_key` crate makes the same checks, and its tests pin this crate's bytes.
+The part that the wallet app uses too is its own crate, `rust/key_switch`:
+
+- `build.rs`: the wallet's side. It builds a key switch or a payment, asks for the approval and proves the transaction with the answer.
+- `device.rs`: what holds the keys. `Profile` is what a device shares at pairing, and checks a request and builds its review without the seed: it parses the unsigned transaction and rebuilds each JoinSplit, its ciphertexts and the SigHash from the full notes. It holds the old viewing key, `s` and the new viewing key it derives from the Bonsai public key. `Device` derives the Bonsai key and `s` from the account's `sk`, and answers only what the profile checked. The firmware's `zcash_hw_key` crate makes the same checks, and its tests pin this crate's bytes.
+- `wire.rs`: the QR payloads.
+- `tx.rs`: the v7 encoding, txid, SigHash and note encryption.
+- `circuits.rs`: the compiled statements, and the one that fits a JoinSplit's size.
+
+The demo itself is here:
+
+- `src/keystone.rs`: `HardwareSigner`, which carries exact bytes in both directions, and `VirtualKeystone`, a `Device` in the app behind it.
 - `src/qr.rs`: `QrKeystone`, the real Keystone over animated QR.
 - `src/fountain.rs`: rebuilds a reply from its frames and checks it against its checksum, as the wallet's own scanner does. After one pass the Keystone shows mixes of several fragments, and this solves them together, so a scan that starts late typically needs 5 to 25 frames more than the 280 or so of a key switch's reply. With `ur`'s own decoder it can be 430 more.
-- `src/tx.rs`: the v7 encoding, txid, SigHash and note encryption.
-- `src/phone.rs`: the wallet side. It scans by trial decryption, builds JoinSplits, asks the device, and proves.
-- `src/chain.rs`: the demo chain, with its closed Orchard pool.
+- `src/phone.rs`: the demo wallet. It scans by trial decryption and keeps the notes it found.
+- `src/chain.rs`: the demo chain, with its closed Orchard pool, and `src/verify.rs`, its proof checks.
 - `src/node.rs`: a Zakura node behind that chain: its RPC, the block rewards that pay the starting notes, and reading its blocks.
-- `src/circuits.rs`: the compiled statements, and the one that fits a JoinSplit's size.
 - `src/demo.rs` and `src/session.rs`: the actions the UI and test call, and the JSON snapshot they read.
 - `src/negative.rs`: the seven attacks.
 - `rust/src/api/hw_demo.rs`: two bridge functions, `hw_demo_open` and `hw_demo_run`.
@@ -234,7 +241,7 @@ The app's What's real dialog shows the same list from `src/config.rs`, plus the 
 
 All pins live in `rust/Cargo.toml`. After any bump, run the test, then `scripts/hw-demo/run-macos.sh`.
 
-- **Circuits, Hinoki and the transaction format.** All come from zakura-core/common. The demo's `adam/hw-key-switch-demo` branch there is the 8.0.0-alpha.9 release commit, which the Zakura node pins, and one thing the app needs: voting still links an older Common, so the branch renames the three Arm assembly symbols in `pasta_curves`, which would otherwise clash. The demo's own tests don't link voting and pass without the rename, so build the app after a bump. Take the commit that the node pins, because a node with another version of a circuit refuses the wallet's proofs. Merge it there, then set the rev of every line in `[patch.crates-io]` and run `cargo update -p zakura-orchard@8.0.0-alpha.9` in `rust/`. The rest of Vizor uses the same crates, through the wallet-libraries revision in `rust/Cargo.toml`, so a new version needs the `=` requirements in both `Cargo.toml` files changed, a wallet-libraries revision on that version, and Vizor's own Rust tests run.
-- **Bonsai profile.** Set `BONSAI_PROFILE` in `src/config.rs` to the new profile constant from orchard, and point the signer crate at the one that matches: `zpq-blake2-144` in `hw_demo/Cargo.toml` today. If the new signer has another API, `src/device.rs` and `src/negative.rs` are the only callers.
+- **Circuits, Hinoki and the transaction format.** All come from zakura-core/common. The demo's `adam/hw-key-switch-demo` branch there is the 8.0.0-alpha.9 release commit, which the Zakura node pins, and one thing the app needs: voting still links an older Common, so the branch renames the three Arm assembly symbols in `pasta_curves`, which would otherwise clash. The demo's own tests don't link voting and pass without the rename, so build the app after a bump. Take the commit that the node pins, because a node with another version of a circuit refuses the wallet's proofs. Merge it there, then set the rev of every line in `[patch.crates-io]` and run `cargo update -p zakura-orchard@8.0.0-alpha.9` in `rust/`. The rest of Vizor uses the same crates, through the wallet-libraries revision in `rust/Cargo.toml`, so a new version needs the `=` requirements in all three `Cargo.toml` files changed, a wallet-libraries revision on that version, and Vizor's own Rust tests run.
+- **Bonsai profile.** Set `BONSAI_PROFILE` in `key_switch/src/config.rs` to the new profile constant from orchard, and point the signer crate at the one that matches: `zpq-blake2-144` in both crates' `Cargo.toml` today. If the new signer has another API, `key_switch/src/device.rs` and `src/negative.rs` are the only callers.
 
 Orchard pins the digest of every statement but the one for old Orchard notes, so a circuit that differs from its pin doesn't compile. Each one is compiled when a proof needs it.

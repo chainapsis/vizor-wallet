@@ -1,20 +1,8 @@
-//! The hardware wallet: what it derives from its seed, checks and answers.
-//! [`Profile`] is what the device shares with its phone at pairing, and is enough to
-//! check a request and build its review, so a Keystone keeps it from unlock and
-//! takes the seed only to answer, as [`Device`]. The virtual Keystone wraps a
-//! [`Device`] behind [`HardwareSigner`](crate::wire::HardwareSigner); the Keystone
-//! firmware app links the same two types, with its own [`KeySwitchProver`].
+//! What approves a transaction: the keys, and the checks before they answer. A Keystone
+//! does this on the device, and a software wallet with a [`Device`] in the app, from the
+//! same request and with the same answer. [`Profile`] is what a device shares with its
+//! wallet at pairing: enough to view notes, build transactions and check a request.
 
-use alloc::{
-    format,
-    string::{String, ToString},
-    vec,
-    vec::Vec,
-};
-#[cfg(feature = "std")]
-use std::{sync::OnceLock, time::Instant};
-
-#[cfg(feature = "std")]
 use orchard::circuit::KeySwitchAuthKey;
 use orchard::{
     hardware_wallet::{
@@ -30,8 +18,6 @@ use orchard::{
 use serde::Serialize;
 use zpq_blake2_144::{KeyMode, SigningKey, PUBLIC_KEY_BYTES};
 
-#[cfg(feature = "std")]
-use crate::{circuits::Circuits, wire::HardwareSigner};
 use crate::{
     config::{BONSAI_PROFILE, COIN_TYPE},
     tx::{
@@ -48,34 +34,6 @@ pub struct Row {
     pub label: String,
     /// Its value.
     pub value: String,
-}
-
-/// What the virtual Keystone shows before its user confirms.
-#[cfg(feature = "std")]
-#[derive(Clone, Debug, Serialize)]
-pub struct Review {
-    /// The screen title.
-    pub title: String,
-    /// The lines to check.
-    pub rows: Vec<Row>,
-    /// The size of the scanned request.
-    pub request_bytes: usize,
-    /// Why the device refuses the request, if it does. Only Reject is offered then.
-    pub error: Option<String>,
-}
-
-/// What a confirmation produced.
-#[cfg(feature = "std")]
-#[derive(Clone, Debug)]
-pub struct Confirmed {
-    /// What the device made.
-    pub made: &'static str,
-    /// How long it took.
-    pub millis: u64,
-    /// The size of the response payload.
-    pub response_bytes: usize,
-    /// The size of the proof or signature in it.
-    pub artifact_bytes: usize,
 }
 
 /// What a checked request asks the device to make.
@@ -111,8 +69,7 @@ pub struct Answer {
 }
 
 /// Makes the key switch authorization proof, as orchard's `KeySwitchAuthKey::prove`
-/// does. The virtual Keystone uses orchard's prover; a Keystone synthesizes the same
-/// statement and proves it with Hinoki's low-memory prover.
+/// does.
 pub trait KeySwitchProver {
     /// Proves knowledge of `sk` whose keys and `extra` open the wallet's key
     /// commitment under `trapdoor`, signing `message`, and returns the proof's bytes.
@@ -125,7 +82,6 @@ pub trait KeySwitchProver {
     ) -> Result<Vec<u8>, String>;
 }
 
-#[cfg(feature = "std")]
 impl KeySwitchProver for KeySwitchAuthKey {
     /// Proves with orchard's prover.
     fn prove(
@@ -140,32 +96,22 @@ impl KeySwitchProver for KeySwitchAuthKey {
     }
 }
 
-/// The authorization statement, compiled on first use. A Keystone compiles only
-/// this one: the demo's other statements belong to the phone and the node.
-#[cfg(feature = "std")]
-pub fn auth_key() -> Result<&'static KeySwitchAuthKey, String> {
-    static KEY: OnceLock<Result<KeySwitchAuthKey, String>> = OnceLock::new();
-    KEY.get_or_init(KeySwitchAuthKey::new)
-        .as_ref()
-        .map_err(Clone::clone)
-}
-
-/// What the device shares with its phone at pairing: the viewing key of its old
+/// What a wallet has of an account whose keys a [`Device`] holds: the viewing key of its old
 /// addresses, the secret `s` that its trapdoors come from, and its Bonsai public key.
 #[derive(Clone)]
 pub struct Profile {
     /// The viewing key of the old addresses, whose notes only a key switch spends.
-    old: FullViewingKey,
-    /// The viewing key of the new addresses, which the device derives from its own
-    /// Bonsai key. Only payments spend their notes.
-    new: FullViewingKey,
+    pub(crate) old: FullViewingKey,
+    /// The viewing key of the new addresses, which commit to the Bonsai public key. Only
+    /// payments spend their notes.
+    pub(crate) new: FullViewingKey,
     secret: TrapdoorSecret,
     public_key: [u8; PUBLIC_KEY_BYTES],
 }
 
 impl Profile {
     /// The profile of the wallet whose old addresses `old` views.
-    fn new(
+    pub fn new(
         old: FullViewingKey,
         secret: TrapdoorSecret,
         public_key: [u8; PUBLIC_KEY_BYTES],
@@ -200,6 +146,21 @@ impl Profile {
             public_key: self.public_key,
         }
         .encode()
+    }
+
+    /// The viewing key of the old addresses.
+    pub fn old_fvk(&self) -> &FullViewingKey {
+        &self.old
+    }
+
+    /// The viewing key of the new addresses.
+    pub fn new_fvk(&self) -> &FullViewingKey {
+        &self.new
+    }
+
+    /// The trapdoor `r` of the key commitment to `extra`.
+    pub fn trapdoor(&self, extra: &KeyCommitmentExtra) -> KeyCommitmentTrapdoor {
+        self.secret.trapdoor(extra)
     }
 
     /// The device's Bonsai public key, which its new addresses commit to.
@@ -377,7 +338,7 @@ impl Profile {
 /// What the device shows for a memo: its text, or `None` for the empty memo. Refuses one that
 /// a Keystone's screen can't show for what it is: bytes that aren't text, text without a
 /// character, and text with anything but printable ASCII and line feeds.
-pub(crate) fn shown_memo(memo: &Memo) -> Result<Option<String>, String> {
+pub fn shown_memo(memo: &Memo) -> Result<Option<String>, String> {
     if *memo == EMPTY_MEMO {
         return Ok(None);
     }
@@ -426,8 +387,7 @@ fn rebuild<const N: usize, const M: usize>(
     Ok((joinsplit, notes.outputs().to_vec()))
 }
 
-/// The device holding its seed: its [`Profile`] and the keys that answer. Alice's
-/// software wallet holds one too, since it does the same with the keys in the app.
+/// The keys that answer a request, with their [`Profile`].
 pub struct Device {
     profile: Profile,
     /// Only the key switch proof takes `sk`.
@@ -436,11 +396,17 @@ pub struct Device {
 }
 
 impl Device {
-    /// Derives every key from `seed`, a ZIP 32 seed of 32 to 252 bytes: the spending
-    /// key of account 0, and from it the Bonsai key and `s` ([`DeviceSecrets`]).
+    /// The keys that a hardware wallet derives from `seed`, a ZIP 32 seed of 32 to 252 bytes:
+    /// those of its account 0.
     pub fn from_seed(seed: &[u8]) -> Result<Self, String> {
-        let sk = SpendingKey::from_zip32_seed(seed, COIN_TYPE, zip32::AccountId::ZERO)
-            .map_err(|error| format!("ZIP 32: {error:?}"))?;
+        SpendingKey::from_zip32_seed(seed, COIN_TYPE, zip32::AccountId::ZERO)
+            .map_err(|error| format!("ZIP 32: {error:?}"))
+            .and_then(Self::new)
+    }
+
+    /// Derives the Bonsai key and `s` of the account with the spending key `sk`
+    /// ([`DeviceSecrets`]).
+    pub fn new(sk: SpendingKey) -> Result<Self, String> {
         let mut secrets = DeviceSecrets::derive(&sk);
         let bonsai = SigningKey::from_seed(
             KeyMode::Regular,
@@ -513,106 +479,7 @@ impl Device {
     }
 }
 
-/// A request waiting on the user.
-#[cfg(feature = "std")]
-struct Inbox {
-    request: Vec<u8>,
-    review: Review,
-}
-
-/// A [`Device`] behind [`HardwareSigner`], whose user confirms or rejects in the
-/// demo's UI.
-#[cfg(feature = "std")]
-pub struct VirtualKeystone {
-    name: String,
-    device: Device,
-    inbox: Option<Inbox>,
-    outbox: Option<Vec<u8>>,
-}
-
-#[cfg(feature = "std")]
-impl VirtualKeystone {
-    /// A virtual Keystone holding `seed`; see [`Device::from_seed`].
-    pub fn from_seed(name: &str, seed: &[u8]) -> Result<Self, String> {
-        Ok(Self {
-            name: name.into(),
-            device: Device::from_seed(seed)?,
-            inbox: None,
-            outbox: None,
-        })
-    }
-
-    /// The device's name.
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// The device's Bonsai public key.
-    pub fn public_key(&self) -> &[u8; PUBLIC_KEY_BYTES] {
-        self.device.profile.public_key()
-    }
-
-    /// The review screen of the request waiting on the user, if any.
-    pub fn review(&self) -> Option<&Review> {
-        self.inbox.as_ref().map(|inbox| &inbox.review)
-    }
-
-    /// The user confirms: the device makes what the request asked for and queues its
-    /// response.
-    pub fn confirm(&mut self, circuits: &Circuits) -> Result<Confirmed, String> {
-        let inbox = self.inbox.take().ok_or("nothing to confirm")?;
-        if inbox.review.error.is_some() {
-            return Err("the device refused this request".into());
-        }
-        let start = Instant::now();
-        let answer = self.device.answer(&inbox.request, circuits)?;
-        let millis = start.elapsed().as_millis() as u64;
-        let response_bytes = answer.response.len();
-        self.outbox = Some(answer.response);
-        Ok(Confirmed {
-            made: answer.made,
-            millis,
-            response_bytes,
-            artifact_bytes: answer.artifact_bytes,
-        })
-    }
-
-    /// The user rejects the request.
-    pub fn reject(&mut self) {
-        self.inbox = None;
-        self.outbox = Some(Response::Rejected.encode());
-    }
-}
-
-#[cfg(feature = "std")]
-impl HardwareSigner for VirtualKeystone {
-    fn send(&mut self, request: Vec<u8>) -> Result<(), String> {
-        let request_bytes = request.len();
-        let review = match self.device.profile.check(&request) {
-            Ok(checked) => Review {
-                title: checked.title,
-                rows: checked.rows,
-                request_bytes,
-                error: None,
-            },
-            Err(error) => Review {
-                title: "Request refused".into(),
-                rows: Vec::new(),
-                request_bytes,
-                error: Some(error),
-            },
-        };
-        self.outbox = None;
-        self.inbox = Some(Inbox { request, review });
-        Ok(())
-    }
-
-    fn receive(&mut self) -> Option<Vec<u8>> {
-        self.outbox.take()
-    }
-}
-
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::tx::{Kind, OrchardBundle};

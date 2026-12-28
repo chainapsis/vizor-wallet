@@ -9,6 +9,10 @@ use std::{
     time::Duration,
 };
 
+use key_switch::{
+    config::ZATOSHIS,
+    tx::{Output, Payload, EMPTY_MEMO, H32},
+};
 use orchard::{note_encryption::CompactAction, Address};
 use released_primitives::transaction::{
     builder::{BuildConfig, Builder},
@@ -27,10 +31,7 @@ use zcash_primitives::transaction::{
 };
 use zcash_protocol::consensus::BranchId;
 
-use crate::{
-    chain::OrchardAction,
-    tx::{Output, Payload, EMPTY_MEMO, H32},
-};
+use crate::chain::OrchardAction;
 
 /// The first block's lockbox payout in `run-node.sh`: a script hash and zatoshis.
 const LOCKBOX_PAYOUT: ([u8; 20], u64) = (
@@ -137,7 +138,7 @@ impl Node {
         let subsidy = self.call("getblocksubsidy", json!([height]))?;
         let reward = (subsidy["miner"].as_f64()).ok_or("no block reward")?;
         // Whole zatoshis, which a double of this size holds exactly once rounded.
-        let reward = (reward * crate::config::ZATOSHIS as f64).round() as u64;
+        let reward = (reward * ZATOSHIS as f64).round() as u64;
         let paid: u64 = notes.iter().map(|(_, value)| value).sum();
         let left = reward.checked_sub(paid);
         let left = left.ok_or("the block reward doesn't cover its notes")?;

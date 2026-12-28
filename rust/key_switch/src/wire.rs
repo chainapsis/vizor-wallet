@@ -1,15 +1,7 @@
-//! The QR payloads between the phone and a hardware wallet: the exact bytes a
-//! Keystone would scan and show. The phone reaches a device only through
-//! [`HardwareSigner`], so a Keystone simulator or a ForgeBox can replace the
-//! virtual one without wallet changes. No PCZT format covers a JoinSplit bundle
+//! The payloads between the wallet and what approves its transactions: the exact bytes a
+//! Keystone scans and shows as QR codes. No PCZT format covers a JoinSplit bundle
 //! yet, so a request carries the unsigned v7 transaction and, for each JoinSplit and
 //! each proof over old Orchard notes, the full notes the device checks it against.
-
-use alloc::{
-    format,
-    string::{String, ToString},
-    vec::Vec,
-};
 
 use orchard::{
     hardware_wallet::KEY_SWITCH_ORCHARD_INPUTS,
@@ -23,7 +15,7 @@ use zpq_blake2_144::PUBLIC_KEY_BYTES;
 use crate::tx::{Memo, Size};
 
 /// Every payload starts with these bytes and a version. A Keystone routes the
-/// demo's requests by them.
+/// requests by them.
 pub const MAGIC: &[u8; 4] = b"HWKS";
 const VERSION: u8 = 12;
 
@@ -34,14 +26,6 @@ const KEY_SWITCH_RESPONSE: u8 = 4;
 const PAYMENT_REQUEST: u8 = 5;
 const PAYMENT_RESPONSE: u8 = 6;
 const REJECTED: u8 = 7;
-
-/// A hardware wallet, reached only through QR payloads.
-pub trait HardwareSigner {
-    /// Shows the device a request. The device reviews it on its own screen.
-    fn send(&mut self, request: Vec<u8>) -> Result<(), String>;
-    /// The device's response once its user has decided, or `None` while it waits.
-    fn receive(&mut self) -> Option<Vec<u8>>;
-}
 
 /// A JoinSplit's notes for the device to check it against: full input notes, so it
 /// can recompute their nullifiers, and each output's recipient, value, `rseed` and memo.

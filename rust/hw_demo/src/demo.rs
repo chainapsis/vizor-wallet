@@ -8,6 +8,14 @@ use std::{
     time::Instant,
 };
 
+use key_switch::{
+    build::{payment_fee, Prepared, Proven},
+    circuits::{circuits, Circuits, Statement},
+    config::{BONSAI_PROFILE, COIN_TYPE, PAYMENT_SIZES, ZATOSHIS},
+    device::{shown_memo, Device},
+    tx::{hex_bytes, short, zec, Kind, Memo, Transaction, EMPTY_MEMO, H32},
+    wire::{self, Response},
+};
 use orchard::{
     keys::{FullViewingKey, Scope, SpendingKey},
     Address,
@@ -21,15 +29,12 @@ mod negative;
 
 use crate::{
     chain::{self, Chain, Receipt, Rejection},
-    circuits::{circuits, Circuits},
-    config::{parts, BONSAI_PROFILE, COIN_TYPE, PAYMENT_SIZES, ZATOSHIS},
-    device::{shown_memo, Device, VirtualKeystone},
+    keystone::{HardwareSigner, VirtualKeystone},
     memory,
     node::Node,
-    phone::{self, Phone, Prepared, Proven},
+    parts::parts,
+    phone::{self, Phone},
     qr::QrKeystone,
-    tx::{hex_bytes, short, zec, Kind, Memo, Transaction, EMPTY_MEMO, H32},
-    wire::{self, HardwareSigner, Response},
 };
 
 /// The demo's name for the wallet it runs in, in the UI and the step log: the
@@ -487,7 +492,7 @@ impl Demo {
             ),
             fact("Bonsai public key", short(&self.phone.keys()?.public_key)),
             fact("JoinSplits", sizes(&prepared)),
-            fact("Moves", positions(&prepared)),
+            fact("Moves", positions(&self.phone, &prepared)),
         ];
         if !prepared.orchard.is_empty() {
             let notes = prepared.orchard.iter().flat_map(|proof| proof.notes());
@@ -527,8 +532,10 @@ impl Demo {
         inputs: Vec<phone::OwnedNote>,
     ) -> Result<(), String> {
         let held = phone::total(&inputs);
-        let prepared = self.phone.payment_of_all(&self.chain, inputs, bob())?;
-        let amount = held - prepared.tx.fee;
+        let amount = held.saturating_sub(payment_fee(inputs.len()));
+        let inputs = self.chain.inputs(&inputs)?;
+        let profile = self.phone.profile()?;
+        let prepared = profile.payment(self.chain.target(), &inputs, bob(), amount, EMPTY_MEMO)?;
         self.show_payment(step, amount, prepared, false)
     }
 
@@ -564,7 +571,7 @@ impl Demo {
             fact("Amount", zec(amount.into())),
             fact("Memo", memo.unwrap_or_else(|| "none".into())),
             fact("JoinSplits", sizes(&prepared)),
-            fact("Spends", positions(&prepared)),
+            fact("Spends", positions(&self.phone, &prepared)),
             fact("SigHash", short(&prepared.sighash)),
             self.show(request)?,
         ];
@@ -777,7 +784,7 @@ impl Demo {
         let step = format!("{size}x{size} notes from Alice");
         let address = self.phone.new_address(1)?;
         self.alice_switches(&step)?;
-        let fee = phone::fee(&[size], 0);
+        let fee = payment_fee(size);
         let exact = SMALL_NOTE * size as u64 + fee;
         let own = self.alice.new_address(0)?;
         let split = (self.alice).payment(&self.chain, own, exact, EMPTY_MEMO)?;
@@ -791,13 +798,13 @@ impl Demo {
             .into_iter()
             .find(|owned| owned.note().value().inner() == exact))
         .ok_or("Alice can't find her exact note")?;
-        let built = phone::build(
-            &self.alice.new_fvk()?,
-            &self.chain,
-            std::slice::from_ref(&input),
+        let target = self.chain.target();
+        let built = (self.alice.profile()?).joinsplit(
+            target,
+            &self.chain.inputs(&[input])?,
             &vec![(address, SMALL_NOTE, EMPTY_MEMO); size],
         )?;
-        let prepared = Prepared::new(&self.chain, vec![built], vec![input], Kind::Payment, fee);
+        let prepared = Prepared::new(target, vec![built], Kind::Payment, fee);
         self.alice_submits(
             &step,
             &format!(
@@ -832,7 +839,7 @@ impl Demo {
             "info",
             vec![
                 fact("JoinSplits", sizes(&prepared)),
-                fact("Spends", positions(&prepared)),
+                fact("Spends", positions(&self.alice, &prepared)),
                 fact("SigHash", short(&prepared.sighash)),
             ],
         );
@@ -952,7 +959,11 @@ impl Demo {
 
     /// The whole demo, for the UI.
     pub fn snapshot(&self) -> Value {
-        let new_fvk = self.phone.new_fvk().ok();
+        let new_fvk = self
+            .phone
+            .profile()
+            .ok()
+            .map(|profile| profile.new_fvk().clone());
         let second = self.phone.new_address(1).ok();
         // A late note reached an old address after the first key switch, like Alice's.
         let late = |owned: &phone::OwnedNote| {
@@ -1065,7 +1076,7 @@ impl Demo {
                 "leaves": leaves,
                 "blocks": blocks,
             },
-            "circuits": circuits.list(),
+            "circuits": statements(circuits),
             "profile": {
                 "name": BONSAI_PROFILE.name,
                 "public_key_bytes": BONSAI_PROFILE.public_key_bytes,
@@ -1149,11 +1160,10 @@ fn mallory() -> Address {
     demo_address(0x3a)
 }
 
-/// The tree positions `prepared` spends.
-fn positions(prepared: &Prepared) -> String {
-    let positions: Vec<_> = prepared
-        .inputs
-        .iter()
+/// The tree positions of the notes of `wallet` that `prepared` spends.
+fn positions(wallet: &Phone, prepared: &Prepared) -> String {
+    let positions: Vec<_> = wallet
+        .spent(prepared)
         .map(|owned| {
             format!(
                 "{} ({})",
@@ -1170,6 +1180,44 @@ fn orchard_notes(values: impl Iterator<Item = u64>) -> String {
     let values: Vec<_> = values.filter(|&value| value > 0).collect();
     let total: u64 = values.iter().sum();
     format!("{} worth {}", values.len(), zec(total.into()))
+}
+
+/// Each compiled statement and its compile time, for the circuits panel.
+fn statements(circuits: &Circuits) -> Vec<Value> {
+    const PINNED: &str = "pinned digest checked";
+    [
+        (
+            Statement::Authorization,
+            "Key switch authorization (whoever holds sk)",
+            PINNED,
+        ),
+        (
+            Statement::Validity,
+            "Key switch validity 10x2 (every wallet)",
+            PINNED,
+        ),
+        (
+            Statement::Orchard,
+            "Key switch of ten old Orchard notes (every wallet)",
+            "digest not pinned yet",
+        ),
+        (
+            Statement::Two,
+            "Payment 2x2 (every wallet, and the node)",
+            PINNED,
+        ),
+        (
+            Statement::Five,
+            "Payment 5x5 (every wallet, and the node)",
+            PINNED,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(statement, name, digest)| {
+        let millis = circuits.compile_millis(statement)?;
+        Some(json!({"name": name, "digest": digest, "compile_ms": millis}))
+    })
+    .collect()
 }
 
 /// The size of each JoinSplit of `prepared`.
@@ -1281,6 +1329,7 @@ mod tests {
 
     use super::*;
     use crate::chain::new_note;
+    use key_switch::build::KeySwitchBatch;
 
     /// A key switch takes the 20 largest old notes and leaves the 21st for the next one.
     #[test]
@@ -1299,9 +1348,10 @@ mod tests {
 
         let prepared = wallet.key_switch(&chain).unwrap();
         assert_eq!(prepared.tx.joinsplits.len(), 2);
-        assert_eq!(prepared.inputs.len(), 20);
+        let spent: Vec<_> = wallet.spent(&prepared).cloned().collect();
+        assert_eq!(spent.len(), 20);
         let largest = (2..=21).sum::<u64>() * ZATOSHIS;
-        assert_eq!(phone::total(&prepared.inputs), largest);
+        assert_eq!(phone::total(&spent), largest);
     }
 
     /// Eleven old Orchard notes and no Ironwood ones take two proofs, the first with ten of
@@ -1337,7 +1387,10 @@ mod tests {
             .expect("a valid key switch");
         wallet.scan(&chain);
         assert_eq!(wallet.old_balance(), 0);
-        assert_eq!(wallet.balance(), 66 * ZATOSHIS - phone::fee(&[10], 2));
+        assert_eq!(
+            wallet.balance(),
+            66 * ZATOSHIS - KeySwitchBatch::next(0, 11).fee()
+        );
 
         // Its nullifiers are on the chain now.
         let again = chain.submit("Again", tx, circuits()).unwrap_err();
@@ -1382,7 +1435,7 @@ mod tests {
             assert_eq!(demo.chain.height(), height + 1);
             let sent = demo.chain.blocks.last().unwrap().tx.as_ref().unwrap();
             assert_eq!(sent.encode(), saved.encode());
-            let paid = 3 * ZATOSHIS + phone::fee(&[2], 0);
+            let paid = 3 * ZATOSHIS + payment_fee(2);
             assert_eq!(demo.phone.balance(), balance - paid);
         }
         fs::remove_dir_all(&dir).unwrap();
@@ -1411,7 +1464,10 @@ mod tests {
             joinsplit.outputs[output].decrypt(fvk, rho).unwrap().1
         };
         assert_eq!(read(0, &bob), text_memo(MEMO));
-        assert_eq!(read(1, &demo.phone.new_fvk().unwrap()), EMPTY_MEMO);
+        assert_eq!(
+            read(1, &demo.phone.profile().unwrap().new_fvk()),
+            EMPTY_MEMO
+        );
     }
 
     /// A payment that a node gave no answer about goes before the next one.
@@ -1437,7 +1493,7 @@ mod tests {
         demo.run("pay_bob_3");
         assert!(demo.sending.is_none() && demo.flow.is_some());
         assert_eq!(demo.chain.height(), height + 1);
-        let paid = 3 * ZATOSHIS + phone::fee(&[2], 0);
+        let paid = 3 * ZATOSHIS + payment_fee(2);
         assert_eq!(demo.phone.balance(), balance - paid);
     }
 }
