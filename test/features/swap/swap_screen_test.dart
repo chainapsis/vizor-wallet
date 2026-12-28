@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
+import 'package:zcash_wallet/src/features/swap/widgets/swap_skeleton_bar.dart';
 import 'package:zcash_wallet/src/features/swap/domain/near_intents_service_status.dart';
 import 'package:zcash_wallet/src/features/swap/providers/near_intents_service_status_provider.dart';
 
@@ -103,6 +104,7 @@ import '../../support/widget_test_viewport.dart';
 import 'package:zcash_wallet/src/core/zcash/network_upgrade_hold.dart';
 import 'package:zcash_wallet/src/providers/network_upgrade_window_provider.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
+import 'support/test_swap_rates.dart';
 
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:zcash_wallet/src/features/send/services/sapling_params.dart';
@@ -5943,6 +5945,113 @@ void main() {
     },
   );
 
+  testWidgets('the first price load shows skeletons only for unknown values', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    final swapProvider = _PendingPricesSwapProvider();
+    await tester.pumpWidget(
+      _routerHarness(
+        GoRouter(
+          initialLocation: '/swap',
+          routes: [_swapRoute(), _swapActivityRoute()],
+        ),
+        swapProvider: swapProvider,
+        seedSwapActivityFixtures: false,
+        priceRefreshInterval: const Duration(seconds: 1),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    // Nothing typed yet: only the rate is unknown.
+    expect(find.byType(SwapSkeletonBar), findsOneWidget);
+    expect(find.byKey(const ValueKey('swap_rate_skeleton')), findsOneWidget);
+    expect(find.text(r'$0'), findsNWidgets(2));
+
+    await tester.enterText(
+      find.byKey(const ValueKey('swap_amount_field')),
+      '1',
+    );
+    await tester.pump();
+    // Rate, receive amount and both dollar values.
+    expect(find.byType(SwapSkeletonBar), findsNWidgets(4));
+    expect(find.textContaining('--'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+
+    // Automatic refreshes leave a slow load alone, so its reply still counts.
+    await tester.pump(const Duration(seconds: 3));
+    expect(swapProvider.pricingRequests, 1);
+    swapProvider.prices.complete(
+      SwapPricingSnapshot(usdPrices: {SwapAsset.zec: 800, SwapAsset.usdc: 1}),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(SwapSkeletonBar), findsNothing);
+    expect(find.text('1 ZEC = 800.00 USDC'), findsOneWidget);
+    expect(_fieldText(tester, 'swap_receive_amount_field'), '800.00');
+  });
+
+  testWidgets('a failed first price load shows no rate until Retry works', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    final swapProvider = _InitialPricingFailureSwapProvider();
+    await tester.pumpWidget(
+      _routerHarness(
+        GoRouter(
+          initialLocation: '/swap',
+          routes: [_swapRoute(), _swapActivityRoute()],
+        ),
+        swapProvider: swapProvider,
+        seedSwapActivityFixtures: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byKey(const ValueKey('swap_amount_field'))),
+    );
+    final notifier = container.read(swapStateProvider.notifier);
+    notifier.selectExternalAsset(SwapAsset.usdt);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('swap_amount_field')),
+      '1',
+    );
+    await tester.pumpAndSettle();
+
+    expect(_fieldText(tester, 'swap_receive_amount_field'), isEmpty);
+    expect(find.text('--'), findsNWidgets(2));
+    expect(find.text(r'$--'), findsNWidgets(2));
+    expect(find.textContaining('1 ZEC ='), findsNothing);
+    expect(find.textContaining('Prices could not be loaded'), findsOneWidget);
+
+    // The unknown USDT amount is not carried over as "1".
+    notifier.toggleDirection();
+    expect(container.read(swapStateProvider).amountText, isEmpty);
+    notifier.toggleDirection();
+    notifier.updateAmount('1');
+
+    await tester.pumpAndSettle();
+    final retry = find.descendant(
+      of: find.byKey(const ValueKey('swap_review_button')),
+      matching: find.text('Retry'),
+    );
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Prices could not be loaded'), findsOneWidget);
+
+    swapProvider.failing = false;
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Prices could not be loaded'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.text('Add recipient address'), findsOneWidget);
+    expect(find.text('1 ZEC = 800.00 USDT'), findsOneWidget);
+    expect(_fieldText(tester, 'swap_receive_amount_field'), '800.00');
+  });
+
   testWidgets('turning Tor off retries after the direct route is ready', (
     tester,
   ) async {
@@ -8985,7 +9094,7 @@ void main() {
         ),
       ),
     );
-    expect(buttonLoaderRect.left - gettingQuoteRect.right, closeTo(4, 1));
+    expect(gettingQuoteRect.left - buttonLoaderRect.right, closeTo(4, 1));
     expect(
       tester
           .widget<GestureDetector>(

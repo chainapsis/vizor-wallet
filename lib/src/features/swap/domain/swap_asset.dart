@@ -9,11 +9,9 @@ class SwapAsset {
     required this.chainTicker,
     required this.chainLabel,
     required this.decimals,
-    required double fallbackExternalPerZec,
     this.assetId,
     String? railLabel,
-  }) : _fallbackExternalPerZec = fallbackExternalPerZec,
-       _railLabel = railLabel;
+  }) : _railLabel = railLabel;
 
   factory SwapAsset.live({
     required String assetId,
@@ -35,7 +33,6 @@ class SwapAsset {
       chainLabel: swapChainDisplayName(chainTicker),
       decimals: decimals,
       assetId: assetId,
-      fallbackExternalPerZec: _fallbackRateFor(displaySymbol),
     );
   }
 
@@ -47,7 +44,6 @@ class SwapAsset {
     chainLabel: 'Zcash',
     railLabel: 'Zcash wallet',
     decimals: 8,
-    fallbackExternalPerZec: 1,
   );
   static const usdc = SwapAsset._(
     name: 'usdc',
@@ -57,7 +53,6 @@ class SwapAsset {
     chainLabel: 'Ethereum',
     railLabel: 'Ethereum USDC',
     decimals: 6,
-    fallbackExternalPerZec: 70.1733333333,
   );
   static const eth = SwapAsset._(
     name: 'eth',
@@ -67,7 +62,6 @@ class SwapAsset {
     chainLabel: 'Ethereum',
     railLabel: 'Ethereum ETH',
     decimals: 18,
-    fallbackExternalPerZec: 0.0254,
   );
   static const btc = SwapAsset._(
     name: 'btc',
@@ -77,7 +71,6 @@ class SwapAsset {
     chainLabel: 'Bitcoin',
     railLabel: 'Bitcoin BTC',
     decimals: 8,
-    fallbackExternalPerZec: 0.00064,
   );
   static const sol = SwapAsset._(
     name: 'sol',
@@ -87,7 +80,6 @@ class SwapAsset {
     chainLabel: 'Solana',
     railLabel: 'Solana SOL',
     decimals: 9,
-    fallbackExternalPerZec: 0.42,
   );
   static const usdt = SwapAsset._(
     name: 'usdt',
@@ -97,7 +89,6 @@ class SwapAsset {
     chainLabel: 'Ethereum',
     railLabel: 'Ethereum USDT',
     decimals: 6,
-    fallbackExternalPerZec: 70.11,
   );
   static const dai = SwapAsset._(
     name: 'dai',
@@ -107,7 +98,6 @@ class SwapAsset {
     chainLabel: 'Ethereum',
     railLabel: 'Ethereum DAI',
     decimals: 18,
-    fallbackExternalPerZec: 70.08,
   );
   static const wbtc = SwapAsset._(
     name: 'wbtc',
@@ -117,7 +107,6 @@ class SwapAsset {
     chainLabel: 'Ethereum',
     railLabel: 'Ethereum WBTC',
     decimals: 8,
-    fallbackExternalPerZec: 0.00064,
   );
   static const near = SwapAsset._(
     name: 'near',
@@ -127,7 +116,6 @@ class SwapAsset {
     chainLabel: 'NEAR',
     railLabel: 'NEAR account',
     decimals: 24,
-    fallbackExternalPerZec: 50.4,
   );
   static const doge = SwapAsset._(
     name: 'doge',
@@ -137,7 +125,6 @@ class SwapAsset {
     chainLabel: 'Dogecoin',
     railLabel: 'Dogecoin DOGE',
     decimals: 8,
-    fallbackExternalPerZec: 435,
   );
 
   static const values = <SwapAsset>[
@@ -161,13 +148,10 @@ class SwapAsset {
   final int decimals;
   final String? assetId;
   final String? _railLabel;
-  final double _fallbackExternalPerZec;
 
   String get railLabel => _railLabel ?? '$chainLabel $symbol';
 
   String get preferredBlockchain => chainTicker;
-
-  double get fallbackExternalPerZec => _fallbackExternalPerZec;
 
   String get identityKey => assetId ?? name;
 
@@ -203,7 +187,6 @@ class SwapAsset {
       decimals: decimals,
       assetId: assetId,
       railLabel: _railLabel,
-      fallbackExternalPerZec: _fallbackExternalPerZec,
     );
   }
 
@@ -330,7 +313,6 @@ class SwapAsset {
       railLabel: value['railLabel'] is String
           ? value['railLabel'] as String
           : null,
-      fallbackExternalPerZec: _fallbackRateFor(symbol),
     );
   }
 
@@ -628,18 +610,6 @@ String swapChainDisplayName(String ticker) {
   return ticker.isEmpty
       ? ticker
       : '${ticker[0].toUpperCase()}${ticker.substring(1)}';
-}
-
-double _fallbackRateFor(String symbol) {
-  return switch (symbol.toLowerCase()) {
-    'usdc' || 'usdt' || 'dai' => 70,
-    'eth' || 'weth' => 0.0254,
-    'btc' || 'wbtc' || 'xbtc' || 'cbbtc' => 0.00064,
-    'sol' => 0.42,
-    'near' || 'wnear' => 50.4,
-    'doge' => 435,
-    _ => 1,
-  };
 }
 
 String formatSwapProtectionPercent(double percent) {

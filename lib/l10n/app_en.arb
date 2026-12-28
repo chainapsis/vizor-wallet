@@ -15836,6 +15836,10 @@
   "@swapFailureNoQuote": {
     "description": "Swap or Pay quote error: no provider can fill this route or amount."
   },
+  "swapFailurePricesUnavailable": "Prices could not be loaded.\nCheck your network or VPN.",
+  "@swapFailurePricesUnavailable": {
+    "description": "Swap or Pay error under the amounts: live prices failed to load, so no estimate is shown and the main button is Retry. Two lines: what happened, then what to check."
+  },
   "swapFailureQuoteTimeout": "Quote request timed out.\nCheck your connection and try again.",
   "@swapFailureQuoteTimeout": {
     "description": "Swap or Pay error: the quote request to the provider timed out."

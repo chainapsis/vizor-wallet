@@ -459,6 +459,7 @@ class _PayScreenState extends ConsumerState<PayScreen> {
         waitLabel: waitLabel,
         state: swapState,
         onContinue: () => _goToStep(_PayWizardStep.recipient),
+        onRetryPricing: swapNotifier.retryPricing,
       ),
       _PayWizardStep.recipient =>
         recipientActions.visible ? recipientActions : null,

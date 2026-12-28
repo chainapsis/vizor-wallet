@@ -30,6 +30,7 @@ import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
+import '../../features/swap/support/test_swap_rates.dart';
 
 void main() {
   for (final origin in ['/home', '/activity']) {
@@ -329,6 +330,7 @@ class _SwapNotifier extends SwapNotifier {
     reviewQuote: SwapQuote.estimate(
       direction: direction,
       externalAsset: SwapAsset.usdc,
+      externalPerZec: testSwapRate(SwapAsset.usdc),
       sellAmount: 0.003,
       providerLabel: 'NEAR Intents',
     ),

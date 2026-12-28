@@ -101,6 +101,7 @@ void main() {
           confidentialReveal: 0,
           onOpenSlippage: () {},
           onContinue: () {},
+          onRetryPricing: () {},
         ),
       );
       await expectLeadingDecimalInput(
@@ -138,6 +139,7 @@ void main() {
           confidentialReveal: 0,
           onOpenSlippage: () => slippageOpened = true,
           onContinue: () => continued = true,
+          onRetryPricing: () {},
         ),
       );
 
@@ -251,6 +253,7 @@ void main() {
           confidentialReveal: 0,
           onOpenSlippage: () {},
           onContinue: () {},
+          onRetryPricing: () {},
         ),
       );
 
@@ -311,6 +314,7 @@ void main() {
             confidentialReveal: 0,
             onOpenSlippage: () {},
             onContinue: () {},
+            onRetryPricing: () {},
           ),
         );
 
@@ -356,6 +360,7 @@ void main() {
           confidentialReveal: 0,
           onOpenSlippage: () {},
           onContinue: () {},
+          onRetryPricing: () {},
         ),
       );
 
@@ -409,6 +414,7 @@ void main() {
           confidentialReveal: 0,
           onOpenSlippage: () {},
           onContinue: () {},
+          onRetryPricing: () {},
         ),
       );
 
@@ -691,7 +697,7 @@ void main() {
       expect(loader, findsOneWidget);
       expect(
         tester.getCenter(loader).dx,
-        greaterThan(tester.getCenter(find.text('Fetching quote')).dx),
+        lessThan(tester.getCenter(find.text('Fetching quote')).dx),
       );
       expect(
         tester
