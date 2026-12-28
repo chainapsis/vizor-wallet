@@ -340,12 +340,19 @@ impl Ordinary {
             Ok(result) => {
                 // A failed write leaves the attempt open for deposit::attempt
                 // to settle from the chain; the broadcast itself succeeded.
-                match deposit::record_result(&self.path, self.network, intent_id, result) {
+                match deposit::record_result(
+                    &self.path,
+                    self.network,
+                    intent_id,
+                    &super::txid_from_io_finalized_pczt(&self.originals[0])?.to_string(),
+                    result,
+                ) {
                     // Refused before submission: the attempt is closed.
-                    Ok(()) if result.status == super::StoreAndBroadcastPcztsResult::EXPIRED => {
+                    Ok(true) if result.status == super::StoreAndBroadcastPcztsResult::EXPIRED => {
                         self.forget_reservation();
                     }
-                    Ok(()) => {}
+                    Ok(true) => {}
+                    Ok(false) => return Err("The Vault deposit attempt was replaced".into()),
                     Err(error) => log::warn!("vault deposit: result not recorded: {error}"),
                 }
             }

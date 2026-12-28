@@ -104,9 +104,10 @@ pub fn acknowledge_vault_deposit(
     db_path: String,
     network: String,
     intent_id: String,
+    expected_txid: String,
 ) -> Result<(), String> {
     let network = parse_network_and_migrate(&db_path, &network)?;
-    deposit::acknowledge(&db_path, network, &intent_id)
+    deposit::acknowledge(&db_path, network, &intent_id, &expected_txid)
 }
 
 const BUSY: &str = "Vault payment is busy";

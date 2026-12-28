@@ -32,10 +32,12 @@ Future<void> acknowledgeVaultDeposit({
   required String dbPath,
   required String network,
   required String intentId,
+  required String expectedTxid,
 }) => RustLib.instance.api.crateApiVaultSendAcknowledgeVaultDeposit(
   dbPath: dbPath,
   network: network,
   intentId: intentId,
+  expectedTxid: expectedTxid,
 );
 
 Future<VaultPayment> prepareVaultPayment({

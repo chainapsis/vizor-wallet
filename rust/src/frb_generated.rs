@@ -1641,6 +1641,7 @@ fn wire__crate__api__vault_send__acknowledge_vault_deposit_impl(
             let api_db_path = <String>::sse_decode(&mut deserializer);
             let api_network = <String>::sse_decode(&mut deserializer);
             let api_intent_id = <String>::sse_decode(&mut deserializer);
+            let api_expected_txid = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -1648,6 +1649,7 @@ fn wire__crate__api__vault_send__acknowledge_vault_deposit_impl(
                         api_db_path,
                         api_network,
                         api_intent_id,
+                        api_expected_txid,
                     )?;
                     Ok(output_ok)
                 })())
