@@ -15,16 +15,17 @@ serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread"] }
 tonic = { version = "0.14", default-features = false, features = ["channel"] }
 zip32 = "0.2"
-orchard = { package = "zakura-orchard", git = "https://github.com/zakura-core/common.git", rev = "f831021a56751823bd25080e4607a073880fe7a3", features = ["zip32-addresses"] }
-sapling = { package = "zakura-sapling-crypto", git = "https://github.com/zakura-core/common.git", rev = "f831021a56751823bd25080e4607a073880fe7a3", features = ["wallet"], optional = true }
-zcash_address = { package = "zakura-address", git = "https://github.com/zakura-core/common.git", rev = "f831021a56751823bd25080e4607a073880fe7a3", optional = true }
-zcash_primitives = { package = "zakura-primitives", git = "https://github.com/zakura-core/common.git", rev = "f831021a56751823bd25080e4607a073880fe7a3" }
-zcash_protocol = { package = "zakura-protocol", git = "https://github.com/zakura-core/common.git", rev = "f831021a56751823bd25080e4607a073880fe7a3", features = ["local-consensus"] }
-zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev = "67e6de5b5dc358c4b5647a8dbd47c712d62360a5" }
-zcash_client_backend = { package = "zakura-client-backend", git = "https://github.com/zakura-core/wallet-libraries", rev = "67e6de5b5dc358c4b5647a8dbd47c712d62360a5", features = ["orchard", "test-dependencies", "pq-shielded-transactions"] }
-zcash_client_sqlite = { package = "zakura-client-sqlite", git = "https://github.com/zakura-core/wallet-libraries", rev = "67e6de5b5dc358c4b5647a8dbd47c712d62360a5", features = ["orchard", "test-dependencies", "transparent-inputs", "unstable", "recovery-trees"] }
-zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "67e6de5b5dc358c4b5647a8dbd47c712d62360a5", default-features = false, features = ["recovery-witness-wallet", "sqlite", "lightwalletd"] }
-zakura-recovery-tree = { git = "https://github.com/zakura-core/wallet-libraries", rev = "67e6de5b5dc358c4b5647a8dbd47c712d62360a5" }
+orchard = { package = "zakura-orchard", git = "https://github.com/zakura-core/common.git", rev = "cfff2b2e649eb6a33d7938be5790a58be14ee580", features = ["zip32-addresses"] }
+sapling = { package = "zakura-sapling-crypto", git = "https://github.com/zakura-core/common.git", rev = "cfff2b2e649eb6a33d7938be5790a58be14ee580", features = ["wallet"], optional = true }
+zcash_address = { package = "zakura-address", git = "https://github.com/zakura-core/common.git", rev = "cfff2b2e649eb6a33d7938be5790a58be14ee580", optional = true }
+zcash_primitives = { package = "zakura-primitives", git = "https://github.com/zakura-core/common.git", rev = "cfff2b2e649eb6a33d7938be5790a58be14ee580" }
+transparent = { package = "zakura-transparent", git = "https://github.com/zakura-core/common.git", rev = "cfff2b2e649eb6a33d7938be5790a58be14ee580" }
+zcash_protocol = { package = "zakura-protocol", git = "https://github.com/zakura-core/common.git", rev = "cfff2b2e649eb6a33d7938be5790a58be14ee580", features = ["local-consensus"] }
+zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cb7ea33cea59857f69375e539fadd4f4adc71d5f" }
+zcash_client_backend = { package = "zakura-client-backend", git = "https://github.com/zakura-core/wallet-libraries", rev = "cb7ea33cea59857f69375e539fadd4f4adc71d5f", features = ["orchard", "test-dependencies", "pq-shielded-transactions"] }
+zcash_client_sqlite = { package = "zakura-client-sqlite", git = "https://github.com/zakura-core/wallet-libraries", rev = "cb7ea33cea59857f69375e539fadd4f4adc71d5f", features = ["orchard", "test-dependencies", "transparent-inputs", "unstable", "recovery-trees"] }
+zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cb7ea33cea59857f69375e539fadd4f4adc71d5f", default-features = false, features = ["recovery-witness-wallet", "sqlite", "lightwalletd"] }
+zakura-recovery-tree = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cb7ea33cea59857f69375e539fadd4f4adc71d5f" }
 
 [features]
 driver = ["dep:sapling", "dep:zcash_address"]

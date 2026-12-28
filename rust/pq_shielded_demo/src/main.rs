@@ -1,4 +1,4 @@
-//! Local test driver. The only input to verification is the three mined
+//! Local test driver. The only input to verification is the five mined
 //! transaction IDs and their bytes, in UI order, supplied on stdin.
 use anyhow::{Context, Result};
 

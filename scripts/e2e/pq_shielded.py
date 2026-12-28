@@ -16,7 +16,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "rust/target/debug/pq-shielded-fixture"
-POOLS = ("Sapling", "Orchard", "Ironwood")
+POOLS = ("Sapling", "Orchard", "Ironwood", "Shield", "Unshield")
 HTTP = build_opener(ProxyHandler({}))
 
 
@@ -105,7 +105,7 @@ class Chain:
         self.rpc("generate", 18)
 
     def mine(self, pool, txid):
-        if len(self.mined) >= 3 or pool != POOLS[len(self.mined)]:
+        if len(self.mined) >= len(POOLS) or pool != POOLS[len(self.mined)]:
             raise ValueError("Unexpected transaction order")
         if not re.fullmatch("[0-9a-f]{64}", txid) or txid not in self.rpc("getrawmempool"):
             raise ValueError(f"Missing {pool} submission in the mempool")
@@ -204,7 +204,7 @@ def main():
                     return
                 run_flutter(chain, indexer, port)
                 if len(chain.mined) != len(POOLS):
-                    raise RuntimeError("Expected three mined UI submissions")
+                    raise RuntimeError("Expected all five mined UI submissions")
                 subprocess.run([FIXTURE, "verify", str(port)], text=True, check=True,
                                input=json.dumps(chain.mined), timeout=180)
 

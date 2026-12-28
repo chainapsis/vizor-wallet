@@ -127,8 +127,8 @@ impl Wallet {
         init_wallet_db(&mut db, None)
             .map_err(|_| anyhow::anyhow!("Cannot initialize demo wallet"))?;
         let birthday = AccountBirthday::from_parts(genesis.clone(), None);
-        let account = if seed == RECIPIENT {
-            let viewing_key = super::operations::recipient_keys()?
+        let account = if seed != SENDER {
+            let viewing_key = super::operations::keys(seed)?
                 .payment_account()
                 .context("Missing Ironwood payment account")?;
             db.import_account_ufvk(

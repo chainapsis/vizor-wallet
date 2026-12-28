@@ -242,15 +242,15 @@ Orchard pins the digest of every statement but the one for old Orchard notes, so
 ## PQ shielded transactions on Regtest
 
 The separate `pq-shielded-demo` feature enables a software wallet in the demo
-entry point. It uses public Regtest accounts. The [wallet backend](https://github.com/zakura-core/wallet-libraries/pull/677)
-selects two notes and quotes the destination amounts and fee. After confirmation,
+entry point. It uses public Regtest accounts. The [wallet backend](https://github.com/zakura-core/wallet-libraries/pull/679)
+selects coins or notes and quotes the destination amounts and fee. After confirmation,
 it checks the proposal against the live wallet, calls Common for proofs and
 saves the signed transaction in SQLite. Vizor reads it back by ID to submit
 through Ztreamer. The databases and receipts live only in memory.
 Start a fresh chain for every session. The normal wallet and the Keystone
 workflow do not share accounts or storage with this screen.
 
-Use a Regtest mining build of [Zakura #3171](https://github.com/zakura-core/zakura/pull/3171),
+Use a Regtest mining build of [Zakura #3174](https://github.com/zakura-core/zakura/pull/3174),
 [Ztreamer with NU9 key-switch scanning](https://github.com/zcashlabs/ztreamer/pull/486) and the historical
 funder from [wallet-libraries #676](https://github.com/zakura-core/wallet-libraries/pull/676).
 Install grpcurl and use the repository Flutter SDK through FVM.
@@ -294,7 +294,12 @@ VIZOR_RUST_FEATURES=pq-shielded-demo fvm flutter run -d macos \
 
 Choose Withdraw for Sapling or Switch keys for Orchard or Ironwood and confirm. The server mines when a transaction
 arrives. Once the block is indexed, click Refresh before choosing another
-pool. Keep the app open for all three. Quit the app and stop the server
+pool. After those three transactions confirm, choose Shield to spend the
+withdrawal coin into two notes in a fresh Ironwood account. Refresh after
+mining, then choose Unshield to send 100,000 zatoshis to a second PQ
+transparent receiver. The remaining value stays in Ironwood after fees.
+This last transfer reveals the public amount and receiver commitment.
+Keep the app open through all five transactions. Quit the app and stop the server
 with Ctrl-C to discard the chain. Start both again for a fresh session.
 
 The driver mines Sapling and Orchard deposits at 104, two Ironwood rewards at
@@ -309,4 +314,5 @@ checks the transaction without signing a replacement.
 The automated test opens empty sender and recipient databases. It checks the
 original spent notes and the net proceeds against the mined transactions.
 It checks the PQ transparent commitment directly and restores both pairs
-of Ironwood notes from compact blocks.
+of Ironwood notes from compact blocks. It also checks that the shield spends
+the withdrawal coin and that the unshield spends the newly restored notes.

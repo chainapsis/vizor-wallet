@@ -66,21 +66,32 @@ class _PqShieldedScreenState extends State<PqShieldedScreen> {
   );
 
   String _destination(String pool) =>
-      pool == 'Sapling' ? 'PQ transparent' : 'Ironwood';
+      (pool == 'Sapling' || pool == 'Unshield') ? 'PQ transparent' : 'Ironwood';
 
   Future<void> _review(Map<String, dynamic> row) async {
     final pool = row['pool'] as String;
+    final net = row['value'] - row['fee'];
+    final details = switch (pool) {
+      'Shield' =>
+        'Spend the public input of ${row["public"]} zatoshis. The demo recipient gets $net zatoshis in two Ironwood notes.',
+      'Unshield' =>
+        'Send ${row["public"]} zatoshis to the demo PQ transparent receiver. The amount and receiver commitment will be public. Return ${net - row["public"]} zatoshis to Ironwood.',
+      'Sapling' =>
+        'Send $net zatoshis to the demo recipient in PQ transparent. The amount and receiver commitment will be public.',
+      _ =>
+        'Send $net zatoshis to the demo recipient in Ironwood. This key switch creates two Ironwood notes.',
+    };
     final approved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(
-          pool == 'Sapling' ? 'Withdraw from Sapling?' : 'Switch $pool keys?',
-        ),
+        title: Text(switch (pool) {
+          'Sapling' => 'Withdraw from Sapling?',
+          'Shield' => 'Shield the PQ transparent coin?',
+          'Unshield' => 'Unshield Ironwood notes?',
+          _ => 'Switch $pool keys?',
+        }),
         content: Text(
-          'Send ${row['value'] - row['fee']} zatoshis to the demo recipient in ${_destination(pool)}. '
-          'The fee is ${row['fee']} zatoshis. '
-          "${pool == 'Sapling' ? 'The amount and receiver commitment will be public. ' : 'This key switch creates two Ironwood notes. '}"
-          'This uses public Regtest funds.',
+          '$details The fee is ${row["fee"]} zatoshis. This uses public Regtest funds.',
         ),
         actions: [
           TextButton(
@@ -121,7 +132,7 @@ class _PqShieldedScreenState extends State<PqShieldedScreen> {
                   ),
                   const SizedBox(height: AppSpacing.md),
                   const Text(
-                    'Withdraw Sapling to a PQ transparent address. Switch Orchard and Ironwood notes to a new Ironwood key. All amounts are in zatoshis.',
+                    'Withdraw Sapling to a PQ transparent address. Switch Orchard and Ironwood notes to a new Ironwood key. Then shield the withdrawn coin and unshield part of the new notes. All amounts are in zatoshis.',
                   ),
                   for (final row in _rows) _poolCard(row),
                   if (_busy != null) ...[
@@ -164,10 +175,11 @@ class _PqShieldedScreenState extends State<PqShieldedScreen> {
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    '$pool → ${_destination(pool)}',
-                    style: AppTypography.bodyMediumStrong,
-                  ),
+                  child: Text(switch (pool) {
+                    'Shield' => 'PQ transparent → Ironwood',
+                    'Unshield' => 'Ironwood → PQ transparent',
+                    _ => '$pool → ${_destination(pool)}',
+                  }, style: AppTypography.bodyMediumStrong),
                 ),
                 if (receipt == null)
                   AppButton(
@@ -175,7 +187,11 @@ class _PqShieldedScreenState extends State<PqShieldedScreen> {
                     onPressed: _busy == null && _error == null && !_pending
                         ? () => _review(row)
                         : null,
-                    child: Text(pool == 'Sapling' ? 'Withdraw' : 'Switch keys'),
+                    child: Text(switch (pool) {
+                      'Sapling' => 'Withdraw',
+                      'Shield' || 'Unshield' => pool,
+                      _ => 'Switch keys',
+                    }),
                   )
                 else
                   Text(
@@ -185,10 +201,14 @@ class _PqShieldedScreenState extends State<PqShieldedScreen> {
               ],
             ),
             const SizedBox(height: AppSpacing.xs),
-            Text(
-              '${row['notes']} notes · ${row['value']}     Fee ${row['fee']}     '
-              'Recipient gets ${row['value'] - row['fee']}',
-            ),
+            Text(switch (pool) {
+              'Shield' =>
+                '1 coin · ${row["value"]}     Fee ${row["fee"]}     Shield ${row["value"] - row["fee"]}',
+              'Unshield' =>
+                '2 notes · ${row["value"]}     Fee ${row["fee"]}     Public ${row["public"]}     Ironwood ${row["value"] - row["fee"] - row["public"]}',
+              _ =>
+                '${row["notes"]} notes · ${row["value"]}     Fee ${row["fee"]}     Recipient gets ${row["value"] - row["fee"]}',
+            }),
             if (receipt != null) ...[
               Text(
                 receipt['id'] as String,

@@ -1,11 +1,13 @@
 //! PQ shielded transactions for the opt-in demo. The fixture has one sender, one
 //! recipient and a fresh chain per run. Only Ztreamer is reachable from here.
+mod coins;
 #[cfg(feature = "driver")]
 pub mod fixture;
 mod operations;
 mod scan;
 
 use anyhow::{Context, Result, ensure};
+use coins::Step;
 use scan::{ACTIVATION, Client, RECIPIENT, SENDER, Wallet, blocks, connect};
 use serde::Serialize;
 use std::{collections::BTreeMap, sync::Mutex};
@@ -51,6 +53,10 @@ struct Receipt {
 #[derive(Default)]
 struct Session {
     anchor: String,
+    // A mixed payment can spend the preceding transaction. Bind approval to
+    // the exact tip where the wallet selected its coin or notes.
+    payment_tip: Option<String>,
+    payments: BTreeMap<String, serde_json::Value>,
     receipts: BTreeMap<String, Receipt>,
     // Keep the in-memory SQLite snapshots and their signed bytes for the demo session.
     senders: BTreeMap<String, Wallet>,
@@ -100,6 +106,7 @@ impl Session {
         let original = Wallet::restore(historical, SENDER)?;
         let receiver = Wallet::restore(&records, RECIPIENT)?;
         let mut rows = vec![];
+        let mut funding = None;
         for (name, pool) in POOLS {
             let proposal = operations::proposal(&original, pool)?;
             let terms = proposal.terms();
@@ -121,7 +128,9 @@ impl Session {
                             .into_inner();
                         let mined = decode(&raw.data)?;
                         ensure!(mined.txid() == tx.txid(), "Wrong mined transaction");
-                        vec![withdrawal_value(&mined)?]
+                        let value = withdrawal_value(&mined)?;
+                        funding = Some(mined);
+                        vec![value]
                     } else {
                         vec![]
                     }
@@ -141,16 +150,93 @@ impl Session {
                 "receipt":self.receipts.get(name)
             }));
         }
+        let tip = hex::encode(&records.last().context("Empty chain")?.hash);
+        let mut payment = None;
+        if let Some(funding) = funding.filter(|_| {
+            POOLS.iter().all(|(name, _)| {
+                self.receipts
+                    .get(*name)
+                    .is_some_and(|r| r.status == "Mined")
+            })
+        }) {
+            for step in [Step::Shield, Step::Unshield] {
+                let name = step.name();
+                if let Some(receipt) = self.receipts.get_mut(name) {
+                    let mut row = self
+                        .payments
+                        .get(name)
+                        .context("Missing payment review")?
+                        .clone();
+                    let mined = records
+                        .iter()
+                        .position(|b| b.vtx.iter().any(|tx| tx.txid().to_string() == receipt.id));
+                    if let Some(i) = mined {
+                        // Read at the receiving block so a later unshield does
+                        // not erase the original shielding receipt.
+                        let mut amounts = Wallet::restore(&records[..=i], step.receiver())?
+                            .received(&receipt.id)?;
+                        amounts.sort_unstable();
+                        ensure!(
+                            serde_json::json!(amounts) == row["outputs"],
+                            "Wrong restored {name} notes"
+                        );
+                        receipt.status = "Mined";
+                    } else if receipt.status == "Mined" {
+                        receipt.status = "Unknown";
+                    }
+                    row["receipt"] = serde_json::to_value(&*receipt)?;
+                    rows.push(row);
+                    if receipt.status != "Mined" {
+                        break;
+                    }
+                } else {
+                    let live = Wallet::restore(&records, step.sender())?;
+                    let quote = step.propose(&live, &funding)?;
+                    let terms = quote.terms();
+                    let public = if step == Step::Shield {
+                        withdrawal_value(&funding)?
+                    } else {
+                        coins::PUBLIC_AMOUNT
+                    };
+                    let value = if step == Step::Shield {
+                        public
+                    } else {
+                        terms.value()
+                    };
+                    let row = serde_json::json!({"pool":name,"notes":terms.inputs().len(),"value":value,"fee":terms.fee(),"public":public,"outputs":terms.outputs()});
+                    rows.push(row.clone());
+                    payment = Some((step, live, quote, row));
+                    break;
+                }
+            }
+        }
         if action == "scan" {
+            self.payment_tip = payment.as_ref().map(|_| tip.clone());
+            if let Some((step, _, _, row)) = payment {
+                self.payments.insert(step.name().into(), row);
+            }
             return Ok(
                 serde_json::json!({"anchor":anchor,"height":records.len(),"rows":rows}).to_string(),
             );
         }
         let (name, reviewed) = action.split_once(':').context("Missing reviewed block")?;
-        let pool = self.authorize(name, reviewed)?;
-        let mut live = Wallet::restore(&records, SENDER)?;
-        let quote = operations::proposal(&original, pool)?;
-        let id = operations::create(channel, &mut live, quote.terms()).await?;
+        self.check_submission(name, reviewed)?;
+        let (id, live) = if let Some((step, mut wallet, quote, row)) =
+            payment.filter(|(step, _, _, _)| step.name() == name)
+        {
+            ensure!(
+                self.payment_tip.as_ref() == Some(&tip) && self.payments.get(name) == Some(&row),
+                "Payment changed. Refresh and review again"
+            );
+            let id = step.create(channel, &mut wallet, &quote).await?;
+            (id, wallet)
+        } else {
+            let pool = Self::source_pool(name)?;
+            let mut live = Wallet::restore(&records, SENDER)?;
+            let quote = operations::proposal(&original, pool)?;
+            let id = operations::create(channel, &mut live, quote.terms()).await?;
+            (id, live)
+        };
         let receipt = self.receipts.entry(name.into()).or_insert(Receipt {
             id: id.to_string(),
             status: "Unknown",
@@ -178,7 +264,7 @@ impl Session {
         Ok(serde_json::to_string(receipt)?)
     }
 
-    fn authorize(&self, name: &str, anchor: &str) -> Result<Pool> {
+    fn check_submission(&self, name: &str, anchor: &str) -> Result<()> {
         ensure!(
             !self.anchor.is_empty() && self.anchor == anchor,
             "Review the current chain first"
@@ -193,6 +279,10 @@ impl Session {
                 .all(|r| matches!(r.status, "Mined" | "Rejected")),
             "Wait for the previous transaction"
         );
+        Ok(())
+    }
+
+    fn source_pool(name: &str) -> Result<Pool> {
         POOLS
             .into_iter()
             .find(|(label, _)| *label == name)
@@ -211,12 +301,9 @@ mod tests {
             anchor: "chain".into(),
             ..Default::default()
         };
-        assert!(session.authorize("Sapling", "other").is_err());
-        assert!(session.authorize("Unknown", "chain").is_err());
-        assert_eq!(
-            session.authorize("Sapling", "chain").unwrap(),
-            Pool::Sapling
-        );
+        assert!(session.check_submission("Sapling", "other").is_err());
+        assert!(Session::source_pool("Unknown").is_err());
+        assert_eq!(Session::source_pool("Sapling").unwrap(), Pool::Sapling);
         for status in ["Unknown", "Submitted", "Mined", "Rejected"] {
             session.receipts.insert(
                 "Sapling".into(),
@@ -225,9 +312,9 @@ mod tests {
                     status,
                 },
             );
-            assert!(session.authorize("Sapling", "chain").is_err());
+            assert!(session.check_submission("Sapling", "chain").is_err());
             assert_eq!(
-                session.authorize("Orchard", "chain").is_ok(),
+                session.check_submission("Orchard", "chain").is_ok(),
                 matches!(status, "Mined" | "Rejected")
             );
         }

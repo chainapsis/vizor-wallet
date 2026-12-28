@@ -17,6 +17,12 @@ use zcash_client_sqlite::AccountUuid;
 use zcash_protocol::{TxId, consensus::BlockHeight};
 
 pub fn transparent_receiver() -> Result<PqTransparentReceiver> {
+    Ok(transparent_key(0)?.receiver)
+}
+
+pub fn transparent_key(
+    index: u32,
+) -> Result<zcash_client_backend::pq_transparent::PqExportedReceiver> {
     let seed = SecretVec::new(vec![RECIPIENT; 32]);
     let params = network();
     let height = BlockHeight::from_u32(ACTIVATION);
@@ -27,21 +33,22 @@ pub fn transparent_receiver() -> Result<PqTransparentReceiver> {
         &params,
         zip32::AccountId::ZERO,
         PqKeyPolicy::first_slice(),
-        PqKeyIndex::new(0).unwrap()..PqKeyIndex::new(1).unwrap(),
+        PqKeyIndex::new(index).context("Invalid demo index")?
+            ..PqKeyIndex::new(index + 1).context("Invalid demo range")?,
         height,
     )
     .map_err(|_| anyhow::anyhow!("Cannot derive the PQ transparent receiver"))?;
-    Ok(receivers.first().context("Missing PQ receiver")?.receiver)
+    receivers.into_iter().next().context("Missing PQ receiver")
 }
 
-pub fn recipient_keys() -> Result<SpendingKeys> {
-    SpendingKeys::from_seed(&network(), &[RECIPIENT; 32], zip32::AccountId::ZERO)
+pub fn keys(seed: u8) -> Result<SpendingKeys> {
+    SpendingKeys::from_seed(&network(), &[seed; 32], zip32::AccountId::ZERO)
         .context("Invalid recipient account")
 }
 
 pub fn proposal(wallet: &Wallet, pool: Pool) -> Result<Proposal<AccountUuid>> {
     let receiver =
-        || IronwoodReceiver::from_keys(&recipient_keys()?, 0).context("Invalid payment address");
+        || IronwoodReceiver::from_keys(&keys(RECIPIENT)?, 0).context("Invalid payment address");
     let request = match pool {
         Pool::Sapling => Request::SaplingWithdrawal(transparent_receiver()?),
         Pool::Orchard => Request::OrchardKeySwitch(receiver()?),
