@@ -753,15 +753,20 @@ void main() {
     final ink = tester.widget<InkWell>(
       find.descendant(of: density, matching: find.byType(InkWell)),
     );
+    expect(ink.splashFactory, NoSplash.splashFactory);
     final overlay = ink.overlayColor!;
     expect(overlay.resolve({WidgetState.hovered}), Colors.transparent);
-    for (final state in [WidgetState.pressed, WidgetState.focused]) {
-      expect(overlay.resolve({state})?.a, greaterThan(0));
-      expect(
-        overlay.resolve({state, WidgetState.hovered}),
-        overlay.resolve({state}),
-      );
-    }
+    expect(overlay.resolve({WidgetState.pressed}), Colors.transparent);
+    expect(
+      overlay.resolve({WidgetState.pressed, WidgetState.hovered}),
+      Colors.transparent,
+    );
+    final focusColor = overlay.resolve({WidgetState.focused});
+    expect(focusColor?.a, greaterThan(0));
+    expect(
+      overlay.resolve({WidgetState.focused, WidgetState.hovered}),
+      focusColor,
+    );
     await press('next');
     final stepped = (paused + 1) % count;
     expect(transport.reads.last, (stepped, false));

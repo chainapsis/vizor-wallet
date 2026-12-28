@@ -208,13 +208,13 @@ class VaultQrControls extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 4),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         enabledMouseCursor: SystemMouseCursors.click,
+                        splashFactory: NoSplash.splashFactory,
                       ).copyWith(
                         overlayColor: WidgetStateProperty<Color?>.fromMap({
-                          WidgetState.pressed | WidgetState.focused: colors
-                              .text
-                              .accent
-                              .withValues(alpha: .1),
-                          WidgetState.hovered: Colors.transparent,
+                          WidgetState.focused: colors.text.accent.withValues(
+                            alpha: .1,
+                          ),
+                          WidgetState.any: Colors.transparent,
                         }),
                       ),
                   child: Row(
