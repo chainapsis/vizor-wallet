@@ -1,6 +1,12 @@
 //! One reserved key switch or payment, from its notes to a stored transaction.
 
-use std::sync::Arc;
+use std::{
+    future::{poll_fn, Future},
+    pin::pin,
+    sync::Arc,
+    thread::sleep,
+    time::{Duration, Instant},
+};
 
 use orchard::{
     circuit::{LegacyLeaf, OrchardRecoveryPath, RecoveryAnchor, RecoveryPath},
@@ -56,13 +62,19 @@ use super::super::{
 };
 use super::{keystone, sapling::Withdrawal, Note};
 use crate::wallet::{
-    db::with_wallet_db_write_lock, failure::WalletFailure, keys, network::WalletNetwork,
+    db::{with_wallet_db_write_lock, writers_waiting},
+    failure::WalletFailure,
+    keys,
+    network::WalletNetwork,
     sync_engine::open_lwd_transport,
 };
 
 /// How often an update of a note tree starts again when the server and the wallet don't
 /// have the same newest block yet.
 pub(super) const TREE_ATTEMPTS: u32 = 5;
+
+/// The longest that a tree update waits for other writers before one of its own writes.
+const STEP_ASIDE_MAX: Duration = Duration::from_millis(250);
 
 /// A reserved transaction: the notes it spends, and the payment if it isn't a key switch or a
 /// withdrawal from Sapling.
@@ -311,12 +323,12 @@ impl Trees<'_> {
     /// The newest anchor of `pool`'s tree, once the wallet's part of it is up to date. The
     /// Sapling and Orchard trees stopped growing at NU9. Runs on a thread that may block.
     pub(super) fn newest(&self, db: &mut WalletDatabase, pool: Pool) -> Result<TreeState, String> {
-        Handle::current().block_on(self.update(db, pool))
+        Handle::current().block_on(write_between_waits(self.update(db, pool)))
     }
 
-    /// Updates the wallet's part of `pool`'s tree. This downloads between its writes, so it
-    /// doesn't hold the wallet write lock. Each write checks what it extends, so an update
-    /// that met a new block or another writer can start again.
+    /// Updates the wallet's part of `pool`'s tree. Other writers can go first while this
+    /// downloads. Each write checks what it extends, so an update that met a new block or
+    /// another writer can start again.
     async fn update(&self, db: &mut WalletDatabase, pool: Pool) -> Result<TreeState, String> {
         let last_frozen_block = self
             .network
@@ -339,12 +351,28 @@ impl Trees<'_> {
                     if attempt < TREE_ATTEMPTS =>
                 {
                     attempt += 1;
-                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    tokio::time::sleep(Duration::from_secs(1)).await;
                 }
                 Err(error) => return Err(format!("Update the note tree: {error}")),
             }
         }
     }
+}
+
+/// Holds the wallet write lock whenever `work` runs, but not while it waits for the server.
+/// The library writes a tree in many small parts, and a sync that met one of them would fail
+/// with a locked database. Before each run it lets a waiting writer go first, for at most
+/// [`STEP_ASIDE_MAX`]. Runs on a thread that may block.
+async fn write_between_waits<T>(work: impl Future<Output = T>) -> T {
+    let mut work = pin!(work);
+    poll_fn(|cx| {
+        let stepped_aside = Instant::now();
+        while writers_waiting() && stepped_aside.elapsed() < STEP_ASIDE_MAX {
+            sleep(Duration::from_millis(2));
+        }
+        with_wallet_db_write_lock("key_switch.trees", || work.as_mut().poll(cx))
+    })
+    .await
 }
 
 /// The siblings of `path`, from the leaf up.
@@ -596,4 +624,27 @@ pub(super) fn device(
         return Err("The seed does not belong to this account".into());
     }
     Ok((device, index))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wallet::db::with_wallet_db_write_lock_until;
+
+    #[tokio::test]
+    async fn a_tree_update_holds_the_write_lock_except_while_it_waits() {
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        write_between_waits(async {
+            let soon = Instant::now() + Duration::from_millis(20);
+            let other = std::thread::spawn(move || {
+                let locked = with_wallet_db_write_lock_until("test", soon, || ()).is_err();
+                // Only answers once it has the lock.
+                std::thread::spawn(|| with_wallet_db_write_lock("test", || reply.send(())));
+                locked
+            });
+            assert!(other.join().unwrap());
+            answer.await.unwrap();
+        })
+        .await;
+    }
 }
