@@ -1,11 +1,11 @@
 //! Keep proving material in Wallet and bind the round to the exact signing copy.
 use super::*;
 use crate::wallet::vault::signing::{policy, round_plan::random_id};
-use vault_core::{
+use vizor_vault_core::{
     signing_round_verification::{prepare_request, PreparedCustodyFreeRound, SigningRoundLimits},
     spend::ReceiverKind,
 };
-use vault_protocol::{
+use vizor_vault_protocol::{
     compute_request_digest,
     logical_manifest::LogicalOperationId,
     signing_round::{SigningRoundRequest, SigningRoundRequestChild},
@@ -76,7 +76,7 @@ pub(in crate::wallet::sync::bonsai) fn request(
     let expected = if owned {
         pq_outputs == 1
     } else {
-        (1..=vault_protocol::signing_limits::MAX_PQ_OUTPUTS).contains(&pq_outputs)
+        (1..=vizor_vault_protocol::signing_limits::MAX_PQ_OUTPUTS).contains(&pq_outputs)
     };
     if !expected {
         return Err(if owned {
@@ -88,8 +88,10 @@ pub(in crate::wallet::sync::bonsai) fn request(
     Ok(round)
 }
 
-/// PCZT v3 has no Ironwood redactor. Encode each parsed witness in action
-/// order and replace only its Option field. Reparse and require that merging
+/// PCZT v3 has no Ironwood redactor. Encode each parsed witness, and the viewing
+/// key of each spend Vault signs, in wire order and replace only its Option
+/// field. Vault reviews those spends with its own key. Padding is already signed
+/// and keeps its random key, which Vault checks. Reparse and require that merging
 /// the omitted data back reproduces the exact IO-finalized wallet bytes.
 fn signing_copy(parent: &[u8], network: WalletNetwork) -> Result<Vec<u8>, String> {
     let parse = |bytes: &[u8]| {
@@ -115,22 +117,31 @@ fn signing_copy(parent: &[u8], network: WalletNetwork) -> Result<Vec<u8>, String
 
     let mut copy = Vec::with_capacity(parent.len());
     let mut remaining = parent;
-    for action in bundle.actions() {
-        let Some(path) = action.spend().witness() else {
-            continue;
-        };
-        let field = postcard::to_allocvec(&Some((
-            path.position(),
-            path.auth_path().map(|node| node.to_bytes()),
-        )))
-        .map_err(|_| "Invalid Ironwood witness")?;
+    let mut omit = |field: &[u8]| {
         let start = remaining
             .windows(field.len())
             .position(|bytes| bytes == field)
-            .ok_or("Missing Ironwood witness field")?;
+            .ok_or("Missing Ironwood field")?;
         copy.extend_from_slice(&remaining[..start]);
         copy.push(0);
         remaining = &remaining[start + field.len()..];
+        Ok::<_, String>(())
+    };
+    for action in bundle.actions() {
+        let spend = action.spend();
+        if let (None, Some(key)) = (spend.spend_auth_sig(), spend.fvk()) {
+            let mut field = zeroize::Zeroizing::new([1; 97]);
+            field[1..].copy_from_slice(&key.to_bytes());
+            omit(&*field)?;
+        }
+        if let Some(path) = spend.witness() {
+            let field = postcard::to_allocvec(&Some((
+                path.position(),
+                path.auth_path().map(|node| node.to_bytes()),
+            )))
+            .map_err(|_| "Invalid Ironwood witness")?;
+            omit(&field)?;
+        }
     }
     copy.extend_from_slice(remaining);
     let compact = parse(&copy)?;
@@ -139,10 +150,10 @@ fn signing_copy(parent: &[u8], network: WalletNetwork) -> Result<Vec<u8>, String
         .map_err(|_| "Invalid Ironwood bundle")?
         .ok_or("Missing Ironwood bundle")?;
     if stripped.actions().len() != bundle.actions().len()
-        || stripped
-            .actions()
-            .iter()
-            .any(|a| a.spend().witness().is_some())
+        || stripped.actions().iter().any(|action| {
+            let spend = action.spend();
+            spend.witness().is_some() || (spend.spend_auth_sig().is_none() && spend.fvk().is_some())
+        })
         || compact
             .combine(original)
             .map_err(|_| "Invalid signing copy")?

@@ -3,7 +3,7 @@ use crate::wallet::vault::{
     signing::governance_context::capture_and_decorate, synthetic_account_qr, synthetic_signer_for,
 };
 use serde_json::Value;
-use vault_protocol::{signing_round::SigningRoundResponse, NetworkId};
+use vizor_vault_protocol::{signing_round::SigningRoundResponse, NetworkId};
 use zcash_voting::{
     delegate::{DelegationKeys, LightwalletdBranchIdProvider, PreparedDelegationBundle},
     storage::{queries, VotingDb},
@@ -151,6 +151,12 @@ fn exercise(limit: usize) {
     for request in requests {
         let signer = synthetic_signer_for(NetworkId::Mainnet);
         let identity = signer.process_viewing_identity().unwrap();
+        let fvk = source
+            .signing_account_context()
+            .unwrap()
+            .account_context()
+            .orchard_fvk_bytes();
+        assert!(!request.bytes.windows(fvk.len()).any(|bytes| bytes == fvk));
         let req = SigningRoundRequest::decode(&request.bytes).unwrap();
         let prepared = identity
             .prepare_signing_request(

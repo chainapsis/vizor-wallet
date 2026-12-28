@@ -54,7 +54,7 @@ impl Optical {
             .read_exact(&mut size)
             .expect("optical helper ended");
         let len = u32::from_be_bytes(size) as usize;
-        assert!((1..=vault_protocol::MAX_QR_FRAME_BYTES).contains(&len));
+        assert!((1..=vizor_vault_protocol::MAX_QR_FRAME_BYTES).contains(&len));
         let mut reply = Zeroizing::new(vec![0; len]);
         self.output
             .read_exact(&mut reply)

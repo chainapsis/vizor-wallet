@@ -2,11 +2,11 @@
 
 Usage: authority.py <wallet-root> <vault-peer-checkout>
 
-- The simulator uses vault-mobile without test authorization. Only the
+- The simulator uses vizor-vault-mobile without test authorization. Only the
   historical v1 test host enables test-authorization.
-- Wallet's product graph has neither vault-store nor test-authorization.
+- Wallet's product graph has neither vizor-vault-store nor test-authorization.
 - Wallet's supervisor tests never call an in-process signer. Wallet's dev
-  graph still links vault-store with test-authorization for its separate
+  graph still links vizor-vault-store with test-authorization for its separate
   in-process tests, so this checks the supervisor sources instead.
 """
 import os
@@ -29,15 +29,15 @@ def graph(folder, *args):
 if not __debug__:
     raise SystemExit("authority checks require assertions")
 if os.environ.get("VIZOR_VAULT_SIM"):
-    peer = graph(vault, "-p", "vault-simulator")
-    assert "vault-mobile" in peer and "test-authorization" not in peer and "vault-test-host" not in peer
+    peer = graph(vault, "-p", "vizor-vault-simulator")
+    assert "vizor-vault-mobile" in peer and "test-authorization" not in peer and "vizor-vault-test-host" not in peer
 else:
-    peer = graph(vault, "-p", "vault-test-host")
-    assert 'vault-store feature "test-authorization"' in peer
-assert "test-authorization" not in graph(vault, "-p", "vault-mobile")
+    peer = graph(vault, "-p", "vizor-vault-test-host")
+    assert 'vizor-vault-store feature "test-authorization"' in peer
+assert "test-authorization" not in graph(vault, "-p", "vizor-vault-mobile")
 product = graph(wallet / "rust")
-assert "vault-store" not in product and "test-authorization" not in product
-assert "qr-signing-bench" not in peer + product
+assert "vizor-vault-store" not in product and "test-authorization" not in product
+assert not re.search(r"qr[-_]signing[-_]bench", peer + product)
 
 peer_sources = wallet / "rust/src/wallet/vault/signing/round_plan/tests/external_peer"
 assert (peer_sources / "mod.rs").is_file(), "missing Vault peer test sources"

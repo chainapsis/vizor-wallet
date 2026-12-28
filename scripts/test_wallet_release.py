@@ -56,8 +56,8 @@ class WalletReleaseTest(unittest.TestCase):
     def test_host_authorization_cannot_be_a_product_dependency(self):
         wallet = "rust_lib_zcash_wallet v0.1.0\n"
         release.check_graph(wallet)
-        for edge in ["vault-store v0.1.0", 'vault-store feature "test-authorization"',
-                     'vault-protocol feature "qr-signing-bench"']:
+        for edge in ["vizor-vault-store v0.1.0", 'vizor-vault-store feature "test-authorization"',
+                     'vizor-vault-protocol feature "qr-signing-bench"']:
             with self.subTest(edge=edge), \
                     self.assertRaisesRegex(ValueError, "Unexpected production dependency"):
                 release.check_graph(wallet + edge)
@@ -76,7 +76,7 @@ class WalletReleaseTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.check_symbols(wallet + "_qr_bench_free in wallet.o\n")
         with self.assertRaises(ValueError):
-            release.check_symbols(wallet + "0010 T _ZN11vault_store17synthetic_account\n")
+            release.check_symbols(wallet + "0010 T _ZN17vizor_vault_store17synthetic_account\n")
         with self.assertRaises(ValueError):
             release.check_symbols("                 U _zcash_nu7_activation_height\n")
 

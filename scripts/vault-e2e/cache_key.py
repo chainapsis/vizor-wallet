@@ -57,7 +57,7 @@ def verified(entry):
 
 def build(root, target):
     subprocess.run(["cargo", "build", "--locked", "-j", "2", "-q",
-                    "--target-dir", target, "-p", "vault-simulator"], cwd=root, check=True)
+                    "--target-dir", target, "-p", "vizor-vault-simulator"], cwd=root, check=True)
 
 
 def ensure_simulator(root, cache):

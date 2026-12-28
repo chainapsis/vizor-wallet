@@ -2727,7 +2727,7 @@
     "27dc9aac514175cf45fddd7e553b89a64a350ffe88a3b37cad29da11d6ac1c4e",
     "d189c2ac5acd9bee2ba6218a7d86c388d7c447662d240dada1b3a16a01384600"
   ],
-  "input_producer": "vault_test_host::fixture::build_independent_batch_item_for_seed_and_network; public SYNTHETIC_VAULT_SEED",
+  "input_producer": "vizor_vault_test_host::fixture::build_independent_batch_item_for_seed_and_network; public SYNTHETIC_VAULT_SEED",
   "normalized_fields": [],
   "predecessor_review": {
     "account_commitment": "3e1db33cb2548dfa3f54cbfffe9f68506fe1bb2b54a117d1538a1b2e0a72e4e7",

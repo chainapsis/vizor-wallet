@@ -1,13 +1,13 @@
 //! Request-only QR profiles. Planning and emission share the exact codec.
 
-use vault_protocol::{signing_round::SigningRoundRequest, Error, QrFrameEncoder};
+use vizor_vault_protocol::{signing_round::SigningRoundRequest, Error, QrFrameEncoder};
 #[cfg(test)]
 use zeroize::Zeroizing;
 
 /// Presentation classification only. This never admits or decodes a message.
 pub(crate) fn is_unknown_protocol_frame(frame: &[u8]) -> bool {
-    vault_protocol::is_protocol_frame(frame)
-        && vault_protocol::frame_kind(frame) == vault_protocol::MessageKind::Unknown
+    vizor_vault_protocol::is_protocol_frame(frame)
+        && vizor_vault_protocol::frame_kind(frame) == vizor_vault_protocol::MessageKind::Unknown
 }
 
 /// Selected explicitly when a presentation admits a native signing owner.
@@ -29,10 +29,10 @@ impl VaultRequestQrProfile {
 
     pub(crate) fn encoded_request(
         self,
-        kind: vault_protocol::MessageKind,
+        kind: vizor_vault_protocol::MessageKind,
         body: &[u8],
     ) -> Result<QrFrameEncoder, Error> {
-        if kind != vault_protocol::MessageKind::RoundRequest {
+        if kind != vizor_vault_protocol::MessageKind::RoundRequest {
             return Err(Error::UnsupportedRequest);
         }
         QrFrameEncoder::from_encoded_message(kind, body, self.fragment_bytes())
@@ -54,7 +54,7 @@ impl VaultRequestQrProfile {
     pub fn round_encoder(
         self,
         request: &SigningRoundRequest,
-    ) -> Result<QrFrameEncoder, vault_protocol::Error> {
+    ) -> Result<QrFrameEncoder, vizor_vault_protocol::Error> {
         QrFrameEncoder::for_signing_round_request(request, self.fragment_bytes())
     }
 }
@@ -83,19 +83,19 @@ struct CycleLimits {
 }
 impl CycleLimits {
     const SIGNING_ROUND: Self = Self {
-        source: vault_protocol::MAX_SIGNING_ROUND_REQUEST_SOURCE_PARTS as usize,
-        unique: vault_protocol::MAX_SIGNING_ROUND_REQUEST_UNIQUE_FRAGMENTS,
-        attempts: vault_protocol::MAX_SIGNING_ROUND_REQUEST_INGEST_ATTEMPTS,
-        cost_limit: vault_protocol::MAX_SIGNING_ROUND_REQUEST_CUMULATIVE_QR_COST,
+        source: vizor_vault_protocol::MAX_SIGNING_ROUND_REQUEST_SOURCE_PARTS as usize,
+        unique: vizor_vault_protocol::MAX_SIGNING_ROUND_REQUEST_UNIQUE_FRAGMENTS,
+        attempts: vizor_vault_protocol::MAX_SIGNING_ROUND_REQUEST_INGEST_ATTEMPTS,
+        cost_limit: vizor_vault_protocol::MAX_SIGNING_ROUND_REQUEST_CUMULATIVE_QR_COST,
         ..Self::STANDARD
     };
     const STANDARD: Self = Self {
-        source: vault_protocol::MAX_FRAGMENT_COUNT as usize,
-        unique: vault_protocol::MAX_UNIQUE_FRAGMENTS,
-        sequence: vault_protocol::MAX_SEQUENCE_NUMBER as usize,
-        attempts: vault_protocol::MAX_INGEST_ATTEMPTS,
-        frame_bytes: vault_protocol::MAX_QR_FRAME_BYTES,
-        cost_limit: vault_protocol::MAX_CUMULATIVE_QR_COST,
+        source: vizor_vault_protocol::MAX_FRAGMENT_COUNT as usize,
+        unique: vizor_vault_protocol::MAX_UNIQUE_FRAGMENTS,
+        sequence: vizor_vault_protocol::MAX_SEQUENCE_NUMBER as usize,
+        attempts: vizor_vault_protocol::MAX_INGEST_ATTEMPTS,
+        frame_bytes: vizor_vault_protocol::MAX_QR_FRAME_BYTES,
+        cost_limit: vizor_vault_protocol::MAX_CUMULATIVE_QR_COST,
     };
 }
 
@@ -110,7 +110,7 @@ pub(crate) fn request_cycle_length(encoder: &QrFrameEncoder) -> Result<usize, Er
     if last.len() > limits.frame_bytes {
         return Err(Error::QrFrameTooLarge(last.len()));
     }
-    if vault_protocol::frame_cost(last.len()) > limits.cost_limit / total {
+    if vizor_vault_protocol::frame_cost(last.len()) > limits.cost_limit / total {
         return Err(Error::CumulativeByteLimit);
     }
     Ok(total)
@@ -163,7 +163,7 @@ fn freeze_parts(
             return Err(Error::QrFrameTooLarge(frame.len()));
         }
         cost = cost
-            .checked_add(vault_protocol::frame_cost(frame.len()))
+            .checked_add(vizor_vault_protocol::frame_cost(frame.len()))
             .ok_or(Error::CumulativeByteLimit)?;
         if cost > limits.cost_limit {
             return Err(Error::CumulativeByteLimit);
@@ -181,7 +181,10 @@ pub enum RequestQrCheck {
     Qr(VaultRequestQrProfile),
 }
 impl RequestQrCheck {
-    pub fn check_round(self, request: &SigningRoundRequest) -> Result<(), vault_protocol::Error> {
+    pub fn check_round(
+        self,
+        request: &SigningRoundRequest,
+    ) -> Result<(), vizor_vault_protocol::Error> {
         match self {
             Self::Qr(profile) => profile.check_request(request),
         }
@@ -221,14 +224,14 @@ pub(crate) mod tests {
             assert!(!is_unknown_protocol_frame(&frame));
         }
     }
-    use vault_protocol::{
+    use vizor_vault_protocol::{
         logical_manifest::LogicalOperationId, signing_round::SigningRoundRequestChild, RequestId,
         SigningRequest,
     };
 
     pub(crate) fn request(size: usize) -> SigningRoundRequest {
-        let network = vault_protocol::NetworkId::Testnet;
-        let account = vault_protocol::AccountCommitment::new([3; 32]);
+        let network = vizor_vault_protocol::NetworkId::Testnet;
+        let account = vizor_vault_protocol::AccountCommitment::new([3; 32]);
         let child =
             SigningRequest::new(RequestId::new([1; 32]), network, account, vec![0x42; size])
                 .unwrap();
@@ -242,7 +245,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn capacity(profile: VaultRequestQrProfile) -> usize {
-        let (mut lo, mut hi) = (1, vault_protocol::MAX_PCZT_BYTES);
+        let (mut lo, mut hi) = (1, vizor_vault_protocol::MAX_PCZT_BYTES);
         if profile.round_encoder(&request(hi)).is_ok() {
             return hi;
         }
@@ -263,8 +266,8 @@ pub(crate) mod tests {
 
         // Two children are necessary to reach either envelope boundary.
         let pair = |total: usize| {
-            let network = vault_protocol::NetworkId::Testnet;
-            let account = vault_protocol::AccountCommitment::new([3; 32]);
+            let network = vizor_vault_protocol::NetworkId::Testnet;
+            let account = vizor_vault_protocol::AccountCommitment::new([3; 32]);
             let children = [total / 2, total - total / 2]
                 .into_iter()
                 .enumerate()
@@ -289,11 +292,11 @@ pub(crate) mod tests {
             Mobile.round_encoder(&pair(256 * 420 + 1).unwrap()),
             Err(Error::FragmentCountLimit(_))
         ));
-        let wide = pair(vault_protocol::MAX_SIGNING_TOTAL_PCZT_BYTES - 1024).unwrap();
+        let wide = pair(vizor_vault_protocol::MAX_SIGNING_TOTAL_PCZT_BYTES - 1024).unwrap();
         let count = Desktop.round_encoder(&wide).unwrap().fragment_count();
         assert_eq!(Desktop.round_cycle(&wide).unwrap().len(), 2 * count);
         assert!(matches!(
-            pair(vault_protocol::MAX_SIGNING_TOTAL_PCZT_BYTES + 1),
+            pair(vizor_vault_protocol::MAX_SIGNING_TOTAL_PCZT_BYTES + 1),
             Err(Error::ResourceLimit)
         ));
     }
@@ -309,16 +312,16 @@ pub(crate) mod tests {
     fn mobile_carries_every_one_member_request() {
         use VaultRequestQrProfile::Mobile;
 
-        assert_eq!(capacity(Mobile), vault_protocol::MAX_PCZT_BYTES);
+        assert_eq!(capacity(Mobile), vizor_vault_protocol::MAX_PCZT_BYTES);
         assert!(Mobile
-            .round_cycle(&request(vault_protocol::MAX_PCZT_BYTES))
+            .round_cycle(&request(vizor_vault_protocol::MAX_PCZT_BYTES))
             .is_ok());
-        let network = vault_protocol::NetworkId::Testnet;
+        let network = vizor_vault_protocol::NetworkId::Testnet;
         assert!(SigningRequest::new(
             RequestId::new([1; 32]),
             network,
-            vault_protocol::AccountCommitment::new([3; 32]),
-            vec![0x42; vault_protocol::MAX_PCZT_BYTES + 1],
+            vizor_vault_protocol::AccountCommitment::new([3; 32]),
+            vec![0x42; vizor_vault_protocol::MAX_PCZT_BYTES + 1],
         )
         .is_err());
     }

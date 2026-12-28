@@ -2,7 +2,7 @@
 use std::ops::Range;
 
 pub(super) use super::super::round_limits::STATE_BYTES;
-pub(crate) use vault_protocol::signing_limits::MAX_PLAN_ORIGINALS as MAX_MEMBERS;
+pub(crate) use vizor_vault_protocol::signing_limits::MAX_PLAN_ORIGINALS as MAX_MEMBERS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoundPlanError {

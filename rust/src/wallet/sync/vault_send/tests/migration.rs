@@ -8,7 +8,7 @@ use crate::wallet::{
     sync::vault_send::Migration,
     vault::support_matrix::{rows, Pipeline},
 };
-use vault_core::spend::{OutputRole, ReviewPool};
+use vizor_vault_core::spend::{OutputRole, ReviewPool};
 
 struct Prepared {
     _file: tempfile::NamedTempFile,

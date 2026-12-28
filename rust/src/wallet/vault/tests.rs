@@ -2,7 +2,7 @@ use super::{AccountExport, AccountQrDecoder, Error, ScanStatus};
 use crate::wallet::network::WalletNetwork;
 use prost::Message as _;
 use std::time::Duration;
-use vault_protocol::{MessageKind, NetworkId};
+use vizor_vault_protocol::{MessageKind, NetworkId};
 
 pub(super) const TESTNET_ACCOUNT: &[u8] =
     include_bytes!("fixtures/sapling-viewing-account/testnet-account.pb");
@@ -19,7 +19,7 @@ fn source() -> AccountExport {
 }
 
 // Independent serializer for malformed account cases. The fixture accounts
-// use only the required fields of vault-protocol's Account message.
+// use only the required fields of vizor-vault-protocol's Account message.
 #[derive(Clone, prost::Message)]
 #[prost(skip_debug)]
 struct AccountFields {
@@ -114,7 +114,7 @@ fn account_protobuf_requires_the_complete_canonical_message() {
         assert!(AccountExport::decode(&trailing).is_err());
     }
     assert_eq!(
-        AccountExport::decode(&vec![0; vault_protocol::MAX_ACCOUNT_BODY_BYTES + 1]),
+        AccountExport::decode(&vec![0; vizor_vault_protocol::MAX_ACCOUNT_BODY_BYTES + 1]),
         Err(Error::SizeLimit)
     );
 }
@@ -122,8 +122,8 @@ fn account_protobuf_requires_the_complete_canonical_message() {
 #[test]
 fn sdk_single_source_account_qr_completes_one_terminal_native_scan() {
     let account = source();
-    let message = vault_protocol::Message::AccountExport(account.as_protocol_export());
-    let mut encoder = vault_protocol::QrFrameEncoder::new(&message, 400).unwrap();
+    let message = vizor_vault_protocol::Message::AccountExport(account.as_protocol_export());
+    let mut encoder = vizor_vault_protocol::QrFrameEncoder::new(&message, 400).unwrap();
     assert_eq!(encoder.fragment_count(), 1);
     let frame = encoder.next_frame().unwrap();
     let mut decoder = AccountQrDecoder::new(Duration::ZERO);
@@ -185,7 +185,7 @@ fn malformed_multi_source_frames_fail_closed() {
     }
     assert_eq!(
         AccountQrDecoder::new(Duration::ZERO).receive(
-            &vec![0; vault_protocol::MAX_QR_FRAME_BYTES + 1],
+            &vec![0; vizor_vault_protocol::MAX_QR_FRAME_BYTES + 1],
             Duration::ZERO
         ),
         Err(Error::SizeLimit)
@@ -238,17 +238,19 @@ fn account_admission_requires_exactly_the_supported_viewing_key_components() {
         let ufvk = crate::wallet::keys::test_legacy_ufvk(items)
             .unwrap()
             .encode(&WalletNetwork::Test.network_type());
-        let export = vault_protocol::AccountExport::new(
-            vault_protocol::NetworkId::Testnet,
+        let export = vizor_vault_protocol::AccountExport::new(
+            vizor_vault_protocol::NetworkId::Testnet,
             0,
-            vault_protocol::SeedFingerprint::new(*source.seed_fingerprint()),
+            vizor_vault_protocol::SeedFingerprint::new(*source.seed_fingerprint()),
             ufvk,
         )
         .unwrap();
-        let bytes = vault_protocol::Message::AccountExport(export)
+        let bytes = vizor_vault_protocol::Message::AccountExport(export)
             .encode()
             .unwrap();
-        assert!(vault_protocol::Message::decode_for_kind(MessageKind::Account, &bytes).is_ok());
+        assert!(
+            vizor_vault_protocol::Message::decode_for_kind(MessageKind::Account, &bytes).is_ok()
+        );
         assert_eq!(AccountExport::decode(&bytes), Err(Error::InvalidViewingKey));
         let frame = account_frame(&bytes);
         let mut decoder = AccountQrDecoder::new(Duration::ZERO);
@@ -261,22 +263,24 @@ fn account_admission_requires_exactly_the_supported_viewing_key_components() {
 }
 
 pub(super) fn account_frame(bytes: &[u8]) -> zeroize::Zeroizing<Vec<u8>> {
-    let message = vault_protocol::Message::decode_for_kind(MessageKind::Account, bytes).unwrap();
-    vault_protocol::QrFrameEncoder::for_account(&message)
+    let message =
+        vizor_vault_protocol::Message::decode_for_kind(MessageKind::Account, bytes).unwrap();
+    vizor_vault_protocol::QrFrameEncoder::for_account(&message)
         .unwrap()
         .next_frame()
         .unwrap()
 }
 
 fn account_density_cycles(bytes: &[u8]) -> Vec<Vec<zeroize::Zeroizing<Vec<u8>>>> {
-    let message = vault_protocol::Message::decode_for_kind(MessageKind::Account, bytes).unwrap();
+    let message =
+        vizor_vault_protocol::Message::decode_for_kind(MessageKind::Account, bytes).unwrap();
     [1, 2, 4, 8]
         .into_iter()
         .map(|parts| {
             let mut encoder = if parts == 1 {
-                vault_protocol::QrFrameEncoder::for_account(&message).unwrap()
+                vizor_vault_protocol::QrFrameEncoder::for_account(&message).unwrap()
             } else {
-                vault_protocol::QrFrameEncoder::for_account_multipart(
+                vizor_vault_protocol::QrFrameEncoder::for_account_multipart(
                     &message,
                     bytes.len().div_ceil(parts),
                 )
@@ -354,7 +358,7 @@ fn account_density_changes_do_not_replace_clock_or_attempt_budget() {
     let mut decoder = AccountQrDecoder::new(Duration::ZERO);
     // Two short primary frames stay below the byte budget; only two unique
     // fragments are charged even though both are revisited many times.
-    for i in 0..vault_protocol::MAX_INGEST_ATTEMPTS {
+    for i in 0..vizor_vault_protocol::MAX_INGEST_ATTEMPTS {
         assert!(matches!(
             decoder.receive(&cycles[1 + i % 2][0], Duration::ZERO),
             Ok(ScanStatus::Pending { .. } | ScanStatus::Duplicate { .. })
@@ -373,12 +377,12 @@ fn account_density_changes_do_not_replace_clock_or_attempt_budget() {
 #[test]
 fn public_account_information_survives_every_density() {
     for (_, original) in ACCOUNTS {
-        let vault_protocol::Message::AccountExport(account) =
-            vault_protocol::Message::decode_for_kind(MessageKind::Account, original).unwrap()
+        let vizor_vault_protocol::Message::AccountExport(account) =
+            vizor_vault_protocol::Message::decode_for_kind(MessageKind::Account, original).unwrap()
         else {
             panic!("account fixture")
         };
-        let message = vault_protocol::Message::AccountExport(
+        let message = vizor_vault_protocol::Message::AccountExport(
             account
                 .with_display_name(Some("Public density fixture".into()))
                 .unwrap(),
@@ -429,7 +433,7 @@ fn native_snapshot_rejects_truncation_noncanonical_data_and_cross_transport_use(
 fn account_qr_quantum_safe_keys_survive_decode_and_encode() {
     let bytes = super::synthetic_account_qr(NetworkId::Testnet, true);
     let decoded = AccountExport::decode(&bytes).unwrap();
-    assert_eq!(vault_protocol::pq_keys::MAX_PQ_KEYS, 10);
+    assert_eq!(vizor_vault_protocol::pq_keys::MAX_PQ_KEYS, 10);
     assert_eq!(decoded.pq_keys().unwrap().len(), 1);
     let plain =
         AccountExport::decode(&super::synthetic_account_qr(NetworkId::Testnet, false)).unwrap();
@@ -450,14 +454,14 @@ fn account_qr_quantum_safe_keys_survive_decode_and_encode() {
 
 #[test]
 fn connect_rejects_extended_key_windows_even_when_the_wire_format_allows_them() {
-    use vault_protocol::pq_keys::{AccountPqKeys, MAX_PQ_KEYS};
+    use vizor_vault_protocol::pq_keys::{AccountPqKeys, MAX_PQ_KEYS};
     let account = super::synthetic_signer().account_export().unwrap();
     for count in [2, MAX_PQ_KEYS] {
         let keys = AccountPqKeys::new(vec![[1; 40]; count])
             .unwrap()
             .with_binding_signature([0; 64]);
         let bytes =
-            vault_protocol::Message::AccountExport(account.clone().with_pq_keys(Some(keys)))
+            vizor_vault_protocol::Message::AccountExport(account.clone().with_pq_keys(Some(keys)))
                 .encode()
                 .unwrap();
         assert_eq!(
@@ -480,7 +484,7 @@ fn unsigned_or_transplanted_quantum_safe_keys_are_rejected() {
     let other = super::synthetic_signer_for(NetworkId::Mainnet)
         .account_export()
         .unwrap();
-    let transplanted = vault_protocol::Message::AccountExport(other.with_pq_keys(Some(keys)))
+    let transplanted = vizor_vault_protocol::Message::AccountExport(other.with_pq_keys(Some(keys)))
         .encode()
         .unwrap();
     assert_eq!(
@@ -581,8 +585,8 @@ fn upgrade_is_bound_to_the_selected_vault_and_never_replaces_keys() {
         let mut export = decoded.as_protocol_export();
         let mut hint = *decoded.seed_fingerprint();
         hint[0] ^= 1;
-        export.seed_fingerprint = vault_protocol::SeedFingerprint::new(hint);
-        let rescan = vault_protocol::Message::AccountExport(export)
+        export.seed_fingerprint = vizor_vault_protocol::SeedFingerprint::new(hint);
+        let rescan = vizor_vault_protocol::Message::AccountExport(export)
             .encode()
             .unwrap();
         let changed = AccountExport::decode(&rescan).unwrap();

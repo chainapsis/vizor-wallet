@@ -2,7 +2,7 @@
 
 use std::{sync::Mutex, time::Instant};
 
-use vault_protocol::{
+use vizor_vault_protocol::{
     signing_round::{SigningRoundResponseReassembler, SigningRoundResponseReceiveStatus},
     MessageKind,
 };
@@ -29,7 +29,7 @@ pub struct VaultRoundResponseProgress {
 }
 
 struct Transport {
-    encoder: vault_protocol::QrFrameEncoder,
+    encoder: vizor_vault_protocol::QrFrameEncoder,
     cycle_len: usize,
     cursor: usize,
     decoder: SigningRoundResponseReassembler,
@@ -83,8 +83,8 @@ pub(crate) fn pending_round_transport(
     })
 }
 
-fn request_error(error: vault_protocol::Error) -> VaultRoundTransportError {
-    if matches!(error, vault_protocol::Error::UnsupportedRequest) {
+fn request_error(error: vizor_vault_protocol::Error) -> VaultRoundTransportError {
+    if matches!(error, vizor_vault_protocol::Error::UnsupportedRequest) {
         VaultRoundTransportError::UnsupportedRequest
     } else if crate::wallet::vault::qr_transport::is_capacity_error(&error) {
         VaultRoundTransportError::RequestTooLarge
@@ -169,12 +169,12 @@ impl VaultRoundTransport {
             .decoder
             .receive(&frame, elapsed)
             .map_err(|error| match error {
-                vault_protocol::Error::UnsupportedRequest => {
+                vizor_vault_protocol::Error::UnsupportedRequest => {
                     // Known wrong QR types and foreign protocols keep the
                     // existing rescan path. Only an unknown SDK-namespace type
                     // (or a decoder refusal within this response family)
                     // indicates an unsupported protocol request.
-                    let kind = vault_protocol::frame_kind(&frame);
+                    let kind = vizor_vault_protocol::frame_kind(&frame);
                     if kind == family
                         || crate::wallet::vault::qr_transport::is_unknown_protocol_frame(&frame)
                     {
@@ -251,11 +251,11 @@ impl VaultRoundTransport {
 mod tests {
     use super::*;
     use std::time::Duration;
-    use vault_protocol::signing_round::{
+    use vizor_vault_protocol::signing_round::{
         SigningRoundRequest, SigningRoundRequestReassembler, SigningRoundRequestReceiveStatus,
         SigningRoundResponse,
     };
-    use vault_protocol::QrFrameEncoder;
+    use vizor_vault_protocol::QrFrameEncoder;
 
     const REQUEST: &[u8] = include_bytes!("../wallet/vault/fixtures/independent/request.pb");
     const RESPONSE: &[u8] = include_bytes!("../wallet/vault/fixtures/independent/response.pb");
@@ -484,7 +484,7 @@ mod tests {
     fn request_admission_rejects_empty_oversized_and_response_envelopes() {
         for bytes in [
             vec![],
-            vec![0; vault_protocol::MAX_SIGNING_ENVELOPE_BYTES + 1],
+            vec![0; vizor_vault_protocol::MAX_SIGNING_ENVELOPE_BYTES + 1],
             RESPONSE.to_vec(),
         ] {
             assert!(matches!(

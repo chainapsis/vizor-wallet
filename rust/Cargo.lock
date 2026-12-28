@@ -3278,10 +3278,10 @@ dependencies = [
  "ur-registry",
  "url",
  "uuid",
- "vault-core",
- "vault-protocol",
- "vault-store",
  "vizor-rust-bridge-guard",
+ "vizor-vault-core",
+ "vizor-vault-protocol",
+ "vizor-vault-store",
  "vote-commitment-tree",
  "voting-crypto-deps",
  "zakura-address",
@@ -4401,81 +4401,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vault-core"
-version = "0.1.0"
-dependencies = [
- "blake2b_simd",
- "postcard",
- "secp256k1",
- "secrecy",
- "serde",
- "serde_with",
- "sha2 0.10.9",
- "thiserror 2.0.21",
- "unicode-normalization",
- "vault-protocol",
- "zakura-address",
- "zakura-halo2-poseidon",
- "zakura-keys",
- "zakura-note-encryption",
- "zakura-one-time-ivk",
- "zakura-orchard",
- "zakura-pasta-curves",
- "zakura-pczt",
- "zakura-pq-keys",
- "zakura-primitives",
- "zakura-protocol",
- "zakura-sapling-crypto",
- "zakura-sinsemilla",
- "zakura-transparent",
- "zakura-zcash-script",
- "zcash_spec",
- "zeroize",
- "zip32 0.2.1",
-]
-
-[[package]]
-name = "vault-protocol"
-version = "0.1.0"
-dependencies = [
- "crc",
- "sha2 0.10.9",
- "zeroize",
-]
-
-[[package]]
-name = "vault-store"
-version = "0.1.0"
-dependencies = [
- "argon2",
- "bip39",
- "chacha20poly1305",
- "getrandom 0.4.3",
- "poly1305",
- "postcard",
- "secp256k1",
- "serde",
- "serde_with",
- "sha2 0.10.9",
- "sha2 0.11.1",
- "subtle",
- "thiserror 2.0.21",
- "unicode-normalization",
- "unicode-segmentation",
- "vault-core",
- "vault-protocol",
- "zakura-address",
- "zakura-keys",
- "zakura-orchard",
- "zakura-pczt",
- "zakura-protocol",
- "zakura-sapling-crypto",
- "zakura-transparent",
- "zeroize",
- "zip32 0.2.1",
-]
-
-[[package]]
 name = "vcpkg"
 version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4507,6 +4432,81 @@ dependencies = [
  "serde",
  "serde_json",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "vizor-vault-core"
+version = "0.1.0"
+dependencies = [
+ "blake2b_simd",
+ "postcard",
+ "secp256k1",
+ "secrecy",
+ "serde",
+ "serde_with",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "unicode-normalization",
+ "vizor-vault-protocol",
+ "zakura-address",
+ "zakura-halo2-poseidon",
+ "zakura-keys",
+ "zakura-note-encryption",
+ "zakura-one-time-ivk",
+ "zakura-orchard",
+ "zakura-pasta-curves",
+ "zakura-pczt",
+ "zakura-pq-keys",
+ "zakura-primitives",
+ "zakura-protocol",
+ "zakura-sapling-crypto",
+ "zakura-sinsemilla",
+ "zakura-transparent",
+ "zakura-zcash-script",
+ "zcash_spec",
+ "zeroize",
+ "zip32 0.2.1",
+]
+
+[[package]]
+name = "vizor-vault-protocol"
+version = "0.1.0"
+dependencies = [
+ "crc",
+ "sha2 0.10.9",
+ "zeroize",
+]
+
+[[package]]
+name = "vizor-vault-store"
+version = "0.1.0"
+dependencies = [
+ "argon2",
+ "bip39",
+ "chacha20poly1305",
+ "getrandom 0.4.3",
+ "poly1305",
+ "postcard",
+ "secp256k1",
+ "serde",
+ "serde_with",
+ "sha2 0.10.9",
+ "sha2 0.11.1",
+ "subtle",
+ "thiserror 2.0.21",
+ "unicode-normalization",
+ "unicode-segmentation",
+ "vizor-vault-core",
+ "vizor-vault-protocol",
+ "zakura-address",
+ "zakura-keys",
+ "zakura-orchard",
+ "zakura-pczt",
+ "zakura-protocol",
+ "zakura-sapling-crypto",
+ "zakura-transparent",
+ "zeroize",
+ "zip32 0.2.1",
 ]
 
 [[package]]

@@ -38,15 +38,12 @@ pub(super) fn destination(
                 .ufvk()
                 .and_then(|k| k.orchard())
                 .ok_or("The account has no Ironwood viewing key")?;
-            // Vault's bounded shield parser requires absent user_address.
-            // It derives the reviewed receiver from the authenticated output.
-            let vault = keys::hardware_signer_kind(account.source())
-                == Some(keys::HardwareSignerKind::Vault);
             Ok(Destination::Ironwood {
                 network: bonsai_network().network_type(),
                 address,
                 ovk: Some(key.to_ovk(Scope::External)),
-                user_address: (!vault).then(|| a.to_zcash_address(bonsai_network().network_type())),
+                // As typed. Encoding `a` again can yield another string.
+                user_address: Some(to.parse().map_err(|e| format!("Invalid address: {e}"))?),
             })
         }
         _ => Err("Unsupported cross-pool recipient".into()),
