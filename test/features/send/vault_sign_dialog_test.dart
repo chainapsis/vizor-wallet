@@ -678,6 +678,63 @@ void main() {
       expect(await result, isNull);
     },
   );
+  if (!_mobile) {
+    testWidgets(
+      'desktop uses spare heading space before scrolling QR controls',
+      (tester) async {
+        await tester.runAsync(loadFigmaCompareFonts);
+        await tester.binding.setSurfaceSize(const Size(1080, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final transport = _Transport()..canReduce = true;
+        final viewport = find.byKey(const ValueKey('vault_sign_scrollbar'));
+        final playback = find.byKey(const ValueKey('vault_qr_playback'));
+        final qr = find.byType(KeystonePcztQrStage);
+        final action = find.text(_next(testL10n));
+        Rect? initialQr;
+        Rect? initialAction;
+        for (final lines in [2, 3, 6]) {
+          final guidance = List.filled(lines, 'Check the payment.').join('\n');
+          await tester.pumpWidget(
+            MaterialApp(
+              localizationsDelegates: appLocalizationsDelegates,
+              builder: (_, child) =>
+                  AppTheme(data: AppThemeData.light, child: child!),
+              home: Scaffold(
+                body: VaultSigningPage(
+                  valid: () => true,
+                  guidance: guidance,
+                  prepare: (_) async => _plan(transport),
+                  accept: (_, _) => throw StateError('Unexpected response'),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+          expect(find.text(guidance), findsOneWidget);
+          final scroll = Scrollable.of(tester.element(qr)).position;
+          initialQr ??= tester.getRect(qr);
+          initialAction ??= tester.getRect(action);
+          expect(tester.getRect(action), initialAction);
+          expect(tester.getSize(qr), const Size.square(325));
+          if (lines <= 3) {
+            expect(scroll.maxScrollExtent, 0);
+            expect(tester.getRect(qr), initialQr);
+          } else {
+            expect(scroll.maxScrollExtent, greaterThan(0));
+            await tester.ensureVisible(playback);
+            await tester.pump();
+            expect(tester.getRect(action), initialAction);
+          }
+          expect(
+            tester.getRect(playback).bottom,
+            lessThanOrEqualTo(tester.getRect(viewport).bottom),
+          );
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
   testWidgets('shared signing controls keep the original live transport', (
     tester,
   ) async {

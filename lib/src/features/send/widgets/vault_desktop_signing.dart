@@ -117,8 +117,17 @@ class VaultDesktopSigningModal extends StatelessWidget {
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _heading(context, wide: false),
-          SizedBox(height: gap),
+          // Let extra lines consume the heading's spare space before the
+          // QR moves. The 60/40 split restores 24px on each side at two lines.
+          Container(
+            constraints: BoxConstraints(minHeight: top + heading),
+            padding: const EdgeInsets.only(
+              top: AppSpacing.s,
+              bottom: AppSpacing.sm,
+            ),
+            alignment: const Alignment(0, .2),
+            child: _heading(context, wide: false),
+          ),
           stage,
         ],
       );
@@ -137,7 +146,7 @@ class VaultDesktopSigningModal extends StatelessWidget {
                 controller: controller,
                 padding: EdgeInsets.fromLTRB(
                   AppSpacing.md,
-                  description == null ? 0 : top,
+                  wide && description != null ? top : 0,
                   AppSpacing.md,
                   0,
                 ),
