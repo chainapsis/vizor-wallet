@@ -28,6 +28,7 @@ import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/one_time_ivk.dart' as api;
+import '../support/test_swap_rates.dart';
 
 const _first = 'account-1';
 const _second = 'account-2';
@@ -739,6 +740,7 @@ class _Provider extends Fake implements SwapProvider {
     final estimate = SwapQuote.estimate(
       direction: request.direction,
       externalAsset: request.externalAsset,
+      externalPerZec: testSwapRate(request.externalAsset),
       mode: request.mode,
       amount: request.amount,
       slippageBps: request.slippageBps ?? 50,

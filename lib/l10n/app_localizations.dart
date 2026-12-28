@@ -19995,6 +19995,12 @@ abstract class AppLocalizations {
   /// **'No quote is available for this route or amount.\nAdjust the amount, slippage, or asset and try again.'**
   String get swapFailureNoQuote;
 
+  /// Swap or Pay error under the amounts: live prices failed to load, so no estimate is shown and the main button is Retry. Two lines: what happened, then what to check.
+  ///
+  /// In en, this message translates to:
+  /// **'Prices could not be loaded.\nCheck your network or VPN.'**
+  String get swapFailurePricesUnavailable;
+
   /// Swap or Pay error: the quote request to the provider timed out.
   ///
   /// In en, this message translates to:

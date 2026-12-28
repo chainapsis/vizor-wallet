@@ -11308,6 +11308,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get swapFailureNoQuote => '此路径或金额暂无可用报价。\n请调整金额、滑点或资产后重试。';
 
   @override
+  String get swapFailurePricesUnavailable => '无法加载价格。\n请检查网络或 VPN。';
+
+  @override
   String get swapFailureQuoteTimeout => '报价请求超时。\n请检查网络连接后重试。';
 
   @override

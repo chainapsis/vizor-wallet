@@ -3303,6 +3303,7 @@
   "swapFailureDepositRejected": "无法提交此交易哈希。\n请检查后重试。",
   "swapFailureDepositSubmitFailed": "无法提交存入状态。\n请稍后重试。",
   "swapFailureNoQuote": "此路径或金额暂无可用报价。\n请调整金额、滑点或资产后重试。",
+  "swapFailurePricesUnavailable": "无法加载价格。\n请检查网络或 VPN。",
   "swapFailureQuoteTimeout": "报价请求超时。\n请检查网络连接后重试。",
   "swapFailureQuoteUnavailable": "目前无法获取报价。\n请稍后重试。",
   "swapFailureQuoteUnverified": "无法验证报价响应。\n请稍后重试。",

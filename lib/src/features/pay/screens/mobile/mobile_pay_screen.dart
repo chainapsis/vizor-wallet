@@ -455,6 +455,7 @@ class _MobilePayScreenState extends ConsumerState<MobilePayScreen> {
                         confidentialReveal: _confidentialReveal.value,
                         onOpenSlippage: () =>
                             _openModal(_PayModalSurface.slippage),
+                        onRetryPricing: swapNotifier.retryPricing,
                         onContinue: () {
                           _amountFocusNode.unfocus();
                           setState(() => _step = _MobilePayStep.recipient);

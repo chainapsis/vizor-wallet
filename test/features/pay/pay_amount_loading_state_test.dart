@@ -31,8 +31,8 @@ void main() {
       expect(container.read(swapStateProvider).pricingLoading, isTrue);
       expect(
         container.read(swapStateProvider).amountText,
-        isNotEmpty,
-        reason: 'The fallback estimate exists but must stay behind loading UI.',
+        isEmpty,
+        reason: 'No estimate exists until a live price loads.',
       );
 
       provider.initial.complete(_pricingSnapshot(externalPerZec: 100));

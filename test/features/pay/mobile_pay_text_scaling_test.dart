@@ -63,6 +63,7 @@ void main() {
             confidentialReveal: 0,
             onOpenSlippage: () {},
             onContinue: () {},
+            onRetryPricing: () {},
           ),
         ),
       ),

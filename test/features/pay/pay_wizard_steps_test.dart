@@ -21,6 +21,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 import '../../support/leading_decimal_input.dart';
 import '../../support/app_test_fonts.dart';
+import '../swap/support/test_swap_rates.dart';
 
 const _contactAddress = '0x52908400098527886E0F7030069857D2E4169EE7';
 const _recentAddress = '0x1111111111111111111111111111111111111111';
@@ -109,6 +110,7 @@ SwapQuote _payQuote() {
   return SwapQuote.estimate(
     direction: SwapDirection.zecToExternal,
     externalAsset: SwapAsset.usdc,
+    externalPerZec: testSwapRate(SwapAsset.usdc),
     mode: SwapQuoteMode.exactOutput,
     amount: 990,
   );
@@ -299,6 +301,68 @@ void main() {
         find.byKey(const ValueKey('pay_estimated_spend_loading')),
         findsNothing,
       );
+    });
+
+    testWidgets('a failed price load turns Continue into Retry', (
+      tester,
+    ) async {
+      final controller = TextEditingController(text: '25');
+      final focusNode = FocusNode();
+      addTearDown(controller.dispose);
+      addTearDown(focusNode.dispose);
+      final state = _amountState.copyWith(
+        amountText: '',
+        receiveFiatText: '',
+        indicativeExternalPerZec: const {},
+        pricingLoadFailed: true,
+      );
+      var retries = 0;
+
+      Widget page(SwapState state) => _harness(
+        Column(
+          children: [
+            PayAmountStep(
+              state: state,
+              controller: controller,
+              focusNode: focusNode,
+              onAmountChanged: (_) {},
+              onFiatAmountChanged: (_) {},
+              onToggleFiatInputMode: () {},
+              onOpenAssetSelector: () {},
+            ),
+            PayAmountAction(
+              state: state,
+              onContinue: () => fail('Continue needs a price'),
+              onRetryPricing: () => retries++,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(page(state));
+
+      expect(find.text('--'), findsOneWidget);
+      expect(find.text(r'$--'), findsOneWidget);
+      expect(find.textContaining('Prices could not be loaded'), findsOneWidget);
+      expect(find.text('Continue'), findsNothing);
+      await tester.tap(find.text('Retry'));
+      expect(retries, 1);
+
+      // The message stays while the retry runs, and the button waits.
+      await tester.pumpWidget(page(state.copyWith(pricingLoading: true)));
+      // The app's buttons put the loader before the label.
+      expect(
+        tester
+            .getCenter(
+              find.byWidgetPredicate(
+                (widget) => widget is AppIcon && widget.name == AppIcons.loader,
+              ),
+            )
+            .dx,
+        lessThan(tester.getCenter(find.text('Retry')).dx),
+      );
+      expect(find.textContaining('Prices could not be loaded'), findsOneWidget);
+      await tester.tap(find.text('Retry'));
+      expect(retries, 1);
     });
 
     testWidgets(
@@ -498,6 +562,7 @@ void main() {
             child: PayAmountAction(
               state: _amountState,
               onContinue: () => continued = true,
+              onRetryPricing: () {},
             ),
           ),
         ),
@@ -528,6 +593,7 @@ void main() {
                 ),
               ),
               onContinue: () {},
+              onRetryPricing: () {},
             ),
           ),
         ),
@@ -776,7 +842,7 @@ void main() {
       expect(loader, findsOneWidget);
       expect(
         tester.getCenter(loader).dx,
-        greaterThan(tester.getCenter(find.text('Fetching quote')).dx),
+        lessThan(tester.getCenter(find.text('Fetching quote')).dx),
       );
     });
 
