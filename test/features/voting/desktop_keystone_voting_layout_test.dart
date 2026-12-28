@@ -219,12 +219,17 @@ void main() {
       findsNothing,
     );
     expect(find.byType(KeystonePcztQrStage), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('voting_enlarge_qr')));
-    await tester.pump();
-    expect(find.byKey(const ValueKey('voting_qr_overlay')), findsNothing);
+    final enlarge = find.byKey(const ValueKey('voting_enlarge_qr'));
+    expect(Visibility.of(tester.element(enlarge)), isFalse);
+    expect(find.byKey(const ValueKey('voting_scan_help')), findsNothing);
+    await _pump(tester, _content());
+    expect(enlarge.hitTestable(), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('voting_scan_help')));
     await tester.pump();
     expect(find.textContaining('keyst.one/firmware'), findsOneWidget);
+    await _pump(tester, _content(error: 'Could not create QR'));
+    expect(find.byKey(const ValueKey('voting_scan_help')), findsNothing);
+    expect(find.textContaining('keyst.one/firmware'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
