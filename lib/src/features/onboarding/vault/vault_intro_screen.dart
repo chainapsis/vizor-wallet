@@ -160,7 +160,7 @@ class _DeviceInstructions extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      AppIcon(icon, size: 20, color: context.colors.text.brandCrimson),
+      AppIcon(icon, size: 20, color: context.colors.icon.brandCrimson),
       const SizedBox(width: AppSpacing.sm),
       Expanded(
         child: Column(

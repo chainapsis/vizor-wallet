@@ -236,7 +236,7 @@ class VaultQrControls extends StatelessWidget {
                         padding: const EdgeInsets.all(2),
                         decoration: BoxDecoration(
                           color: current.low
-                              ? colors.text.brandCrimson
+                              ? colors.background.brandCrimsonStrong
                               : colors.icon.regular.withValues(alpha: .65),
                           borderRadius: BorderRadius.circular(10),
                         ),
@@ -245,12 +245,12 @@ class VaultQrControls extends StatelessWidget {
                           alignment: current.low
                               ? Alignment.centerRight
                               : Alignment.centerLeft,
-                          child: DecoratedBox(
+                          child: const DecoratedBox(
                             decoration: BoxDecoration(
-                              color: colors.icon.onPrimary,
+                              color: Colors.white,
                               shape: BoxShape.circle,
                             ),
-                            child: const SizedBox.square(dimension: 16),
+                            child: SizedBox.square(dimension: 16),
                           ),
                         ),
                       ),

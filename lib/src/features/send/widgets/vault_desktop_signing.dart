@@ -256,7 +256,7 @@ class _Header extends StatelessWidget {
                         height: 5,
                         decoration: BoxDecoration(
                           color: active
-                              ? colors.text.brandCrimson
+                              ? colors.background.brandCrimsonStrong
                               : colors.background.neutralSubtleOpacity,
                           borderRadius: BorderRadius.circular(AppRadii.full),
                         ),

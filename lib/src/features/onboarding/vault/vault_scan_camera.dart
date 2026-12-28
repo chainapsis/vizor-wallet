@@ -229,7 +229,9 @@ class VaultDesktopScanner extends StatelessWidget {
                         child: FractionallySizedBox(
                           alignment: AlignmentDirectional.centerStart,
                           widthFactor: percent! / 100,
-                          child: ColoredBox(color: colors.text.brandCrimson),
+                          child: ColoredBox(
+                            color: colors.background.brandCrimsonStrong,
+                          ),
                         ),
                       ),
                     ),
