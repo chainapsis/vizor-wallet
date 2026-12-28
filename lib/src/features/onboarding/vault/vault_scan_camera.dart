@@ -163,13 +163,13 @@ class VaultDesktopScanner extends StatelessWidget {
   const VaultDesktopScanner({
     required this.camera,
     required this.percent,
-    this.square = false,
+    this.signing = false,
     super.key,
   });
 
   final VaultScanCamera? camera;
   final int? percent;
-  final bool square;
+  final bool signing;
 
   @override
   Widget build(BuildContext context) {
@@ -181,7 +181,7 @@ class VaultDesktopScanner extends StatelessWidget {
         ClipRRect(
           borderRadius: BorderRadius.circular(AppRadii.large),
           child: AspectRatio(
-            aspectRatio: square ? 1 : 1.06,
+            aspectRatio: signing ? 1 : 1.06,
             child: ColoredBox(
               color: colors.neutralSubtleOpacity,
               child: Stack(
@@ -203,7 +203,7 @@ class VaultDesktopScanner extends StatelessWidget {
               : Semantics(
                   label: context.l10n.keystoneScanProgress(percent!),
                   child: FractionallySizedBox(
-                    widthFactor: square ? .66 : .5,
+                    widthFactor: signing ? .66 : .5,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(AppRadii.full),
                       child: ColoredBox(
@@ -226,6 +226,7 @@ class VaultDesktopScanner extends StatelessWidget {
     return _DesktopCameraPicker(
       key: ObjectKey(camera._controller),
       controller: camera._controller,
+      signing: signing,
       onFailure: camera._reportFailure,
       child: preview,
     );
@@ -236,11 +237,13 @@ class _DesktopCameraPicker extends StatefulWidget {
   const _DesktopCameraPicker({
     super.key,
     required this.controller,
+    required this.signing,
     required this.onFailure,
     required this.child,
   });
 
   final Widget child;
+  final bool signing;
   final _OwnedMobileScannerController controller;
   final ValueChanged<VaultCameraFailure> onFailure;
 
@@ -323,6 +326,9 @@ class _DesktopCameraPickerState extends State<_DesktopCameraPicker> {
             child: SingleChildScrollView(
               child: QrCameraPickerModal(
                 cameras: _cameras,
+                maxListHeight: widget.signing
+                    ? QrCameraPickerModal.threeRowHeight
+                    : QrCameraPickerModal.defaultListHeight,
                 selectedCameraId: widget.controller.value.camera?.id,
                 onSelect: (camera) => _selectCamera(camera.id),
                 onCancel: () => setState(() => _cameraPickerOpen = false),

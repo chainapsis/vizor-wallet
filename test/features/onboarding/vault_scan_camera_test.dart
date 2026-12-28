@@ -465,7 +465,11 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
     tester,
   ) async {
     await tester.runAsync(loadFigmaCompareFonts);
-    cameras = [_camera, _builtIn];
+    cameras = [
+      _camera,
+      _builtIn,
+      {..._camera, 'id': 'phone', 'name': 'Phone camera', 'isDefault': false},
+    ];
     final camera = NativeVaultScanCamera();
     await tester.pumpWidget(
       MaterialApp(
@@ -478,7 +482,7 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
             scanning: true,
             description: testL10n.vaultDesktopResponseHint,
             stageBuilder: (_) =>
-                VaultDesktopScanner(camera: camera, percent: 50, square: true),
+                VaultDesktopScanner(camera: camera, percent: 50, signing: true),
           ),
         ),
       ),
@@ -495,6 +499,11 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
     await tester.tap(selector);
     await tester.pumpAndSettle();
     expect(find.text('Mac camera').hitTestable(), findsOneWidget);
+    expect(find.text('Phone camera').hitTestable(), findsOneWidget);
+    expect(
+      tester.getBottomRight(find.text('Phone camera')).dy,
+      lessThan(tester.getBottomRight(find.byType(ListView)).dy),
+    );
     expect(await drive(tester, camera.retire()), isTrue);
   });
 

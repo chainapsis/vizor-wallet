@@ -1300,11 +1300,16 @@ class QrCameraPickerModal extends StatelessWidget {
     required this.selectedCameraId,
     required this.onSelect,
     required this.onCancel,
+    this.maxListHeight = defaultListHeight,
   });
 
+  static const defaultListHeight = 152.0;
+  static const threeRowHeight =
+      3 * _CameraOptionCard.height + 2 * AppSpacing.xs;
   static const _cardWidth = 344.0;
   static const _buttonWidth = 280.0;
 
+  final double maxListHeight;
   final List<MobileScannerCameraInfo> cameras;
   final String? selectedCameraId;
   final ValueChanged<MobileScannerCameraInfo> onSelect;
@@ -1329,7 +1334,7 @@ class QrCameraPickerModal extends StatelessWidget {
           const _CameraPickerHeader(),
           const SizedBox(height: AppSpacing.sm),
           ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 152),
+            constraints: BoxConstraints(maxHeight: maxListHeight),
             child: ListView.separated(
               shrinkWrap: true,
               padding: EdgeInsets.zero,
@@ -1404,6 +1409,7 @@ class _CameraOptionCard extends StatelessWidget {
     required this.onTap,
   });
 
+  static const height = 56.0;
   final MobileScannerCameraInfo camera;
   final bool selected;
   final VoidCallback onTap;
@@ -1445,7 +1451,7 @@ class _CameraOptionCard extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-          height: 56,
+          height: height,
           padding: const EdgeInsets.only(
             left: AppSpacing.xs,
             right: AppSpacing.s,

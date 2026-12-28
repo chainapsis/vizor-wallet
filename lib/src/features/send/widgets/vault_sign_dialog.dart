@@ -721,7 +721,7 @@ class _VaultSigningPageState extends State<VaultSigningPage>
             ? VaultDesktopScanner(
                 camera: camera,
                 percent: _percent,
-                square: true,
+                signing: true,
               )
             : VaultDesktopRequest(
                 viewportHeight: height,
