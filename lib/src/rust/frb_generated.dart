@@ -21602,8 +21602,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return StoreAndBroadcastPcztsResult(
       txids: dco_decode_String(arr[0]),
       status: dco_decode_String(arr[1]),
@@ -21611,6 +21611,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       totalCount: dco_decode_u_32(arr[3]),
       message: dco_decode_opt_String(arr[4]),
       notices: dco_decode_list_broadcast_notice(arr[5]),
+      broadcastFailureKind: dco_decode_opt_String(arr[6]),
+      frozenPool: dco_decode_opt_String(arr[7]),
     );
   }
 
@@ -28294,6 +28296,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_totalCount = sse_decode_u_32(deserializer);
     var var_message = sse_decode_opt_String(deserializer);
     var var_notices = sse_decode_list_broadcast_notice(deserializer);
+    var var_broadcastFailureKind = sse_decode_opt_String(deserializer);
+    var var_frozenPool = sse_decode_opt_String(deserializer);
     return StoreAndBroadcastPcztsResult(
       txids: var_txids,
       status: var_status,
@@ -28301,6 +28305,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       totalCount: var_totalCount,
       message: var_message,
       notices: var_notices,
+      broadcastFailureKind: var_broadcastFailureKind,
+      frozenPool: var_frozenPool,
     );
   }
 
@@ -34242,6 +34248,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.totalCount, serializer);
     sse_encode_opt_String(self.message, serializer);
     sse_encode_list_broadcast_notice(self.notices, serializer);
+    sse_encode_opt_String(self.broadcastFailureKind, serializer);
+    sse_encode_opt_String(self.frozenPool, serializer);
   }
 
   @protected

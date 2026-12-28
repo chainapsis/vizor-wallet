@@ -330,6 +330,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       }
       ref.read(sendStatusRoutePayloadProvider.notifier).retain(review);
       _releaseExternalActionLease();
+      // Status now owns the signed payment, including any retry or release.
+      if (review is VaultSignedReview) _handoffToHardware = true;
       final result = await context.push<Object?>(
         sendStatusRouteLocation(review.sendFlowId),
         extra: review,

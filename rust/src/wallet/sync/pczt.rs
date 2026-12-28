@@ -131,9 +131,11 @@ pub struct StoreAndBroadcastPcztsResult {
     pub status: String,
     pub broadcasted_count: u32,
     pub total_count: u32,
-    /// [`broadcast_notice::english`] of [`Self::notices`].
     pub message: Option<String>,
     pub notices: Vec<BroadcastNotice>,
+    /// Only Quantum-Safe sends persist the complete batch before submission.
+    pub broadcast_failure_kind: Option<String>,
+    pub frozen_pool: Option<String>,
 }
 
 impl StoreAndBroadcastPcztsResult {
@@ -1992,6 +1994,8 @@ async fn store_and_broadcast_pczts_inner(
             broadcasted_count: total_count,
             total_count,
             message: None,
+            broadcast_failure_kind: None,
+            frozen_pool: None,
             notices: Vec::new(),
         });
     }
@@ -2059,6 +2063,8 @@ async fn store_and_broadcast_pczts_inner(
             broadcasted_count: mined.iter().filter(|mined| **mined).count() as u32,
             total_count,
             message: Some(error.clone()),
+            broadcast_failure_kind: None,
+            frozen_pool: None,
             notices: vec![notice],
         };
         match proposal {
@@ -2397,6 +2403,8 @@ async fn store_and_broadcast_pczts_inner(
             broadcasted_count: broadcast_plan.broadcasted_count,
             total_count,
             message: broadcast_notice::english(&notices),
+            broadcast_failure_kind: None,
+            frozen_pool: None,
             notices,
         });
     }
@@ -2421,6 +2429,8 @@ async fn store_and_broadcast_pczts_inner(
         broadcasted_count: broadcast_plan.broadcasted_count,
         total_count,
         message: broadcast_notice::english(&notices),
+        broadcast_failure_kind: None,
+        frozen_pool: None,
         notices,
     })
 }

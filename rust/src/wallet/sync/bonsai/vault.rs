@@ -470,6 +470,8 @@ impl V7Round {
             broadcasted_count: result.broadcasted_count,
             total_count: result.total_count,
             message: result.message,
+            broadcast_failure_kind: result.broadcast_failure_kind,
+            frozen_pool: result.frozen_pool,
             notices: result.notices,
         })
     }

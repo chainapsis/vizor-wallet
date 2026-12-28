@@ -986,6 +986,8 @@ mod tests {
             broadcasted_count: 0,
             total_count: 1,
             message: None,
+            broadcast_failure_kind: None,
+            frozen_pool: None,
             notices: Vec::new(),
         };
         record_result(&path, NETWORK, INTENT, &result).unwrap();
@@ -1085,6 +1087,8 @@ mod tests {
             broadcasted_count: 1,
             total_count: 1,
             message: Some("Broadcast succeeded but local storage failed".into()),
+            broadcast_failure_kind: None,
+            frozen_pool: None,
             notices: Vec::new(),
         };
         record_result(&path, network, INTENT, &result).unwrap();
@@ -1132,6 +1136,8 @@ mod tests {
             broadcasted_count: 0,
             total_count: 1,
             message: None,
+            broadcast_failure_kind: None,
+            frozen_pool: None,
             notices: Vec::new(),
         };
         record_result(&path, NETWORK, INTENT, &result).unwrap();

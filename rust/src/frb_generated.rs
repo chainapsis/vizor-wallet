@@ -20507,6 +20507,8 @@ impl SseDecode for crate::api::sync::StoreAndBroadcastPcztsResult {
         let mut var_totalCount = <u32>::sse_decode(deserializer);
         let mut var_message = <Option<String>>::sse_decode(deserializer);
         let mut var_notices = <Vec<crate::api::sync::BroadcastNotice>>::sse_decode(deserializer);
+        let mut var_broadcastFailureKind = <Option<String>>::sse_decode(deserializer);
+        let mut var_frozenPool = <Option<String>>::sse_decode(deserializer);
         return crate::api::sync::StoreAndBroadcastPcztsResult {
             txids: var_txids,
             status: var_status,
@@ -20514,6 +20516,8 @@ impl SseDecode for crate::api::sync::StoreAndBroadcastPcztsResult {
             total_count: var_totalCount,
             message: var_message,
             notices: var_notices,
+            broadcast_failure_kind: var_broadcastFailureKind,
+            frozen_pool: var_frozenPool,
         };
     }
 }
@@ -26981,6 +26985,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::StoreAndBroadcastPcztsR
             self.total_count.into_into_dart().into_dart(),
             self.message.into_into_dart().into_dart(),
             self.notices.into_into_dart().into_dart(),
+            self.broadcast_failure_kind.into_into_dart().into_dart(),
+            self.frozen_pool.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -32429,6 +32435,8 @@ impl SseEncode for crate::api::sync::StoreAndBroadcastPcztsResult {
         <u32>::sse_encode(self.total_count, serializer);
         <Option<String>>::sse_encode(self.message, serializer);
         <Vec<crate::api::sync::BroadcastNotice>>::sse_encode(self.notices, serializer);
+        <Option<String>>::sse_encode(self.broadcast_failure_kind, serializer);
+        <Option<String>>::sse_encode(self.frozen_pool, serializer);
     }
 }
 

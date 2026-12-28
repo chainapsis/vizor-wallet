@@ -1224,14 +1224,15 @@ String? _paymentTxid(String txids, int totalCount) {
 
 String _broadcastStatusMessage(
   AppLocalizations l10n,
-  rust_sync.ExecuteProposalResult result,
+  String status,
+  String? broadcastFailureKind,
 ) {
-  if (result.status == 'partial_broadcast') {
+  if (status == 'partial_broadcast') {
     return l10n.sendBroadcastPartial;
   }
   // Rust sets this when the server answered with a rejection, and logs the
   // server's reason.
-  if (result.broadcastFailureKind == 'rejected') {
+  if (broadcastFailureKind == 'rejected') {
     return l10n.sendBroadcastRejectedLocal;
   }
   return l10n.sendBroadcastLocalRetry;
@@ -1241,6 +1242,15 @@ String _pcztBroadcastStatusMessage(
   AppLocalizations l10n,
   rust_sync.StoreAndBroadcastPcztsResult result,
 ) {
+  // Vault returns stored Quantum-Safe payments through the PCZT bridge.
+  // Their message is diagnostic only, even for a partially submitted TEX.
+  if (result.broadcastFailureKind != null) {
+    return _broadcastStatusMessage(
+      l10n,
+      result.status,
+      result.broadcastFailureKind,
+    );
+  }
   final detail = broadcastResultText(
     l10n,
     notices: result.notices,
@@ -1525,7 +1535,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     late final bool broadcastComplete;
     late final bool broadcastExpired;
     late final String? receiptTxid;
-    String? paymentTxid;
+    final String? paymentTxid;
     late final String? pendingStatusMessage;
     String? broadcastMessageForFallback;
     String? frozenPool;
@@ -1573,15 +1583,17 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       txids = result.txids;
       broadcastComplete = result.status == 'broadcasted';
       broadcastExpired = result.status == 'expired';
+      paymentTxid = _paymentTxid(txids, result.totalCount);
       receiptTxid = broadcastExpired
           ? null
           : broadcastComplete
-          ? _lastTxid(txids)
+          ? paymentTxid
           : _firstTxid(txids);
       pendingStatusMessage = broadcastComplete || broadcastExpired
           ? null
           : _pcztBroadcastStatusMessage(l10n, result);
       broadcastMessageForFallback = result.message;
+      frozenPool = result.frozenPool;
       // PCZT results carry the node refusal in the notice text. Match the
       // same consensus refusal as Rust's broadcast::frozen_pool, so a frozen
       // move does not fail over to another node or start the next batch.
@@ -1732,7 +1744,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         receiptTxid = broadcastComplete ? paymentTxid : _firstTxid(txids);
         pendingStatusMessage = broadcastComplete
             ? null
-            : _broadcastStatusMessage(l10n, result);
+            : _broadcastStatusMessage(
+                l10n,
+                result.status,
+                result.broadcastFailureKind,
+              );
         broadcastMessageForFallback = result.message;
       } else {
         final payload = keystone;
@@ -1979,7 +1995,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       receiptTxid = broadcastComplete ? paymentTxid : _firstTxid(txids);
       pendingStatusMessage = broadcastComplete
           ? null
-          : _broadcastStatusMessage(l10n, result);
+          : _broadcastStatusMessage(
+              l10n,
+              result.status,
+              result.broadcastFailureKind,
+            );
       broadcastMessageForFallback = result.message;
       frozenPool = result.frozenPool;
     }

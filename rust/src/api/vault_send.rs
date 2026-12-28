@@ -280,14 +280,7 @@ impl VaultPayment {
                 .await
         })
         .await?;
-        Ok(StoreAndBroadcastPcztsResult {
-            txids: result.txids,
-            status: result.status,
-            broadcasted_count: result.broadcasted_count,
-            total_count: result.total_count,
-            message: result.message,
-            notices: api_broadcast_notices(result.notices),
-        })
+        Ok(result.into())
     }
 
     /// Broadcasts a swap or Pay deposit for `intent_id`. Before the first
@@ -317,14 +310,7 @@ impl VaultPayment {
                 .await
         })
         .await?;
-        Ok(StoreAndBroadcastPcztsResult {
-            txids: result.txids,
-            status: result.status,
-            broadcasted_count: result.broadcasted_count,
-            total_count: result.total_count,
-            message: result.message,
-            notices: api_broadcast_notices(result.notices),
-        })
+        Ok(result.into())
     }
 }
 
