@@ -21482,6 +21482,54 @@ abstract class AppLocalizations {
   /// **'Could not start the scanner. Try again.'**
   String get vaultCouldNotStartTheScannerTryAgain;
 
+  /// Desktop Vizor Vault signing dialog. Button in scan help. Re-encode the current signing request with less data per frame.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a less dense QR'**
+  String get vaultDesktopReduceDensity;
+
+  /// [security] Desktop Vizor Vault signing dialog. Default instruction above a request QR. The user must check the details on the other device before signing.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan this QR with Vizor Vault. Review the details on your phone before signing.'**
+  String get vaultDesktopRequestHint;
+
+  /// [security] Desktop Vizor Vault signing dialog. Title above the request QR. The phone running Vizor Vault signs the request.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign on your phone'**
+  String get vaultDesktopRequestTitle;
+
+  /// [security] Desktop Vizor Vault signing dialog. Button opening this computer’s camera to read the signed QR on the phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan signed QR'**
+  String get vaultDesktopResponseAction;
+
+  /// [security] Desktop Vizor Vault signing dialog. Above the camera preview while the computer reads a signed QR from the phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold your phone up to this computer’s camera until the scan finishes.'**
+  String get vaultDesktopResponseHint;
+
+  /// [security] Desktop Vizor Vault signing dialog. Title above the camera preview for the signed QR from Vizor Vault.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the signed QR'**
+  String get vaultDesktopResponseTitle;
+
+  /// Desktop Vizor Vault signing dialog. Button under the request QR. Expands scanning tips in place.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan help'**
+  String get vaultDesktopScanHelp;
+
+  /// Desktop Vizor Vault signing dialog. Tip below the request QR while the phone reads it.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the entire white border in view and hold your phone steady.'**
+  String get vaultDesktopScanTips;
+
   /// [security] On the screen after a Vizor Vault's account QR is scanned, what Vizor can see once the vault is connected. Under vaultFoundSeeTitle.
   ///
   /// In en, this message translates to:

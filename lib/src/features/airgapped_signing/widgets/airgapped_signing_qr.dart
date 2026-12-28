@@ -8,6 +8,7 @@ import 'package:pretty_qr_code/pretty_qr_code.dart' show QrImage;
 import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/app_icon.dart';
 import '../../keystone/services/keystone_qr_sizing.dart';
 import '../../keystone/widgets/keystone_pczt_qr_stage.dart';
 
@@ -23,6 +24,7 @@ class AirgappedSigningQr extends StatefulWidget {
     this.minimumPatternSize = 360,
     this.liveScanTitle,
     this.auxiliaryAction,
+    this.fillSurface = false,
     super.key,
   });
 
@@ -32,6 +34,10 @@ class AirgappedSigningQr extends StatefulWidget {
   final String? error;
   final String? liveScanTitle;
   final Widget? auxiliaryAction;
+
+  /// Keep a fixed outer square while live frames change module count.
+  /// KeystoneQrGrid still rounds the module pitch inside that square.
+  final bool fillSurface;
   final double previousSurfaceSize;
   final double minimumPatternSize;
 
@@ -193,6 +199,9 @@ class _AirgappedSigningQrState extends State<AirgappedSigningQr> {
       final enlarge = AppButton(
         key: const ValueKey('keystone_qr_enlarge'),
         focusNode: _expandFocus,
+        leading: widget.auxiliaryAction == null
+            ? null
+            : const AppIcon(AppIcons.expand),
         size: widget.auxiliaryAction == null
             ? AppButtonSize.large
             : AppButtonSize.medium,
@@ -208,7 +217,12 @@ class _AirgappedSigningQrState extends State<AirgappedSigningQr> {
           Flexible(
             child: LayoutBuilder(
               builder: (_, qrSpace) => _qr(
-                _sizing.fitWithin(math.min(size, qrSpace.maxHeight), ratio),
+                widget.fillSurface
+                    ? math.min(space.maxWidth, qrSpace.maxHeight)
+                    : _sizing.fitWithin(
+                        math.min(size, qrSpace.maxHeight),
+                        ratio,
+                      ),
                 enlarged: false,
               ),
             ),

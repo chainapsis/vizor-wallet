@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:zcash_wallet/src/rust/wallet/vault/qr_transport.dart';
 
@@ -10,6 +11,7 @@ import 'package:zcash_wallet/src/core/formatting/vault_qr_frame.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/scan_progress_caption.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_pczt_qr_stage.dart';
 import 'package:zcash_wallet/src/features/airgapped_signing/widgets/airgapped_signing_modal.dart';
@@ -153,7 +155,7 @@ VaultRoundPlan _plan(
 
 const _mobile = kAppFormFactor == AppFormFactor.mobile;
 String _next(AppLocalizations l) =>
-    _mobile ? l.commonNextStep : l.vaultScanTheSignedResponse;
+    _mobile ? l.commonNextStep : l.vaultDesktopResponseAction;
 
 void _expectHalf(WidgetTester tester) {
   if (_mobile) {
@@ -183,6 +185,8 @@ void _cameraReturnTests() {
   const platform = mobile ? 'mobile' : 'desktop';
   for (final (language, large) in [
     ('en', false),
+    if (!mobile) ('ko', false),
+    if (!mobile) ('zh', false),
     ('en', true),
     ('ko', true),
     ('zh', true),
@@ -316,7 +320,8 @@ void _cameraReturnTests() {
           tester.view.physicalSize,
         );
         expect(find.byType(KeystonePcztQrStage), findsOneWidget);
-        final qr = tester.getSize(find.byType(KeystonePcztQrStage));
+        final request = tester.getRect(find.byType(KeystonePcztQrStage));
+        final qr = request.size;
         expect(qr.width, qr.height);
         expect(qr.width, greaterThan(0));
         expect(
@@ -330,17 +335,37 @@ void _cameraReturnTests() {
             find.bySemanticsLabel(l.ledgerProcedureStep('1', '2')),
             findsOneWidget,
           );
+          final viewport = tester.getRect(
+            find.byKey(const ValueKey('vault_sign_scrollbar')),
+          );
+          expect(viewport.right, bounds!.right);
+          expect(viewport.contains(request.topLeft), isTrue);
+          expect(request.bottom, lessThanOrEqualTo(viewport.bottom));
           expect(find.text('Request QR'), findsNothing);
+          expect(find.text(l.vaultDesktopRequestTitle), findsOneWidget);
+          expect(find.byTooltip(l.commonCancel).hitTestable(), findsOneWidget);
+          if (!large) {
+            expect(
+              tester.getSize(find.widgetWithText(AppButton, _next(l))).width,
+              qr.width,
+            );
+          }
         }
         expect(find.textContaining('Keystone'), findsNothing);
         expect(
-          find.text(l.vaultVizorVaultWillShowTheSameTransaction),
+          find.text(
+            mobile
+                ? l.vaultVizorVaultWillShowTheSameTransaction
+                : l.vaultDesktopRequestHint,
+          ),
           findsOneWidget,
         );
         if (failure == VaultCameraFailure.permissionDenied) {
           await capture('request');
           final instruction = find.text(
-            l.vaultVizorVaultWillShowTheSameTransaction,
+            mobile
+                ? l.vaultVizorVaultWillShowTheSameTransaction
+                : l.vaultDesktopRequestHint,
           );
           await tester.ensureVisible(instruction);
           await tester.pump();
@@ -358,6 +383,11 @@ void _cameraReturnTests() {
             findsOneWidget,
           );
           expect(find.text('Signed QR'), findsNothing);
+          expect(find.text(l.vaultDesktopResponseTitle), findsOneWidget);
+          expect(
+            tester.getRect(find.byKey(const ValueKey('preview'))),
+            request,
+          );
         }
         expect(find.byType(KeystonePcztQrStage), findsNothing);
         expect(find.text(l.vaultCameraPermissionHint), findsOneWidget);
@@ -372,7 +402,14 @@ void _cameraReturnTests() {
         camera.startup.complete();
         if (camera.isRunning) {
           await tester.pump();
-          expect(find.text(l.vaultScanTheQROnVizorVault), findsOneWidget);
+          expect(
+            find.text(
+              mobile
+                  ? l.vaultScanTheQROnVizorVault
+                  : l.vaultDesktopResponseHint,
+            ),
+            findsOneWidget,
+          );
           if (mobile) {
             expect(
               tester.getSize(find.byKey(const ValueKey('preview'))),
@@ -383,6 +420,12 @@ void _cameraReturnTests() {
           camera.source.add(Uint8List.fromList([1]));
           await tester.pump();
           await tester.pumpAndSettle();
+          if (!mobile) {
+            expect(
+              tester.getRect(find.byKey(const ValueKey('preview'))),
+              request,
+            );
+          }
           await capture('scanning');
           camera.source.addError(VaultCameraException(failure));
         }
@@ -544,7 +587,46 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(find.text(testL10n.keystoneScanIssuesTitle));
+    if (_mobile) {
+      await tester.tap(find.text(testL10n.keystoneScanIssuesTitle));
+    } else {
+      expect(find.text(testL10n.vaultDesktopScanTips), findsNothing);
+      final action = find.text(testL10n.vaultDesktopResponseAction);
+      final position = tester.getRect(action);
+      await tester.tap(find.text(testL10n.vaultDesktopScanHelp));
+      await tester.pumpAndSettle();
+      expect(transport.reductions, 0);
+      expect(find.text(testL10n.vaultDesktopScanTips), findsOneWidget);
+      expect(tester.getRect(action), position);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(
+        location: tester.getCenter(find.text(testL10n.vaultDesktopScanTips)),
+      );
+      await tester.pumpAndSettle();
+      final scrollbar = find.byKey(const ValueKey('vault_sign_scrollbar'));
+      final viewport = tester.getRect(scrollbar);
+      final expandedQr = tester.getRect(find.byType(KeystonePcztQrStage));
+      expect(expandedQr.top, greaterThanOrEqualTo(viewport.top));
+      expect(expandedQr.bottom, lessThanOrEqualTo(viewport.bottom));
+      final bar = tester.widget<RawScrollbar>(scrollbar);
+      expect(bar.thumbVisibility, isTrue);
+      expect(bar.crossAxisMargin, 6);
+      expect(
+        tester.getTopRight(scrollbar).dx,
+        tester.getTopRight(find.byKey(const ValueKey('vault_sign_modal'))).dx,
+      );
+      await saveVaultUiCapture(
+        tester,
+        find.byKey(key),
+        'scan-help',
+        settle: false,
+      );
+      await mouse.removePointer();
+      await tester.tap(find.text(testL10n.vaultDesktopReduceDensity));
+      await tester.pump();
+      expect(find.text(testL10n.vaultDesktopScanTips), findsNothing);
+      expect(find.text(testL10n.vaultDesktopScanHelp), findsOneWidget);
+    }
     await tester.pump(const Duration(milliseconds: 160));
     await tester.pump();
     expect(transport.reductions, 1);
@@ -644,7 +726,7 @@ void main() {
   }
   _cameraReturnTests();
   for (final exit in ['back', 'escape', 'system']) {
-    testWidgets('fullscreen signing releases on $exit', (tester) async {
+    testWidgets('Vault signing releases on $exit', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           localizationsDelegates: appLocalizationsDelegates,
@@ -692,7 +774,7 @@ void main() {
                       matching: find.byType(GestureDetector),
                     )
                     .first
-              : find.text(testL10n.commonCancel),
+              : find.byTooltip(testL10n.commonCancel),
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 450));
@@ -1029,6 +1111,8 @@ void main() {
   testWidgets(
     'invalidResponse remains retryable on the same transport and completes on rescan',
     (tester) async {
+      await tester.runAsync(loadFigmaCompareFonts);
+      const boundary = ValueKey('retry-signing');
       final cameras = [
         _Camera()..isRunning = true,
         _Camera()..isRunning = true,
@@ -1036,11 +1120,15 @@ void main() {
       var cameraIndex = 0;
       final transport = _RetryableResponseTransport();
       await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: appLocalizationsDelegates,
-          builder: (_, child) =>
-              AppTheme(data: AppThemeData.light, child: child!),
-          home: const Scaffold(body: Text('Review')),
+        RepaintBoundary(
+          key: boundary,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            localizationsDelegates: appLocalizationsDelegates,
+            builder: (_, child) =>
+                AppTheme(data: AppThemeData.light, child: child!),
+            home: const Scaffold(body: Text('Review')),
+          ),
         ),
       );
       var prepares = 0;
@@ -1065,6 +1153,8 @@ void main() {
       await tester.tap(find.text(_next(testL10n)));
       cameras[0].startup.complete();
       await tester.pump();
+      final preview = find.byKey(const ValueKey('preview'));
+      final initial = _mobile ? null : tester.getRect(preview);
       cameras[0].source.add(Uint8List.fromList([0xff]));
       await tester.pumpAndSettle();
       expect(cameras[0].stopped, isTrue);
@@ -1078,9 +1168,27 @@ void main() {
       expect(find.text(testL10n.commonTryAgain), findsOneWidget);
       expect(find.text(testL10n.commonCancel), findsOneWidget);
 
+      if (!_mobile) {
+        await saveVaultUiCapture(
+          tester,
+          find.byKey(boundary),
+          'retry-prompt',
+          settle: false,
+        );
+      }
       await tester.tap(find.text(testL10n.commonTryAgain));
       cameras[1].startup.complete();
       await tester.pump();
+      if (!_mobile) {
+        await tester.pump();
+        expect(tester.getRect(preview), initial);
+        await saveVaultUiCapture(
+          tester,
+          find.byKey(boundary),
+          'retry-camera',
+          settle: false,
+        );
+      }
       expect(prepares, 1);
       cameras[1].source.add(Uint8List.fromList([2]));
       await tester.pumpAndSettle();
@@ -1385,7 +1493,14 @@ void main() {
         expect(transport.received, stale ? <int>[] : [2]);
       } else {
         expect(find.text(testL10n.vaultCameraPermissionHint), findsNothing);
-        expect(find.text(testL10n.vaultScanTheQROnVizorVault), findsOneWidget);
+        expect(
+          find.text(
+            _mobile
+                ? testL10n.vaultScanTheQROnVizorVault
+                : testL10n.vaultDesktopResponseHint,
+          ),
+          findsOneWidget,
+        );
         camera.source.add(Uint8List.fromList([1]));
         await tester.pump();
         await tester.pump();

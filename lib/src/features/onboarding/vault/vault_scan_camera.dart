@@ -163,11 +163,13 @@ class VaultDesktopScanner extends StatelessWidget {
   const VaultDesktopScanner({
     required this.camera,
     required this.percent,
+    this.square = false,
     super.key,
   });
 
   final VaultScanCamera? camera;
   final int? percent;
+  final bool square;
 
   @override
   Widget build(BuildContext context) {
@@ -179,7 +181,7 @@ class VaultDesktopScanner extends StatelessWidget {
         ClipRRect(
           borderRadius: BorderRadius.circular(AppRadii.large),
           child: AspectRatio(
-            aspectRatio: 1.06,
+            aspectRatio: square ? 1 : 1.06,
             child: ColoredBox(
               color: colors.neutralSubtleOpacity,
               child: Stack(
@@ -201,7 +203,7 @@ class VaultDesktopScanner extends StatelessWidget {
               : Semantics(
                   label: context.l10n.keystoneScanProgress(percent!),
                   child: FractionallySizedBox(
-                    widthFactor: .5,
+                    widthFactor: square ? .66 : .5,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(AppRadii.full),
                       child: ColoredBox(

@@ -13239,6 +13239,33 @@ class AppLocalizationsEn extends AppLocalizations {
       'Could not start the scanner. Try again.';
 
   @override
+  String get vaultDesktopReduceDensity => 'Use a less dense QR';
+
+  @override
+  String get vaultDesktopRequestHint =>
+      'Scan this QR with Vizor Vault. Review the details on your phone before signing.';
+
+  @override
+  String get vaultDesktopRequestTitle => 'Sign on your phone';
+
+  @override
+  String get vaultDesktopResponseAction => 'Scan signed QR';
+
+  @override
+  String get vaultDesktopResponseHint =>
+      'Hold your phone up to this computer’s camera until the scan finishes.';
+
+  @override
+  String get vaultDesktopResponseTitle => 'Scan the signed QR';
+
+  @override
+  String get vaultDesktopScanHelp => 'Scan help';
+
+  @override
+  String get vaultDesktopScanTips =>
+      'Keep the entire white border in view and hold your phone steady.';
+
+  @override
   String get vaultFoundSeeBody => 'Balance, activity and messages';
 
   @override

@@ -475,12 +475,10 @@ void runVaultScanCameraTests({bool desktopCases = true}) {
           data: AppThemeData.light,
           child: VaultDesktopSigningModal(
             onCancel: () {},
-            child: VaultDesktopSigningStep(
-              scanning: true,
-              round: null,
-              description: testL10n.vaultScanTheQROnVizorVault,
-              stage: VaultDesktopScanner(camera: camera, percent: 50),
-            ),
+            scanning: true,
+            description: testL10n.vaultDesktopResponseHint,
+            stageBuilder: (_) =>
+                VaultDesktopScanner(camera: camera, percent: 50, square: true),
           ),
         ),
       ),

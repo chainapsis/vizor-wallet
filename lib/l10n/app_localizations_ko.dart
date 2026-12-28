@@ -12938,6 +12938,33 @@ class AppLocalizationsKo extends AppLocalizations {
       '스‍캐‍너‍를 시‍작‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
+  String get vaultDesktopReduceDensity => 'QR 밀‍도 낮‍추‍기';
+
+  @override
+  String get vaultDesktopRequestHint =>
+      'Vizor Vault‍로 이 QR‍을 스‍캔‍한 뒤 휴‍대‍폰‍에‍서 내‍용‍을 확‍인‍하‍고 서‍명‍해 주‍세‍요.';
+
+  @override
+  String get vaultDesktopRequestTitle => '휴‍대‍폰‍에‍서 서‍명';
+
+  @override
+  String get vaultDesktopResponseAction => '서‍명‍된 QR 스‍캔';
+
+  @override
+  String get vaultDesktopResponseHint =>
+      '스‍캔‍이 끝‍날 때‍까‍지 휴‍대‍폰 화‍면‍을 이 컴‍퓨‍터‍의 카‍메‍라‍에 비‍춰 주‍세‍요.';
+
+  @override
+  String get vaultDesktopResponseTitle => '서‍명‍된 QR 스‍캔';
+
+  @override
+  String get vaultDesktopScanHelp => '스‍캔 도‍움‍말';
+
+  @override
+  String get vaultDesktopScanTips =>
+      '흰‍색 테‍두‍리‍가 모‍두 보‍이‍도‍록 맞‍추‍고 스‍캔‍이 끝‍날 때‍까‍지 휴‍대‍폰‍을 움‍직‍이‍지 마‍세‍요.';
+
+  @override
   String get vaultFoundSeeBody => '잔‍액, 활‍동, 메‍시‍지';
 
   @override

@@ -12121,6 +12121,30 @@ class AppLocalizationsZh extends AppLocalizations {
   String get vaultCouldNotStartTheScannerTryAgain => '无法启动扫描器。请重试。';
 
   @override
+  String get vaultDesktopReduceDensity => '降低二维码密度';
+
+  @override
+  String get vaultDesktopRequestHint => '用 Vizor Vault 扫描此二维码，在手机上核对详情后再签名。';
+
+  @override
+  String get vaultDesktopRequestTitle => '在手机上签名';
+
+  @override
+  String get vaultDesktopResponseAction => '扫描已签名的二维码';
+
+  @override
+  String get vaultDesktopResponseHint => '将手机屏幕对准这台电脑的相机，直到扫描完成。';
+
+  @override
+  String get vaultDesktopResponseTitle => '扫描已签名的二维码';
+
+  @override
+  String get vaultDesktopScanHelp => '扫码帮助';
+
+  @override
+  String get vaultDesktopScanTips => '请将整个白色边框对准取景框，扫描时保持手机稳定。';
+
+  @override
   String get vaultFoundSeeBody => '余额、活动记录和留言';
 
   @override

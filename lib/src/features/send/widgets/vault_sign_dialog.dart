@@ -25,7 +25,6 @@ import '../../../rust/api/vault_send.dart';
 import '../../../rust/wallet/vault/qr_transport.dart';
 import '../../keystone/services/keystone_qr_sizing.dart';
 import '../../keystone/widgets/keystone_pczt_qr_stage.dart';
-import '../../airgapped_signing/widgets/airgapped_signing_qr.dart';
 import '../../keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
 import 'vault_desktop_signing.dart';
 import '../../keystone/widgets/keystone_qr_scanner_card.dart'
@@ -607,60 +606,60 @@ class _VaultSigningPageState extends State<VaultSigningPage>
         : l.vaultCameraPermissionHint;
     final Widget content;
     if (_failed) {
-      content = SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: Center(
-                child: SingleChildScrollView(
-                  child: CameraPermissionPrompt(
-                    backgroundColor: mobile
-                        ? context.colors.background.window
-                        : context.colors.background.base,
-                    icon: failure == null ? AppIcons.qr : AppIcons.cameraDenied,
-                    title: _expired
-                        ? l.commonTransactionExpired
-                        : _requestTooLarge
-                        ? l.vaultPaymentRequestTooLargeTitle
-                        : failure?.title(l) ??
-                              (_scanning
-                                  ? l.vaultScanTheSignedResponse
-                                  : l.vaultScanWithVizorVault),
-                    description: failure?.message(l) ?? error,
-                    iconStyle: CameraPermissionIconStyle.raised,
-                    action: failure == null && _retryableResponse
-                        ? AppButton(
-                            onPressed: () => unawaited(_retryScan()),
-                            variant: AppButtonVariant.secondary,
-                            size: AppButtonSize.medium,
-                            minWidth: 96,
-                            leading: const AppIcon(AppIcons.renew),
-                            child: Text(l.commonTryAgain),
-                          )
-                        : null,
-                  ),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 396),
-                child: AppButton(
-                  expand: true,
-                  growWithContent: true,
-                  constrainContent: true,
-                  onPressed: () => _close(),
-                  child: Text(
-                    failure == null ? l.commonCancel : l.vaultBackToReview,
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-            ),
-          ],
+      final prompt = CameraPermissionPrompt(
+        backgroundColor: mobile
+            ? context.colors.background.window
+            : context.colors.background.base,
+        icon: failure == null ? AppIcons.qr : AppIcons.cameraDenied,
+        title: _expired
+            ? l.commonTransactionExpired
+            : _requestTooLarge
+            ? l.vaultPaymentRequestTooLargeTitle
+            : failure?.title(l) ??
+                  (_scanning
+                      ? l.vaultScanTheSignedResponse
+                      : l.vaultScanWithVizorVault),
+        description: failure?.message(l) ?? error,
+        iconStyle: CameraPermissionIconStyle.raised,
+        action: failure == null && _retryableResponse
+            ? AppButton(
+                onPressed: () => unawaited(_retryScan()),
+                variant: AppButtonVariant.secondary,
+                size: AppButtonSize.medium,
+                minWidth: 96,
+                leading: const AppIcon(AppIcons.renew),
+                child: Text(l.commonTryAgain),
+              )
+            : null,
+      );
+      final exitAction = AppButton(
+        expand: true,
+        growWithContent: true,
+        constrainContent: true,
+        onPressed: () => _close(),
+        child: Text(
+          failure == null ? l.commonCancel : l.vaultBackToReview,
+          textAlign: TextAlign.center,
         ),
       );
+      content = mobile
+          ? SafeArea(
+              child: Column(
+                children: [
+                  Expanded(
+                    child: Center(child: SingleChildScrollView(child: prompt)),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 396),
+                      child: exitAction,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : VaultDesktopSigningModal.failure(action: exitAction, child: prompt);
     } else if (mobile && _scanning) {
       content = MobileSigningScanner(
         keyPrefix: 'vault_sign',
@@ -709,30 +708,25 @@ class _VaultSigningPageState extends State<VaultSigningPage>
         ),
       );
     } else {
-      content = VaultDesktopSigningStep(
+      content = VaultDesktopSigningModal(
+        onCancel: () => _close(),
         scanning: _scanning,
         round: round,
-        description: _scanning ? caption : guidance,
-        stage: _scanning
-            ? VaultDesktopScanner(camera: camera, percent: _percent)
-            : AirgappedSigningQr(
-                phase: ready
-                    ? KeystonePcztQrStagePhase.ready
-                    : KeystonePcztQrStagePhase.preparing,
-                urParts: const [],
-                liveImage: frame,
-                liveScanTitle: l.vaultScanWithVizorVault,
-                error: null,
-                auxiliaryAction: reduce == null
-                    ? null
-                    : AppButton(
-                        variant: AppButtonVariant.ghost,
-                        size: AppButtonSize.medium,
-                        growWithContent: true,
-                        constrainContent: true,
-                        onPressed: reduce,
-                        child: Text(l.keystoneScanIssuesTitle),
-                      ),
+        description: _scanning
+            ? (_cameraReady
+                  ? l.vaultDesktopResponseHint
+                  : l.vaultCameraPermissionHint)
+            : widget.guidance ?? l.vaultDesktopRequestHint,
+        stageBuilder: (height) => _scanning
+            ? VaultDesktopScanner(
+                camera: camera,
+                percent: _percent,
+                square: true,
+              )
+            : VaultDesktopRequest(
+                viewportHeight: height,
+                frame: frame,
+                onReduce: reduce,
               ),
         action: _scanning
             ? null
@@ -740,10 +734,10 @@ class _VaultSigningPageState extends State<VaultSigningPage>
                 expand: true,
                 growWithContent: true,
                 constrainContent: true,
-                leading: const AppIcon(AppIcons.camera),
+                leading: const AppIcon(AppIcons.keystoneScan),
                 onPressed: ready ? _scan : null,
                 child: Text(
-                  ready ? l.vaultScanTheSignedResponse : l.commonPreparing,
+                  ready ? l.vaultDesktopResponseAction : l.commonPreparing,
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -759,12 +753,7 @@ class _VaultSigningPageState extends State<VaultSigningPage>
           backgroundColor: mobile
               ? context.colors.background.window
               : Colors.transparent,
-          body: mobile
-              ? content
-              : VaultDesktopSigningModal(
-                  onCancel: _failed ? null : () => _close(),
-                  child: content,
-                ),
+          body: content,
         ),
       ),
     );
