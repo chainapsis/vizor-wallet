@@ -13344,10 +13344,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Payments to Quantum-Safe addresses are public on chain.';
 
   @override
-  String get vaultQuantumSafeSigningGuidance =>
-      'Check the payment in Vizor Vault before signing. For 6 or more inputs, consider combining 3–5 at a time first to make scanning easier.';
-
-  @override
   String get vaultResponseExpired =>
       'This payment expired. The signed response was discarded. Signing again with the same funds can link the two transactions.';
 

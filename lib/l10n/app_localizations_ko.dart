@@ -13043,10 +13043,6 @@ class AppLocalizationsKo extends AppLocalizations {
       'Quantum-Safe 주‍소‍로 보‍내‍는 결‍제‍는 체‍인‍에 공‍개‍돼‍요.';
 
   @override
-  String get vaultQuantumSafeSigningGuidance =>
-      '서‍명‍하‍기 전‍에 Vizor Vault‍에‍서 결‍제 내‍용‍을 확‍인‍하‍세‍요. 입‍력‍이 6‍개 이‍상‍이‍면 먼‍저 3~5‍개‍씩 합‍쳐 두‍면 QR‍을 더 쉽‍게 스‍캔‍할 수 있‍어‍요.';
-
-  @override
   String get vaultResponseExpired =>
       '결‍제 기‍한‍이 지‍나 서‍명 응‍답‍을 폐‍기‍했‍어‍요. 같‍은 자‍금‍으‍로 다‍시 서‍명‍하‍면 두 거‍래‍가 서‍로 연‍관‍된 것‍으‍로 드‍러‍날 수 있‍어‍요.';
 

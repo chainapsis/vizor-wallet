@@ -1154,7 +1154,6 @@ void main() {
           home: Scaffold(
             body: VaultSigningPage(
               valid: () => true,
-              guidance: testL10n.vaultQuantumSafeSigningGuidance,
               camera: () => camera,
               prepare: (_) async => _plan(transport),
               accept: (_, _) async => throw 'vault_response_expired',
@@ -1164,11 +1163,18 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text(testL10n.vaultQuantumSafeSigningGuidance), findsOneWidget);
+    expect(
+      find.text(
+        _mobile
+            ? testL10n.vaultVizorVaultWillShowTheSameTransaction
+            : testL10n.vaultDesktopRequestHint,
+      ),
+      findsOneWidget,
+    );
     await saveVaultUiCapture(
       tester,
       find.byKey(key),
-      'quantum-guidance',
+      'payment-request',
       settle: false,
     );
     await tester.tap(find.text(_next(testL10n)));

@@ -12220,10 +12220,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get vaultQuantumSafePublic => '发往 Quantum-Safe 地址的付款在链上公开。';
 
   @override
-  String get vaultQuantumSafeSigningGuidance =>
-      '签名前请在 Vizor Vault 中核对付款详情。如果有 6 个或更多输入，建议先每次合并 3 到 5 个，方便扫码。';
-
-  @override
   String get vaultResponseExpired =>
       '这笔付款已过期，签名响应已丢弃。使用同一笔资金重新签名可能会暴露两笔交易之间的关联。';
 

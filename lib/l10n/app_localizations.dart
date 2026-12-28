@@ -21674,12 +21674,6 @@ abstract class AppLocalizations {
   /// **'Payments to Quantum-Safe addresses are public on chain.'**
   String get vaultQuantumSafePublic;
 
-  /// [security] Vault signing request guidance for payments spending Quantum-Safe inputs.
-  ///
-  /// In en, this message translates to:
-  /// **'Check the payment in Vizor Vault before signing. For 6 or more inputs, consider combining 3–5 at a time first to make scanning easier.'**
-  String get vaultQuantumSafeSigningGuidance;
-
   /// [security] Vault QR signing warning about linking transactions when signing again after expiry.
   ///
   /// In en, this message translates to:

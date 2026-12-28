@@ -46,9 +46,6 @@ Future<SendReviewArgs?> prepareSendStatus(
   final payment = await ref.read(vaultSignerProvider)(
     ref,
     accountUuid: args.proposalAccountUuid,
-    guidance: args.fromVault || args.flowKind == SendFlowKind.quantumSafeMoveOut
-        ? ref.context.l10n.vaultQuantumSafeSigningGuidance
-        : null,
     // A send signs only for the account whose review is on screen.
     valid: () =>
         ref.read(accountProvider).value?.activeAccountUuid ==

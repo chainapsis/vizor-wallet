@@ -16999,10 +16999,6 @@
   "@vaultQuantumSafePublic": {
     "description": "[security] Note under the Quantum-Safe line of the Connected or Adding section."
   },
-  "vaultQuantumSafeSigningGuidance": "Check the payment in Vizor Vault before signing. For 6 or more inputs, consider combining 3–5 at a time first to make scanning easier.",
-  "@vaultQuantumSafeSigningGuidance": {
-    "description": "[security] Vault signing request guidance for payments spending Quantum-Safe inputs."
-  },
   "vaultResponseExpired": "This payment expired. The signed response was discarded. Signing again with the same funds can link the two transactions.",
   "@vaultResponseExpired": {
     "description": "[security] Vault QR signing warning about linking transactions when signing again after expiry."
