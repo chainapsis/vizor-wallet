@@ -93,6 +93,9 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
   Future<SendBroadcastOutcome>? _broadcast;
   bool _canRetryBroadcast = false;
   KeystoneBroadcastArgs? _keystoneRecovery;
+  VaultSignedReview? get _vault => widget.args is VaultSignedReview
+      ? widget.args as VaultSignedReview
+      : null;
   String? _error;
   String? _statusMessage;
   String? _txid;
@@ -147,6 +150,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
           : _proposalRelease,
       // Idempotent in Rust, so no gate on the (optimistic) consumed flag.
       retryRelease: () => discardSendProposal(
+        payment: _vault?.payment,
         syncNotifier: _syncNotifier,
         accountUuid: widget.args.proposalAccountUuid,
         proposalId: widget.args.proposalId,
@@ -166,6 +170,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
   Future<bool> _discardProposalIfNeeded(String logContext) {
     if (_proposalConsumed) return Future<bool>.value(true);
     return _proposalRelease ??= discardSendProposal(
+      payment: _vault?.payment,
       syncNotifier: _syncNotifier,
       accountUuid: widget.args.proposalAccountUuid,
       proposalId: widget.args.proposalId,
@@ -267,8 +272,9 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
         (_phase == _SendStatusPhase.sending && _broadcast != null)) {
       return;
     }
-    if (_canRetryBroadcast) {
-      _keystoneRecovery = widget.keystone!.forRecoveryRetry();
+    final retry = _canRetryBroadcast;
+    if (retry) {
+      _keystoneRecovery = widget.keystone?.forRecoveryRetry();
     }
     setState(() {
       _phase = _SendStatusPhase.sending;
@@ -281,7 +287,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     final reattaching = _ledgerPayment.owns(widget.args);
     final broadcast = runner(
       ref: ref,
-      args: widget.args,
+      args: retry ? _vault?.forRecoveryRetry() ?? widget.args : widget.args,
       keystone: _keystoneRecovery ?? widget.keystone,
       ledger: widget.ledger,
       l10n: context.l10n,

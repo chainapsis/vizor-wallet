@@ -379,7 +379,7 @@ class _DesktopKeystoneVotingSigningState
       child: BlockSemantics(
         child: FocusScope(
           node: _modalFocus,
-          child: KeystoneSigningFocus(
+          child: AirgappedSigningFocus(
             autofocus: true,
             child: Semantics(
               scopesRoute: true,
@@ -472,7 +472,7 @@ class _DesktopKeystoneVotingSigningState
                 excluding: _expanded,
                 child: ExcludeSemantics(
                   excluding: _expanded,
-                  child: KeystoneSigningFocus(
+                  child: AirgappedSigningFocus(
                     focusNode: _signingFocus,
                     child: _normal(height, width),
                   ),

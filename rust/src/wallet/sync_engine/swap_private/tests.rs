@@ -963,8 +963,8 @@ fn accounts_share_a_filter_range_but_not_cursors_budgets_or_credit() {
     let mut wallet = Wallet::new(4, activation());
     let created = wallet.account().clone();
     let added = wallet.add_account(5, activation());
-    // The worker visits software accounts in the wallet's account order.
-    let order = one_time_ivk::software_accounts(&wallet.db()).unwrap();
+    // The worker visits eligible accounts in the wallet's account order.
+    let order = one_time_ivk::eligible_accounts(&wallet.db()).unwrap();
     let (first, second) = if order[0] == created.id {
         (created, added)
     } else {
@@ -1044,7 +1044,7 @@ fn the_active_accounts_work_goes_first() {
     let mut wallet = Wallet::new(4, activation());
     let created = wallet.account().clone();
     let added = wallet.add_account(5, activation());
-    let order = one_time_ivk::software_accounts(&wallet.db()).unwrap();
+    let order = one_time_ivk::eligible_accounts(&wallet.db()).unwrap();
     let (first, second) = if order[0] == created.id {
         (created, added)
     } else {
@@ -1125,7 +1125,7 @@ fn accounts_a_round_left_no_time_take_turns_in_order() {
         wallet.add_account(5, activation()),
         wallet.add_account(6, activation()),
     ];
-    let order = one_time_ivk::software_accounts(&wallet.db()).unwrap();
+    let order = one_time_ivk::eligible_accounts(&wallet.db()).unwrap();
     accounts.sort_by_key(|a| order.iter().position(|id| *id == a.id));
     let [first, second, last] = &accounts[..] else {
         unreachable!()
@@ -2075,7 +2075,7 @@ fn with_the_toggle_off_unused_accounts_make_no_requests() {
     assert!(!wallet.state(&account).enabled);
 }
 
-/// Turning NEAR swap privacy on enables every software account at the next round.
+/// Turning NEAR swap privacy on enables every eligible account at the next round.
 #[test]
 fn turning_the_toggle_on_enables_every_account_at_the_next_round() {
     isolated!(turning_the_toggle_on_enables_every_account_at_the_next_round);
@@ -2135,7 +2135,7 @@ fn a_used_account_stays_watched_with_the_toggle_off_and_an_unused_one_stops() {
     assert_eq!(frontier(&wallet, &other), start);
 }
 
-/// With NEAR swap privacy off, a history check covers every software account. A check
+/// With NEAR swap privacy off, a history check covers every eligible account. A check
 /// the app stopped mid-way, as when it quits, keeps each account's job, and automatic
 /// rounds resume the jobs until they end. Afterwards only the account the check found a
 /// payment for is used and still queried.
@@ -2292,7 +2292,7 @@ fn a_history_check_starts_every_job_or_none() {
     let mut wallet = Wallet::new(4, activation());
     let created = wallet.account().clone();
     let added = wallet.add_account(5, activation());
-    let order = one_time_ivk::software_accounts(&wallet.db()).unwrap();
+    let order = one_time_ivk::eligible_accounts(&wallet.db()).unwrap();
     let (first, second) = if order[0] == created.id {
         (created, added)
     } else {
@@ -2722,6 +2722,131 @@ fn a_round_is_due_for_queued_lookups_or_a_lagging_marker() {
     assert!(due(&wallet), "the marker lags");
     wallet.recover(&Service::at_tip(&chain)).unwrap();
     assert!(!due(&wallet));
+}
+
+/// Import just the Vault QR, discover a payment, then spend it in a private
+/// deposit. The compact QR must carry the registered input through redaction.
+#[test]
+fn vault_reserves_recovers_and_signs_a_one_time_ivk_spend() {
+    isolated!(vault_reserves_recovers_and_signs_a_one_time_ivk_spend);
+    use crate::wallet::{keys, sync, vault};
+    use vault_protocol::{signing_round::SigningRoundRequest, NetworkId};
+    use zakura_one_time_ivk::KeyId;
+    use zcash_keys::keys::UnifiedFullViewingKey;
+
+    let mut chain = Chain::new();
+    let mut wallet = Wallet::new(4, activation());
+    wallet.in_use = false;
+    let qr = vault::synthetic_account_qr(NetworkId::Mainnet, false);
+    let export = vault::AccountExport::decode(&qr)
+        .unwrap()
+        .admit(NETWORK)
+        .unwrap();
+    let (uuid, _) =
+        keys::import_vault_account(&wallet.path, NETWORK, "Vault", &export, activation().into())
+            .unwrap();
+    let id = keys::parse_account_uuid(&uuid).unwrap();
+    // The test chain starts at activation and has no earlier restore checkpoints.
+    rusqlite::Connection::open(&wallet.path)
+        .unwrap()
+        .execute(
+            "UPDATE accounts SET birthday_height = ?1 WHERE uuid = ?2",
+            rusqlite::params![activation(), id.expose_uuid().as_bytes().as_slice()],
+        )
+        .unwrap();
+    let ufvk = UnifiedFullViewingKey::decode(&NETWORK, export.account().ufvk()).unwrap();
+    let received = KeyId::new(Purpose::Receive, 0);
+    let fvk = received.derive(ufvk.orchard().unwrap()).unwrap();
+    chain.mine(2);
+    wallet.scan(&chain);
+    // Manual history includes Vault even with the preference off.
+    wallet
+        .recover_with(&Service::at_tip(&chain), true, Duration::from_secs(45))
+        .unwrap();
+    assert!(
+        wallet
+            .db()
+            .one_time_recovery(id, now(), None)
+            .unwrap()
+            .restore_complete
+    );
+    enable_feature();
+    wallet.settle(&Service::at_tip(&chain), 4);
+    let reserve = |incoming| {
+        crate::api::one_time_ivk::reserve_swap_address(
+            wallet.path.clone(),
+            "main".into(),
+            uuid.clone(),
+            incoming,
+            chain.tip().into(),
+        )
+        .unwrap()
+    };
+    assert_eq!(reserve(true).reservation_index, Some(0));
+    let refund = reserve(false).refund_index.unwrap();
+    let deposit = zcash_keys::address::Address::Transparent(
+        transparent::address::TransparentAddress::PublicKeyHash([23; 20]),
+    )
+    .encode(&NETWORK);
+    crate::api::one_time_ivk::record_swap_refund_quote(
+        wallet.path.clone(),
+        "main".into(),
+        uuid.clone(),
+        refund,
+        deposit.clone(),
+        now() + 3600,
+    )
+    .unwrap();
+    crate::api::sync::set_near_swap_privacy_enabled(false);
+    chain.pay(&fvk, 2_000_000, true);
+    chain.mine(12);
+    wallet.scan(&chain);
+    wallet.settle(&Service::at_tip(&chain), 4);
+    let flow = "vault-swap";
+    let proposal = sync::propose_send_with_swap_refund(
+        &wallet.path,
+        NETWORK,
+        &uuid,
+        flow,
+        &deposit,
+        1_000_000,
+        refund,
+    )
+    .unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let lwd = runtime.block_on(
+        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast(chain.tip().into()),
+    );
+    let mut payment = runtime
+        .block_on(sync::vault_send::Payment::prepare(
+            wallet.path.clone(),
+            &lwd.url,
+            "main",
+            uuid,
+            proposal.proposal_id,
+            flow.into(),
+            vault::qr_transport::VaultRequestQrProfile::Desktop,
+        ))
+        .unwrap();
+    let bytes = payment.request().unwrap();
+    let request = SigningRoundRequest::decode(&bytes).unwrap();
+    let pczt = pczt::Pczt::parse(request.children()[0].request().pczt()).unwrap();
+    let tags: Vec<_> = pczt
+        .ironwood()
+        .actions()
+        .iter()
+        .filter_map(|a| {
+            a.spend()
+                .proprietary()
+                .get(vault_protocol::one_time_ivk_key())
+        })
+        .map(|value| one_time_ivk::signing::decode(value).unwrap())
+        .collect();
+    assert_eq!(tags, [received]);
+    assert!(payment
+        .accept(&vault::sign_host_request_for(&bytes, NetworkId::Mainnet))
+        .unwrap());
+    payment.cancel().unwrap();
 }
 
 /// A receive address is handed out only once its own lookup completed and filters were
@@ -3695,7 +3820,7 @@ fn a_history_check_on_another_fork_fails_for_retry() {
 }
 
 /// An account with ZIP 32 metadata but no Orchard key, as an unbackfilled hardware import
-/// can be, is not a software account. Recovery, the status read and issuance keep working
+/// can be, is ineligible. Recovery, the status read and issuance keep working
 /// for the wallet's other accounts, with NEAR swap privacy off and on.
 #[test]
 fn an_account_without_an_orchard_key_leaves_other_accounts_working() {
@@ -3707,7 +3832,7 @@ fn an_account_without_an_orchard_key_leaves_other_accounts_working() {
     // The birthday is one past activation, so the account starts from activation's tree.
     wallet.import_without_orchard(9, activation() + 1, &chain);
     assert_eq!(
-        one_time_ivk::software_accounts(&wallet.db()).unwrap(),
+        one_time_ivk::eligible_accounts(&wallet.db()).unwrap(),
         [account.id]
     );
     let path = wallet.path.clone();

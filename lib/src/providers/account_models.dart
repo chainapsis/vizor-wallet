@@ -2,14 +2,17 @@ import '../core/profile_pictures.dart';
 
 enum HardwareSignerKind {
   keystone,
-  ledger;
+  ledger,
+  vault,
+  unavailable;
 
   static HardwareSignerKind? fromJson(Object? value) {
     if (value is! String) return null;
     return switch (value.trim().toLowerCase()) {
       'keystone' => HardwareSignerKind.keystone,
       'ledger' => HardwareSignerKind.ledger,
-      _ => null,
+      'vault' => HardwareSignerKind.vault,
+      _ => HardwareSignerKind.unavailable,
     };
   }
 }
@@ -34,6 +37,7 @@ class AccountInfo {
   final int order;
   final bool isHardware;
   final HardwareSignerKind? hardwareSignerKind;
+
   final int? birthdayHeight;
   final int? zip32AccountIndex;
   final LedgerConnectionTransport? ledgerLastTransport;
@@ -77,15 +81,18 @@ class AccountInfo {
     this.giftEducationPending = false,
     this.backupReminderSnoozedUntilUtc,
     this.backupReminderSnoozeCount = 0,
-  }) : hardwareSignerKind =
-           hardwareSignerKind ??
-           (isHardware ? HardwareSignerKind.keystone : null);
+  }) : hardwareSignerKind = isHardware
+           ? hardwareSignerKind ?? HardwareSignerKind.keystone
+           : null;
 
   bool get isKeystone =>
       isHardware && hardwareSignerKind == HardwareSignerKind.keystone;
 
   bool get isLedger =>
       isHardware && hardwareSignerKind == HardwareSignerKind.ledger;
+
+  bool get isVaultSigner =>
+      isHardware && hardwareSignerKind == HardwareSignerKind.vault;
 
   AccountInfo copyWith({
     String? name,
@@ -162,8 +169,10 @@ class AccountInfo {
       order: json['order'] as int? ?? 0,
       isHardware: isHardware,
       hardwareSignerKind: isHardware
-          ? HardwareSignerKind.fromJson(json['hardwareSignerKind']) ??
-                HardwareSignerKind.keystone
+          ? (json.containsKey('hardwareSignerKind')
+                ? HardwareSignerKind.fromJson(json['hardwareSignerKind']) ??
+                      HardwareSignerKind.unavailable
+                : HardwareSignerKind.keystone)
           : null,
       birthdayHeight: json['birthdayHeight'] as int?,
       zip32AccountIndex: json['zip32AccountIndex'] as int?,

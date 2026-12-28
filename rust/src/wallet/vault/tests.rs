@@ -1,0 +1,626 @@
+use super::{AccountExport, AccountQrDecoder, Error, ScanStatus};
+use crate::wallet::network::WalletNetwork;
+use prost::Message as _;
+use std::time::Duration;
+use vault_protocol::{MessageKind, NetworkId};
+
+pub(super) const TESTNET_ACCOUNT: &[u8] =
+    include_bytes!("fixtures/sapling-viewing-account/testnet-account.pb");
+const ACCOUNTS: [(WalletNetwork, &[u8]); 2] = [
+    (WalletNetwork::Test, TESTNET_ACCOUNT),
+    (
+        WalletNetwork::Main,
+        include_bytes!("fixtures/sapling-viewing-account/mainnet-account.pb"),
+    ),
+];
+
+fn source() -> AccountExport {
+    AccountExport::decode(TESTNET_ACCOUNT).unwrap()
+}
+
+// Independent serializer for malformed account cases. The fixture accounts
+// use only the required fields of vault-protocol's Account message.
+#[derive(Clone, prost::Message)]
+#[prost(skip_debug)]
+struct AccountFields {
+    #[prost(uint32, tag = "2")]
+    network: u32,
+    #[prost(uint32, tag = "3")]
+    index: u32,
+    #[prost(bytes = "vec", tag = "4")]
+    fingerprint: Vec<u8>,
+    #[prost(string, tag = "5")]
+    ufvk: String,
+    #[prost(bytes = "vec", tag = "6")]
+    commitment: Vec<u8>,
+}
+
+#[test]
+fn current_account_protobuf_admits_the_same_native_identity() {
+    for (network, bytes) in ACCOUNTS {
+        let account = AccountExport::decode(bytes).unwrap();
+        assert!(account.encode() == bytes);
+        assert_eq!(account.validate_identity(network), Ok(()));
+        let admitted = account.clone().admit(network).unwrap();
+        let signing = admitted.account().signing_account_context().unwrap();
+        let transparent = signing.transparent_context();
+        let viewing =
+            zcash_keys::keys::UnifiedFullViewingKey::decode(&network, account.ufvk()).unwrap();
+        assert_eq!(transparent.seed_fingerprint(), *account.seed_fingerprint());
+        assert_eq!(
+            transparent.account_commitment().as_bytes(),
+            account.commitment()
+        );
+        assert_eq!(
+            transparent.serialized_account_pubkey().as_slice(),
+            viewing.p2pkh().unwrap().serialize()
+        );
+        assert_eq!(AccountExport::decode(&account.encode()).unwrap(), account);
+    }
+}
+
+#[test]
+fn account_network_scope_fingerprint_and_semantic_id_are_checked() {
+    let account = source();
+    let fields = AccountFields::decode(TESTNET_ACCOUNT).unwrap();
+    assert!(fields.encode_to_vec() == TESTNET_ACCOUNT);
+    for network in [0, 1, 3] {
+        let changed = AccountFields {
+            network,
+            ..fields.clone()
+        };
+        assert!(AccountExport::decode(&changed.encode_to_vec()).is_err());
+    }
+    for len in [0, 31, 33] {
+        let changed = AccountFields {
+            fingerprint: vec![0; len],
+            ..fields.clone()
+        };
+        assert!(AccountExport::decode(&changed.encode_to_vec()).is_err());
+    }
+    let mut wrong = fields.clone();
+    wrong.commitment[0] ^= 1;
+    assert!(AccountExport::decode(&wrong.encode_to_vec()).is_err());
+    let commitment =
+        super::account::compute_commitment(WalletNetwork::Test, 1, account.ufvk()).unwrap();
+    let changed = AccountFields {
+        index: 1,
+        commitment: commitment.to_vec(),
+        ..fields
+    };
+    assert!(AccountExport::decode(&changed.encode_to_vec()).is_err());
+}
+
+#[test]
+fn account_protobuf_requires_the_complete_canonical_message() {
+    for len in 0..TESTNET_ACCOUNT.len() {
+        assert!(AccountExport::decode(&TESTNET_ACCOUNT[..len]).is_err());
+    }
+    let mut nonminimal = TESTNET_ACCOUNT.to_vec();
+    nonminimal.splice(1..2, [0x82, 0x00]);
+    assert!(AccountExport::decode(&nonminimal).is_err());
+    let mut explicit_zero = TESTNET_ACCOUNT.to_vec();
+    explicit_zero.splice(2..2, [0x18, 0x00]);
+    assert!(AccountExport::decode(&explicit_zero).is_err());
+    for extra in [
+        &[0][..],
+        &[0x10, 2],
+        &[0xb0, 1, 1],
+        &[0xfa, 1, 0],
+        &[0xaa, 1, 0xff, 0xff, 0x7f],
+    ] {
+        let mut trailing = TESTNET_ACCOUNT.to_vec();
+        trailing.extend_from_slice(extra);
+        assert!(AccountExport::decode(&trailing).is_err());
+    }
+    assert_eq!(
+        AccountExport::decode(&vec![0; vault_protocol::MAX_ACCOUNT_BODY_BYTES + 1]),
+        Err(Error::SizeLimit)
+    );
+}
+
+#[test]
+fn sdk_single_source_account_qr_completes_one_terminal_native_scan() {
+    let account = source();
+    let message = vault_protocol::Message::AccountExport(account.as_protocol_export());
+    let mut encoder = vault_protocol::QrFrameEncoder::new(&message, 400).unwrap();
+    assert_eq!(encoder.fragment_count(), 1);
+    let frame = encoder.next_frame().unwrap();
+    let mut decoder = AccountQrDecoder::new(Duration::ZERO);
+    assert_eq!(
+        decoder.receive(&frame, Duration::from_secs(3600)),
+        Ok(ScanStatus::Complete(account))
+    );
+    assert_eq!(
+        decoder.receive(&frame, Duration::from_secs(3601)),
+        Err(Error::Closed)
+    );
+}
+
+#[test]
+fn account_type_is_checked_before_opening_any_body_and_failure_retires_scan() {
+    for family in MessageKind::ALL
+        .into_iter()
+        .filter(|family| *family != MessageKind::Account)
+    {
+        let frame = [8, 1, 16, family as u8];
+        let mut decoder = AccountQrDecoder::new(Duration::ZERO);
+        assert_eq!(
+            decoder.receive(&frame, Duration::ZERO),
+            Err(Error::FrameKind)
+        );
+        assert_eq!(decoder.receive(&frame, Duration::ZERO), Err(Error::Closed));
+    }
+    for frame in [&[0xff][..], &[1, 2, 3]] {
+        assert_eq!(
+            AccountQrDecoder::new(Duration::ZERO).receive(frame, Duration::ZERO),
+            Err(Error::FrameKind)
+        );
+    }
+}
+
+#[test]
+fn unknown_owned_account_kind_requires_update_and_retires_scan() {
+    let frame = vec![8, 1, 16, 127];
+    let mut decoder = AccountQrDecoder::new(Duration::ZERO);
+    assert_eq!(
+        decoder.receive(&frame, Duration::ZERO),
+        Err(Error::UnsupportedRequest)
+    );
+    assert_eq!(decoder.receive(&frame, Duration::ZERO), Err(Error::Closed));
+}
+
+#[test]
+fn malformed_multi_source_frames_fail_closed() {
+    let cycles = account_density_cycles(&source().encode());
+    let first = &cycles[1][0];
+    let bytes = first;
+    for index in [4, 10, bytes.len() - 1] {
+        let mut corrupt = bytes.clone();
+        corrupt[index] ^= 1;
+        let invalid = corrupt;
+        let mut decoder = AccountQrDecoder::new(Duration::ZERO);
+        assert!(decoder.receive(&invalid, Duration::ZERO).is_err());
+        assert_eq!(decoder.receive(first, Duration::ZERO), Err(Error::Closed));
+    }
+    assert_eq!(
+        AccountQrDecoder::new(Duration::ZERO).receive(
+            &vec![0; vault_protocol::MAX_QR_FRAME_BYTES + 1],
+            Duration::ZERO
+        ),
+        Err(Error::SizeLimit)
+    );
+}
+
+#[test]
+fn clock_rollback_and_cancellation_do_not_affect_a_replacement_scan() {
+    let account = source();
+    let frame = account_frame(&account.encode());
+    let mut old = AccountQrDecoder::new(Duration::from_secs(1));
+    assert_eq!(
+        old.receive(&frame, Duration::ZERO),
+        Err(Error::ClockWentBackwards)
+    );
+    let mut cancelled = AccountQrDecoder::new(Duration::ZERO);
+    cancelled.cancel();
+    assert_eq!(
+        cancelled.receive(&frame, Duration::ZERO),
+        Err(Error::Closed)
+    );
+    let mut replacement = AccountQrDecoder::new(Duration::ZERO);
+    assert_eq!(
+        replacement.receive(&frame, Duration::from_secs(7200)),
+        Ok(ScanStatus::Complete(account))
+    );
+}
+
+#[test]
+fn account_admission_requires_exactly_the_supported_viewing_key_components() {
+    use zcash_address::unified::{Encoding, Fvk};
+    use zcash_keys::keys::UnifiedFullViewingKey;
+    use zcash_protocol::consensus::Parameters;
+
+    let source = source();
+    let full = UnifiedFullViewingKey::decode(&WalletNetwork::Test, source.ufvk()).unwrap();
+    let orchard = Fvk::Orchard(full.orchard().unwrap().to_bytes());
+    let sapling = Fvk::Sapling(full.sapling().unwrap().to_bytes());
+    let transparent = Fvk::P2pkh(full.p2pkh().unwrap().serialize().try_into().unwrap());
+    let extra = Fvk::Unknown {
+        typecode: 0xff,
+        data: vec![42; 32],
+    };
+    // The wire commitment is recomputed for each profile. Neither a missing
+    // Sapling component nor an additional component is a Wallet account.
+    for items in [
+        vec![orchard.clone(), transparent.clone()],
+        vec![orchard, sapling, transparent, extra],
+    ] {
+        let ufvk = crate::wallet::keys::test_legacy_ufvk(items)
+            .unwrap()
+            .encode(&WalletNetwork::Test.network_type());
+        let export = vault_protocol::AccountExport::new(
+            vault_protocol::NetworkId::Testnet,
+            0,
+            vault_protocol::SeedFingerprint::new(*source.seed_fingerprint()),
+            ufvk,
+        )
+        .unwrap();
+        let bytes = vault_protocol::Message::AccountExport(export)
+            .encode()
+            .unwrap();
+        assert!(vault_protocol::Message::decode_for_kind(MessageKind::Account, &bytes).is_ok());
+        assert_eq!(AccountExport::decode(&bytes), Err(Error::InvalidViewingKey));
+        let frame = account_frame(&bytes);
+        let mut decoder = AccountQrDecoder::new(Duration::ZERO);
+        assert_eq!(
+            decoder.receive(&frame, Duration::ZERO),
+            Err(Error::InvalidViewingKey)
+        );
+        assert_eq!(decoder.receive(&frame, Duration::ZERO), Err(Error::Closed));
+    }
+}
+
+pub(super) fn account_frame(bytes: &[u8]) -> zeroize::Zeroizing<Vec<u8>> {
+    let message = vault_protocol::Message::decode_for_kind(MessageKind::Account, bytes).unwrap();
+    vault_protocol::QrFrameEncoder::for_account(&message)
+        .unwrap()
+        .next_frame()
+        .unwrap()
+}
+
+fn account_density_cycles(bytes: &[u8]) -> Vec<Vec<zeroize::Zeroizing<Vec<u8>>>> {
+    let message = vault_protocol::Message::decode_for_kind(MessageKind::Account, bytes).unwrap();
+    [1, 2, 4, 8]
+        .into_iter()
+        .map(|parts| {
+            let mut encoder = if parts == 1 {
+                vault_protocol::QrFrameEncoder::for_account(&message).unwrap()
+            } else {
+                vault_protocol::QrFrameEncoder::for_account_multipart(
+                    &message,
+                    bytes.len().div_ceil(parts),
+                )
+                .unwrap()
+            };
+            assert_eq!(encoder.fragment_count(), parts);
+            (0..parts).map(|_| encoder.next_frame().unwrap()).collect()
+        })
+        .collect()
+}
+
+#[test]
+fn public_account_densities_complete_and_switch_at_every_partial_position() {
+    for (_, bytes) in ACCOUNTS {
+        let cycles = account_density_cycles(bytes);
+        assert!(cycles[0][0] == account_frame(bytes));
+        for first in &cycles[1..] {
+            for k in 0..first.len() {
+                for next in &cycles[1..] {
+                    let mut decoder = AccountQrDecoder::new(Duration::ZERO);
+                    let mut seen = 0;
+                    let mut complete = false;
+                    for frame in first[..k].iter().chain(next) {
+                        match decoder.receive(frame, Duration::ZERO).unwrap() {
+                            ScanStatus::Complete(account) => {
+                                assert!(account.encode() == bytes);
+                                assert_eq!(
+                                    decoder.receive(frame, Duration::ZERO),
+                                    Err(Error::Closed)
+                                );
+                                complete = true;
+                                break;
+                            }
+                            ScanStatus::Pending {
+                                unique_parts,
+                                source_parts,
+                            } => {
+                                assert_eq!(source_parts, 8);
+                                assert!(unique_parts > seen);
+                                seen = unique_parts;
+                            }
+                            ScanStatus::Duplicate {
+                                unique_parts,
+                                source_parts,
+                            } => {
+                                assert_eq!((unique_parts, source_parts), (seen, 8));
+                            }
+                        }
+                    }
+                    assert!(complete);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn account_density_changes_do_not_replace_clock_or_attempt_budget() {
+    let cycles = account_density_cycles(TESTNET_ACCOUNT);
+    let mut decoder = AccountQrDecoder::new(Duration::ZERO);
+    decoder
+        .receive(&cycles[1][0], Duration::from_secs(3600))
+        .unwrap();
+    decoder
+        .receive(&cycles[2][0], Duration::from_secs(3601))
+        .unwrap();
+    assert_eq!(
+        decoder.receive(&cycles[1][0], Duration::from_secs(3600)),
+        Err(Error::ClockWentBackwards)
+    );
+    assert_eq!(
+        decoder.receive(&cycles[1][0], Duration::from_secs(3602)),
+        Err(Error::Closed)
+    );
+    let mut decoder = AccountQrDecoder::new(Duration::ZERO);
+    // Two short primary frames stay below the byte budget; only two unique
+    // fragments are charged even though both are revisited many times.
+    for i in 0..vault_protocol::MAX_INGEST_ATTEMPTS {
+        assert!(matches!(
+            decoder.receive(&cycles[1 + i % 2][0], Duration::ZERO),
+            Ok(ScanStatus::Pending { .. } | ScanStatus::Duplicate { .. })
+        ));
+    }
+    assert_eq!(
+        decoder.receive(&cycles[1][0], Duration::ZERO),
+        Err(Error::ResourceLimit)
+    );
+    assert_eq!(
+        decoder.receive(&cycles[1][0], Duration::ZERO),
+        Err(Error::Closed)
+    );
+}
+
+#[test]
+fn public_account_information_survives_every_density() {
+    for (_, original) in ACCOUNTS {
+        let vault_protocol::Message::AccountExport(account) =
+            vault_protocol::Message::decode_for_kind(MessageKind::Account, original).unwrap()
+        else {
+            panic!("account fixture")
+        };
+        let message = vault_protocol::Message::AccountExport(
+            account
+                .with_display_name(Some("Public density fixture".into()))
+                .unwrap(),
+        );
+        let bytes = message.encode().unwrap();
+        for cycle in account_density_cycles(&bytes) {
+            let mut decoder = AccountQrDecoder::new(Duration::ZERO);
+            let mut complete = None;
+            for frame in cycle {
+                if let ScanStatus::Complete(account) =
+                    decoder.receive(&frame, Duration::ZERO).unwrap()
+                {
+                    complete = Some(account);
+                }
+            }
+            let account = complete.unwrap();
+            assert_eq!(account.encode(), bytes);
+            assert_eq!(account.display_name(), Some("Public density fixture"));
+        }
+    }
+}
+
+#[test]
+fn native_snapshot_rejects_truncation_noncanonical_data_and_cross_transport_use() {
+    let account = source();
+    let bytes = account.encode_native_identity();
+    assert_eq!(
+        AccountExport::decode_native_identity(&bytes).unwrap(),
+        account
+    );
+    assert!(AccountExport::decode(&bytes).is_err());
+    for length in 0..bytes.len() {
+        assert!(AccountExport::decode_native_identity(&bytes[..length]).is_err());
+    }
+    // Truncated tag, duplicate network, explicit default index and unknown field.
+    for suffix in [&[0][..], &[8, 2], &[16, 0], &[40, 1]] {
+        let mut trailing = bytes.clone();
+        trailing.extend_from_slice(suffix);
+        assert!(AccountExport::decode_native_identity(&trailing).is_err());
+    }
+    let mut noncanonical = bytes.clone();
+    noncanonical.splice(1..2, [0x82, 0x00]);
+    assert!(AccountExport::decode_native_identity(&noncanonical).is_err());
+    assert!(AccountExport::decode_native_identity(&account.encode()).is_err());
+}
+
+#[test]
+fn account_qr_quantum_safe_keys_survive_decode_and_encode() {
+    let bytes = super::synthetic_account_qr(NetworkId::Testnet, true);
+    let decoded = AccountExport::decode(&bytes).unwrap();
+    assert_eq!(vault_protocol::pq_keys::MAX_PQ_KEYS, 10);
+    assert_eq!(decoded.pq_keys().unwrap().len(), 1);
+    let plain =
+        AccountExport::decode(&super::synthetic_account_qr(NetworkId::Testnet, false)).unwrap();
+    assert_eq!(decoded, plain);
+    assert_eq!(plain.pq_keys(), None);
+    for cycle in account_density_cycles(&bytes) {
+        let mut decoder = AccountQrDecoder::new(Duration::ZERO);
+        let mut complete = None;
+        for frame in cycle {
+            if let ScanStatus::Complete(account) = decoder.receive(&frame, Duration::ZERO).unwrap()
+            {
+                complete = Some(account);
+            }
+        }
+        assert_eq!(complete.unwrap().encode(), bytes);
+    }
+}
+
+#[test]
+fn connect_rejects_extended_key_windows_even_when_the_wire_format_allows_them() {
+    use vault_protocol::pq_keys::{AccountPqKeys, MAX_PQ_KEYS};
+    let account = super::synthetic_signer().account_export().unwrap();
+    for count in [2, MAX_PQ_KEYS] {
+        let keys = AccountPqKeys::new(vec![[1; 40]; count])
+            .unwrap()
+            .with_binding_signature([0; 64]);
+        let bytes =
+            vault_protocol::Message::AccountExport(account.clone().with_pq_keys(Some(keys)))
+                .encode()
+                .unwrap();
+        assert_eq!(
+            AccountExport::decode(&bytes),
+            Err(Error::UnsupportedRequest)
+        );
+    }
+}
+
+#[test]
+fn unsigned_or_transplanted_quantum_safe_keys_are_rejected() {
+    let bytes = super::synthetic_account_qr(NetworkId::Testnet, true);
+    let account = AccountExport::decode(&bytes).unwrap().as_protocol_export();
+    let keys = account.pq_keys.clone().unwrap();
+    // Field 24 is a two-byte tag, a one-byte length and a compact signature.
+    let end = bytes.len() - 67;
+    assert!(bytes[end..end + 3] == [0xc2, 1, 64]);
+    assert!(AccountExport::decode(&bytes[..end]).is_err());
+
+    let other = super::synthetic_signer_for(NetworkId::Mainnet)
+        .account_export()
+        .unwrap();
+    let transplanted = vault_protocol::Message::AccountExport(other.with_pq_keys(Some(keys)))
+        .encode()
+        .unwrap();
+    assert_eq!(
+        AccountExport::decode(&transplanted),
+        Err(Error::CommitmentMismatch)
+    );
+    let mut corrupt = bytes;
+    *corrupt.last_mut().unwrap() ^= 1;
+    assert_eq!(
+        AccountExport::decode(&corrupt),
+        Err(Error::CommitmentMismatch)
+    );
+}
+
+#[test]
+fn a_malformed_quantum_safe_key_entry_refuses_the_whole_account_qr() {
+    let bytes = super::synthetic_account_qr(NetworkId::Testnet, true);
+    // Field 23 carries a 44-byte PqKeys message. Zero profile and start
+    // index are omitted, leaving scheme 1 and the single 40-byte key.
+    let at = bytes.len() - 67 - 47;
+    assert!(bytes[at..at + 7] == [0xba, 1, 44, 8, 1, 34, 40]);
+    let mut wrong_scheme = bytes.clone();
+    wrong_scheme[at + 4] = 2;
+    assert!(AccountExport::decode(&wrong_scheme).is_err());
+    for tag in [16, 24] {
+        let mut malformed = bytes.clone();
+        malformed[at + 2] += 2;
+        malformed.splice(at + 5..at + 5, [tag, 1]);
+        assert!(AccountExport::decode(&malformed).is_err());
+    }
+}
+
+#[cfg(not(feature = "bonsai-regtest"))]
+#[test]
+fn builds_without_quantum_safe_ignore_the_account_qr_keys() {
+    let qr = AccountExport::decode(&super::synthetic_account_qr(NetworkId::Testnet, true)).unwrap();
+    assert_eq!(
+        crate::wallet::keys::vault_quantum_safe_keys(&qr, WalletNetwork::Test),
+        None
+    );
+}
+
+#[cfg(feature = "bonsai-regtest")]
+#[test]
+fn upgrade_is_bound_to_the_selected_vault_and_never_replaces_keys() {
+    use crate::api::vault::{
+        add_vault_account_quantum_safe_keys, import_vault_account, vault_account_quantum_safe_keys,
+    };
+    for (network, id) in [("main", NetworkId::Mainnet), ("test", NetworkId::Testnet)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir
+            .path()
+            .join("wallet.sqlite")
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let account = import_vault_account(
+            path.clone(),
+            network.into(),
+            "Synthetic".into(),
+            super::synthetic_account_qr(id, false),
+            3_500_001,
+        )
+        .unwrap();
+        let uuid = account.account_uuid;
+        let qr = super::synthetic_account_qr(id, true);
+        let check = |bytes: &[u8]| {
+            vault_account_quantum_safe_keys(path.clone(), network.into(), bytes.to_vec())
+        };
+        let add = |target, bytes: &[u8]| {
+            add_vault_account_quantum_safe_keys(
+                target,
+                path.clone(),
+                network.into(),
+                bytes.to_vec(),
+            )
+        };
+
+        // Keep the complete public identity and the original signature. Change
+        // each receiver in turn before any key is stored.
+        let decoded = AccountExport::decode(&qr).unwrap();
+        for key in decoded.pq_keys().unwrap() {
+            let mut changed = qr.clone();
+            let start = changed.windows(key.len()).position(|w| w == key).unwrap();
+            changed[start] ^= 1;
+            assert_eq!(
+                AccountExport::decode(&changed),
+                Err(Error::CommitmentMismatch)
+            );
+            assert!(check(&changed).is_err());
+            assert!(add(uuid.clone(), &changed).is_err());
+        }
+        assert_eq!(check(&qr).unwrap(), "add");
+        assert!(add(uuid::Uuid::new_v4().to_string(), &qr).is_err());
+        assert_eq!(check(&qr).unwrap(), "add");
+        // Changing only field 4 preserves the signed keys and account, but
+        // must never rewrite the stored derivation or match a different journal.
+        let mut export = decoded.as_protocol_export();
+        let mut hint = *decoded.seed_fingerprint();
+        hint[0] ^= 1;
+        export.seed_fingerprint = vault_protocol::SeedFingerprint::new(hint);
+        let rescan = vault_protocol::Message::AccountExport(export)
+            .encode()
+            .unwrap();
+        let changed = AccountExport::decode(&rescan).unwrap();
+        assert_eq!(changed, decoded);
+        assert_ne!(
+            changed.encode_native_identity(),
+            decoded.encode_native_identity()
+        );
+        assert_eq!(check(&rescan).unwrap(), "add");
+        assert_eq!(add(uuid.clone(), &rescan).unwrap(), uuid);
+        let matches_journal = |account: &AccountExport| {
+            crate::wallet::keys::vault_account_identity_matches(
+                &path,
+                decoded.network(),
+                &uuid,
+                account.account_index(),
+                account.ufvk(),
+                account.seed_fingerprint(),
+            )
+            .unwrap()
+        };
+        assert!(matches_journal(&decoded));
+        assert!(!matches_journal(&changed));
+        assert_eq!(check(&qr).unwrap(), "same");
+        assert_eq!(add(uuid.clone(), &qr).unwrap(), uuid);
+
+        // Even an authenticated rescan cannot replace a conflicting stored key.
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        assert_eq!(
+            conn.execute(
+                "UPDATE ext_vizor_bonsai_vault_keys SET public_key=zeroblob(40) WHERE key_index=0",
+                []
+            )
+            .unwrap(),
+            1
+        );
+        assert_eq!(check(&qr).unwrap(), "different");
+        assert!(add(uuid, &qr).is_err());
+        assert_eq!(check(&qr).unwrap(), "different");
+    }
+}

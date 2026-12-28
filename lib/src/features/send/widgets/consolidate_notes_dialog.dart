@@ -27,7 +27,7 @@ import '../../../core/widgets/mobile/mobile_surface_card.dart';
 import '../../../providers/account_models.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
-import '../../keystone/widgets/keystone_signing_modal.dart';
+import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../../keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
 import '../screens/keystone_send_scan_screen.dart';
 import '../services/note_consolidation_service.dart';
@@ -1492,9 +1492,9 @@ class _ConsolidateNotesDialogState
     final isFailed = _keystoneDesktopPhase == _KeystoneDesktopPhase.failed;
     final modalPhase = switch (_keystoneDesktopPhase) {
       _KeystoneDesktopPhase.preparing ||
-      _KeystoneDesktopPhase.broadcasting => KeystoneSigningModalPhase.preparing,
-      _KeystoneDesktopPhase.ready => KeystoneSigningModalPhase.ready,
-      _KeystoneDesktopPhase.failed => KeystoneSigningModalPhase.failed,
+      _KeystoneDesktopPhase.broadcasting => AirgappedSigningModalPhase.preparing,
+      _KeystoneDesktopPhase.ready => AirgappedSigningModalPhase.ready,
+      _KeystoneDesktopPhase.failed => AirgappedSigningModalPhase.failed,
     };
 
     final String title;
@@ -1529,7 +1529,7 @@ class _ConsolidateNotesDialogState
     return ExternalActionGuardHold(
       child: PopScope<ConsolidateNotesModalOutcome>(
         canPop: false,
-        child: KeystoneSigningModal(
+        child: AirgappedSigningModal(
           phase: modalPhase,
           urParts: round?.urParts ?? const <String>[],
           error: _keystoneError,

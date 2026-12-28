@@ -1129,6 +1129,19 @@ Future<LedgerShieldingProgress> getLedgerShieldingProgress({
   accountUuid: accountUuid,
 );
 
+/// Reserve the transparent inputs for prepare_vault_payment.
+Future<BigInt> proposeVaultShield({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required String sendFlowId,
+}) => RustLib.instance.api.crateApiSyncProposeVaultShield(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  sendFlowId: sendFlowId,
+);
+
 /// Create a height-appropriate transparent-shielding PCZT for hardware accounts.
 Future<ShieldTransparentPcztResult> createShieldTransparentPczt({
   required String dbPath,
@@ -2303,6 +2316,12 @@ enum ApiWalletErrorCode {
 
   /// A Gift Card group too large for a Ledger to sign.
   paymentLinkBatchLedgerTooLarge,
+
+  /// A Gift Card group spending Sapling funds Vizor Vault does not sign.
+  paymentLinkBatchVaultSapling,
+
+  /// A Gift Card group too large for one Vizor Vault request.
+  paymentLinkBatchVaultTooLarge,
 
   /// A payment into Sapling after NU8, which consensus refuses. Retrying
   /// cannot help; the recipient needs another address.

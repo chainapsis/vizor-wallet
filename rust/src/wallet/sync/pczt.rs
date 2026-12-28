@@ -76,7 +76,7 @@ use transparent::address::TransparentAddress;
 use transparent::bundle::{OutPoint, TxOut};
 use transparent::keys::TransparentKeyScope;
 use zcash_address::{ToAddress, ZcashAddress};
-use zcash_client_backend::data_api::{Account, OutputLockStore, WalletRead};
+use zcash_client_backend::data_api::{OutputLockStore, WalletRead};
 use zcash_client_backend::proposal::{Proposal, Step, StepOutputIndex};
 use zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient;
 use zcash_client_backend::wallet::WalletTransparentOutput;
@@ -85,7 +85,7 @@ use zcash_primitives::transaction::{
     Transaction, TxId,
 };
 use zcash_proofs::prover::LocalTxProver;
-use zcash_protocol::consensus::{NetworkConstants, Parameters};
+use zcash_protocol::consensus::Parameters;
 
 use crate::wallet::db::with_wallet_db_write_lock;
 use crate::wallet::failure::{FailureCode, WalletFailure};
@@ -141,7 +141,7 @@ impl StoreAndBroadcastPcztsResult {
     const BROADCAST_UNKNOWN: &'static str = "broadcast_unknown";
     const PARTIAL_BROADCAST: &'static str = "partial_broadcast";
     const BROADCASTED_STORAGE_FAILED: &'static str = "broadcasted_storage_failed";
-    const EXPIRED: &'static str = "expired";
+    pub(crate) const EXPIRED: &'static str = "expired";
 }
 
 #[derive(Debug)]
@@ -493,6 +493,28 @@ pub(super) fn orchard_verifying_key_for_consensus_branch(
     ))
 }
 
+/// The Orchard-circuit verifying key the broadcast path extracts with, for
+/// tests that check a sent transaction against it.
+#[cfg(test)]
+pub(crate) fn broadcast_orchard_verifying_key(
+    consensus_branch_id: u32,
+) -> orchard::circuit::VerifyingKey {
+    orchard_verifying_key_for_consensus_branch(consensus_branch_id)
+}
+
+/// The Sapling verifying keys the broadcast path loads from the same params.
+#[cfg(test)]
+pub(crate) fn broadcast_sapling_verifying_keys(
+    spend_params_path: &str,
+    output_params_path: &str,
+) -> (
+    sapling_crypto::circuit::SpendVerifyingKey,
+    sapling_crypto::circuit::OutputVerifyingKey,
+) {
+    load_sapling_verifying_keys(Some(spend_params_path), Some(output_params_path))
+        .expect("Sapling params")
+}
+
 fn ironwood_orchard_circuit_version() -> orchard::circuit::OrchardCircuitVersion {
     orchard::circuit::OrchardCircuitVersion::PostNu6_3
 }
@@ -516,9 +538,6 @@ pub async fn create_pczt_from_proposal(
     proposal_id: u64,
     send_flow_id: &str,
 ) -> Result<Vec<u8>, WalletFailure> {
-    use zcash_client_backend::data_api::wallet::create_pczt_from_proposal as zcb_create_pczt;
-    use zcash_client_backend::wallet::OvkPolicy;
-
     // Consume the proposal up-front (matches execute_proposal), so
     // that any later failure path leaves the PROPOSAL_STORE clean.
     let stored = consume_stored_proposal(
@@ -526,6 +545,18 @@ pub async fn create_pczt_from_proposal(
         send_flow_id,
         "Proposal not found (expired or already consumed)",
     )?;
+    create_pczt_from_stored(db_path, lightwalletd_url, network, stored).await
+}
+
+pub(super) async fn create_pczt_from_stored(
+    db_path: &str,
+    lightwalletd_url: &str,
+    network: WalletNetwork,
+    stored: StoredProposal,
+) -> Result<Vec<u8>, WalletFailure> {
+    use zcash_client_backend::data_api::wallet::create_pczt_from_proposal as zcb_create_pczt;
+    use zcash_client_backend::wallet::OvkPolicy;
+
     reject_discard_ovk_proposal(&stored)?;
 
     let proposal_lock = match stored_proposal_lock(stored.proposal_id, &stored.send_flow_id) {
@@ -550,24 +581,29 @@ pub async fn create_pczt_from_proposal(
             .into()),
         };
     }
-    let live_send =
-        match super::send::live_send_context(lightwalletd_url, network, &stored.proposal, true)
+    // A stored shield (Vault) takes the shielding expiry policy and pool check
+    // that Keystone and Ledger get from `create_shield_transparent_pczt`.
+    let shielding = super::send::is_shielding_proposal(&stored.proposal);
+    let live_context = if shielding {
+        super::send::live_shielding_context(db_path, lightwalletd_url, network, &stored.proposal)
             .await
-        {
-            Ok(live_send) => live_send,
-            Err(error) => {
-                return match finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true)
-                {
-                    Ok(()) => Err(error),
-                    Err(cleanup_error) => Err(WalletFailure {
-                        message: format!(
+    } else {
+        super::send::live_send_context(lightwalletd_url, network, &stored.proposal, true).await
+    };
+    let live_send = match live_context {
+        Ok(live_send) => live_send,
+        Err(error) => {
+            return match finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true) {
+                Ok(()) => Err(error),
+                Err(cleanup_error) => Err(WalletFailure {
+                    message: format!(
                         "{error}; additionally failed to release proposal inputs: {cleanup_error}"
                     ),
-                        ..error
-                    }),
-                };
-            }
-        };
+                    ..error
+                }),
+            };
+        }
+    };
     let runtime_network = live_send.network;
     let live_expiry_height = live_send.expiry_height;
 
@@ -612,9 +648,20 @@ pub async fn create_pczt_from_proposal(
             BundlePadding::DEFAULT,
         )
         .map_err(|e| format!("Create PCZT failed: {e}"))?;
+        let pczt = crate::wallet::one_time_ivk::signing::decorate_native(
+            pczt,
+            &proposal_for_pczt,
+            &db,
+            db_path,
+            network,
+            stored.account_id,
+        )?;
         let pczt_bytes = super::proposal_locks::bind_pczt(pczt, current_lock.owner)
             .serialize()
             .map_err(|e| format!("Serialize PCZT: {e:?}"))?;
+        if shielding {
+            super::send::ensure_stored_shielding_pczt_pool(network, &stored.proposal, &pczt_bytes)?;
+        }
 
         // Approval waits belong to this process. Only a durable checkpoint or
         // the pre-broadcast boundary promotes the reservation to restart-safe.
@@ -646,14 +693,36 @@ pub async fn create_tex_pczts_from_proposal(
     proposal_id: u64,
     send_flow_id: &str,
 ) -> Result<TexPcztPair, String> {
-    use zcash_client_backend::data_api::wallet::create_pczt_from_proposal as zcb_create_pczt;
-    use zcash_client_backend::wallet::OvkPolicy;
-
     let stored = consume_stored_proposal(
         proposal_id,
         send_flow_id,
         "Proposal not found (expired or already consumed)",
     )?;
+    create_tex_from_stored(
+        db_path,
+        lightwalletd_url,
+        network,
+        stored,
+        TexSigner::Keystone,
+    )
+    .await
+}
+
+pub(super) enum TexSigner {
+    Keystone,
+    Vault,
+}
+
+pub(super) async fn create_tex_from_stored(
+    db_path: &str,
+    lightwalletd_url: &str,
+    network: WalletNetwork,
+    stored: StoredProposal,
+    signer: TexSigner,
+) -> Result<TexPcztPair, String> {
+    use zcash_client_backend::data_api::wallet::create_pczt_from_proposal as zcb_create_pczt;
+    use zcash_client_backend::wallet::OvkPolicy;
+
     reject_discard_ovk_proposal(&stored)?;
     if stored.proposal.steps().len() != 2 {
         let _ = finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true);
@@ -730,6 +799,16 @@ pub async fn create_tex_pczts_from_proposal(
             log::warn!("TEX ephemeral reservation was not recorded: {error}");
         }
         let first_pczt = first_pczt.map_err(|e| format!("Create TEX PCZT step 1 failed: {e}"))?;
+        // The funding step spends the shielded notes. Step two spends only its
+        // ephemeral transparent output.
+        let first_pczt = crate::wallet::one_time_ivk::signing::decorate_native(
+            first_pczt,
+            &first_proposal,
+            &db,
+            db_path,
+            network,
+            stored.account_id,
+        )?;
 
         let second_source = stored.proposal.steps().last();
         if second_source.prior_step_inputs().len() != 1 {
@@ -783,42 +862,46 @@ pub async fn create_tex_pczts_from_proposal(
             .source()
             .address_index()
             .ok_or("TEX ephemeral output address index is missing")?;
-        let account = db
-            .get_account(stored.account_id)
-            .map_err(|e| format!("Read TEX account: {e}"))?
-            .ok_or("TEX account is missing")?;
-        let account_derivation = account
-            .source()
-            .key_derivation()
-            .ok_or("TEX hardware account derivation metadata is missing")?;
-        let transparent_fvk = account
-            .ufvk()
-            .and_then(|ufvk| ufvk.transparent())
-            .ok_or("TEX hardware account has no transparent viewing key")?;
-        let ephemeral_pubkey = transparent_fvk
-            .derive_address_pubkey(scope, address_index)
-            .map_err(|e| format!("Derive TEX ephemeral public key: {e}"))?
-            .serialize();
-        let hardened = 1 << 31;
-        let ephemeral_derivation = transparent::pczt::Bip32Derivation::parse(
-            account_derivation.seed_fingerprint().to_bytes(),
-            vec![
-                44 | hardened,
-                network.network_type().coin_type() | hardened,
-                u32::from(account_derivation.account_index()) | hardened,
-                2,
-                address_index.index(),
-            ],
+        // The BIP 44 key and path Vault's own transparent inputs and payments use.
+        let (ephemeral_pubkey, ephemeral_derivation) = super::vault_send::transparent_keys::derive(
+            &db,
+            network,
+            stored.account_id,
+            scope,
+            address_index,
         )
-        .map_err(|e| format!("Build TEX ephemeral BIP 44 derivation: {e:?}"))?;
+        .map_err(|e| format!("Derive TEX ephemeral key: {e}"))?;
+        // Vault validates change on the retained original. Keep the TEX
+        // recipient's actual address on step two for its independent review.
+        let mut signer_pczts = Vec::new();
+        let (first_pczt, keystone_change) = match signer {
+            TexSigner::Vault => (
+                pczt::roles::updater::Updater::new(first_pczt)
+                    .update_transparent_with(|mut updater| {
+                        updater.update_output_with(output_index, |mut output| {
+                            output.set_bip32_derivation(ephemeral_pubkey, ephemeral_derivation);
+                            Ok(())
+                        })
+                    })
+                    .map_err(|e| format!("Bind TEX change: {e:?}"))?
+                    .finish(),
+                None,
+            ),
+            TexSigner::Keystone => (
+                first_pczt,
+                Some((output_index, ephemeral_pubkey, ephemeral_derivation)),
+            ),
+        };
         let first_bytes = super::proposal_locks::bind_pczt(first_pczt, current_lock.owner)
             .serialize()
             .map_err(|e| format!("Serialize TEX PCZT step 1: {e:?}"))?;
-        let first_signer_bytes = prepare_tex_pczt_for_keystone(
-            &first_bytes,
-            network,
-            Some((output_index, ephemeral_pubkey, ephemeral_derivation)),
-        )?;
+        if matches!(signer, TexSigner::Keystone) {
+            signer_pczts.push(prepare_tex_pczt_for_keystone(
+                &first_bytes,
+                network,
+                keystone_change,
+            )?);
+        }
         let first_txid = txid_from_io_finalized_pczt(&first_bytes)?;
         let explicit_input = WalletTransparentOutput::from_parts(
             OutPoint::new(*first_txid.as_ref(), output_index as u32),
@@ -866,11 +949,13 @@ pub async fn create_tex_pczts_from_proposal(
         let second_bytes = super::proposal_locks::bind_pczt(second_pczt, current_lock.owner)
             .serialize()
             .map_err(|e| format!("Serialize TEX PCZT step 2: {e:?}"))?;
-        let second_signer_bytes = prepare_tex_pczt_for_keystone(&second_bytes, network, None)?;
+        if matches!(signer, TexSigner::Keystone) {
+            signer_pczts.push(prepare_tex_pczt_for_keystone(&second_bytes, network, None)?);
+        }
 
         Ok(TexPcztPair {
             pczts: vec![first_bytes, second_bytes],
-            signer_pczts: vec![first_signer_bytes, second_signer_bytes],
+            signer_pczts,
         })
     });
     if result.is_err() {
@@ -915,16 +1000,10 @@ pub fn retain_proposal_lock_until_expiry(
 /// the Zashi / zcash-android-wallet-sdk hardware-wallet flow: the
 /// hardware device only signs Orchard spends, the phone generates
 /// all ZK proofs.
-pub fn add_proofs_to_pczt(
-    pczt_bytes: &[u8],
-    spend_params_path: Option<&str>,
-    output_params_path: Option<&str>,
-) -> Result<Vec<u8>, String> {
+pub(crate) fn add_non_sapling_proofs_to_pczt(pczt: pczt::Pczt) -> Result<pczt::Pczt, String> {
     use pczt::roles::prover::Prover;
 
-    let pczt = pczt::Pczt::parse(pczt_bytes).map_err(|e| format!("Parse PCZT: {e:?}"))?;
     let consensus_branch_id = *pczt.global().consensus_branch_id();
-
     let mut prover = Prover::new(pczt);
 
     if prover.requires_orchard_proof() {
@@ -941,6 +1020,20 @@ pub fn add_proofs_to_pczt(
             .map_err(|e| format!("Ironwood proof: {e:?}"))?;
     }
 
+    Ok(prover.finish())
+}
+
+pub fn add_proofs_to_pczt(
+    pczt_bytes: &[u8],
+    spend_params_path: Option<&str>,
+    output_params_path: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    use pczt::roles::{prover::Prover, redactor::Redactor};
+
+    let pczt = pczt::Pczt::parse(pczt_bytes).map_err(|e| format!("Parse PCZT: {e:?}"))?;
+    let pczt = add_non_sapling_proofs_to_pczt(pczt)?;
+    let mut prover = Prover::new(pczt);
+
     if prover.requires_sapling_proofs() {
         match (spend_params_path, output_params_path) {
             (Some(sp), Some(op)) if !sp.is_empty() && !op.is_empty() => {
@@ -951,6 +1044,11 @@ pub fn add_proofs_to_pczt(
                     .map_err(|e| format!("Sapling proofs: {e:?}"))?;
             }
             _ => {
+                let _ = Redactor::new(prover.finish())
+                    .redact_sapling_with(|mut bundle| {
+                        bundle.redact_spends(|mut spend| spend.clear_proof_generation_key());
+                    })
+                    .finish();
                 return Err(
                     "PCZT requires Sapling proofs but no Sapling params were supplied. \
                      Download sapling-spend.params and sapling-output.params first."
@@ -960,7 +1058,10 @@ pub fn add_proofs_to_pczt(
         }
     }
 
-    prover
+    Redactor::new(prover.finish())
+        .redact_sapling_with(|mut bundle| {
+            bundle.redact_spends(|mut spend| spend.clear_proof_generation_key());
+        })
         .finish()
         .serialize()
         .map_err(|e| format!("Serialize PCZT with proofs: {e:?}"))
@@ -1545,10 +1646,11 @@ fn pczt_broadcast_step(
 fn release_pczt_proposal_after_failure<T>(
     proposal_id: u64,
     send_flow_id: &str,
+    checkpointed: bool,
     error: impl Into<WalletFailure>,
 ) -> Result<T, WalletFailure> {
     let error = error.into();
-    match finish_stored_proposal(proposal_id, send_flow_id, true) {
+    match super::release_failed_proposal(proposal_id, send_flow_id, checkpointed) {
         Ok(()) => Err(error),
         Err(cleanup_error) => Err(WalletFailure {
             message: format!(
@@ -1561,11 +1663,12 @@ fn release_pczt_proposal_after_failure<T>(
 
 fn release_signed_pczt_operation_after_failure<T>(
     proposal: Option<(u64, &str)>,
+    checkpointed: bool,
     error: impl Into<WalletFailure>,
 ) -> Result<T, WalletFailure> {
     match proposal {
         Some((proposal_id, send_flow_id)) => {
-            release_pczt_proposal_after_failure(proposal_id, send_flow_id, error)
+            release_pczt_proposal_after_failure(proposal_id, send_flow_id, checkpointed, error)
         }
         None => Err(error.into()),
     }
@@ -1707,6 +1810,37 @@ pub async fn store_and_broadcast_signed_pczts_for_proposal(
         PcztSignatures::Full(signatures),
         spend_params_path,
         output_params_path,
+        false,
+    )
+    .await
+}
+
+/// [`store_and_broadcast_signed_pczts_for_proposal`] for a proposal whose
+/// reservation a durable record holds, a checkpointed Vault deposit attempt.
+/// A failure releases nothing: the record closes and releases it, or keeps
+/// it for a retry with the same signatures.
+pub(crate) async fn store_and_broadcast_signed_pczts_for_checkpointed_proposal(
+    db_path: &str,
+    lightwalletd_url: &str,
+    network: WalletNetwork,
+    proposal_id: u64,
+    send_flow_id: &str,
+    proofs: &[Vec<u8>],
+    signatures: &[Vec<u8>],
+    spend_params_path: Option<&str>,
+    output_params_path: Option<&str>,
+) -> Result<StoreAndBroadcastPcztsResult, WalletFailure> {
+    store_and_broadcast_pczts_for_proposal(
+        db_path,
+        lightwalletd_url,
+        network,
+        proposal_id,
+        send_flow_id,
+        proofs,
+        PcztSignatures::Full(signatures),
+        spend_params_path,
+        output_params_path,
+        true,
     )
     .await
 }
@@ -1737,6 +1871,7 @@ pub async fn store_and_broadcast_pczts_with_compact_signatures_for_proposal(
         PcztSignatures::Compact(signatures),
         spend_params_path,
         output_params_path,
+        false,
     )
     .await
 }
@@ -1751,12 +1886,14 @@ async fn store_and_broadcast_pczts_for_proposal(
     signatures: PcztSignatures<'_>,
     spend_params_path: Option<&str>,
     output_params_path: Option<&str>,
+    checkpointed: bool,
 ) -> Result<StoreAndBroadcastPcztsResult, WalletFailure> {
     let (_claim, proposal_lock) = super::ProposalBroadcast::claim(proposal_id, send_flow_id)?;
     if proposal_lock.db_path != db_path || proposal_lock.network != network {
         return release_pczt_proposal_after_failure(
             proposal_id,
             send_flow_id,
+            checkpointed,
             "Proposal belongs to a different wallet database or network".to_string(),
         );
     }
@@ -1770,6 +1907,7 @@ async fn store_and_broadcast_pczts_for_proposal(
         spend_params_path,
         output_params_path,
         Some((proposal_id, send_flow_id)),
+        checkpointed,
     )
     .await
 }
@@ -1792,6 +1930,7 @@ pub(crate) async fn store_and_broadcast_signed_pczts(
         spend_params_path,
         output_params_path,
         None,
+        false,
     )
     .await
 }
@@ -1805,6 +1944,7 @@ async fn store_and_broadcast_pczts_inner(
     spend_params_path: Option<&str>,
     output_params_path: Option<&str>,
     proposal: Option<(u64, &str)>,
+    checkpointed: bool,
 ) -> Result<StoreAndBroadcastPcztsResult, WalletFailure> {
     use zcash_client_backend::data_api::wallet::{
         decrypt_and_store_transaction, extract_and_store_transaction_from_pczt,
@@ -1823,7 +1963,7 @@ async fn store_and_broadcast_pczts_inner(
     let prepared = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
-            return release_signed_pczt_operation_after_failure(proposal, error);
+            return release_signed_pczt_operation_after_failure(proposal, checkpointed, error);
         }
     };
     let sapling_vks = load_sapling_verifying_keys(spend_params_path, output_params_path);
@@ -1863,7 +2003,7 @@ async fn store_and_broadcast_pczts_inner(
         if mined_count > 0 {
             Err(retry_after_recovery(error))
         } else {
-            release_signed_pczt_operation_after_failure(proposal, error)
+            release_signed_pczt_operation_after_failure(proposal, checkpointed, error)
         }
     };
 
@@ -1923,7 +2063,7 @@ async fn store_and_broadcast_pczts_inner(
         };
         match proposal {
             Some((proposal_id, send_flow_id)) => {
-                match finish_stored_proposal(proposal_id, send_flow_id, true) {
+                match super::release_failed_proposal(proposal_id, send_flow_id, checkpointed) {
                     Ok(()) => Ok(result),
                     Err(cleanup_error) => Err(format!(
                         "{error}; additionally failed to release proposal inputs: {cleanup_error}"
@@ -1990,7 +2130,11 @@ async fn store_and_broadcast_pczts_inner(
                             };
                         }
                         PcztBroadcastStep::Fail(error) => {
-                            return release_signed_pczt_operation_after_failure(proposal, error);
+                            return release_signed_pczt_operation_after_failure(
+                                proposal,
+                                checkpointed,
+                                error,
+                            );
                         }
                     }
                 }
@@ -2017,6 +2161,7 @@ async fn store_and_broadcast_pczts_inner(
                     Err(refusal) => {
                         return release_signed_pczt_operation_after_failure(
                             proposal,
+                            checkpointed,
                             final_refusal(refusal),
                         );
                     }
@@ -2132,7 +2277,11 @@ async fn store_and_broadcast_pczts_inner(
                     };
                 }
                 PcztBroadcastStep::Fail(error) => {
-                    return release_signed_pczt_operation_after_failure(proposal, error);
+                    return release_signed_pczt_operation_after_failure(
+                        proposal,
+                        checkpointed,
+                        error,
+                    );
                 }
             }
         }
@@ -4488,6 +4637,48 @@ mod tests {
 
     #[tokio::test]
     async fn gift_card_claim_proposal_is_rejected_before_pczt_and_releases_lock() {
+        let (_directory, path, id, flow) = reserved_proposal(9_100_001, StoredOvkPolicy::Discard);
+        let error =
+            create_pczt_from_proposal(&path, "http://127.0.0.1:1", WalletNetwork::Test, id, flow)
+                .await
+                .unwrap_err();
+        assert!(
+            error.message.contains("cannot be signed as a PCZT"),
+            "{error}"
+        );
+        assert_released(id);
+    }
+
+    fn assert_released(id: u64) {
+        let store = super::super::PROPOSAL_STORE.lock().unwrap();
+        assert!(!store.proposals.contains_key(&id));
+        assert!(!store.locks.contains_key(&id));
+    }
+
+    #[tokio::test]
+    async fn vault_preflight_releases_only_the_matching_reservation() {
+        let (_directory, path, id, flow) = reserved_proposal(9_100_002, StoredOvkPolicy::Sender);
+        let prepare = |flow: &str| {
+            super::super::vault_send::Payment::prepare(
+                path.clone(),
+                "http://127.0.0.1:1",
+                "test",
+                "550e8400-e29b-41d4-a716-446655440000".into(),
+                id,
+                flow.into(),
+                crate::wallet::vault::qr_transport::VaultRequestQrProfile::Mobile,
+            )
+        };
+        assert!(prepare("other").await.is_err());
+        assert!(stored_proposal_lock(id, flow).is_ok());
+        assert!(prepare(flow).await.is_err());
+        assert_released(id);
+    }
+
+    fn reserved_proposal(
+        id: u64,
+        ovk_policy: StoredOvkPolicy,
+    ) -> (tempfile::TempDir, String, u64, &'static str) {
         use super::super::{proposal_locks, StoredProposalLock, PROPOSAL_STORE};
         use ::transparent::bundle::{OutPoint, TxOut};
         use std::collections::BTreeMap;
@@ -4542,7 +4733,6 @@ mod tests {
             false,
         )
         .unwrap();
-        let id = 9_100_001u64;
         let flow = "gift-claim-flow";
         let owner = LockOwner::new([41; 32]);
         proposal_locks::persist(&path, owner, &[], BlockHeight::from_u32(100)).unwrap();
@@ -4570,22 +4760,11 @@ mod tests {
                     )
                     .unwrap(),
                     send_flow_id: flow.to_string(),
-                    ovk_policy: StoredOvkPolicy::Discard,
+                    ovk_policy,
                 },
             );
         }
 
-        let error =
-            create_pczt_from_proposal(&path, "http://127.0.0.1:1", WalletNetwork::Test, id, flow)
-                .await
-                .unwrap_err();
-
-        assert!(
-            error.message.contains("cannot be signed as a PCZT"),
-            "{error}"
-        );
-        let store = PROPOSAL_STORE.lock().unwrap();
-        assert!(!store.proposals.contains_key(&id));
-        assert!(!store.locks.contains_key(&id));
+        (directory, path, id, flow)
     }
 }

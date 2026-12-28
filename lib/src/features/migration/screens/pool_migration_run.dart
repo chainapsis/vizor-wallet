@@ -7,9 +7,11 @@ import 'package:go_router/go_router.dart';
 import '../../../../main.dart' show log;
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
+import '../../../providers/account_provider.dart';
 import '../../../providers/block_spacing_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../send/services/send_flow.dart';
+import '../../send/widgets/vault_sign_dialog.dart';
 import '../models/ironwood_migration_presentation.dart';
 import '../models/pool_crossing.dart';
 import '../providers/pool_migration_provider.dart';
@@ -186,20 +188,61 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         _end(PoolMigrationPhase.failed, poolMigrationErrorText(l10n, error));
         return;
       }
-      Future<void> release() => discardSendProposal(
+      VaultSignedReview? signed;
+      Future<bool> release() => discardSendProposal(
+        payment: signed?.payment,
         proposalId: args.proposalId,
         sendFlowId: args.sendFlowId,
         logContext: 'PoolMigration',
         syncNotifier: sync,
         accountUuid: args.proposalAccountUuid,
       );
-      if (!mounted) return release();
+      bool current() =>
+          mounted &&
+          ref.read(accountProvider).value?.activeAccountUuid ==
+              args.proposalAccountUuid;
+      if (!current()) {
+        await release();
+        _end(PoolMigrationPhase.failed);
+        return;
+      }
+      final account = ref.read(accountProvider).value?.activeAccount;
+      if (account == null || (account.isHardware && !account.isVaultSigner)) {
+        await release();
+        _end(PoolMigrationPhase.failed);
+        return;
+      }
+      if (account.isVaultSigner) {
+        try {
+          final result = await prepareSendStatus(
+            ref,
+            args,
+            account.hardwareSignerKind,
+          );
+          if (result is VaultSignedReview) signed = result;
+        } catch (_) {
+          await release();
+          _end(PoolMigrationPhase.failed);
+          return;
+        }
+        if (signed == null || !current()) {
+          final released = await release();
+          if (!mounted) return;
+          if (!released || !current()) {
+            _end(PoolMigrationPhase.failed);
+          } else {
+            setState(() => phase = PoolMigrationPhase.review);
+            ref.invalidate(poolMigrationReviewPlanProvider(crossing));
+          }
+          return;
+        }
+      }
       final outcome = await broadcast(
         ref: ref,
         l10n: l10n,
-        args: args,
+        args: signed ?? args,
         confirmSaplingParamsDownload: confirmSaplingParamsDownload,
-        shouldAbort: () async => !mounted,
+        shouldAbort: () async => !current(),
       );
       if (!outcome.proposalConsumed) await release();
       if (!mounted) return;
@@ -223,6 +266,7 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           _end(PoolMigrationPhase.failed, outcome.error);
           return;
         case SendBroadcastPhase.aborted:
+          _end(PoolMigrationPhase.failed);
           return;
       }
     }

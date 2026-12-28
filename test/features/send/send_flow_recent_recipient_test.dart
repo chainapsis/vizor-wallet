@@ -28,6 +28,7 @@ import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/ledger.dart'
     show LedgerBonsaiPaymentEvent, LedgerBonsaiPaymentStep;
 import 'package:zcash_wallet/src/rust/api/sync.dart';
+import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import '../../support/test_l10n.dart';
@@ -71,6 +72,7 @@ void main() {
     bool recoveryRetry = false,
     bool software = false,
     bool fromVault = false,
+    VaultPayment? vaultPayment,
     SendFlowKind flowKind = SendFlowKind.send,
     bool isPaymentRequest = false,
     Future<void> Function(Ref)? onCatchUp,
@@ -85,7 +87,14 @@ void main() {
       ProviderScope(
         overrides: [
           appBootstrapProvider.overrideWithValue(
-            _bootstrap(isHardware: !software, isLedger: nativeLedger),
+            _bootstrap(
+              isHardware: !software,
+              signer: vaultPayment != null
+                  ? HardwareSignerKind.vault
+                  : nativeLedger
+                  ? HardwareSignerKind.ledger
+                  : null,
+            ),
           ),
           if (nativeLedger)
             ledgerBonsaiTransportProvider.overrideWithValue(
@@ -145,7 +154,13 @@ void main() {
       () => runSendBroadcast(
         ref: widgetRef,
         l10n: testL10n,
-        args: args,
+        args: vaultPayment == null
+            ? args
+            : VaultSignedReview(
+                args,
+                widgetRef.read(rpcEndpointProvider).networkName,
+                payment: vaultPayment,
+              ),
         keystone: keystone
             ? KeystoneBroadcastArgs(
                 reviewArgs: args,
@@ -159,7 +174,7 @@ void main() {
                 isRecoveryRetry: recoveryRetry,
               )
             : null,
-        ledger: keystone || software || nativeLedger
+        ledger: keystone || software || nativeLedger || vaultPayment != null
             ? null
             : LedgerBroadcastArgs(
                 reviewArgs: args,
@@ -300,6 +315,37 @@ void main() {
     expect(servers.current, servers.primary);
     expect(store.records, isEmpty);
   });
+
+  for (final (refusal, pool) in [
+    ('the Sapling pool is frozen from height 60', 'sapling'),
+    ('this node\'s mempool refuses sapling transactions', null),
+  ]) {
+    testWidgets('a Vault move reports a frozen pool ($pool): $refusal', (
+      tester,
+    ) async {
+      late WidgetRef ref;
+      final payment = _RefusedVaultPayment(
+        'Transaction 1 of 1 has an unknown broadcast result: '
+        'SendTransaction gRPC failed: status: Unavailable, message: "$refusal"',
+      );
+      await broadcast(
+        tester,
+        vaultPayment: payment,
+        flowKind: SendFlowKind.poolMigration,
+        onRef: (value) => ref = value,
+      );
+
+      expect(lastOutcome?.phase, SendBroadcastPhase.pendingBroadcast);
+      expect(lastOutcome?.frozenPool, pool);
+      // Rust keeps the stored transaction's notes until it expires.
+      expect(lastOutcome?.proposalConsumed, isTrue);
+      expect((payment.broadcasts, payment.cancels), (1, 0));
+      if (pool != null) {
+        final servers = ref.read(rpcEndpointFailoverProvider);
+        expect(servers.current, servers.primary);
+      }
+    });
+  }
 
   testWidgets('a queued Quantum-Safe Keystone payment follows sync', (
     tester,
@@ -501,7 +547,7 @@ class _MemoryRecentStore implements SendRecentRecipientStore {
 
 AppBootstrapState _bootstrap({
   required bool isHardware,
-  required bool isLedger,
+  required HardwareSignerKind? signer,
 }) {
   return AppBootstrapState(
     initialLocation: '/send/status',
@@ -512,7 +558,8 @@ AppBootstrapState _bootstrap({
           name: 'Account 1',
           order: 0,
           isHardware: isHardware,
-          hardwareSignerKind: isLedger ? HardwareSignerKind.ledger : null,
+          hardwareSignerKind: signer,
+          zip32AccountIndex: signer == HardwareSignerKind.vault ? 0 : null,
         ),
       ],
       activeAccountUuid: _account,
@@ -632,6 +679,34 @@ class _FakeLedgerSignedOperationService
 
   @override
   Future<void> acknowledge(String operationId) async {}
+}
+
+class _RefusedVaultPayment extends Fake implements VaultPayment {
+  _RefusedVaultPayment(this.message);
+
+  final String message;
+  int broadcasts = 0;
+  int cancels = 0;
+
+  @override
+  Future<StoreAndBroadcastPcztsResult> broadcast({
+    required String lightwalletdUrl,
+    String? spendParamsPath,
+    String? outputParamsPath,
+  }) async {
+    broadcasts++;
+    return StoreAndBroadcastPcztsResult(
+      notices: const [],
+      txids: 'aa' * 32,
+      status: 'broadcast_unknown',
+      broadcastedCount: 0,
+      totalCount: 1,
+      message: message,
+    );
+  }
+
+  @override
+  Future<void> cancel() async => cancels++;
 }
 
 class _FakeLedgerTransport extends Fake implements LedgerBonsaiTransport {

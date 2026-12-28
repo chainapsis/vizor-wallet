@@ -10,11 +10,119 @@ import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/core/widgets/app_modal_card.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_device_selection.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_mobile_ble_service.dart';
+import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
+import 'package:zcash_wallet/src/providers/sync_provider.dart';
+import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
 
+import '../../fakes/fake_sync_notifier.dart';
 import '../../support/app_test_fonts.dart';
 import '../../support/test_l10n.dart';
+
+class _ReceiveApi extends Fake implements RustLibApi {
+  bool stored = false;
+
+  @override
+  Future<String?> crateApiWalletGetCachedBonsaiReceiveAddress({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+  }) async => null;
+
+  @override
+  Future<bool> crateApiWalletHasHardwareReceiveKey({
+    required String dbPath,
+    required String accountUuid,
+  }) async => stored;
+}
+
+void registerPrivateReceiveKeyTests(
+  Future<void> Function(WidgetTester, FakeSyncNotifier, List<Override>)
+  pumpReceive,
+) {
+  group('Private queries in Receive', () {
+    final api = _ReceiveApi();
+    setUpAll(() => RustLib.initMock(api: api));
+    tearDownAll(RustLib.dispose);
+    for (final kind in [
+      HardwareSignerKind.keystone,
+      HardwareSignerKind.vault,
+    ]) {
+      testWidgets(
+        '$kind shows setup during sync and Private queries only after key import',
+        (tester) async {
+          await loadAppTestFonts();
+          api.stored = false;
+          const id = 'account-1';
+          final sync = FakeSyncNotifier(
+            SyncState(accountUuid: id, isSyncing: true),
+          );
+          await pumpReceive(tester, sync, [
+            accountProvider.overrideWithBuild(
+              (_, _) => AccountState(
+                accounts: [
+                  AccountInfo(
+                    uuid: id,
+                    name: kind.name,
+                    order: 0,
+                    isHardware: true,
+                    hardwareSignerKind: kind,
+                    zip32AccountIndex: 0,
+                  ),
+                ],
+                activeAccountUuid: id,
+                activeAddress: 'u1tvg2412a23kshieldedaddressk64123hhq6d',
+              ),
+            ),
+            enhancePirProvider.overrideWithBuild((_, _) => true),
+            quantumSafeWalletDbPathProvider.overrideWithValue(
+              () async => 'test.db',
+            ),
+            quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+          ]);
+          await tester.pump();
+          await tester.tap(find.text('Transparent'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+          await tester.pump(const Duration(milliseconds: 300));
+          final share = find.text(
+            kind == HardwareSignerKind.vault
+                ? testL10n.receiveVaultShareKeys
+                : testL10n.keystoneBonsaiShare,
+          );
+          final notice = find.text(
+            testL10n.receivePostQuantumPrivateQueriesTitle,
+          );
+          expect(share.hitTestable(), findsOneWidget);
+          expect(notice, findsNothing);
+          expect(find.text(testL10n.commonRetry), findsNothing);
+
+          final container = ProviderScope.containerOf(
+            tester.element(share),
+            listen: false,
+          );
+          api.stored = true;
+          sync.emit(SyncState(accountUuid: id, isSyncComplete: true));
+          await tester.pump();
+          expect(share, findsOneWidget);
+          container.invalidate(bonsaiReceiveAddressProvider(id));
+          await tester.pump();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(share, findsNothing);
+          expect(notice, findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('receive_private_queries_settings')),
+            findsOneWidget,
+          );
+          expect(find.text(testL10n.commonRetry), findsNothing);
+        },
+      );
+    }
+  });
+}
 
 class _HardwareAddress extends BonsaiReceiveAddressNotifier {
   _HardwareAddress(super.accountUuid, this.ledger);

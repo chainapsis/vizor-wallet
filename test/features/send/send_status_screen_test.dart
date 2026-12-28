@@ -45,6 +45,7 @@ import 'package:zcash_wallet/src/rust/api/ledger.dart'
         LedgerBonsaiPaymentStep,
         LedgerDeviceApp;
 import 'package:zcash_wallet/src/rust/api/sync.dart';
+import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
@@ -1535,6 +1536,59 @@ void main() {
     expect(rustApi.retainCalls, isEmpty);
   });
 
+  for (final exit in ['success', 'leave', 'terminal']) {
+    testWidgets('Vault recovery retains the signed payment until $exit', (
+      tester,
+    ) async {
+      final payment = _SignedPayment();
+      final args = VaultSignedReview(
+        _reviewArgs(fundingPool: 'shielded_only'),
+        kZcashDefaultNetworkName,
+        payment: payment,
+      );
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(_harness(args, isHardware: true));
+      await tester.pump();
+      await _flushBroadcast(tester);
+      expect(payment.calls, 1);
+      expect(payment.cancels, 0);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(_sendStatusTerminal(tester), isFalse);
+      if (exit == 'leave') {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('home-route'), findsOneWidget);
+      } else {
+        final paths = PathProviderPlatform.instance;
+        try {
+          PathProviderPlatform.instance = _FailingPathProviderPlatform();
+          await tester.ensureVisible(find.text('Retry'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Retry'));
+          await _flushBroadcast(tester);
+        } finally {
+          PathProviderPlatform.instance = paths;
+        }
+        expect(payment.calls, 1);
+        expect(payment.cancels, 0);
+        expect(find.text('Retry'), findsOneWidget);
+        payment.failure = exit == 'terminal' ? ApiWalletErrorCode.other : null;
+        await tester.ensureVisible(find.text('Retry'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Retry'));
+        await _flushBroadcast(tester);
+        expect(payment.calls, 2);
+        expect(find.text('Retry'), findsNothing);
+        expect(
+          find.text('Sent successfully'),
+          exit == 'success' ? findsOneWidget : findsNothing,
+        );
+      }
+      expect(payment.cancels, exit == 'success' ? 0 : 1);
+      expect(rustApi.discardCalls, isEmpty);
+    });
+  }
+
   for (final addressType in ['tex', 'unified']) {
     testWidgets(
       'Keystone $addressType recovery retries the same signed payload',
@@ -1944,7 +1998,11 @@ Widget _harness(
       if (session != null)
         ledgerPaymentSessionProvider.overrideWithValue(session),
       appBootstrapProvider.overrideWithValue(
-        _bootstrap(isHardware, isLedger: isLedger),
+        _bootstrap(
+          isHardware,
+          isLedger: isLedger,
+          vault: args is VaultSignedReview,
+        ),
       ),
       zecMarketDataSourceProvider.overrideWithValue(
         const _FakeMarketDataSource(),
@@ -2015,7 +2073,11 @@ class _FakeLedgerSignedOperationService
   Future<void> acknowledge(String operationId) async {}
 }
 
-AppBootstrapState _bootstrap(bool isHardware, {bool isLedger = false}) {
+AppBootstrapState _bootstrap(
+  bool isHardware, {
+  bool vault = false,
+  bool isLedger = false,
+}) {
   // These Ledger scenarios sign Bonsai payments, which mainnet disallows.
   final network = isLedger
       ? ZcashNetwork.regtest.name
@@ -2029,8 +2091,12 @@ AppBootstrapState _bootstrap(bool isHardware, {bool isLedger = false}) {
           name: 'Account 1',
           order: 0,
           isHardware: isHardware,
-          hardwareSignerKind: isLedger ? HardwareSignerKind.ledger : null,
-          zip32AccountIndex: isLedger ? 3 : null,
+          hardwareSignerKind: vault
+              ? HardwareSignerKind.vault
+              : isLedger
+              ? HardwareSignerKind.ledger
+              : null,
+          zip32AccountIndex: vault ? 0 : (isLedger ? 3 : null),
           ledgerDeviceId: isLedger ? fixture.device.id : null,
         ),
       ],
@@ -2432,4 +2498,37 @@ RpcEndpointConfig _fixedRpcEndpoint(String networkName) {
   return endpoint.network == ZcashNetwork.mainnet
       ? endpoint.copyWith(presetId: kManualUsRpcEndpointPresetId)
       : endpoint;
+}
+
+class _SignedPayment implements VaultPayment {
+  int calls = 0;
+  int cancels = 0;
+  ApiWalletErrorCode? failure = ApiWalletErrorCode.retryAfterRecovery;
+
+  @override
+  Future<StoreAndBroadcastPcztsResult> broadcast({
+    required String lightwalletdUrl,
+    String? spendParamsPath,
+    String? outputParamsPath,
+  }) async {
+    calls++;
+    if (failure case final code?) {
+      throw ApiWalletError(code: code, message: 'retry after sync');
+    }
+    return const StoreAndBroadcastPcztsResult(
+      notices: [],
+      txids: _txid,
+      status: 'broadcasted',
+      broadcastedCount: 1,
+      totalCount: 1,
+    );
+  }
+
+  @override
+  Future<void> cancel() async {
+    cancels++;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

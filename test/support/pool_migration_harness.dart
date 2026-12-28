@@ -16,6 +16,7 @@ import 'package:zcash_wallet/src/features/migration/services/pool_migration_serv
 import 'package:zcash_wallet/src/features/migration/widgets/mobile/mobile_ironwood_migration_attention.dart';
 import 'package:zcash_wallet/src/features/migration/widgets/pool_migration_home_cta.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
+import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
@@ -70,6 +71,8 @@ class PoolMigrationHarness {
   final reportedPauses = <PoolPause>[];
   final discarded = <BigInt>[];
   var reviews = 0;
+  VaultSigner? vaultSigner;
+  final broadcasts = <SendReviewArgs>[];
   var sent = 0;
   final paramsAnswer = <bool>[];
   late final sync = FakeSyncNotifier(
@@ -106,6 +109,18 @@ class PoolMigrationHarness {
     required Future<bool> Function() confirmSaplingParamsDownload,
     Future<bool> Function()? shouldAbort,
   }) async {
+    if (args is VaultSignedReview) {
+      requireSendSigner(
+        account: ref.read(accountProvider).value?.activeAccount,
+        accountUuid: args.proposalAccountUuid,
+        network: args.network,
+        flowKind: args.flowKind,
+        fundingPool: args.fundingPool,
+        addressType: args.addressType,
+        requiresTransparentInputs: args.requiresTransparentInputs,
+      );
+    }
+    broadcasts.add(args);
     if (askForParams) paramsAnswer.add(await confirmSaplingParamsDownload());
     if (sent == outcomes.length) return Completer<Never>().future;
     return outcomes[sent++];
@@ -153,7 +168,11 @@ class PoolMigrationHarness {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          appBootstrapProvider.overrideWithValue(_bootstrap(privacyMode)),
+          appBootstrapProvider.overrideWithValue(
+            _bootstrap(privacyMode, vaultSigner != null),
+          ),
+          if (vaultSigner != null)
+            vaultSignerProvider.overrideWithValue(vaultSigner!),
           syncProvider.overrideWith(() => sync),
           poolMigrationServiceProvider.overrideWithValue(_Service(this)),
           poolMigrationOfferProvider(poolMigrationTestCrossing).overrideWith(
@@ -251,10 +270,19 @@ class PoolMigrationRustApi extends Fake implements RustLibApi {
   }) async => harness.discarded.add(proposalId);
 }
 
-AppBootstrapState _bootstrap(bool privacyMode) => AppBootstrapState(
+AppBootstrapState _bootstrap(bool privacyMode, bool vault) => AppBootstrapState(
   initialLocation: '/home',
-  initialAccountState: const AccountState(
-    accounts: [AccountInfo(uuid: 'account', name: 'Account', order: 0)],
+  initialAccountState: AccountState(
+    accounts: [
+      AccountInfo(
+        uuid: 'account',
+        name: 'Account',
+        order: 0,
+        isHardware: vault,
+        hardwareSignerKind: vault ? HardwareSignerKind.vault : null,
+        zip32AccountIndex: 0,
+      ),
+    ],
     activeAccountUuid: 'account',
   ),
   initialSyncSnapshot: AppSyncSnapshot.empty,

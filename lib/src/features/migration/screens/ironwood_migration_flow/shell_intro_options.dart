@@ -56,8 +56,19 @@ class _IronwoodMigrationShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final ledgerAccount =
-        ref.watch(accountProvider).value?.activeAccount?.isLedger ?? false;
+    final activeAccount = ref.watch(accountProvider).value?.activeAccount;
+    // The capability table decides who is offered Private migration; the
+    // signer only picks which explanation a refused account sees.
+    final privateRefused =
+        activeAccount != null &&
+        ref.watch(
+              signerRefusalProvider((
+                activeAccount.uuid,
+                SignerCapability.ironwoodMigrationPrivate,
+              )),
+            ) !=
+            null;
+    final vaultAccount = activeAccount?.isVaultSigner ?? false;
     final privacyModeEnabled = ref.watch(privacyModeProvider);
     // A stopped run's remainder starts from the options; say so and lead
     // back to its status.
@@ -82,7 +93,8 @@ class _IronwoodMigrationShell extends ConsumerWidget {
         const _IronwoodMigrationWhatToExpectContent(),
       IronwoodMigrationFlowStep.options => _IronwoodMigrationOptionsContent(
         data: data,
-        privateEnabled: !ledgerAccount,
+        privateEnabled: !privateRefused,
+        privateUnavailableForVault: vaultAccount,
         privacyModeEnabled: privacyModeEnabled,
         movingRest: movingRest,
       ),
@@ -1045,12 +1057,14 @@ class _IronwoodMigrationOptionsContent extends StatefulWidget {
     required this.data,
     required this.privateEnabled,
     required this.privacyModeEnabled,
+    this.privateUnavailableForVault = false,
     this.movingRest = false,
   });
 
   final IronwoodMigrationFlowData data;
   final bool privateEnabled;
   final bool privacyModeEnabled;
+  final bool privateUnavailableForVault;
   final bool movingRest;
 
   @override
@@ -1139,6 +1153,8 @@ class _IronwoodMigrationOptionsContentState
                       : null,
                   body: widget.privateEnabled
                       ? context.l10n.migrationOptionPrivateBody
+                      : widget.privateUnavailableForVault
+                      ? context.l10n.migrationOptionPrivateVault
                       : context.l10n.migrationOptionPrivateLedger,
                   onTap: widget.privateEnabled
                       ? () => setState(() => _selected = _MigrationMode.private)

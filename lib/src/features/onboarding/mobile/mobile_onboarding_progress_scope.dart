@@ -76,6 +76,7 @@ OnboardingFlow onboardingFlowForSetup(SetPasswordFlow flow) => switch (flow) {
   SetPasswordFlow.create => OnboardingFlow.create,
   SetPasswordFlow.importWallet => OnboardingFlow.importWallet,
   SetPasswordFlow.importKeystone => OnboardingFlow.keystone,
+  SetPasswordFlow.importVault => OnboardingFlow.vault,
   SetPasswordFlow.importLedger => OnboardingFlow.ledger,
   SetPasswordFlow.importWalletLink => OnboardingFlow.walletLink,
 };

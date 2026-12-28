@@ -373,7 +373,7 @@ decorative QR treatments to codes that Keystone devices need to scan.
 Signing request QRs use `KeystonePcztQrStage`'s whole-physical-pixel renderer
 and four-module white quiet zone by default. Pair a renderer change with
 `KeystoneQrSizing` so the wider border and pitch rounding do not shrink the
-existing data pattern. Desktop flows use `KeystoneSigningQr` for sizing and
+existing data pattern. Desktop flows use `AirgappedSigningQr` for sizing and
 shared playback in normal/focus views. Desktop scan help starts collapsed and
 expands in the request body when selected; do not float it beside the QR.
 Mobile requests reserve at least three
@@ -1325,6 +1325,12 @@ change. The subsections below this list carry the detailed rules.
   with steps of its own (type an amount, then hand over a result) is a page
   instead, like Pay and Request ZEC: `MobileTopNav.back` over the step, its
   buttons docked at `kMobileFooterGap`, Back returning a step at a time.
+- Use `ScanProgressCaption` for animated scanner percentages. It handles
+  Reduce Motion and localization. Keep scan state, styling and semantics in
+  the caller.
+- Import and hardware pickers share `MethodSelectionCardContent` for the icon,
+  title and description. Keep button semantics in the platform cards and allow
+  text to wrap on mobile.
 - Card surface: `MobileSurfaceCard`. Titled list group: `MobileSection` with
   `MobileSectionRows` and `MobileListRow`.
 - Single choice: `MobileRadioCard`. An option that starts an action:

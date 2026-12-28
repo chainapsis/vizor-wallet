@@ -564,6 +564,8 @@ void main() {
                       name: 'Hardware',
                       order: mixed ? 1 : 0,
                       isHardware: true,
+                      zip32AccountIndex:
+                          _rust.listedAccounts.last.zip32AccountIndex,
                       hardwareSignerKind: signer,
                     ),
                   ],
@@ -1116,6 +1118,9 @@ void main() {
                   name: 'Hardware',
                   order: 0,
                   isHardware: true,
+                  birthdayHeight: _rust.listedAccounts.single.birthdayHeight,
+                  zip32AccountIndex:
+                      _rust.listedAccounts.single.zip32AccountIndex,
                   hardwareSignerKind: ledger
                       ? HardwareSignerKind.ledger
                       : HardwareSignerKind.keystone,
@@ -2001,6 +2006,7 @@ class _GiftAccountRustApi implements RustLibApi {
         birthdayHeight: 3000000,
         isSeedAnchor: false,
         isHardware: true,
+        zip32AccountIndex: zip32Index,
         hardwareSignerKind: hardwareSignerKind,
       ),
     ];

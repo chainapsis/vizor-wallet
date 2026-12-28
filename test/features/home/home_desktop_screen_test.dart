@@ -1,3 +1,5 @@
+import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart'
+    show VaultSigningPage;
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import '../../support/pool_migration_harness.dart';
 import '../../support/home_initialization_checks.dart';
@@ -26,6 +28,8 @@ import 'package:zcash_wallet/src/features/activity/screens/activity_screen.dart'
 import 'package:zcash_wallet/src/features/activity/screens/activity_transaction_status_screen.dart';
 import 'package:zcash_wallet/src/features/activity/gift_card_activity_index.dart';
 import 'package:zcash_wallet/src/features/home/screens/home_screen.dart';
+import 'package:zcash_wallet/src/features/home/services/transparent_shielding_service.dart'
+    show VaultShieldRetry, vaultShieldRetryProvider;
 import 'package:zcash_wallet/src/features/settings/screens/settings_screen.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signing_service.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signed_operation_service.dart';
@@ -1778,6 +1782,59 @@ void main() {
     expect(hint.message, contains('Turn it off again'));
   });
 
+  testWidgets('Vizor Vault shielding opens the QR signing page', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        hardwareSignerKind: HardwareSignerKind.vault,
+        syncState: SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          transparentBalance: BigInt.from(242_000_000),
+          canShieldTransparentBalance: true,
+          totalBalance: BigInt.from(242_000_000),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('home_shield_balance_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(VaultSigningPage), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('a kept Vault shield keeps Shield available', (tester) async {
+    // The kept shield holds every UTXO, so no new shield can be planned.
+    final locked = SyncState(
+      accountUuid: 'account-1',
+      hasAccountScopedData: true,
+      transparentBalance: BigInt.from(242_000_000),
+      canShieldTransparentBalance: false,
+      totalBalance: BigInt.from(242_000_000),
+    );
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        hardwareSignerKind: HardwareSignerKind.vault,
+        syncState: locked,
+        keptVaultShield: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('home_shield_balance_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(VaultSigningPage), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
   testWidgets('Ledger hardware account opens direct shielding approval', (
     tester,
   ) async {
@@ -2437,9 +2494,12 @@ Widget _appHarness(
   _FakeNetworkPrivacyNotifier? networkPrivacy,
   HardwareSignerKind? hardwareSignerKind,
   bool privateQueriesEnabled = false,
+  bool keptVaultShield = false,
 }) {
   return ProviderScope(
     overrides: [
+      if (keptVaultShield)
+        vaultShieldRetryProvider.overrideWith(_KeptVaultShield.new),
       ...overrides,
       if (quantumSafe) postQuantumActiveProvider.overrideWithValue(true),
       if (etaLabels != null)
@@ -2635,6 +2695,9 @@ AppBootstrapState _bootstrap(
           name: 'Account 1',
           order: 0,
           isHardware: hardwareSignerKind != null,
+          zip32AccountIndex: hardwareSignerKind == HardwareSignerKind.vault
+              ? 0
+              : null,
           hardwareSignerKind: hardwareSignerKind,
         ),
       ],
@@ -2805,4 +2868,12 @@ String _desktopHeroText(WidgetTester tester) {
     find.byKey(const ValueKey('home_desktop_balance_amount_text')),
   );
   return text.data ?? text.textSpan!.toPlainText();
+}
+
+class _KeptVaultShield extends VaultShieldRetry {
+  @override
+  Set<String> build() {
+    super.build();
+    return const {'account-1'};
+  }
 }

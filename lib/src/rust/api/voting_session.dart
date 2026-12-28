@@ -8,7 +8,10 @@ import '../third_party/zcash_voting/config.dart';
 import '../third_party/zcash_voting/delegate.dart';
 import '../third_party/zcash_voting/share_policy.dart';
 import '../third_party/zcash_voting/wire.dart';
+import '../wallet/vault/qr_transport.dart';
+import '../wallet/vault/voting.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'vault_voting.dart';
 import 'voting.dart';
 
 // These functions are ignored because they are not marked as `pub`: `database_handle`, `delegation_inputs`, `drive`, `internal`, `invalid_input`, `pipeline`, `round_drive_policy`, `share_tracking_drive_policy`, `track`, `unix_now_seconds`
@@ -89,6 +92,12 @@ abstract class VotingRoundSession implements RustOpaqueInterface {
 
   /// Plans the round from durable state.
   Future<RoundPlanView> plan();
+
+  /// Bind the Vault plan to this session's account, epoch and existing hotkey.
+  Future<VaultVoting> prepareVaultVoting({
+    required List<int> bundleIndices,
+    required VaultRequestQrProfile qrProfile,
+  });
 
   /// Keep the existing connection open without retaining this session.
   VotingDatabaseLease retainDatabase();

@@ -10,7 +10,7 @@ import '../../../core/navigation/external_action_guard_hold.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../keystone/services/keystone_batch_signing.dart';
-import '../../keystone/widgets/keystone_signing_modal.dart';
+import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../../send/services/sapling_params.dart';
 import '../../send/screens/keystone_send_scan_screen.dart';
 import '../../send/widgets/sapling_params_prompt.dart';
@@ -345,10 +345,10 @@ class _SwapKeystoneSigningOverlayState
   @override
   Widget build(BuildContext context) {
     final modalPhase = switch (_phase) {
-      _SwapKeystonePhase.ready => KeystoneSigningModalPhase.ready,
-      _SwapKeystonePhase.failed => KeystoneSigningModalPhase.failed,
+      _SwapKeystonePhase.ready => AirgappedSigningModalPhase.ready,
+      _SwapKeystonePhase.failed => AirgappedSigningModalPhase.failed,
       _SwapKeystonePhase.preparing ||
-      _SwapKeystonePhase.broadcasting => KeystoneSigningModalPhase.preparing,
+      _SwapKeystonePhase.broadcasting => AirgappedSigningModalPhase.preparing,
     };
     final isBroadcasting = _phase == _SwapKeystonePhase.broadcasting;
 
@@ -358,7 +358,7 @@ class _SwapKeystoneSigningOverlayState
       children: [
         AppPaneModalOverlay(
           onDismiss: _cancel,
-          child: KeystoneSigningModal(
+          child: AirgappedSigningModal(
             phase: modalPhase,
             urParts: _urParts,
             error: _error,

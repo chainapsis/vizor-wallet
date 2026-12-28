@@ -856,7 +856,7 @@ void main() {
     );
     expect(find.textContaining('two devices'), findsOneWidget);
     expect(
-      find.textContaining('Hardware wallet accounts use regular addresses'),
+      find.textContaining('Keystone and Ledger accounts use regular addresses'),
       findsOneWidget,
     );
   });
@@ -1028,9 +1028,57 @@ void main() {
     expect(tester.getBottomLeft(start).dy, lessThanOrEqualTo(844));
   });
 
+  testWidgets('Vault shows the swap privacy switch and ongoing check', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        accountState: const AccountState(
+          accounts: [
+            AccountInfo(
+              uuid: 'vault',
+              name: 'Vault',
+              order: 0,
+              isHardware: true,
+              hardwareSignerKind: HardwareSignerKind.vault,
+              zip32AccountIndex: 0,
+            ),
+          ],
+          activeAccountUuid: 'vault',
+        ),
+        nearSwapPrivacyEnabled: true,
+        extraOverrides: [
+          swapPastSwapsCheckProvider.overrideWith(_CheckingPastSwaps.new),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final toggle = find.byKey(
+      const ValueKey('mobile_settings_near_swap_privacy_toggle'),
+    );
+    await tester.scrollUntilVisible(toggle, 200);
+    expect(toggle, findsOneWidget);
+    expect(
+      find.text(testL10n.settingsNearSwapPrivacyCheckingPastSwaps),
+      findsOneWidget,
+    );
+    expect(find.text(testL10n.settingsNearSwapPrivacyHardware), findsNothing);
+  });
+
   for (final (name, accountState) in [
     ('Keystone', _keystoneAccountState),
     ('Ledger', _ledgerAccountState),
+    (
+      'unavailable',
+      _ledgerAccountState.copyWith(
+        accounts: [
+          _ledgerAccountState.accounts.first.copyWith(
+            hardwareSignerKind: HardwareSignerKind.unavailable,
+          ),
+        ],
+      ),
+    ),
   ]) {
     testWidgets('NEAR swap privacy names the $name account exception', (
       tester,

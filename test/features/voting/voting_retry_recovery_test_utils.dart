@@ -8,6 +8,9 @@ import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
 import 'package:zcash_wallet/src/features/voting/voting_message.dart';
+import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_session_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_submission_job_provider.dart';
@@ -36,6 +39,11 @@ Future<void> expectVotingRetryClearsError(
   final session = _RetryRecoveryVotingSessionNotifier(_key, readiness);
   final container = ProviderContainer(
     overrides: [
+      // The job checks the account's signer; an unlisted account is refused.
+      accountProvider.overrideWith(_Accounts.new),
+      rpcEndpointProvider.overrideWithBuild(
+        (_, _) => defaultRpcEndpointConfig('main'),
+      ),
       votingSubmissionJobsProvider.overrideWith(_InterruptedSubmissionJobs.new),
       votingSubmissionJobProvider(
         _key,
@@ -50,6 +58,7 @@ Future<void> expectVotingRetryClearsError(
     container.dispose();
     readiness.complete();
   });
+  await container.read(accountProvider.future);
   final router = GoRouter(
     initialLocation: '/voting/poll/$_roundId/status',
     routes: [
@@ -183,4 +192,12 @@ class _EmptyDraftPersistence implements VotingDraftPersistence {
 
   @override
   Future<void> deleteForAccount(String accountUuid) async {}
+}
+
+class _Accounts extends AccountNotifier {
+  @override
+  FutureOr<AccountState> build() => const AccountState(
+    accounts: [AccountInfo(uuid: 'account-1', name: 'Account 1', order: 0)],
+    activeAccountUuid: 'account-1',
+  );
 }

@@ -11,6 +11,7 @@ import 'package:zcash_wallet/src/features/migration/screens/mobile/mobile_ironwo
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_screen.dart'
     show MobileSaplingParamsSheet;
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
+import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 import '../../support/app_test_fonts.dart';
@@ -18,6 +19,8 @@ import '../../support/pool_migration_harness.dart';
 import '../../support/widget_test_viewport.dart';
 
 const _crossing = poolMigrationTestCrossing;
+
+class _Payment extends Fake implements VaultPayment {}
 
 void main() {
   final rust = PoolMigrationRustApi();
@@ -48,6 +51,29 @@ void main() {
 
   final next = find.byKey(const ValueKey('pool_migration_continue'));
   final confirm = find.byKey(const ValueKey('pool_migration_confirm'));
+
+  testWidgets('canceling the second Vault round keeps the first transfer', (
+    tester,
+  ) async {
+    var rounds = 0;
+    harness
+      ..plan = poolMigrationTestPlan([200004000, 50004000])
+      ..vaultSigner =
+          (ref, {required accountUuid, required open, valid, guidance}) async {
+            if (++rounds == 1) return _Payment();
+            harness.plan = poolMigrationTestPlan([50004000]);
+            return null;
+          }
+      ..outcomes = [PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded)];
+    await pump(tester, location: _crossing.reviewRoute);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(rounds, 2);
+    expect(harness.broadcasts.single, isA<VaultSignedReview>());
+    expect(harness.discarded, [BigInt.two]);
+    expect(harness.location, _crossing.reviewRoute);
+    expect(find.textContaining('0.50 ZEC'), findsWidgets);
+  });
 
   testWidgets('leads from Home to a sent move and back', (tester) async {
     harness

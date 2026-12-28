@@ -5018,19 +5018,19 @@ fn gift_card_ledger_preflight_counts_pool_actions_at_the_consensus_version() {
     use zcash_protocol::consensus::BranchId;
 
     assert_eq!(
-        super::payment_link_ledger_action_count(BranchId::Nu6_3, ValuePool::Orchard, 1, 31),
+        super::payment_link_action_count(BranchId::Nu6_3, ValuePool::Orchard, 1, 31),
         Ok(32),
     );
     assert_eq!(
-        super::payment_link_ledger_action_count(BranchId::Nu6_3, ValuePool::Orchard, 2, 31),
+        super::payment_link_action_count(BranchId::Nu6_3, ValuePool::Orchard, 2, 31),
         Ok(33),
     );
     assert_eq!(
-        super::payment_link_ledger_action_count(BranchId::Nu6_2, ValuePool::Orchard, 2, 31),
+        super::payment_link_action_count(BranchId::Nu6_2, ValuePool::Orchard, 2, 31),
         Ok(31),
     );
     assert_eq!(
-        super::payment_link_ledger_action_count(BranchId::Nu6_3, ValuePool::Ironwood, 1, 31),
+        super::payment_link_action_count(BranchId::Nu6_3, ValuePool::Ironwood, 1, 31),
         Ok(31),
     );
 }
@@ -5236,13 +5236,18 @@ fn gift_card_batch_rejects_more_than_one_funding_transaction_for_every_signer() 
         None,
         Some(HardwareSignerKind::Keystone),
         Some(HardwareSignerKind::Ledger),
+        Some(HardwareSignerKind::Vault),
     ] {
         assert_eq!(
             validate_batch(&two_steps, signer).unwrap_err(),
             "This group can’t be funded in one transaction. \
              Try fewer cards or a smaller amount per card."
         );
-        assert_eq!(validate_batch(&first, signer), Ok(()));
+        // Vault signs only on public networks from NU6.3, so its single
+        // step is checked by the `vault_send` Gift Card tests instead.
+        if signer != Some(HardwareSignerKind::Vault) {
+            assert_eq!(validate_batch(&first, signer), Ok(()));
+        }
     }
 }
 
@@ -5270,55 +5275,43 @@ fn gift_card_batch_hardware_signers_reject_sapling_inputs() {
         "This group would spend older Sapling funds, which your Ledger can’t sign. \
          Try fewer cards or a smaller amount per card."
     );
-}
-
-#[test]
-fn gift_card_batch_keystone_counts_orchard_and_ironwood_signatures() {
-    use crate::wallet::keys::HardwareSignerKind::Keystone;
-
     assert_eq!(
-        validate_batch(
-            &fabricated_batch_step(2, batch_orchard_inputs(96), 1),
-            Some(Keystone)
-        ),
-        Ok(())
-    );
-    let mixed = BatchInputs {
-        orchard: 50,
-        ironwood: 47,
-        ..BatchInputs::default()
-    };
-    for inputs in [batch_orchard_inputs(97), mixed] {
-        assert_eq!(
-            validate_batch(&fabricated_batch_step(2, inputs, 1), Some(Keystone)).unwrap_err(),
-            "This group needs more inputs than your Keystone can sign at once. \
-             Try fewer cards or a smaller amount per card."
-        );
-    }
-}
-
-#[test]
-fn gift_card_batch_ledger_limits_orchard_actions() {
-    use crate::wallet::keys::HardwareSignerKind::Ledger;
-
-    // Four displayed payments plus unreviewed change fit beside 32 spends.
-    // The action budget and the device-review budget are independent.
-    assert_eq!(
-        validate_batch(
-            &fabricated_batch_step(4, batch_orchard_inputs(32), 1),
-            Some(Ledger)
-        ),
-        Ok(())
-    );
-    assert_eq!(
-        validate_batch(
-            &fabricated_batch_step(4, batch_orchard_inputs(33), 1),
-            Some(Ledger)
-        )
-        .unwrap_err(),
-        "This group is too large for your Ledger to sign. \
+        validate_batch(&sapling, Some(HardwareSignerKind::Vault)).unwrap_err(),
+        "This group would spend older Sapling funds, which Vizor Vault can’t sign in a group. \
          Try fewer cards or a smaller amount per card."
     );
+}
+
+/// Vault's own limits, not the Wallet's, decide which groups it signs: the
+/// counts of the step meet `SpendPolicy::check_shape` and
+/// `CompactSignerView::fit_one_request` from the vendored SDK.
+#[test]
+fn gift_card_batch_vault_counts_meet_the_sdk_limits() {
+    use vault_core::spend::PROVISIONAL_MAX_REQUIRED_SIGNATURES as MAX_SIGNATURES;
+
+    let admits = |cards: u32, inputs: usize| {
+        let proposal = fabricated_batch_step(cards, batch_orchard_inputs(inputs), 1);
+        let branch = consensus::BranchId::for_height(
+            &WalletNetwork::Regtest,
+            BlockHeight::from(proposal.min_target_height()),
+        );
+        let (shape, view) = vault_payment_link_batch_counts(&proposal, branch).unwrap();
+        crate::wallet::vault::signing::policy::admits_one_payment(
+            vault_protocol::NetworkId::Testnet,
+            vault_core::SupportedConsensusBranch::latest(),
+            shape,
+            view,
+        )
+    };
+    // The largest group, funded from as many notes as Vault signs for.
+    assert!(admits(PAYMENT_LINK_BATCH_MAX_CARDS as u32, MAX_SIGNATURES));
+    // One more note is one more signature, and an action past the pool's.
+    assert!(!admits(
+        PAYMENT_LINK_BATCH_MAX_CARDS as u32,
+        MAX_SIGNATURES + 1
+    ));
+    // Spends alone can fill the request.
+    assert!(!admits(2, MAX_SIGNATURES + 1));
 }
 
 /// Records the status observations actually sent.

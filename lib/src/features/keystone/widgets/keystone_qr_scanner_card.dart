@@ -39,6 +39,101 @@ class KeystoneQrScannerControls {
   final Future<void> Function() focusCenter;
 }
 
+class SigningCameraFrame extends StatelessWidget {
+  const SigningCameraFrame({
+    required this.child,
+    this.fullBleed = false,
+    super.key,
+  });
+  final Widget child;
+  final bool fullBleed;
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final surfaceColor =
+        _mobileFormFactor || context.appTheme != AppThemeData.dark
+        ? colors.background.ground
+        : colors.background.base;
+    final outerPadding = _mobileFormFactor
+        ? EdgeInsets.zero
+        : const EdgeInsets.all(AppSpacing.xxs);
+    final outerRadius = fullBleed
+        ? 0.0
+        : _mobileFormFactor
+        ? AppRadii.xLarge
+        : _KeystoneQrScannerCardState._outerRadius;
+    return Container(
+      padding: outerPadding,
+      decoration: BoxDecoration(
+        color: surfaceColor,
+        borderRadius: BorderRadius.circular(outerRadius),
+        boxShadow: _mobileFormFactor
+            ? null
+            : [
+                BoxShadow(color: colors.shadows.subtle, blurRadius: 1),
+                BoxShadow(
+                  color: colors.shadows.subtle,
+                  offset: const Offset(0, 1),
+                  blurRadius: 2,
+                ),
+                BoxShadow(
+                  color: colors.shadows.subtle,
+                  offset: const Offset(0, 2),
+                  blurRadius: 4,
+                ),
+                BoxShadow(color: colors.shadows.subtle, blurRadius: 1),
+              ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: child,
+    );
+  }
+}
+
+/// For transports that already own their camera and decoder.
+class SigningCameraPreview extends StatelessWidget {
+  const SigningCameraPreview({
+    required this.previewBuilder,
+    required this.progress,
+    super.key,
+  });
+
+  /// The camera owner places its controls above the guide.
+  final Widget Function(Widget guide) previewBuilder;
+  final double? progress;
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: _KeystoneQrScannerCardState._cardWidth,
+    child: SigningCameraFrame(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(
+          _KeystoneQrScannerCardState._cameraRadius,
+        ),
+        child: SizedBox(
+          height: _KeystoneQrScannerCardState._cameraHeight,
+          child: previewBuilder(
+            Stack(
+              fit: StackFit.expand,
+              children: [
+                const _ScanOverlay(),
+                if (progress case final value?)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 20,
+                    child: IgnorePointer(
+                      child: Center(child: _QrScanProgressBar(progress: value)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class KeystoneQrScannerCard extends StatefulWidget {
   const KeystoneQrScannerCard({
     required this.expectedUrType,
@@ -505,14 +600,6 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
     // `Keystone Scan`, radius 32, no inner frame and no camera-picker
     // footer — the back camera is the only camera). Desktop keeps the
     // 4 px inset frame around the feed and the camera controls.
-    final outerPadding = _mobileFormFactor
-        ? EdgeInsets.zero
-        : const EdgeInsets.all(AppSpacing.xxs);
-    final outerRadius = fullBleed
-        ? 0.0
-        : _mobileFormFactor
-        ? AppRadii.xLarge
-        : _outerRadius;
     final cameraRadius = fullBleed
         ? 0.0
         : _mobileFormFactor
@@ -528,29 +615,8 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: outerPadding,
-            decoration: BoxDecoration(
-              color: surfaceColor,
-              borderRadius: BorderRadius.circular(outerRadius),
-              boxShadow: _mobileFormFactor
-                  ? null
-                  : [
-                      BoxShadow(color: colors.shadows.subtle, blurRadius: 1),
-                      BoxShadow(
-                        color: colors.shadows.subtle,
-                        offset: const Offset(0, 1),
-                        blurRadius: 2,
-                      ),
-                      BoxShadow(
-                        color: colors.shadows.subtle,
-                        offset: const Offset(0, 2),
-                        blurRadius: 4,
-                      ),
-                      BoxShadow(color: colors.shadows.subtle, blurRadius: 1),
-                    ],
-            ),
-            clipBehavior: Clip.antiAlias,
+          SigningCameraFrame(
+            fullBleed: fullBleed,
             child: Stack(
               children: [
                 Column(
@@ -678,7 +744,7 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
                                           borderRadius: BorderRadius.circular(
                                             _cameraRadius,
                                           ),
-                                          child: _CameraPickerModal(
+                                          child: QrCameraPickerModal(
                                             cameras: _cameras,
                                             selectedCameraId:
                                                 _selectedCameraId ??
@@ -689,7 +755,7 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
                                         ),
                                       if (accessStatus ==
                                           _CameraAccessStatus.requesting)
-                                        _CameraPermissionPrompt(
+                                        CameraPermissionPrompt(
                                           backgroundColor: cardSurface,
                                           icon: _mobileFormFactor
                                               ? AppIcons.cameraDenied
@@ -706,13 +772,13 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
                                                   : context
                                                         .l10n
                                                         .keystoneCameraEnableBody),
-                                          iconStyle: _CameraPermissionIconStyle
-                                              .inverse,
+                                          iconStyle:
+                                              CameraPermissionIconStyle.inverse,
                                         ),
                                       if (restricted ||
                                           accessStatus ==
                                               _CameraAccessStatus.unavailable)
-                                        _CameraPermissionPrompt(
+                                        CameraPermissionPrompt(
                                           backgroundColor: cardSurface,
                                           icon: AppIcons.cameraDenied,
                                           title: restricted
@@ -730,7 +796,7 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
                                                   scannerState,
                                                 ),
                                           iconStyle:
-                                              _CameraPermissionIconStyle.raised,
+                                              CameraPermissionIconStyle.raised,
                                           action: AppButton(
                                             onPressed: () => unawaited(
                                               _retryCameraStart(
@@ -750,7 +816,7 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
                                         ),
                                       if (accessStatus ==
                                           _CameraAccessStatus.denied)
-                                        _CameraPermissionPrompt(
+                                        CameraPermissionPrompt(
                                           backgroundColor: cardSurface,
                                           icon: AppIcons.cameraDenied,
                                           title: _cameraDeniedTitle,
@@ -760,7 +826,7 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
                                           // platforms — Figma `Keystone Scan`
                                           // denied state.
                                           iconStyle:
-                                              _CameraPermissionIconStyle.raised,
+                                              CameraPermissionIconStyle.raised,
                                           action: _cameraDeniedActions(),
                                         ),
                                     ],
@@ -830,7 +896,7 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
                                 ),
                                 child: !active
                                     ? const SizedBox.shrink()
-                                    : _CameraControlRow(
+                                    : QrCameraControlRow(
                                         label: _cameraLabel(scannerState),
                                         canChooseCamera:
                                             _cameras.length > 1 &&
@@ -1040,10 +1106,11 @@ class _TroubleScanningTip extends StatelessWidget {
   }
 }
 
-enum _CameraPermissionIconStyle { inverse, raised }
+enum CameraPermissionIconStyle { inverse, raised }
 
-class _CameraPermissionPrompt extends StatelessWidget {
-  const _CameraPermissionPrompt({
+class CameraPermissionPrompt extends StatelessWidget {
+  const CameraPermissionPrompt({
+    super.key,
     required this.backgroundColor,
     required this.icon,
     required this.title,
@@ -1056,19 +1123,19 @@ class _CameraPermissionPrompt extends StatelessWidget {
   final String icon;
   final String title;
   final String description;
-  final _CameraPermissionIconStyle iconStyle;
+  final CameraPermissionIconStyle iconStyle;
   final Widget? action;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final iconBackground = switch (iconStyle) {
-      _CameraPermissionIconStyle.inverse => colors.background.inverse,
-      _CameraPermissionIconStyle.raised => colors.background.raised,
+      CameraPermissionIconStyle.inverse => colors.background.inverse,
+      CameraPermissionIconStyle.raised => colors.background.raised,
     };
     final iconColor = switch (iconStyle) {
-      _CameraPermissionIconStyle.inverse => colors.icon.inverse,
-      _CameraPermissionIconStyle.raised => colors.icon.regular,
+      CameraPermissionIconStyle.inverse => colors.icon.inverse,
+      CameraPermissionIconStyle.raised => colors.icon.regular,
     };
 
     return DecoratedBox(
@@ -1137,8 +1204,9 @@ class _CameraPermissionPrompt extends StatelessWidget {
   }
 }
 
-class _CameraControlRow extends StatelessWidget {
-  const _CameraControlRow({
+class QrCameraControlRow extends StatelessWidget {
+  const QrCameraControlRow({
+    super.key,
     required this.label,
     required this.canChooseCamera,
     required this.disabled,
@@ -1269,8 +1337,9 @@ class _QrScanProgressBar extends StatelessWidget {
   }
 }
 
-class _CameraPickerModal extends StatelessWidget {
-  const _CameraPickerModal({
+class QrCameraPickerModal extends StatelessWidget {
+  const QrCameraPickerModal({
+    super.key,
     required this.cameras,
     required this.selectedCameraId,
     required this.onSelect,

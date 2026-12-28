@@ -177,10 +177,10 @@ impl TxLimits {
                 ),
                 keystone_signatures_max: Some(ZCASH_SIGN_BATCH_MAX_SIGNATURES as u32),
             },
-            None => Self {
+            None | Some(HardwareSignerKind::Vault | HardwareSignerKind::Unavailable) => Self {
                 backend,
                 per_pool_actions_count_max: None,
-                hardware_signer: None,
+                hardware_signer,
                 keystone_v5_actions_count_max: None,
                 keystone_compact_cbor_bytes_max: None,
                 keystone_resolved_bytes_max: None,
@@ -735,7 +735,8 @@ fn build_tx_limit_exceeded<NoteRef>(
 }
 
 /// Returns `true` when consolidating Orchard and/or Ironwood notes down to one
-/// note per pool would bring this step within `limits`.
+/// note per pool would bring this step within `limits`. Never for a signer
+/// that cannot sign a consolidation, so Dart does not offer one.
 fn step_is_consolidatable<NoteRef>(
     step: &Step<NoteRef>,
     metrics: StepLimitMetrics,
@@ -744,6 +745,12 @@ fn step_is_consolidatable<NoteRef>(
     limits: TxLimits,
     is_legacy_v5: bool,
 ) -> Result<bool, String> {
+    if matches!(
+        limits.hardware_signer,
+        Some(HardwareSignerKind::Vault | HardwareSignerKind::Unavailable)
+    ) {
+        return Ok(false);
+    }
     let orchard_inputs = step.input_count_in_pool(PoolType::ORCHARD);
     let ironwood_inputs = step.input_count_in_pool(PoolType::IRONWOOD);
     if orchard_inputs < 2 && ironwood_inputs < 2 {
@@ -969,6 +976,10 @@ mod tests {
         let p33 = proposal(net, 100, 0, 33, 0, false);
         let err = validate_proposal_limits(&p33, net, mobile).unwrap_err();
         assert!(err.starts_with("TX_LIMIT_EXCEEDED:actions_required=33:actions_max=32:") && err.contains(":consolidatable=true "));
+        // Vault has the same limit but no way to sign a consolidation.
+        let vault_mobile = TxLimits::for_platform(true, Some(HardwareSignerKind::Vault));
+        let err = validate_proposal_limits(&p33, net, vault_mobile).unwrap_err();
+        assert!(err.starts_with("TX_LIMIT_EXCEEDED:actions_required=33:actions_max=32:") && err.contains(":consolidatable=false "));
         assert!(validate_proposal_limits(&p33, net, ledger).is_err());
         assert!(validate_proposal_limits(&p33, net, keystone_mobile).is_err());
         assert!(validate_proposal_limits(&p33, net, desktop).is_ok());

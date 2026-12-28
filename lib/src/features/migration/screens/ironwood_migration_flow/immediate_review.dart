@@ -38,6 +38,13 @@ class _IronwoodMigrationImmediateReviewContentState
       if (accountUuid == null) {
         throw StateError('No active account is selected.');
       }
+      final refusal = ref.read(
+        signerRefusalProvider((
+          accountUuid,
+          SignerCapability.ironwoodMigrationImmediate,
+        )),
+      );
+      if (refusal != null) throw refusal;
       final activeAccount = accountState.activeAccount;
       if (activeAccount?.isLedger ?? false) {
         if (!mounted) return;
@@ -50,6 +57,21 @@ class _IronwoodMigrationImmediateReviewContentState
       if (activeAccount?.isKeystone ?? false) {
         if (!mounted) return;
         context.go('/migration/immediate/keystone/sign', extra: plan);
+        return;
+      }
+      if (activeAccount?.isVaultSigner ?? false) {
+        final result = await runVaultImmediateMigration(
+          ref,
+          accountUuid: accountUuid,
+          plan: plan,
+        );
+        if (result == null || !mounted) return;
+        try {
+          await ref.read(syncProvider.notifier).refreshAfterSend();
+        } catch (_) {
+          // Broadcast already succeeded; the regular sync loop reconciles it.
+        }
+        if (mounted) context.go('/home');
         return;
       }
       await ref
@@ -436,6 +458,10 @@ String _immediateMigrationStartErrorMessage(
   AppLocalizations l10n,
   Object error,
 ) {
+  if (error is SignerCapabilityException) return error.text(l10n);
+  if (error is VaultMigrationCancelFailed) {
+    return l10n.migrationKeystoneCancelFailed;
+  }
   final upgradeHold = networkUpgradeHoldMessage(l10n, error);
   if (upgradeHold != null) return upgradeHold;
   final message = error.toString().toLowerCase();

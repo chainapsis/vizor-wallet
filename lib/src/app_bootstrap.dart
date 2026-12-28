@@ -426,7 +426,10 @@ Future<AppBootstrapState> loadAppBootstrap({
         log('bootstrap: failed to list Rust accounts: $e');
         // An unreadable DB is not an empty DB. Preserve the setup records and
         // stop startup rather than discard credentials or reopen onboarding.
-        if (hasPendingGiftSetup) rethrow;
+        if (hasPendingGiftSetup ||
+            storedAccounts.any((account) => account.isVaultSigner)) {
+          rethrow;
+        }
       }
     }
 
@@ -560,7 +563,7 @@ Future<AppBootstrapState> loadAppBootstrap({
 List<rust_wallet.LegacyHardwareAccount> legacyHardwareAccountsForBackfill(
   Iterable<AccountInfo> accounts,
 ) => accounts
-    .where((account) => account.isHardware)
+    .where((account) => account.isKeystone || account.isLedger)
     .map(
       (account) => rust_wallet.LegacyHardwareAccount(
         accountUuid: account.uuid,

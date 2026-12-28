@@ -39,6 +39,7 @@ import '../features/voting/voting_flow_models.dart';
 import '../features/quantum_safe/post_quantum_native.dart' as rust_sync;
 import '../rust/api/voting.dart' as rust_voting;
 import '../rust/api/wallet.dart' as rust_wallet;
+import '../rust/api/vault.dart' as rust_vault;
 import 'account_models.dart';
 import 'wallet_balance_cache_provider.dart';
 import 'app_security_provider.dart';
@@ -1109,6 +1110,12 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         for (final input in inputs)
           {
             'isHardware': input.isHardware,
+            if (input.isHardware) ...{
+              'hardwareSignerKind':
+                  (input.hardwareSignerKind ?? HardwareSignerKind.keystone)
+                      .name,
+              'birthdayHeight': input.birthdayHeight,
+            },
             if (input.isHardware)
               'ufvk': input.ufvk
             else
@@ -1135,6 +1142,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     required int zip32AccountIndex,
     required int birthdayHeight,
     required HardwareSignerKind hardwareSignerKind,
+    List<int>? seedFingerprint,
     LedgerConnectionTransport? ledgerLastTransport,
     String? ledgerDeviceId,
     String? ledgerDeviceName,
@@ -1153,6 +1161,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
           'profilePictureId': profilePictureId,
           'sourceAccountUuid': null,
           'hardwareSignerKind': hardwareSignerKind.name,
+          'seedFingerprint': ?seedFingerprint,
           'birthdayHeight': birthdayHeight,
           'ledgerLastTransport': ledgerLastTransport?.name,
           'ledgerDeviceId': ledgerDeviceId,
@@ -1196,8 +1205,46 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
           ? null
           : SoftwareWalletSecret.decode(input['mnemonic'] as String);
       final index = input['index'] as int;
+      final journalKind = !isHardware
+          ? null
+          : input.containsKey('hardwareSignerKind')
+          ? HardwareSignerKind.fromJson(input['hardwareSignerKind']) ??
+                HardwareSignerKind.unavailable
+          : HardwareSignerKind.keystone;
+      if (journalKind == HardwareSignerKind.vault) {
+        final fingerprint = input['seedFingerprint'];
+        if (index != 0 ||
+            input['ufvk'] is! String ||
+            fingerprint is! List ||
+            fingerprint.length != 32 ||
+            fingerprint.any((byte) => byte is! int || byte < 0 || byte > 255)) {
+          throw StateError('Vault account recovery metadata is invalid.');
+        }
+        _requireVaultAccountNetwork(network, await _getNetwork());
+        requireCurrentSession();
+      }
+      // Recover only the exact native hardware account, never a saved QR envelope.
+      final vaultMatches = journalKind == HardwareSignerKind.vault
+          ? current.accounts
+                .where(
+                  (account) =>
+                      account.isVaultSigner &&
+                      account.zip32AccountIndex == index &&
+                      hardwareUuidsByUfvk[input['ufvk']] == account.uuid,
+                )
+                .toList()
+          : const <AccountInfo>[];
+      if (journalKind == HardwareSignerKind.vault && vaultMatches.length != 1) {
+        throw StateError(
+          'Vault account recovery does not match its native identity.',
+        );
+      }
       final uuid = isHardware
-          ? hardwareUuidsByUfvk[input['ufvk'] as String]
+          ? journalKind == HardwareSignerKind.vault
+                ? vaultMatches.length == 1
+                      ? vaultMatches.single.uuid
+                      : null
+                : hardwareUuidsByUfvk[input['ufvk'] as String]
           : await rust_wallet.findSoftwareAccountForMnemonic(
               mnemonic: secret!.encodeForStorage(),
               network: network,
@@ -1212,6 +1259,35 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
           .firstOrNull;
       if (account == null || account.isHardware != isHardware) {
         throw StateError('Linked account recovery does not match the wallet.');
+      }
+      if (isHardware) {
+        if (journalKind == HardwareSignerKind.unavailable ||
+            journalKind != account.hardwareSignerKind ||
+            account.zip32AccountIndex != index) {
+          throw StateError(
+            'Linked account recovery does not match the authoritative signer.',
+          );
+        }
+      }
+      if (account.isVaultSigner) {
+        final matches = await rust_vault.vaultAccountIdentityMatches(
+          dbPath: dbPath,
+          walletNetwork: network,
+          accountUuid: account.uuid,
+          accountIndex: index,
+          ufvk: input['ufvk'] as String,
+          seedFingerprint: Uint8List.fromList(
+            (input['seedFingerprint'] as List).cast<int>(),
+          ),
+        );
+        requireCurrentSession();
+        _requireVaultAccountNetwork(network, await _getNetwork());
+        requireCurrentSession();
+        if (!matches) {
+          throw StateError(
+            'Linked account recovery does not match the authoritative signer.',
+          );
+        }
       }
       if (secret != null) {
         await _restoreAccountSecretIfMissing(
@@ -1228,11 +1304,6 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
           : account.copyWith(
               name: input['name'] as String,
               profilePictureId: input['profilePictureId'] as String,
-              hardwareSignerKind: isHardware
-                  ? HardwareSignerKind.fromJson(input['hardwareSignerKind'])
-                  : null,
-              birthdayHeight: input['birthdayHeight'] as int?,
-              zip32AccountIndex: index,
               ledgerLastTransport: LedgerConnectionTransport.fromJson(
                 input['ledgerLastTransport'],
               ),
@@ -2512,6 +2583,10 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     try {
       final dbPath = await _getDbPath();
       final network = await _getNetwork();
+      if (_storage.enforcesSessionGeneration &&
+          !_hasCurrentUnlockedSession(sessionGeneration)) {
+        return;
+      }
       address = await rust_wallet.getUnifiedAddress(
         dbPath: dbPath,
         network: network,
@@ -2545,6 +2620,220 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       ref.mounted &&
       _storage.isSessionGenerationCurrent(generation) &&
       _storage.hasSessionPassword;
+
+  /// Read-only connection preflight. Native identity, not display metadata,
+  /// finds any account that import would reject by UFVK. Import still checks races.
+  Future<String?> findExistingVaultAccount({
+    required Uint8List canonicalBytes,
+    required String walletNetwork,
+  }) async {
+    final network = await _getNetwork();
+    _requireVaultAccountNetwork(walletNetwork, network);
+    if ((state.value?.accounts ?? const <AccountInfo>[]).isEmpty) {
+      // First-wallet setup has no database yet. The scan/import boundaries
+      // still validate the full canonical account before creating anything.
+      await rust_vault.validateVaultAccountExport(
+        canonicalBytes: canonicalBytes,
+        walletNetwork: network,
+      );
+      _requireVaultAccountNetwork(walletNetwork, await _getNetwork());
+      return null;
+    }
+    final dbPath = await _getDbPath();
+    final existing = await rust_vault.findExistingVaultAccount(
+      dbPath: dbPath,
+      walletNetwork: network,
+      canonicalBytes: canonicalBytes,
+    );
+    _requireVaultAccountNetwork(walletNetwork, await _getNetwork());
+    return existing;
+  }
+
+  /// What the QR's Quantum-Safe keys mean for the account Vizor already has for
+  /// it: `add`, `same`, `different`, or `none` when there is nothing to add.
+  Future<String> vaultQuantumSafeKeysStatus({
+    required Uint8List canonicalBytes,
+    required String walletNetwork,
+  }) async {
+    final network = await _getNetwork();
+    _requireVaultAccountNetwork(walletNetwork, network);
+    final status = await rust_vault.vaultAccountQuantumSafeKeys(
+      dbPath: await _getDbPath(),
+      walletNetwork: network,
+      canonicalBytes: canonicalBytes,
+    );
+    _requireVaultAccountNetwork(walletNetwork, await _getNetwork());
+    return status;
+  }
+
+  /// Adds the QR's Quantum-Safe keys to the account Vizor has for it and returns
+  /// that account. Stored keys are never replaced.
+  Future<String> addVaultQuantumSafeKeys({
+    required String accountUuid,
+    required Uint8List canonicalBytes,
+    required String walletNetwork,
+  }) async {
+    final network = await _getNetwork();
+    _requireVaultAccountNetwork(walletNetwork, network);
+    return rust_vault.addVaultAccountQuantumSafeKeys(
+      accountUuid: accountUuid,
+      dbPath: await _getDbPath(),
+      walletNetwork: network,
+      canonicalBytes: canonicalBytes,
+    );
+  }
+
+  /// Canonical native validation precedes any journal or account mutation.
+  Future<void> importVaultAccount({
+    required String name,
+    required Uint8List canonicalBytes,
+    required String walletNetwork,
+    required int birthdayHeight,
+    String profilePictureId = kDefaultProfilePictureId,
+  }) {
+    final bytes = Uint8List.fromList(canonicalBytes);
+    return ref
+        .read(linuxKeyringCoordinatorProvider)
+        .runMutation(
+          () => _importVaultAccount(
+            name: name,
+            canonicalBytes: bytes,
+            walletNetwork: walletNetwork,
+            birthdayHeight: birthdayHeight,
+            profilePictureId: profilePictureId,
+          ),
+        );
+  }
+
+  Future<void> _importVaultAccount({
+    required String name,
+    required Uint8List canonicalBytes,
+    required String walletNetwork,
+    required int birthdayHeight,
+    required String profilePictureId,
+  }) async {
+    String? firstWalletDbPath;
+    String? firstWalletNetwork;
+    try {
+      final accountName = normalizeAccountName(name);
+      validateAccountName(accountName);
+      if (!isKnownProfilePictureId(profilePictureId)) {
+        throw ArgumentError('Unknown profile picture id');
+      }
+      if (birthdayHeight < 1 || birthdayHeight > 0xffffffff) {
+        throw ArgumentError('Wallet birthday height is invalid.');
+      }
+      final picture = normalizeProfilePictureId(profilePictureId);
+      final prev = state.value ?? const AccountState();
+      final network = await _getNetwork();
+      _requireVaultAccountNetwork(walletNetwork, network);
+      final checked = await rust_vault.validateVaultAccountExport(
+        canonicalBytes: canonicalBytes,
+        walletNetwork: network,
+      );
+      final dbPath = await _getDbPath();
+      _requireVaultAccountNetwork(walletNetwork, await _getNetwork());
+      if (prev.accounts.isEmpty) {
+        await _assertFirstWalletDbIsEmpty(dbPath, network);
+        _requireVaultAccountNetwork(walletNetwork, await _getNetwork());
+        await _storage.writeString(_networkKey, network);
+        await _recordPendingHardwareSetup(
+          network: network,
+          name: accountName,
+          profilePictureId: picture,
+          ufvk: checked.ufvk,
+          zip32AccountIndex: checked.accountIndex,
+          birthdayHeight: birthdayHeight,
+          hardwareSignerKind: HardwareSignerKind.vault,
+          seedFingerprint: checked.seedFingerprint,
+        );
+        firstWalletDbPath = dbPath;
+        firstWalletNetwork = network;
+      }
+      final result = await rust_vault.importVaultAccount(
+        dbPath: dbPath,
+        walletNetwork: network,
+        name: accountName,
+        canonicalBytes: checked.canonicalBytes,
+        birthdayHeight: BigInt.from(birthdayHeight),
+      );
+      final nativeAccounts = await rust_wallet.listAccounts(
+        dbPath: dbPath,
+        network: network,
+      );
+      final imported = nativeAccounts.singleWhere(
+        (account) => account.uuid == result.accountUuid,
+      );
+      if (imported.hardwareSignerKind != 'vault' ||
+          imported.zip32AccountIndex != checked.accountIndex) {
+        throw StateError('Vault account identity does not match.');
+      }
+      final created = AccountInfo(
+        uuid: result.accountUuid,
+        name: accountName,
+        order: prev.accounts.length,
+        isHardware: true,
+        hardwareSignerKind: HardwareSignerKind.vault,
+        birthdayHeight: birthdayHeight,
+        zip32AccountIndex: checked.accountIndex,
+        profilePictureId: picture,
+      );
+      if (!_storage.hasSessionPassword) {
+        throw const SecureStorageSessionChangedException();
+      }
+      final generation = _storage.authenticationGeneration;
+      final identityMatches = await rust_vault.vaultAccountIdentityMatches(
+        dbPath: dbPath,
+        walletNetwork: network,
+        accountUuid: result.accountUuid,
+        accountIndex: checked.accountIndex,
+        ufvk: checked.ufvk,
+        seedFingerprint: checked.seedFingerprint,
+      );
+      _requireVaultAccountNetwork(walletNetwork, await _getNetwork());
+      if (!_storage.hasSessionPassword ||
+          !_storage.isAuthenticationGenerationCurrent(generation)) {
+        throw const SecureStorageSessionChangedException();
+      }
+      if (!identityMatches) {
+        throw StateError('Vault account identity does not match.');
+      }
+      final updated = [...prev.accounts, created];
+      await _saveAccounts(updated);
+      await _storage.writeString(_activeAccountKey, result.accountUuid);
+      _registerInitialAccounts([
+        result.accountUuid,
+      ], AccountInitializationKind.restored);
+      state = AsyncData(
+        AccountState(
+          accounts: updated,
+          activeAccountUuid: result.accountUuid,
+          activeAddress: result.unifiedAddress,
+        ),
+      );
+      if (firstWalletDbPath != null) await _clearPendingAccountSetup();
+    } catch (error, stack) {
+      if (firstWalletDbPath != null) {
+        await _preservePartialFirstWalletSetup(
+          firstWalletDbPath,
+          firstWalletNetwork!,
+          error,
+          stack,
+        );
+      }
+      rethrow;
+    }
+  }
+
+  void _requireVaultAccountNetwork(String scanned, String stored) {
+    if (!supportsVaultWalletNetwork(scanned) ||
+        stored != scanned ||
+        ref.read(rpcEndpointProvider).networkName != scanned) {
+      throw StateError(
+        'The network changed. Scan the account QR on Vizor Vault again.',
+      );
+    }
+  }
 
   void updateActiveAddressForAccount(String accountUuid, String address) {
     final prev = state.value ?? const AccountState();
@@ -2845,6 +3134,15 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     required String network,
     required List<LinkedWalletAccountImport> accountsToImport,
   }) async {
+    if (accountsToImport.any(
+      (input) =>
+          input.isHardware &&
+          input.hardwareSignerKind != null &&
+          input.hardwareSignerKind != HardwareSignerKind.keystone &&
+          input.hardwareSignerKind != HardwareSignerKind.ledger,
+    )) {
+      throw StateError('This signer cannot be imported in a wallet link.');
+    }
     if (accountsToImport.isEmpty) {
       throw ArgumentError.value(
         accountsToImport,

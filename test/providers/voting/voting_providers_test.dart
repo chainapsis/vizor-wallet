@@ -1,3 +1,8 @@
+import 'package:flutter/material.dart' as material;
+import 'package:zcash_wallet/src/core/l10n/app_language.dart';
+import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/features/voting/screens/voting_status_screen.dart'
+    show VaultVotingPrompt;
 import 'package:zcash_wallet/src/features/voting/voting_message.dart';
 import 'package:zcash_wallet/src/services/voting/voting_file_cache.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_home_entry_provider.dart';
@@ -68,7 +73,9 @@ import 'package:zcash_wallet/src/services/voting/voting_models.dart';
 import '../../features/voting/fake_voting_round_session.dart';
 import '../../features/voting/round_plan_test_utils.dart';
 import '../../services/voting/fake_voting_http.dart';
+import '../../support/app_test_fonts.dart';
 import '../../support/test_l10n.dart';
+import '../../support/vault_ui_capture.dart';
 import '../../features/voting/fake_round_recovery_state.dart';
 
 /// The English a screen shows for [message].
@@ -3883,6 +3890,36 @@ void main() {
     HardwareSignerKind.keystone,
     HardwareSignerKind.ledger,
   ]) {
+    test('Vault cannot prepare a $signer delegation request', () async {
+      final rust = FakeVotingRustApi();
+      final container = _sessionContainer(
+        rust: rust,
+        accountIsHardware: true,
+        hardwareSignerKind: HardwareSignerKind.vault,
+      );
+      addTearDown(container.dispose);
+
+      final session = votingSessionProvider(kRoundId);
+      await container.read(session.future);
+      final notifier = container.read(session.notifier);
+      if (signer == HardwareSignerKind.ledger) {
+        await notifier.prepareLedgerSigning();
+      } else {
+        await notifier.prepareKeystoneSigning();
+      }
+
+      final state = container.read(session).value!;
+      expect(state.phase, VotingSessionPhase.error);
+      expect(
+        state.error?.message,
+        VotingSignerNotice(VotingSignerNoticeKind.matchingAccountOnly, signer),
+      );
+      expect(state.keystoneSigningRequests, isEmpty);
+      expect(state.ledgerSigningRequests, isEmpty);
+      expect(rust.generateVotingHotkeyCalls, 0);
+      expect(rust.keystoneDelegationRequestCalls, isEmpty);
+    });
+
     test('hardware voting $signer retry reads updated RPC route', () async {
       var endpoint = const RpcEndpointConfig(
         networkName: 'main',
@@ -5031,6 +5068,234 @@ void main() {
     expect(_postRequestCount(http, '/shielded-vote/v1/cast-vote'), 0);
     expect(_postRequestCount(http, '/shielded-vote/v1/shares'), 0);
   });
+
+  test('Vault starts the next plan after 64 saved signatures', () {
+    final state = VotingSessionState(
+      roundId: kRoundId,
+      phase: VotingSessionPhase.vaultSigning,
+      isHardwareAccount: true,
+      hardwareSignerKind: HardwareSignerKind.vault,
+      roundPlan: apiRoundPlan(
+        roundId: kRoundId,
+        pendingRecovery: true,
+        bundleCount: 65,
+        nextSteps: [
+          for (var index = 0; index < 65; index++)
+            rust_wire.NextStepView(
+              kind: rust_frb_types.NextStepKind.delegate,
+              bundleIndex: index,
+              proposalId: 0,
+              choice: 0,
+              shareIndex: 0,
+            ),
+        ],
+        openProposals: Uint32List.fromList([7]),
+        allDecided: false,
+      ),
+    );
+    // Rust plans the first 64 of these (`next_plan`); they are stored before
+    // the next plan opens.
+    expect(state.pendingVaultBundles, List.generate(65, (i) => i));
+    final resumed = state.copyWith(
+      keystoneSignatures: {
+        for (final index in state.pendingVaultBundles.take(64))
+          index: rust_wire.KeystoneSignatureRecord(
+            bundleIndex: index,
+            sig: Uint8List(64),
+            sighash: Uint8List(32),
+            rk: Uint8List(32),
+          ),
+      },
+    );
+    expect(resumed.pendingVaultBundles, [64]);
+    expect(resumed.canSkipRemainingVaultBundles, isTrue);
+  });
+
+  testWidgets(
+    'Vault voting gates intents, cancels and resumes unsigned bundles without Keystone',
+    (tester) async {
+      final resumedState = await tester.runAsync(() async {
+        if (const String.fromEnvironment('VAULT_UI_CAPTURE_DIR').isNotEmpty) {
+          await loadAppTestFonts();
+        }
+        final draftPersistence = FakeVotingDraftPersistence();
+        const key = VotingSessionKey(
+          roundId: kRoundId,
+          accountUuid: 'account-1',
+        );
+        await draftPersistence.save(
+          key,
+          const VotingDraftState(choices: {7: 1}),
+        );
+        final rust = FakeVotingRustApi(bundleCount: 2);
+        final roundStatus = roundStatusJson(roundId: kRoundId)
+          ..['proposals'] = [
+            {
+              'id': 7,
+              'title': 'Question',
+              'options': [
+                {'index': 0, 'label': 'No'},
+                {'index': 1, 'label': 'Yes'},
+              ],
+            },
+          ];
+        final http = FakeVotingHttpClient(
+          responses: votingHttpResponses(roundStatus: roundStatus),
+        );
+        var validName = false;
+        final container = _sessionContainer(
+          rust: rust,
+          http: http,
+          recoveryApi: FakeVotingRecoveryApi(
+            state: recoveryState(bundleCount: 2),
+          ),
+          hotkeyStore: FakeVotingHotkeyStore(const [42, 43, 44]),
+          draftPersistence: draftPersistence,
+          accountNotifier: _VaultVotingAccountNotifier(),
+          accountIsHardware: true,
+          hardwareSignerKind: HardwareSignerKind.vault,
+          extraOverrides: [
+            vaultVotingNameValidatorProvider.overrideWithValue(
+              (_) => validName,
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(accountProvider.future);
+        await container
+            .read(votingSubmissionJobsProvider.notifier)
+            .start(kRoundId);
+        final failed = await _waitForJobStatus(
+          container,
+          key,
+          VotingSubmissionJobStatus.error,
+        );
+        expect(_text(failed.errorMessage), testL10n.votingVaultRoundName);
+        expect(rust.sessionBallotIntents, isEmpty);
+        expect(rust.keystoneDelegationRequestCalls, isEmpty);
+        validName = true;
+        final job = container.read(votingSubmissionJobProvider(key).notifier);
+        await job.retry();
+        await _waitForJobStatus(
+          container,
+          key,
+          VotingSubmissionJobStatus.waitingForVault,
+        );
+        final session = votingSubmissionSessionProvider(key);
+        final initial = container.read(session).requireValue;
+        expect(initial.phase, VotingSessionPhase.vaultSigning);
+        expect(initial.pendingVaultBundles, [0, 1]);
+        expect(initial.canSkipRemainingVaultBundles, isFalse);
+        expect(
+          votingHardwareSignerName(initial.hardwareSignerKind!),
+          'Vizor Vault',
+        );
+        expect(rust.sessionBallotIntents, isNotEmpty);
+        await job.signWithVault((open, current) async {
+          expect(current(), isTrue);
+          // One QR round reached the sidecar before the user closed the next.
+          rust.storedKeystoneSignatures[0] = rust_wire.KeystoneSignatureRecord(
+            bundleIndex: 0,
+            sig: Uint8List(64),
+            sighash: Uint8List(32),
+            rk: Uint8List(32),
+          );
+          return false;
+        });
+        expect(
+          container.read(votingSubmissionJobProvider(key)).status,
+          VotingSubmissionJobStatus.error,
+        );
+        expect(rust.delegationBundleCalls, isEmpty);
+        await job.retry();
+        await _waitForJobStatus(
+          container,
+          key,
+          VotingSubmissionJobStatus.waitingForVault,
+        );
+        final resumed = container.read(session).requireValue;
+        expect(resumed.pendingVaultBundles, [1]);
+        expect(resumed.canSkipRemainingVaultBundles, isTrue);
+        expect(rust.keystoneDelegationRequestCalls, isEmpty);
+        expect(rust.delegationMnemonics, isEmpty);
+        // Leaving the prompt abandons the job, as leaving Keystone's does:
+        // account deletion is no longer refused, and the saved signature stays.
+        final jobs = container.read(votingSubmissionJobsProvider.notifier);
+        final leave = jobs.retainStatusView(key)!;
+        expect(
+          container
+              .read(votingSubmissionGuardProvider.notifier)
+              .guardForAccount('account-1'),
+          isNotNull,
+        );
+        leave();
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          container.read(votingSubmissionJobProvider(key)).status,
+          isNot(VotingSubmissionJobStatus.waitingForVault),
+        );
+        expect(
+          container
+              .read(votingSubmissionGuardProvider.notifier)
+              .guardForAccount('account-1'),
+          isNull,
+        );
+        expect(rust.storedKeystoneSignatures.keys, contains(0));
+        // Leaving while the job still runs abandons it once it reaches the
+        // Vault prompt, as Keystone's does.
+        final leaveWhileRunning = jobs.retainStatusView(key)!;
+        await job.retry();
+        leaveWhileRunning();
+        await Future<void>.delayed(Duration.zero);
+        await _waitForJobStatus(container, key, VotingSubmissionJobStatus.idle);
+        expect(
+          container
+              .read(votingSubmissionGuardProvider.notifier)
+              .guardForAccount('account-1'),
+          isNull,
+        );
+        return resumed;
+      });
+      if (resumedState == null) return;
+      const key = material.ValueKey('vault_voting_prompt');
+      var skip = false;
+      await tester.pumpWidget(
+        material.MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          home: AppTheme(
+            data: AppThemeData.light,
+            child: material.Scaffold(
+              body: material.Center(
+                child: material.RepaintBoundary(
+                  key: key,
+                  child: material.ColoredBox(
+                    color: AppThemeData.light.colors.background.window,
+                    child: material.SizedBox(
+                      width: 480,
+                      height: 460,
+                      child: VaultVotingPrompt(
+                        count: resumedState.pendingVaultBundles.length,
+                        onSign: () {},
+                        onSkip: resumedState.canSkipRemainingVaultBundles
+                            ? () => skip = true
+                            : null,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(testL10n.vaultConfirmWithVizorVault), findsOneWidget);
+      expect(find.textContaining('Keystone'), findsNothing);
+      await saveVaultUiCapture(tester, find.byKey(key), 'vault-voting-resume');
+      await tester.tap(find.text(testL10n.votingMobileKeystoneSkipUnsigned));
+      expect(skip, isTrue);
+    },
+  );
 
   test('submission jobs run independently for multiple accounts', () async {
     final readiness = _GatedVotingWalletSyncReadinessChecker();
@@ -14167,6 +14432,9 @@ class _FakeVotingAccountNotifier extends AccountNotifier {
           order: 0,
           isSeedAnchor: true,
         ),
+        // Jobs for a second account need it listed: an unlisted account's
+        // signer is refused.
+        AccountInfo(uuid: 'account-2', name: 'Account 2', order: 1),
       ],
       activeAccountUuid: 'account-1',
     );
@@ -14183,6 +14451,23 @@ class _FakeVotingAccountNotifier extends AccountNotifier {
   ) async {
     return softwareSecret;
   }
+}
+
+class _VaultVotingAccountNotifier extends AccountNotifier {
+  @override
+  FutureOr<AccountState> build() => const AccountState(
+    accounts: [
+      AccountInfo(
+        uuid: 'account-1',
+        name: 'Vault',
+        order: 0,
+        isHardware: true,
+        hardwareSignerKind: HardwareSignerKind.vault,
+        zip32AccountIndex: 0,
+      ),
+    ],
+    activeAccountUuid: 'account-1',
+  );
 }
 
 class FakePirResolver implements PirSnapshotResolver {

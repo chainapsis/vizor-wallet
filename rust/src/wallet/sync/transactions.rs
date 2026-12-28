@@ -503,7 +503,7 @@ fn read_wallet_balances_with_pending(
                                 || db
                                     .get_account(*target_id)?
                                     .as_ref()
-                                    .is_some_and(one_time_ivk::can_recover));
+                                    .is_some_and(|a| one_time_ivk::can_recover(a, network)));
                         let marker = state.filter_frontier;
                         let behind =
                             marker.is_none_or(|point| u32::from(point.height) < tip_height);

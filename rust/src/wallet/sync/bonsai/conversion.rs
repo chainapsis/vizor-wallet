@@ -1,11 +1,7 @@
 //! Same-account conversions. Funding pools never borrow from one another.
 use super::*;
 
-fn legacy_quote(
-    source: &mut Inputs,
-    recipient: &Destination,
-    height: BlockHeight,
-) -> Result<QuotedPayment, String> {
+pub(super) fn largest_legacy(source: &mut Inputs, limit: usize) {
     // Keep signer metadata and funding bytes aligned while choosing economical
     // largest-first batches. This source is strictly legacy-only.
     let mut coins = source
@@ -21,15 +17,23 @@ fn legacy_quote(
             _ => 0,
         })
     });
-    for (((coin, funding), key), lock) in coins
-        .into_iter()
-        .take(zcash_client_sqlite::wallet::pq_transparent::MAX_SHIELDED_COINS)
-    {
+    for (((coin, funding), key), lock) in coins.into_iter().take(limit) {
         source.selected.push(coin);
         source.funding.push(funding);
         source.legacy.push(key);
         source.locks.push(lock);
     }
+}
+
+fn legacy_quote(
+    source: &mut Inputs,
+    recipient: &Destination,
+    height: BlockHeight,
+) -> Result<QuotedPayment, String> {
+    largest_legacy(
+        source,
+        zcash_client_sqlite::wallet::pq_transparent::MAX_SHIELDED_COINS,
+    );
     let mut best = None;
     for count in 1..=source.selected.len() {
         match payment::propose(
@@ -79,6 +83,15 @@ pub(crate) fn propose(
         schema(path)?;
         let id = keys::parse_account_uuid(uuid)?;
         let mut db = open_wallet_db_for_read(path, bonsai_network())?;
+        if source == "transparent"
+            && keys::get_verified_vault_signing_account(path, bonsai_network(), uuid)?.is_some()
+        {
+            let key = vault::describe::receiving_key(path, id)?;
+            let to = BonsaiReceiver::from_provisioned_key(&bonsai_network(), &key, target(&db)?)
+                .map_err(|_| "Invalid Vault receiver")?
+                .address();
+            return vault::propose_move(path, uuid, flow, to, Funding::Legacy);
+        }
         software_account(&db, id)?;
         let height = target(&db)?;
         require_index(path, id, height)?;

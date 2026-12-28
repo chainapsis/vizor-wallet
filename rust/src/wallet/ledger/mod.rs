@@ -16,8 +16,8 @@ mod serializer;
 mod user_address;
 
 pub(crate) use operations::{
-    acknowledge as acknowledge_signed_operation, broadcast as broadcast_signed_operation,
-    checkpoint as checkpoint_signed_operation,
+    acknowledge as acknowledge_signed_operation, acknowledgment_releases_reservation,
+    broadcast as broadcast_signed_operation, checkpoint as checkpoint_signed_operation,
     checkpoint_batch as checkpoint_signed_operation_batch,
     delete_for_account_with_tx as delete_signed_operations_for_account_with_tx,
     list as list_signed_operations, recover_shield_reservations, SignedOperationMetadata,

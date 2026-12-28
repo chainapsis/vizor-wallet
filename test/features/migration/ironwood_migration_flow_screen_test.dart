@@ -526,6 +526,30 @@ void main() {
     expect(find.text('keystone-immediate-sign-route:9990000'), findsOneWidget);
   });
 
+  // Drift item 26: the capability table, not a signer boolean, decides who is
+  // offered Private migration.
+  testWidgets('an account whose signer is unavailable is not offered Private '
+      'migration', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _migrationOptionsHarness(
+        activeAccountIsHardware: true,
+        activeHardwareSignerKind: HardwareSignerKind.unavailable,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final privateGesture = find.descendant(
+      of: find.byKey(const ValueKey('ironwood_migration_private_option')),
+      matching: find.byType(GestureDetector),
+    );
+    expect(tester.widget<GestureDetector>(privateGesture).onTap, isNull);
+  });
+
   testWidgets('Ledger offers only Immediate migration and signs with Ledger', (
     tester,
   ) async {

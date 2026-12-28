@@ -1,0 +1,76 @@
+mod account;
+mod qr;
+pub mod qr_transport;
+pub(crate) mod session;
+
+pub use account::{AccountExport, AdmittedAccountExport, Error};
+pub use qr::{AccountQrDecoder, ScanStatus};
+
+#[cfg(test)]
+mod nu8_tests;
+pub mod signing;
+#[cfg(test)]
+pub(crate) mod support_matrix;
+#[cfg(test)]
+mod tests;
+pub(crate) mod voting;
+
+#[cfg(test)]
+pub(crate) fn synthetic_signer() -> vault_store::native_vault::VaultMaterial {
+    synthetic_signer_for(vault_protocol::NetworkId::Testnet)
+}
+
+#[cfg(test)]
+fn synthetic_signer_for(
+    network: vault_protocol::NetworkId,
+) -> vault_store::native_vault::VaultMaterial {
+    // Published zero-entropy BIP39 vector used by Vault's fixtures.
+    let mut words = [0u16; 24];
+    words[23] = 102;
+    vault_store::native_vault::VaultDraft::restore_for_network(&words, network)
+        .unwrap()
+        .complete_restore()
+        .unwrap()
+}
+
+#[cfg(test)]
+pub(crate) fn synthetic_account_qr(network: vault_protocol::NetworkId, with_keys: bool) -> Vec<u8> {
+    let signer = synthetic_signer_for(network);
+    let identity = signer.process_viewing_identity().unwrap();
+    let keys = with_keys.then(|| signer.pq_account_keys(None, &identity).unwrap());
+    let export = identity.account_export().unwrap().with_pq_keys(keys);
+    vault_protocol::Message::AccountExport(export)
+        .encode()
+        .unwrap()
+}
+
+#[cfg(test)]
+pub(crate) fn sign_host_request(bytes: &[u8]) -> Vec<u8> {
+    sign_host_request_for(bytes, vault_protocol::NetworkId::Testnet)
+}
+
+#[cfg(test)]
+pub(crate) fn sign_host_request_for(bytes: &[u8], network: vault_protocol::NetworkId) -> Vec<u8> {
+    use vault_core::signing_round_verification::SigningRoundLimits;
+    let request = vault_protocol::signing_round::SigningRoundRequest::decode(bytes).unwrap();
+    assert_eq!(request.encode().unwrap(), bytes);
+    let policy = signing::policy::round(&request).unwrap();
+    assert_eq!(policy.network, network);
+    let signer = synthetic_signer_for(network);
+    let identity = signer.process_viewing_identity().unwrap();
+    let prepared = identity
+        .prepare_signing_request(
+            policy,
+            request,
+            SigningRoundLimits::for_signing_request().unwrap(),
+        )
+        .unwrap();
+    let binding = prepared.review().binding();
+    let operation = prepared.approve(binding).unwrap();
+    let lease = *operation.lease_bytes();
+    signer
+        .finish_signing_round_authorized(operation, &lease, &identity)
+        .unwrap()
+        .canonical_response()
+        .to_vec()
+}

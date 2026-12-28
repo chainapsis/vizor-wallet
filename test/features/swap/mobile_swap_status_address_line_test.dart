@@ -128,6 +128,7 @@ Future<void> _pump(
               onReviewFreshQuote: () {},
               onSignZecDeposit: (_) {},
               intentIsHardware: false,
+              hardwareDepositSignable: true,
             ),
           ),
         ),

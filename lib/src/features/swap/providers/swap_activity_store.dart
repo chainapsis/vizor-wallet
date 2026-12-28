@@ -329,6 +329,8 @@ Map<String, Object?> _recordToJson(SwapIntentRecord record) {
     'accountUuid': record.accountUuid,
     'payMode': record.payMode,
     'privateAddress': record.privateAddress,
+    if (record.swapRefundIndex != null)
+      'swapRefundIndex': record.swapRefundIndex.toString(),
     'walletReleased': record.walletReleased,
     'startPending': record.startPending,
     'confidential': record.confidential,
@@ -392,6 +394,7 @@ SwapIntentRecord _recordFromJson(Map<String, dynamic> json) {
     accountUuid: _optionalString(json['accountUuid']),
     payMode: json['payMode'] == true,
     privateAddress: json['privateAddress'] == true,
+    swapRefundIndex: _optionalBigInt(json['swapRefundIndex']),
     walletReleased: json['walletReleased'] == true,
     startPending: json['startPending'] == true,
     confidential: json['confidential'] == true,

@@ -12,7 +12,7 @@ import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../providers/sync_provider.dart';
-import '../../keystone/widgets/keystone_signing_modal.dart';
+import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../../keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
 import '../../send/services/sapling_params.dart';
 import '../../send/screens/keystone_send_scan_screen.dart';
@@ -492,11 +492,11 @@ class _PaymentLinkKeystoneSigningOverlayState
     if (kAppFormFactor == AppFormFactor.mobile) return _buildMobile();
 
     final modalPhase = switch (_phase) {
-      _PaymentLinkKeystonePhase.ready => KeystoneSigningModalPhase.ready,
-      _PaymentLinkKeystonePhase.failed => KeystoneSigningModalPhase.failed,
+      _PaymentLinkKeystonePhase.ready => AirgappedSigningModalPhase.ready,
+      _PaymentLinkKeystonePhase.failed => AirgappedSigningModalPhase.failed,
       _PaymentLinkKeystonePhase.preparing ||
       _PaymentLinkKeystonePhase.broadcasting =>
-        KeystoneSigningModalPhase.preparing,
+        AirgappedSigningModalPhase.preparing,
     };
     final isBroadcasting = _phase == _PaymentLinkKeystonePhase.broadcasting;
 
@@ -512,7 +512,7 @@ class _PaymentLinkKeystoneSigningOverlayState
         ExternalActionGuardHold(
           child: AppPaneModalOverlay(
             onDismiss: _cancel,
-            child: KeystoneSigningModal(
+            child: AirgappedSigningModal(
               phase: modalPhase,
               urParts: _urParts,
               error: _error,

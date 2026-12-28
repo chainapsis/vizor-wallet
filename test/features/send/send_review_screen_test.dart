@@ -4,6 +4,8 @@
 
 import '../../support/test_l10n.dart';
 import 'dart:async';
+import '../../figma_compare/figma_compare_font_loader.dart';
+import '../../support/vault_ui_capture.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_navigation.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_flow.dart';
@@ -38,7 +40,7 @@ import 'package:zcash_wallet/src/core/widgets/review_info_row.dart';
 import 'package:zcash_wallet/src/core/zcash/network_upgrade_hold.dart';
 import 'package:zcash_wallet/src/features/address_book/models/address_book_contact.dart';
 import 'package:zcash_wallet/src/features/address_book/providers/address_book_provider.dart';
-import 'package:zcash_wallet/src/features/keystone/widgets/keystone_signing_modal.dart';
+import 'package:zcash_wallet/src/features/airgapped_signing/widgets/airgapped_signing_modal.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_coordinator_provider.dart';
 import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
 import 'package:zcash_wallet/src/features/send/screens/keystone_send_scan_screen.dart';
@@ -49,6 +51,7 @@ import 'package:zcash_wallet/src/features/ledger/widgets/ledger_procedure.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_device_selection.dart';
 import 'package:zcash_wallet/src/features/send/models/send_funding.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
+import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart'
     show
         ConsolidationReviewResult,
@@ -364,15 +367,15 @@ void main() {
 
       await tester.tap(find.text('Confirm with Keystone'));
       await _flushRealAsync(tester);
-      expect(find.byType(KeystoneSigningModal), findsOneWidget);
+      expect(find.byType(AirgappedSigningModal), findsOneWidget);
 
       await tester.tap(
-        find.descendant(of: find.byType(KeystoneSigningModal), matching: find.text('Cancel')),
+        find.descendant(of: find.byType(AirgappedSigningModal), matching: find.text('Cancel')),
       );
       await _flushRealAsync(tester);
       await tester.pumpAndSettle();
 
-      expect(find.byType(KeystoneSigningModal), findsNothing);
+      expect(find.byType(AirgappedSigningModal), findsNothing);
       expect(rustApi.discardCalls, [(BigInt.one, 'test-send-flow')]);
       expect(rustApi.proposedAccounts, isEmpty);
       expect(rustApi.proposedConsolidationCalls, [('test-account', 1, 29)]);
@@ -499,7 +502,7 @@ void main() {
       await _flushRealAsync(tester);
       await tester.tap(
         find.descendant(
-          of: find.byType(KeystoneSigningModal),
+          of: find.byType(AirgappedSigningModal),
           matching: find.text('Cancel'),
         ),
       );
@@ -626,14 +629,14 @@ void main() {
     expect(rustApi.proposedAccounts, ['test-account']);
     expect(find.text('Review send'), findsOneWidget);
     expect(find.text('0.0002 ZEC'), findsOneWidget);
-    expect(find.byType(KeystoneSigningModal), findsNothing);
+    expect(find.byType(AirgappedSigningModal), findsNothing);
     // A delayed event from the removed prompt cannot start a download or
     // release the refreshed proposal.
     prompt.onCancel();
     prompt.onDownload();
     await tester.pumpAndSettle();
     expect(rustApi.discardCalls, [(BigInt.one, 'test-send-flow')]);
-    expect(find.byType(KeystoneSigningModal), findsNothing);
+    expect(find.byType(AirgappedSigningModal), findsNothing);
 
     await tester.tap(find.text('Confirm with Keystone'));
     await _flushRealAsync(tester);
@@ -667,9 +670,9 @@ void main() {
     expect(rustApi.createdProposalIds, isEmpty);
     expect(
       tester
-          .widget<KeystoneSigningModal>(find.byType(KeystoneSigningModal))
+          .widget<AirgappedSigningModal>(find.byType(AirgappedSigningModal))
           .phase,
-      KeystoneSigningModalPhase.failed,
+      AirgappedSigningModalPhase.failed,
     );
   });
 
@@ -1049,6 +1052,64 @@ void main() {
     },
   );
 
+  testWidgets('Vault review identifies the signer', (tester) async {
+    await tester.runAsync(loadFigmaCompareFonts);
+    final statusExtras = <Object?>[];
+    final scanExtras = <Object?>[];
+
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: const ValueKey("vault-review"),
+        child: _harness(
+          _reviewArgs(addressType: 'unified'),
+          bootstrap: _bootstrap(
+            isHardware: true,
+            hardwareSignerKind: HardwareSignerKind.vault,
+          ),
+          statusExtras: statusExtras,
+          scanExtras: scanExtras,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await saveVaultUiCapture(
+      tester,
+      find.byKey(const ValueKey('vault-review')),
+      'review-desktop',
+    );
+    expect(find.text('Confirm with Vault'), findsOneWidget);
+  });
+
+  testWidgets('a Vault donation confirms through the Vault signing page', (
+    tester,
+  ) async {
+    final scanExtras = <Object?>[];
+
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(
+        _reviewArgs(addressType: 'unified', flowKind: SendFlowKind.donation),
+        bootstrap: _bootstrap(
+          isHardware: true,
+          hardwareSignerKind: HardwareSignerKind.vault,
+          zip32AccountIndex: 0,
+        ),
+        scanExtras: scanExtras,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Confirm with Vault'));
+    await _flushRealAsync(tester);
+
+    expect(find.byType(VaultSigningPage), findsOneWidget);
+    expect(find.byType(AirgappedSigningModal), findsNothing);
+    expect(scanExtras, isEmpty);
+    expect(rustApi.createPcztCalls, 0);
+  });
+
   testWidgets('hardware confirm opens the Keystone signing modal', (
     tester,
   ) async {
@@ -1072,12 +1133,12 @@ void main() {
     await tester.tap(find.text('Confirm with Keystone'));
     await _flushRealAsync(tester);
 
-    expect(find.byType(KeystoneSigningModal), findsOneWidget);
+    expect(find.byType(AirgappedSigningModal), findsOneWidget);
     // The review confirm button behind the scrim shares the same label, so
     // scope the title assertion to the modal.
     expect(
       find.descendant(
-        of: find.byType(KeystoneSigningModal),
+        of: find.byType(AirgappedSigningModal),
         matching: find.text('Confirm with Keystone'),
       ),
       findsOneWidget,
@@ -1095,7 +1156,7 @@ void main() {
     await tester.tapAt(overlayRect.topLeft + const Offset(8, 8));
     await _flushRealAsync(tester);
 
-    expect(find.byType(KeystoneSigningModal), findsOneWidget);
+    expect(find.byType(AirgappedSigningModal), findsOneWidget);
     expect(rustApi.discardCalls, isEmpty);
   });
 
@@ -1121,19 +1182,19 @@ void main() {
     await tester.tap(find.text('Confirm with Keystone'));
     await _flushRealAsync(tester);
 
-    expect(find.byType(KeystoneSigningModal), findsOneWidget);
+    expect(find.byType(AirgappedSigningModal), findsOneWidget);
     expect(container.read(externalActionGuardProvider).activeHoldCount, 2);
 
     await tester.tap(
       find.descendant(
-        of: find.byType(KeystoneSigningModal),
+        of: find.byType(AirgappedSigningModal),
         matching: find.text('Cancel'),
       ),
     );
     await _flushRealAsync(tester);
     await tester.pumpAndSettle();
 
-    expect(find.byType(KeystoneSigningModal), findsNothing);
+    expect(find.byType(AirgappedSigningModal), findsNothing);
     expect(find.text('Review send'), findsOneWidget);
     expect(container.read(externalActionGuardProvider).activeHoldCount, 1);
     await tester.tap(find.text('Cancel'));
@@ -2855,7 +2916,7 @@ void main() {
     await _flushRealAsync(tester);
     await tester.tap(
       find.descendant(
-        of: find.byType(KeystoneSigningModal),
+        of: find.byType(AirgappedSigningModal),
         matching: find.text('Cancel'),
       ),
     );
@@ -3135,7 +3196,7 @@ void main() {
     await tester.pump();
     await tester.tap(
       find.descendant(
-        of: find.byType(KeystoneSigningModal),
+        of: find.byType(AirgappedSigningModal),
         matching: find.text('Cancel'),
       ),
     );
@@ -3144,7 +3205,7 @@ void main() {
 
     expect(find.text('send-route'), findsNothing);
     expect(find.text('Review send'), findsOneWidget);
-    expect(find.byType(KeystoneSigningModal), findsNothing);
+    expect(find.byType(AirgappedSigningModal), findsNothing);
     expect(rustApi.discardCalls, hasLength(1));
     expect(rustApi.createPcztCalls, 0);
   });
@@ -3167,7 +3228,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('keystone-scan-route'));
       await tester.pumpAndSettle();
-      expect(find.byType(KeystoneSigningModal), findsOneWidget);
+      expect(find.byType(AirgappedSigningModal), findsOneWidget);
       expect(find.text('Get signature'), findsOneWidget);
       expect(rustApi.discardCalls, isEmpty);
       expect(rustApi.createPcztCalls, 1);
@@ -3191,7 +3252,7 @@ void main() {
       await tester.pump();
       await tester.tap(
         find.descendant(
-          of: find.byType(KeystoneSigningModal),
+          of: find.byType(AirgappedSigningModal),
           matching: find.text('Cancel'),
         ),
       );
@@ -3202,7 +3263,7 @@ void main() {
       expect(rustApi.discardCalls, hasLength(1));
       expect(
         tester
-            .widget<KeystoneSigningModal>(find.byType(KeystoneSigningModal))
+            .widget<AirgappedSigningModal>(find.byType(AirgappedSigningModal))
             .onPrimary,
         isNull,
       );
@@ -3211,7 +3272,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('send-route'), findsNothing);
       expect(find.text('Review send'), findsOneWidget);
-      expect(find.byType(KeystoneSigningModal), findsNothing);
+      expect(find.byType(AirgappedSigningModal), findsNothing);
     },
   );
 
@@ -3239,7 +3300,7 @@ void main() {
       await tester.pump();
       await _flushRealAsync(tester);
       expect(extras, isEmpty);
-      expect(find.byType(KeystoneSigningModal), findsOneWidget);
+      expect(find.byType(AirgappedSigningModal), findsOneWidget);
       // Without a Material the text falls back to the debug underline.
       final title = tester.widget<RichText>(
         find.descendant(
@@ -3332,7 +3393,7 @@ void main() {
 
       await tester.tap(
         find.descendant(
-          of: find.byType(KeystoneSigningModal),
+          of: find.byType(AirgappedSigningModal),
           matching: find.text('Cancel'),
         ),
       );
@@ -3341,7 +3402,7 @@ void main() {
 
       expect(find.text('send-route'), findsNothing);
       expect(find.text('Review send'), findsOneWidget);
-      expect(find.byType(KeystoneSigningModal), findsNothing);
+      expect(find.byType(AirgappedSigningModal), findsNothing);
       // createPcztFromProposal consumes the replayable proposal but retains
       // its owner-scoped DB input lock until the hardware flow finishes.
       expect(rustApi.discardCalls, [(BigInt.one, 'test-send-flow')]);
@@ -3651,6 +3712,7 @@ AppBootstrapState _bootstrap({
   bool isHardware = false,
   bool secondAccount = false,
   HardwareSignerKind? hardwareSignerKind,
+  int? zip32AccountIndex,
 }) {
   return AppBootstrapState(
     initialLocation: '/send/review',
@@ -3662,6 +3724,7 @@ AppBootstrapState _bootstrap({
           order: 0,
           isHardware: isHardware,
           hardwareSignerKind: hardwareSignerKind,
+          zip32AccountIndex: zip32AccountIndex,
         ),
         if (secondAccount)
           const AccountInfo(uuid: 'account-b', name: 'Account B', order: 1),

@@ -6622,6 +6622,19 @@
       }
     }
   },
+  "migrationMobileOptionsSubtitleVault": "Private migration is not available for Vizor Vault accounts. Choose Immediate to continue.",
+  "@migrationMobileOptionsSubtitleVault": {
+    "description": "Subtitle of the migration options screen for a Vizor Vault account. Immediate is the name of the fast option."
+  },
+  "migrationMobileOptionsSubtitleVaultRest": "{amount} ZEC is still in Orchard. Private migration is not available for Vizor Vault accounts. Choose Immediate to continue.",
+  "@migrationMobileOptionsSubtitleVaultRest": {
+    "description": "Subtitle of the migration options screen for a Vizor Vault account when part of the balance is already migrated. Immediate is the name of the fast option. {amount} is the remaining Orchard balance without the ZEC unit.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "migrationMobileOptionsTitle": "Choose How to Migrate",
   "@migrationMobileOptionsTitle": {
     "description": "Title-case heading of the migration options screen where the user picks Private or Immediate migration."
@@ -7182,6 +7195,10 @@
   "migrationOptionPrivateLedger": "Not available for Ledger accounts.",
   "@migrationOptionPrivateLedger": {
     "description": "Shown instead of the private option description for Ledger accounts."
+  },
+  "migrationOptionPrivateVault": "Not available for Vizor Vault accounts.",
+  "@migrationOptionPrivateVault": {
+    "description": "Shown instead of the private option description for Vizor Vault accounts."
   },
   "migrationOptionRecommended": "Recommended",
   "@migrationOptionRecommended": {
@@ -9723,6 +9740,14 @@
   "@paymentLinkBatchRejectedNotOneTransaction": {
     "description": "Shown when a Gift Card group would need more than one funding transaction. Nothing was sent."
   },
+  "paymentLinkBatchRejectedVaultSapling": "This group would spend older Sapling funds, which Vizor Vault can’t sign in a group. Try fewer cards or a smaller amount per card.",
+  "@paymentLinkBatchRejectedVaultSapling": {
+    "description": "Shown when a Gift Card group cannot be funded from a Vizor Vault account because it would spend Sapling funds. Nothing was sent."
+  },
+  "paymentLinkBatchRejectedVaultTooLarge": "This group is too large for Vizor Vault to sign at once. Try fewer cards or a smaller amount per card.",
+  "@paymentLinkBatchRejectedVaultTooLarge": {
+    "description": "Shown when a Gift Card group needs more inputs or outputs than one Vizor Vault signing request carries. Nothing was sent."
+  },
   "paymentLinkBatchRemoveCard": "Remove a card",
   "@paymentLinkBatchRemoveCard": {
     "description": "Screen reader label of the button that decreases the number of cards in a batch."
@@ -11963,6 +11988,42 @@
   "@receiveTransparentAddressLoadFailed": {
     "description": "Summary line of the inline Receive error when the transparent address could not be read; a technical details line follows."
   },
+  "receiveVaultInstructions": "In Vizor Vault, tap Connect Vizor Wallet, select Shielded + Quantum-Safe keys, then tap Show QR.",
+  "@receiveVaultInstructions": {
+    "description": "[security] First step for sharing public keys. Keep the English Vault control names."
+  },
+  "receiveVaultKeyBody": "Vizor needs a public key from Vizor Vault to show your vault address.",
+  "@receiveVaultKeyBody": {
+    "description": "[security] Explanation in place of the post-quantum address QR."
+  },
+  "receiveVaultKeyScan": "Scan account QR",
+  "@receiveVaultKeyScan": {
+    "description": "[security] Accessibility hint for the public key action."
+  },
+  "receiveVaultKeyTitle": "Set up your address",
+  "@receiveVaultKeyTitle": {
+    "description": "[security] Title in place of the post-quantum address QR."
+  },
+  "receiveVaultOpenCamera": "Open camera",
+  "@receiveVaultOpenCamera": {
+    "description": "[security] Open the account QR camera after the user reviews the steps."
+  },
+  "receiveVaultRequestTitle": "Share a public key",
+  "@receiveVaultRequestTitle": {
+    "description": "[security] Title of the desktop public key sharing dialog."
+  },
+  "receiveVaultScanWithVizor": "Scan with Vizor",
+  "@receiveVaultScanWithVizor": {
+    "description": "[security] Second step on the desktop wallet."
+  },
+  "receiveVaultShareKeys": "Share public key",
+  "@receiveVaultShareKeys": {
+    "description": "[security] Primary action replacing Copy address until the account has public keys."
+  },
+  "receiveVaultShowQr": "Show QR in Vizor Vault",
+  "@receiveVaultShowQr": {
+    "description": "[security] Heading for the first step on the signer."
+  },
   "saplingMigrationBody": "Your {amount} is currently in Sapling. The pool no longer takes new funds, and withdrawals may be paused soon, so your balance leaves it out. You'll review the migration plan before any funds move.",
   "@saplingMigrationBody": {
     "description": "[security] Body of the introduction to moving funds out of the Sapling pool. Since NU8 nothing can enter the pool; a pause of withdrawals is proposed, not certain. {amount} includes the ticker.",
@@ -13875,9 +13936,9 @@
   "@settingsNearSwapPrivacyCheckingPastSwaps": {
     "description": "Progress line with a loader under the Enhance swap privacy setting while the wallet looks for past one-time swap payments."
   },
-  "settingsNearSwapPrivacyHardware": "Not available for hardware wallet accounts. Their swaps use regular Zcash addresses.",
+  "settingsNearSwapPrivacyHardware": "Not available for this account. Its swaps use regular Zcash addresses.",
   "@settingsNearSwapPrivacyHardware": {
-    "description": "Subtitle under the Enhance swap privacy setting while a hardware wallet account is active."
+    "description": "Subtitle under Enhance swap privacy when the active account cannot spend one-time notes."
   },
   "settingsNearSwapPrivacyInfoChangesBody": "Swaps that send ZEC are paid from your Ironwood balance only. A swap can take a few minutes to prepare while Vizor checks its address's history.",
   "@settingsNearSwapPrivacyInfoChangesBody": {
@@ -13891,7 +13952,7 @@
   "@settingsNearSwapPrivacyInfoLead": {
     "description": "[security] First paragraph of the Enhance swap privacy explanation, opened from Learn more in Settings. NEAR Intents is a brand name."
   },
-  "settingsNearSwapPrivacyInfoLimitsBody": "It keeps these addresses from being tied to your wallet; it doesn't change how your funds are secured. Addresses you enter yourself, like an Ethereum address you reuse, can still link your swaps. Hardware wallet accounts use regular addresses.",
+  "settingsNearSwapPrivacyInfoLimitsBody": "It keeps these addresses from being tied to your wallet; it doesn't change how your funds are secured. Addresses you enter yourself, like an Ethereum address you reuse, can still link your swaps. Keystone and Ledger accounts use regular addresses.",
   "@settingsNearSwapPrivacyInfoLimitsBody": {
     "description": "[security] Body of the \"What it doesn't cover\" section of the Enhance swap privacy explanation. Ethereum is a brand name."
   },
@@ -14909,6 +14970,10 @@
   "sidebarShowBalance": "Show balance",
   "@sidebarShowBalance": {
     "description": "Screen-reader label of the sidebar button that shows hidden amounts."
+  },
+  "signerComingToVault": "This feature is coming to Vizor Vault.",
+  "@signerComingToVault": {
+    "description": "[security] Toast or error shown when a Vizor Vault account opens a feature Vizor cannot sign with Vault yet, such as swaps, gift cards or voting."
   },
   "swapActionAddRecipientAddress": "Add recipient address",
   "@swapActionAddRecipientAddress": {
@@ -16282,6 +16347,10 @@
   "@swapSignZecDeposit": {
     "description": "Title of the mobile signing screens for the ZEC deposit of a swap."
   },
+  "swapSignerUnavailable": "This account’s signer is unavailable.",
+  "@swapSignerUnavailable": {
+    "description": "[security] Error on the Swap or Pay composer, or on a swap's status, when the account's signer cannot sign the ZEC deposit at all (an unrecognized signer, or a Vizor Vault account this wallet cannot sign with on this network)."
+  },
   "swapSlippageCustom": "Custom",
   "@swapSlippageCustom": {
     "description": "Label of the custom slippage input option in the slippage modal."
@@ -16686,6 +16755,314 @@
   "@updateRestart": {
     "description": "Button that restarts Vizor to apply a downloaded update."
   },
+  "vaultAddQuantumSafe": "Add Quantum-Safe",
+  "@vaultAddQuantumSafe": {
+    "description": "[security] Title and button of the screen that adds Quantum-Safe to an existing Vizor Vault account after its account QR is scanned again."
+  },
+  "vaultAddQuantumSafeHint": "Vizor can then show this account's Quantum-Safe address and find payments to it.",
+  "@vaultAddQuantumSafeHint": {
+    "description": "[security] Under the Adding section of the Add Quantum-Safe screen."
+  },
+  "vaultAddingSection": "Adding",
+  "@vaultAddingSection": {
+    "description": "[security] Section heading on the Add Quantum-Safe screen, above what the account QR adds."
+  },
+  "vaultAllowCameraAccessInSettingsThenTry": "Allow camera access in Settings, then try again.",
+  "@vaultAllowCameraAccessInSettingsThenTry": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultAnimatedVaultSigningRequestQR": "Animated Vizor Vault signing request QR",
+  "@vaultAnimatedVaultSigningRequestQR": {
+    "description": "[security] Accessibility label for the rotating request QR."
+  },
+  "vaultBackToReview": "Back to review",
+  "@vaultBackToReview": {
+    "description": "[security] Button dismissing a Vault signing camera error and returning to payment review."
+  },
+  "vaultBetaEnabled": "Vizor Vault beta enabled.",
+  "@vaultBetaEnabled": {
+    "description": "Toast on the welcome screen after repeated taps enable the Vizor Vault beta import option."
+  },
+  "vaultCameraAccessIsOff": "Camera access is off",
+  "@vaultCameraAccessIsOff": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the heading or action label in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultCameraCleanupFailedCloseAndReopenVizor": "Camera cleanup failed. Close and reopen Vizor.",
+  "@vaultCameraCleanupFailedCloseAndReopenVizor": {
+    "description": "[security] On the Vault payment review or signing flow surface, the status or error body in vault_multiple_recipient_send_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultCameraPermissionHint": "Allow camera access if prompted. Vizor needs it to scan the signed QR.",
+  "@vaultCameraPermissionHint": {
+    "description": "[security] Shown while the camera starts for a signed Vault response, including a possible system permission prompt."
+  },
+  "vaultCheckScreenTimeOrDeviceManagementSettings": "Check Screen Time or device management settings.",
+  "@vaultCheckScreenTimeOrDeviceManagementSettings": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultCheckThatACameraIsConnectedAnd": "Check that a camera is connected and not in use, then try again.",
+  "@vaultCheckThatACameraIsConnectedAnd": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultCheckWhatVizorCanSee": "Check what Vizor can see",
+  "@vaultCheckWhatVizorCanSee": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the heading or action label in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultChooseANameAndPictureForThis": "Choose a name and picture for this Vizor device.",
+  "@vaultChooseANameAndPictureForThis": {
+    "description": "On the wallet connection or import surface, the supporting text in mobile_customise_account_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultCloseOtherAppsUsingTheCameraThen": "Close other apps using the camera, then try again.",
+  "@vaultCloseOtherAppsUsingTheCameraThen": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultConfirmWithVizorVault": "Confirm with Vault",
+  "@vaultConfirmWithVizorVault": {
+    "description": "[security] Button on the Send review that opens Vault signing."
+  },
+  "vaultConnectVizorVault": "Connect Vizor Vault",
+  "@vaultConnectVizorVault": {
+    "description": "On the wallet connection or import surface, the heading in mobile_method_selection_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultConnectedSection": "Connected",
+  "@vaultConnectedSection": {
+    "description": "[security] Section heading on the Vault found screen, above what the account QR connects."
+  },
+  "vaultConnectingAccount": "Connecting account...",
+  "@vaultConnectingAccount": {
+    "description": "On the wallet connection or import surface, the status or error body in mobile_customise_account_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultCouldNotCheckThisAccountStartA": "Could not check this account. Start a new scan.",
+  "@vaultCouldNotCheckThisAccountStartA": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultCouldNotConnectThisAccountTryAgain": "Could not connect this account. Try again.",
+  "@vaultCouldNotConnectThisAccountTryAgain": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultCouldNotFinishThePreviousScanTry": "Could not finish the previous scan. Try again to close it.",
+  "@vaultCouldNotFinishThePreviousScanTry": {
+    "description": "[security] On the Vizor Vault account connection surface, the error body in vault_account_scan_controller; retain the existing English meaning and punctuation."
+  },
+  "vaultCouldNotOpenTheAccountTryAgain": "Could not open the account. Try again.",
+  "@vaultCouldNotOpenTheAccountTryAgain": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultCouldNotReadThisAccountQRStart": "Could not read this account QR. Start a new scan.",
+  "@vaultCouldNotReadThisAccountQRStart": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_controller; retain the existing English meaning and punctuation."
+  },
+  "vaultCouldNotReadThisResponseTryAgain": "Could not read this response. Try again to start a new scan.",
+  "@vaultCouldNotReadThisResponseTryAgain": {
+    "description": "[security] Error when the signed response cannot be read."
+  },
+  "vaultCouldNotScanThisAccountTryAgain": "Could not scan this account. Try again.",
+  "@vaultCouldNotScanThisAccountTryAgain": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultCouldNotShowTheSigningRequestGo": "Could not show the signing request. Go back and try again.",
+  "@vaultCouldNotShowTheSigningRequestGo": {
+    "description": "[security] Error preparing the signing request."
+  },
+  "vaultCouldNotStartScanningTryAgain": "Could not start scanning. Try again.",
+  "@vaultCouldNotStartScanningTryAgain": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultCouldNotStartTheScannerTryAgain": "Could not start the scanner. Try again.",
+  "@vaultCouldNotStartTheScannerTryAgain": {
+    "description": "[security] On the Vizor Vault account connection surface, the error body in vault_account_scan_controller; retain the existing English meaning and punctuation."
+  },
+  "vaultFoundSeeBody": "Balance, activity and messages",
+  "@vaultFoundSeeBody": {
+    "description": "[security] On the screen after a Vizor Vault's account QR is scanned, what Vizor can see once the vault is connected. Under vaultFoundSeeTitle."
+  },
+  "vaultFoundSeeTitle": "Vizor can see",
+  "@vaultFoundSeeTitle": {
+    "description": "[security] On the screen after a Vizor Vault's account QR is scanned, the heading over what Vizor can see, vaultFoundSeeBody."
+  },
+  "vaultFoundSendBody": "You approve every payment there",
+  "@vaultFoundSendBody": {
+    "description": "[security] On the screen after a Vizor Vault's account QR is scanned, under vaultFoundSendTitle. \"There\" is the Vizor Vault app."
+  },
+  "vaultFoundSendTitle": "Only Vizor Vault can send",
+  "@vaultFoundSendTitle": {
+    "description": "[security] On the screen after a Vizor Vault's account QR is scanned, the heading that says Vizor cannot send from this account on its own."
+  },
+  "vaultFoundTitle": "Vault found",
+  "@vaultFoundTitle": {
+    "description": "Title of the screen after a Vizor Vault's account QR is scanned. The card below shows the vault."
+  },
+  "vaultIntroQuantumSafeStep": "Keep Shielded + Quantum-Safe keys selected or choose Shielded only. Tap Show QR.",
+  "@vaultIntroQuantumSafeStep": {
+    "description": "[security] Step on the Connect Vizor Vault intro, under On Vizor Vault. Keep the English Vault options Shielded + Quantum-Safe keys and Shielded only, and the Show QR button label."
+  },
+  "vaultKeysStayOnAnotherPhone": "Keys stay on another phone.",
+  "@vaultKeysStayOnAnotherPhone": {
+    "description": "[security] On the wallet connection or import surface, the explanatory text in mobile_method_selection_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultNameInVizor": "Name in Vizor",
+  "@vaultNameInVizor": {
+    "description": "On the wallet connection or import surface, the heading or action label in mobile_customise_account_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultNameThisAccountInVizor": "Name this account in Vizor",
+  "@vaultNameThisAccountInVizor": {
+    "description": "On the wallet connection or import surface, the heading in mobile_customise_account_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultOnVizorVault": "On Vizor Vault",
+  "@vaultOnVizorVault": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the heading or action label in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultOnVizorVaultOpenConnectAWallet": "On Vizor Vault, open Connect wallet, then scan that QR.",
+  "@vaultOnVizorVaultOpenConnectAWallet": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_controller; retain the existing English meaning and punctuation. “Connect wallet” names an English control on Vizor Vault; keep that control name recognizable."
+  },
+  "vaultOpenAccount": "Open account",
+  "@vaultOpenAccount": {
+    "description": "[security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultPaymentRequestTooLarge": "This payment is too large for one QR request. Go back and try a smaller amount.",
+  "@vaultPaymentRequestTooLarge": {
+    "description": "Shown when a Vault payment cannot fit the selected QR profile."
+  },
+  "vaultPaymentRequestTooLargeTitle": "QR request too large",
+  "@vaultPaymentRequestTooLargeTitle": {
+    "description": "Title when a Vault payment exceeds the QR capacity."
+  },
+  "vaultPrepareYourVizorVault": "Prepare your Vizor Vault",
+  "@vaultPrepareYourVizorVault": {
+    "description": "[security] On the Vizor Vault account connection surface, the supporting text in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultPreparingCamera": "Preparing camera…",
+  "@vaultPreparingCamera": {
+    "description": "[security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultQuantumSafeAccountMismatch": "This QR is for a different account. Scan the QR for this Vault account.",
+  "@vaultQuantumSafeAccountMismatch": {
+    "description": "[security] Account QR scan error when adding Quantum-Safe to an existing Vault account and the scanned account does not match."
+  },
+  "vaultQuantumSafeAdded": "Quantum-Safe added",
+  "@vaultQuantumSafeAdded": {
+    "description": "[security] Toast after Quantum-Safe is added to an existing Vizor Vault account."
+  },
+  "vaultQuantumSafeKeysDiffer": "This QR's Quantum-Safe keys don't match this account in Vizor.",
+  "@vaultQuantumSafeKeysDiffer": {
+    "description": "[security] Error when a rescanned Vizor Vault account QR carries Quantum-Safe keys that differ from the ones Vizor stores. Vizor keeps its stored keys."
+  },
+  "vaultQuantumSafeLabel": "Quantum-Safe",
+  "@vaultQuantumSafeLabel": {
+    "description": "[security] Transparent Quantum-Safe key row on Vault account review and upgrade."
+  },
+  "vaultQuantumSafeLaterHint": "You can add Quantum-Safe later from Receive.",
+  "@vaultQuantumSafeLaterHint": {
+    "description": "[security] Under the Connected section of the Vault found screen, when the account QR has no Quantum-Safe keys."
+  },
+  "vaultQuantumSafePublic": "Payments to Quantum-Safe addresses are public on chain.",
+  "@vaultQuantumSafePublic": {
+    "description": "[security] Note under the Quantum-Safe line of the Connected or Adding section."
+  },
+  "vaultQuantumSafeSigningGuidance": "Check the payment in Vizor Vault before signing. For 6 or more inputs, consider combining 3–5 at a time first to make scanning easier.",
+  "@vaultQuantumSafeSigningGuidance": {
+    "description": "[security] Vault signing request guidance for payments spending Quantum-Safe inputs."
+  },
+  "vaultResponseExpired": "This payment expired. The signed response was discarded. Signing again with the same funds can link the two transactions.",
+  "@vaultResponseExpired": {
+    "description": "[security] Vault QR signing warning about linking transactions when signing again after expiry."
+  },
+  "vaultScanAccountQR": "Scan Account QR",
+  "@vaultScanAccountQR": {
+    "description": "[security] On the Vizor Vault account connection surface, the heading or action label in vault_onboarding_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultScanTheAccountQR": "Scan the account QR",
+  "@vaultScanTheAccountQR": {
+    "description": "[security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultScanTheAccountQROnVizorVault": "Scan the account QR on Vizor Vault.",
+  "@vaultScanTheAccountQROnVizorVault": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultScanTheQROnVizorVault": "Point this camera at the signed QR shown in Vizor Vault.",
+  "@vaultScanTheQROnVizorVault": {
+    "description": "[security] Camera instructions for the signed response."
+  },
+  "vaultScanTheSignedResponse": "Scan the signed response",
+  "@vaultScanTheSignedResponse": {
+    "description": "[security] Button and title for scanning the signed response."
+  },
+  "vaultScanTheVizorVaultAccountQR": "Scan the Vizor Vault account QR",
+  "@vaultScanTheVizorVaultAccountQR": {
+    "description": "[security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultScanWithVizorVault": "Scan with Vizor Vault",
+  "@vaultScanWithVizorVault": {
+    "description": "[security] Heading above the request QR."
+  },
+  "vaultScanningPausedStartANewScan": "Scanning paused. Start a new scan.",
+  "@vaultScanningPausedStartANewScan": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultScanningStoppedStartANewScan": "Scanning stopped. Start a new scan.",
+  "@vaultScanningStoppedStartANewScan": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultSelectCamera": "Select camera",
+  "@vaultSelectCamera": {
+    "description": "[security] On the Vizor Vault account connection surface, the control label in vault_scan_camera; retain the existing English meaning and punctuation."
+  },
+  "vaultSignerTransactionSigningIsNotAvailable": "Vizor Vault cannot sign this transaction.",
+  "@vaultSignerTransactionSigningIsNotAvailable": {
+    "description": "[security] On the Vault payment review or signing flow surface, the status or error body in vault_send_error_copy; retain the existing English meaning and punctuation."
+  },
+  "vaultStartNewScan": "Start new scan",
+  "@vaultStartNewScan": {
+    "description": "[security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultTapConnectAWalletApp": "Tap Connect wallet.",
+  "@vaultTapConnectAWalletApp": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation. “Connect wallet” names an English control on Vizor Vault; keep that control name recognizable."
+  },
+  "vaultTheNetworkChangedScanTheAccountQR": "The network changed. Scan the account QR on Vizor Vault again.",
+  "@vaultTheNetworkChangedScanTheAccountQR": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultThisAccountIsAlreadyInVizor": "This account is already in Vizor.",
+  "@vaultThisAccountIsAlreadyInVizor": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultThisAccountSSignerIsUnavailable": "This account’s signer is unavailable.",
+  "@vaultThisAccountSSignerIsUnavailable": {
+    "description": "[security] On the Vault payment review or signing flow surface, the status or error body in vault_send_error_copy; retain the existing English meaning and punctuation."
+  },
+  "vaultThisQRExceedsTheAccountScanLimit": "This QR exceeds the account scan limit. Start a new scan.",
+  "@vaultThisQRExceedsTheAccountScanLimit": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_controller; retain the existing English meaning and punctuation."
+  },
+  "vaultThisWalletNetworkDoesNotSupportVizor": "This wallet network does not support Vizor Vault.",
+  "@vaultThisWalletNetworkDoesNotSupportVizor": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultUpdateVizorToReadThisQR": "Update Vizor to read this QR.",
+  "@vaultUpdateVizorToReadThisQR": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing; retain the existing English meaning and punctuation."
+  },
+  "vaultUseTheSameNetworkInVizorAnd": "Use the same network in Vizor and Vizor Vault, then scan again.",
+  "@vaultUseTheSameNetworkInVizorAnd": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_controller; retain the existing English meaning and punctuation."
+  },
+  "vaultVizorGetsViewingAccessToThisAccount": "Vizor gets viewing access to this account's activity, amounts and memos. Signing keys stay in Vizor Vault.",
+  "@vaultVizorGetsViewingAccessToThisAccount": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultVizorVaultWillShowTheSameTransaction": "Use Vizor Vault to scan this QR. Check the payment details there before signing.",
+  "@vaultVizorVaultWillShowTheSameTransaction": {
+    "description": "[security] Explain the review on the offline signer."
+  },
+  "vaultWaitingForTheAccountQR": "Waiting for the account QR",
+  "@vaultWaitingForTheAccountQR": {
+    "description": "[security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultZcashTestnet": "Zcash testnet",
+  "@vaultZcashTestnet": {
+    "description": "[security] On the Vizor Vault account connection surface, the heading or action label in vault_account_summary; retain the existing English meaning and punctuation."
+  },
   "votingActionRetryEligibility": "Retry eligibility",
   "@votingActionRetryEligibility": {
     "description": "Label of the bottom button that re-checks whether the account may vote."
@@ -16730,10 +17107,6 @@
   "@votingBallotDelivered": {
     "description": "All votes reached their delivery targets and the immediate share is confirmed. Other confirmations can arrive while Vizor is closed."
   },
-  "votingBallotReplicating": "Servers received your votes. Keep Vizor open to finish delivery",
-  "@votingBallotReplicating": {
-    "description": "Servers acknowledged every vote but some still need additional copies."
-  },
   "votingBallotDelivering": "Delivering your responses",
   "@votingBallotDelivering": {
     "description": "Detail under the casting step while vote shares are delivered to the voting servers."
@@ -16745,6 +17118,10 @@
   "votingBallotPreparing": "Preparing your ballot",
   "@votingBallotPreparing": {
     "description": "Detail under the casting step while the ballot is being prepared."
+  },
+  "votingBallotReplicating": "Servers received your votes. Keep Vizor open to finish delivery",
+  "@votingBallotReplicating": {
+    "description": "Servers acknowledged every vote but some still need additional copies."
   },
   "votingBallotWaitingChain": "Waiting for chain confirmation",
   "@votingBallotWaitingChain": {
@@ -18040,6 +18417,10 @@
   "@votingStepSigningLedger": {
     "description": "Step label of the voting progress list while signing on a Ledger."
   },
+  "votingStepSigningVault": "Signing with Vizor Vault",
+  "@votingStepSigningVault": {
+    "description": "Voting delegation signing step."
+  },
   "votingSubmissionInProgress": "Vote submission is still running. Wait for it to finish before removing an account or resetting the wallet.",
   "@votingSubmissionInProgress": {
     "description": "[security] Toast shown when the user tries to remove an account or reset the wallet while a vote is still being submitted."
@@ -18124,6 +18505,30 @@
   "votingUseSignedBundles": "Skip and use signed bundles only",
   "@votingUseSignedBundles": {
     "description": "[security] Secondary desktop voting action that confirms dropping unsigned bundles and reduces voting power."
+  },
+  "votingVaultClosed": "Vizor Vault signing closed. Retry to continue from the saved signatures.",
+  "@votingVaultClosed": {
+    "description": "Cancelled voting delegation, before submission."
+  },
+  "votingVaultConflict": "This signature conflicts with saved voting data. Return to voting and check the round.",
+  "@votingVaultConflict": {
+    "description": "[security] A signature no longer matches the stored delegation."
+  },
+  "votingVaultInstructions": "Check the voting round and voting power in Vizor Vault before signing.",
+  "@votingVaultInstructions": {
+    "description": "[security] Review guidance before signing a voting delegation."
+  },
+  "votingVaultRoundName": "Vizor Vault can’t display this voting round’s name. Choose another round.",
+  "@votingVaultRoundName": {
+    "description": "[security] Round name failed Vault validation before voting."
+  },
+  "votingVaultSaveFailed": "Couldn’t save the voting signatures. Retry to check which bundles still need signing.",
+  "@votingVaultSaveFailed": {
+    "description": "[security] Voting signature storage failed."
+  },
+  "votingVaultSaved": "You can submit with just the signatures already saved from Vizor Vault.",
+  "@votingVaultSaved": {
+    "description": "[security] Confirmation before discarding unsigned voting bundles."
   },
   "votingViewLess": "View less",
   "@votingViewLess": {
@@ -18460,5 +18865,41 @@
   "windowsUpdateTorRouteUnavailable": "The software updater is not connected to Tor. Retry updates in Settings, or turn off Tor and try again.",
   "@windowsUpdateTorRouteUnavailable": {
     "description": "Error shown when a software update cannot start because the updater has no Tor connection."
+  },
+  "zecReceiveVaultConnect": "Connect Vizor Wallet",
+  "@zecReceiveVaultConnect": {
+    "description": "[security] Mobile Receive. Keep this Vizor Vault home button in English in every language."
+  },
+  "zecReceiveVaultKeys": "Shielded + Quantum-Safe keys",
+  "@zecReceiveVaultKeys": {
+    "description": "[security] Mobile Receive. Keep this Vizor Vault account QR option in English in every language."
+  },
+  "zecReceiveVaultScanMobile": "Tap {action}, then scan the account QR in Vizor Vault.",
+  "@zecReceiveVaultScanMobile": {
+    "description": "[security] Receive ZEC. Second mobile Vault step. {action} is the Open camera button.",
+    "placeholders": {
+      "action": {
+        "type": "String"
+      }
+    }
+  },
+  "zecReceiveVaultShowQr": "Show QR",
+  "@zecReceiveVaultShowQr": {
+    "description": "[security] Mobile Receive. Keep this Vizor Vault button that shows the account QR in English in every language."
+  },
+  "zecReceiveVaultShowQrMobile": "Tap {connect}, select {keys}, then tap {showQr}.",
+  "@zecReceiveVaultShowQrMobile": {
+    "description": "[security] Receive ZEC. First mobile Vault step. The three placeholders are the English controls in Vizor Vault.",
+    "placeholders": {
+      "connect": {
+        "type": "String"
+      },
+      "keys": {
+        "type": "String"
+      },
+      "showQr": {
+        "type": "String"
+      }
+    }
   }
 }

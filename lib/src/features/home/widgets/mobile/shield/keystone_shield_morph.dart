@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
 
 import '../../../../address_scan/widgets/mobile_scan_viewfinder_geometry.dart';
-import '../../../../keystone/services/keystone_qr_encoder.dart';
+import '../../../../airgapped_signing/services/airgapped_qr_encoder.dart';
 import '../../../../keystone/services/keystone_qr_grid.dart';
 import '../../../../keystone/services/keystone_qr_sizing.dart';
 import '../../../../keystone/widgets/keystone_pczt_qr_stage.dart'
@@ -42,7 +42,7 @@ class KeystoneShieldQrFrames {
   final Map<int, QrImage> _frames = {};
 
   QrImage frame(int index) =>
-      _frames[index] ??= encodeKeystoneQrImage(parts[index]);
+      _frames[index] ??= encodeAirgappedQrImage(parts[index]);
 
   /// Particles fill the white surface, leaving the dark QR modules empty.
   List<ShieldParticleSample> whiteCells(int index, Rect bounds, double dpr) {

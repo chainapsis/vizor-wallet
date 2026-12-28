@@ -9,7 +9,7 @@ import 'wallet_pir_selection.dart';
 const _legacyPin =
     'f0b0d989892cbccc72c17e7de7530f754d5e0b0292f682109a1f3d88025a77f9';
 const _legacySource =
-    'https://valargroup.github.io/wallet-pir-config/pins/prod/'
+    'https://valargroup.github.io/wallet-pir-config/pins/prod/' // l10n-ignore: legacy configuration URL
     '$_legacyPin/static-wallet-pir-config.json?checksum=sha256:$_legacyPin';
 const _legacyScope =
     '404fe26609635196529219bd4354f65b09793ef577a18e1883aa0b838295cf9a';

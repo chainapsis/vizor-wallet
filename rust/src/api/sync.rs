@@ -132,6 +132,10 @@ pub enum ApiWalletErrorCode {
     PaymentLinkBatchLedgerSapling,
     /// A Gift Card group too large for a Ledger to sign.
     PaymentLinkBatchLedgerTooLarge,
+    /// A Gift Card group spending Sapling funds Vizor Vault does not sign.
+    PaymentLinkBatchVaultSapling,
+    /// A Gift Card group too large for one Vizor Vault request.
+    PaymentLinkBatchVaultTooLarge,
     /// A payment into Sapling after NU8, which consensus refuses. Retrying
     /// cannot help; the recipient needs another address.
     SaplingDepositAfterNu8,
@@ -207,6 +211,12 @@ impl From<WalletFailure> for ApiWalletError {
                 }
                 Some(FailureCode::PaymentLinkBatchLedgerTooLarge) => {
                     ApiWalletErrorCode::PaymentLinkBatchLedgerTooLarge
+                }
+                Some(FailureCode::PaymentLinkBatchVaultSapling) => {
+                    ApiWalletErrorCode::PaymentLinkBatchVaultSapling
+                }
+                Some(FailureCode::PaymentLinkBatchVaultTooLarge) => {
+                    ApiWalletErrorCode::PaymentLinkBatchVaultTooLarge
                 }
                 Some(FailureCode::QuantumSafeSignerLimit(_)) => {
                     ApiWalletErrorCode::QuantumSafeSignerLimit
@@ -1079,7 +1089,9 @@ pub struct AddressValidationResult {
 
 // ======================== Panic Guard ========================
 
-fn catch<T, E: From<String>>(f: impl FnOnce() -> Result<T, E> + panic::UnwindSafe) -> Result<T, E> {
+pub(super) fn catch<T, E: From<String>>(
+    f: impl FnOnce() -> Result<T, E> + panic::UnwindSafe,
+) -> Result<T, E> {
     match panic::catch_unwind(f) {
         Ok(result) => result,
         Err(e) => Err(super::panic_message(e.as_ref()).into()),
@@ -3806,6 +3818,26 @@ pub fn get_ledger_shielding_progress(
             input_limit: progress.input_limit,
             below_threshold: progress.below_threshold,
         })
+    })
+}
+
+/// Reserve the transparent inputs for prepare_vault_payment.
+pub fn propose_vault_shield(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    send_flow_id: String,
+) -> Result<u64, ApiWalletError> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        rt.block_on(wallet_sync::propose_vault_shield(
+            &db_path,
+            network,
+            &account_uuid,
+            &send_flow_id,
+        ))
+        .map_err(Into::into)
     })
 }
 
