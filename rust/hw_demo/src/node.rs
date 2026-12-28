@@ -22,10 +22,7 @@ use sapling_crypto::prover::mock::{MockOutputProver, MockSpendProver};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use zcash_primitives::transaction::{
-    v7::{
-        bonsai_joinsplit::{Kind, Transaction as JoinSplitTransaction},
-        Envelope,
-    },
+    v7::{bonsai_joinsplit::BonsaiJoinSplits, Envelope},
     Transaction,
 };
 use zcash_protocol::consensus::BranchId;
@@ -263,31 +260,29 @@ pub struct Mined {
 impl Mined {
     /// Reads the transaction `bytes`, with JoinSplits or of an older kind.
     fn read(bytes: &[u8]) -> Result<Self, String> {
-        let joinsplits = Envelope::read(bytes).ok();
-        let joinsplits = joinsplits.and_then(|tx| JoinSplitTransaction::parse(&tx).ok());
-        match joinsplits {
-            Some(tx) => Ok(Self::joinsplits(&tx)),
-            // Only transactions before v5 need the branch, and this chain has none but the
-            // genesis block's, which is the same on every branch.
-            None => Transaction::read(bytes, BranchId::Nu9)
-                .map(|tx| Self::actions(&tx))
-                .map_err(|error| format!("reading a mined transaction: {error}")),
-        }
+        let recovery = Envelope::read(bytes).and_then(Transaction::from_v7_envelope_with_recovery);
+        // Only transactions before v5 need the branch, and this chain has none but the genesis
+        // block's, which is the same on every branch.
+        let tx = recovery.or_else(|_| Transaction::read(bytes, BranchId::Nu9));
+        let tx = tx.map_err(|error| format!("reading a mined transaction: {error}"))?;
+        Ok(match tx.bonsai_joinsplits() {
+            Some(bundle) => Self::joinsplits(&tx, bundle),
+            None => Self::actions(&tx),
+        })
     }
 
-    /// What a key switch or a payment after it changes.
-    fn joinsplits(tx: &JoinSplitTransaction) -> Self {
-        let effects = tx.effects();
+    /// What a key switch or a payment after it changes, whose JoinSplits are in `bundle`.
+    fn joinsplits(tx: &Transaction, bundle: &BonsaiJoinSplits) -> Self {
         let mut mined = Self {
-            txid: H32(*effects.txid().as_ref()),
+            txid: H32(*tx.txid().as_ref()),
             ..Self::default()
         };
-        if let Kind::KeySwitch { orchard, .. } = effects.kind() {
-            let nullifiers = orchard.iter().flat_map(|spend| spend.nullifiers);
+        if let Some(orchard) = tx.orchard_key_switch() {
+            let nullifiers = orchard.spends().iter().flat_map(|spend| spend.nullifiers);
             mined.orchard_nullifiers = nullifiers.map(|nf| H32(nf.to_bytes())).collect();
         }
-        let mut payloads = effects.payloads().iter();
-        for joinsplit in effects.joinsplits() {
+        let mut payloads = bundle.payloads().iter();
+        for joinsplit in bundle.joinsplits() {
             let nullifiers = joinsplit.nullifiers.iter().map(|nf| H32(nf.to_bytes()));
             for (rho, output) in nullifiers.clone().zip(&joinsplit.outputs) {
                 let payload = payloads.next().expect("each output has a payload").clone();

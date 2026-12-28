@@ -18,14 +18,14 @@ use orchard::{
     Address, Note, NoteVersion,
 };
 
-use zpq_blake2_160::lite::PUBLIC_KEY_BYTES;
+use zpq_blake2_144::PUBLIC_KEY_BYTES;
 
 use crate::tx::{Memo, Size};
 
 /// Every payload starts with these bytes and a version. A Keystone routes the
 /// demo's requests by them.
 pub const MAGIC: &[u8; 4] = b"HWKS";
-const VERSION: u8 = 11;
+const VERSION: u8 = 12;
 
 const EXPORT_REQUEST: u8 = 1;
 const EXPORT_RESPONSE: u8 = 2;

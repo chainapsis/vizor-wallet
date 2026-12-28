@@ -19,7 +19,7 @@ use orchard::{
 use serde::{Deserialize, Serialize};
 use zcash_note_encryption::try_compact_note_decryption;
 use zcash_primitives::transaction::v7::bonsai_joinsplit::minimum_fee;
-use zpq_blake2_160::lite::PUBLIC_KEY_BYTES;
+use zpq_blake2_144::PUBLIC_KEY_BYTES;
 
 use crate::{
     chain::Chain,
@@ -601,6 +601,9 @@ impl Phone {
         inputs: Vec<OwnedNote>,
         recipient: Address,
     ) -> Result<Prepared, String> {
+        if inputs.is_empty() {
+            return Err("no notes to spend".into());
+        }
         let fvk = self.new_fvk()?;
         let sizes = inputs.chunks(LARGEST);
         let sizes = sizes.map(|inputs| payment_size(inputs.len()));

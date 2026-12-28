@@ -98,7 +98,7 @@ const PARTS: &[Part] = &[
     Part {
         name: "Old Orchard notes ZKP",
         real: true,
-        detail: "KeySwitchOrchardKey from zakura-core/common's adam/orchard-key-switch branch: a proof that spends up to ten notes of the closed Orchard pool with the viewing key, opening the same public C. The key switch's one authorization proof covers it too. Its digest isn't pinned yet, because the spec hasn't settled its tree or its number of inputs.",
+        detail: "KeySwitchOrchardKey from zakura-core/common: a proof that spends up to ten notes of the closed Orchard pool with the viewing key, opening the same public C. The key switch's one authorization proof covers it too. Its digest isn't pinned yet, because the spec hasn't settled its tree or its number of inputs.",
     },
     Part {
         name: "Payment JoinSplit ZKP",
@@ -113,7 +113,7 @@ const PARTS: &[Part] = &[
     Part {
         name: "Bonsai signature",
         real: true,
-        detail: "The v2 profile of zpq-blake2-160 (W375), regular signing mode, from its 0.5.0-alpha.1 release, which calls it lite.",
+        detail: "The Bonsai Lite profile, regular signing mode, from the 0.1.0-alpha.1 release of zpq-blake2-144.",
     },
     Part {
         name: "Notes, nullifiers and keys",
@@ -143,7 +143,7 @@ const PARTS: &[Part] = &[
     Part {
         name: "Hardware wallet",
         real: true,
-        detail: "A ForgeBox, the Keystone 3 open hardware, on the valargroup/keystone3-firmware hardware wallet key switch branch. It derives its keys from its seed, keeps its W375 key's public part in flash under a MAC keyed from the seed, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device. It talks to the wallet over animated QR.",
+        detail: "A ForgeBox, the Keystone 3 open hardware, on the valargroup/keystone3-firmware hardware wallet key switch branch. It derives its keys from its seed, keeps its Bonsai key's public part in flash under a MAC keyed from the seed, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device. It talks to the wallet over animated QR.",
     },
     Part {
         name: "Request format",

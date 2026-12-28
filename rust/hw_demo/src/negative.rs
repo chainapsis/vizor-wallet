@@ -13,7 +13,7 @@ use orchard::{
     keys::{FullViewingKey, SpendingKey},
     note::Nullifier,
 };
-use zpq_blake2_160::{lite::SigningKey, KeyMode};
+use zpq_blake2_144::{KeyMode, SigningKey};
 
 use super::{bob, fact, mallory, millis, Demo, WALLET};
 use crate::{

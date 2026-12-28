@@ -98,7 +98,7 @@ impl Clock {
 
 /// The file the demo saves to. Its name changes whenever the starting notes do, or the
 /// format in a way that serde defaults can't read, since a new name starts everyone over.
-pub const STATE_FILE: &str = "hw-demo-state-v15.json";
+pub const STATE_FILE: &str = "hw-demo-state-v16.json";
 
 /// Which hardware wallet a new demo pairs with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -13,8 +13,8 @@ use orchard::{
         ironwood_joinsplit::{
             BonsaiAuthorization, BonsaiJoinSplitKey, JoinSplitInstance, JoinSplitWitness,
         },
-        KeyCommitment, KeySwitchAuthKey, KeySwitchAuthProof, KeySwitchOrchardInstance,
-        KeySwitchOrchardKey, KeySwitchOrchardWitness, KeySwitchValidityKey, RecoveryAnchor,
+        KeyCommitment, KeySwitchAuthKey, KeySwitchOrchardInstance, KeySwitchOrchardKey,
+        KeySwitchOrchardWitness, KeySwitchValidityKey, RecoveryAnchor,
     },
     hardware_wallet::{
         KeyCommitmentExtra, KeyCommitmentTrapdoor, KEY_SWITCH_INPUTS, KEY_SWITCH_OUTPUTS,
@@ -234,7 +234,7 @@ impl Circuits {
                 auth,
                 orchard,
                 &KeyCommitment::from_bytes(*commitment),
-                &KeySwitchAuthProof::from_bytes(authorization.to_vec()),
+                authorization,
                 &instances.iter().zip(&proofs).collect::<Vec<_>>(),
                 &recoveries.iter().zip(&orchard_proofs).collect::<Vec<_>>(),
             )

@@ -28,10 +28,7 @@ use orchard::{
     Note,
 };
 use serde::Serialize;
-use zpq_blake2_160::{
-    lite::{SigningKey, PUBLIC_KEY_BYTES},
-    KeyMode,
-};
+use zpq_blake2_144::{KeyMode, SigningKey, PUBLIC_KEY_BYTES};
 
 #[cfg(feature = "std")]
 use crate::{circuits::Circuits, wire::HardwareSigner};
@@ -791,28 +788,28 @@ mod tests {
         for ((request, tx), encoded, sighash) in [
             (
                 of_size(2),
-                "e82f82db217d62581dc14d8a99e750e3ec888248904b44f451e4bddfc71fbe6b",
-                "54c8ec79bb371ece8503a8d13287faa0a7f1a4b0b5d1f84a97f55f41fec4bab2",
+                "02f5636df465bcceff67ec38ebf6cca30eb9a75873484b03922357a38b15bf44",
+                "d0f8dd1b9f502bd83277b7dee01a6e66b040d6d5aa391cc82b2c00c50a007097",
             ),
             (
                 of_size(5),
-                "1279e9d6e9d74a8a68b8d0a6c36eeb233df53fd21552239660da4d8de4427931",
-                "4a4ba30c80823225517ec365d7635183adc3a44da3fb4fe398779064224a323a",
+                "992457bda7082f664b335815a3d5239d49ef2ea7a471313cdcaa95addf746cef",
+                "d3ac85c0b80ef9cb4f0e7e784565344c77492c687f27c287b0e0bf8222278c7c",
             ),
             (
                 of_size(KEY_SWITCH_INPUTS),
-                "f1cabe08a99228c443893d9c416f651d0360b3ff356d0464710569cc06bcdf1b",
-                "9f9d12469524d281aa5a0e6738e7508d5491ac794f56dedf57e2cf86a421bfdc",
+                "739cd66a61d4ed7cb4e122315a073f9f6622552dfb800386f166010577665686",
+                "dfcaa50da45301aea6d64a80851c5e0bc48958deaf9d7f5e060538fb50e58ce2",
             ),
             (
                 with_orchard,
-                "37ab55a6326fb319095ecae3baf595576b1244e82c0ea1bfa18b6e748f4e75aa",
-                "63a676c8e7c26e03db4a2e9e49373a4e1215649661146ee5f0820e9c151ded02",
+                "88fa8c354a425b168be7b66ef49b5bf850f1eff8e2ebfa3eb2d3c9fd53725e81",
+                "b04171722e23f10f147abdcf5f2cb4619bb62ac28d1bc6fc80597aab540a0a44",
             ),
             (
                 with_memos,
-                "d90900bd9af24e3d552848778c348c029196609c7d7035e57b106796e2e4d013",
-                "128ef496f6fd4c8d49f608ba7e0772bbbd8ea49af14f00e6dbf202b3e6c17529",
+                "e94c6382c90dbe2328f0e20044fa80244e91f6507f1b56dfab5e624b10d3e60c",
+                "e82475d0a3836e3b4d0ae28698a570917becd3a2e8ab7a8ac25b4768d5bba623",
             ),
         ] {
             profile.check(&request).unwrap();
