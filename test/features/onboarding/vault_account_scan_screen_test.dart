@@ -2,6 +2,8 @@ import '../../support/test_l10n.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:zcash_wallet/src/features/keystone/widgets/keystone_qr_scanner_card.dart'
+    show QrScanOverlay;
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -168,19 +170,34 @@ void main() {
     (tester) async {
       final api = ScanApi()..response = Completer();
       final opened = <String>[];
+      final camera = Camera();
       final h = await mount(
         tester,
         api: api,
+        camera: camera,
         existingAccountLookup: (draft) async {
           expect(draft.canonicalBytes, [1, 2, 3]);
           return 'existing';
         },
         openExistingAccount: (uuid) async => opened.add(uuid),
       );
+      if (kAppFormFactor == AppFormFactor.desktop) {
+        expect(find.text(testL10n.vaultPreparingCamera), findsOneWidget);
+        expect(find.byType(QrScanOverlay), findsNothing);
+      }
+      camera.initialization.complete();
+      await settle(tester);
+      if (kAppFormFactor == AppFormFactor.desktop) {
+        expect(find.byType(QrScanOverlay), findsOneWidget);
+      }
       h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));
       api.response!.complete(complete());
       await settle(tester);
       expect(find.text('Open account'), findsNothing);
+      if (kAppFormFactor == AppFormFactor.desktop) {
+        expect(find.text(testL10n.onboardingCheckingAccounts), findsOneWidget);
+        expect(find.byType(QrScanOverlay), findsNothing);
+      }
       h.cameras.first.stopped.complete(true);
       await settle(tester);
       expect(find.text('This account is already in Vizor.'), findsOneWidget);

@@ -259,6 +259,7 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
   bool _foreground = true;
   bool _acceptingFrames = false;
   bool _busy = false;
+  bool _checkingAccount = false;
   bool _leaving = false;
   bool _allowPop = false;
   bool _resumeOnStay = false;
@@ -340,6 +341,7 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
     _acceptingFrames = false;
     setState(() {
       _busy = true;
+      _checkingAccount = false;
       _error = null;
       _cameraFailure = null;
       _existingAccount = null;
@@ -511,7 +513,10 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
     final epoch = ++_epoch;
     final l10n = context.l10n;
     _acceptingFrames = false;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _checkingAccount = true;
+    });
     await _serialize(() async {
       final stopped = await _stopCurrent();
       if (!_current(epoch) || !_foreground) return;
@@ -876,7 +881,9 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
               children: [
                 VaultDesktopHeading(
                   title: l.vaultScanTheAccountQR,
-                  description: _busy
+                  description: _checkingAccount
+                      ? l.onboardingCheckingAccounts
+                      : _busy
                       ? l.vaultPreparingCamera
                       : l.vaultOnVizorVaultOpenConnectAWallet,
                 ),
@@ -884,7 +891,11 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
                 // Keep the progress track and device selector in the pane.
                 SizedBox(
                   width: (height - 210).clamp(284.0, 400.0),
-                  child: VaultDesktopScanner(camera: _camera, percent: percent),
+                  child: VaultDesktopScanner(
+                    camera: _camera,
+                    percent: percent,
+                    ready: _acceptingFrames,
+                  ),
                 ),
               ],
             ),

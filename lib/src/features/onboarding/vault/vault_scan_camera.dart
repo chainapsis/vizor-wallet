@@ -168,12 +168,14 @@ class VaultDesktopScanner extends StatelessWidget {
     required this.camera,
     required this.percent,
     this.signing = false,
+    this.ready = true,
     super.key,
   });
 
   final VaultScanCamera? camera;
   final int? percent;
   final bool signing;
+  final bool ready;
 
   @override
   Widget build(BuildContext context) {
@@ -192,7 +194,19 @@ class VaultDesktopScanner extends StatelessWidget {
                 fit: StackFit.expand,
                 children: [
                   camera?.view ?? const SizedBox.shrink(),
-                  const QrScanOverlay(),
+                  if (ready)
+                    const QrScanOverlay()
+                  else
+                    ColoredBox(
+                      color: context.colors.background.ground,
+                      child: Center(
+                        child: AppIcon(
+                          AppIcons.loader,
+                          size: 24,
+                          color: context.colors.icon.regular,
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
