@@ -606,6 +606,22 @@ class _VaultSigningPageState extends State<VaultSigningPage>
         : l.vaultCameraPermissionHint;
     final Widget content;
     if (_failed) {
+      final retry = failure == null && _retryableResponse;
+      final retryAction = retry
+          ? AppButton(
+              onPressed: () => unawaited(_retryScan()),
+              variant: mobile
+                  ? AppButtonVariant.secondary
+                  : AppButtonVariant.primary,
+              size: mobile ? AppButtonSize.medium : AppButtonSize.large,
+              minWidth: 96,
+              expand: !mobile,
+              growWithContent: !mobile,
+              constrainContent: !mobile,
+              leading: const AppIcon(AppIcons.renew),
+              child: Text(l.commonTryAgain),
+            )
+          : null;
       final prompt = CameraPermissionPrompt(
         backgroundColor: mobile
             ? context.colors.background.window
@@ -616,21 +632,14 @@ class _VaultSigningPageState extends State<VaultSigningPage>
             : _requestTooLarge
             ? l.vaultPaymentRequestTooLargeTitle
             : failure?.title(l) ??
-                  (_scanning
+                  (retry && !mobile
+                      ? l.vaultDesktopResponseTitle
+                      : _scanning
                       ? l.vaultScanTheSignedResponse
                       : l.vaultScanWithVizorVault),
         description: failure?.message(l) ?? error,
         iconStyle: CameraPermissionIconStyle.raised,
-        action: failure == null && _retryableResponse
-            ? AppButton(
-                onPressed: () => unawaited(_retryScan()),
-                variant: AppButtonVariant.secondary,
-                size: AppButtonSize.medium,
-                minWidth: 96,
-                leading: const AppIcon(AppIcons.renew),
-                child: Text(l.commonTryAgain),
-              )
-            : null,
+        action: mobile ? retryAction : null,
       );
       final exitAction = AppButton(
         expand: true,
@@ -659,7 +668,11 @@ class _VaultSigningPageState extends State<VaultSigningPage>
                 ],
               ),
             )
-          : VaultDesktopSigningModal.failure(action: exitAction, child: prompt);
+          : VaultDesktopSigningModal.failure(
+              onCancel: retry ? () => _close() : null,
+              action: retryAction ?? exitAction,
+              child: prompt,
+            );
     } else if (mobile && _scanning) {
       content = MobileSigningScanner(
         keyPrefix: 'vault_sign',

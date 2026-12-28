@@ -1127,7 +1127,7 @@ void main() {
             localizationsDelegates: appLocalizationsDelegates,
             builder: (_, child) =>
                 AppTheme(data: AppThemeData.light, child: child!),
-            home: const Scaffold(body: Text('Review')),
+            home: const Scaffold(body: Center(child: Text('Review'))),
           ),
         ),
       );
@@ -1159,14 +1159,40 @@ void main() {
       await tester.pumpAndSettle();
       expect(cameras[0].stopped, isTrue);
       expect(transport.closed, isFalse);
-      expect(find.text(testL10n.vaultScanTheSignedResponse), findsOneWidget);
+      expect(
+        find.text(
+          _mobile
+              ? testL10n.vaultScanTheSignedResponse
+              : testL10n.vaultDesktopResponseTitle,
+        ),
+        findsOneWidget,
+      );
       expect(
         find.text(testL10n.vaultCouldNotReadThisResponseTryAgain),
         findsOneWidget,
       );
       expect(find.text(testL10n.vaultUpdateVizorToReadThisQR), findsNothing);
       expect(find.text(testL10n.commonTryAgain), findsOneWidget);
-      expect(find.text(testL10n.commonCancel), findsOneWidget);
+      expect(
+        _mobile
+            ? find.text(testL10n.commonCancel)
+            : find.byTooltip(testL10n.commonCancel),
+        findsOneWidget,
+      );
+      if (!_mobile) {
+        expect(
+          find.bySemanticsLabel(testL10n.ledgerProcedureStep('2', '2')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<AppButton>(
+                find.widgetWithText(AppButton, testL10n.commonTryAgain),
+              )
+              .variant,
+          AppButtonVariant.primary,
+        );
+      }
 
       if (!_mobile) {
         await saveVaultUiCapture(

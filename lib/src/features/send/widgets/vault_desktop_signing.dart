@@ -30,10 +30,10 @@ class VaultDesktopSigningModal extends StatelessWidget {
   VaultDesktopSigningModal.failure({
     required Widget child,
     required this.action,
+    this.onCancel,
     super.key,
   }) : stageBuilder = ((_) => child),
-       scanning = false,
-       onCancel = null,
+       scanning = onCancel != null,
        description = null,
        round = null;
 
