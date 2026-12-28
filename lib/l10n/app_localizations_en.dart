@@ -8808,9 +8808,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'You can still receive and see your balance. To move funds now, turn off Private queries in Settings for a moment.';
 
   @override
-  String get postQuantumPrivateQueriesComing => 'Coming soon';
-
-  @override
   String get postQuantumPrivateQueriesSettings => 'Open settings';
 
   @override

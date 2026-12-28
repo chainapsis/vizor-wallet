@@ -14444,12 +14444,6 @@ abstract class AppLocalizations {
   /// **'You can still receive and see your balance. To move funds now, turn off Private queries in Settings for a moment.'**
   String get postQuantumPrivateQueriesBody;
 
-  /// Small badge above the title of the vault Private queries dialog or sheet. Two or three words.
-  ///
-  /// In en, this message translates to:
-  /// **'Coming soon'**
-  String get postQuantumPrivateQueriesComing;
-
   /// Primary button in the vault Private queries dialog: opens Settings at the Private queries row.
   ///
   /// In en, this message translates to:

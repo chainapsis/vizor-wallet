@@ -8680,14 +8680,11 @@ class AppLocalizationsKo extends AppLocalizations {
       '받‍기‍와 잔‍액 확‍인‍은 그‍대‍로 할 수 있‍어‍요. 지‍금 옮‍기‍려‍면 설‍정‍에‍서 비‍공‍개 조‍회‍를 잠‍시 꺼 주‍세‍요.';
 
   @override
-  String get postQuantumPrivateQueriesComing => '준‍비 중';
-
-  @override
   String get postQuantumPrivateQueriesSettings => '설‍정 열‍기';
 
   @override
   String get postQuantumPrivateQueriesTitle =>
-      '비‍공‍개 조‍회 중‍에‍는 입‍출‍금‍할 수 없‍어‍요';
+      '비‍공‍개 조‍회‍가 켜‍져 있‍으‍면 입‍출‍금‍할 수 없‍어‍요';
 
   @override
   String get postQuantumProtected => 'Bonsai 키‍로 보‍호';

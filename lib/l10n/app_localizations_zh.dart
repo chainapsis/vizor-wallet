@@ -8152,9 +8152,6 @@ class AppLocalizationsZh extends AppLocalizations {
       '你仍可收款和查看余额。如需立即转移，请先在设置中暂时关闭隐私查询。';
 
   @override
-  String get postQuantumPrivateQueriesComing => '即将推出';
-
-  @override
   String get postQuantumPrivateQueriesSettings => '打开设置';
 
   @override

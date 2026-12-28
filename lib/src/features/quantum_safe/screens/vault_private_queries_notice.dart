@@ -81,26 +81,6 @@ class _NoticeBody extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.sm),
-        Center(
-          child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.s,
-              vertical: AppSpacing.xxs,
-            ),
-            decoration: BoxDecoration(
-              color: c.background.brandCrimsonSubtle,
-              borderRadius: BorderRadius.circular(AppRadii.full),
-            ),
-            child: Text(
-              l.postQuantumPrivateQueriesComing,
-              style: AppTypography.labelMedium.copyWith(
-                fontWeight: FontWeight.w600,
-                color: c.text.brandCrimson,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.s),
         Text(
           l.postQuantumPrivateQueriesTitle,
           textAlign: TextAlign.center,
