@@ -11,6 +11,8 @@ use zcash_voting::delegate::DelegationSigningRequest;
 use zcash_voting::{SpendAuthSigner, VotingError};
 use zip32::{fingerprint::SeedFingerprint, AccountId};
 
+use super::network::wallet_network;
+
 /// Signs delegation requests with a software wallet seed.
 pub struct SeedSpendAuthSigner {
     seed: SecretVec<u8>,
@@ -52,7 +54,7 @@ pub fn sign_delegation_request(
     // Derive the account Orchard signing key specified by the request metadata.
     let account = AccountId::try_from(request.account_index)
         .map_err(|_| format!("invalid account_index {}", request.account_index))?;
-    let usk = UnifiedSpendingKey::from_seed(&request.network, seed, account)
+    let usk = UnifiedSpendingKey::from_seed(&wallet_network(request.network), seed, account)
         .map_err(|e| format!("derive account unified spending key failed: {e}"))?;
     let sk = *usk.orchard();
     let ask = orchard::keys::SpendAuthorizingKey::from(&sk);
@@ -100,7 +102,7 @@ mod tests {
 
     fn spend_authorizing_key(seed: &SecretVec<u8>) -> SpendAuthorizingKey {
         let usk = UnifiedSpendingKey::from_seed(
-            &zcash_voting::Network::Testnet,
+            &wallet_network(zcash_voting::Network::Testnet),
             seed.expose_secret(),
             AccountId::try_from(ACCOUNT_INDEX).unwrap(),
         )

@@ -23,6 +23,13 @@ Future<void> configureRegtestNu7ActivationHeight({required int height}) =>
       height: height,
     );
 
+/// Activates NU9 at `height` on a private fork of public Testnet, and keeps that fork's wallets
+/// in secure storage of their own. Call at startup, before any wallet opens.
+Future<void> configureTestnetNu9ActivationHeight({required int height}) =>
+    RustLib.instance.api.crateApiSimpleConfigureTestnetNu9ActivationHeight(
+      height: height,
+    );
+
 /// Enables Regtest-speed migration timing on Testnet only. Mainnet and
 /// Regtest consensus behavior are unaffected.
 Future<void> configureFastTestnetMigration({required bool enabled}) => RustLib

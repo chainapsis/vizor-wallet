@@ -240,6 +240,11 @@ Future<void> initializeZcashWalletRuntime() async {
   await rust_simple.configureFastTestnetMigration(
     enabled: kZcashFastTestnetMigration,
   );
+  if (kZcashNu9Devnet) {
+    await rust_simple.configureTestnetNu9ActivationHeight(
+      height: kZcashTestnetNu9ActivationHeight,
+    );
+  }
   if (kZcashDefaultNetworkName == ZcashNetwork.regtest.name &&
       kZcashRegtestIronwoodActivationHeight > 1) {
     await rust_simple.configureRegtestIronwoodActivationHeight(

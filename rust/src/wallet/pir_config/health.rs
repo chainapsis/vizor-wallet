@@ -142,6 +142,7 @@ impl Scope {
             Status => 2,
             Receiver => 4,
             Transparent => 8,
+            RecoveryWitness => 16,
         };
         Some(Self(Epoch::for_base(base)?, mask))
     }

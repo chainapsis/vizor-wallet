@@ -47,7 +47,8 @@ enum ZcashNetwork {
 
   String get lightwalletdHost => switch (this) {
     mainnet => 'us.zec.stardust.rest',
-    testnet => 'testnet.fastz.cash',
+    testnet =>
+      kZcashNu9Devnet ? 'nu9-devnet.valargroup.dev' : 'testnet.fastz.cash',
     regtest => '127.0.0.1',
   };
 
@@ -95,6 +96,14 @@ const kZcashRegtestNu7ActivationHeight = int.fromEnvironment(
   defaultValue: 0xFFFFFFFF,
 );
 
+/// The NU9 height of a private fork of public Testnet, which has none. Setting it on a Testnet
+/// build points the app at that fork and keeps its wallets apart from Testnet's.
+const kZcashTestnetNu9ActivationHeight = int.fromEnvironment(
+  'ZCASH_TESTNET_NU9_ACTIVATION_HEIGHT',
+);
+const kZcashNu9Devnet =
+    kZcashDefaultNetworkRaw == 'test' && kZcashTestnetNu9ActivationHeight > 0;
+
 const kZcashFastTestnetMigrationEnvKey = 'ZCASH_FAST_TESTNET_MIGRATION';
 const kZcashFastTestnetMigration = bool.fromEnvironment(
   kZcashFastTestnetMigrationEnvKey,
@@ -133,6 +142,10 @@ ZcashNetwork zcashNetworkFromName(String networkName) {
 
 String secureStoreServiceForNetwork(String networkName) {
   final network = normalizeZcashNetworkName(networkName);
+  // The macOS signer reads the same names in `rust/src/wallet/secret_store.rs`.
+  if (kZcashNu9Devnet && network == 'test') {
+    return 'com.keplr.vizor.nu9.secure_store';
+  }
   return network == 'main'
       ? 'com.keplr.vizor.secure_store'
       : 'com.keplr.vizor.$network.secure_store';

@@ -975,7 +975,9 @@ fn build_change_only_consolidation_proposal(
             0,
             0,
             orchard_actions,
-            ironwood_actions,
+            zcash_primitives::transaction::fees::IronwoodFeeInputs::without_payloads(
+                ironwood_actions,
+            ),
         )
         .map_err(|e| format!("Calculate consolidation fee: {e}"))?;
     assert_eq!(u64::from(fee), batch.fee_zatoshi);

@@ -60,7 +60,9 @@ fn get_orchard_migration_private_plan_for_targets(
             0,
             0,
             MIGRATION_ORCHARD_ACTION_COUNT,
-            MIGRATION_IRONWOOD_ACTION_COUNT,
+            zcash_primitives::transaction::fees::IronwoodFeeInputs::without_payloads(
+                MIGRATION_IRONWOOD_ACTION_COUNT,
+            ),
         )
         .map_err(|e| format!("Failed to estimate migration fee: {e}"))?;
     let split_fee = fee_rule
@@ -72,7 +74,7 @@ fn get_orchard_migration_private_plan_for_targets(
             0,
             0,
             super::migration::DENOMINATION_SPLIT_ACTIONS,
-            0,
+            zcash_primitives::transaction::fees::IronwoodFeeInputs::default(),
         )
         .map_err(|e| format!("Failed to estimate padded denomination fee: {e}"))?;
     let padded_plan = match target_values_zatoshi {
@@ -337,7 +339,7 @@ fn immediate_migration_plan_for_values(
                 0,
                 0,
                 positive_values.len().max(MIGRATION_ORCHARD_ACTION_COUNT),
-                1,
+                zcash_primitives::transaction::fees::IronwoodFeeInputs::without_payloads(1),
             )
             .map_err(|e| format!("Estimate Immediate migration fee failed: {e}"))?,
     );
@@ -599,7 +601,9 @@ mod ledger_ironwood_fixture_tests {
                 consensus::NetworkUpgrade::Nu6_1 => 8,
                 consensus::NetworkUpgrade::Nu6_2 => 9,
                 consensus::NetworkUpgrade::Nu6_3 => 10,
-                consensus::NetworkUpgrade::Nu7 | consensus::NetworkUpgrade::Nu8 => return None,
+                consensus::NetworkUpgrade::Nu7
+                | consensus::NetworkUpgrade::Nu8
+                | consensus::NetworkUpgrade::Nu9 => return None,
             }))
         }
     }

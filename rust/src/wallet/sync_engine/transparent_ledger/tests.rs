@@ -1699,6 +1699,7 @@ async fn parent_filter_preflight_holds_on_the_first_pass() {
     let result = discover_active_addresses(
         &[TransparentAddress::PublicKeyHash([1; 20])],
         0,
+        0,
         &DiscoveryLimits {
             scripts: 1,
             shards: 1,

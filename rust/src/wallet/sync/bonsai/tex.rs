@@ -58,7 +58,7 @@ pub(super) fn fee(height: BlockHeight) -> Result<Zatoshis, String> {
             0,
             0,
             0,
-            0,
+            zcash_primitives::transaction::fees::IronwoodFeeInputs::default(),
         )
         .map_err(|e| format!("TEX fee: {e:?}"))
 }

@@ -320,7 +320,8 @@ impl Parameters for ExpiryTestNetwork {
     ) -> Option<BlockHeight> {
         match nu {
             zcash_protocol::consensus::NetworkUpgrade::Nu7 => self.nu7.map(BlockHeight::from_u32),
-            zcash_protocol::consensus::NetworkUpgrade::Nu8 => None,
+            zcash_protocol::consensus::NetworkUpgrade::Nu8
+            | zcash_protocol::consensus::NetworkUpgrade::Nu9 => None,
             _ => Some(BlockHeight::from_u32(1)),
         }
     }
@@ -3834,7 +3835,7 @@ fn migration_child_bundle_shape_and_fee_are_two_plus_one() {
         0,
         0,
         orchard_actions,
-        ironwood_actions,
+        zcash_primitives::transaction::fees::IronwoodFeeInputs::without_payloads(ironwood_actions),
     )
     .unwrap();
     assert_eq!(u64::from(fee), 15_000);
@@ -3874,7 +3875,7 @@ fn wallet_fee_switches_at_each_network_nu7_target_height() {
                         0,
                         0,
                         actions,
-                        0,
+                        zcash_primitives::transaction::fees::IronwoodFeeInputs::default(),
                     )
                     .unwrap();
                 assert_eq!(u64::from(fee), rate * actions.max(2) as u64);
@@ -3920,7 +3921,7 @@ fn conservative_zip317_fee_rule_clamps_known_transparent_inputs_to_p2pkh_size() 
         0,
         0,
         0,
-        0,
+        zcash_primitives::transaction::fees::IronwoodFeeInputs::default(),
     )
     .unwrap();
     let standard_p2pkh_fee = ConservativeZip317FeeRule::for_target(&network, height)
@@ -3933,7 +3934,7 @@ fn conservative_zip317_fee_rule_clamps_known_transparent_inputs_to_p2pkh_size() 
             0,
             0,
             0,
-            0,
+            zcash_primitives::transaction::fees::IronwoodFeeInputs::default(),
         )
         .unwrap();
     let standard_undersized_fee = ConservativeZip317FeeRule::for_target(&network, height)
@@ -3946,7 +3947,7 @@ fn conservative_zip317_fee_rule_clamps_known_transparent_inputs_to_p2pkh_size() 
             0,
             0,
             0,
-            0,
+            zcash_primitives::transaction::fees::IronwoodFeeInputs::default(),
         )
         .unwrap();
 
@@ -5482,7 +5483,7 @@ fn nu7_padded_split_pczt_uses_reduced_fees_on_both_networks() {
                 0,
                 0,
                 0,
-                0,
+                zcash_primitives::transaction::fees::IronwoodFeeInputs::default(),
             )
             .unwrap();
         assert_eq!(u64::from(fee), 3_000);

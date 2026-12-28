@@ -316,7 +316,9 @@ fn batch_fee(
             sapling_spends,
             sapling_outputs,
             0,
-            ironwood_actions,
+            zcash_primitives::transaction::fees::IronwoodFeeInputs::without_payloads(
+                ironwood_actions,
+            ),
         )
         .map(u64::from)
         .map_err(|e| format!("Calculate pool migration fee: {e}"))

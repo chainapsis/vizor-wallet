@@ -33,6 +33,7 @@ fn ironwood_fixture(notes: usize) -> Fixture {
         nu6_3: n.activation_height(Nu6_3),
         nu7: n.activation_height(Nu7),
         nu8: n.activation_height(Nu8),
+        nu9: n.activation_height(Nu9),
     };
     let mut st = TestBuilder::new()
         .with_network(network)
