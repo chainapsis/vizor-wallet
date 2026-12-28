@@ -82,18 +82,24 @@ class _WalletPirEndpointScreenState
         ),
       ]);
     }
-    if (state.source == null) return _page([_note(l.settingsPirUnavailable)]);
+    final customOnly = ref.watch(walletPirCustomOnlyProvider);
+    if (!customOnly && state.source == null) {
+      return _page([_note(l.settingsPirUnavailable)]);
+    }
     final ready =
+        customOnly ||
         ref.watch(privateQueriesControlEnabledProvider) ||
         ref.watch(swapRecoveryUsesServerProvider).value == true;
     if (!ready && !ref.watch(enhancePirAvailableProvider)) {
       return _page([_note(l.settingsPirUnavailable)]);
     }
-    final live = samplesFor(state);
+    final live = customOnly
+        ? const <String, WalletPirPingSample>{}
+        : samplesFor(state);
     final samples = ready ? live : const <String, WalletPirPingSample>{};
     final transition = ref.watch(enhancePirTransitionProvider);
     if (_customTab == null) {
-      _customTab = state.customServer != null;
+      _customTab = customOnly || state.customServer != null;
       customController.text = state.customServer?.baseUrl ?? '';
     }
     final custom = _customTab!;
@@ -110,8 +116,10 @@ class _WalletPirEndpointScreenState
       _pending = null;
     }
     final choice = _pending ?? current;
-    final status = ready ? walletPirServerStatusText(l, state) : null;
-    final saved = state.automatic
+    final status = ready && !customOnly
+        ? walletPirServerStatusText(l, state)
+        : null;
+    final saved = state.automatic && !customOnly
         ? l.endpointAutomatic
         : state.customServer?.baseUrl ?? state.selectedServer?.label;
     final ping = state.customServer == null ? null : samples[saved]?.label(l);
@@ -119,12 +127,23 @@ class _WalletPirEndpointScreenState
     // Persistence can succeed before native installation fails. Keep the
     // explicit choice retryable even when it now equals the saved value.
     final retry = selectionError != null;
-    final changed = custom
-        ? input?.url != null &&
-              (retry || input?.url != state.customServer?.baseUrl)
-        : _pending != null && (retry || _pending != current);
+    final remove =
+        customOnly && saved != null && customController.text.trim().isEmpty;
+    final changed =
+        remove ||
+        (custom
+            ? input?.url != null &&
+                  (retry || input?.url != state.customServer?.baseUrl)
+            : _pending != null && (retry || _pending != current));
     final canSubmit =
-        changed && !selecting && ref.watch(walletPirRouteProvider) != null;
+        changed &&
+        !selecting &&
+        (customOnly || ref.watch(walletPirRouteProvider) != null);
+    Future<void> submit() {
+      if (remove) return selectServer(automaticPirChoice);
+      return custom ? selectCustom() : selectServer(choice!);
+    }
+
     final action = !ready
         ? AppButton(
             key: const ValueKey('wallet_pir_enable'),
@@ -149,14 +168,18 @@ class _WalletPirEndpointScreenState
             expand: _mobile,
             constrainContent: _mobile,
             minWidth: _mobile ? null : 196,
-            onPressed: canSubmit
-                ? () => custom ? selectCustom() : selectServer(choice!)
-                : null,
-            child: Text(selecting ? l.commonUpdating : l.endpointUpdate),
+            onPressed: canSubmit ? submit : null,
+            child: Text(
+              selecting
+                  ? l.commonUpdating
+                  : remove
+                  ? l.commonRemove
+                  : l.endpointUpdate,
+            ),
           )
         : null;
     return _page([
-      _tabs(custom),
+      if (!customOnly) _tabs(custom),
       const SizedBox(height: AppSpacing.base),
       if (!ready) ...[
         _note(l.settingsPirEnableHint),

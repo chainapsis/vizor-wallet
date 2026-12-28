@@ -6,6 +6,7 @@
 //! module picks the notes, reserves them like any other proposal, and stores and
 //! broadcasts what was made.
 
+mod ironwood;
 mod keystone;
 mod plan;
 pub(super) mod sapling;

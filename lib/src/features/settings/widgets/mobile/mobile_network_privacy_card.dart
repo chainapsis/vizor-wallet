@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/l10n/l10n.dart';
 import '../../../../providers/enhance_pir_provider.dart';
+import '../../../../providers/wallet_pir_server_provider.dart'
+    show walletPirCustomOnlyProvider;
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_icon.dart';
 import '../../../../core/widgets/mobile/mobile_section.dart';
@@ -53,6 +55,7 @@ class MobileNetworkPrivacyCard extends ConsumerWidget {
             ),
           ),
           if (ref.watch(enhancePirAvailableProvider) ||
+              ref.watch(walletPirCustomOnlyProvider) ||
               ref.watch(privateQueriesControlEnabledProvider)) ...[
             const SizedBox(height: AppSpacing.sm),
             WalletPirEndpointRow(

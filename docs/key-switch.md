@@ -111,3 +111,32 @@ answers as the device would. The app and the script pass the QR codes through
 files in the folder that `NU9_QR_BRIDGE` names, so neither needs a camera. Only
 debug builds have this bridge. When you connect it, enter 4793853 as the wallet
 birthday height, or the sync starts far before the network's own blocks.
+
+### How Vizor recovers spend paths
+
+Vizor still scans compact blocks to discover notes in all three pools. When
+spending, it reconstructs Sapling and Orchard paths from compact data up to
+the last block before NU9. With private information retrieval (PIR) enabled,
+it gets missing Ironwood paths from the selected server.
+It checks the publisher's head against the scanned block and Ztreamer's
+Ironwood root before making encrypted queries. Notes in the same group can
+share a query. Cached paths and notes in the unfinished group may need no
+query. An unavailable or invalid PIR reply stops the spend. Retrying does
+not switch Ironwood to a compact scan.
+
+A Sapling withdrawal or Orchard-only key switch only needs the Ironwood
+destination root. A combined switch uses both the frozen Orchard paths
+and the verified Ironwood paths in the same transaction.
+
+On Mainnet, **Private queries** uses the active PIR endpoint in Settings.
+Turning it off keeps Ironwood on compact recovery. Public Testnet has no
+published server list. Set a custom HTTPS base URL under **PIR endpoint**
+to use it for Ironwood, or clear the field and choose **Remove** to return
+to compact recovery. Vizor appends `/recovery-witness/v1` to the base.
+These settings do not activate NU9 or enable other PIR services on Testnet.
+
+The NU9 devnet with activation at 4,795,153 uses its own publisher.
+For a debug build with a local publisher following this fork, set
+`VIZOR_RECOVERY_WITNESS_PIR_URL=http://127.0.0.1:29874` at launch.
+The default is the shared devnet's HTTPS service. The loopback override
+requires direct mode. Regtest keeps compact recovery.

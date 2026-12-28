@@ -34,6 +34,7 @@ mod payload;
 mod policy;
 pub(crate) mod status;
 pub(super) mod transport;
+pub(crate) use transport::RecoveryTransport;
 
 pub(super) use auxiliary::transparent_history::store_address_transaction;
 pub(super) use payload::public::decode_enhancement_payload;

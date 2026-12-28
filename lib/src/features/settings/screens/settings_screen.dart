@@ -29,6 +29,8 @@ import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../core/l10n/app_language.dart';
 import '../../../providers/app_language_provider.dart';
 import '../../../providers/theme_mode_provider.dart';
+import '../../../providers/wallet_pir_server_provider.dart'
+    show walletPirCustomOnlyProvider;
 import '../settings_focus.dart';
 import '../../../providers/zcash_explorer_provider.dart';
 import '../../../providers/windows_update_provider.dart';
@@ -704,6 +706,9 @@ class _SettingsList extends ConsumerWidget {
                       : () => unawaited(togglePrivateQueries(context, ref)),
                 ),
               ),
+            ],
+            if (enhancePirAvailable ||
+                ref.watch(walletPirCustomOnlyProvider)) ...[
               const SizedBox(height: AppSpacing.sm),
               WalletPirEndpointRow(
                 enabled: !changingRecovery,

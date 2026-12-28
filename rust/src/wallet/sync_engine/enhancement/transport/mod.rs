@@ -4,6 +4,8 @@
 mod cancellation;
 mod enhance_pir;
 mod pir_http;
+mod recovery;
+pub(crate) use recovery::RecoveryTransport;
 mod status_pir;
 #[cfg(test)]
 mod tor_recovery_tests;
@@ -469,7 +471,7 @@ where
 
 impl<F: Fn() -> bool> RoutedTransport<'_, F> {
     /// Bounded bytes for protocols that supply their own decoding and limits, as
-    /// [`receive_bytes`] reads them. Only the receiver uses it.
+    /// [`receive_bytes`] reads them.
     pub(in crate::wallet::sync_engine) async fn bytes(
         &self,
         method: Method,
