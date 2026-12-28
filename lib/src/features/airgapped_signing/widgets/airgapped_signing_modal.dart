@@ -5,7 +5,9 @@ import 'package:pretty_qr_code/pretty_qr_code.dart' show QrImage;
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
-import '../../../core/widgets/app_modal_card.dart' show appModalShadow;
+import '../../../core/widgets/app_modal_card.dart'
+    show AppModalCard, appModalShadow;
+import '../../../core/l10n/l10n.dart';
 import '../../keystone/widgets/keystone_pczt_qr_stage.dart';
 import '../../keystone/widgets/keystone_scan_help.dart';
 import 'airgapped_signing_focus.dart';
@@ -41,7 +43,7 @@ class AirgappedSigningModal extends StatelessWidget {
   final String? liveScanTitle;
   final Widget? auxiliaryAction;
   final String title;
-  final String subtitle;
+  final String? subtitle;
   final String? instruction;
   final String? primaryLabel;
   final VoidCallback? onPrimary;
@@ -58,12 +60,13 @@ class AirgappedSigningModal extends StatelessWidget {
           fontWeight: FontWeight.w600,
         ),
       ),
-      Text(
-        subtitle,
-        style: AppTypography.bodyMedium.copyWith(
-          color: context.colors.text.secondary,
+      if (subtitle case final label?)
+        Text(
+          label,
+          style: AppTypography.bodyMedium.copyWith(
+            color: context.colors.text.secondary,
+          ),
         ),
-      ),
     ],
   );
 
@@ -83,7 +86,12 @@ class AirgappedSigningModal extends StatelessWidget {
                 : 'keystone_signing_primary_action',
           ),
           onPressed: action,
-          variant: ghost ? AppButtonVariant.ghost : AppButtonVariant.primary,
+          variant:
+              ghost &&
+                  (primary != null ||
+                      phase != AirgappedSigningModalPhase.failed)
+              ? AppButtonVariant.ghost
+              : AppButtonVariant.primary,
           expand: true,
           constrainContent: true,
           growWithContent: true,
@@ -110,23 +118,73 @@ class AirgappedSigningModal extends StatelessWidget {
       AirgappedSigningFocus(child: _buildContent(context));
 
   Widget _buildContent(BuildContext context) {
+    if (phase == AirgappedSigningModalPhase.failed) {
+      return AppModalCard(
+        width: 396,
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _header(context),
+                    const SizedBox(height: AppSpacing.s),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        error ??
+                            context
+                                .l10n
+                                .commonKeystoneSigningCouldNotBePrepared,
+                        style: AppTypography.bodyMedium.copyWith(
+                          color: context.colors.text.destructive,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            _actions(),
+          ],
+        ),
+      );
+    }
     final hasInstruction = instruction?.isNotEmpty == true;
     final hasActions = primaryLabel != null || secondaryLabel != null;
     final helpVisible =
         liveScanTitle == null &&
         phase == AirgappedSigningModalPhase.ready &&
         urParts.isNotEmpty;
-    final qr = AirgappedSigningQr(
-      liveScanTitle: liveScanTitle,
-      liveImage: liveImage,
-      phase: switch (phase) {
-        AirgappedSigningModalPhase.preparing =>
-          KeystonePcztQrStagePhase.preparing,
-        AirgappedSigningModalPhase.ready => KeystonePcztQrStagePhase.ready,
-        AirgappedSigningModalPhase.failed => KeystonePcztQrStagePhase.failed,
-      },
-      urParts: urParts,
-      error: error,
+    // Reserve room for scan guidance and help in the split layout so
+    // the title and Cancel stay put as the QR becomes available.
+    final details = ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: hasActions
+            ? MediaQuery.textScalerOf(context).scale(AppSpacing.xl3)
+            : 0,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _header(context),
+          if (hasInstruction) ...[
+            const SizedBox(height: AppSpacing.sm),
+            _instruction(context),
+          ],
+          ?auxiliaryAction,
+          if (helpVisible) ...[
+            const SizedBox(height: AppSpacing.xs),
+            KeystoneScanHelp(visible: true, urParts: urParts),
+          ],
+        ],
+      ),
     );
     return LayoutBuilder(
       builder: (_, constraints) {
@@ -138,6 +196,21 @@ class AirgappedSigningModal extends StatelessWidget {
             width >= 696 &&
             (liveScanTitle != null ||
                 MediaQuery.textScalerOf(context).scale(14) <= 21);
+        final qr = AirgappedSigningQr(
+          // Reserve the full square before the first frame tells us its grid.
+          fillSurface: split,
+          liveScanTitle: liveScanTitle,
+          liveImage: liveImage,
+          phase: switch (phase) {
+            AirgappedSigningModalPhase.preparing =>
+              KeystonePcztQrStagePhase.preparing,
+            AirgappedSigningModalPhase.ready => KeystonePcztQrStagePhase.ready,
+            AirgappedSigningModalPhase.failed =>
+              KeystonePcztQrStagePhase.failed,
+          },
+          urParts: urParts,
+          error: error,
+        );
         return ConstrainedBox(
           constraints: BoxConstraints(
             maxHeight: math.max(0, constraints.maxHeight - AppSpacing.md * 2),
@@ -165,27 +238,7 @@ class AirgappedSigningModal extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Flexible(
-                              child: SingleChildScrollView(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    _header(context),
-                                    if (hasInstruction) ...[
-                                      const SizedBox(height: AppSpacing.sm),
-                                      _instruction(context),
-                                    ],
-                                    ?auxiliaryAction,
-                                    if (helpVisible) ...[
-                                      const SizedBox(height: AppSpacing.xs),
-                                      KeystoneScanHelp(
-                                        visible: true,
-                                        urParts: urParts,
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
+                              child: SingleChildScrollView(child: details),
                             ),
                             if (hasActions) ...[
                               const SizedBox(height: AppSpacing.sm),

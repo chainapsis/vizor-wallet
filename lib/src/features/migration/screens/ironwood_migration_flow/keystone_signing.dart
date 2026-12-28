@@ -1350,10 +1350,12 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
                 urParts: _urParts,
                 error: _error,
                 title: context.l10n.migrationKeystoneConfirmTitle,
-                subtitle: context.l10n.commonScanWithYourKeystone,
-                instruction: failed
-                    ? null
-                    : context.l10n.commonKeystoneAfterScan,
+                subtitle: ready
+                    ? context.l10n.commonScanWithYourKeystone
+                    : null,
+                instruction: ready
+                    ? context.l10n.commonKeystoneAfterScan
+                    : null,
                 primaryLabel: failed
                     ? context.l10n.commonTryAgain
                     : ready

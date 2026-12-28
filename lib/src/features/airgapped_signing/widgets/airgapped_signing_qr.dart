@@ -244,7 +244,13 @@ class _AirgappedSigningQrState extends State<AirgappedSigningQr> {
               ),
             )
           else
-            enlarge,
+            Visibility(
+              visible: _ready,
+              maintainSize: true,
+              maintainAnimation: true,
+              maintainState: true,
+              child: enlarge,
+            ),
         ],
       );
     },

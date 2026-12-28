@@ -350,6 +350,7 @@ class _SwapKeystoneSigningOverlayState
       _SwapKeystonePhase.preparing ||
       _SwapKeystonePhase.broadcasting => AirgappedSigningModalPhase.preparing,
     };
+    final qrReady = _phase == _SwapKeystonePhase.ready && _urParts.isNotEmpty;
     final isBroadcasting = _phase == _SwapKeystonePhase.broadcasting;
 
     return Stack(
@@ -367,15 +368,19 @@ class _SwapKeystoneSigningOverlayState
                 : context.l10n.swapKeystoneSignTitle,
             subtitle: isBroadcasting
                 ? context.l10n.commonSubmittingTransaction
-                : context.l10n.commonScanToSign,
+                : qrReady
+                ? context.l10n.commonScanToSign
+                : null,
             instruction: isBroadcasting
                 ? context.l10n.commonKeepVizorOpenWhileTheTransaction
-                : _phase == _SwapKeystonePhase.failed
+                : !qrReady
                 ? null
                 : _error ?? context.l10n.commonKeystoneAfterScan,
             primaryLabel: _phase == _SwapKeystonePhase.failed || isBroadcasting
                 ? null
-                : context.l10n.commonGetSignature,
+                : qrReady
+                ? context.l10n.commonGetSignature
+                : context.l10n.commonPreparing,
             onPrimary:
                 !_cancelling &&
                     _phase == _SwapKeystonePhase.ready &&
