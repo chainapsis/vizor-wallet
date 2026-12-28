@@ -1,30 +1,28 @@
-"""Compare the Vault and Wallet Cargo.lock files and report the E2E peer pin drift."""
+"""Compare the Vault and Wallet Cargo.lock files."""
 import json
 from pathlib import Path
-import re
-import subprocess
-import sys
 import tomllib
 
 ALLOWLIST_SCHEMA = "vizor.wallet.vault-lock-drift.v1"
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 SCRIPTS = Path(__file__).resolve().parent
 ALLOWLIST = SCRIPTS / "vault-lock-drift.json"
-PEER_PIN = SCRIPTS / "vault-e2e/vault-peer.pin"
 
 
-def lock_packages(text):
+def lock_packages(text, sdk_sources=None):
     """Map each package name to every (version, source) the lock resolves."""
     packages = {}
     for package in tomllib.loads(text)["package"]:
         version, source = package["version"], package.get("source", "path")
+        if sdk_sources and source == sdk_sources.get(package["name"]):
+            source = "path"
         identity = version if source == CRATES_IO else version + " " + source
         packages.setdefault(package["name"], set()).add(identity)
     return packages
 
 
-def lock_differences(vault_lock, wallet_lock):
-    vault, wallet = lock_packages(vault_lock), lock_packages(wallet_lock)
+def lock_differences(vault_lock, wallet_lock, sdk_sources=None):
+    vault, wallet = lock_packages(vault_lock), lock_packages(wallet_lock, sdk_sources)
     return {name: {"vault_only": sorted(vault[name] - wallet[name]),
                    "wallet_only": sorted(wallet[name] - vault[name])}
             for name in sorted(vault.keys() & wallet.keys()) if vault[name] != wallet[name]}
@@ -46,9 +44,9 @@ def read_allowlist(path):
     return data["packages"]
 
 
-def check_lock_drift(vault_lock, wallet_lock, allowlist=ALLOWLIST):
+def check_lock_drift(vault_lock, wallet_lock, allowlist=ALLOWLIST, *, sdk_sources=None):
     """Fail unless the allowlist records exactly the differences between both locks."""
-    found = lock_differences(vault_lock, wallet_lock)
+    found = lock_differences(vault_lock, wallet_lock, sdk_sources)
     recorded = {name: {side: entry[side] for side in ("vault_only", "wallet_only")}
                 for name, entry in read_allowlist(allowlist).items()}
     problems = []
@@ -62,28 +60,3 @@ def check_lock_drift(vault_lock, wallet_lock, allowlist=ALLOWLIST):
         raise ValueError("Vault and Wallet Cargo.lock drift (" + str(allowlist) + "):\n  "
                          + "\n  ".join(problems))
     return len(found)
-
-
-def peer_pin_drift(sdk_revision, source_repo=None, pin=PEER_PIN):
-    """Describe how the E2E peer commit differs from the SDK commit. Never fails on drift."""
-    match = re.search(r"^commit=([0-9a-f]{40})$", Path(pin).read_text(), re.M)
-    if match is None:
-        raise ValueError("E2E peer pin needs a full commit SHA")
-    peer = match.group(1)
-    head = "SDK " + sdk_revision + ", E2E peer " + peer
-    if peer == sdk_revision:
-        return "Vault peer pin: no drift (" + head + ")"
-    message = "Vault peer pin: DRIFT (" + head + ")"
-    if source_repo is None:
-        return message
-    counts = subprocess.run(
-        ["git", "-C", str(source_repo), "rev-list", "--left-right", "--count",
-         sdk_revision + "..." + peer], capture_output=True, text=True)
-    if counts.returncode:
-        return message + "; commit counts unavailable in " + str(source_repo)
-    sdk_only, peer_only = counts.stdout.split()
-    return message + "; " + sdk_only + " SDK-only and " + peer_only + " peer-only commits"
-
-
-def report_peer_pin(sdk_revision, source_repo=None):
-    print(peer_pin_drift(sdk_revision, source_repo), file=sys.stderr)

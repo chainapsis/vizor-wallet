@@ -526,8 +526,8 @@ mod tests {
                 .serialize()
                 .unwrap()
         };
-        let first = padded(include_bytes!("../../../../vendor/vault-host/fixtures/signing-round-v1/testnet/base-independent-two-round/members/000-original.pczt"));
-        let second = padded(include_bytes!("../../../../vendor/vault-host/fixtures/signing-round-v1/testnet/base-independent-two-round/members/001-original.pczt"));
+        let first = padded(include_bytes!("../fixtures/signing-round-v1/testnet/base-independent-two-round/members/000-original.pczt"));
+        let second = padded(include_bytes!("../fixtures/signing-round-v1/testnet/base-independent-two-round/members/001-original.pczt"));
         let originals = [first.as_slice(), second.as_slice()];
         let mut plan =
             OrdinaryRoundPlan::new(&source, &originals, VaultRequestQrProfile::Mobile).unwrap();

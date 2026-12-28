@@ -10,7 +10,7 @@
 
 use serde_json::Value;
 
-const MATRIX: &str = "vendor/vault-host/fixtures/support-matrix/v1.json";
+const MATRIX: &str = "src/wallet/vault/fixtures/support-matrix/v1.json";
 
 /// Rows whose Vault side is ready while the Wallet lane that builds them has
 /// not landed. Wallet must still not build them; a lane removes its rows when
