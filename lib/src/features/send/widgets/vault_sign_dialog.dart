@@ -682,7 +682,10 @@ class _VaultSigningPageState extends State<VaultSigningPage>
         caption: caption,
         percent: _percent,
         onCancel: () => _close(),
-        onToggleTorch: camera is VaultSigningCamera ? camera.toggleTorch : null,
+        torchState: camera is VaultSigningCamera ? camera.scannerState : null,
+        onToggleTorch: _cameraReady && camera is VaultSigningCamera
+            ? camera.toggleTorch
+            : null,
         onShowQr: _showRequest,
         preview: (_, _) => camera?.view ?? const SizedBox.shrink(),
       );

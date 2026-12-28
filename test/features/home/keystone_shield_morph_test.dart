@@ -359,6 +359,36 @@ void main() {
     },
   );
 
+  testWidgets(
+    'camera appears without a torch and stays visible when it arrives',
+    (tester) async {
+      final morph = KeystoneShieldMorph()
+        ..configure(_focus(KeystoneShieldFocusStage.qr));
+      addTearDown(morph.dispose);
+      await tester.runAsync(morph.prepare);
+      morph.setBounds(
+        KeystoneShieldAnchorKind.qr,
+        const Rect.fromLTWH(40, 160, 280, 280),
+      );
+      morph.setBounds(
+        KeystoneShieldAnchorKind.frame,
+        const Rect.fromLTWH(50, 140, 260, 260),
+      );
+      morph.update(0, _cloud);
+      morph.update(1.2, _cloud);
+      morph.configure(_focus(KeystoneShieldFocusStage.scanner));
+      morph.update(1.3, _cloud);
+      morph.update(2.3, _cloud);
+      expect(morph.scannerOpacity, 1);
+      morph.setBounds(
+        KeystoneShieldAnchorKind.torch,
+        const Rect.fromLTWH(168, 450, 24, 24),
+      );
+      morph.update(2.4, _cloud);
+      expect(morph.scannerGlyphOpacity, 1);
+    },
+  );
+
   testWidgets('camera stays mounted while reverse targets are pending', (
     tester,
   ) async {

@@ -4,7 +4,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart' show Colors, Icons, TextDecoration;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
+import 'scanner_torch.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -606,6 +608,7 @@ class _MobileKeystonePcztSigningFlowState
       signingContextLabel: widget.signingContextLabel,
       caption: _scannerCaption,
       percent: _showScannerProgressCaption ? _scanProgress : null,
+      torchState: widget.forceScannerActiveForTesting ? null : scanController,
       onToggleTorch: () => unawaited(_toggleTorchIfRunning()),
       onShowQr: _decoding ? null : _backToQr,
       preview: (context, scanWindow) {
@@ -921,6 +924,7 @@ class MobileSigningScanner extends StatelessWidget {
     this.signingContextLabel,
     required this.caption,
     this.percent,
+    this.torchState,
     this.onToggleTorch,
     this.onShowQr,
     this.errorOverlay,
@@ -934,6 +938,7 @@ class MobileSigningScanner extends StatelessWidget {
   final String? signingContextLabel;
   final String caption;
   final int? percent;
+  final ValueListenable<MobileScannerState>? torchState;
   final VoidCallback? onToggleTorch;
   final VoidCallback? onShowQr;
   final Widget Function(double)? errorOverlay;
@@ -1185,14 +1190,17 @@ class MobileSigningScanner extends StatelessWidget {
                           _mobileKeystoneScanActionSize,
                     ),
                   ),
-                  child: _KeystoneScannerIconButton(
-                    controlKey: _key('flashlight_action'),
-                    semanticLabel: context.l10n.commonToggleFlashlight,
-                    onTap: onToggleTorch,
-                    child: const Icon(
-                      Icons.flashlight_on_outlined,
-                      color: _mobileKeystoneLightText,
-                      size: _mobileKeystoneFlashlightIconSize,
+                  child: ScannerTorch(
+                    state: torchState,
+                    child: _KeystoneScannerIconButton(
+                      controlKey: _key('flashlight_action'),
+                      semanticLabel: context.l10n.commonToggleFlashlight,
+                      onTap: onToggleTorch,
+                      child: const Icon(
+                        Icons.flashlight_on_outlined,
+                        color: _mobileKeystoneLightText,
+                        size: _mobileKeystoneFlashlightIconSize,
+                      ),
                     ),
                   ),
                 ),

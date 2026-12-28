@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -31,10 +32,12 @@ const _mobileFormFactor = kAppFormFactor == AppFormFactor.mobile;
 /// the two operations the mobile scanner chrome is allowed to invoke.
 class KeystoneQrScannerControls {
   const KeystoneQrScannerControls({
+    required this.scannerState,
     required this.toggleTorch,
     required this.focusCenter,
   });
 
+  final ValueListenable<MobileScannerState> scannerState;
   final Future<void> Function() toggleTorch;
   final Future<void> Function() focusCenter;
 }
@@ -249,6 +252,7 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
       if (!mounted || callback != widget.onControlsReady) return;
       callback(
         KeystoneQrScannerControls(
+          scannerState: _controller,
           toggleTorch: _toggleTorch,
           focusCenter: _focusCenter,
         ),

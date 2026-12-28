@@ -1542,6 +1542,7 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
           ? null
           : _scanProgress / 100,
       scannerMessageIsError: _error != null,
+      torchState: scannerControls?.scannerState,
       onToggleFlashlight:
           completing || waitingForProofs || scannerControls == null
           ? null

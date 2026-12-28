@@ -6,6 +6,8 @@ import 'package:zcash_wallet/src/rust/wallet/vault/qr_transport.dart';
 import '../../figma_compare/figma_compare_font_loader.dart';
 
 import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart'
+    show MobileScannerState, TorchState;
 import 'package:pretty_qr_code/pretty_qr_code.dart';
 import 'package:zcash_wallet/src/core/formatting/vault_qr_frame.dart';
 import 'package:flutter/services.dart';
@@ -109,6 +111,13 @@ class _RetryableResponseTransport extends _Transport {
 }
 
 class _Camera implements VaultSigningCamera {
+  @override
+  final ValueNotifier<MobileScannerState> scannerState = ValueNotifier(
+    const MobileScannerState.uninitialized().copyWith(
+      isRunning: true,
+      torchState: TorchState.off,
+    ),
+  );
   int torchCalls = 0;
   @override
   Future<void> toggleTorch() async {
@@ -665,11 +674,24 @@ void main() {
     if (_mobile) expect(tester.getRect(next), readyBounds);
     if (_mobile) {
       await tester.tap(find.text(testL10n.commonNextStep));
+      await tester.pump();
+      final torch = find.byKey(const ValueKey('vault_sign_flashlight_action'));
+      expect(torch.hitTestable(), findsNothing);
+      camera.scannerState.value = camera.scannerState.value.copyWith(
+        torchState: TorchState.unavailable,
+      );
       camera.startup.complete();
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('vault_sign_flashlight_action')),
+      expect(torch.hitTestable(), findsNothing);
+      expect(
+        find.byKey(const ValueKey('vault_sign_qr_action')).hitTestable(),
+        findsOneWidget,
       );
+      camera.scannerState.value = camera.scannerState.value.copyWith(
+        torchState: TorchState.off,
+      );
+      await tester.pump();
+      await tester.tap(torch);
       expect(camera.torchCalls, 1);
       await tester.tap(find.byKey(const ValueKey('vault_sign_qr_action')));
       await tester.pump();

@@ -55,6 +55,7 @@ abstract interface class VaultScanCamera {
 }
 
 abstract interface class VaultSigningCamera implements VaultScanCamera {
+  ValueListenable<MobileScannerState> get scannerState;
   Future<void> toggleTorch();
 }
 
@@ -102,6 +103,9 @@ class NativeVaultScanCamera implements VaultSigningCamera {
   bool get isRunning => _controller.value.isRunning;
   @override
   VaultCameraFailure get failure => _controller.failure;
+
+  @override
+  ValueListenable<MobileScannerState> get scannerState => _controller;
 
   @override
   Future<void> toggleTorch() async {
