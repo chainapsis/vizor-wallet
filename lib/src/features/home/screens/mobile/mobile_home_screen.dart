@@ -980,6 +980,18 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     return ZecAmount.fromZatoshi(amount).signedActivity.toString();
   }
 
+  void _openIronwoodMigration() {
+    final cta = widget.ironwoodMigrationCta;
+    final target = switch (cta.mode) {
+      IronwoodHomeMigrationCtaMode.start =>
+        cta.immediateOnly ? '/migration/fast/review' : '/migration/intro',
+      IronwoodHomeMigrationCtaMode.resume ||
+      IronwoodHomeMigrationCtaMode.stopped => '/migration/private/status',
+      IronwoodHomeMigrationCtaMode.hidden => null,
+    };
+    if (target != null) context.push(target);
+  }
+
   @override
   Widget build(BuildContext context) {
     final sync = widget.sync;
@@ -1269,19 +1281,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
               ironwoodMigrationCta: widget.ironwoodMigrationCta,
               balanceDisabled: migrationRequired,
               onTogglePrivacyMode: widget.onTogglePrivacyMode,
-              onIronwoodMigrationTap: () {
-                final target = switch (widget.ironwoodMigrationCta.mode) {
-                  IronwoodHomeMigrationCtaMode.start =>
-                    widget.ironwoodMigrationCta.immediateOnly
-                        ? '/migration/fast/review'
-                        : '/migration/intro',
-                  IronwoodHomeMigrationCtaMode.resume ||
-                  IronwoodHomeMigrationCtaMode.stopped =>
-                    '/migration/private/status',
-                  IronwoodHomeMigrationCtaMode.hidden => null,
-                };
-                if (target != null) context.push(target);
-              },
+              onIronwoodMigrationTap: _openIronwoodMigration,
               onShieldBalancePressed: () => unawaited(
                 duringAppReviewBusy(ref, _shieldTransparentBalance),
               ),
@@ -1325,12 +1325,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                         'Orchard', // l10n-ignore: product name
                       ),
                 remainingText: remainingText,
-                onTap: () {
-                  final target = migrationRequired
-                      ? '/migration/intro'
-                      : '/migration/private/status';
-                  context.push(target);
-                },
+                onTap: _openIronwoodMigration,
               ),
             ],
           ],
