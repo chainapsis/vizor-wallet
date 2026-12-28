@@ -11,7 +11,7 @@ use crate::wallet::{
     },
 };
 use transparent::keys::IncomingViewingKey as _;
-use vault_core::spend::{OutputRole, ReceiverKind};
+use vizor_vault_core::spend::{OutputRole, ReceiverKind};
 
 const FLOW: &str = "support-matrix";
 
@@ -79,7 +79,7 @@ fn address(row: &Row, vault: &Vault) -> String {
 /// Vault's action and recipient kind for a reviewed request, derived as the
 /// Vault matrix test derives them from its native review.
 fn reviewed(
-    review: &vault_core::signing_round_verification::PreparedCustodyFreeRound,
+    review: &vizor_vault_core::signing_round_verification::PreparedCustodyFreeRound,
 ) -> (String, &'static str) {
     let linked = !review.review().verified_intermediates().is_empty();
     let payment = review.member_reviews().last().unwrap().1.payment().unwrap();
@@ -139,8 +139,28 @@ fn check_signing_copy(handle: u64, request: &SigningRoundRequest) {
     } else {
         assert!(full.spends_ironwood_notes().unwrap());
     }
-    assert!((1025 * count..=1029 * count).contains(&(original.len() - qr.len())));
+    // Vault has the viewing key of every spend it signs. Padding keeps its own.
+    let signed_by_vault = (bundle.actions().iter())
+        .filter(|action| action.spend().spend_auth_sig().is_none())
+        .count();
+    let witnesses = original.len() - qr.len() - 96 * signed_by_vault;
+    assert!((1025 * count..=1029 * count).contains(&witnesses));
     for i in 0..count {
+        if !full.pq_transparent().inputs().is_empty() {
+            let spend = stripped.actions()[i].spend();
+            assert!(spend.spend_auth_sig().is_some() && spend.fvk().is_some());
+        }
+        let (own, sent) = (bundle.actions()[i].spend(), stripped.actions()[i].spend());
+        if own.spend_auth_sig().is_none() {
+            let key = own.fvk().as_ref().unwrap().to_bytes();
+            assert!(sent.fvk().is_none());
+            // Neither the key nor its parts nk and rivk.
+            for part in [&key[32..64], &key[64..]] {
+                assert!(!qr.windows(32).any(|bytes| bytes == part));
+            }
+        } else {
+            assert_eq!(sent.fvk(), own.fvk());
+        }
         assert!(bundle.actions()[i].spend().witness().is_some());
         assert!(stripped.actions()[i].spend().witness().is_none());
         assert_eq!(
@@ -189,7 +209,7 @@ async fn attempt(row: &Row, entry: &str) -> Result<(String, &'static str), Strin
                 "test".into(),
                 uuid.clone(),
                 FLOW.into(),
-                to,
+                to.clone(),
                 amount,
                 None,
                 Some(pool.into()),
@@ -231,6 +251,19 @@ async fn attempt(row: &Row, entry: &str) -> Result<(String, &'static str), Strin
     let bytes = payment.request()?;
     check_signing_copy(proposal, &SigningRoundRequest::decode(&bytes).unwrap());
     let review = vault.review(&bytes);
+    if row.recipient == "shielded_ua" && entry == "send" {
+        let outputs = &review
+            .member_reviews()
+            .next()
+            .unwrap()
+            .1
+            .payment()
+            .unwrap()
+            .outputs;
+        assert!(outputs
+            .iter()
+            .any(|o| o.role == OutputRole::ExternalPayment && o.address == to));
+    }
     assert_eq!(payment.requires_bonsai()?, row.funding == "quantum_safe");
     let response = sign_frames(&vault, &bytes);
     if row.funding == "transparent" {
@@ -338,9 +371,9 @@ fn vault_reviews_ironwood_payment_with_change_and_multiple_external_recipients()
         compact.network(),
         compact.account_commitment(),
         vec![
-            vault_protocol::signing_round::SigningRoundRequestChild::new(
+            vizor_vault_protocol::signing_round::SigningRoundRequestChild::new(
                 0,
-                vault_protocol::SigningRequest::new(
+                vizor_vault_protocol::SigningRequest::new(
                     compact.children()[0].request().request_id,
                     compact.network(),
                     compact.account_commitment(),
@@ -515,7 +548,7 @@ fn wallet_reviews_up_to_sixteen_quantum_safe_outputs_and_refuses_seventeen() {
     let to = quantum_safe_recipient();
     super::PARENT_EDIT.with(|e| {
         e.set(Some(|pczt, height| {
-            let extra: Vec<_> = (0..vault_protocol::signing_limits::MAX_PQ_OUTPUTS - 2)
+            let extra: Vec<_> = (0..vizor_vault_protocol::signing_limits::MAX_PQ_OUTPUTS - 2)
                 .map(|i| (10_000, [0x80 + i as u8; 32]))
                 .collect();
             crate::wallet::sync::bonsai::vault::split_change_with_external_pq(
@@ -547,7 +580,7 @@ fn wallet_reviews_up_to_sixteen_quantum_safe_outputs_and_refuses_seventeen() {
         .unwrap();
     assert_eq!(
         review.outputs.len(),
-        vault_protocol::signing_limits::MAX_PQ_OUTPUTS
+        vizor_vault_protocol::signing_limits::MAX_PQ_OUTPUTS
     );
     assert_eq!(
         review
@@ -555,7 +588,7 @@ fn wallet_reviews_up_to_sixteen_quantum_safe_outputs_and_refuses_seventeen() {
             .iter()
             .filter(|o| o.role == OutputRole::ExternalPayment)
             .count(),
-        vault_protocol::signing_limits::MAX_PQ_OUTPUTS - 1
+        vizor_vault_protocol::signing_limits::MAX_PQ_OUTPUTS - 1
     );
     round.accept(&vault.sign(&body).encode().unwrap()).unwrap();
     round.cancel().unwrap();
@@ -566,7 +599,7 @@ fn wallet_reviews_up_to_sixteen_quantum_safe_outputs_and_refuses_seventeen() {
             crate::wallet::sync::bonsai::vault::foreign_change(
                 pczt,
                 height,
-                &[[0x75; 32]; vault_protocol::signing_limits::MAX_PQ_OUTPUTS],
+                &[[0x75; 32]; vizor_vault_protocol::signing_limits::MAX_PQ_OUTPUTS],
             )
         },
         "Invalid v7 payment",
@@ -773,11 +806,11 @@ fn ironwood_account_with(values: &[u64]) -> (tempfile::NamedTempFile, String) {
 }
 
 async fn ironwood_payment(row: &Row) -> Result<(String, &'static str), String> {
-    use vault_core::{
+    use vizor_vault_core::{
         signing_round_verification::{prepare_request, SigningRoundLimits},
         spend::{OutputRole, ReceiverKind},
     };
-    use vault_protocol::signing_round::{
+    use vizor_vault_protocol::signing_round::{
         SigningRoundRequestReassembler, SigningRoundRequestReceiveStatus,
     };
     let (file, uuid) = ironwood_account();
@@ -821,7 +854,7 @@ async fn ironwood_payment(row: &Row) -> Result<(String, &'static str), String> {
     .await?;
     let transport = payment.request()?.transport;
     let mut receiver = SigningRoundRequestReassembler::new_untimed();
-    let round = (0..vault_protocol::MAX_SIGNING_ROUND_REQUEST_SOURCE_PARTS)
+    let round = (0..vizor_vault_protocol::MAX_SIGNING_ROUND_REQUEST_SOURCE_PARTS)
         .find_map(|_| {
             let frame = transport.next_request_frame().unwrap();
             match receiver.receive(&frame, std::time::Duration::ZERO).unwrap() {
@@ -920,7 +953,7 @@ async fn vault_reviews_ironwood_to_own_and_multiple_external_quantum_safe() {
 async fn vault_ironwood_quotes_stay_within_one_vault_round() {
     use crate::wallet::failure::FailureCode;
     let _network = crate::wallet::network::enter_pq_network(WalletNetwork::Test);
-    let round = vault_protocol::signing_limits::MAX_ACTIONS_PER_POOL;
+    let round = vizor_vault_protocol::signing_limits::MAX_ACTIONS_PER_POOL;
     let notes = round + 1;
     let (file, uuid) = ironwood_account_with(&vec![1_000_000; notes]);
     let path = file.path().to_str().unwrap();

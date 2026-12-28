@@ -10,7 +10,7 @@ use pczt::{
     Pczt,
 };
 use sha2::Sha256;
-use vault_protocol::PoolId;
+use vizor_vault_protocol::PoolId;
 pub(crate) mod governance_context;
 pub(crate) mod governance_original;
 pub mod policy;
@@ -81,14 +81,27 @@ pub(crate) fn payment_signer_view(original: Pczt) -> Result<Vec<u8>, Error> {
 pub(crate) fn compact_signer_view(original: Pczt) -> Result<Vec<u8>, Error> {
     use zcash_client_backend::data_api::wallet::{redact_pczt_for_signer, SignerView};
     let view = redact_pczt_for_signer(&original, SignerView::Compact);
+    // At IO finalization only padding already has a signature. Vault verifies
+    // those spends with their random keys and derives every other key locally,
+    // including the one-time keys identified by the per-spend hints.
+    let clear = |source: &pczt::orchard::Bundle,
+                 mut bundle: pczt::roles::redactor::orchard::OrchardRedactor<'_>| {
+        for (index, action) in source.actions().iter().enumerate() {
+            if action.spend().spend_auth_sig().is_none() {
+                bundle.redact_action(index, |mut action| action.clear_spend_fvk());
+            }
+        }
+    };
     let view = Redactor::new(view)
+        .redact_orchard_with(|bundle| clear(original.orchard(), bundle))
+        .redact_ironwood_with(|bundle| clear(original.ironwood(), bundle))
         .redact_global_with(|mut global| {
             global.redact_proprietary(proposal_locks::OWNER_KEY);
         })
         .finish();
     // The protocol reservation is checked by location. Outside metadata grants
     // no authority; the known wallet-private owner annotation was stripped above.
-    let reserved = vault_protocol::reserved_pczt_prefix();
+    let reserved = vizor_vault_protocol::reserved_pczt_prefix();
     if view
         .global()
         .proprietary()

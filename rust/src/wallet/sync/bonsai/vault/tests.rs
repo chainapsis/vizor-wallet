@@ -1,12 +1,12 @@
 use super::*;
-use vault_protocol::SeedFingerprint as ProtocolFingerprint;
+use vizor_vault_protocol::SeedFingerprint as ProtocolFingerprint;
 use zcash_client_backend::data_api::WalletWrite;
 use zcash_primitives::transaction::{
     v7::{PqParts, PqTxOut, V7Fields},
     Authorized, TransactionData,
 };
 
-use vault_protocol::{
+use vizor_vault_protocol::{
     signing_round::{SigningRoundResponse, SigningRoundResponseItem},
     NetworkId,
 };
@@ -359,7 +359,7 @@ impl Vault {
     fn review(
         &self,
         bytes: &[u8],
-    ) -> vault_core::signing_round_verification::PreparedCustodyFreeRound {
+    ) -> vizor_vault_core::signing_round_verification::PreparedCustodyFreeRound {
         let account = require_vault(self.path(), WalletNetwork::Test, self.id()).unwrap();
         round::review(&account, &SigningRoundRequest::decode(bytes).unwrap()).unwrap()
     }
@@ -501,7 +501,7 @@ async fn sixteen_inputs_round_trip_through_vault() {
 
 fn sign_frames(vault: &Vault, body: &[u8]) -> zeroize::Zeroizing<Vec<u8>> {
     use crate::wallet::vault::qr_transport::{tests::receive_reply, VaultRequestQrProfile};
-    use vault_protocol::{
+    use vizor_vault_protocol::{
         signing_limits::RESPONSE_FRAGMENT_BYTES,
         signing_round::{SigningRoundRequestReassembler, SigningRoundRequestReceiveStatus},
         QrFrameEncoder, MAX_SIGNING_ROUND_REQUEST_SOURCE_PARTS,

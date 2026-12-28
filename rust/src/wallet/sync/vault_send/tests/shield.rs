@@ -59,7 +59,7 @@ fn a_vault_shield_takes_one_round_and_leaves_the_rest_for_the_next() {
     let file = tempfile::NamedTempFile::new().unwrap();
     let path = file.path().to_str().unwrap();
     let uuid = fund_account_with(path, false);
-    let round = vault_protocol::MAX_ACTION_SIGNATURES;
+    let round = vizor_vault_protocol::MAX_ACTION_SIGNATURES;
     put_utxos(path, &uuid, u8::try_from(round + 1).unwrap());
     let first = crate::api::sync::propose_vault_shield(
         path.into(),

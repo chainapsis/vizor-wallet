@@ -259,8 +259,8 @@ mod tests {
     fn frame() -> Vec<u8> {
         let bytes =
             include_bytes!("../wallet/vault/fixtures/sapling-viewing-account/testnet-account.pb");
-        vault_protocol::QrFrameEncoder::from_encoded_message(
-            vault_protocol::MessageKind::Account,
+        vizor_vault_protocol::QrFrameEncoder::from_encoded_message(
+            vizor_vault_protocol::MessageKind::Account,
             bytes,
             1536,
         )

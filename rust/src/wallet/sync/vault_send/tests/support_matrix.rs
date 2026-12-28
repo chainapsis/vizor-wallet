@@ -5,7 +5,7 @@
 use super::*;
 use crate::wallet::vault::support_matrix::{require_refusal, rows, Pipeline, Row};
 use transparent::keys::IncomingViewingKey as _;
-use vault_core::spend::{OutputRole, ReviewPool};
+use vizor_vault_core::spend::{OutputRole, ReviewPool};
 use zcash_protocol::consensus::Parameters as _;
 
 fn pool(pool: ReviewPool) -> &'static str {
@@ -84,7 +84,10 @@ pub(super) fn address(row: &Row, source: &AccountExport, n: WalletNetwork) -> St
 
 /// The recipient kind and pool Vault's review shows for Wallet's request,
 /// derived as the Vault matrix test derives them from its native review.
-fn reviewed(review: &vault_core::spend::SpendReview, linked: bool) -> (&'static str, &'static str) {
+fn reviewed(
+    review: &vizor_vault_core::spend::SpendReview,
+    linked: bool,
+) -> (&'static str, &'static str) {
     let paid = |role| {
         review
             .outputs
@@ -225,7 +228,7 @@ pub(super) async fn attempt(row: &Row) -> Result<(&'static str, &'static str), S
         assert_eq!(inputs.len(), 1);
         assert_eq!(
             inputs[0].scope,
-            vault_core::transparent_inputs::TransparentInputScope::External
+            vizor_vault_core::transparent_inputs::TransparentInputScope::External
         );
     }
     let derived = reviewed(members.last().unwrap().review(), originals == 2);

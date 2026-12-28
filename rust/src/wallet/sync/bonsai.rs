@@ -1094,9 +1094,11 @@ impl Device {
             Self::VizorVault => {
                 pczt.ironwood_bundle().is_ok_and(|bundle| {
                     bundle.is_none_or(|b| {
-                        b.actions().len() <= vault_protocol::signing_limits::MAX_ACTIONS_PER_POOL
+                        b.actions().len()
+                            <= vizor_vault_protocol::signing_limits::MAX_ACTIONS_PER_POOL
                     })
-                }) && pczt.serialize().len() + VAULT_REQUEST_ROOM <= vault_protocol::MAX_PCZT_BYTES
+                }) && pczt.serialize().len() + VAULT_REQUEST_ROOM
+                    <= vizor_vault_protocol::MAX_PCZT_BYTES
             }
         }
     }
@@ -1652,8 +1654,8 @@ fn plan(
             {
                 quote.pczt = vault::edit_parent_for_test(quote.pczt, height);
             }
-            // Vault approves both legs together. Bind the request to the
-            // reserved funding output, never to the quote's placeholder.
+            // Bind the standard v5 TEX payment to the reserved output of
+            // the v7 funding transaction before requesting joint approval.
             if let Some(account) = &vault_account {
                 quote.pczt = vault::describe::describe(
                     path, &db, id, height, &ephemeral, &source, quote.pczt,

@@ -2730,7 +2730,7 @@ fn a_round_is_due_for_queued_lookups_or_a_lagging_marker() {
 fn vault_reserves_recovers_and_signs_a_one_time_ivk_spend() {
     isolated!(vault_reserves_recovers_and_signs_a_one_time_ivk_spend);
     use crate::wallet::{keys, sync, vault};
-    use vault_protocol::{signing_round::SigningRoundRequest, NetworkId};
+    use vizor_vault_protocol::{signing_round::SigningRoundRequest, NetworkId};
     use zakura_one_time_ivk::KeyId;
     use zcash_keys::keys::UnifiedFullViewingKey;
 
@@ -2838,7 +2838,7 @@ fn vault_reserves_recovers_and_signs_a_one_time_ivk_spend() {
         .filter_map(|a| {
             a.spend()
                 .proprietary()
-                .get(vault_protocol::one_time_ivk_key())
+                .get(vizor_vault_protocol::one_time_ivk_key())
         })
         .map(|value| one_time_ivk::signing::decode(value).unwrap())
         .collect();

@@ -4,7 +4,7 @@
 //! native parent retains originals, its accepted requests and adoption fences.
 
 use pczt::roles::updater::Updater;
-use vault_core::{
+use vizor_vault_core::{
     signing_account::SigningAccountContext,
     signing_round_verification::{
         prepare_request, PreparedCustodyFreeRound, SigningRoundLimits, SigningRoundPrepareError,
@@ -14,7 +14,7 @@ use vault_core::{
         validate_transparent_inputs, ReviewedTransparentInput, TransparentAccountContext,
     },
 };
-use vault_protocol::{
+use vizor_vault_protocol::{
     signing_round::SigningRoundRequest, ActionSignature, MAX_SIGNING_ENVELOPE_BYTES,
 };
 
@@ -179,10 +179,10 @@ pub fn prepare_original_round(
     let projection = prepared
         .response_projection(super::round_limits::RESPONSE_FRAGMENT_BYTES)
         .map_err(|e| match e {
-            vault_core::signing_round_verification::SigningRoundProjectionError::ResourceLimit => {
+            vizor_vault_core::signing_round_verification::SigningRoundProjectionError::ResourceLimit => {
                 RoundApplicationError::Bounds
             }
-            vault_core::signing_round_verification::SigningRoundProjectionError::Protocol => {
+            vizor_vault_core::signing_round_verification::SigningRoundProjectionError::Protocol => {
                 RoundApplicationError::Preparation
             }
         })?;
@@ -219,7 +219,7 @@ fn transparent_facts(
         context.network(),
         &pczt,
         context,
-        vault_protocol::MAX_ACTION_SIGNATURES,
+        vizor_vault_protocol::MAX_ACTION_SIGNATURES,
     )
     .map_err(|_| RoundApplicationError::Original)
 }
@@ -704,8 +704,8 @@ mod tests {
     use orchard::keys::Scope;
     use pczt::roles::{creator::Creator, io_finalizer::IoFinalizer};
     use sapling_crypto::{value::NoteValue, Node, Note, Rseed};
-    use vault_core::spend::SignatureLocation;
-    use vault_protocol::{
+    use vizor_vault_core::spend::SignatureLocation;
+    use vizor_vault_protocol::{
         logical_manifest::LogicalOperationId,
         signing_round::{SigningRoundRequestChild, SigningRoundResponse},
         NetworkId, RequestId, SigningRequest,

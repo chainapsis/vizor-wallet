@@ -7,8 +7,8 @@
 //! not implement Zeroize; the caller still owns its SDK producer buffers.
 
 use pczt::roles::redactor::Redactor;
-use vault_core::governance::{context_key, MAX_CONTEXT_BYTES};
-use vault_core::MAX_PCZT_BYTES;
+use vizor_vault_core::governance::{context_key, MAX_CONTEXT_BYTES};
+use vizor_vault_core::MAX_PCZT_BYTES;
 use zcash_voting::delegate::KeystoneSigningRequest;
 use zeroize::Zeroizing;
 
@@ -111,8 +111,8 @@ impl RetainedVotingOriginal {
         {
             return Err(MappingError::Producer);
         }
-        // Reuse the existing compact projection and its metadata refusal. The
-        // stored SDK original and its own Keystone redaction are never changed.
+        // Voting keeps the ZIP 32 path but drops the account FVK just like
+        // payments. The stored original and Keystone projection stay intact.
         let signer_view =
             Zeroizing::new(compact_signer_view(original).map_err(|_| MappingError::Original)?);
         let compact = parse(&signer_view)?;

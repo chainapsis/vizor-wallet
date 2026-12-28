@@ -63,7 +63,7 @@ def check_graph(graph):
     if not any(line.startswith(WALLET_PACKAGE) for line in graph.splitlines()):
         raise ValueError("Missing Wallet package in the dependency graph")
     for line in graph.splitlines():
-        if re.search(r"^vault-store |test-authorization|qr-signing-bench", line):
+        if re.search(r"^vizor-vault-store |test-authorization|qr-signing-bench", line):
             raise ValueError("Unexpected production dependency: " + line)
 
 

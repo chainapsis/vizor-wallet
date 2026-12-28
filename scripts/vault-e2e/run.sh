@@ -53,7 +53,7 @@ if ((legacy)); then
 fi
 if [[ -n "$local_tree" ]]; then
   tree="$local_tree"
-  [[ -f "$tree/crates/vault-simulator/Cargo.toml" && "$(git -C "$tree" rev-parse --show-toplevel)" == "$tree" ]] || exit 2
+  [[ -f "$tree/crates/vizor-vault-simulator/Cargo.toml" && "$(git -C "$tree" rev-parse --show-toplevel)" == "$tree" ]] || exit 2
 else
   repository=$(sed -n 's/^repository=//p' "$here/vault-peer.pin")
   commit=$(sed -n 's/^commit=//p' "$pin")
@@ -77,8 +77,8 @@ fi
 
 if ((legacy)); then
   peer_target="$cache/legacy-target"
-  (cd "$tree" && cargo build --locked -j 2 -q --target-dir "$peer_target" -p vault-test-host --bin vault_qr_peer)
-  (cd "$tree" && cargo test --locked -j 2 -q --target-dir "$peer_target" -p vault-test-host --bin vault_qr_peer)
+  (cd "$tree" && cargo build --locked -j 2 -q --target-dir "$peer_target" -p vizor-vault-test-host --bin vault_qr_peer)
+  (cd "$tree" && cargo test --locked -j 2 -q --target-dir "$peer_target" -p vizor-vault-test-host --bin vault_qr_peer)
   export VIZOR_VAULT_QR_PEER="$peer_target/debug/vault_qr_peer"
   python3 "$here/controls.py" "$VIZOR_VAULT_QR_PEER"
 else
@@ -88,7 +88,7 @@ else
     bin="$cache/sim-$key/vault-sim"
   else
     target="$cache/pinned-$commit"
-    (cd "$tree" && cargo build --locked -j 2 -q --release --target-dir "$target" -p vault-simulator)
+    (cd "$tree" && cargo build --locked -j 2 -q --release --target-dir "$target" -p vizor-vault-simulator)
     changes=$(git -C "$tree" status --porcelain)
     [[ "$(git -C "$tree" rev-parse HEAD)" == "$commit" && -z "$changes" ]] || exit 1
     bin="$target/release/vault-sim"

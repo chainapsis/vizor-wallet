@@ -51,6 +51,8 @@ use shardtree::{
     store::ShardStore,
 };
 use transparent::{address::TransparentAddress, bundle::OutPoint, keys::TransparentKeyScope};
+use vizor_vault_core as vault_core;
+use vizor_vault_protocol as vault_protocol;
 #[cfg(test)]
 use zcash_client_backend::data_api::wallet::create_proposed_transactions;
 use zcash_client_backend::data_api::wallet::input_selection::{

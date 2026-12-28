@@ -1,6 +1,6 @@
 use super::*;
 use std::{collections::BTreeSet, time::Duration};
-use vault_protocol::signing_round::{
+use vizor_vault_protocol::signing_round::{
     SigningRoundRequestReassembler, SigningRoundRequestReceiveStatus,
 };
 
@@ -14,7 +14,7 @@ fn fixed_cycles_regenerate_primary_then_parity_and_repeat_without_new_unique_par
         let mut encoder = profile.round_encoder(&request).unwrap();
         let n = encoder.fragment_count();
         let expected_len =
-            n + n.min(vault_protocol::MAX_SIGNING_ROUND_REQUEST_UNIQUE_FRAGMENTS - n);
+            n + n.min(vizor_vault_protocol::MAX_SIGNING_ROUND_REQUEST_UNIQUE_FRAGMENTS - n);
         let frames = profile.round_cycle(&request).unwrap();
         assert_eq!(frames.len(), expected_len);
         assert!(frames == profile.round_cycle(&request).unwrap());
@@ -30,13 +30,13 @@ fn fixed_cycles_regenerate_primary_then_parity_and_repeat_without_new_unique_par
             .map(|f| f.as_slice())
             .collect::<BTreeSet<_>>();
         assert!(once == repeated);
-        assert!(once.len() <= vault_protocol::MAX_SIGNING_ROUND_REQUEST_UNIQUE_FRAGMENTS);
+        assert!(once.len() <= vizor_vault_protocol::MAX_SIGNING_ROUND_REQUEST_UNIQUE_FRAGMENTS);
         assert!(
             frames
                 .iter()
-                .map(|f| vault_protocol::frame_cost(f.len()))
+                .map(|f| vizor_vault_protocol::frame_cost(f.len()))
                 .sum::<usize>()
-                <= vault_protocol::MAX_SIGNING_ROUND_REQUEST_CUMULATIVE_QR_COST
+                <= vizor_vault_protocol::MAX_SIGNING_ROUND_REQUEST_CUMULATIVE_QR_COST
         );
     }
 }
@@ -83,12 +83,12 @@ fn incomplete_duplicate_subset_stays_bounded_and_attempt_exhaustion_resets() {
         .unwrap()
         .packing();
     assert!(
-        vault_protocol::frame_cost(first.len())
-            * vault_protocol::MAX_SIGNING_ROUND_REQUEST_INGEST_ATTEMPTS
-            <= vault_protocol::MAX_SIGNING_ROUND_REQUEST_CUMULATIVE_QR_COST
+        vizor_vault_protocol::frame_cost(first.len())
+            * vizor_vault_protocol::MAX_SIGNING_ROUND_REQUEST_INGEST_ATTEMPTS
+            <= vizor_vault_protocol::MAX_SIGNING_ROUND_REQUEST_CUMULATIVE_QR_COST
     );
     let mut receiver = SigningRoundRequestReassembler::new_untimed();
-    for i in 0..vault_protocol::MAX_SIGNING_ROUND_REQUEST_INGEST_ATTEMPTS {
+    for i in 0..vizor_vault_protocol::MAX_SIGNING_ROUND_REQUEST_INGEST_ATTEMPTS {
         let status = receiver
             .receive(first, Duration::from_millis(i as u64))
             .unwrap();
@@ -108,7 +108,7 @@ fn incomplete_duplicate_subset_stays_bounded_and_attempt_exhaustion_resets() {
         receiver.receive(
             first,
             Duration::from_millis(
-                vault_protocol::MAX_SIGNING_ROUND_REQUEST_INGEST_ATTEMPTS as u64 + 1
+                vizor_vault_protocol::MAX_SIGNING_ROUND_REQUEST_INGEST_ATTEMPTS as u64 + 1
             )
         ),
         Err(Error::IngestAttemptLimit)
@@ -118,7 +118,7 @@ fn incomplete_duplicate_subset_stays_bounded_and_attempt_exhaustion_resets() {
             .receive(
                 first,
                 Duration::from_millis(
-                    vault_protocol::MAX_SIGNING_ROUND_REQUEST_INGEST_ATTEMPTS as u64 + 2
+                    vizor_vault_protocol::MAX_SIGNING_ROUND_REQUEST_INGEST_ATTEMPTS as u64 + 2
                 )
             )
             .unwrap(),
@@ -137,16 +137,16 @@ fn duplicate_frame_budget_is_accounted_before_deduplication() {
     let frames = freeze_cycle(
         QrFrameEncoder::for_signing_round_request(
             &request,
-            vault_protocol::MAX_FRAGMENT_DATA_BYTES,
+            vizor_vault_protocol::MAX_FRAGMENT_DATA_BYTES,
         )
         .unwrap(),
         CycleLimits::SIGNING_ROUND,
     )
     .unwrap();
     let first = &frames[0];
-    let allowed = vault_protocol::MAX_SIGNING_ROUND_REQUEST_CUMULATIVE_QR_COST
-        / vault_protocol::frame_cost(first.len());
-    assert!(allowed < vault_protocol::MAX_SIGNING_ROUND_REQUEST_INGEST_ATTEMPTS);
+    let allowed = vizor_vault_protocol::MAX_SIGNING_ROUND_REQUEST_CUMULATIVE_QR_COST
+        / vizor_vault_protocol::frame_cost(first.len());
+    assert!(allowed < vizor_vault_protocol::MAX_SIGNING_ROUND_REQUEST_INGEST_ATTEMPTS);
     let mut receiver = SigningRoundRequestReassembler::new_untimed();
     for i in 0..allowed {
         receiver
@@ -285,8 +285,8 @@ fn cycle_budget_boundaries_are_checked_before_or_during_fixed_allocation() {
 #[test]
 fn request_sender_rejects_other_families() {
     let request = tests::request(8192).encode().unwrap();
-    for kind in vault_protocol::MessageKind::ALL {
-        if kind != vault_protocol::MessageKind::RoundRequest {
+    for kind in vizor_vault_protocol::MessageKind::ALL {
+        if kind != vizor_vault_protocol::MessageKind::RoundRequest {
             assert!(matches!(
                 VaultRequestQrProfile::Mobile.encoded_request(kind, &request),
                 Err(Error::UnsupportedRequest)

@@ -1153,7 +1153,7 @@ pub(crate) fn vault_account_identity_matches(
 
 pub(crate) struct VaultSigningAccount {
     pub export: crate::wallet::vault::AccountExport,
-    pub commitment: vault_protocol::AccountCommitment,
+    pub commitment: vizor_vault_protocol::AccountCommitment,
 }
 
 /// Hardware identity and viewing context share one native snapshot.
@@ -1204,7 +1204,7 @@ pub(crate) fn get_vault_signing_account_on(
                 "SELECT CASE WHEN typeof(ufvk)='text'
             AND length(CAST(ufvk AS BLOB)) BETWEEN 1 AND {max_ufvk} THEN ufvk END
             FROM accounts WHERE uuid=?1",
-                max_ufvk = vault_protocol::MAX_UFVK_BYTES
+                max_ufvk = vizor_vault_protocol::MAX_UFVK_BYTES
             ),
             [id.expose_uuid().as_bytes().as_slice()],
             |row| row.get(0),
@@ -1217,7 +1217,7 @@ pub(crate) fn get_vault_signing_account_on(
         &stored_ufvk,
     )
     .map_err(|_| "Vault native hardware identity is invalid")?;
-    let commitment = vault_protocol::AccountCommitment::new(*identity.commitment());
+    let commitment = vizor_vault_protocol::AccountCommitment::new(*identity.commitment());
     identity
         .signing_context()
         .map_err(|_| "Vault signing context is invalid")?;

@@ -1,7 +1,7 @@
 //! One owned account receiver. Signing uses its separate typed SDK transport.
 use std::time::Duration;
 
-use vault_protocol::{Message, MessageKind, QrReassembler, ReceiveStatus};
+use vizor_vault_protocol::{Message, MessageKind, QrReassembler, ReceiveStatus};
 
 use super::{AccountExport, Error};
 
@@ -56,13 +56,13 @@ impl AccountQrDecoder {
             return Err(Error::ClockWentBackwards);
         }
         self.last_observed_at = now;
-        if frame.is_empty() || frame.len() > vault_protocol::MAX_QR_FRAME_BYTES {
+        if frame.is_empty() || frame.len() > vizor_vault_protocol::MAX_QR_FRAME_BYTES {
             return Err(Error::SizeLimit);
         }
         if super::qr_transport::is_unknown_protocol_frame(frame) {
             return Err(Error::UnsupportedRequest);
         }
-        if vault_protocol::frame_kind(frame) != MessageKind::Account {
+        if vizor_vault_protocol::frame_kind(frame) != MessageKind::Account {
             return Err(Error::FrameKind);
         }
         match self.decoder.receive(frame, now).map_err(receive_error)? {
@@ -91,20 +91,20 @@ impl AccountQrDecoder {
     }
 }
 
-fn receive_error(error: vault_protocol::Error) -> Error {
+fn receive_error(error: vizor_vault_protocol::Error) -> Error {
     match error {
-        vault_protocol::Error::UnsupportedRequest => Error::UnsupportedRequest,
-        vault_protocol::Error::ClockWentBackwards => Error::ClockWentBackwards,
-        vault_protocol::Error::MixedSession => Error::MixedSession,
-        vault_protocol::Error::InvalidProtobuf => Error::InvalidProtobuf,
-        vault_protocol::Error::ResourceLimit
-        | vault_protocol::Error::ClaimedMessageLength(_)
-        | vault_protocol::Error::FragmentCountLimit(_)
-        | vault_protocol::Error::FragmentDataLimit(_)
-        | vault_protocol::Error::SequenceNumberLimit(_)
-        | vault_protocol::Error::UniqueFragmentLimit
-        | vault_protocol::Error::IngestAttemptLimit
-        | vault_protocol::Error::CumulativeByteLimit => Error::ResourceLimit,
+        vizor_vault_protocol::Error::UnsupportedRequest => Error::UnsupportedRequest,
+        vizor_vault_protocol::Error::ClockWentBackwards => Error::ClockWentBackwards,
+        vizor_vault_protocol::Error::MixedSession => Error::MixedSession,
+        vizor_vault_protocol::Error::InvalidProtobuf => Error::InvalidProtobuf,
+        vizor_vault_protocol::Error::ResourceLimit
+        | vizor_vault_protocol::Error::ClaimedMessageLength(_)
+        | vizor_vault_protocol::Error::FragmentCountLimit(_)
+        | vizor_vault_protocol::Error::FragmentDataLimit(_)
+        | vizor_vault_protocol::Error::SequenceNumberLimit(_)
+        | vizor_vault_protocol::Error::UniqueFragmentLimit
+        | vizor_vault_protocol::Error::IngestAttemptLimit
+        | vizor_vault_protocol::Error::CumulativeByteLimit => Error::ResourceLimit,
         _ => Error::InvalidQrFrame,
     }
 }

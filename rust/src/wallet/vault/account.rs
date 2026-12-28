@@ -1,8 +1,8 @@
 use std::fmt;
 
 use prost::Message as _;
-use vault_protocol::pq_keys::{AccountPqKeys, ACCOUNT_QR_PQ_KEYS};
-use vault_protocol::{MAX_ACCOUNT_BODY_BYTES, MAX_UFVK_BYTES};
+use vizor_vault_protocol::pq_keys::{AccountPqKeys, ACCOUNT_QR_PQ_KEYS};
+use vizor_vault_protocol::{MAX_ACCOUNT_BODY_BYTES, MAX_UFVK_BYTES};
 use zcash_keys::keys::UnifiedFullViewingKey;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -117,15 +117,18 @@ impl AccountExport {
         if bytes.is_empty() || bytes.len() > MAX_ACCOUNT_BODY_BYTES {
             return Err(Error::SizeLimit);
         }
-        let vault_protocol::Message::AccountExport(source) =
-            vault_protocol::Message::decode_for_kind(vault_protocol::MessageKind::Account, bytes)
-                .map_err(protocol_error)?
+        let vizor_vault_protocol::Message::AccountExport(source) =
+            vizor_vault_protocol::Message::decode_for_kind(
+                vizor_vault_protocol::MessageKind::Account,
+                bytes,
+            )
+            .map_err(protocol_error)?
         else {
             return Err(Error::UnsupportedMessage);
         };
         let network = match source.network {
-            vault_protocol::NetworkId::Mainnet => WalletNetwork::Main,
-            vault_protocol::NetworkId::Testnet => WalletNetwork::Test,
+            vizor_vault_protocol::NetworkId::Mainnet => WalletNetwork::Main,
+            vizor_vault_protocol::NetworkId::Testnet => WalletNetwork::Test,
         };
         // The SDK decode already matched the wire commitment to this account.
         let mut account = Self::from_native(
@@ -142,7 +145,7 @@ impl AccountExport {
                 return Err(Error::UnsupportedRequest);
             }
             // Verify the original export before admitting any receiving key.
-            vault_core::signing_account::SigningAccountContext::from_account_export(&source)
+            vizor_vault_core::signing_account::SigningAccountContext::from_account_export(&source)
                 .map_err(|_| Error::InvalidViewingKey)?
                 .verified_quantum_safe_key()
                 .map_err(|_| Error::CommitmentMismatch)?
@@ -219,16 +222,16 @@ impl AccountExport {
 
     /// This Protobuf account message is a transient import/export transport.
     pub fn encode(&self) -> Vec<u8> {
-        vault_protocol::Message::AccountExport(self.as_protocol_export())
+        vizor_vault_protocol::Message::AccountExport(self.as_protocol_export())
             .encode()
             .expect("validated semantic account encodes")
     }
 
-    pub(crate) fn as_protocol_export(&self) -> vault_protocol::AccountExport {
-        vault_protocol::AccountExport::new(
+    pub(crate) fn as_protocol_export(&self) -> vizor_vault_protocol::AccountExport {
+        vizor_vault_protocol::AccountExport::new(
             self.protocol_network(),
             self.account_index,
-            vault_protocol::SeedFingerprint::new(self.seed_fingerprint),
+            vizor_vault_protocol::SeedFingerprint::new(self.seed_fingerprint),
             self.ufvk.clone(),
         )
         .expect("checked native hardware identity")
@@ -237,10 +240,10 @@ impl AccountExport {
         .with_pq_keys(self.pq_keys.clone())
     }
 
-    pub(crate) fn protocol_network(&self) -> vault_protocol::NetworkId {
+    pub(crate) fn protocol_network(&self) -> vizor_vault_protocol::NetworkId {
         match self.network {
-            WalletNetwork::Main => vault_protocol::NetworkId::Mainnet,
-            WalletNetwork::Test => vault_protocol::NetworkId::Testnet,
+            WalletNetwork::Main => vizor_vault_protocol::NetworkId::Mainnet,
+            WalletNetwork::Test => vizor_vault_protocol::NetworkId::Testnet,
             WalletNetwork::Regtest => unreachable!("identity admits only public networks"),
         }
     }
@@ -285,15 +288,15 @@ impl AccountExport {
 
     pub(crate) fn signing_account_context(
         &self,
-    ) -> Result<vault_core::signing_account::SigningAccountContext, Error> {
-        vault_core::signing_account::SigningAccountContext::from_account_export(
+    ) -> Result<vizor_vault_core::signing_account::SigningAccountContext, Error> {
+        vizor_vault_core::signing_account::SigningAccountContext::from_account_export(
             &self.as_protocol_export(),
         )
         .map_err(|_| Error::InvalidViewingKey)
     }
 
-    pub(crate) fn signing_context(&self) -> Result<vault_core::AccountContext, Error> {
-        vault_core::AccountContext::from_account_export(&self.as_protocol_export())
+    pub(crate) fn signing_context(&self) -> Result<vizor_vault_core::AccountContext, Error> {
+        vizor_vault_core::AccountContext::from_account_export(&self.as_protocol_export())
             .map_err(|_| Error::InvalidViewingKey)
     }
 
@@ -344,19 +347,19 @@ pub(super) fn compute_commitment(
 ) -> Result<[u8; 32], Error> {
     validate_viewing_key(network, ufvk)?;
     let network = match network {
-        WalletNetwork::Main => vault_protocol::NetworkId::Mainnet,
-        WalletNetwork::Test => vault_protocol::NetworkId::Testnet,
+        WalletNetwork::Main => vizor_vault_protocol::NetworkId::Mainnet,
+        WalletNetwork::Test => vizor_vault_protocol::NetworkId::Testnet,
         WalletNetwork::Regtest => return Err(Error::UnsupportedNetwork),
     };
-    vault_protocol::compute_account_commitment(network, account_index, ufvk)
+    vizor_vault_protocol::compute_account_commitment(network, account_index, ufvk)
         .map(|commitment| *commitment.as_bytes())
         .map_err(protocol_error)
 }
 
 /// Keep safe protocol categories distinct without exposing untrusted details.
-pub(super) fn protocol_error(error: vault_protocol::Error) -> Error {
+pub(super) fn protocol_error(error: vizor_vault_protocol::Error) -> Error {
     match error {
-        vault_protocol::Error::UnsupportedRequest => Error::UnsupportedRequest,
+        vizor_vault_protocol::Error::UnsupportedRequest => Error::UnsupportedRequest,
         _ => Error::InvalidViewingKey,
     }
 }

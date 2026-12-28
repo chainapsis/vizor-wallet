@@ -182,8 +182,8 @@ impl Migration {
             u64,
             u64,
             Vec<(
-                vault_core::spend::ReviewPool,
-                vault_core::spend::OutputRole,
+                vizor_vault_core::spend::ReviewPool,
+                vizor_vault_core::spend::OutputRole,
                 u64,
             )>,
         ),

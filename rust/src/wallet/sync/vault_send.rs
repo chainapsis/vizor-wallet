@@ -524,11 +524,11 @@ pub(super) mod tests {
     }
 
     fn sign_frames(
-        signing: &vault_core::signing_account::SigningAccountContext,
+        signing: &vizor_vault_core::signing_account::SigningAccountContext,
         request: &[u8],
     ) -> Zeroizing<Vec<u8>> {
-        use vault_core::signing_round_verification::{prepare_request, SigningRoundLimits};
-        use vault_protocol::{
+        use vizor_vault_core::signing_round_verification::{prepare_request, SigningRoundLimits};
+        use vizor_vault_protocol::{
             signing_limits::RESPONSE_FRAGMENT_BYTES,
             signing_round::{
                 SigningRoundRequestReassembler, SigningRoundRequestReceiveStatus,
@@ -536,6 +536,8 @@ pub(super) mod tests {
             },
             QrFrameEncoder, MAX_SIGNING_ROUND_REQUEST_SOURCE_PARTS,
         };
+        let fvk = signing.account_context().orchard_fvk_bytes();
+        assert!(!request.windows(fvk.len()).any(|bytes| bytes == fvk));
         let transport = crate::api::vault_batch::vault_round_transport(
             request.to_vec(),
             VaultRequestQrProfile::Mobile,
@@ -978,7 +980,7 @@ pub(super) mod tests {
             .unwrap();
         assert_eq!(recipient.amount_zat, 100_000);
         if tex {
-            use vault_core::{spend::ReviewPool, transparent_inputs::TransparentInputScope};
+            use vizor_vault_core::{spend::ReviewPool, transparent_inputs::TransparentInputScope};
 
             // The second step spends the first step's ephemeral output, even
             // when a restart required a completely new signing operation.
@@ -1101,8 +1103,8 @@ pub(super) mod tests {
     }
 
     type Planned = (
-        vault_core::spend::SpendShape,
-        vault_core::spend::CompactSignerView,
+        vizor_vault_core::spend::SpendShape,
+        vizor_vault_core::spend::CompactSignerView,
     );
 
     /// What the draft check counts for a stored proposal.
@@ -1121,7 +1123,8 @@ pub(super) mod tests {
     /// for each spend Vault signs.
     fn check_planned(original: &[u8], request: &[u8], (shape, view): Planned) {
         use crate::wallet::vault::signing::{compact_signer_view, payment_signer_view};
-        let request = vault_protocol::signing_round::SigningRoundRequest::decode(request).unwrap();
+        let request =
+            vizor_vault_protocol::signing_round::SigningRoundRequest::decode(request).unwrap();
         let sent = request.children()[0].request().pczt();
         let original = pczt::Pczt::parse(original).unwrap();
         assert!(payment_signer_view(original.clone()).unwrap() == sent);
@@ -1136,6 +1139,22 @@ pub(super) mod tests {
             .count();
         assert_eq!(shape.required_signatures, signed);
         assert_eq!(view.signed_spends, signed);
+        let check_keys = |bundle: &orchard::pczt::Bundle| {
+            for action in bundle.actions() {
+                let spend = action.spend();
+                let padding = spend.spend_auth_sig().is_some();
+                assert_eq!(spend.fvk().is_some(), padding);
+                if padding {
+                    assert_eq!(spend.value().unwrap().inner(), 0);
+                }
+            }
+            Ok(())
+        };
+        pczt::roles::verifier::Verifier::new(parsed)
+            .with_orchard::<(), _>(check_keys)
+            .unwrap()
+            .with_ironwood::<(), _>(check_keys)
+            .unwrap();
         let planned = view.upper_bound_bytes().unwrap();
         let with_paths = compact_signer_view(original).unwrap();
         assert_eq!(with_paths.len(), sent.len() + 48 * signed);
@@ -1210,6 +1229,13 @@ pub(super) mod tests {
         let Payment::Ordinary(ordinary) = &payment else {
             panic!("ordinary")
         };
+        // Gift Card funding retains the account viewing key only in Wallet.
+        // Check the actual encoded request for both single and grouped cards.
+        let fvk = signing.account_context().orchard_fvk_bytes();
+        assert!(ordinary.originals[0]
+            .windows(fvk.len())
+            .any(|bytes| bytes == fvk));
+        assert!(!request.windows(fvk.len()).any(|bytes| bytes == fvk));
         let size = ordinary.originals.iter().map(Vec::len).max().unwrap();
         check_planned(&ordinary.originals[0], &request, planned);
         let source = identity(path, n, &uuid).unwrap();
@@ -1226,13 +1252,16 @@ pub(super) mod tests {
                 .iter()
                 .find(|output| &output.address == address)
                 .unwrap_or_else(|| panic!("{address} is not reviewed"));
-            assert_eq!(output.role, vault_core::spend::OutputRole::ExternalPayment);
+            assert_eq!(
+                output.role,
+                vizor_vault_core::spend::OutputRole::ExternalPayment
+            );
             assert_eq!(output.amount_zat, amount);
         }
         let external = review
             .outputs
             .iter()
-            .filter(|output| output.role != vault_core::spend::OutputRole::OwnedInternal)
+            .filter(|output| output.role != vizor_vault_core::spend::OutputRole::OwnedInternal)
             .count();
         assert_eq!(external, addresses.len());
         assert_eq!(review.fee_zat, proposal.fee_zatoshi);
@@ -1649,7 +1678,7 @@ pub(super) mod tests {
     /// one request; Vault's own limits refuse it while it is a draft.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_group_needing_more_notes_than_vault_signs_is_refused_as_a_draft() {
-        use vault_core::spend::PROVISIONAL_MAX_REQUIRED_SIGNATURES as MAX_SIGNATURES;
+        use vizor_vault_core::spend::PROVISIONAL_MAX_REQUIRED_SIGNATURES as MAX_SIGNATURES;
         // Each note adds its value less its own action's fee, so two cards
         // of half what one more note than Vault signs for adds need every
         // one of those notes.
@@ -1674,9 +1703,9 @@ pub(super) mod tests {
         (vec![NOTE; notes], (notes as u64 * NOTE - NOTE / 2) / cards)
     }
 
-    /// The most external Orchard notes one send, or a group of two cards,
-    /// spends through Vault.
-    const MAX_ORCHARD_NOTES: usize = 56;
+    /// With the account FVK removed, 61 external Orchard notes fit both
+    /// requests. For an ordinary send the next note hits the action limit.
+    const MAX_ORCHARD_NOTES: usize = 61;
 
     #[tokio::test(flavor = "multi_thread")]
     async fn the_largest_orchard_send_fits_one_vault_request() {
@@ -1686,7 +1715,7 @@ pub(super) mod tests {
             .unwrap();
     }
 
-    /// 56 Orchard notes fit one Vault request while the send is a draft.
+    /// The draft and the signer agree at the compact request limit.
     #[tokio::test(flavor = "multi_thread")]
     async fn an_orchard_send_within_vault_request_size_passes_as_a_draft() {
         let (notes, amount) = every_note(MAX_ORCHARD_NOTES, 1);
@@ -1703,15 +1732,15 @@ pub(super) mod tests {
             None,
             Some("shielded_only".into()),
         )
-        .expect("56 notes fit one Vault request");
+        .expect("the largest request fits");
         crate::wallet::sync::pczt::discard_proposal(proposal.proposal_id, "gift-card-vault")
             .unwrap();
     }
 
-    /// 57 Orchard notes need more than one Vault request carries, so the
-    /// ordinary send is refused while it is a draft, before review.
+    /// The action limit must still apply before review even though
+    /// removing the account viewing key made the request smaller.
     #[tokio::test(flavor = "multi_thread")]
-    async fn an_orchard_send_past_vault_request_size_is_refused_as_a_draft() {
+    async fn an_orchard_send_past_the_action_limit_is_refused_as_a_draft() {
         let (notes, amount) = every_note(MAX_ORCHARD_NOTES + 1, 1);
         let file = tempfile::NamedTempFile::new().unwrap();
         let path = file.path().to_str().unwrap();
@@ -1727,11 +1756,12 @@ pub(super) mod tests {
             Some("shielded_only".into()),
         )
         .err()
-        .expect("one more Orchard note than one Vault request carries");
+        .expect("one more Orchard note exceeds the action limit");
         assert!(
             refused
                 .message
-                .contains("too large for one Vizor Vault request"),
+                .starts_with("TX_LIMIT_EXCEEDED:actions_required=65:actions_max=64:")
+                && refused.message.contains(":consolidatable=false "),
             "{}",
             refused.message
         );

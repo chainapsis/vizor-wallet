@@ -16,7 +16,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-SDK_PREFIXES = ("crates/vault-core/", "crates/vault-protocol/")
+SDK_PREFIXES = ("crates/vizor-vault-core/", "crates/vizor-vault-protocol/")
 SOURCE_PREFIXES = tuple(prefix + "src/" for prefix in SDK_PREFIXES)
 SOURCE_FILES = {prefix + "Cargo.toml" for prefix in SDK_PREFIXES}
 WRAPPERS = {"PROVENANCE.json"}
@@ -26,7 +26,7 @@ OPTIONAL_WRAPPERS = {"PAIRING.json"}
 def license_path(path):
     name = PurePosixPath(path).name.upper()
     parent = PurePosixPath(path).parent.as_posix()
-    return parent in {".", "crates/vault-core", "crates/vault-protocol"} and any(
+    return parent in {".", "crates/vizor-vault-core", "crates/vizor-vault-protocol"} and any(
         name == token or name.startswith(tuple(token + suffix for suffix in ("-", "_", ".")))
         for token in ("LICENSE", "LICENCE", "COPYING")
     )
@@ -86,21 +86,6 @@ def workspace_dependencies(cargo):
     return tomllib.loads(cargo).get("workspace", {}).get("dependencies", {})
 
 
-# Wallet and the packaged SDK exchange these types directly. Cargo cannot
-# unify their exact prerelease requirements without a manifest adjustment.
-# Only translate the known Vault pin, never an unknown future revision.
-WALLET_SDK_PINS = {
-    **{"zakura-" + name: ("=7.0.0", "=7.0.1-rc.3") for name in (
-        "address", "halo2-poseidon", "keys", "note-encryption", "orchard",
-        "pasta-curves", "primitives", "protocol", "sapling-crypto",
-        "sinsemilla", "transparent",
-    )},
-    "zakura-one-time-ivk": ("=0.2.0-rc.3", "=0.2.0-rc.7"),
-    "zakura-pczt": ("=0.2.0-rc.3", "=0.2.0-rc.9"),
-    "zakura-pq-keys": ("=0.2.0-rc.3", "=0.2.0-rc.11"),
-}
-
-
 def inherited_dependency(name, member, shared):
     """Write one `workspace = true` entry the way Cargo resolves it."""
     if name not in shared:
@@ -112,9 +97,6 @@ def inherited_dependency(name, member, shared):
             or not set(member) <= {"workspace", "default-features", "features"}
             or "version" not in spec):
         raise ValueError("Unsupported workspace dependency: " + name)
-    pins = WALLET_SDK_PINS.get(spec.get("package", name))
-    if pins and spec["version"] == pins[0]:
-        spec["version"] = pins[1]
     if member.get("default-features") is True:
         spec.pop("default-features", None)
     elif member.get("default-features") is False and spec.get("default-features", True):
@@ -132,6 +114,10 @@ def inherited_dependency(name, member, shared):
 def expand_manifest(data, fields, dependencies):
     text = data.decode("utf-8")
     for name, value in fields.items():
+        # Published SDK members override the workspace's publish = false.
+        # Keep the vendored packages private, just like inherited members.
+        if name == "publish":
+            text = text.replace('\npublish = ["crates-io"]\n', '\npublish.workspace = true\n')
         text, count = re.subn(
             r"^" + re.escape(name) + r"\.workspace\s*=\s*true$",
             lambda _: name + " = " + json.dumps(value), text, flags=re.M,
@@ -259,8 +245,8 @@ def verify_inventory(root, source_repo=None, revision=None):
     return provenance
 
 
-HOST_PREFIXES = ("crates/vault-store/src/",)
-HOST_MANIFESTS = {"crates/vault-store/Cargo.toml"}
+HOST_PREFIXES = ("crates/vizor-vault-store/src/",)
+HOST_MANIFESTS = {"crates/vizor-vault-store/Cargo.toml"}
 HOST_FIXTURES = {
     "fixtures/mobile/response-limits.json",
     "fixtures/mobile/response-schedules.json",
@@ -295,7 +281,7 @@ def host_files(repo, revision, fields):
         if not marker or any(section not in (b"[lints.rust]", b"[[example]]") for section in sections):
             raise ValueError("Unexpected host manifest: " + path)
         manifest = expand_manifest(manifest, fields, dependencies)
-        for crate in (b"vault-core", b"vault-protocol"):
+        for crate in (b"vizor-vault-core", b"vizor-vault-protocol"):
             original = b'path = "../' + crate + b'"'
             if manifest.count(original) != 1:
                 raise ValueError("Unexpected runtime SDK dependency in " + path)

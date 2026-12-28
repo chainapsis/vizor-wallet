@@ -167,8 +167,11 @@ pub(super) async fn ordinary(tex: bool, action: Action) {
                 observed = retry;
             }
             peer.approve(&observed.binding);
-            let response =
-                super::parity::receive(&mut peer, t, vault_protocol::MessageKind::RoundResponse);
+            let response = super::parity::receive(
+                &mut peer,
+                t,
+                vizor_vault_protocol::MessageKind::RoundResponse,
+            );
             assert!(response.is_some());
             assert!(payment.accept(t, response.clone()).unwrap());
             assert!(payment.accept(t, response).is_err() && payment.request().is_err());
