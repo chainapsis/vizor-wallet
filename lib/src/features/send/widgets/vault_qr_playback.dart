@@ -241,7 +241,9 @@ class VaultQrControls extends StatelessWidget {
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: AnimatedAlign(
-                          duration: const Duration(milliseconds: 120),
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : const Duration(milliseconds: 120),
                           alignment: current.low
                               ? Alignment.centerRight
                               : Alignment.centerLeft,

@@ -22,6 +22,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/l10n/locale_typography.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
+import 'package:zcash_wallet/src/core/motion/platform_reduce_motion_scope.dart';
 import 'package:zcash_wallet/src/core/navigation/mobile_page.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/onboarding/vault/vault_scan_camera.dart';
@@ -753,8 +754,9 @@ void main() {
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           localizationsDelegates: appLocalizationsDelegates,
-          builder: (_, child) =>
-              AppTheme(data: AppThemeData.light, child: child!),
+          builder: (_, child) => PlatformReduceMotionScope(
+            child: AppTheme(data: AppThemeData.light, child: child!),
+          ),
           home: const Scaffold(),
         ),
       ),
@@ -827,7 +829,28 @@ void main() {
     await press('next');
     final stepped = (paused + 1) % count;
     expect(transport.reads.last, (stepped, false));
+    final thumb = find.descendant(
+      of: density,
+      matching: find.byType(AnimatedAlign),
+    );
+    expect(
+      tester.widget<AnimatedAlign>(thumb).duration,
+      const Duration(milliseconds: 120),
+    );
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(reduceMotion: true);
+    tester.binding.handleAccessibilityFeaturesChanged();
+    await tester.pump();
     await press('density');
+    expect(tester.widget<AnimatedAlign>(thumb).duration, Duration.zero);
+    tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+    tester.binding.handleAccessibilityFeaturesChanged();
+    await tester.pump();
+    expect(
+      tester.widget<AnimatedAlign>(thumb).duration,
+      const Duration(milliseconds: 120),
+    );
     expect(transport.reads.last, (stepped * 2, true));
     await tester.pump(const Duration(milliseconds: 250));
     await capture('low');
