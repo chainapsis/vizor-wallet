@@ -3,12 +3,14 @@ import '../../../providers/account_provider.dart';
 import '../../address_book/models/address_book_contact.dart';
 import '../../ledger/services/ledger_account_service.dart';
 import '../ledger/ledger_setup_args.dart';
+import '../vault/vault_account_scan_controller.dart';
 import 'account_persona_draft.dart';
 
 enum SetPasswordFlow {
   create,
   importWallet,
   importKeystone,
+  importVault,
   importLedger,
   importWalletLink,
 }
@@ -44,6 +46,7 @@ class CustomiseAccountArgs {
     SetPasswordFlow.create => '/onboarding/customise-account',
     SetPasswordFlow.importWallet => '/import/customise-account',
     SetPasswordFlow.importKeystone => '/onboarding/keystone/customise-account',
+    SetPasswordFlow.importVault => '/onboarding/vault/customise-account',
     SetPasswordFlow.importLedger => '/onboarding/customise-account',
     SetPasswordFlow.importWalletLink => throw StateError(
       'Wallet Link does not use account customisation.',
@@ -75,6 +78,23 @@ class ImportBirthdayArgs {
   final List<int> selectedAdditionalAccountIndices;
 }
 
+class VaultBirthdayArgs {
+  const VaultBirthdayArgs({
+    required this.draft,
+    this.initialBirthdayHeight,
+    this.addQuantumSafeTo,
+  });
+
+  final VaultAccountDraft draft;
+
+  /// The account Vizor already has for this QR, when the scan only adds its
+  /// Quantum-Safe keys. There is then no birthday or setup step.
+  final String? addQuantumSafeTo;
+
+  /// The height confirmed on an earlier visit, restored by Back.
+  final int? initialBirthdayHeight;
+}
+
 class SetPasswordScreenArgs {
   const SetPasswordScreenArgs._({
     required this.flow,
@@ -88,6 +108,7 @@ class SetPasswordScreenArgs {
     this.keystoneUfvk,
     this.keystoneSeedFingerprint,
     this.keystoneZip32Index,
+    this.vaultAccountDraft,
     this.walletLinkNetwork,
     this.walletLinkAccounts = const [],
     this.walletLinkContacts = const [],
@@ -134,6 +155,15 @@ class SetPasswordScreenArgs {
          keystoneZip32Index: zip32Index,
        );
 
+  const SetPasswordScreenArgs.importVault({
+    required VaultAccountDraft draft,
+    required int birthdayHeight,
+  }) : this._(
+         flow: SetPasswordFlow.importVault,
+         vaultAccountDraft: draft,
+         birthdayHeight: birthdayHeight,
+       );
+
   /// Shared personalised Ledger setup for desktop and mobile.
   const SetPasswordScreenArgs.importLedger({
     required LedgerDeviceAccount account,
@@ -177,6 +207,7 @@ class SetPasswordScreenArgs {
         keystoneUfvk: keystoneUfvk,
         keystoneSeedFingerprint: keystoneSeedFingerprint,
         keystoneZip32Index: keystoneZip32Index,
+        vaultAccountDraft: vaultAccountDraft,
         walletLinkNetwork: walletLinkNetwork,
         walletLinkAccounts: walletLinkAccounts,
         walletLinkContacts: walletLinkContacts,
@@ -189,6 +220,7 @@ class SetPasswordScreenArgs {
     SetPasswordFlow.create => '/onboarding/set-password',
     SetPasswordFlow.importWallet => '/import/set-password',
     SetPasswordFlow.importKeystone => '/onboarding/keystone/set-password',
+    SetPasswordFlow.importVault => '/onboarding/vault/set-password',
     SetPasswordFlow.importLedger => '/onboarding/ledger/set-password',
     SetPasswordFlow.importWalletLink => throw StateError(
       'Wallet Link has its own setup.',
@@ -210,6 +242,7 @@ class SetPasswordScreenArgs {
   final String? keystoneUfvk;
   final List<int>? keystoneSeedFingerprint;
   final int? keystoneZip32Index;
+  final VaultAccountDraft? vaultAccountDraft;
   final String? walletLinkNetwork;
   final List<LinkedWalletAccountImport> walletLinkAccounts;
   final List<AddressBookContact> walletLinkContacts;
@@ -226,6 +259,7 @@ class SetPasswordScreenArgs {
   String get requiredKeystoneUfvk => keystoneUfvk!;
   List<int> get requiredKeystoneSeedFingerprint => keystoneSeedFingerprint!;
   int get requiredKeystoneZip32Index => keystoneZip32Index!;
+  VaultAccountDraft get requiredVaultAccountDraft => vaultAccountDraft!;
   String get requiredWalletLinkNetwork => walletLinkNetwork!;
   String get requiredWalletLinkPackageId => walletLinkPackageId!;
   String get requiredWalletLinkCompletionToken => walletLinkCompletionToken!;
@@ -236,6 +270,7 @@ class SetPasswordScreenArgs {
       defersSetup ? '/welcome' : '/onboarding/secret-passphrase',
     SetPasswordFlow.importWallet => '/import/birthday',
     SetPasswordFlow.importKeystone => '/onboarding/keystone/birthday',
+    SetPasswordFlow.importVault => '/onboarding/vault/birthday',
     SetPasswordFlow.importLedger => '/onboarding/ledger/birthday',
     SetPasswordFlow.importWalletLink => '/onboarding/link-desktop/contacts',
   };
@@ -253,6 +288,10 @@ class SetPasswordScreenArgs {
       selectedAdditionalAccountIndices: selectedAdditionalAccountIndices,
     ),
     SetPasswordFlow.importKeystone => this,
+    SetPasswordFlow.importVault => VaultBirthdayArgs(
+      draft: requiredVaultAccountDraft,
+      initialBirthdayHeight: importBirthdayHeight,
+    ),
     SetPasswordFlow.importLedger => LedgerBirthdayArgs(account: ledgerAccount!),
     SetPasswordFlow.importWalletLink => this,
   };

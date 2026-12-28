@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
-import '../../../core/widgets/app_icon.dart';
+import '../shared/method_selection_card_content.dart';
 
 const double _contentAreaWidth = 420;
 const double _cardHeight = 80;
@@ -157,50 +157,13 @@ class DesktopMethodSelectionCard extends StatelessWidget {
         pressedBackgroundColor: colors.background.raised,
         enabledLabelColor: colors.text.accent,
         pressedLabelColor: colors.text.accent,
-        child: Row(
-          children: [
-            Container(
-              key: const ValueKey('desktop_method_selection_icon_wrap'),
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: colors.background.inverse,
-                borderRadius: BorderRadius.circular(AppRadii.medium),
-              ),
-              alignment: Alignment.center,
-              child: AppIcon(
-                iconName,
-                size: AppIconSize.large,
-                color: colors.icon.inverse,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.s),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.labelLarge.copyWith(
-                      color: colors.text.accent,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.xxs),
-                  Text(
-                    description,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.bodyMedium.copyWith(
-                      color: colors.text.secondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        child: MethodSelectionCardContent(
+          iconName: iconName,
+          title: title,
+          description: description,
+          iconKey: const ValueKey('desktop_method_selection_icon_wrap'),
+          iconRadius: AppRadii.medium,
+          singleLine: true,
         ),
       ),
     );

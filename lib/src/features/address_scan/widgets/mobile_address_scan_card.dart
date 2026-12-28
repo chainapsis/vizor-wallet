@@ -14,6 +14,7 @@ import '../../../core/layout/mobile/mobile_top_nav.dart'
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
+import '../../../core/widgets/scan_progress_caption.dart';
 import '../../../services/camera_permission_settings.dart';
 import '../../../services/qr_scanner.dart';
 import 'address_qr_scan_modal.dart' show AddressQrCameraStatus;
@@ -392,6 +393,9 @@ class MobileAddressScanCardContent extends StatelessWidget {
     this.caption,
     this.permissionTitle,
     this.error,
+    this.progressPercent,
+    this.progressKey,
+    this.captionBelowViewfinder = false,
     this.unavailableDescription,
     this.permissionBuilder,
     this.cameraHeight,
@@ -407,11 +411,16 @@ class MobileAddressScanCardContent extends StatelessWidget {
   final String? caption;
   final String? permissionTitle;
   final String? error;
+  final int? progressPercent;
+  final Key? progressKey;
+  final bool captionBelowViewfinder;
   final String? unavailableDescription;
   final MobileQrPermissionBuilder? permissionBuilder;
   final double? cameraHeight;
   final bool closeEnabled;
-  final VoidCallback onTorch;
+
+  /// Null hides the flashlight toggle for camera owners without torch control.
+  final VoidCallback? onTorch;
   final VoidCallback onClose;
   final VoidCallback onRetry;
 
@@ -429,6 +438,57 @@ class MobileAddressScanCardContent extends StatelessWidget {
     return (media.size.height - reserved).clamp(420.0, double.infinity);
   }
 
+  /// White caption under the viewfinder (Figma 4697:106404).
+  Widget _buildCaption(BuildContext context) {
+    Widget label(String text) => Text(
+      text,
+      textAlign: TextAlign.center,
+      style: AppTypography.bodyMediumStrong.copyWith(
+        color: const Color(0xFFFFFFFF),
+      ),
+    );
+    final content = progressPercent != null
+        ? ScanProgressCaption(
+            key: progressKey,
+            percent: progressPercent!,
+            builder: label,
+          )
+        : label(error ?? caption ?? context.l10n.addressScanZcashPrompt);
+    if (!captionBelowViewfinder) {
+      return Positioned(
+        left: 0,
+        right: 0,
+        bottom: 110,
+        child: Center(child: SizedBox(width: 152, child: content)),
+      );
+    }
+
+    // Measure from the center of the guide so shorter cards keep the same gap.
+    return FractionallySizedBox(
+      alignment: Alignment.bottomCenter,
+      heightFactor: .5,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.sm,
+          _ScanScrimPainter.windowSize / 2 + AppSpacing.sm,
+          AppSpacing.sm,
+          AppSpacing.s,
+        ),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: ConstrainedBox(
+              // Wrap long instructions before fitting them into the free space.
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: content,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final showsCamera =
@@ -444,27 +504,21 @@ class MobileAddressScanCardContent extends StatelessWidget {
           ),
         if (status == AddressQrCameraStatus.active) ...[
           const Positioned.fill(child: _ScanViewfinder()),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 110,
-            child: _ScanCaption(
-              text: error ?? caption ?? context.l10n.addressScanZcashPrompt,
-            ),
-          ),
-          Positioned(
-            top: AppSpacing.base,
-            left: AppSpacing.base,
-            child: _CameraGlyphButton(
-              semanticLabel: context.l10n.commonToggleFlashlight,
-              icon: const Icon(
-                Icons.flashlight_on_outlined,
-                color: Color(0xFFFFFFFF),
-                size: 30,
+          _buildCaption(context),
+          if (onTorch case final onTorch?)
+            Positioned(
+              top: AppSpacing.base,
+              left: AppSpacing.base,
+              child: _CameraGlyphButton(
+                semanticLabel: context.l10n.commonToggleFlashlight,
+                icon: const Icon(
+                  Icons.flashlight_on_outlined,
+                  color: Color(0xFFFFFFFF),
+                  size: 30,
+                ),
+                onTap: onTorch,
               ),
-              onTap: onTorch,
             ),
-          ),
         ],
         if (status == AddressQrCameraStatus.loading)
           const Positioned.fill(child: _ScanLoadingVeil()),
@@ -474,17 +528,9 @@ class MobileAddressScanCardContent extends StatelessWidget {
           Positioned(
             top: AppSpacing.base,
             right: AppSpacing.base,
-            child: _CameraGlyphButton(
-              semanticLabel: context.l10n.addressScanCloseScanner,
+            child: MobileScanCloseButton(
+              onClose: onClose,
               enabled: closeEnabled,
-              icon: AppIcon(
-                AppIcons.cross,
-                size: 30,
-                color: closeEnabled
-                    ? const Color(0xFFFFFFFF)
-                    : const Color(0x61FFFFFF),
-              ),
-              onTap: onClose,
             ),
           ),
         if (!showsCamera)
@@ -517,6 +563,35 @@ class MobileAddressScanCardContent extends StatelessWidget {
   }
 }
 
+/// The same pinned close affordance in camera and error cards.
+class MobileScanCloseButton extends StatelessWidget {
+  const MobileScanCloseButton({
+    required this.onClose,
+    this.enabled = true,
+    this.onErrorCard = false,
+    super.key,
+  });
+  final VoidCallback onClose;
+  final bool enabled;
+  final bool onErrorCard;
+
+  @override
+  Widget build(BuildContext context) => _CameraGlyphButton(
+    semanticLabel: context.l10n.addressScanCloseScanner,
+    enabled: enabled,
+    onTap: onClose,
+    icon: AppIcon(
+      AppIcons.cross,
+      size: 30,
+      color: onErrorCard
+          ? context.colors.icon.regular
+          : enabled
+          ? const Color(0xFFFFFFFF)
+          : const Color(0x61FFFFFF),
+    ),
+  );
+}
+
 /// A 40×40 transparent tap target for the torch / close glyphs floating over
 /// the camera (Figma `Modal Close`, size-40).
 class _CameraGlyphButton extends StatelessWidget {
@@ -543,29 +618,6 @@ class _CameraGlyphButton extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: enabled ? onTap : null,
         child: SizedBox(width: 40, height: 40, child: Center(child: icon)),
-      ),
-    );
-  }
-}
-
-/// White caption under the viewfinder (Figma 4697:106404).
-class _ScanCaption extends StatelessWidget {
-  const _ScanCaption({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: SizedBox(
-        width: 152,
-        child: Text(
-          text,
-          textAlign: TextAlign.center,
-          style: AppTypography.bodyMediumStrong.copyWith(
-            color: const Color(0xFFFFFFFF),
-          ),
-        ),
       ),
     );
   }

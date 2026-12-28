@@ -188,6 +188,44 @@ void main() {
     expect(state.destinationText, _expiredPayIntent.oneClickRecipient);
   });
 
+  for (final private in [false, true]) {
+    testWidgets(
+      'mobile Pay offers external funding only for public deposits (private=$private)',
+      (tester) async {
+        final intent = _hardwareIntent.copyWith(
+          privateAddress: private,
+          payMode: true,
+        );
+        final router = GoRouter(
+          initialLocation: '/activity/swap/${intent.id}',
+          routes: [
+            GoRoute(
+              path: '/activity/swap/:swapId',
+              builder: (_, state) => SwapActivityDetailSurface(
+                intentId: intent.id,
+                returnTarget: SwapActivityReturnTarget.activity,
+                layout: SwapActivityDetailLayout.mobile,
+              ),
+            ),
+          ],
+        );
+        await tester.pumpWidget(_app(router, activityIntents: [intent]));
+        await tester.pumpAndSettle();
+        expect(find.text('Deposit ZEC'), findsOneWidget);
+        for (final key in [
+          'swap_activity_deposit_qr_panel',
+          'swap_copy_deposit_address',
+          'swap_copy_deposit_amount',
+        ]) {
+          expect(
+            find.byKey(ValueKey(key)),
+            private ? findsNothing : findsOneWidget,
+          );
+        }
+      },
+    );
+  }
+
   testWidgets('hardware ZEC deposit opens mobile Keystone signing route', (
     tester,
   ) async {

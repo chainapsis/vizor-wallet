@@ -665,6 +665,7 @@ class _MobileKeystoneShieldScreenState
       decoding: _decoding,
       progress: _scanProgress,
       hint: _scanHint,
+      torchState: controller,
       onToggleTorch: () {
         if (_isActiveScan(generation)) unawaited(controller.toggleTorch());
       },

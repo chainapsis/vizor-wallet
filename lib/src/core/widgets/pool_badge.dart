@@ -9,8 +9,7 @@ import 'app_icon.dart';
 /// in the product uses to state which pool an address belongs to.
 ///
 /// Shielded takes the crimson glyph; transparent takes the muted one. The
-/// label stays in the secondary text colour in both cases, so the badge reads
-/// as an attribute of the value beside it rather than as a status of its own.
+/// label uses secondary text by default. Emphasis brightens only the label.
 ///
 /// It was promoted out of the payment request card when the Receive request
 /// flow needed the same badge under its QR: two copies of a privacy label is
@@ -23,11 +22,17 @@ class PoolBadge extends StatelessWidget {
   const PoolBadge({
     required this.isShielded,
     this.isQuantumSafe = false,
+    this.label,
+    this.emphasized = false,
+    this.maxLines = 1,
     super.key,
   });
 
   final bool isShielded;
   final bool isQuantumSafe;
+  final String? label;
+  final bool emphasized;
+  final int? maxLines;
 
   static const _mobile = kAppFormFactor == AppFormFactor.mobile;
 
@@ -60,14 +65,19 @@ class PoolBadge extends StatelessWidget {
         const SizedBox(width: AppSpacing.xxs),
         Flexible(
           child: Text(
-            isQuantumSafe
-                ? context.l10n.poolQuantumSafe
-                : isShielded
-                ? context.l10n.poolShielded
-                : context.l10n.poolTransparent,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: _labelStyle.copyWith(color: colors.text.secondary),
+            label ??
+                (isQuantumSafe
+                    ? context.l10n.poolQuantumSafe
+                    : isShielded
+                    ? context.l10n.poolShielded
+                    : context.l10n.poolTransparent),
+            maxLines: maxLines,
+            overflow: maxLines == null
+                ? TextOverflow.visible
+                : TextOverflow.ellipsis,
+            style: _labelStyle.copyWith(
+              color: emphasized ? colors.text.accent : colors.text.secondary,
+            ),
           ),
         ),
       ],

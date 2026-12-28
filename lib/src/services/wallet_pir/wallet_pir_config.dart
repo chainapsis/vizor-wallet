@@ -14,7 +14,7 @@ const _productionStaticSha256 =
 /// Keep the published source identity for Rust verification and cache scoping.
 /// Only the dynamic server list needs a network request in production.
 const kProductionWalletPirConfigSource =
-    'https://valargroup.github.io/wallet-pir-config/pins/prod/'
+    'https://valargroup.github.io/wallet-pir-config/pins/prod/' // l10n-ignore: pinned configuration URL
     '$_productionStaticSha256/static-wallet-pir-config.json'
     '?checksum=sha256:$_productionStaticSha256';
 

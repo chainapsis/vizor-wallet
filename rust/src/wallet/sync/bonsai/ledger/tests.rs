@@ -699,6 +699,21 @@ async fn check_pq_payment(version: &str) {
     let f = Fixture::ledger();
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "ledger").unwrap();
     let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    let stale = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(21).await;
+    let error = execute_ledger(
+        f.path(),
+        &stale.url,
+        p.proposal_id,
+        "ledger",
+        version.into(),
+        Box::new(|_| panic!("stale tip must not start device signing")),
+    )
+    .await
+    .err()
+    .unwrap();
+    assert_eq!(error, SYNC_REQUIRED);
+    assert_eq!(stale.count("/SendTransaction"), 0);
+    assert!(REQUESTS.lock().unwrap()[&p.proposal_id].state == RequestState::Ready);
     let steps = std::sync::Arc::new(Mutex::new(vec![]));
     let seen = steps.clone();
     let result = execute_ledger(
@@ -840,6 +855,7 @@ async fn a_refused_review_leaves_the_payment_unsigned() {
     .await
     .err()
     .expect("the payment must fail");
+    assert!(REQUESTS.lock().unwrap()[&p.proposal_id].state == RequestState::DiscardOnly);
     assert!(error.starts_with("ledger_status_6985"), "{error}");
     assert!(error.contains("Transaction cannot be verified"), "{error}");
     let conn = open_readonly_conn(f.path()).unwrap();

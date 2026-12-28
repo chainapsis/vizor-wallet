@@ -21,10 +21,19 @@ pub(crate) fn receive_bonsai_address(
         .get_account(id)
         .map_err(|e| e.to_string())?
         .ok_or("Account not found")?;
-    // A `bonsai-hardware` build issues a hardware account's receivers from the keys its
-    // device shared before this call, and never takes a seed for one. Other builds give
-    // hardware accounts no Bonsai keys.
-    if hardware_signer_kind(account.source()).is_some()
+    if hardware_signer_kind(account.source()) == Some(HardwareSignerKind::Vault) {
+        if mnemonic.is_some() {
+            return Err("Vault accounts use public keys from the account QR".into());
+        }
+        if let Some(range) = db
+            .pq_transparent_refill_range(id)
+            .map_err(|e| e.to_string())?
+        {
+            crate::wallet::sync::bonsai::vault::provision_shared(
+                path, network, &mut db, id, range,
+            )?;
+        }
+    } else if hardware_signer_kind(account.source()).is_some()
         && !(cfg!(feature = "bonsai-hardware") && mnemonic.is_none())
     {
         return Err("Bonsai receive addresses are not supported for hardware accounts".into());
@@ -176,21 +185,140 @@ pub(crate) fn cached_bonsai_receive_address(
     Ok(issued)
 }
 
-pub(super) fn delete_cached_address(conn: &Connection, uuid: &[u8]) -> Result<(), String> {
-    let exists: bool = conn
+/// What an account QR's Quantum-Safe keys mean for an account the wallet has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VaultKeys {
+    /// The account is missing some of them.
+    New,
+    /// The account already has every one.
+    Same,
+    /// The account has a different key at one of their indices. Stored keys are
+    /// never replaced.
+    Different,
+}
+
+/// Compares `keys`, which start at index 0, with the account's stored keys: those
+/// waiting from a QR and those discovery already uses.
+pub(crate) fn compare_vault_keys(
+    conn: &Connection,
+    id: AccountUuid,
+    commitment: &[u8; 32],
+    keys: &[[u8; 40]],
+) -> Result<VaultKeys, String> {
+    let waiting: bool = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master
-        WHERE type='table' AND name='ext_vizor_bonsai_receive')",
+             WHERE type='table' AND name='ext_vizor_bonsai_vault_keys')",
             [],
             |r| r.get(0),
         )
         .map_err(|e| e.to_string())?;
-    if exists {
-        conn.execute(
-            "DELETE FROM ext_vizor_bonsai_receive WHERE account_uuid=?1",
-            [uuid],
-        )
+    let mut missing = false;
+    for (index, key) in keys.iter().enumerate() {
+        let mut stored: Vec<Vec<u8>> = vec![];
+        if waiting {
+            if let Some((owner, public_key)) = conn
+                .query_row(
+                    "SELECT account_commitment,public_key FROM ext_vizor_bonsai_vault_keys
+                     WHERE account_uuid=?1 AND key_index=?2",
+                    params![id.expose_uuid(), index as u32],
+                    |r| Ok((r.get::<_, [u8; 32]>(0)?, r.get::<_, Vec<u8>>(1)?)),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?
+            {
+                if &owner != commitment {
+                    return Ok(VaultKeys::Different);
+                }
+                stored.push(public_key);
+            }
+        }
+        stored.extend(
+            conn.query_row(
+                "SELECT k.public_key FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id
+                 WHERE a.uuid=?1 AND k.scope=0 AND k.key_index=?2",
+                params![id.expose_uuid(), index as u32],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?,
+        );
+        if stored
+            .iter()
+            .any(|stored| stored.as_slice() != key.as_slice())
+        {
+            return Ok(VaultKeys::Different);
+        }
+        missing |= stored.is_empty();
+    }
+    Ok(if missing {
+        VaultKeys::New
+    } else {
+        VaultKeys::Same
+    })
+}
+
+/// Stores the keys an account is missing. Discovery provisions them from here.
+pub(crate) fn add_vault_keys(
+    conn: &Connection,
+    id: AccountUuid,
+    commitment: &[u8; 32],
+    keys: &[[u8; 40]],
+) -> Result<VaultKeys, String> {
+    conn.execute_batch(VAULT_KEYS_SCHEMA)
         .map_err(|e| e.to_string())?;
+    let outcome = compare_vault_keys(conn, id, commitment, keys)?;
+    if outcome == VaultKeys::New {
+        for (index, key) in keys.iter().enumerate() {
+            conn.execute(
+                "INSERT OR IGNORE INTO ext_vizor_bonsai_vault_keys VALUES (?1,?2,?3,?4)",
+                params![
+                    id.expose_uuid(),
+                    index as u32,
+                    key.as_slice(),
+                    commitment.as_slice()
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(outcome)
+}
+
+pub(crate) fn has_waiting_vault_key(conn: &Connection, id: AccountUuid) -> rusqlite::Result<bool> {
+    let waiting: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master
+         WHERE type='table' AND name='ext_vizor_bonsai_vault_keys')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !waiting {
+        return Ok(false);
+    }
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM ext_vizor_bonsai_vault_keys
+         WHERE account_uuid=?1 AND key_index=0)",
+        [id.expose_uuid()],
+        |r| r.get(0),
+    )
+}
+
+pub(super) fn delete_cached_address(conn: &Connection, uuid: &[u8]) -> Result<(), String> {
+    for table in ["ext_vizor_bonsai_receive", "ext_vizor_bonsai_vault_keys"] {
+        let exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+                [table],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if exists {
+            conn.execute(
+                &format!("DELETE FROM {table} WHERE account_uuid=?1"),
+                [uuid],
+            )
+            .map_err(|e| e.to_string())?;
+        }
     }
     Ok(())
 }

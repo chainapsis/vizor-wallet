@@ -263,6 +263,43 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.macOS),
     );
   }
+  testWidgets('scan tips require a live camera and close when it stops', (
+    tester,
+  ) async {
+    final controller = MobileScannerController(autoStart: false);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        home: AppTheme(
+          data: AppThemeData.light,
+          child: Scaffold(
+            body: Center(
+              child: KeystoneQrScannerCard.plain(
+                controller: controller,
+                troubleScanningTips: const ['Scan tip'],
+                error: null,
+                unavailableMessage: 'Connect a camera.',
+                onPlainComplete: (_) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final tips = find.text('Trouble scanning?');
+    expect(tips.hitTestable(), findsNothing);
+    await controller.start();
+    await tester.pumpAndSettle();
+    await tester.tap(tips);
+    await tester.pumpAndSettle();
+    expect(find.text('Scan tip'), findsOneWidget);
+    await controller.stop();
+    await tester.pumpAndSettle();
+    expect(find.text('Scan tip'), findsNothing);
+    expect(tips.hitTestable(), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   testWidgets('Keystone keeps its animated UR decoding with the shared card', (
     tester,
   ) async {

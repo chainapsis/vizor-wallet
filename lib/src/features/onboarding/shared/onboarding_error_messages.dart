@@ -29,10 +29,15 @@ class OnboardingSubmitError {
   factory OnboardingSubmitError.fromError(
     Object error, {
     required bool requiresRecovery,
+    bool vaultAccount = false,
   }) => requiresRecovery
       ? OnboardingSubmitError.setupInterrupted()
       : OnboardingSubmitError.localized(
-          (l10n) => onboardingSubmitErrorMessage(l10n, error),
+          (l10n) => onboardingSubmitErrorMessage(
+            l10n,
+            error,
+            vaultAccount: vaultAccount,
+          ),
         );
 
   final String? _text;
@@ -50,7 +55,11 @@ const kDuplicateAccountImportErrorMessage =
 const kDuplicateLedgerAccountImportErrorMessage =
     'This Ledger account is already in your wallet.'; // l10n-ignore: Rust text matched exactly
 
-String onboardingSubmitErrorMessage(AppLocalizations l10n, Object error) {
+String onboardingSubmitErrorMessage(
+  AppLocalizations l10n,
+  Object error, {
+  bool vaultAccount = false,
+}) {
   if (error is WalletCreationCurrentBlockHeightException) {
     return l10n.onboardingBlockHeightRequired;
   }
@@ -67,6 +76,18 @@ String onboardingSubmitErrorMessage(AppLocalizations l10n, Object error) {
   final anyhowMatch = RegExp(r'^AnyhowException\((.*)\)$').firstMatch(message);
   if (anyhowMatch != null) {
     message = anyhowMatch.group(1)!;
+  }
+  if (vaultAccount) {
+    if (message == _vaultDuplicateAccountDiagnostic) {
+      return l10n
+          .vaultThisAccountIsAlreadyInVizor; // l10n-ignore: native duplicate diagnostic matched before localization
+    }
+    if (error is StateError &&
+        error.message ==
+            'The network changed. Scan the account QR on Vizor Vault again.') {
+      return l10n.vaultTheNetworkChangedScanTheAccountQR;
+    }
+    return l10n.vaultCouldNotConnectThisAccountTryAgain;
   }
   // Rust words these duplicates; the matching keeps their English.
   if (message == kDuplicateSecretPassphraseImportErrorMessage ||
@@ -88,3 +109,7 @@ bool _isAccountCollisionMessage(String message) {
   return message.contains('account corresponding to the data provided') &&
       message.contains('already exists in the wallet');
 }
+
+// l10n-ignore: exact native duplicate diagnostic; displayed through the ARB message
+const _vaultDuplicateAccountDiagnostic =
+    'This account is already in Vizor.'; // l10n-ignore: exact native diagnostic

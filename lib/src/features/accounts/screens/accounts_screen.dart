@@ -21,6 +21,7 @@ import '../../../core/widgets/app_copy_feedback.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/widgets/app_profile_picture.dart';
+import '../../../core/widgets/hardware_signer_badge.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
@@ -1137,32 +1138,10 @@ class _AccountRowAvatar extends StatelessWidget {
             Positioned(
               right: -5,
               bottom: 0,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.background.inverse,
-                  // The ring sits OUTSIDE the 16px badge like the Figma
-                  // stroke, leaving the full box to the 14px logo.
-                  border: Border.all(
-                    color: _accountsSurfaceColor(context),
-                    width: 2,
-                    strokeAlign: BorderSide.strokeAlignOutside,
-                  ),
-                  borderRadius: BorderRadius.circular(AppSpacing.xxs),
-                ),
-                child: SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: Center(
-                    child: AppIcon(
-                      signerKind == HardwareSignerKind.keystone
-                          ? AppIcons.keystone
-                          : AppIcons.ledger,
-                      key: ValueKey('hardware_signer_badge_${signerKind.name}'),
-                      size: signerKind == HardwareSignerKind.ledger ? 16 : 14,
-                      color: colors.icon.inverse,
-                    ),
-                  ),
-                ),
+              child: HardwareSignerBadge(
+                kind: signerKind,
+                ringColor: _accountsSurfaceColor(context),
+                iconColor: colors.icon.inverse,
               ),
             ),
         ],

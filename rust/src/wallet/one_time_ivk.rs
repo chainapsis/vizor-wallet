@@ -1,6 +1,7 @@
 //! Thin application policy over the wallet library's one-time IVKs (see
 //! `zcash_client_sqlite::wallet::one_time_ivk`), which Vizor uses for private NEAR swap
 //! addresses.
+pub(crate) mod signing;
 
 use zcash_client_backend::data_api::{one_time_ivk::restore::RecoveryStatus, Account, WalletRead};
 use zcash_client_sqlite::AccountUuid;
@@ -13,8 +14,9 @@ use super::{
         open_existing_wallet_db_with_timeout, open_readonly_conn_with_timeout,
         with_wallet_db_write_lock, WalletDatabase, WALLET_DB_BUSY_TIMEOUT,
     },
-    keys::parse_account_uuid,
+    keys::{hardware_signer_kind, parse_account_uuid, HardwareSignerKind},
     network::WalletNetwork,
+    signer_capability::{self, SignerCapability},
     sync_engine::enhancement::EnhancementPolicy,
 };
 
@@ -44,43 +46,48 @@ pub(crate) fn provider_amount(value: &Option<String>) -> Option<Zatoshis> {
         .and_then(|v| Zatoshis::from_u64(v).ok())
 }
 
-/// Whether `account` is a software account: one with ZIP 32 derivation metadata, from
-/// which Vizor derives its spending key (see `execute_stored_proposal`), without a
-/// hardware signer, and with an Orchard full viewing key to derive one-time keys from.
-/// That includes the first account, created as `Derived`, and accounts added later as
-/// spending UFVK imports. View-only imports have no derivation.
-fn is_software(db: &WalletDatabase, account: AccountUuid) -> Result<bool, String> {
+/// Both local signing and Vault need an Orchard FVK and a spending account
+/// with ZIP 32 metadata. A viewing-only import has no derivation.
+fn eligible(db: &WalletDatabase, account: AccountUuid) -> Result<bool, String> {
     let account = db
         .get_account(account)
         .map_err(|e| e.to_string())?
         .ok_or("Account not found")?;
-    Ok(can_recover(&account))
+    Ok(can_recover(&account, *db.params()))
 }
 
 /// Shared by the worker and the balance snapshot before the first round.
-pub(crate) fn can_recover(account: &impl Account) -> bool {
+pub(crate) fn can_recover(account: &impl Account, network: WalletNetwork) -> bool {
     let source = account.source();
-    source.key_derivation().is_some()
-        && super::keys::hardware_signer_kind(source).is_none()
-        && account.ufvk().is_some_and(|ufvk| ufvk.orchard().is_some())
+    let Some(derivation) = source.key_derivation() else {
+        return false;
+    };
+    let signer = hardware_signer_kind(source);
+    if signer == Some(HardwareSignerKind::Vault)
+        && (derivation.account_index() != zip32::AccountId::ZERO
+            || network == WalletNetwork::Regtest)
+    {
+        return false;
+    }
+    signer_capability::allows(signer, SignerCapability::PrivateSwap)
+            && account.ufvk().is_some_and(|ufvk| ufvk.orchard().is_some())
 }
 
-/// Fails unless `account` is a software account (see [`is_software`]).
-pub(crate) fn require_software_account(
+pub(crate) fn require_private_swap_account(
     db: &WalletDatabase,
     account: AccountUuid,
 ) -> Result<(), String> {
-    if !is_software(db, account)? {
-        return Err("Swap receiving requires a software wallet".into());
+    if !eligible(db, account)? {
+        return Err("This account cannot use private swap addresses".into());
     }
     Ok(())
 }
 
-/// The software accounts that can spend with one-time keys.
-pub(crate) fn software_accounts(db: &WalletDatabase) -> Result<Vec<AccountUuid>, String> {
+/// The eligible accounts that can spend with one-time keys.
+pub(crate) fn eligible_accounts(db: &WalletDatabase) -> Result<Vec<AccountUuid>, String> {
     let mut accounts = Vec::new();
     for account in db.get_account_ids().map_err(|e| e.to_string())? {
-        if is_software(db, account)? {
+        if eligible(db, account)? {
             accounts.push(account);
         }
     }
@@ -114,7 +121,7 @@ pub(crate) fn with_db<T, E: From<String>>(
 
 /// Whether `state`'s account is in the set rounds and filter steps cover: NEAR swap
 /// privacy is on, the account used one-time addresses, or a history check is running for
-/// it. A history check's own round covers every software account too.
+/// it. A history check's own round covers every eligible account too.
 pub(crate) fn in_set(state: &RecoveryStatus) -> bool {
     crate::api::sync::near_swap_privacy_enabled()
         || state.used
@@ -142,14 +149,14 @@ pub(crate) fn watching(path: &str) -> bool {
             .unwrap_or(true)
 }
 
-/// The software accounts in the set (see [`in_set`]), every one with `history`, each
+/// The eligible accounts in the set (see [`in_set`]), every one with `history`, each
 /// enabled.
 pub(crate) fn enable_recovery(
     db: &mut WalletDatabase,
     history: bool,
 ) -> Result<Vec<AccountUuid>, String> {
     let mut accounts = Vec::new();
-    for account in software_accounts(db)? {
+    for account in eligible_accounts(db)? {
         let state = db
             .one_time_recovery(account, now()?, None)
             .map_err(|e| e.to_string())?;
@@ -162,13 +169,13 @@ pub(crate) fn enable_recovery(
     Ok(accounts)
 }
 
-/// Recovery state across the software accounts. A round is due for an account in the set
+/// Recovery state across the eligible accounts. A round is due for an account in the set
 /// (see [`in_set`]) that isn't enabled yet, or whose state says so (see
-/// `RecoveryStatus::round_due`). Found payments awaiting admission count on any software
+/// `RecoveryStatus::round_due`). Found payments awaiting admission count on any eligible
 /// account.
 pub(crate) fn recovery_status(db: &WalletDatabase) -> Result<SwapRecoveryStatus, String> {
     let mut status = IDLE_STATUS;
-    for account in software_accounts(db)? {
+    for account in eligible_accounts(db)? {
         let state = db
             .one_time_recovery(account, now()?, None)
             .map_err(|e| e.to_string())?;
@@ -197,9 +204,9 @@ mod tests {
     use zcash_protocol::consensus::BlockHeight;
 
     /// One-time IVKs cover the first account and accounts added from another seed,
-    /// whose swap notes Vizor can spend, but not hardware or view-only accounts.
+    /// whose swap notes Vizor can spend, but exclude unsupported signers and view-only accounts.
     #[test]
-    fn added_seed_accounts_are_software_but_hardware_and_view_only_accounts_are_not() {
+    fn only_spendable_accounts_with_supported_signers_are_eligible() {
         use super::super::keys;
         use secrecy::ExposeSecret;
         use std::collections::HashSet;
@@ -257,14 +264,29 @@ mod tests {
 
         let mut db = open_wallet_db_with_timeout(path, network, WALLET_DB_BUSY_TIMEOUT).unwrap();
         assert_eq!(
-            software_accounts(&db)
+            eligible_accounts(&db)
                 .unwrap()
                 .into_iter()
                 .collect::<HashSet<_>>(),
             HashSet::from([derived, added])
         );
-        for account in [hardware, observer] {
-            assert!(require_software_account(&db, account).is_err());
+        assert!(require_private_swap_account(&db, observer).is_err());
+        let conn = rusqlite::Connection::open(path).unwrap();
+        for source in [
+            keys::KEY_SOURCE_KEYSTONE,
+            keys::KEY_SOURCE_LEDGER,
+            "unknown",
+        ] {
+            conn.execute(
+                "UPDATE accounts SET key_source = ?1 WHERE uuid = ?2",
+                rusqlite::params![source, hardware.expose_uuid().as_bytes()],
+            )
+            .unwrap();
+            assert!(
+                require_private_swap_account(&db, hardware).is_err(),
+                "{source}"
+            );
+            assert!(!eligible_accounts(&db).unwrap().contains(&hardware));
         }
 
         // An enabled added account registers its initial four-index window. Issuing I0

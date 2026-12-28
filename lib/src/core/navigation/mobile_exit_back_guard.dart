@@ -180,7 +180,9 @@ class MobileExitBackDispatcher extends RootBackButtonDispatcher {
   /// from home (so `_canPop()` already covers it), but a `zcash:` payment URI
   /// opens it with `go` as well, which makes `/send` the entire stack: the
   /// send screen's `PopScope` is then the only thing that can send the press
-  /// to its own step fallback instead of exiting the app. `/payment-links`
+  /// to its own step fallback instead of exiting the app. `/receive` is
+  /// likewise opened with `go` after Quantum-Safe pairing, where its
+  /// `PopScope` falls back to `/home`. `/payment-links`
   /// is opened with `go` by an incoming Card link too, so it gets the same.
   /// Create credentials and the phrase restored by Back also replace their
   /// route stack; their scopes must handle navigation and block Back during
@@ -190,6 +192,7 @@ class MobileExitBackDispatcher extends RootBackButtonDispatcher {
   static const _rootBackFlowPrefixes = [
     '/migration',
     '/send',
+    '/receive',
     '/payment-links',
     '/gift',
     '/onboarding/secret-passphrase',

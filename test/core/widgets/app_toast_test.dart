@@ -6,6 +6,7 @@ import 'package:zcash_wallet/src/core/widgets/app_toast.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 import '../../figma_compare/figma_compare_font_loader.dart';
+import '../../support/hover_cursor.dart';
 
 void main() {
   setUpAll(loadFigmaCompareFonts);
@@ -353,6 +354,8 @@ void main() {
         );
         expect(message.maxLines, isNull);
         final action = find.widgetWithText(TextButton, 'View card');
+        await expectHoverCursor(tester, action);
+        await expectHoverCursor(tester, find.byType(IconButton));
         expect(tester.getSize(action).height, greaterThanOrEqualTo(44));
         expect(
           tester.getSize(find.byType(IconButton)).width,

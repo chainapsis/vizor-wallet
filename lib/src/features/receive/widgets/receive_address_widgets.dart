@@ -879,6 +879,9 @@ class _ReceiveCopyAddressButtonState extends State<ReceiveCopyAddressButton> {
         expand: true,
         variant: AppButtonVariant.primary,
         height: 36,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        constrainContent: true,
+        growWithContent: true,
         onPressed: widget.enabled ? widget.onTap : null,
         leading: AppIcon(
           widget.type == ReceiveAddressType.shielded

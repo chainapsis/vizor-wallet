@@ -1,0 +1,218 @@
+syntax = "proto2";
+package vizor.vault;
+
+// Every required field is emitted, including zero. Use minimal varints,
+// ascending tags, contiguous repeated fields in application order, and
+// no unknown, duplicated singular, or trailing fields. The schema defines
+// preimages only, without the domain separator used by the corresponding hash.
+
+// Value of the governance context field in the PCZT. At most 1024 bytes.
+// One to five real openings, then padding up to exactly five slots.
+message GovernanceContext {
+  required bytes round_id = 1;       // 32 bytes
+  required string round_name = 2;    // UTF-8 NFC
+  required uint32 snapshot_height = 3;
+  repeated RealNoteOpening real_notes = 4;
+  repeated PaddingOpening padding = 5;
+  required bytes van_blinding = 6;   // 32 bytes
+}
+
+message RealNoteOpening {
+  required uint32 scope = 1;         // 0 external, 1 internal
+  required bytes diversifier = 2;    // 11 bytes
+  required uint64 value_zat = 3;
+  required bytes rho = 4;            // 32 bytes
+  required bytes rseed = 5;          // 32 bytes
+}
+
+message PaddingOpening {
+  required bytes rho = 1;
+  required bytes rseed = 2;
+}
+
+message TexAccount {
+  required uint32 network = 1;       // 1 mainnet, 2 testnet
+  required uint32 account_index = 2; // 0
+  required bytes account_commitment = 3;
+  required bytes transparent_account_pubkey = 4;
+}
+
+message GovernanceReview {
+  required string purpose = 1;       // voting_delegation
+  required bytes request_id = 2;
+  required bytes request_digest = 3;
+  required uint32 network = 4;       // 1 mainnet, 2 testnet
+  required bytes account_commitment = 5;
+  required uint32 consensus_branch_id = 6;
+  required bytes round_id = 7;
+  required string round_name = 8;
+  required uint32 snapshot_height = 9;
+  required uint64 raw_amount_zat = 10;
+  required uint64 delegated_amount_zat = 11;
+  required uint64 ballot_count = 12;
+  required string hotkey_address = 13;
+  required bytes hotkey_receiver = 14;
+  required bytes effect_hash = 15;
+  required bytes shielded_sighash = 16;
+  required bytes context_digest = 17;
+  required string delegation_scope = 18; // all_proposals
+  required uint32 pool = 19;             // Ironwood
+  required uint32 action_index = 20;     // 0
+}
+
+// SpendReview uses its own local discriminators. Its pool values are
+// transparent 0, Sapling 1, Orchard 2, Ironwood 3, quantum-safe 4.
+message SpendReview {
+  required bytes request_id = 1;
+  required bytes request_digest = 2;
+  required uint32 network = 3;       // 0 testnet, 1 mainnet
+  required bytes account_commitment = 4;
+  required uint32 transaction_version = 5;
+  required uint32 consensus_branch_id = 6;
+  required uint32 expiry_height = 7;
+  required uint32 scope = 8;         // 0 single
+  required bytes effect_hash = 9;
+  required bytes shielded_sighash = 10;
+  repeated SpendInput inputs = 11;
+  repeated SpendOutput outputs = 12; // excludes zero-value shielded outputs
+  repeated PoolBalance pool_balances = 13;
+  required uint64 fee_zat = 14;
+  required uint64 conventional_fee_zat = 15;
+  required uint64 fee_overpay_zat = 16;
+  required uint64 external_payment_zat = 17;
+  required uint64 external_debit_zat = 18;
+  repeated SignatureLocation required_signatures = 19;
+  repeated ActionCount action_counts = 20;
+  required ResourceUsage resource_usage = 21;
+  repeated TransparentInput transparent_inputs = 22;
+  repeated QuantumSafeInput quantum_safe_inputs = 23;
+}
+
+message SpendInput {
+  required uint32 pool = 1;
+  required uint32 action_index = 2;
+  required uint64 value_zat = 3;
+  required bytes nullifier = 4;
+  required bytes randomized_key = 5;
+  required uint32 authorization = 6; // 0 required, 1 preauthorized dummy
+  optional string address_source = 7; // omitted for standard, otherwise one_time or refund
+}
+
+message SpendOutput {
+  required uint32 pool = 1;
+  required uint32 action_index = 2;
+  required uint32 role = 3;          // external 0, owned external 1, owned internal 2, claimed own 3
+  required uint32 address_kind = 4;  // unified 0, Sapling 1, transparent 2, TEX 3, quantum-safe 4
+  required uint32 receiver_kind = 5; // transparent 0, Sapling 1, Orchard 2, quantum-safe 3
+  required string address = 6;
+  required bytes receiver = 7;
+  required uint64 amount_zat = 8;
+  optional bytes memo = 9;
+  required uint32 memo_kind = 10;    // none 0, empty 1, text 2, arbitrary 3
+}
+
+message PoolBalance {
+  required uint32 pool = 1;
+  required uint64 input_zat = 2;
+  required uint64 output_zat = 3;
+  required sint64 net_zat = 4;
+}
+
+message SignatureLocation {
+  required uint32 pool = 1;
+  required uint32 action_index = 2;
+}
+
+message ActionCount {
+  required uint32 pool = 1;
+  required uint32 actions = 2;
+}
+
+message ResourceUsage {
+  required uint32 signer_pczt_bytes = 1;
+  required uint32 total_actions = 2;
+  required uint32 required_signatures = 3;
+  required uint32 review_protobuf_bytes = 4; // exact size of the enclosing SpendReview
+}
+
+message TransparentInput {
+  required uint32 action_index = 1;
+  required bytes prevout_txid = 2;
+  required uint32 prevout_index = 3;
+  required uint64 value_zat = 4;
+  required bytes pubkey = 5;
+  required uint32 scope = 6;         // external 0, internal 1, ephemeral 2
+  required uint32 child_index = 7;
+  required uint32 sighash_type = 8;
+  required bytes sighash = 9;
+}
+
+message QuantumSafeInput {
+  required uint32 receiver_kind = 1;
+  required uint32 action_index = 2;
+  required bytes prevout_txid = 3;
+  required uint32 prevout_index = 4;
+  required uint64 value_zat = 5;
+  required bytes commitment = 6;
+  required uint32 key_index = 7;
+  required bytes digest = 8;
+}
+
+message IndependentReview {
+  required bytes round_digest = 1;
+  required uint32 purpose = 2;       // payment 1, voting delegation 2
+  repeated ReviewedMember members = 3;
+  // Exactly one summary matching purpose.
+  oneof summary {
+    PaymentSummary payment = 4;
+    VotingSummary voting = 5;
+  }
+}
+
+message ReviewedMember {
+  required uint32 ordinal = 1;
+  required bytes request_id = 2;
+  required bytes request_digest = 3;
+  required bytes review_hash = 4;
+}
+
+message VotingSummary {
+  required bytes round_id = 1;
+  required string round_name = 2;
+  required uint32 snapshot_height = 3;
+  required string hotkey_address = 4;
+  required bytes hotkey_receiver = 5;
+  required uint64 raw_amount_zat = 6;
+  required uint64 delegated_amount_zat = 7;
+  required uint64 ballot_count = 8;
+}
+
+message PaymentSummary {
+  required uint64 fee_zat = 1;
+  required bool fee_above_standard = 2;
+  required bool change_index_unusual = 3;
+  required uint64 total_leaving_zat = 4;
+  repeated ReviewedPool pools = 5;
+  repeated Intermediate verified_intermediates = 6;
+  repeated MemberChangeIndex member_change_index_reviews = 7;
+}
+
+message ReviewedPool {
+  required uint32 pool = 1;          // protocol PoolId
+  required uint64 input_zat = 2;
+  required uint64 owned_output_zat = 3;
+  required uint64 external_output_zat = 4;
+  required string net_zat = 5;       // signed i128 in canonical decimal notation
+}
+
+message Intermediate {
+  required uint32 parent_ordinal = 1;
+  required uint32 pool = 2;          // protocol PoolId
+  required uint32 action_index = 3;
+  required uint64 value_zat = 4;
+}
+
+message MemberChangeIndex {
+  required uint32 ordinal = 1;
+  required bool unusual = 2;
+}

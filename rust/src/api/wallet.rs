@@ -1612,7 +1612,7 @@ pub fn validate_mnemonic(mnemonic: String) -> bool {
 /// On a receive cache miss, distinguish a stored key awaiting discovery
 /// from a missing key. This never connects to a device. Database errors propagate.
 pub fn has_hardware_receive_key(db_path: String, account_uuid: String) -> Result<bool, String> {
-    #[cfg(feature = "bonsai-hardware")]
+    #[cfg(feature = "bonsai-regtest")]
     {
         catch(|| {
             crate::wallet::sync::bonsai::has_receive_key(
@@ -1621,7 +1621,7 @@ pub fn has_hardware_receive_key(db_path: String, account_uuid: String) -> Result
             )
         })
     }
-    #[cfg(not(feature = "bonsai-hardware"))]
+    #[cfg(not(feature = "bonsai-regtest"))]
     {
         let _ = (db_path, account_uuid);
         Ok(false)

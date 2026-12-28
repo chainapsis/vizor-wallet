@@ -6,6 +6,8 @@ import '../../../core/storage/wallet_paths.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
+import '../../../providers/rpc_endpoint_provider.dart';
+import '../../../providers/signer_capabilities.dart';
 import '../../../rust/api/one_time_ivk.dart' as api;
 import '../../ledger/services/ledger_operation_lifecycle.dart';
 import '../domain/swap_contract.dart';
@@ -19,7 +21,14 @@ final swapReceiveReservationServiceProvider = Provider((ref) {
             .read(accountProvider)
             .value
             ?.accounts
-            .any((a) => a.uuid == uuid && !a.isHardware) ??
+            .any(
+              (a) =>
+                  a.uuid == uuid &&
+                  SignerCapabilities.of(
+                    a,
+                    network: ref.read(rpcEndpointProvider).networkName,
+                  ).allows(SignerCapability.privateSwap),
+            ) ??
         false,
     lifecycle: ref.read(ledgerOperationLifecycleProvider),
     store: (account) async {

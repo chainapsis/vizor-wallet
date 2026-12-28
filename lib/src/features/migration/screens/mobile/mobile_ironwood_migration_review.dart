@@ -10,6 +10,7 @@ String _mobilePrivateMigrationStartErrorMessage(
   AppLocalizations l10n,
   Object error,
 ) {
+  if (error is SignerCapabilityException) return error.text(l10n);
   final upgradeHold = networkUpgradeHoldMessage(l10n, error);
   if (upgradeHold != null) return upgradeHold;
   final message = error.toString().toLowerCase();
@@ -33,6 +34,10 @@ String _mobileImmediateMigrationStartErrorMessage(
   AppLocalizations l10n,
   Object error,
 ) {
+  if (error is SignerCapabilityException) return error.text(l10n);
+  if (error is VaultMigrationCancelFailed) {
+    return l10n.migrationKeystoneCancelFailed;
+  }
   final message = error.toString().toLowerCase();
   if (message.contains('plan changed')) {
     return l10n.migrationErrorPlanChanged;
@@ -100,6 +105,13 @@ class _MobileMigrationFastReviewState
       if (accountUuid == null) {
         throw StateError('No active account is selected.');
       }
+      final refusal = ref.read(
+        signerRefusalProvider((
+          accountUuid,
+          SignerCapability.ironwoodMigrationImmediate,
+        )),
+      );
+      if (refusal != null) throw refusal;
 
       final activeAccount = accountState.activeAccount;
       if (activeAccount?.isLedger ?? false) {
@@ -113,6 +125,15 @@ class _MobileMigrationFastReviewState
       if (activeAccount?.isKeystone ?? false) {
         if (!mounted) return;
         context.go('/migration/immediate/keystone/sign', extra: plan);
+        return;
+      }
+      if (activeAccount?.isVaultSigner ?? false) {
+        final result = await runVaultImmediateMigration(
+          ref,
+          accountUuid: accountUuid,
+          plan: plan,
+        );
+        if (result != null) await _finishImmediateMigration(plan, result);
         return;
       }
 
@@ -200,8 +221,17 @@ class _MobileMigrationFastReviewState
     );
     final blockTimes = ref.watch(blockSpacingProvider).fromTip(tipHeight ?? 0);
 
-    final isLedgerAccount =
-        ref.watch(accountProvider).value?.activeAccount?.isLedger ?? false;
+    final account = ref.watch(accountProvider).value?.activeAccount;
+    final isLedgerAccount = account?.isLedger ?? false;
+    final immediateOnly =
+        widget.previewPlan == null &&
+        ref.watch(
+          ironwoodHomeMigrationPresentationProvider.select(
+            (cta) => cta.immediateOnly,
+          ),
+        );
+    final hidePrivateSuggestion =
+        immediateOnly || (account?.isVaultSigner ?? false);
     final submittedPlan = _submittedPlan;
     if (submittedPlan != null) {
       return _MobileIronwoodMigrationBackScope(
@@ -253,7 +283,7 @@ class _MobileMigrationFastReviewState
           );
     final leaveReview = _isBroadcasting || ledgerSigning
         ? null
-        : () => context.go('/migration/options');
+        : () => context.go(immediateOnly ? '/home' : '/migration/options');
     final review = _MobileIronwoodMigrationBackScope(
       onFallback: leaveReview,
       child: _MobileImmediateReviewLayout(
@@ -268,7 +298,9 @@ class _MobileMigrationFastReviewState
           privacyAmountText,
           l10n.migrationImmediateTradeoffHighlight,
         ),
-        tradeoffNote: isLedgerAccount
+        tradeoffNote: hidePrivateSuggestion
+            ? null
+            : isLedgerAccount
             ? l10n.migrationMobileFastPrivacyLedger
             : l10n.migrationMobileFastPrivacyConsiderPrivate,
         planMessage: planAsync.hasError
@@ -277,7 +309,7 @@ class _MobileMigrationFastReviewState
             ? l10n.migrationImmediateNoBalance
             : null,
         message: _broadcastError,
-        backLabel: isLedgerAccount
+        backLabel: hidePrivateSuggestion || isLedgerAccount
             ? l10n.commonBack
             : l10n.migrationImmediateConsiderOther,
         onBack: leaveReview,
@@ -451,7 +483,7 @@ class _MobileImmediateReviewLayout extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   _ReviewRow(
-                    label: l10n.migrationReviewCompleteIn,
+                    label: l10n.migrationImmediateTransactionTime,
                     value: completion,
                     height: 32,
                   ),

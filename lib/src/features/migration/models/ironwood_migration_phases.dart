@@ -1,5 +1,7 @@
 import '../../../core/zcash/block_spacing.dart';
 
+// Rust found a spendable batch below the minimum for Private migration.
+const kIronwoodMigrationReadyImmediatePhase = 'ready_immediate';
 const kIronwoodMigrationReadyPhase = 'ready_to_prepare';
 const kIronwoodMigrationAwaitingPreparationPhase = 'awaiting_preparation';
 

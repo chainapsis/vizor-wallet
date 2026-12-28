@@ -15,6 +15,7 @@ import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_submission_job_provider.dart';
 import '../../support/voting_qr_frames.dart';
 import '../../support/app_test_fonts.dart';
+import '../../support/hover_cursor.dart';
 
 const _parts = votingQrFrames;
 const _memos = [
@@ -98,6 +99,28 @@ Future<void> _pump(
 
 void main() {
   setUpAll(loadAppTestFonts);
+  testWidgets('memo navigation cursors follow the available directions', (
+    tester,
+  ) async {
+    await _pump(tester, _content());
+    final previous = find.byKey(const ValueKey('keystone_memo_previous'));
+    final next = find.byKey(const ValueKey('keystone_memo_next'));
+    await expectHoverCursor(
+      tester,
+      previous,
+      expected: SystemMouseCursors.basic,
+    );
+    await expectHoverCursor(tester, next);
+    await tester.tap(next);
+    await tester.pump();
+    await expectHoverCursor(tester, previous);
+    await expectHoverCursor(tester, next, expected: SystemMouseCursors.basic);
+    await tester.tap(previous);
+    await tester.pump();
+    expect(find.text('Bundle 2 of 3 memo'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'pixel-sized QR and enlargement share playback at the minimum window size',
     (tester) async {
@@ -219,12 +242,17 @@ void main() {
       findsNothing,
     );
     expect(find.byType(KeystonePcztQrStage), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('voting_enlarge_qr')));
-    await tester.pump();
-    expect(find.byKey(const ValueKey('voting_qr_overlay')), findsNothing);
+    final enlarge = find.byKey(const ValueKey('voting_enlarge_qr'));
+    expect(Visibility.of(tester.element(enlarge)), isFalse);
+    expect(find.byKey(const ValueKey('voting_scan_help')), findsNothing);
+    await _pump(tester, _content());
+    expect(enlarge.hitTestable(), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('voting_scan_help')));
     await tester.pump();
     expect(find.textContaining('keyst.one/firmware'), findsOneWidget);
+    await _pump(tester, _content(error: 'Could not create QR'));
+    expect(find.byKey(const ValueKey('voting_scan_help')), findsNothing);
+    expect(find.textContaining('keyst.one/firmware'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

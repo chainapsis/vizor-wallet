@@ -1319,11 +1319,12 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
     final proofFailed = ironwoodMigrationKeystoneProofFailed(_proofStatus);
     final modalPhase = switch (_stage) {
       _KeystoneDenominationSignStage.preparing =>
-        KeystoneSigningModalPhase.preparing,
+        AirgappedSigningModalPhase.preparing,
       _KeystoneDenominationSignStage.showQr when proofFailed =>
-        KeystoneSigningModalPhase.failed,
-      _KeystoneDenominationSignStage.showQr => KeystoneSigningModalPhase.ready,
-      _KeystoneDenominationSignStage.failed => KeystoneSigningModalPhase.failed,
+        AirgappedSigningModalPhase.failed,
+      _KeystoneDenominationSignStage.showQr => AirgappedSigningModalPhase.ready,
+      _KeystoneDenominationSignStage.failed =>
+        AirgappedSigningModalPhase.failed,
       _ => null,
     };
     final ready =
@@ -1341,7 +1342,7 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
           ? null
           : AppPaneModalOverlay(
               onDismiss: () => unawaited(_returnToReview()),
-              child: KeystoneSigningModal(
+              child: AirgappedSigningModal(
                 key: const ValueKey(
                   'ironwood_immediate_keystone_signing_modal',
                 ),
@@ -1349,10 +1350,12 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
                 urParts: _urParts,
                 error: _error,
                 title: context.l10n.migrationKeystoneConfirmTitle,
-                subtitle: context.l10n.commonScanWithYourKeystone,
-                instruction: failed
-                    ? null
-                    : context.l10n.commonKeystoneAfterScan,
+                subtitle: ready
+                    ? context.l10n.commonScanWithYourKeystone
+                    : null,
+                instruction: ready
+                    ? context.l10n.commonKeystoneAfterScan
+                    : null,
                 primaryLabel: failed
                     ? context.l10n.commonTryAgain
                     : ready
@@ -1541,6 +1544,7 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
           ? null
           : _scanProgress / 100,
       scannerMessageIsError: _error != null,
+      torchState: scannerControls?.scannerState,
       onToggleFlashlight:
           completing || waitingForProofs || scannerControls == null
           ? null
@@ -1746,7 +1750,7 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
   }
 
   Widget _buildQrContent(BuildContext context) =>
-      KeystoneSigningFocus(child: _buildQrBody(context));
+      AirgappedSigningFocus(child: _buildQrBody(context));
 
   Widget _buildQrBody(BuildContext context) {
     final colors = context.colors;
@@ -1791,7 +1795,7 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
           const SizedBox(height: AppSpacing.lg),
           SizedBox(
             width: 520,
-            child: KeystoneSigningQr(
+            child: AirgappedSigningQr(
               phase: KeystonePcztQrStagePhase.ready,
               urParts: _urParts,
               error: _error,

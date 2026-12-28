@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, ValueListenable;
 import '../../../keystone/services/keystone_qr_sizing.dart';
 
 import 'package:flutter/material.dart' show Icons, Scaffold;
 import 'package:flutter/widgets.dart';
+import 'package:mobile_scanner/mobile_scanner.dart' show MobileScannerState;
+import '../../../keystone/widgets/scanner_torch.dart';
 
 import '../../../../core/l10n/inline_spans.dart';
 import '../../../../core/l10n/l10n.dart';
@@ -64,6 +66,7 @@ class MobileIronwoodKeystoneSigningView extends StatelessWidget {
     this.camera,
     this.onNext,
     this.onCancel,
+    this.torchState,
     this.onToggleFlashlight,
     this.onShowRequestQr,
     this.onShowScanHelp,
@@ -97,6 +100,7 @@ class MobileIronwoodKeystoneSigningView extends StatelessWidget {
 
   final VoidCallback? onNext;
   final VoidCallback? onCancel;
+  final ValueListenable<MobileScannerState>? torchState;
   final VoidCallback? onToggleFlashlight;
   final VoidCallback? onShowRequestQr;
   final VoidCallback? onShowScanHelp;
@@ -139,6 +143,7 @@ class MobileIronwoodKeystoneSigningView extends StatelessWidget {
           round: round,
           signingRoundLabel: signingRoundLabel,
           scanProgress: scanProgress,
+          torchState: torchState,
           onToggleFlashlight: onToggleFlashlight,
           onShowRequestQr: onShowRequestQr,
           onCancel: onCancel,
@@ -589,6 +594,7 @@ class _ScannerContent extends StatelessWidget {
     required this.round,
     required this.signingRoundLabel,
     required this.scanProgress,
+    required this.torchState,
     required this.onToggleFlashlight,
     required this.onShowRequestQr,
     required this.onCancel,
@@ -600,6 +606,7 @@ class _ScannerContent extends StatelessWidget {
   final MobileIronwoodKeystoneSigningRound round;
   final String? signingRoundLabel;
   final double? scanProgress;
+  final ValueListenable<MobileScannerState>? torchState;
   final VoidCallback? onToggleFlashlight;
   final VoidCallback? onShowRequestQr;
   final VoidCallback? onCancel;
@@ -792,18 +799,24 @@ class _ScannerContent extends StatelessWidget {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      _ScannerControl(
-                        key: const ValueKey(
-                          'mobile_ironwood_keystone_signing_flashlight',
+                      if (onToggleFlashlight == null)
+                        const SizedBox.shrink()
+                      else
+                        ScannerTorch(
+                          state: torchState,
+                          child: _ScannerControl(
+                            key: const ValueKey(
+                              'mobile_ironwood_keystone_signing_flashlight',
+                            ),
+                            label: context.l10n.commonToggleFlashlight,
+                            onPressed: onToggleFlashlight,
+                            child: const Icon(
+                              Icons.flashlight_on_outlined,
+                              color: Color(0xFFFFFFFF),
+                              size: 30,
+                            ),
+                          ),
                         ),
-                        label: context.l10n.commonToggleFlashlight,
-                        onPressed: onToggleFlashlight,
-                        child: const Icon(
-                          Icons.flashlight_on_outlined,
-                          color: Color(0xFFFFFFFF),
-                          size: 30,
-                        ),
-                      ),
                       _ScannerControl(
                         key: const ValueKey(
                           'mobile_ironwood_keystone_signing_qr_action',

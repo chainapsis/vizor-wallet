@@ -5703,7 +5703,11 @@ class _WelcomeHarnessState extends State<_WelcomeHarness> {
           path: '/import',
           builder: (_, _) => const _PreviewRoutePlaceholder(label: '/import'),
         ),
-        for (final path in ['/onboarding/keystone', '/onboarding/ledger'])
+        for (final path in [
+          '/onboarding/keystone',
+          '/onboarding/ledger',
+          '/onboarding/vault/intro',
+        ])
           GoRoute(
             path: path,
             builder: (_, _) => _PreviewRoutePlaceholder(label: path),

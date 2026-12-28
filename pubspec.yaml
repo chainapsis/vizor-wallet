@@ -53,7 +53,7 @@ dependencies:
   mobile_scanner:
     git:
       url: https://github.com/chainapsis/mobile_scanner.git
-      ref: fe622da81de673d81fd98750de3e991c40d6d2ca
+      ref: 5a6e18924ea3bd2e87d417ca2dcc99f0de7b76a7
   desktop_window_bootstrap:
     git:
       url: https://github.com/chainapsis/desktop_window_bootstrap.git

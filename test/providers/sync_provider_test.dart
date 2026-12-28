@@ -400,6 +400,27 @@ void main() {
       },
     );
 
+    for (final signer in [
+      HardwareSignerKind.vault,
+      HardwareSignerKind.ledger,
+      HardwareSignerKind.keystone,
+    ]) {
+      testWidgets(
+        'account switch discovers post-quantum receipts for supported signer ${signer.name}',
+        (tester) async {
+          await start(height: 100);
+          (container.read(accountProvider.notifier) as _ExistingAccountNotifier)
+              .selectSigner(signer);
+          await notifier.refreshAfterAccountSwitch();
+          await tester.pump(Duration.zero);
+          expect(
+            discovery.accounts,
+            signer == HardwareSignerKind.vault ? [_accountUuid] : isEmpty,
+          );
+        },
+      );
+    }
+
     testWidgets('account switch uses the active wallet height', (tester) async {
       await start(height: 100);
       await notifier.refreshAfterAccountSwitch();
@@ -3095,6 +3116,24 @@ class _UnlockedSecurity extends AppSecurityNotifier {
 }
 
 class _ExistingAccountNotifier extends AccountNotifier {
+  void selectSigner(HardwareSignerKind signer) {
+    state = AsyncData(
+      AccountState(
+        accounts: [
+          AccountInfo(
+            uuid: _accountUuid,
+            name: 'Test',
+            order: 0,
+            isHardware: true,
+            hardwareSignerKind: signer,
+            zip32AccountIndex: 0,
+          ),
+        ],
+        activeAccountUuid: _accountUuid,
+      ),
+    );
+  }
+
   void activateForTest(String accountUuid) {
     state = AsyncData(
       state.requireValue.copyWith(activeAccountUuid: accountUuid),

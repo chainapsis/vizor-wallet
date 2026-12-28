@@ -1,0 +1,19 @@
+[package]
+name = "vizor-vault-e2e-optical"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Optional PNG lane of scripts/vault-e2e/run.sh. A separate project, so these
+# QR, PNG and detector crates never enter the Wallet graph.
+[workspace]
+
+[dependencies]
+# Renders each binary frame as the QR the products would show. MIT OR Apache-2.0.
+qrcode = { version = "=0.14.1", default-features = false }
+# 8-bit greyscale PNG writing and reading. MIT OR Apache-2.0.
+png = "=0.17.16"
+# Independent QR detector, given only pixels. MIT OR Apache-2.0.
+rqrr = "=0.11.0"
+# Clears frame and pixel buffers. Apache-2.0 OR MIT.
+zeroize = "1.9.1"

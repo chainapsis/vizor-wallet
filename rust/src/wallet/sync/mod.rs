@@ -33,11 +33,15 @@ mod migration_wallet_ops;
 mod pczt;
 #[cfg(test)]
 pub(crate) use pczt::record_creation_of_fallback_round;
+#[cfg(test)]
+pub(crate) use pczt::{broadcast_orchard_verifying_key, broadcast_sapling_verifying_keys};
 pub(crate) use pczt::{check_orchard_spend_auth_signatures, SpendAuthSignatureError};
 pub(crate) mod pool_migration;
 pub(crate) mod proposal_locks;
 mod send;
+pub(crate) mod vault_send;
 pub(crate) use send::fee_policy_target;
+pub(crate) use send::{current_chain_block_hash, wallet_fully_scanned_block};
 mod transactions;
 pub(crate) use transactions::has_recovered_status_work;
 #[cfg(test)]
@@ -68,6 +72,12 @@ pub(crate) use migration::{
     MigrationPartState, MigrationPreparationOutputKind, MigrationPreparationTransactionState,
     MigrationScheduleEntry, MigrationStatus, PreparationTimingPolicy,
 };
+pub(crate) use pczt::{
+    add_non_sapling_proofs_to_pczt, expiry_height_from_io_finalized_pczt,
+    extract_compact_sigs_from_pczt, store_and_broadcast_signed_pczts,
+    store_and_broadcast_signed_pczts_for_checkpointed_proposal, txid_from_io_finalized_pczt,
+    validate_signed_pczts,
+};
 pub use pczt::{
     add_proofs_to_pczt, create_pczt_from_proposal, create_tex_pczts_from_proposal,
     discard_proposal, prepare_pczt_for_keystone_batch, redact_pczt_for_signer,
@@ -75,10 +85,6 @@ pub use pczt::{
     store_and_broadcast_pczts_with_compact_signatures_for_proposal,
     store_and_broadcast_signed_pczts_for_proposal, KeystoneBatchPczt, StoreAndBroadcastPcztsResult,
     TexPcztPair,
-};
-pub(crate) use pczt::{
-    expiry_height_from_io_finalized_pczt, extract_compact_sigs_from_pczt,
-    store_and_broadcast_signed_pczts, txid_from_io_finalized_pczt, validate_signed_pczts,
 };
 pub(crate) use consolidation::{
     complete_keystone_consolidation_round, consolidate_one_batch,
@@ -101,7 +107,7 @@ pub(crate) use send::{
     complete_orchard_migration_immediate_pczt, complete_orchard_migration_single_qr_pczt,
     create_or_resume_private_migration_draft, discard_all_keystone_migration_requests,
     discard_keystone_migration_request, discard_keystone_migration_requests_for_account,
-    keystone_migration_proof_status, migrate_orchard_to_ironwood,
+    immediate_migration_original, keystone_migration_proof_status, migrate_orchard_to_ironwood,
     migrate_orchard_to_ironwood_immediately, orchard_migration_proof_readiness,
     orchard_migration_proof_readiness_at_scanned_height,
     orchard_migration_proof_readiness_read_only, prepare_orchard_migration_batch_pczt,
@@ -117,7 +123,7 @@ pub use send::{
 };
 pub(crate) use send::{
     create_shield_transparent_pczt, get_ledger_shielding_progress, get_shield_transparent_status,
-    shield_transparent_balance,
+    propose_vault_shield, shield_transparent_balance,
 };
 pub(crate) use send::{estimate_fee_with_swap_refund, propose_send, propose_send_with_swap_refund};
 pub(crate) use send::{
@@ -912,6 +918,17 @@ pub(super) fn finish_stored_proposal(
     release_inputs: bool,
 ) -> Result<(), String> {
     finish_stored_proposal_inner(proposal_id, send_flow_id, release_inputs, true)
+}
+
+/// Releases the proposal of a broadcast that failed with nothing sent. A
+/// `checkpointed` reservation belongs to a durable record (a Vault deposit
+/// attempt), which releases it when that record closes: it stays retained.
+pub(super) fn release_failed_proposal(
+    proposal_id: u64,
+    send_flow_id: &str,
+    checkpointed: bool,
+) -> Result<(), String> {
+    finish_stored_proposal_inner(proposal_id, send_flow_id, true, !checkpointed)
 }
 
 fn finish_stored_proposal_inner(

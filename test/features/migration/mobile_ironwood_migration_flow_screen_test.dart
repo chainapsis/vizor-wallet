@@ -2311,8 +2311,8 @@ void main() {
     );
     expect(
       find.text(
-        'Migrates your entire balance in one batch. '
-        'Fast (~4 mins) but less private.',
+        'Fast (~4 mins per transaction) but less private. '
+        'You may need to approve several transactions.',
       ),
       findsOneWidget,
     );
@@ -2335,8 +2335,8 @@ void main() {
       tester
           .widget<Text>(
             find.text(
-              'Migrates your entire balance in one batch. '
-              'Fast (~4 mins) but less private.',
+              'Fast (~4 mins per transaction) but less private. '
+              'You may need to approve several transactions.',
             ),
           )
           .style
@@ -3586,7 +3586,7 @@ void main() {
       189,
     );
     expect(find.text('142.22 ZEC'), findsOneWidget);
-    expect(find.text('Migration complete in'), findsOneWidget);
+    expect(find.text('Est. transaction time'), findsOneWidget);
     expect(find.text('~4 mins'), findsOneWidget);
     final continueButton = find.byKey(
       const ValueKey('mobile_ironwood_immediate_broadcast_button'),
@@ -3665,7 +3665,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Migration complete in'), findsOneWidget);
+      expect(find.text('Est. transaction time'), findsOneWidget);
       expect(find.text('~4 mins'), findsOneWidget);
       expect(find.text('A few minutes'), findsNothing);
     },
@@ -9087,6 +9087,30 @@ void main() {
     expect(find.text('Migration submitted'), findsOneWidget);
   });
 
+  testWidgets('Vault reviews a batch without suggesting Private migration', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _productionApp(
+        initialLocation: '/migration/options',
+        hardware: true,
+        hardwareSignerKind: HardwareSignerKind.vault,
+        migrationService: _migrationService(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('mobile_ironwood_options_continue_button')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Review Migration Plan'), findsOneWidget);
+    expect(find.widgetWithText(AppButton, 'Back'), findsOneWidget);
+    expect(
+      find.textContaining('Consider choosing a Private Migration option.'),
+      findsNothing,
+    );
+  });
+
   testWidgets('Ledger disables Private and completes Immediate migration', (
     tester,
   ) async {
@@ -9596,14 +9620,20 @@ void main() {
       await tester.pumpWidget(harness(false));
       await tester.pumpAndSettle();
       expect(find.text('142.22 ZEC'), findsOneWidget);
-      expect(find.textContaining('your 142.22 ZEC and timing'), findsOneWidget);
+      expect(
+        find.textContaining('amount (142.22 ZEC) and timing'),
+        findsOneWidget,
+      );
 
       await remount(tester, harness(true));
       await tester.pumpAndSettle();
       expect(find.text('Amount'), findsOneWidget);
       expect(find.text('•••••• ZEC'), findsOneWidget);
       expect(find.text('0.0006 ZEC'), findsOneWidget);
-      expect(find.textContaining('your •••••• ZEC and timing'), findsOneWidget);
+      expect(
+        find.textContaining('amount (•••••• ZEC) and timing'),
+        findsOneWidget,
+      );
       expect(find.textContaining('142.2'), findsNothing);
       _expectNoDoubledDenomination();
     });

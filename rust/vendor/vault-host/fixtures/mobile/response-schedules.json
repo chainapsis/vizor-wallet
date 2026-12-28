@@ -1,0 +1,224 @@
+{
+  "cases": [
+    {
+      "canonicalBytes": 600,
+      "coarserFrameCounts": [
+        2
+      ],
+      "frameCount": 1,
+      "repairFrameCount": 0,
+      "slotCount": 5,
+      "starts": [
+        [
+          0,
+          1,
+          true
+        ],
+        [
+          1,
+          2,
+          false
+        ],
+        [
+          3,
+          2,
+          false
+        ]
+      ]
+    },
+    {
+      "canonicalBytes": 7266,
+      "coarserFrameCounts": [
+        18
+      ],
+      "frameCount": 9,
+      "repairFrameCount": 9,
+      "slotCount": 54,
+      "starts": [
+        [
+          0,
+          9,
+          true
+        ],
+        [
+          9,
+          9,
+          true
+        ],
+        [
+          18,
+          18,
+          false
+        ],
+        [
+          36,
+          18,
+          false
+        ]
+      ]
+    },
+    {
+      "canonicalBytes": 12800,
+      "coarserFrameCounts": [
+        30
+      ],
+      "frameCount": 15,
+      "repairFrameCount": 15,
+      "slotCount": 90,
+      "starts": [
+        [
+          0,
+          15,
+          true
+        ],
+        [
+          15,
+          15,
+          true
+        ],
+        [
+          30,
+          30,
+          false
+        ],
+        [
+          60,
+          30,
+          false
+        ]
+      ]
+    },
+    {
+      "canonicalBytes": 131072,
+      "coarserFrameCounts": [],
+      "frameCount": 149,
+      "repairFrameCount": 149,
+      "slotCount": 298,
+      "starts": [
+        [
+          0,
+          149,
+          true
+        ],
+        [
+          149,
+          149,
+          true
+        ]
+      ]
+    },
+    {
+      "canonicalBytes": 7890,
+      "coarserFrameCounts": [
+        18
+      ],
+      "frameCount": 9,
+      "repairFrameCount": 9,
+      "slotCount": 54,
+      "starts": [
+        [
+          0,
+          9,
+          true
+        ],
+        [
+          9,
+          9,
+          true
+        ],
+        [
+          18,
+          18,
+          false
+        ],
+        [
+          36,
+          18,
+          false
+        ]
+      ]
+    },
+    {
+      "canonicalBytes": 15707,
+      "coarserFrameCounts": [
+        36
+      ],
+      "frameCount": 18,
+      "repairFrameCount": 18,
+      "slotCount": 108,
+      "starts": [
+        [
+          0,
+          18,
+          true
+        ],
+        [
+          18,
+          18,
+          true
+        ],
+        [
+          36,
+          36,
+          false
+        ],
+        [
+          72,
+          36,
+          false
+        ]
+      ]
+    },
+    {
+      "canonicalBytes": 23524,
+      "coarserFrameCounts": [
+        54
+      ],
+      "frameCount": 27,
+      "repairFrameCount": 27,
+      "slotCount": 162,
+      "starts": [
+        [
+          0,
+          27,
+          true
+        ],
+        [
+          27,
+          27,
+          true
+        ],
+        [
+          54,
+          54,
+          false
+        ],
+        [
+          108,
+          54,
+          false
+        ]
+      ]
+    },
+    {
+      "canonicalBytes": 125145,
+      "coarserFrameCounts": [],
+      "frameCount": 142,
+      "repairFrameCount": 142,
+      "slotCount": 284,
+      "starts": [
+        [
+          0,
+          142,
+          true
+        ],
+        [
+          142,
+          142,
+          true
+        ]
+      ]
+    }
+  ],
+  "schema": "response slot schedules; each start is [slot, frame count, primary density]"
+}

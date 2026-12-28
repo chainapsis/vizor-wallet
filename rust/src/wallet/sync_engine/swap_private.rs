@@ -71,7 +71,7 @@ pub(crate) fn recovery_generation() -> u64 {
 /// Why a recovery round stopped early. Durable work stays pending either way.
 #[derive(Debug)]
 pub(crate) enum RecoveryError {
-    /// The receiver service speaks a format this app does not support. Every software
+    /// The receiver service speaks a format this app does not support. Every eligible
     /// account recorded it (see `require_one_time_upgrade`).
     UpgradeRequired,
     /// A history check could not start because the wallet has not scanned the
@@ -530,7 +530,7 @@ impl DescriptorStore for DescriptorTable<'_> {
     }
 }
 
-/// Forgets every software account's Receiver history when `origin` isn't the server it
+/// Forgets every eligible account's Receiver history when `origin` isn't the server it
 /// came from, then records `origin`, so a payment an earlier server left out is read again
 /// from this one (see `reset_one_time_history`). The saved inventory descriptors go too.
 /// The first server a wallet uses is recorded without a reset.
@@ -566,7 +566,7 @@ fn adopt_server(
         if recorded.is_some() {
             let mut db =
                 open_existing_wallet_db_with_timeout(path, network, WALLET_DB_BUSY_TIMEOUT)?;
-            for account in one_time_ivk::software_accounts(&db)? {
+            for account in one_time_ivk::eligible_accounts(&db)? {
                 db.reset_one_time_history(account)
                     .map_err(|e| e.to_string())?;
             }
@@ -646,7 +646,7 @@ fn shard_filters_cheaper(inventory: &Inventory, lookups: usize) -> bool {
 }
 
 /// Runs one bounded round over the accounts in the set (see `one_time_ivk::in_set`),
-/// `active`'s work first, or with `manual`, a history check's round over every software
+/// `active`'s work first, or with `manual`, a history check's round over every eligible
 /// account. The caller schedules it separately from block sync. A timeout leaves durable
 /// work pending and cannot be mistaken for an empty history. Nothing is sent or written
 /// once `generation` (see [`recovery_generation`]) is out of date.

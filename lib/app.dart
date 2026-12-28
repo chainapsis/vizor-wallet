@@ -93,6 +93,11 @@ import 'src/features/onboarding/ledger/ledger_connect_screen.dart';
 import 'src/features/onboarding/ledger/ledger_setup_args.dart';
 import 'src/features/onboarding/lost_password_screen.dart';
 import 'src/features/onboarding/shared/onboarding_flow_args.dart';
+import 'src/features/onboarding/vault/vault_account_scan_screen.dart';
+import 'src/features/onboarding/vault/vault_intro_screen.dart';
+import 'src/features/onboarding/vault/vault_onboarding_flow.dart';
+import 'src/features/onboarding/vault/vault_account_confirmation_screen.dart';
+import 'src/features/onboarding/vault/vault_wallet_birthday_screen.dart';
 import 'src/features/onboarding/shared/account_persona_draft.dart';
 import 'src/features/onboarding/shared/set_password_screen.dart';
 import 'src/features/onboarding/storage_unavailable_screen.dart';
@@ -638,8 +643,24 @@ final _routerProvider = Provider<_AppRouter>((ref) {
     ],
     initialLocation: bootstrap.initialLocation,
     refreshListenable: refresh,
-    redirect: (context, state) =>
-        appRedirect(ref: ref, bootstrap: bootstrap, state: state),
+    redirect: (context, state) {
+      final retired = ref
+          .read(vaultScanRouteOwnerProvider)
+          .retireBeforeNavigation(state.matchedLocation);
+      String? afterRetirement(bool stopped) {
+        final next = appRedirect(ref: ref, bootstrap: bootstrap, state: state);
+        return stopped
+            ? next
+            : vaultScanBlockedRedirect(
+                location: state.matchedLocation,
+                appRedirect: next,
+              );
+      }
+
+      return retired is bool
+          ? afterRetirement(retired)
+          : retired.then(afterRetirement);
+    },
     // The mobile tree only carries the routes that exist on mobile so
     // far; anything else (desktop-only paths, stale deep links) falls
     // back to home instead of the error screen.
@@ -700,6 +721,10 @@ final _routerProvider = Provider<_AppRouter>((ref) {
 
   return _AppRouter(
     router: router,
+    routeInformationParser: VaultScanRouteParser(
+      router: router,
+      owner: ref.read(vaultScanRouteOwnerProvider),
+    ),
     backButtonDispatcher: useMobileExitBackGuard
         ? mobileExitBackDispatcher
         : router.backButtonDispatcher,
@@ -712,11 +737,13 @@ final _routerProvider = Provider<_AppRouter>((ref) {
 class _AppRouter {
   const _AppRouter({
     required this.router,
+    required this.routeInformationParser,
     required this.backButtonDispatcher,
     this.onNavigationNotification,
   });
 
   final GoRouter router;
+  final RouteInformationParser<RouteMatchList> routeInformationParser;
   final BackButtonDispatcher backButtonDispatcher;
   final NotificationListenerCallback<NavigationNotification>?
   onNavigationNotification;
@@ -1234,6 +1261,93 @@ List<RouteBase> appDesktopOnboardingRoutes(Ref ref) => [
           reverseTransitionDuration: kOnboardingReverseDuration,
           child: SetPasswordScreen(args: state.extra as SetPasswordScreenArgs),
           transitionsBuilder: _onboardingFadeTransition,
+        ),
+      ),
+    ],
+  ),
+  ShellRoute(
+    builder: (context, state, child) => VaultOnboardingShell(
+      location: state.matchedLocation,
+      showPasswordStep: !ref.read(appSecurityProvider).isPasswordConfigured,
+      addingQuantumSafe: state.uri.queryParameters['entry'] == 'receive',
+      child: child,
+    ),
+    routes: [
+      GoRoute(
+        path: '/onboarding/vault/intro',
+        builder: (context, state) => VaultIntroScreen(
+          backTarget: _desktopImportBackTarget(context, ref, state),
+        ),
+      ),
+      GoRoute(
+        path: '/onboarding/vault/scan',
+        builder: (_, state) => const VaultAccountScanScreen(),
+      ),
+      GoRoute(
+        path: '/onboarding/vault/account',
+        redirect: (context, state) =>
+            state.extra is VaultBirthdayArgs &&
+                hasCurrentVaultAccountDraft(context, state.extra)
+            ? null
+            : vaultPairingRecoveryLocation(
+                context,
+                state.extra,
+                preserveDesktopImportEntry(state.uri, '/onboarding/vault/scan'),
+              ),
+        builder: (_, state) => guardVaultPairing(
+          state.extra,
+          VaultAccountConfirmationScreen(
+            args: state.extra as VaultBirthdayArgs,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/onboarding/vault/birthday',
+        redirect: (context, state) =>
+            state.extra is VaultBirthdayArgs &&
+                hasCurrentVaultAccountDraft(context, state.extra)
+            ? null
+            : vaultPairingRecoveryLocation(
+                context,
+                state.extra,
+                preserveDesktopImportEntry(state.uri, '/onboarding/vault/scan'),
+              ),
+        builder: (_, state) => guardVaultPairing(
+          state.extra,
+          VaultWalletBirthdayScreen(args: state.extra as VaultBirthdayArgs),
+        ),
+      ),
+      GoRoute(
+        path: '/onboarding/vault/customise-account',
+        redirect: (context, state) =>
+            state.extra is CustomiseAccountArgs &&
+                hasCurrentVaultAccountDraft(context, state.extra)
+            ? null
+            : vaultPairingRecoveryLocation(
+                context,
+                state.extra,
+                preserveDesktopImportEntry(state.uri, '/onboarding/vault/scan'),
+              ),
+        builder: (_, state) => guardVaultPairing(
+          state.extra,
+          CustomiseAccountScreen(args: state.extra as CustomiseAccountArgs),
+        ),
+      ),
+      GoRoute(
+        path: '/onboarding/vault/set-password',
+        redirect: (context, state) =>
+            state.extra is SetPasswordScreenArgs &&
+                (state.extra as SetPasswordScreenArgs).persona != null &&
+                hasCurrentVaultAccountDraft(context, state.extra)
+            ? null
+            : vaultPairingRecoveryLocation(
+                context,
+                state.extra,
+                preserveDesktopImportEntry(state.uri, '/onboarding/vault/scan'),
+              ),
+        builder: (_, state) => guardVaultPairing(
+          state.extra,
+          SetPasswordScreen(args: state.extra as SetPasswordScreenArgs),
         ),
       ),
     ],
@@ -1992,7 +2106,7 @@ class ZcashWalletApp extends ConsumerWidget {
       supportedLocales: [for (final language in languages) language.locale],
       localizationsDelegates: appLocalizationsDelegates,
       routeInformationProvider: router.routeInformationProvider,
-      routeInformationParser: router.routeInformationParser,
+      routeInformationParser: appRouter.routeInformationParser,
       routerDelegate: router.routerDelegate,
       backButtonDispatcher: appRouter.backButtonDispatcher,
       onNavigationNotification: appRouter.onNavigationNotification,

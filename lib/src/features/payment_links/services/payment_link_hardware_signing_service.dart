@@ -6,9 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../main.dart' show log;
 import '../../../core/storage/wallet_paths.dart';
 import '../../../core/zcash/send_funding.dart';
+import '../../../core/config/rpc_endpoint_config.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
+import '../../../rust/api/vault_send.dart';
+import '../../send/widgets/vault_sign_dialog.dart' show VaultPaymentOpener;
 import '../../keystone/services/keystone_batch_signing.dart';
 import '../models/vizor_payment_link.dart';
 import 'payment_link_recovery_store.dart';
@@ -16,6 +19,16 @@ import 'payment_link_service.dart';
 
 final paymentLinkHardwareSigningServiceProvider =
     Provider<PaymentLinkHardwareSigningService>((ref) {
+      return RustPaymentLinkHardwareSigningService(
+        ref,
+        ref.read(paymentLinkServiceProvider),
+        ref.read(paymentLinkRecoveryStoreProvider),
+      );
+    });
+
+/// Gift Card funding for Vizor Vault accounts.
+final paymentLinkVaultFundingServiceProvider =
+    Provider<PaymentLinkVaultFundingService>((ref) {
       return RustPaymentLinkHardwareSigningService(
         ref,
         ref.read(paymentLinkServiceProvider),
@@ -89,6 +102,42 @@ abstract interface class PaymentLinkHardwareSigningService {
   });
 }
 
+/// Funds Gift Cards from a Vizor Vault account. A draft here carries a
+/// stored proposal and no PCZT: Vault's own owner builds the transaction.
+///
+/// The order of recovery markers matches the Keystone path: the prepared txid
+/// is recorded when Vault's owner opens, before any QR is shown, then the
+/// submission marker right before the broadcast.
+abstract interface class PaymentLinkVaultFundingService {
+  Future<PaymentLinkHardwarePcztDraft> createVaultFundingDraft({
+    required BigInt amountZatoshi,
+    required String sourceAccountUuid,
+    PaymentLinkPresentation? presentation,
+    PaymentLinkFundingQuote? expectedQuote,
+  });
+
+  Future<PaymentLinkHardwarePcztDraft> createVaultBatchFundingDraft(
+    PaymentLinkBatchDraft batch,
+  );
+
+  /// The owner factory for `signWithVault`. It records the prepared txid and
+  /// expiry before returning the owner.
+  VaultPaymentOpener vaultOpener(PaymentLinkHardwarePcztDraft draft);
+
+  /// Releases an unsigned draft: its proposal and its recovery drafts.
+  Future<void> discardPcztDraft({required PaymentLinkHardwarePcztDraft draft});
+
+  /// Broadcasts a signed Vault payment. [onSubmissionStarted] has the same
+  /// meaning as for [PaymentLinkHardwareSigningService.broadcastSignedPczt].
+  Future<PaymentLinkHardwareFundingResult> broadcastVaultPayment({
+    required PaymentLinkHardwarePcztDraft draft,
+    required VaultPayment payment,
+    String? spendParamsPath,
+    String? outputParamsPath,
+    FutureOr<void> Function()? onSubmissionStarted,
+  });
+}
+
 class PaymentLinkHardwarePcztDraft {
   const PaymentLinkHardwarePcztDraft({
     required this.link,
@@ -138,7 +187,9 @@ class PaymentLinkHardwareFundingResult {
 }
 
 class RustPaymentLinkHardwareSigningService
-    implements PaymentLinkHardwareSigningService {
+    implements
+        PaymentLinkHardwareSigningService,
+        PaymentLinkVaultFundingService {
   RustPaymentLinkHardwareSigningService(
     this._ref,
     this._paymentLinkService,
@@ -152,7 +203,17 @@ class RustPaymentLinkHardwareSigningService
   @override
   Future<PaymentLinkHardwarePcztDraft> createBatchFundingPczt(
     PaymentLinkBatchDraft batch,
-  ) async {
+  ) => _createBatchDraft(batch, pczt: true);
+
+  @override
+  Future<PaymentLinkHardwarePcztDraft> createVaultBatchFundingDraft(
+    PaymentLinkBatchDraft batch,
+  ) => _createBatchDraft(batch, pczt: false);
+
+  Future<PaymentLinkHardwarePcztDraft> _createBatchDraft(
+    PaymentLinkBatchDraft batch, {
+    required bool pczt,
+  }) async {
     final endpoint = _ref.read(rpcEndpointFailoverProvider).current;
     if (batch.links.any((link) => link.network != endpoint.networkName)) {
       throw StateError('The Gift Card network changed.');
@@ -190,6 +251,7 @@ class RustPaymentLinkHardwareSigningService
         // The group's drafts belong to its quote, so a retry can reuse them.
         // Leaving the signer abandons them.
         removeDrafts: null,
+        pczt: pczt,
       );
     } catch (error) {
       // A signer limit found at signing reads like the software path's.
@@ -206,6 +268,34 @@ class RustPaymentLinkHardwareSigningService
     required String sourceAccountUuid,
     PaymentLinkPresentation? presentation,
     PaymentLinkFundingQuote? expectedQuote,
+  }) => _createSingleDraft(
+    amountZatoshi: amountZatoshi,
+    sourceAccountUuid: sourceAccountUuid,
+    presentation: presentation,
+    expectedQuote: expectedQuote,
+    pczt: true,
+  );
+
+  @override
+  Future<PaymentLinkHardwarePcztDraft> createVaultFundingDraft({
+    required BigInt amountZatoshi,
+    required String sourceAccountUuid,
+    PaymentLinkPresentation? presentation,
+    PaymentLinkFundingQuote? expectedQuote,
+  }) => _createSingleDraft(
+    amountZatoshi: amountZatoshi,
+    sourceAccountUuid: sourceAccountUuid,
+    presentation: presentation,
+    expectedQuote: expectedQuote,
+    pczt: false,
+  );
+
+  Future<PaymentLinkHardwarePcztDraft> _createSingleDraft({
+    required BigInt amountZatoshi,
+    required String sourceAccountUuid,
+    PaymentLinkPresentation? presentation,
+    PaymentLinkFundingQuote? expectedQuote,
+    required bool pczt,
   }) async {
     final link = await _paymentLinkService.createFundingDraft(
       amountZatoshi: amountZatoshi,
@@ -234,12 +324,14 @@ class RustPaymentLinkHardwareSigningService
       },
       removeDrafts: () =>
           _recoveryStore.removeUnsubmittedDraft(address: link.address),
+      pczt: pczt,
     );
   }
 
-  /// Proposes funding for [links] and turns it into an unsigned PCZT. A
-  /// proposal that never became a PCZT is discarded, and any failure runs
-  /// [removeDrafts] on the still-unsubmitted drafts.
+  /// Proposes funding for [links] and, with [pczt], turns it into an
+  /// unsigned PCZT. Without it the stored proposal is the draft's, for Vault
+  /// to consume. A proposal that never became a draft is discarded, and any
+  /// failure runs [removeDrafts] on the still-unsubmitted drafts.
   Future<PaymentLinkHardwarePcztDraft> _createPczt({
     required String accountUuid,
     required List<VizorPaymentLink> links,
@@ -251,6 +343,7 @@ class RustPaymentLinkHardwareSigningService
     required Future<void> Function()? removeDrafts,
     void Function(rust_sync.ProposalResult proposal)? checkProposal,
     PaymentLinkBatchDraft? batch,
+    required bool pczt,
   }) async {
     final sendFlowId =
         'payment-link-hw-${DateTime.now().microsecondsSinceEpoch}';
@@ -273,13 +366,15 @@ class RustPaymentLinkHardwareSigningService
                 final proposal = await propose(dbPath, sendFlowId);
                 proposalId = proposal.proposalId;
                 checkProposal?.call(proposal);
-                final pcztBytes = await rust_sync.createPcztFromProposal(
-                  dbPath: dbPath,
-                  lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-                  network: endpoint.networkName,
-                  proposalId: proposal.proposalId,
-                  sendFlowId: sendFlowId,
-                );
+                final pcztBytes = pczt
+                    ? await rust_sync.createPcztFromProposal(
+                        dbPath: dbPath,
+                        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+                        network: endpoint.networkName,
+                        proposalId: proposal.proposalId,
+                        sendFlowId: sendFlowId,
+                      )
+                    : const <int>[];
                 consumed = true;
                 return PaymentLinkHardwarePcztDraft(
                   link: links.first,
@@ -377,26 +472,64 @@ class RustPaymentLinkHardwareSigningService
       spendParamsPath: draft.needsSaplingParams ? spendParamsPath : null,
       outputParamsPath: draft.needsSaplingParams ? outputParamsPath : null,
     );
-    final preparedTxid = rust_sync.getPcztTxid(pcztBytes: pcztWithProofs);
-    final preparedExpiryHeight = rust_sync.getPcztExpiryHeight(
-      pcztBytes: pcztWithProofs,
+    await _markPrepared(
+      draft,
+      txid: rust_sync.getPcztTxid(pcztBytes: pcztWithProofs),
+      expiryHeight: rust_sync.getPcztExpiryHeight(pcztBytes: pcztWithProofs),
     );
+    return pcztWithProofs;
+  }
+
+  Future<void> _markPrepared(
+    PaymentLinkHardwarePcztDraft draft, {
+    required String txid,
+    required int expiryHeight,
+  }) async {
     if (draft.batch case final batch?) {
       await _recoveryStore.markBatchPrepared(
         batchId: batch.id,
-        fundingTxid: preparedTxid,
-        expiryHeight: preparedExpiryHeight,
+        fundingTxid: txid,
+        expiryHeight: expiryHeight,
       );
       unawaited(_paymentLinkService.registerBatchObservers(batch));
     } else {
       await _recoveryStore.markPrepared(
         address: draft.link.address,
-        fundingTxid: preparedTxid,
-        expiryHeight: preparedExpiryHeight,
+        fundingTxid: txid,
+        expiryHeight: expiryHeight,
       );
     }
-    return pcztWithProofs;
   }
+
+  @override
+  VaultPaymentOpener vaultOpener(PaymentLinkHardwarePcztDraft draft) =>
+      (profile) async {
+        final endpoint = _ref.read(rpcEndpointFailoverProvider).current;
+        final payment = await prepareVaultPayment(
+          dbPath: await getWalletDbPath(),
+          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+          network: endpoint.networkName,
+          accountUuid: draft.sourceAccountUuid!,
+          proposalId: draft.proposalId,
+          sendFlowId: draft.sendFlowId,
+          qrProfile: profile,
+        );
+        try {
+          final prepared = await payment.preparedTransactions();
+          if (prepared.length != 1) {
+            throw StateError('A Gift Card funding is one transaction.');
+          }
+          await _markPrepared(
+            draft,
+            txid: prepared.single.txid,
+            expiryHeight: prepared.single.expiryHeight,
+          );
+          return payment;
+        } catch (_) {
+          await payment.cancel();
+          rethrow;
+        }
+      };
 
   @override
   Future<void> discardPcztDraft({
@@ -457,6 +590,50 @@ class RustPaymentLinkHardwareSigningService
     String? spendParamsPath,
     String? outputParamsPath,
     FutureOr<void> Function()? onSubmissionStarted,
+  }) => _submitFunding(
+    draft: draft,
+    onSubmissionStarted: onSubmissionStarted,
+    send: (dbPath, endpoint) =>
+        rust_sync.storeAndBroadcastPcztsWithKeystoneSignaturesForProposal(
+          dbPath: dbPath,
+          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+          network: endpoint.networkName,
+          proposalId: draft.proposalId,
+          sendFlowId: draft.sendFlowId,
+          pcztWithProofs: [Uint8List.fromList(pcztWithProofsBytes)],
+          signatureBlobs: [Uint8List.fromList(pcztWithSignaturesBytes)],
+          spendParamsPath: spendParamsPath,
+          outputParamsPath: outputParamsPath,
+        ),
+  );
+
+  @override
+  Future<PaymentLinkHardwareFundingResult> broadcastVaultPayment({
+    required PaymentLinkHardwarePcztDraft draft,
+    required VaultPayment payment,
+    String? spendParamsPath,
+    String? outputParamsPath,
+    FutureOr<void> Function()? onSubmissionStarted,
+  }) => _submitFunding(
+    draft: draft,
+    onSubmissionStarted: onSubmissionStarted,
+    send: (_, endpoint) => payment.broadcast(
+      lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+      spendParamsPath: spendParamsPath,
+      outputParamsPath: outputParamsPath,
+    ),
+  );
+
+  /// Writes the submission marker, hands the signed funding to [send], and
+  /// settles the recovery drafts from its result.
+  Future<PaymentLinkHardwareFundingResult> _submitFunding({
+    required PaymentLinkHardwarePcztDraft draft,
+    required Future<rust_sync.StoreAndBroadcastPcztsResult> Function(
+      String dbPath,
+      RpcEndpointConfig endpoint,
+    )
+    send,
+    FutureOr<void> Function()? onSubmissionStarted,
   }) async {
     final dbPath = await getWalletDbPath();
     final endpoint = await _ref
@@ -481,18 +658,7 @@ class RustPaymentLinkHardwareSigningService
       // Rust broadcasts before it stores, so from here on a throw can no
       // longer prove the network did not accept the transaction.
       await onSubmissionStarted?.call();
-      stored = await rust_sync
-          .storeAndBroadcastPcztsWithKeystoneSignaturesForProposal(
-            dbPath: dbPath,
-            lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-            network: endpoint.networkName,
-            proposalId: draft.proposalId,
-            sendFlowId: draft.sendFlowId,
-            pcztWithProofs: [Uint8List.fromList(pcztWithProofsBytes)],
-            signatureBlobs: [Uint8List.fromList(pcztWithSignaturesBytes)],
-            spendParamsPath: spendParamsPath,
-            outputParamsPath: outputParamsPath,
-          );
+      stored = await send(dbPath, endpoint);
     } finally {
       for (final link in draft.links) {
         _surfaces.close(link.address);

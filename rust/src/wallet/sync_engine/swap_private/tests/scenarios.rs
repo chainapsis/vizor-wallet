@@ -4227,7 +4227,7 @@ fn a_wallet_lists_its_accounts_in_creation_order() {
             wallet.add_account(SECOND, activation()).id,
             wallet.add_account(THIRD, activation()).id,
         ];
-        let listed = crate::wallet::one_time_ivk::software_accounts(&wallet.db()).unwrap();
+        let listed = crate::wallet::one_time_ivk::eligible_accounts(&wallet.db()).unwrap();
         assert_eq!(listed, created);
     }
 }

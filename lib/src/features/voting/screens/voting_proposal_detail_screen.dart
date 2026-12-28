@@ -858,6 +858,7 @@ class _ActivePollContentState extends State<VotingActivePollContent> {
       ),
       TextButton(
         onPressed: widget.onParticipationRetry,
+        style: const ButtonStyle(mouseCursor: WidgetStateMouseCursor.clickable),
         child: Text(context.l10n.commonCheckAgain),
       ),
     ],

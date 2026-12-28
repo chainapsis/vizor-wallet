@@ -1,5 +1,6 @@
 import '../../widgets/home_balance_breakdown.dart';
 import '../../widgets/home_pool_action_label.dart';
+import '../../services/transparent_shielding_service.dart';
 import 'dart:math' as math;
 import '../../widgets/home_nu8_background.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
@@ -41,6 +42,7 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_icon.dart';
 import '../../../../core/widgets/app_tooltip.dart';
 import '../../../../core/widgets/mobile/mobile_surface_card.dart';
+import '../../../../core/widgets/app_toast.dart';
 import '../../../../providers/account_provider.dart';
 import '../../../../providers/block_spacing_provider.dart';
 import '../../../../providers/enhance_pir_provider.dart';
@@ -58,6 +60,7 @@ import '../../../../providers/sync_display_progress_provider.dart';
 import '../../../../providers/sync_provider.dart';
 import '../../../../providers/pending_activity_evidence_provider.dart';
 import '../../../../providers/zec_price_change_provider.dart';
+import '../../../../providers/signer_capabilities.dart';
 import '../../../../rust/api/sync.dart' as rust_sync;
 import '../../../accounts/widgets/mobile/mobile_accounts_sheet.dart';
 import '../../../activity/activity_feed_sections.dart';
@@ -923,9 +926,36 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     if (_isShieldingBalance) return;
     final accountUuid = ref.read(accountProvider).value?.activeAccountUuid;
     if (accountUuid == null) return;
+    final refusal = ref.read(
+      signerRefusalProvider((
+        accountUuid,
+        SignerCapability.transparentShielding,
+      )),
+    );
+    if (refusal != null) {
+      showAppToast(context, refusal.text(context.l10n));
+      return;
+    }
     final kind = ref
         .read(accountProvider.notifier)
         .hardwareSignerKindForAccount(accountUuid);
+    if (kind == HardwareSignerKind.vault) {
+      setState(() => _isShieldingBalance = true);
+      try {
+        final notice = await shieldTransparentVaultBalance(ref, accountUuid);
+        if (mounted && notice != null) showAppToast(context, notice);
+      } catch (error) {
+        if (mounted) {
+          showAppToast(
+            context,
+            friendlyShieldBalanceError(context.l10n, error),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _isShieldingBalance = false);
+      }
+      return;
+    }
     final route = switch (kind) {
       HardwareSignerKind.ledger => '/home/ledger-shield',
       HardwareSignerKind.keystone => '/home/keystone-shield',
@@ -948,6 +978,18 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     final amount = transaction.displayAmount;
     if (amount == BigInt.zero) return null;
     return ZecAmount.fromZatoshi(amount).signedActivity.toString();
+  }
+
+  void _openIronwoodMigration() {
+    final cta = widget.ironwoodMigrationCta;
+    final target = switch (cta.mode) {
+      IronwoodHomeMigrationCtaMode.start =>
+        cta.immediateOnly ? '/migration/fast/review' : '/migration/intro',
+      IronwoodHomeMigrationCtaMode.resume ||
+      IronwoodHomeMigrationCtaMode.stopped => '/migration/private/status',
+      IronwoodHomeMigrationCtaMode.hidden => null,
+    };
+    if (target != null) context.push(target);
   }
 
   @override
@@ -1225,22 +1267,21 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
               transparentBalanceHint: transparentBalance.hint(context.l10n),
               hasTransparentBalance: transparentBalance.visible,
               swapWarning: sync.swapRecoveryFailed,
-              canShieldBalance: sync.canShieldTransparentBalance,
+              // A kept Vault shield can lock every UTXO a new shield would
+              // plan; its retry stays available.
+              canShieldBalance:
+                  sync.canShieldTransparentBalance ||
+                  ref.watch(
+                    vaultShieldRetryProvider.select(
+                      (accounts) => accounts.contains(activeAccountUuid),
+                    ),
+                  ),
               isShieldingBalance: _isShieldingBalance,
               privacyModeEnabled: privacyModeEnabled,
               ironwoodMigrationCta: widget.ironwoodMigrationCta,
               balanceDisabled: migrationRequired,
               onTogglePrivacyMode: widget.onTogglePrivacyMode,
-              onIronwoodMigrationTap: () {
-                final target = switch (widget.ironwoodMigrationCta.mode) {
-                  IronwoodHomeMigrationCtaMode.start => '/migration/intro',
-                  IronwoodHomeMigrationCtaMode.resume ||
-                  IronwoodHomeMigrationCtaMode.stopped =>
-                    '/migration/private/status',
-                  IronwoodHomeMigrationCtaMode.hidden => null,
-                };
-                if (target != null) context.push(target);
-              },
+              onIronwoodMigrationTap: _openIronwoodMigration,
               onShieldBalancePressed: () => unawaited(
                 duringAppReviewBusy(ref, _shieldTransparentBalance),
               ),
@@ -1284,12 +1325,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                         'Orchard', // l10n-ignore: product name
                       ),
                 remainingText: remainingText,
-                onTap: () {
-                  final target = migrationRequired
-                      ? '/migration/intro'
-                      : '/migration/private/status';
-                  context.push(target);
-                },
+                onTap: _openIronwoodMigration,
               ),
             ],
           ],

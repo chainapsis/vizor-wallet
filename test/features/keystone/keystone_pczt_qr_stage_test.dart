@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_pczt_qr_stage.dart';
-import 'package:zcash_wallet/src/features/keystone/widgets/keystone_signing_modal.dart';
+import 'package:zcash_wallet/src/features/airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../../support/localized_test_scope.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_qr_painter.dart';
 import '../../support/keystone_qr_fixtures.dart';
@@ -64,8 +64,8 @@ void main() {
         await tester.pumpWidget(
           _app(
             inModal
-                ? KeystoneSigningModal(
-                    phase: KeystoneSigningModalPhase.ready,
+                ? AirgappedSigningModal(
+                    phase: AirgappedSigningModalPhase.ready,
                     urParts: parts,
                     error: null,
                     title: 'Confirm transaction',
@@ -203,8 +203,8 @@ void main() {
   ) async {
     await tester.pumpWidget(
       _app(
-        KeystoneSigningModal(
-          phase: KeystoneSigningModalPhase.ready,
+        AirgappedSigningModal(
+          phase: AirgappedSigningModalPhase.ready,
           urParts: const ['ur:zcash-pczt/test'],
           error: null,
           title: 'Confirm transaction',

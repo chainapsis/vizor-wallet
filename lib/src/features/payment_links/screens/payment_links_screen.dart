@@ -34,6 +34,7 @@ import '../../../providers/block_spacing_provider.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../send/services/note_consolidation_service.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
+import '../../../providers/signer_capabilities.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../../send/services/send_amount_conversion.dart';
@@ -74,6 +75,7 @@ import '../widgets/payment_link_desktop_views.dart';
 import '../widgets/payment_link_gift_card.dart';
 import '../widgets/payment_link_keystone_signing_overlay.dart';
 import '../widgets/payment_link_ledger_signing_overlay.dart';
+import '../widgets/payment_link_vault_signing_overlay.dart';
 import '../widgets/payment_link_long_sync_warning.dart';
 import '../widgets/payment_link_wizard_chrome.dart';
 import 'payment_links_local_page.dart';
@@ -489,8 +491,22 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
     }
   }
 
+  /// Shows why the active or funding account cannot do [capability].
+  @override
+  bool _refusesSigner(String? accountUuid, SignerCapability capability) {
+    final refusal = ref.read(signerRefusalProvider((accountUuid, capability)));
+    if (refusal != null) _showError(refusal.text(context.l10n));
+    return refusal != null;
+  }
+
   void _startCreate() {
     if (_operationInProgress || _pendingFundingMetadata != null) return;
+    if (_refusesSigner(
+      ref.read(accountProvider).value?.activeAccountUuid,
+      SignerCapability.giftCard,
+    )) {
+      return;
+    }
     _clearDeferredPreparation();
     _mobileNavigationEpoch++;
     _fundingQuoteDebounce?.cancel();
@@ -1886,6 +1902,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
       return;
     }
     final sourceAccountUuid = quote.sourceAccountUuid;
+    if (_refusesSigner(sourceAccountUuid, SignerCapability.giftCard)) return;
     final presentation = PaymentLinkPresentation(
       artworkId: _selectedArtwork.protocolId,
       message: _messageController.text,
@@ -2043,6 +2060,22 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
   Widget _buildHardwareFundingOverlay(
     _PaymentLinkHardwareFundingRequest request,
   ) {
+    if (request.signerKind == HardwareSignerKind.vault) {
+      return PaymentLinkVaultSigningOverlay(
+        expectedQuote: request.expectedQuote,
+        key: ObjectKey(request),
+        amountZatoshi: request.amountZatoshi,
+        sourceAccountUuid: request.sourceAccountUuid,
+        presentation: request.presentation,
+        onCancel: _cancelHardwareFunding,
+        onBatchRefused: (refusal) =>
+            _handleHardwareFundingRefused(request, refusal),
+        onFundingBroadcast: (link, result) async {
+          if (_hardwareFundingRequest != request) return;
+          await _completeHardwareFunding(request, link, result);
+        },
+      );
+    }
     if (request.signerKind == HardwareSignerKind.ledger) {
       return PaymentLinkLedgerSigningOverlay(
         expectedQuote: request.expectedQuote,

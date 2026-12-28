@@ -360,8 +360,6 @@ String _rebuildMessage(
       LedgerRequestKind.swap => l10n.ledgerFailureMsgSwapTooLarge,
       LedgerRequestKind.payment => l10n.ledgerFailureMsgPaymentTooLarge,
       LedgerRequestKind.shield => l10n.ledgerFailureMsgShieldTooLarge,
-      // The planner does not size steps by Ledger limits, and retrying sends
-      // the same step.
       LedgerRequestKind.migration => l10n.ledgerFailureMsgMigrationTooLarge,
       // The round's bundle policy fixes the vote's size.
       LedgerRequestKind.voting => l10n.ledgerFailureMsgVoteTooLarge,
