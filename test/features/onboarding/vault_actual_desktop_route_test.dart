@@ -89,6 +89,23 @@ void main() {
         );
         final action = find.text('Scan the account QR');
         expect(action, findsOneWidget);
+        for (final label in ['On Vizor Vault', 'Tap Connect wallet.']) {
+          final text = find.text(label);
+          final card = tester.widget<DecoratedBox>(
+            find.ancestor(of: text, matching: find.byType(DecoratedBox)).first,
+          );
+          final background = (card.decoration as BoxDecoration).color!;
+          final foreground = tester.widget<Text>(text).style!.color!;
+          final luminances = [
+            background.computeLuminance(),
+            foreground.computeLuminance(),
+          ]..sort();
+          expect(
+            (luminances.last + .05) / (luminances.first + .05),
+            greaterThanOrEqualTo(4.5),
+            reason: 'Vault instruction contrast for "$label" (dark=$dark)',
+          );
+        }
         final box = tester.getRect(action);
         await saveVaultUiCapture(
           tester,

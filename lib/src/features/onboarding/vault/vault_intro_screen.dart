@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/layout/app_form_factor.dart';
 import '../../../core/widgets/app_icon.dart';
+import '../../../core/widgets/mobile/mobile_surface_card.dart';
 import '../import/desktop_import_navigation.dart';
 import '../mobile/mobile_connect_intro_layout.dart';
 import '../mobile/mobile_onboarding_progress.dart';
@@ -77,28 +78,23 @@ class VaultIntroScreen extends ConsumerWidget {
                           description: accessBody,
                         ),
                         const SizedBox(height: AppSpacing.md),
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: context.colors.background.homeCard,
-                            borderRadius: BorderRadius.circular(AppRadii.large),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(AppSpacing.md),
-                            child: Column(
-                              children: [
-                                _DeviceInstructions(
-                                  icon: AppIcons.qr,
-                                  title: vaultSteps.title,
-                                  steps: vaultSteps.steps,
-                                ),
-                                const SizedBox(height: AppSpacing.md),
-                                _DeviceInstructions(
-                                  icon: AppIcons.monitor,
-                                  title: vizorSteps.title,
-                                  steps: vizorSteps.steps,
-                                ),
-                              ],
-                            ),
+                        MobileSurfaceCard(
+                          cornerRadius: AppRadii.large,
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          child: Column(
+                            children: [
+                              _DeviceInstructions(
+                                icon: AppIcons.qr,
+                                title: vaultSteps.title,
+                                steps: vaultSteps.steps,
+                              ),
+                              const SizedBox(height: AppSpacing.md),
+                              _DeviceInstructions(
+                                icon: AppIcons.monitor,
+                                title: vizorSteps.title,
+                                steps: vizorSteps.steps,
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -164,7 +160,7 @@ class _DeviceInstructions extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      AppIcon(icon, size: 20, color: context.colors.icon.brandCrimson),
+      AppIcon(icon, size: 20, color: context.colors.text.brandCrimson),
       const SizedBox(width: AppSpacing.sm),
       Expanded(
         child: Column(

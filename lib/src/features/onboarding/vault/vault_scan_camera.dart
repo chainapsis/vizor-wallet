@@ -180,7 +180,7 @@ class VaultDesktopScanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final camera = this.camera;
-    final colors = context.colors.background;
+    final colors = context.colors;
     final preview = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -189,7 +189,7 @@ class VaultDesktopScanner extends StatelessWidget {
           child: AspectRatio(
             aspectRatio: signing ? 1 : 1.06,
             child: ColoredBox(
-              color: colors.neutralSubtleOpacity,
+              color: colors.background.neutralSubtleOpacity,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -198,12 +198,12 @@ class VaultDesktopScanner extends StatelessWidget {
                     const QrScanOverlay()
                   else
                     ColoredBox(
-                      color: context.colors.background.ground,
+                      color: colors.background.ground,
                       child: Center(
                         child: AppIcon(
                           AppIcons.loader,
                           size: 24,
-                          color: context.colors.icon.regular,
+                          color: colors.icon.regular,
                         ),
                       ),
                     ),
@@ -225,11 +225,11 @@ class VaultDesktopScanner extends StatelessWidget {
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(AppRadii.full),
                       child: ColoredBox(
-                        color: colors.neutralSubtleOpacity,
+                        color: colors.background.neutralSubtleOpacity,
                         child: FractionallySizedBox(
                           alignment: AlignmentDirectional.centerStart,
                           widthFactor: percent! / 100,
-                          child: ColoredBox(color: colors.brandCrimsonStrong),
+                          child: ColoredBox(color: colors.text.brandCrimson),
                         ),
                       ),
                     ),
