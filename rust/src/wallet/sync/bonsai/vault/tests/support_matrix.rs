@@ -816,6 +816,7 @@ async fn ironwood_payment(row: &Row) -> Result<(String, &'static str), String> {
         proposal.proposal_id,
         FLOW.into(),
         VaultRequestQrProfile::Mobile,
+        None,
     )
     .await?;
     let transport = payment.request()?.transport;
@@ -978,6 +979,7 @@ async fn vault_ironwood_quotes_stay_within_one_vault_round() {
         proposal.proposal_id,
         FLOW.into(),
         VaultRequestQrProfile::Mobile,
+        None,
     )
     .await
     .unwrap();
@@ -1013,6 +1015,7 @@ async fn vault_ironwood_quotes_stay_within_one_vault_round() {
         proposal.proposal_id,
         FLOW.into(),
         VaultRequestQrProfile::Mobile,
+        None,
     )
     .await
     .unwrap();

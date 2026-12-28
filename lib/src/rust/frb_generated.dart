@@ -1640,6 +1640,7 @@ abstract class RustLibApi extends BaseApi {
     required BigInt proposalId,
     required String sendFlowId,
     required VaultRequestQrProfile qrProfile,
+    String? depositIntentId,
   });
 
   Future<String> crateApiVotingPrepareVotingParticipation({
@@ -12648,6 +12649,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required BigInt proposalId,
     required String sendFlowId,
     required VaultRequestQrProfile qrProfile,
+    String? depositIntentId,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -12660,6 +12662,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_64(proposalId, serializer);
           sse_encode_String(sendFlowId, serializer);
           sse_encode_vault_request_qr_profile(qrProfile, serializer);
+          sse_encode_opt_String(depositIntentId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -12681,6 +12684,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           proposalId,
           sendFlowId,
           qrProfile,
+          depositIntentId,
         ],
         apiImpl: this,
       ),
@@ -12698,6 +12702,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "proposalId",
           "sendFlowId",
           "qrProfile",
+          "depositIntentId",
         ],
       );
 
@@ -34982,11 +34987,8 @@ class VaultPaymentImpl extends RustOpaque implements VaultPayment {
     outputParamsPath: outputParamsPath,
   );
 
-  /// Broadcasts a swap or Pay deposit for `intent_id`. Before the first
-  /// attempt the wallet database records the prepared transaction against
-  /// the intent and retains its inputs, in one transaction; the attempt
-  /// stays open until [`acknowledge_vault_deposit`] or
-  /// [`vault_deposit_attempt`] closes it. An error coded
+  /// Broadcasts the deposit checkpointed when Vault signed for `intent_id`.
+  /// Its record survives acknowledgment. An error coded
   /// `RetryAfterRecovery` keeps the attempt and this payment for the same
   /// signatures to be sent again; any other error was raised before the
   /// deposit reached a node, and closes the attempt this payment holds

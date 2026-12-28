@@ -304,7 +304,9 @@ class _Api extends RustLibApi {
     required BigInt proposalId,
     required String sendFlowId,
     required VaultRequestQrProfile qrProfile,
+    String? depositIntentId,
   }) {
+    expect(depositIntentId, isNull);
     expect((proposalId, sendFlowId), (BigInt.from(88), vaultFlow));
     return opened.future;
   }

@@ -99,7 +99,7 @@ pub async fn vault_deposit_attempt(
     )
 }
 
-/// Closes a Vault deposit attempt whose result the swap intent recorded.
+/// Marks the deposit result recorded while retaining the order guard.
 pub fn acknowledge_vault_deposit(
     db_path: String,
     network: String,
@@ -120,8 +120,9 @@ pub async fn prepare_vault_payment(
     proposal_id: u64,
     send_flow_id: String,
     qr_profile: VaultRequestQrProfile,
+    deposit_intent_id: Option<String>,
 ) -> Result<VaultPayment, String> {
-    let payment = Payment::prepare(
+    let mut payment = Payment::prepare(
         db_path,
         &lightwalletd_url,
         &network,
@@ -131,6 +132,9 @@ pub async fn prepare_vault_payment(
         qr_profile,
     )
     .await?;
+    if let Some(intent_id) = deposit_intent_id {
+        payment.bind_deposit(intent_id)?;
+    }
     Ok(VaultPayment {
         inner: Mutex::new(Some(payment)),
         profile: qr_profile,
@@ -283,11 +287,8 @@ impl VaultPayment {
         Ok(result.into())
     }
 
-    /// Broadcasts a swap or Pay deposit for `intent_id`. Before the first
-    /// attempt the wallet database records the prepared transaction against
-    /// the intent and retains its inputs, in one transaction; the attempt
-    /// stays open until [`acknowledge_vault_deposit`] or
-    /// [`vault_deposit_attempt`] closes it. An error coded
+    /// Broadcasts the deposit checkpointed when Vault signed for `intent_id`.
+    /// Its record survives acknowledgment. An error coded
     /// `RetryAfterRecovery` keeps the attempt and this payment for the same
     /// signatures to be sent again; any other error was raised before the
     /// deposit reached a node, and closes the attempt this payment holds
@@ -319,10 +320,10 @@ impl VaultPayment {
 // A failed or dropped future leaves ownership available for retry or discard.
 async fn broadcast_slot<T, R>(
     slot: &Mutex<Option<T>>,
-    send: impl AsyncFnOnce(&T) -> Result<R, WalletFailure>,
+    send: impl AsyncFnOnce(&mut T) -> Result<R, WalletFailure>,
 ) -> Result<R, WalletFailure> {
     let mut owner = slot.try_lock().map_err(|_| BUSY)?;
-    let result = send(owner.as_ref().ok_or(CLOSED)?).await?;
+    let result = send(owner.as_mut().ok_or(CLOSED)?).await?;
     owner.take();
     Ok(result)
 }

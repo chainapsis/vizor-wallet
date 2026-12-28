@@ -177,6 +177,7 @@ impl Wallet {
             id,
             FLOW.into(),
             VaultRequestQrProfile::Mobile,
+            None,
         )
         .await
         .unwrap_or_else(|e| panic!("prepare_vault_payment: {e}"))

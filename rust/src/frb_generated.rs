@@ -10358,6 +10358,7 @@ fn wire__crate__api__vault_send__prepare_vault_payment_impl(
                 <crate::wallet::vault::qr_transport::VaultRequestQrProfile>::sse_decode(
                     &mut deserializer,
                 );
+            let api_deposit_intent_id = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, String>(
@@ -10370,6 +10371,7 @@ fn wire__crate__api__vault_send__prepare_vault_payment_impl(
                             api_proposal_id,
                             api_send_flow_id,
                             api_qr_profile,
+                            api_deposit_intent_id,
                         )
                         .await?;
                         Ok(output_ok)

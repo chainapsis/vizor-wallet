@@ -4028,7 +4028,9 @@ class _RustApiFake implements RustLibApi {
     required BigInt proposalId,
     required String sendFlowId,
     required VaultRequestQrProfile qrProfile,
+    String? depositIntentId,
   }) async {
+    expect(depositIntentId, isNull);
     vaultEndpoints.add((network, lightwalletdUrl));
     throw StateError('Stop at Vault preparation');
   }

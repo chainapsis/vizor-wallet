@@ -348,7 +348,9 @@ class _ShieldApi extends RustLibApi {
     required BigInt proposalId,
     required String sendFlowId,
     required VaultRequestQrProfile qrProfile,
+    String? depositIntentId,
   }) async {
+    expect(depositIntentId, isNull);
     preparedUrls.add(lightwalletdUrl);
     return vaultPayment!;
   }

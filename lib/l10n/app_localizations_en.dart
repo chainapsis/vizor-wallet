@@ -11006,6 +11006,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Vizor couldn\'t read your saved choice. Set it again to swap.';
 
   @override
+  String get settingsNearSwapPrivacyVault =>
+      'Swaps use one-time Zcash addresses. To spend payouts and refunds, turn on One-time address signing in Vizor Vault under Settings > Experimental.';
+
+  @override
   String get settingsNewBadge => 'New';
 
   @override
@@ -12330,6 +12334,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get swapDepositOneTimeAddress => 'One-time address';
+
+  @override
+  String get swapDepositPrivateGuidance =>
+      'Use this wallet to receive refunds.';
 
   @override
   String get swapDepositRecoveryHelp => 'What if I deposit incorrectly?';

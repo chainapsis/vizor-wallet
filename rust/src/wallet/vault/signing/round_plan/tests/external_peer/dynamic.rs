@@ -130,6 +130,7 @@ pub(super) async fn ordinary(tex: bool, action: Action) {
             id,
             flow.into(),
             VaultRequestQrProfile::Mobile,
+            None,
         )
     };
     let payment = prepare().await.unwrap();

@@ -10730,6 +10730,10 @@ class AppLocalizationsKo extends AppLocalizations {
       'Vizor‍가 저‍장‍된 선‍택‍을 읽‍지 못‍했‍어‍요. 스‍왑‍하‍려‍면 다‍시 설‍정‍해 주‍세‍요.';
 
   @override
+  String get settingsNearSwapPrivacyVault =>
+      '스‍왑‍에 일‍회‍용 Zcash 주‍소‍를 사‍용‍해‍요. 스‍왑‍으‍로 받‍거‍나 환‍불‍받‍은 ZEC‍를 쓰‍려‍면 Vizor Vault‍의 Settings > Experimental‍에‍서 One-time address signing‍을 켜 주‍세‍요.';
+
+  @override
   String get settingsNewBadge => '신‍규';
 
   @override
@@ -12033,6 +12037,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get swapDepositOneTimeAddress => '일‍회‍용 주‍소';
+
+  @override
+  String get swapDepositPrivateGuidance => '환‍불‍을 위‍해 이 지‍갑‍에‍서 입‍금‍하‍세‍요.';
 
   @override
   String get swapDepositRecoveryHelp => '잘‍못 입‍금‍하‍면?';

@@ -422,6 +422,7 @@ class _SwapActivityDetailSurfaceState
     if (_hardwareSignerKindForIntent(intent) != HardwareSignerKind.vault) {
       return true;
     }
+    if (_vaultSigningIntentId == intent.id) return false;
     if (ref.watch(vaultDepositRetryProvider).contains(intent.id)) return true;
     final known = _vaultDepositSignable[intent.id];
     if (known == null &&
@@ -520,7 +521,7 @@ class _SwapActivityDetailSurfaceState
         payment = await ref.read(vaultSignerProvider)(
           ref,
           accountUuid: deposit.accountUuid,
-          open: service.opener(deposit),
+          open: service.opener(deposit, intentId: request.intentId),
         );
         if (payment == null) {
           cancelled = true;
@@ -564,8 +565,7 @@ class _SwapActivityDetailSurfaceState
         broadcastNotices: result.notices,
       );
       try {
-        // Recorded on the intent, so Rust may close the attempt. If this
-        // fails, the next check records it again and closes it then.
+        // Rust retains the transaction even after the intent records it.
         await service.acknowledge(request.intentId);
       } catch (error) {
         log('SwapVaultDeposit: acknowledgment failed: $error');
@@ -1188,7 +1188,10 @@ class _SwapActivityFlowContent extends StatelessWidget {
         SwapHardwareZecDepositPageContent(
           asset: swapActivitySellAsset(intent) ?? SwapAsset.zec,
           amountText: intent.sellAmount,
-          depositAddress: depositInstruction.address,
+          // Only an in-wallet deposit records the private refund index.
+          depositAddress: intent.privateAddress
+              ? null
+              : depositInstruction.address,
           expiresInLabel:
               swapDepositDeadlineLabel(context.l10n, intent) ?? '2hrs',
           expiresAt: intent.depositDeadline,

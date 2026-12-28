@@ -10063,6 +10063,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsNearSwapPrivacyUnknown => 'Vizor 无法读取你保存的选择。请重新设置后再兑换。';
 
   @override
+  String get settingsNearSwapPrivacyVault =>
+      '兑换使用一次性 Zcash 地址。要使用兑换收到或退回的 ZEC，请在 Vizor Vault 的 Settings > Experimental 中开启 One-time address signing。';
+
+  @override
   String get settingsNewBadge => '新';
 
   @override
@@ -11298,6 +11302,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get swapDepositOneTimeAddress => '一次性地址';
+
+  @override
+  String get swapDepositPrivateGuidance => '请从此钱包存入，以便接收退款。';
 
   @override
   String get swapDepositRecoveryHelp => '如果入金有误？';

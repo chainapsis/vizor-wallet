@@ -17783,6 +17783,12 @@ abstract class AppLocalizations {
   /// **'Vizor couldn\'t read your saved choice. Set it again to swap.'**
   String get settingsNearSwapPrivacyUnknown;
 
+  /// [security] Subtitle under Enhance swap privacy when enabled for a Vault account. Keep the Vizor Vault menu path Settings > Experimental and switch name One-time address signing in English.
+  ///
+  /// In en, this message translates to:
+  /// **'Swaps use one-time Zcash addresses. To spend payouts and refunds, turn on One-time address signing in Vizor Vault under Settings > Experimental.'**
+  String get settingsNearSwapPrivacyVault;
+
   /// Small pill next to a Settings row label that flags a recently added feature (gift cards).
   ///
   /// In en, this message translates to:
@@ -19976,6 +19982,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'One-time address'**
   String get swapDepositOneTimeAddress;
+
+  /// [security] One short line under the private Swap or Pay deposit countdown. Tell the user to deposit from this wallet so it can find a refund.
+  ///
+  /// In en, this message translates to:
+  /// **'Use this wallet to receive refunds.'**
+  String get swapDepositPrivateGuidance;
 
   /// [security] Deposit screen button that opens the incorrect deposit help.
   ///

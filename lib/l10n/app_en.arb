@@ -14004,6 +14004,10 @@
   "@settingsNearSwapPrivacyUnknown": {
     "description": "Subtitle under the Enhance swap privacy setting when its saved value could not be read. Swaps are blocked until the user chooses again."
   },
+  "settingsNearSwapPrivacyVault": "Swaps use one-time Zcash addresses. To spend payouts and refunds, turn on One-time address signing in Vizor Vault under Settings > Experimental.",
+  "@settingsNearSwapPrivacyVault": {
+    "description": "[security] Subtitle under Enhance swap privacy when enabled for a Vault account. Keep the Vizor Vault menu path Settings > Experimental and switch name One-time address signing in English."
+  },
   "settingsNewBadge": "New",
   "@settingsNewBadge": {
     "description": "Small pill next to a Settings row label that flags a recently added feature (gift cards)."
@@ -15743,6 +15747,10 @@
   "swapDepositOneTimeAddress": "One-time address",
   "@swapDepositOneTimeAddress": {
     "description": "[security] Row label for the one-time deposit address; it must not be reused."
+  },
+  "swapDepositPrivateGuidance": "Use this wallet to receive refunds.",
+  "@swapDepositPrivateGuidance": {
+    "description": "[security] One short line under the private Swap or Pay deposit countdown. Tell the user to deposit from this wallet so it can find a refund."
   },
   "swapDepositRecoveryHelp": "What if I deposit incorrectly?",
   "@swapDepositRecoveryHelp": {

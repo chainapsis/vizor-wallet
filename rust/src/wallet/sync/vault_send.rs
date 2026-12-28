@@ -35,6 +35,14 @@ pub(crate) struct Ordinary {
     flow: String,
     originals: Zeroizing<Vec<Vec<u8>>>,
     plan: OrdinaryRoundPlan,
+    deposit: Option<Deposit>,
+}
+
+struct Deposit {
+    intent_id: String,
+    // Once submission starts, only its outcome or chain settlement can
+    // release this attempt. Dropping a broadcast future is not proof of failure.
+    broadcast_started: bool,
 }
 
 fn identity(path: &str, network: WalletNetwork, uuid: &str) -> Result<AccountExport, String> {
@@ -109,6 +117,7 @@ impl Payment {
                 flow: flow.clone(),
                 originals,
                 plan,
+                deposit: None,
             };
             payment.check()?;
             Ok(Self::Ordinary(payment))
@@ -118,6 +127,22 @@ impl Payment {
             super::discard_proposal(id, &flow)?;
         }
         prepared
+    }
+
+    /// Bind the order before showing the first QR so the final response
+    /// can checkpoint the transaction without a round trip through Dart.
+    pub(crate) fn bind_deposit(&mut self, intent_id: String) -> Result<(), String> {
+        if let Self::Ordinary(p) = self {
+            if p.deposit.is_none() && p.originals.len() == 1 && !intent_id.trim().is_empty() {
+                p.deposit = Some(Deposit {
+                    intent_id,
+                    broadcast_started: false,
+                });
+                return Ok(());
+            }
+        }
+        self.cancel()?;
+        Err("Expected a single Vault deposit with a swap intent".into())
     }
 
     pub(crate) fn request(&self) -> Result<Vec<u8>, String> {
@@ -213,11 +238,9 @@ impl Payment {
         }
     }
 
-    /// Broadcasts a swap or Pay deposit for `intent_id`, checkpointed first:
-    /// see [`deposit`]. The attempt stays open until its result is
-    /// acknowledged or [`deposit::attempt`] settles it from the chain.
+    /// Broadcasts a swap or Pay deposit already checkpointed at acceptance.
     pub(crate) async fn broadcast_deposit(
-        &self,
+        &mut self,
         url: &str,
         spend: Option<&str>,
         output: Option<&str>,
@@ -293,12 +316,27 @@ impl Ordinary {
             .map_err(|_| "Vault response does not match this payment")?;
         self.check()?;
         check_response_expiry(&self.path, self.network, &self.originals)?;
+        if let Some(deposit) = &self.deposit {
+            if self.plan.round_index() + 1 == self.plan.round_count() {
+                self.checkpoint_deposit(
+                    &deposit.intent_id,
+                    stored_proposal_lock(self.id, &self.flow)?.owner,
+                )?;
+            }
+        }
         self.plan
             .publish(stage)
             .map_err(|_| "Vault payment already signed".into())
     }
 
     pub(crate) fn cancel(&self) -> Result<(), String> {
+        if let Some(deposit) = &self.deposit {
+            if self.plan.is_accepted() && !deposit.broadcast_started {
+                // Cancellation or endpoint selection failed before submission.
+                let owner = stored_proposal_lock(self.id, &self.flow)?.owner;
+                deposit::close_unsent(&self.path, self.network, &deposit.intent_id, owner)?;
+            }
+        }
         super::discard_proposal(self.id, &self.flow)
     }
 
@@ -308,6 +346,9 @@ impl Ordinary {
         spend: Option<&str>,
         output: Option<&str>,
     ) -> Result<super::StoreAndBroadcastPcztsResult, WalletFailure> {
+        if self.deposit.is_some() {
+            return Err("Use the Vault deposit broadcast for this payment".into());
+        }
         let (proofs, signatures) = self.prove(spend, output)?;
         self.submit(url, &proofs, &signatures, spend, output).await
     }
@@ -326,12 +367,21 @@ impl Ordinary {
     }
 
     async fn broadcast_deposit(
-        &self,
+        &mut self,
         url: &str,
         spend: Option<&str>,
         output: Option<&str>,
         intent_id: &str,
     ) -> Result<super::StoreAndBroadcastPcztsResult, WalletFailure> {
+        let deposit = self
+            .deposit
+            .as_mut()
+            .filter(|d| d.intent_id == intent_id)
+            .ok_or("Vault deposit intent does not match this payment")?;
+        if !self.plan.is_accepted() {
+            return Err("Vault deposit is not signed".into());
+        }
+        deposit.broadcast_started = true;
         let owner = stored_proposal_lock(self.id, &self.flow)?.owner;
         let result = self
             .send_checkpointed(url, spend, output, intent_id, owner)
@@ -368,8 +418,27 @@ impl Ordinary {
         result
     }
 
-    /// Proves, checkpoints and broadcasts. A resend of the same signed
-    /// deposit continues its open attempt.
+    fn checkpoint_deposit(
+        &self,
+        intent_id: &str,
+        owner: zcash_client_backend::wallet::LockOwner,
+    ) -> Result<(), String> {
+        let original = &self.originals[0];
+        let prepared = [(
+            super::txid_from_io_finalized_pczt(original)?,
+            super::expiry_height_from_io_finalized_pczt(original)?,
+        )];
+        deposit::checkpoint(
+            &self.path,
+            self.network,
+            &self.uuid,
+            intent_id,
+            owner,
+            &prepared,
+        )
+    }
+
+    /// Recheck the attempt before proving, including on a retry.
     async fn send_checkpointed(
         &self,
         url: &str,
@@ -378,27 +447,8 @@ impl Ordinary {
         intent_id: &str,
         owner: zcash_client_backend::wallet::LockOwner,
     ) -> Result<super::StoreAndBroadcastPcztsResult, WalletFailure> {
+        self.checkpoint_deposit(intent_id, owner)?;
         let (proofs, signatures) = self.prove(spend, output)?;
-        let prepared = self
-            .originals
-            .iter()
-            .map(|original| {
-                Ok((
-                    super::txid_from_io_finalized_pczt(original)?,
-                    super::expiry_height_from_io_finalized_pczt(original)?,
-                ))
-            })
-            .collect::<Result<Vec<_>, String>>()?;
-        // Before the broadcast: the attempt row and the reservation transfer
-        // commit together, or neither does.
-        deposit::checkpoint(
-            &self.path,
-            self.network,
-            &self.uuid,
-            intent_id,
-            owner,
-            &prepared,
-        )?;
         // The attempt now holds the reservation, so a failure releases
         // nothing here; broadcast_deposit settles the attempt.
         super::store_and_broadcast_signed_pczts_for_checkpointed_proposal(
@@ -1183,34 +1233,14 @@ pub(super) mod tests {
             u64::from(TIP),
         )
         .await;
-        let to = zcash_keys::address::Address::Transparent(
-            transparent::address::TransparentAddress::PublicKeyHash([7; 20]),
-        )
-        .to_zcash_address(&n)
-        .to_string();
-        let proposal = crate::api::sync::propose_send(
-            path.into(),
-            "test".into(),
-            uuid.clone(),
-            "swap-deposit".into(),
-            to,
-            100_000,
-            None,
-            Some("shielded_only".into()),
-        )
-        .unwrap();
-        let mut payment = Payment::prepare(
-            path.into(),
-            &server.url,
-            "test",
-            uuid.clone(),
-            proposal.proposal_id,
-            "swap-deposit".into(),
-            VaultRequestQrProfile::Mobile,
-        )
-        .await
-        .unwrap();
-        let signing = identity(path, n, &uuid)
+        let payment = sign_deposit(path, &server.url, &uuid, "swap-deposit").await;
+        (payment, server)
+    }
+
+    async fn sign_deposit(path: &str, url: &str, uuid: &str, flow: &str) -> Ordinary {
+        let n = WalletNetwork::Test;
+        let mut payment = prepare_deposit(path, url, uuid, flow).await;
+        let signing = identity(path, n, uuid)
             .unwrap()
             .signing_account_context()
             .unwrap();
@@ -1222,7 +1252,40 @@ pub(super) mod tests {
         let Payment::Ordinary(payment) = payment else {
             panic!("ordinary")
         };
-        (payment, server)
+        payment
+    }
+
+    async fn prepare_deposit(path: &str, url: &str, uuid: &str, flow: &str) -> Payment {
+        let n = WalletNetwork::Test;
+        let to = zcash_keys::address::Address::Transparent(
+            transparent::address::TransparentAddress::PublicKeyHash([7; 20]),
+        )
+        .to_zcash_address(&n)
+        .to_string();
+        let proposal = crate::api::sync::propose_send(
+            path.into(),
+            "test".into(),
+            uuid.to_owned(),
+            flow.into(),
+            to,
+            100_000,
+            None,
+            Some("shielded_only".into()),
+        )
+        .unwrap();
+        let mut payment = Payment::prepare(
+            path.into(),
+            url,
+            "test",
+            uuid.to_owned(),
+            proposal.proposal_id,
+            flow.into(),
+            VaultRequestQrProfile::Mobile,
+        )
+        .await
+        .unwrap();
+        payment.bind_deposit(DEPOSIT_INTENT.into()).unwrap();
+        payment
     }
 
     /// The deposit attempt's state, the reservation rows' phases and the
@@ -1255,6 +1318,65 @@ pub(super) mod tests {
         (attempt, phases, locked)
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_signed_deposit_blocks_reopening_before_endpoint_selection_and_releases_on_cancel() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        let (payment, server) = signed_deposit(path).await;
+        assert!(matches!(
+            deposit::attempt(path, &server.url, payment.network, DEPOSIT_INTENT)
+                .await
+                .unwrap(),
+            deposit::Attempt::Pending { .. }
+        ));
+        assert_eq!(server.count("/SendTransaction"), 0);
+        payment.cancel().unwrap();
+        assert_eq!(deposit_state(path), (None, vec![], 0));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_recorded_deposit_restores_its_txid_and_refuses_a_second_approval() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        let (uuid, tip) = fund_notes(path, Funding::Ironwood, 2);
+        let network = WalletNetwork::Test;
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast_on(
+            network,
+            u64::from(tip),
+        )
+        .await;
+        let mut first = sign_deposit(path, &server.url, &uuid, "first").await;
+        let result = first
+            .broadcast_deposit(&server.url, None, None, DEPOSIT_INTENT)
+            .await
+            .unwrap();
+        deposit::acknowledge(path, network, DEPOSIT_INTENT).unwrap();
+        let recovered = deposit::attempt(path, &server.url, network, DEPOSIT_INTENT)
+            .await
+            .unwrap();
+        let deposit::Attempt::Result(stored) = recovered else {
+            panic!("lost the first result")
+        };
+        assert_eq!(stored.txid, result.txids);
+        deposit::acknowledge(path, network, DEPOSIT_INTENT).unwrap();
+
+        // A stale signing page still has enough inputs to pay a second time.
+        let mut second = prepare_deposit(path, &server.url, &uuid, "second").await;
+        let signing = identity(path, network, &uuid)
+            .unwrap()
+            .signing_account_context()
+            .unwrap();
+        let response = sign_frames(&signing, &second.request().unwrap());
+        let error = second.accept(&response).unwrap_err();
+        assert!(
+            error.contains("already has an open Vault deposit"),
+            "{error}"
+        );
+        second.cancel().unwrap();
+        assert_eq!(server.count("/SendTransaction"), 1);
+        assert_eq!(deposit_state(path).0.as_deref(), Some("recorded"));
+    }
+
     /// A route that cannot open fails the deposit before any node saw it.
     /// The broadcast path releases nothing the attempt holds; the attempt
     /// then closes and releases its inputs together, so Vault may sign again.
@@ -1262,7 +1384,7 @@ pub(super) mod tests {
     async fn a_deposit_that_never_left_closes_its_attempt_with_its_reservation() {
         let file = tempfile::NamedTempFile::new().unwrap();
         let path = file.path().to_str().unwrap();
-        let (payment, server) = signed_deposit(path).await;
+        let (mut payment, server) = signed_deposit(path).await;
         const UNREACHABLE: &str = "http://127.0.0.1:1";
 
         // The broadcast path alone, after the checkpoint.
@@ -1326,7 +1448,7 @@ pub(super) mod tests {
     async fn a_retryable_deposit_keeps_its_attempt_and_sends_the_same_signatures() {
         let file = tempfile::NamedTempFile::new().unwrap();
         let path = file.path().to_str().unwrap();
-        let (payment, server) = signed_deposit(path).await;
+        let (mut payment, server) = signed_deposit(path).await;
         // A mined row whose payload is not recovered yet: Rust refuses with
         // its retry code before anything is sent, as in the send path.
         let txid = super::super::pczt::txid_from_io_finalized_pczt(&payment.originals[0]).unwrap();
@@ -1635,6 +1757,7 @@ pub(super) mod tests {
             flow: flow.into(),
             originals: Zeroizing::new(vec![original]),
             plan,
+            deposit: None,
         };
         let first = payment.request().unwrap();
         assert!(payment.accept(RESPONSE).is_err());
