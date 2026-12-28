@@ -76,16 +76,18 @@ final unmovablePoolBalanceProvider = Provider.family<BigInt?, PoolCrossing>((
   final holder = ref.watch(
     accountProvider.select((state) {
       final account = state.value?.activeAccount;
-      return account == null || crossing.movableBy(account)
+      return account == null
           ? null
-          : account.uuid;
+          : (uuid: account.uuid, signer: account.hardwareSignerKind);
     }),
   );
   if (holder == null) return null;
   final balance = ref.watch(
     syncProvider.select((value) {
-      final sync = (value.value ?? SyncState()).scopedToAccount(holder);
-      return crossing.spendable(sync) + crossing.pending(sync);
+      final sync = (value.value ?? SyncState()).scopedToAccount(holder.uuid);
+      return crossing.movableBy(holder.signer, sync)
+          ? BigInt.zero
+          : crossing.spendable(sync) + crossing.pending(sync);
     }),
   );
   return balance > BigInt.zero ? balance : null;

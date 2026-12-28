@@ -561,7 +561,14 @@ fn payments_and_swap_deposits_leave_sapling_out() {
         let deposit = |amount| {
             estimate_fee_with_swap_refund(db_path, NET, account, &transparent_address(), amount)
         };
-        assert!(deposit(MOVED / 2).is_ok());
+        if keystone {
+            assert_eq!(
+                deposit(MOVED / 2).unwrap_err(),
+                "This account cannot use private swap addresses"
+            );
+            continue;
+        }
+        deposit(MOVED / 2).unwrap();
         let short = deposit(MOVED).unwrap_err();
         assert!(short.contains("needs Ironwood funds"), "{short}");
     }

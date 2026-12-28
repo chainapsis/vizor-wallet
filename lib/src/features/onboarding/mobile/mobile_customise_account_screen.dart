@@ -112,6 +112,8 @@ class _MobileCustomiseAccountScreenState
     _persona = AccountPersonaDraft(
       random: widget.random,
       initialPersona: widget.initialPersona ?? widget.args?.setupArgs.persona,
+      initialName:
+          widget.args?.setupArgs.vaultAccountDraft?.suggestedAccountName,
     );
   }
 
@@ -231,7 +233,11 @@ class _MobileCustomiseAccountScreenState
       if (!mounted) return;
       setState(() {
         _submitPhase = _SubmitPhase.idle;
-        _submitError = onboardingSubmitErrorMessage(context.l10n, e);
+        _submitError = onboardingSubmitErrorMessage(
+          context.l10n,
+          e,
+          vaultAccount: widget.args?.flow == SetPasswordFlow.importVault,
+        );
       });
     }
   }
@@ -326,6 +332,7 @@ class _MobileCustomiseAccountScreenState
 
   @override
   Widget build(BuildContext context) {
+    final vaultAccount = widget.args?.flow == SetPasswordFlow.importVault;
     final content = MobileOnboardingStepScaffold(
       progress:
           widget.position?.value ??
@@ -338,7 +345,13 @@ class _MobileCustomiseAccountScreenState
       onBack: _isSubmitting ? null : _backAction,
       showBackButton: _backAction != null,
       title: context.l10n.commonCustomiseAccount,
-      subtitle: context.l10n.onboardingCustomiseAccountSubtitle,
+      titleStyle:
+          vaultAccount && MediaQuery.textScalerOf(context).scale(1) > 1.3
+          ? AppTypography.headlineSmall
+          : null,
+      subtitle: vaultAccount
+          ? null
+          : context.l10n.onboardingCustomiseAccountSubtitle,
       bottomArea: AppButton(
         key: const ValueKey('mobile_customise_account_continue'),
         expand: true,
@@ -354,6 +367,8 @@ class _MobileCustomiseAccountScreenState
           _SubmitPhase.creatingWallet =>
             widget.setupCommitted
                 ? context.l10n.onboardingSavingWallet
+                : vaultAccount
+                ? context.l10n.vaultConnectingAccount
                 : context.l10n.onboardingCreatingWallet,
         }),
       ),
@@ -362,6 +377,9 @@ class _MobileCustomiseAccountScreenState
         children: [
           const SizedBox(height: AppSpacing.xs),
           _AccountProfileCard(
+            nameLabel: vaultAccount
+                ? context.l10n.vaultNameInVizor
+                : context.l10n.accountNameLabel,
             nameController: _persona.nameController,
             nameFocusNode: _nameFocusNode,
             profilePictureId: _persona.profilePictureId,
@@ -409,6 +427,7 @@ class MobileLedgerCustomiseAccountScreen extends ConsumerWidget {
 
 class _AccountProfileCard extends StatelessWidget {
   const _AccountProfileCard({
+    required this.nameLabel,
     required this.nameController,
     required this.nameFocusNode,
     required this.profilePictureId,
@@ -420,6 +439,7 @@ class _AccountProfileCard extends StatelessWidget {
     required this.onSubmitted,
   });
 
+  final String nameLabel;
   final TextEditingController nameController;
   final FocusNode nameFocusNode;
   final String profilePictureId;
@@ -476,7 +496,7 @@ class _AccountProfileCard extends StatelessWidget {
                               end: _randomiseTapSize,
                             ),
                             child: Text(
-                              context.l10n.accountNameLabel,
+                              nameLabel,
                               style: AppTypography.labelLarge.copyWith(
                                 color: cardTextColor.withValues(alpha: 0.5),
                                 fontWeight: FontWeight.w400,

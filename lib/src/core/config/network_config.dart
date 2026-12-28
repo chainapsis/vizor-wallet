@@ -150,3 +150,7 @@ String secureStoreServiceForNetwork(String networkName) {
       ? 'com.keplr.vizor.secure_store'
       : 'com.keplr.vizor.$network.secure_store';
 }
+
+/// Public Zcash networks supported by the Vault account exchange.
+bool supportsVaultWalletNetwork(String network) =>
+    network == 'main' || network == 'test';

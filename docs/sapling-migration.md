@@ -109,6 +109,9 @@ computer cannot forge. The screens and the banner stay the same. What differs:
   If a block arrives first, Vizor starts again. Proving holds the wallet write
   lock. On a Mac the whole move took 9 to 13 seconds.
 - It expires after 20 blocks.
+- Only a software account can make it, because the proof needs the seed. A Vizor
+  Vault account can't move Sapling funds from then on, and Home names the amount
+  without an action.
 
 The code is `sapling.rs` in `rust/src/wallet/sync/key_switch`, and the wallet
 library picks the notes and makes the proof. NU9 runs on test networks only.
@@ -121,9 +124,10 @@ Nodes that enforce a freeze refuse the transaction with this text:
 transaction has sapling components, but the sapling pool is frozen from height N
 ```
 
-`frozen_pool` in `rust/src/wallet/sync/broadcast.rs` looks for it. A node that
-refuses Sapling only by its own mempool policy says something else, and that is
-treated like any other refusal.
+`frozen_pool` in `rust/src/wallet/sync/broadcast.rs` looks for it. A Vault
+result carries the same text in its message, where `send_flow.dart` looks for
+it. A node that refuses Sapling only by its own mempool policy says something
+else, and that is treated like any other refusal.
 
 `poolPauseProvider` remembers the refusal per network, across launches, under
 `zcash_pool_paused_at_sapling_<network>`. It is forgotten once a later Sapling
@@ -138,7 +142,7 @@ The Home banner has these states:
 | Funds can move | "Migrate 3.067 ZEC from Sapling" | Yes |
 | A refused transaction still holds the notes | "Can't move 3.067 ZEC from Sapling" | No |
 | It expired, and no move was mined since | "Retry 3.067 ZEC from Sapling" | Yes |
-| Hardware account | "Can't move 3.067 ZEC from Sapling" | No |
+| Keystone or Ledger account | "Can't move 3.067 ZEC from Sapling" | No |
 
 While a refused transaction waits to expire, the activity list still shows it
 as migrating.
@@ -147,6 +151,16 @@ The proposed date is not in the app, because it can change. The app does not
 know the freeze height either; it learns of a freeze only from a refusal.
 
 ## Hardware accounts
+
+A Vizor Vault account moves its funds like a software account, except that the
+user scans and signs each transaction separately. Wallet uses the returned
+signatures and Sapling proof keys to prove and broadcast one transaction before
+it asks for the next signature. Canceling leaves earlier broadcasts in place.
+
+Vault itself still reviews and signs payments funded by Sapling. Wallet builds
+none: sends leave Sapling out for every kind of account, so the move to the
+account's own Ironwood address is the only Sapling request it makes.
+`SAPLING_MOVE_ROWS` in `rust/src/wallet/vault/support_matrix.rs` lists it.
 
 Keystone and Ledger cannot sign a Sapling spend, so these accounts cannot move
 the funds. Home names the amount and offers no action. They could not spend it
@@ -157,7 +171,7 @@ in earlier versions either.
 | Part | Place |
 | --- | --- |
 | Planning and proposing a move | `pool_migration` in `rust/src/wallet/sync`, called through `rust/src/api/pool_migration.rs` |
-| Proving, saving and broadcasting | `execute_proposal`, the same as for a send |
+| Proving, saving and broadcasting | `execute_proposal`, or `prepare_vault_payment` for a Vault account, the same as for a send |
 | What differs between pools, in Dart | `PoolCrossing` in `lib/src/features/migration/models/pool_crossing.dart` |
 | Banner state and frozen-pool memory | `pool_migration_provider.dart` |
 | Running a plan | `PoolMigrationRun` in `pool_migration_run.dart` |

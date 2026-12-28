@@ -26,6 +26,7 @@ import 'shared/onboarding_welcome_art.dart';
 import 'shared/welcome_accent_button.dart';
 import 'shared/welcome_button_tokens.dart';
 import 'shared/welcome_gift_card_button.dart';
+import 'shared/welcome_tagline.dart';
 import 'shared/welcome_language_button.dart';
 import 'shared/welcome_video_backdrop.dart';
 import 'shared/welcome_art_assets.dart';
@@ -320,16 +321,7 @@ class _WelcomeContent extends StatelessWidget {
       children: [
         const VizorWordmark(width: 106, height: 40, color: Color(0xffffffff)),
         const SizedBox(height: 48),
-        Text(
-          'Shielded\nby default', // l10n-ignore: brand tagline
-          textAlign: TextAlign.center,
-          style: AppTypography.displayLarge.copyWith(
-            color: const Color(0xffffffff),
-            fontSize: 56,
-            height: 1.02,
-            letterSpacing: -1.68,
-          ),
-        ),
+        const WelcomeTagline(),
         const SizedBox(height: 48),
         SizedBox(
           width: 240,

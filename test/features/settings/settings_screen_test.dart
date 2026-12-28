@@ -745,7 +745,7 @@ void main() {
     );
     expect(find.textContaining('two devices'), findsOneWidget);
     expect(
-      find.textContaining('Hardware wallet accounts use regular addresses'),
+      find.textContaining('Keystone and Ledger accounts use regular addresses'),
       findsOneWidget,
     );
     await tester.tap(
@@ -761,6 +761,7 @@ void main() {
     );
     await tester.pump();
     expect(find.text(testL10n.settingsNearSwapPrivacyOn), findsOneWidget);
+    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsNothing);
     expect(find.text(testL10n.settingsNearSwapPrivacyOff), findsNothing);
   });
 
@@ -1226,6 +1227,51 @@ void main() {
     );
   });
 
+  testWidgets('Vault can toggle NEAR swap privacy and check history', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _settingsHarness(
+        accountState: const AccountState(
+          accounts: [
+            AccountInfo(
+              uuid: 'vault',
+              name: 'Vault',
+              order: 0,
+              isHardware: true,
+              hardwareSignerKind: HardwareSignerKind.vault,
+              zip32AccountIndex: 0,
+            ),
+          ],
+          activeAccountUuid: 'vault',
+        ),
+        extraOverrides: [
+          nearSwapPrivacyProvider.overrideWith(_SwapPrivacy.new),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(
+      const ValueKey('settings_near_swap_privacy_toggle'),
+    );
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.settingsNearSwapPrivacyOff), findsOneWidget);
+    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsNothing);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsOneWidget);
+    expect(find.textContaining('One-time address signing'), findsOneWidget);
+    expect(find.textContaining('Settings > Experimental'), findsOneWidget);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsNothing);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    await _openNearSwapPrivacyInfo(tester);
+    expect(_historyCheck, findsOneWidget);
+  });
+
   testWidgets('NEAR swap privacy names the hardware account exception', (
     tester,
   ) async {
@@ -1262,11 +1308,8 @@ void main() {
       find.byKey(const ValueKey('settings_near_swap_privacy_toggle')),
       findsNothing,
     );
-    // Hardware accounts have no one-time keys to check.
-    expect(
-      find.byKey(const ValueKey('settings_check_swap_history')),
-      findsNothing,
-    );
+    await _openNearSwapPrivacyInfo(tester);
+    expect(_historyCheck, findsNothing);
   });
 
   testWidgets('NEAR swap privacy says while it checks past swaps', (
@@ -1935,6 +1978,14 @@ Widget _settingsHarness({
       builder: (_, child) => AppTheme(data: AppThemeData.light, child: child!),
     ),
   );
+}
+
+class _SwapPrivacy extends NearSwapPrivacyNotifier {
+  @override
+  bool build() => false;
+
+  @override
+  Future<void> set(bool enabled) async => state = enabled;
 }
 
 /// Setting feedback fixed at `transition`.

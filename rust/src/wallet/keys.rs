@@ -26,25 +26,33 @@ use crate::wallet::{
     addresses,
     db::{
         ensure_mined_transaction_history, open_readonly_conn_with_timeout,
-        open_wallet_db_for_read_with_timeout, open_wallet_db_with_timeout,
-        open_wallet_raw_conn_with_timeout, with_wallet_db_write_lock, WalletDatabase,
-        ACCOUNT_MUTATION_DB_BUSY_TIMEOUT, READ_DB_BUSY_TIMEOUT, WALLET_DB_BUSY_TIMEOUT,
+        open_wallet_db_for_read_with_timeout, open_wallet_db_readonly_with_timeout,
+        open_wallet_db_with_timeout, open_wallet_raw_conn_with_timeout, with_wallet_db_write_lock,
+        WalletDatabase, ACCOUNT_MUTATION_DB_BUSY_TIMEOUT, READ_DB_BUSY_TIMEOUT,
+        WALLET_DB_BUSY_TIMEOUT,
     },
     network::WalletNetwork,
+    signer_capability::{self, SignerCapability},
     sync::key_switch,
 };
 
 #[cfg(feature = "bonsai-regtest")]
 mod bonsai;
 #[cfg(feature = "bonsai-regtest")]
-pub(crate) use bonsai::{cached_bonsai_receive_address, receive_bonsai_address};
+pub(crate) use bonsai::{
+    add_vault_keys, cached_bonsai_receive_address, compare_vault_keys, has_waiting_vault_key,
+    receive_bonsai_address, VaultKeys,
+};
 
 pub(crate) const DUPLICATE_SOFTWARE_ACCOUNT_MESSAGE: &str =
     "This account is already in your wallet.";
 const DUPLICATE_KEYSTONE_ACCOUNT_MESSAGE: &str = "This Keystone account is already in your wallet.";
 const DUPLICATE_LEDGER_ACCOUNT_MESSAGE: &str = "This Ledger account is already in your wallet.";
+const DUPLICATE_VAULT_ACCOUNT_MESSAGE: &str = "This account is already in Vizor.";
+const EXISTING_ACCOUNT_CHECK_FAILED_MESSAGE: &str = "Existing account could not be checked";
 pub(crate) const KEY_SOURCE_KEYSTONE: &str = "vizor.hardware.keystone.v1";
 pub(crate) const KEY_SOURCE_LEDGER: &str = "vizor.hardware.ledger.v1";
+pub(crate) const KEY_SOURCE_VAULT: &str = "vizor.hardware.vault.v1";
 const MIN_MNEMONIC_WORD_COUNT: usize = 12;
 const MAX_MNEMONIC_WORD_COUNT: usize = 24;
 const MNEMONIC_WORD_COUNT_STEP: usize = 3;
@@ -61,6 +69,8 @@ pub(crate) struct ExternalTransparentAddress {
 pub enum HardwareSignerKind {
     Keystone,
     Ledger,
+    Vault,
+    Unavailable,
 }
 
 impl HardwareSignerKind {
@@ -76,27 +86,36 @@ impl HardwareSignerKind {
         match self {
             Self::Keystone => "keystone",
             Self::Ledger => "ledger",
+            Self::Vault => "vault",
+            Self::Unavailable => "unavailable",
         }
     }
 
-    pub(crate) fn from_key_source(source: Option<&str>) -> Option<Self> {
-        match source {
-            Some(KEY_SOURCE_KEYSTONE) => Some(Self::Keystone),
-            Some(KEY_SOURCE_LEDGER) => Some(Self::Ledger),
-            _ => None,
-        }
-    }
-
-    fn key_source(self) -> &'static str {
+    fn legacy_key_source(self) -> Result<&'static str, String> {
         match self {
-            Self::Keystone => KEY_SOURCE_KEYSTONE,
-            Self::Ledger => KEY_SOURCE_LEDGER,
+            Self::Keystone => Ok(KEY_SOURCE_KEYSTONE),
+            Self::Ledger => Ok(KEY_SOURCE_LEDGER),
+            Self::Vault | Self::Unavailable => {
+                Err("This signer requires a dedicated account import".to_string())
+            }
         }
     }
 }
 
 pub(crate) fn hardware_signer_kind(source: &AccountSource) -> Option<HardwareSignerKind> {
     HardwareSignerKind::from_key_source(source.key_source())
+}
+
+impl HardwareSignerKind {
+    pub(crate) fn from_key_source(source: Option<&str>) -> Option<Self> {
+        match source {
+            Some(KEY_SOURCE_KEYSTONE) => Some(Self::Keystone),
+            Some(KEY_SOURCE_LEDGER) => Some(Self::Ledger),
+            Some(KEY_SOURCE_VAULT) => Some(Self::Vault),
+            Some(_) => Some(Self::Unavailable),
+            None => None,
+        }
+    }
 }
 
 fn map_account_import_error(
@@ -764,12 +783,101 @@ pub(crate) fn import_hardware_account_with_key(
     hardware_signer_kind: HardwareSignerKind,
     hardware_receive_key: Option<&HardwareReceiveKey>,
 ) -> Result<(String, String), String> {
+    let key_source = hardware_signer_kind.legacy_key_source()?;
+    import_external_account(
+        db_path,
+        network,
+        name,
+        ufvk_string,
+        seed_fingerprint_bytes,
+        zip32_index,
+        birthday_height,
+        key_source,
+        match hardware_signer_kind {
+            HardwareSignerKind::Keystone => DUPLICATE_KEYSTONE_ACCOUNT_MESSAGE,
+            HardwareSignerKind::Ledger => DUPLICATE_LEDGER_ACCOUNT_MESSAGE,
+            HardwareSignerKind::Vault | HardwareSignerKind::Unavailable => {
+                unreachable!("legacy kind checked")
+            }
+        },
+        None,
+        hardware_receive_key,
+    )
+}
+
+pub fn import_vault_account(
+    db_path: &str,
+    network: WalletNetwork,
+    name: &str,
+    admitted: &crate::wallet::vault::AdmittedAccountExport,
+    birthday_height: u64,
+) -> Result<(String, String), String> {
+    let account = admitted.account();
+    // admit() validated the account; only tie it to this wallet's network.
+    if account.network() != network {
+        return Err(crate::wallet::vault::Error::UnsupportedNetwork.to_string());
+    }
+    if birthday_height == 0 || birthday_height > u32::MAX as u64 {
+        return Err("Wallet birthday height must be between 1 and 4294967295".to_string());
+    }
+    // Preserve the user's confirmed UI height; only the stored scan start moves
+    // earlier, through the same network-aware restore grid as other restores.
+    let birthday_height = crate::wallet::tree_states::restore_birthday(network, birthday_height);
+    let watch_ufvk = account
+        .effective_watch_ufvk()
+        .map_err(|error| error.to_string())?;
+    import_external_account(
+        db_path,
+        network,
+        name,
+        &watch_ufvk,
+        account.seed_fingerprint(),
+        account.account_index(),
+        Some(birthday_height),
+        KEY_SOURCE_VAULT,
+        DUPLICATE_VAULT_ACCOUNT_MESSAGE,
+        vault_quantum_safe_keys(account, network).map(|keys| (account.commitment(), keys)),
+        None,
+    )
+}
+
+/// Where a Vizor Vault account's Quantum-Safe keys wait until discovery asks for
+/// them. They come from the account QR, so they are kept as the Vault sent them.
+pub(crate) const VAULT_KEYS_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS ext_vizor_bonsai_vault_keys(
+    account_uuid BLOB NOT NULL, key_index INTEGER NOT NULL,
+    public_key BLOB NOT NULL, account_commitment BLOB NOT NULL, PRIMARY KEY(account_uuid, key_index))";
+
+/// Retain public keys at import, independently of when spending activates.
+pub(crate) fn vault_quantum_safe_keys(
+    account: &crate::wallet::vault::AccountExport,
+    network: WalletNetwork,
+) -> Option<&[[u8; 40]]> {
+    #[cfg(feature = "bonsai-regtest")]
+    let usable = matches!(network, WalletNetwork::Main | WalletNetwork::Test)
+        && account.network() == network;
+    #[cfg(not(feature = "bonsai-regtest"))]
+    let usable = false;
+    usable.then(|| account.pq_keys()).flatten()
+}
+
+fn import_external_account(
+    db_path: &str,
+    network: WalletNetwork,
+    name: &str,
+    ufvk_string: &str,
+    seed_fingerprint_bytes: &[u8],
+    zip32_index: u32,
+    birthday_height: Option<u64>,
+    key_source: &str,
+    duplicate_message: &str,
+    vault_pq_keys: Option<(&[u8; 32], &[[u8; 40]])>,
+    hardware_receive_key: Option<&HardwareReceiveKey>,
+) -> Result<(String, String), String> {
     #[cfg(not(feature = "bonsai-hardware"))]
     if hardware_receive_key.is_some() {
         return Err("Ledger PQ transparent support is disabled".into());
     }
     let birthday = make_birthday(network, birthday_height)?;
-
     // Ensure DB is initialized (without seed — hardware wallet has no local seed)
     ensure_db_migrated_once(db_path, network)?;
 
@@ -794,13 +902,20 @@ pub(crate) fn import_hardware_account_with_key(
 
     let account_id = with_wallet_db_write_lock("keys.import_hardware_account", || {
         addresses::ensure_receive_table(db_path)?;
+        if vault_pq_keys.is_some() {
+            // The import's own transaction cannot create tables.
+            open_wallet_raw_conn_with_timeout(db_path, WALLET_DB_BUSY_TIMEOUT)?
+                .execute_batch(VAULT_KEYS_SCHEMA)
+                .map_err(|e| e.to_string())?;
+        }
         #[cfg(feature = "bonsai-hardware")]
         let prepared = hardware_receive_key
             .map(|key| {
                 key.prepare_import(
                     db_path,
                     network,
-                    hardware_signer_kind,
+                    HardwareSignerKind::from_key_source(Some(key_source))
+                        .ok_or("Missing hardware signer")?,
                     ufvk_string,
                     zip32_index,
                 )
@@ -810,14 +925,30 @@ pub(crate) fn import_hardware_account_with_key(
         let mut db = open_wallet_db_for_mutation(db_path, network)?;
 
         db.transactionally_with_extension(|db, ext| {
-            let account = db.import_account_ufvk(
-                name,
-                &ufvk,
-                &birthday,
-                purpose,
-                Some(hardware_signer_kind.key_source()),
-            )?;
+            if key_source == KEY_SOURCE_VAULT {
+                if let Some(existing) = db.get_account_for_ufvk(&ufvk)? {
+                    // A new connection never upgrades or reclassifies another
+                    // account or restores metadata from a discarded development connection.
+                    return Err(SqliteClientError::AccountCollision(existing.id()));
+                }
+            }
+            let account =
+                db.import_account_ufvk(name, &ufvk, &birthday, purpose, Some(key_source))?;
             addresses::record_current_receive(ext, account.id(), &addr_str)?;
+            // The keys commit with the account, so an account never arrives without them.
+            if let Some((commitment, keys)) = vault_pq_keys {
+                for (index, key) in keys.iter().enumerate() {
+                    ext.execute(
+                        "INSERT INTO ext_vizor_bonsai_vault_keys VALUES (?1,?2,?3,?4)",
+                        rusqlite::params![
+                            account.id().expose_uuid(),
+                            index as u32,
+                            key.as_slice(),
+                            commitment.as_slice()
+                        ],
+                    )?;
+                }
+            }
             #[cfg(feature = "bonsai-hardware")]
             if let Some((key, receiver)) = &prepared {
                 key.store(ext, account.id())?;
@@ -826,23 +957,12 @@ pub(crate) fn import_hardware_account_with_key(
             Ok::<_, SqliteClientError>(account.id())
         })
         .map_err(|e| {
-            map_account_import_error(
-                e,
-                match hardware_signer_kind {
-                    HardwareSignerKind::Keystone => DUPLICATE_KEYSTONE_ACCOUNT_MESSAGE,
-                    HardwareSignerKind::Ledger => DUPLICATE_LEDGER_ACCOUNT_MESSAGE,
-                },
-                "Failed to import hardware account",
-            )
+            map_account_import_error(e, duplicate_message, "Failed to import hardware account")
         })
     })?;
 
     let uuid_str = account_id.expose_uuid().to_string();
-    log::info!(
-        "Imported hardware account: uuid={}, address={}",
-        uuid_str,
-        addr_str
-    );
+    log::info!("Imported hardware account: uuid={}", uuid_str);
     Ok((uuid_str, addr_str))
 }
 
@@ -938,6 +1058,190 @@ pub struct AccountExportMetadata {
     pub seed_fingerprint: Option<Vec<u8>>,
 }
 
+/// Read-only duplicate preflight using the exact UFVK collision rule enforced
+/// by import_external_account. This never changes a stored signer or grants authority.
+pub(crate) fn existing_account_for_vault_import(
+    db_path: &str,
+    network: WalletNetwork,
+    account: &crate::wallet::vault::AdmittedAccountExport,
+) -> Result<Option<String>, String> {
+    let ufvk = UnifiedFullViewingKey::decode(
+        &network,
+        account
+            .account()
+            .effective_watch_ufvk()
+            .map_err(|_| "Vault account viewing key is unavailable")?
+            .as_str(),
+    )
+    .map_err(|_| "Vault account viewing key is invalid")?;
+    // Callers only run this check once the wallet has accounts, so a missing
+    // file is an inconsistent state, not "no duplicate". Opening read-only
+    // keeps the check fail-closed without creating a database at `db_path`.
+    let db = open_wallet_db_readonly_with_timeout(db_path, network, READ_DB_BUSY_TIMEOUT).map_err(
+        |error| {
+            log::warn!("vault duplicate preflight: wallet DB could not be opened: {error}");
+            EXISTING_ACCOUNT_CHECK_FAILED_MESSAGE.to_string()
+        },
+    )?;
+    db.get_account_for_ufvk(&ufvk)
+        .map(|existing| existing.map(|value| value.id().expose_uuid().to_string()))
+        .map_err(|error| {
+            log::warn!("vault duplicate preflight: account lookup failed: {error}");
+            EXISTING_ACCOUNT_CHECK_FAILED_MESSAGE.to_string()
+        })
+}
+
+/// What an account QR's Quantum-Safe keys mean for the account the wallet already
+/// has for it. With a matching target UUID, missing keys are stored; stored keys are never replaced.
+/// `None` when the QR has no keys this build can use, or the wallet has no account
+/// for it.
+#[cfg(feature = "bonsai-regtest")]
+pub(crate) fn vault_account_quantum_safe_keys(
+    db_path: &str,
+    network: WalletNetwork,
+    account: &crate::wallet::vault::AdmittedAccountExport,
+    target: Option<&str>,
+) -> Result<Option<(String, VaultKeys)>, String> {
+    let Some(keys) = vault_quantum_safe_keys(account.account(), network) else {
+        return Ok(None);
+    };
+    let Some(uuid) = existing_account_for_vault_import(db_path, network, account)? else {
+        return Ok(None);
+    };
+    // QR admission verified the key signature against the scanned UFVK. Match
+    // that exact identity to the stored Vault inside the same transaction.
+    let id = parse_account_uuid(&uuid)?;
+    let commitment = account.account().commitment();
+    let check_identity = |conn: &rusqlite::Connection| -> Result<(), String> {
+        let stored = get_vault_signing_account_on(conn, network, &uuid)?
+            .ok_or("This account is not a Vizor Vault account")?;
+        if stored.export != *account.account() {
+            return Err("This account QR is for another Vizor Vault account".into());
+        }
+        Ok(())
+    };
+    let outcome = if let Some(target) = target {
+        if target != uuid {
+            return Err("This account QR is for another Vizor Vault account".into());
+        }
+        with_wallet_db_write_lock("keys.vault_quantum_safe_keys", || {
+            let mut conn = crate::wallet::db::open_existing_wallet_raw_conn_with_timeout(
+                db_path,
+                WALLET_DB_BUSY_TIMEOUT,
+            )?;
+            let tx = conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(|_| "Could not start Vault key update")?;
+            check_identity(&tx)?;
+            let outcome = add_vault_keys(&tx, id, commitment, keys)?;
+            tx.commit().map_err(|_| "Could not store Vault keys")?;
+            Ok::<_, String>(outcome)
+        })?
+    } else {
+        let mut conn = open_readonly_conn_with_timeout(db_path, Some(READ_DB_BUSY_TIMEOUT))?;
+        let tx = conn
+            .transaction()
+            .map_err(|_| "Could not check Vault keys")?;
+        check_identity(&tx)?;
+        compare_vault_keys(&tx, id, commitment, keys)?
+    };
+    Ok(Some((uuid, outcome)))
+}
+
+/// Compare an interrupted setup journal with the authoritative native identity.
+/// No metadata is created or restored by this check.
+pub(crate) fn vault_account_identity_matches(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+    account_index: u32,
+    expected_ufvk: &str,
+    expected_seed_fingerprint: &[u8],
+) -> Result<bool, String> {
+    let Some(source) = get_verified_vault_signing_account(db_path, network, account_uuid)? else {
+        return Ok(false);
+    };
+    Ok(source.export.account_index() == account_index
+        && source.export.ufvk() == expected_ufvk
+        && source.export.seed_fingerprint().as_slice() == expected_seed_fingerprint)
+}
+
+pub(crate) struct VaultSigningAccount {
+    pub export: crate::wallet::vault::AccountExport,
+    pub commitment: vizor_vault_protocol::AccountCommitment,
+}
+
+/// Hardware identity and viewing context share one native snapshot.
+pub(crate) fn get_verified_vault_signing_account(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+) -> Result<Option<VaultSigningAccount>, String> {
+    let mut conn = open_readonly_conn_with_timeout(db_path, Some(READ_DB_BUSY_TIMEOUT))?;
+    let tx = conn
+        .transaction()
+        .map_err(|_| "Vault signing account snapshot could not be opened")?;
+    get_vault_signing_account_on(&tx, network, account_uuid)
+}
+
+/// Read the same verified account within a caller-owned SQLite snapshot.
+pub(crate) fn get_vault_signing_account_on(
+    conn: &rusqlite::Connection,
+    network: WalletNetwork,
+    account_uuid: &str,
+) -> Result<Option<VaultSigningAccount>, String> {
+    let db = zcash_client_sqlite::WalletDb::from_connection(
+        conn,
+        network,
+        zcash_client_sqlite::util::SystemClock,
+        voting_crypto_deps::rand::rngs::OsRng,
+    );
+    let id = parse_account_uuid(account_uuid)?;
+    let Some(account) = db
+        .get_account(id)
+        .map_err(|_| "Vault signing account could not be read")?
+    else {
+        return Ok(None);
+    };
+    if hardware_signer_kind(account.source()) != Some(HardwareSignerKind::Vault) {
+        return Ok(None);
+    }
+    let Some(derivation) = account.source().key_derivation() else {
+        return Ok(None);
+    };
+    if account.ufvk().is_none() {
+        return Ok(None);
+    }
+    // Use the authoritative persisted UFVK text, never a new library encoding.
+    let stored_ufvk: String = conn
+        .query_row(
+            &format!(
+                "SELECT CASE WHEN typeof(ufvk)='text'
+            AND length(CAST(ufvk AS BLOB)) BETWEEN 1 AND {max_ufvk} THEN ufvk END
+            FROM accounts WHERE uuid=?1",
+                max_ufvk = vizor_vault_protocol::MAX_UFVK_BYTES
+            ),
+            [id.expose_uuid().as_bytes().as_slice()],
+            |row| row.get(0),
+        )
+        .map_err(|_| "Vault native account viewing key is unavailable")?;
+    let identity = crate::wallet::vault::AccountExport::from_native(
+        network,
+        u32::from(derivation.account_index()),
+        derivation.seed_fingerprint().to_bytes(),
+        &stored_ufvk,
+    )
+    .map_err(|_| "Vault native hardware identity is invalid")?;
+    let commitment = vizor_vault_protocol::AccountCommitment::new(*identity.commitment());
+    identity
+        .signing_context()
+        .map_err(|_| "Vault signing context is invalid")?;
+    Ok(Some(VaultSigningAccount {
+        export: identity,
+        commitment,
+    }))
+}
+
 pub(crate) struct LedgerAccountSigningMetadata {
     pub account_index: u32,
     pub seed_fingerprint: [u8; 32],
@@ -998,7 +1302,7 @@ pub fn existing_software_seed_account_state(
     })
 }
 
-/// The account whose viewing key `seed` derives at `account_index`, if any.
+/// The software account whose viewing key `seed` derives at `account_index`, if any.
 pub fn software_account_uuid_for_seed(
     db_path: &str,
     network: WalletNetwork,
@@ -1017,6 +1321,10 @@ pub fn software_account_uuid_for_seed(
             .get_account(id)
             .map_err(|e| format!("Failed to get account: {e}"))?
             .ok_or_else(|| format!("Account not found: {}", id.expose_uuid()))?;
+        // A Vault account of the same words has the same complete viewing key.
+        if hardware_signer_kind(account.source()).is_some() {
+            continue;
+        }
         if account
             .ufvk()
             .map(|ufvk| ufvk.encode(&network))
@@ -1092,6 +1400,9 @@ pub fn backfill_legacy_hardware_accounts(
     network: WalletNetwork,
     accounts: &[(String, HardwareSignerKind)],
 ) -> Result<u32, String> {
+    for (_, kind) in accounts {
+        kind.legacy_key_source()?;
+    }
     if accounts.is_empty() {
         return Ok(0);
     }
@@ -1137,7 +1448,7 @@ pub fn backfill_legacy_hardware_accounts(
             if account.source().key_source().is_some() {
                 continue;
             }
-            if account.ufvk().is_some_and(is_hardware_style_ufvk) {
+            if account.ufvk().is_some_and(is_legacy_hardware_ufvk) {
                 validated_account_ids.push((account_id, *hardware_signer_kind));
             }
         }
@@ -1160,7 +1471,7 @@ pub fn backfill_legacy_hardware_accounts(
                 .execute(
                     "UPDATE accounts SET key_source = ?1 WHERE uuid = ?2 AND key_source IS NULL",
                     rusqlite::params![
-                        hardware_signer_kind.key_source(),
+                        hardware_signer_kind.legacy_key_source()?,
                         account_id.expose_uuid().as_bytes().as_slice()
                     ],
                 )
@@ -1185,7 +1496,9 @@ pub fn get_account_export_metadata(
         .map_err(|e| format!("Failed to get account: {e}"))?
         .ok_or_else(|| format!("Account not found: {}", account_id.expose_uuid()))?;
 
-    let is_hardware = hardware_signer_kind(account.source()).is_some();
+    let signer = hardware_signer_kind(account.source());
+    signer_capability::require(signer, SignerCapability::WalletLinkExport)?;
+    let is_hardware = signer.is_some();
     let hardware_ufvk = if is_hardware {
         account
             .ufvk()
@@ -1308,16 +1621,15 @@ pub fn delete_account(
         crate::wallet::sync_engine::payment_checks::forget(db_path, Some(account_id));
         crate::wallet::wallet_summary_cache::evict_db(db_path);
         crate::wallet::sync::history_pages::evict_db(db_path);
-        if let Err(error) = crate::wallet::sync::discard_keystone_migration_requests_for_account(
-            account_uuid,
-            network,
-        ) {
-            log::warn!(
-                "Failed to discard Keystone migration requests after deleting account: {error}"
-            );
-        }
         Ok::<_, String>(())
     })?;
+    // After the lock: a one-step request releases its inputs through the same
+    // write lock when it is dropped.
+    if let Err(error) =
+        crate::wallet::sync::discard_keystone_migration_requests_for_account(account_uuid, network)
+    {
+        log::warn!("Failed to discard Keystone migration requests after deleting account: {error}");
+    }
     if let Err(error) = crate::wallet::sync_engine::transparent_ledger::pir::remove_companions(
         db_path,
         account_uuid,
@@ -1371,6 +1683,11 @@ fn delete_account_rows(
     crate::wallet::sync_engine::ledger_discovery::delete_account(&tx, account_uuid_bytes)?;
     crate::wallet::sync::delete_account_migration_rows_with_tx(&tx, &account_uuid_text)?;
     crate::wallet::ledger::delete_signed_operations_for_account_with_tx(
+        &tx,
+        network,
+        &account_uuid_text,
+    )?;
+    crate::wallet::sync::vault_send::deposit::delete_for_account_with_tx(
         &tx,
         network,
         &account_uuid_text,
@@ -1579,12 +1896,9 @@ pub fn get_receive_address_aliases(
     addresses::receive_address_aliases(&db, db_path, network, account_id, ufvk)
 }
 
-/// Export a single account's full and incoming viewing keys, encoded for
-/// the given network. Works for every account source (`Derived`, software
-/// `Imported`, and hardware/Keystone `Imported`) — unlike
-/// `get_account_export_metadata`'s `hardware_ufvk` field, this is not gated
-/// on hardware detection, since any account's UFVK is safe to display back
-/// to the account's own owner regardless of how the key was derived.
+/// Export the account's full and incoming viewing keys. Vault exposes the
+/// Orchard and transparent components, while its internal UFVK retains
+/// Sapling discovery and signing context.
 pub fn get_account_viewing_keys(
     db_path: &str,
     network: WalletNetwork,
@@ -1599,7 +1913,38 @@ pub fn get_account_viewing_keys(
         .ok_or_else(|| format!("Account not found: {}", account_id.expose_uuid()))?;
 
     let ufvk = account.ufvk().ok_or("Account does not have a UFVK")?;
-
+    if hardware_signer_kind(account.source()) == Some(HardwareSignerKind::Vault) {
+        use zcash_address::unified::{Encoding, Fvk, Revision, Ufvk, Uitem};
+        let orchard = ufvk
+            .orchard()
+            .ok_or("Vault Orchard viewing key is missing")?;
+        let transparent = ufvk
+            .p2pkh()
+            .ok_or("Vault transparent viewing key is missing")?;
+        let encoded = Ufvk::try_from_items(
+            Revision::R0,
+            vec![
+                Uitem::Data(Fvk::Orchard(orchard.to_bytes())),
+                Uitem::Data(Fvk::P2pkh(
+                    transparent
+                        .serialize()
+                        .try_into()
+                        .map_err(|_| "Vault transparent viewing key is invalid")?,
+                )),
+            ],
+        )
+        .map_err(|_| "Vault viewing-key export is invalid")?
+        .encode(&network.network_type());
+        let projected = UnifiedFullViewingKey::decode(&network, &encoded)
+            .map_err(|_| "Vault viewing-key export is invalid")?;
+        return Ok((
+            encoded,
+            projected
+                .to_unified_incoming_viewing_key()
+                .encode(&network)
+                .map_err(|_| "Vault viewing-key export is invalid")?,
+        ));
+    }
     Ok((
         ufvk.encode(&network)
             .map_err(|e| format!("Unable to encode full viewing key: {e:?}"))?,
@@ -1609,7 +1954,9 @@ pub fn get_account_viewing_keys(
     ))
 }
 
-fn is_hardware_style_ufvk(ufvk: &UnifiedFullViewingKey) -> bool {
+// Legacy Ledger and Keystone metadata predates native signer tags. Vault
+// identity is always explicit and never follows this key-shape heuristic.
+fn is_legacy_hardware_ufvk(ufvk: &UnifiedFullViewingKey) -> bool {
     ufvk.orchard().is_some() && ufvk.sapling().is_none()
 }
 
@@ -1855,6 +2202,224 @@ mod tests {
         .encode(&NetworkType::Main)
     }
 
+    /// A second Vault account: account zero of another seed.
+    fn other_vault_account(network: WalletNetwork) -> crate::wallet::vault::AccountExport {
+        use zcash_address::unified::{Encoding, Fvk, Revision, Ufvk, Uitem};
+
+        let ufvk = UnifiedSpendingKey::from_seed(&network, &[7; 32], zip32::AccountId::ZERO)
+            .unwrap()
+            .to_unified_full_viewing_key();
+        let encoded = Ufvk::try_from_items(
+            Revision::R0,
+            vec![
+                Uitem::Data(Fvk::Orchard(ufvk.orchard().unwrap().to_bytes())),
+                Uitem::Data(Fvk::Sapling(ufvk.sapling().unwrap().to_bytes())),
+                Uitem::Data(Fvk::P2pkh(
+                    ufvk.p2pkh().unwrap().serialize().try_into().unwrap(),
+                )),
+            ],
+        )
+        .unwrap()
+        .encode(&zcash_protocol::consensus::NetworkType::Test);
+        crate::wallet::vault::AccountExport::from_native(network, 0, [7; 32], &encoded).unwrap()
+    }
+
+    #[test]
+    fn two_vault_accounts_coexist_with_their_own_identities() {
+        let network = WalletNetwork::Test;
+        let bytes = include_bytes!("vault/fixtures/sapling-viewing-account/testnet-account.pb");
+        let first = crate::wallet::vault::AccountExport::decode(bytes).unwrap();
+        let second = other_vault_account(network);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.sqlite");
+        let path = path.to_str().unwrap();
+        let import = |name, account: &crate::wallet::vault::AccountExport| {
+            let admitted = account.clone().admit(network).unwrap();
+            import_vault_account(path, network, name, &admitted, 3_500_123)
+                .unwrap()
+                .0
+        };
+        let first_uuid = import("First", &first);
+        let second_uuid = import("Second", &second);
+
+        assert_ne!(first_uuid, second_uuid);
+        let listed = list_accounts(path, network).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert!(listed
+            .iter()
+            .all(|a| a.hardware_signer_kind == Some(HardwareSignerKind::Vault)));
+        for (uuid, account) in [(&first_uuid, &first), (&second_uuid, &second)] {
+            let stored = get_verified_vault_signing_account(path, network, uuid)
+                .unwrap()
+                .unwrap();
+            assert_eq!(stored.export.ufvk(), account.ufvk());
+            assert_eq!(stored.export.account_index(), 0);
+            assert_eq!(stored.export.seed_fingerprint(), account.seed_fingerprint());
+        }
+        assert!(!vault_account_identity_matches(
+            path,
+            network,
+            &first_uuid,
+            0,
+            second.ufvk(),
+            second.seed_fingerprint(),
+        )
+        .unwrap());
+        // Importing the same Vault again is still refused.
+        let admitted = first.clone().admit(network).unwrap();
+        assert!(import_vault_account(path, network, "Again", &admitted, 3_500_123).is_err());
+    }
+
+    #[test]
+    fn vault_import_floors_only_the_stored_mainnet_birthday() {
+        let bytes = include_bytes!("vault/fixtures/sapling-viewing-account/mainnet-account.pb");
+        let account = crate::wallet::vault::AccountExport::decode(bytes)
+            .unwrap()
+            .admit(WalletNetwork::Main)
+            .unwrap();
+        for (requested, expected) in [
+            (3_500_123, 3_500_001),
+            (3_500_000, 3_490_001),
+            (3_550_123, 3_540_001),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("wallet.sqlite");
+            let path = path.to_str().unwrap();
+            let (_uuid, _address) = import_vault_account(
+                path,
+                WalletNetwork::Main,
+                "Public fixture",
+                &account,
+                requested,
+            )
+            .unwrap();
+            let conn = rusqlite::Connection::open(path).unwrap();
+            let stored: u64 = conn
+                .query_row("SELECT birthday_height FROM accounts", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(stored, expected);
+            assert!(stored <= requested);
+        }
+        for invalid in [0, u64::from(u32::MAX) + 1] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("wallet.sqlite");
+            assert!(import_vault_account(
+                path.to_str().unwrap(),
+                WalletNetwork::Main,
+                "Public fixture",
+                &account,
+                invalid
+            )
+            .is_err());
+            assert!(
+                !path.exists(),
+                "invalid raw height must fail before opening a database"
+            );
+        }
+    }
+
+    #[test]
+    fn vault_import_keeps_testnet_birthday_exact() {
+        let bytes = include_bytes!("vault/fixtures/sapling-viewing-account/testnet-account.pb");
+        let account = crate::wallet::vault::AccountExport::decode(bytes)
+            .unwrap()
+            .admit(WalletNetwork::Test)
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.sqlite");
+        import_vault_account(
+            path.to_str().unwrap(),
+            WalletNetwork::Test,
+            "Public fixture",
+            &account,
+            3_500_123,
+        )
+        .unwrap();
+        let conn = rusqlite::Connection::open(path).unwrap();
+        let stored: u64 = conn
+            .query_row("SELECT birthday_height FROM accounts", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(stored, 3_500_123);
+    }
+
+    #[test]
+    fn vault_import_retains_sapling_and_exports_only_hardware_viewing_keys() {
+        use zcash_keys::{address::Address, keys::UnifiedIncomingViewingKey};
+
+        for (network, bytes) in [
+            (
+                WalletNetwork::Main,
+                include_bytes!("vault/fixtures/sapling-viewing-account/mainnet-account.pb")
+                    .as_slice(),
+            ),
+            (
+                WalletNetwork::Test,
+                include_bytes!("vault/fixtures/sapling-viewing-account/testnet-account.pb")
+                    .as_slice(),
+            ),
+        ] {
+            let account = crate::wallet::vault::AccountExport::decode(bytes)
+                .unwrap()
+                .admit(network)
+                .unwrap();
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("wallet.sqlite");
+            let path = path.to_str().unwrap();
+            let (uuid, initial) =
+                import_vault_account(path, network, "Public fixture", &account, 3_500_123).unwrap();
+            {
+                let db = open_wallet_db_for_read(path, network).unwrap();
+                let id = parse_account_uuid(&uuid).unwrap();
+                let stored = db.get_account(id).unwrap().unwrap();
+                let stored_ufvk = stored.ufvk().unwrap();
+                assert_eq!(
+                    stored_ufvk.encode(&network).unwrap(),
+                    account.account().ufvk()
+                );
+                assert!(stored_ufvk.sapling().is_some());
+                assert_eq!(
+                    hardware_signer_kind(stored.source()),
+                    Some(HardwareSignerKind::Vault)
+                );
+            }
+
+            let (full, incoming) = get_account_viewing_keys(path, network, &uuid).unwrap();
+            let full = UnifiedFullViewingKey::decode(&network, &full).unwrap();
+            let incoming = UnifiedIncomingViewingKey::decode(&network, &incoming).unwrap();
+            assert!(full.sapling().is_none());
+            assert!(full.orchard().is_some() && full.p2pkh().is_some());
+            assert!(incoming.sapling().is_none());
+            assert!(incoming.orchard().is_some() && incoming.p2pkh().is_some());
+
+            let receive = addresses::get_next_available_address(
+                path,
+                network,
+                &uuid,
+                addresses::AddressRequestKind::Shielded,
+            )
+            .unwrap();
+            let swap = addresses::get_next_available_address(
+                path,
+                network,
+                &uuid,
+                addresses::AddressRequestKind::Orchard,
+            )
+            .unwrap();
+            assert_eq!(
+                get_address_from_db(path, network, Some(&uuid)).unwrap(),
+                receive
+            );
+            assert_ne!(receive, swap);
+            for value in [initial, receive, swap] {
+                let Some(Address::Unified(ua)) = Address::decode(&network, &value) else {
+                    panic!("expected a Unified Address");
+                };
+                assert!(ua.orchard().is_some());
+                assert!(ua.sapling().is_none() && ua.transparent().is_none());
+            }
+        }
+    }
+
     #[test]
     fn test_generate_mnemonic_is_24_words() {
         let phrase = generate_mnemonic();
@@ -2065,6 +2630,30 @@ mod tests {
                 "uivktest1"
             }));
         }
+    }
+
+    #[test]
+    fn software_account_lookup_skips_a_vault_with_the_same_seed() {
+        let network = WalletNetwork::Test;
+        let seed = SecretVec::new(vec![7; 32]);
+        let account = other_vault_account(network);
+        assert_eq!(
+            software_account_ufvk(network, &seed, 0)
+                .unwrap()
+                .encode(&network)
+                .unwrap(),
+            account.ufvk()
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.sqlite");
+        let path = path.to_str().unwrap();
+        let admitted = account.admit(network).unwrap();
+        import_vault_account(path, network, "Vault", &admitted, 3_500_123).unwrap();
+
+        assert_eq!(
+            software_account_uuid_for_seed(path, network, &seed, 0).unwrap(),
+            None
+        );
     }
 
     #[test]

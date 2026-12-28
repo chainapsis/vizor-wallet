@@ -43,6 +43,7 @@ class SwapIntentRecord {
     this.accountUuid,
     this.payMode = false,
     this.privateAddress = false,
+    this.swapRefundIndex,
     this.walletReleased = false,
     this.startPending = false,
     this.confidential = false,
@@ -93,6 +94,7 @@ class SwapIntentRecord {
       accountUuid: intent.accountUuid,
       payMode: intent.payMode,
       privateAddress: intent.privateAddress,
+      swapRefundIndex: intent.swapRefundIndex,
       walletReleased: intent.walletReleased,
       startPending: intent.startPending,
       confidential: intent.confidential,
@@ -159,6 +161,9 @@ class SwapIntentRecord {
   /// See [SwapIntent.privateAddress].
   final bool privateAddress;
 
+  /// Local refund key needed to resume a private Vault deposit after a restart.
+  final BigInt? swapRefundIndex;
+
   /// See [SwapIntent.walletReleased].
   final bool walletReleased;
 
@@ -215,6 +220,7 @@ class SwapIntentRecord {
     String? accountUuid,
     bool? payMode,
     bool? privateAddress,
+    BigInt? swapRefundIndex,
     bool? walletReleased,
     bool? startPending,
     bool? confidential,
@@ -274,6 +280,7 @@ class SwapIntentRecord {
       accountUuid: accountUuid ?? this.accountUuid,
       payMode: payMode ?? this.payMode,
       privateAddress: privateAddress ?? this.privateAddress,
+      swapRefundIndex: swapRefundIndex ?? this.swapRefundIndex,
       walletReleased: walletReleased ?? this.walletReleased,
       startPending: startPending ?? this.startPending,
       confidential: confidential ?? this.confidential,
@@ -324,6 +331,7 @@ class SwapIntent {
     this.accountUuid,
     this.payMode = false,
     this.privateAddress = false,
+    this.swapRefundIndex,
     this.walletReleased = false,
     this.startPending = false,
     this.confidential = false,
@@ -389,6 +397,9 @@ class SwapIntent {
   /// Whether the swap's ZEC side, its payout or refund, goes to a one-time address
   /// the wallet reserved. Only these swaps share provider statuses with the wallet.
   final bool privateAddress;
+
+  /// Local refund key needed to resume a private Vault deposit after a restart.
+  final BigInt? swapRefundIndex;
 
   /// Whether the wallet reported that it no longer tracks the private address, so
   /// no later status can free a receive slot for it.
@@ -463,6 +474,7 @@ class SwapIntent {
     String? accountUuid,
     bool? payMode,
     bool? privateAddress,
+    BigInt? swapRefundIndex,
     bool? walletReleased,
     bool? startPending,
     bool? confidential,
@@ -518,6 +530,7 @@ class SwapIntent {
       accountUuid: accountUuid ?? this.accountUuid,
       payMode: payMode ?? this.payMode,
       privateAddress: privateAddress ?? this.privateAddress,
+      swapRefundIndex: swapRefundIndex ?? this.swapRefundIndex,
       walletReleased: walletReleased ?? this.walletReleased,
       startPending: startPending ?? this.startPending,
       confidential: confidential ?? this.confidential,

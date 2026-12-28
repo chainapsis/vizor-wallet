@@ -18,6 +18,7 @@ import 'receive_address_widgets.dart';
 import 'transparent_receive_selector.dart';
 import 'receive_qr_card.dart';
 import 'hardware_receive_prompt.dart';
+import 'quantum_safe_vault_key.dart';
 
 /// NU7 and NU8 share the Receive layout. Only the inner public-address choice
 /// is conditional. QR paging and the pool label-mask transition stay paired.
@@ -41,6 +42,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
     this.errorDetails,
     this.onRetry,
     this.hardwarePrompt,
+    this.onScanVaultAccount,
     this.onPrivateQueriesSettings,
     required this.onKeyHelp,
     this.onRenew,
@@ -70,6 +72,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
   final VoidCallback? onRetry;
   final HardwareSignerKind? signer;
   final HardwareReceivePrompt? hardwarePrompt;
+  final VoidCallback? onScanVaultAccount;
 
   /// Set when Private queries keep the Post-quantum address from being
   /// checked: the card explains it and offers the setting instead of a QR.
@@ -182,8 +185,16 @@ class PostQuantumReceiveContent extends StatelessWidget {
     const hardwareActionWidth = mobile ? 192.0 : 172.0;
     final split = mobile && box.maxWidth >= 560;
     final dock = hardware && !split && box.maxHeight < (mobile ? 720 : 650);
+    final needsVaultKey = pq && onScanVaultAccount != null;
     final primary =
-        prompt?.primary(context) ??
+        (needsVaultKey
+            ? QuantumSafeVaultKey(
+                key: mobile ? ValueKey(prompt?.accountUuid) : null,
+                accountName: accountName,
+                pictureId: pictureId,
+                onScan: onScanVaultAccount!,
+              )
+            : prompt?.primary(context)) ??
         (mobile
             ? LayoutBuilder(
                 builder: (context, constraints) => IntrinsicWidth(
@@ -235,7 +246,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
           ),
         ),
         const SizedBox(width: AppSpacing.xs),
-        if (prompt != null)
+        if (prompt != null && !needsVaultKey)
           prompt.secondary(context, onKeyHelp)
         else if (mobile)
           Builder(
@@ -392,7 +403,9 @@ class PostQuantumReceiveContent extends StatelessWidget {
                         ? loadingShielded
                         : loadingTransparent,
                     quantumSafe: quantumSafe,
-                    scanOptimized: signer == HardwareSignerKind.keystone,
+                    scanOptimized:
+                        signer == HardwareSignerKind.keystone ||
+                        signer == HardwareSignerKind.vault,
                     legacyTransparentAddress: legacyTransparentAddress,
                     postQuantumAddress: postQuantumAddress,
                     selector: transparentSelector,
@@ -594,12 +607,12 @@ class _OptionsState extends State<_ReceiveOptions> {
                     onTap: () => _action(
                       () => showDialog<void>(
                         context: context,
-                        builder: (_) => Center(
+                        builder: (dialogContext) => Center(
                           child: AppModalCard(
                             child: SelectableText(
                               widget.address,
                               style: AppTypography.bodyMedium.copyWith(
-                                color: context.colors.text.accent,
+                                color: dialogContext.colors.text.accent,
                               ),
                             ),
                           ),

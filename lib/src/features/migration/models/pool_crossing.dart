@@ -158,12 +158,17 @@ enum PoolCrossing {
   bool needsSaplingParams(SyncState sync) =>
       this == saplingToIronwood && sync.oldKeys == null;
 
-  /// Whether [account] can sign the move. No device signs a Sapling spend, and
-  /// a Ledger can't approve a key switch yet.
-  bool movableBy(AccountInfo account) => switch (this) {
-    saplingToIronwood => !account.isHardware,
-    oldKeysToNewKeys => !account.isLedger,
-  };
+  /// Whether an account in [sync] with this [signer], null for software, can
+  /// sign the move. Of the devices, only a Vault signs a Sapling spend, until
+  /// NU9 needs the seed for it, and only a Keystone approves a key switch.
+  bool movableBy(HardwareSignerKind? signer, SyncState sync) =>
+      switch (signer) {
+        null => true,
+        HardwareSignerKind.vault =>
+          this == saplingToIronwood && sync.oldKeys == null,
+        HardwareSignerKind.keystone => this == oldKeysToNewKeys,
+        HardwareSignerKind.ledger || HardwareSignerKind.unavailable => false,
+      };
 
   BigInt spendable(SyncState sync) => switch (this) {
     saplingToIronwood => sync.saplingBalance,

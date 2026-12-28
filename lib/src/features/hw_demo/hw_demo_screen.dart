@@ -20,7 +20,7 @@ import '../../services/native_screen_awake.dart';
 import '../../services/qr_bridge.dart';
 import '../../services/qr_scanner.dart';
 import '../keystone/widgets/keystone_pczt_qr_stage.dart';
-import '../keystone/widgets/keystone_signing_qr.dart';
+import '../airgapped_signing/widgets/airgapped_signing_qr.dart';
 
 const _isPhone = kAppFormFactor == AppFormFactor.mobile;
 
@@ -977,7 +977,7 @@ class _QrKeystonePanel extends StatelessWidget {
                 ? Column(
                     children: [
                       Flexible(
-                        child: KeystoneSigningQr(
+                        child: AirgappedSigningQr(
                           phase: KeystonePcztQrStagePhase.ready,
                           urParts: frames,
                           error: null,

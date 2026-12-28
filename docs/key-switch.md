@@ -87,7 +87,8 @@ The transaction is stored before it is sent, as for a software account, and not
 sent first as other Keystone payments are. Sync sends it again if no server
 took it, so an unclear answer cannot lose it.
 
-A Ledger can't approve a key switch yet.
+A Ledger or a Vizor Vault can't approve a key switch yet. The Vault signer doesn't
+know NU9 at all, so it refuses every transaction from then on.
 
 ## Where the code is
 

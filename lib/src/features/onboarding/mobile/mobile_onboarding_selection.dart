@@ -6,7 +6,7 @@ import '../../../core/layout/mobile/mobile_top_nav.dart';
 import '../../../core/layout/mobile/mobile_scroll_edge_fades.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
-import '../../../core/widgets/app_icon.dart';
+import '../shared/method_selection_card_content.dart';
 import 'mobile_onboarding_progress.dart';
 
 class MobileOnboardingSelectionPage extends StatelessWidget {
@@ -118,41 +118,12 @@ class MobileOnboardingSelectionCard extends StatelessWidget {
         pressedBackgroundColor: colors.background.raised,
         enabledBorderColor: const Color(0x00000000),
         child: ExcludeSemantics(
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: colors.background.inverse,
-                  borderRadius: BorderRadius.circular(AppRadii.small),
-                ),
-                child: AppIcon(iconName, size: 24, color: colors.icon.inverse),
-              ),
-              const SizedBox(width: AppSpacing.s),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: AppTypography.labelLarge.copyWith(
-                        color: colors.text.accent,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xxs),
-                    Text(
-                      description,
-                      style: AppTypography.bodyMedium.copyWith(
-                        color: colors.text.secondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          child: MethodSelectionCardContent(
+            iconName: iconName,
+            title: title,
+            description: description,
+            iconRadius: AppRadii.small,
+            singleLine: false,
           ),
         ),
       ),

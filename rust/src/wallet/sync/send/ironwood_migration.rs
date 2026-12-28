@@ -1,3 +1,24 @@
+/// Private migration signs later parts long after it starts; a Vault
+/// account cannot. Refuses before anything is stored, and fails closed when
+/// the account cannot be read.
+fn require_private_migration_signer(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+) -> Result<(), String> {
+    use zcash_client_backend::data_api::{Account as _, WalletRead as _};
+    let id = parse_account_uuid(account_uuid)?;
+    let db = open_wallet_db_for_read(db_path, network)?;
+    let account = db
+        .get_account(id)
+        .map_err(|e| format!("Read the migration account: {e}"))?
+        .ok_or("Account not found")?;
+    crate::wallet::signer_capability::require(
+        crate::wallet::keys::hardware_signer_kind(account.source()),
+        crate::wallet::signer_capability::SignerCapability::IronwoodMigrationPrivate,
+    )
+}
+
 pub(crate) fn create_or_resume_private_migration_draft(
     db_path: &str,
     network: WalletNetwork,
@@ -6,6 +27,7 @@ pub(crate) fn create_or_resume_private_migration_draft(
     preparation_timing_policy: super::migration::PreparationTimingPolicy,
 ) -> Result<String, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
+    require_private_migration_signer(db_path, network, account_uuid)?;
     let active_run = super::migration::active_migration_run(db_path, account_uuid, network)?;
     let draft_run = active_run.as_ref().filter(|run| {
         run.phase == super::migration::PHASE_AWAITING_PREPARATION
@@ -41,6 +63,7 @@ pub(crate) fn prepare_orchard_migration_denominations_pczt(
     preparation_timing_policy: super::migration::PreparationTimingPolicy,
 ) -> Result<KeystoneMigrationSigningRequest, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
+    require_private_migration_signer(db_path, network, account_uuid)?;
     let draft_run = super::migration::active_migration_run(db_path, account_uuid, network)?;
     if draft_run.is_none()
         && super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)?
@@ -365,6 +388,7 @@ pub(crate) fn prepare_orchard_migration_single_qr_pczt(
     preparation_timing_policy: super::migration::PreparationTimingPolicy,
 ) -> Result<KeystoneMigrationSigningRequest, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
+    require_private_migration_signer(db_path, network, account_uuid)?;
     if super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)? {
         return Err("Migration already has an active run.".to_string());
     }
@@ -783,6 +807,23 @@ pub(crate) fn prepare_orchard_migration_immediate_pczt(
     })
 }
 
+/// The message id and wallet-owned original of a prepared Immediate request.
+/// Vault verifies the whole transaction, not a signer-redacted view.
+pub(crate) fn immediate_migration_original(
+    request_id: &str,
+    account_uuid: &str,
+    network: WalletNetwork,
+) -> Result<(String, Vec<u8>), String> {
+    let store = keystone_immediate_migration_requests()
+        .lock()
+        .map_err(|e| format!("Lock Keystone Immediate migration request store: {e}"))?;
+    let stored = store
+        .get(request_id)
+        .filter(|stored| stored.account_uuid == account_uuid && stored.network == network)
+        .ok_or("Immediate migration request is unavailable")?;
+    Ok((stored.message_id.clone(), stored.base_pczt.clone()))
+}
+
 pub(crate) async fn complete_orchard_migration_immediate_pczt(
     db_path: &str,
     lightwalletd_url: &str,
@@ -975,6 +1016,7 @@ pub(crate) fn prepare_orchard_migration_batch_pczt(
     account_uuid: &str,
 ) -> Result<KeystoneMigrationSigningRequest, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
+    require_private_migration_signer(db_path, network, account_uuid)?;
     let run = super::migration::active_migration_run(db_path, account_uuid, network)?
         .ok_or("No active migration run")?;
     // Parts signed in the hold would target the old branch and stop the run;

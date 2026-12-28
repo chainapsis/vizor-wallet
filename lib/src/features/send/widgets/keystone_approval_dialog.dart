@@ -12,7 +12,7 @@ import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../rust/api/keystone.dart' as rust_keystone;
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../keystone/services/keystone_qr_config.dart';
-import '../../keystone/widgets/keystone_signing_modal.dart';
+import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../screens/keystone_send_scan_screen.dart';
 import '../services/send_flow.dart';
 
@@ -81,8 +81,8 @@ class KeystoneApprovalDialog extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: Center(
-          child: KeystoneSigningModal(
-            phase: KeystoneSigningModalPhase.ready,
+          child: AirgappedSigningModal(
+            phase: AirgappedSigningModalPhase.ready,
             urParts: urParts,
             error: null,
             title: l10n.commonConfirmWithKeystone,

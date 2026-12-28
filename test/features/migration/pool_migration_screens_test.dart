@@ -6,6 +6,7 @@ import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/features/send/widgets/sapling_params_prompt.dart';
+import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 import '../../support/app_test_fonts.dart';
@@ -13,6 +14,8 @@ import '../../support/pool_migration_harness.dart';
 import '../../support/widget_test_viewport.dart';
 
 const _crossing = poolMigrationTestCrossing;
+
+class _Payment extends Fake implements VaultPayment {}
 
 void main() {
   final rust = PoolMigrationRustApi();
@@ -40,6 +43,80 @@ void main() {
   }
 
   final confirm = find.byKey(const ValueKey('pool_migration_confirm'));
+
+  for (final download in [false, true]) {
+    testWidgets(
+      'missing proof files release the batch before Vault signs (download=$download)',
+      (tester) async {
+        harness.installParams(missing: true, blockDownload: download);
+        var approvals = 0;
+        harness.vaultSigner =
+            (
+              ref, {
+              required accountUuid,
+              required open,
+              valid,
+              guidance,
+            }) async {
+              approvals++;
+              return _Payment();
+            };
+        await pump(tester, location: _crossing.reviewRoute);
+        await tester.tap(confirm);
+        final prompt = find.byType(SaplingParamsPrompt);
+        await harness.settleVault(tester, () => prompt.evaluate().isNotEmpty);
+        expect(prompt, findsOneWidget);
+        expect(approvals, 0);
+        await tester.tap(find.text(download ? 'Download' : 'Cancel'));
+        await harness.settleVault(tester, () => harness.discarded.isNotEmpty);
+        expect(harness.discarded, [BigInt.one]);
+        expect(harness.broadcasts, isEmpty);
+        expect(approvals, 0);
+        expect(harness.location, _crossing.reviewRoute);
+      },
+    );
+  }
+
+  testWidgets('Vault signs each batch separately', (tester) async {
+    harness.installParams();
+    final payments = <VaultPayment>[];
+    harness
+      ..plan = poolMigrationTestPlan([300004000, 100004000])
+      ..vaultSigner =
+          (ref, {required accountUuid, required open, valid, guidance}) async {
+            expect(accountUuid, 'account');
+            expect(valid!(), isTrue);
+            payments.add(_Payment());
+            return payments.last;
+          }
+      ..outcomes = List.filled(
+        2,
+        PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+      );
+    await pump(tester, location: _crossing.reviewRoute);
+    await tester.tap(confirm);
+    await harness.settleVault(tester, () => payments.length == 2);
+    expect(payments, hasLength(2));
+    expect(
+      harness.broadcasts.cast<VaultSignedReview>().map((a) => a.payment),
+      payments,
+    );
+  });
+
+  testWidgets('canceling Vault releases the proposal without sending', (
+    tester,
+  ) async {
+    harness.installParams();
+    harness.vaultSigner =
+        (ref, {required accountUuid, required open, valid, guidance}) async =>
+            null;
+    await pump(tester, location: _crossing.reviewRoute);
+    await tester.tap(confirm);
+    await harness.settleVault(tester, () => harness.discarded.isNotEmpty);
+    expect(harness.discarded, hasLength(1));
+    expect(harness.broadcasts, isEmpty);
+    expect(harness.location, _crossing.reviewRoute);
+  });
 
   group('Home', () {
     testWidgets('names the amount and opens the introduction', (tester) async {

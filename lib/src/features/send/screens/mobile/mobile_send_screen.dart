@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../widgets/vault_sign_dialog.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart'
@@ -1951,7 +1952,9 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       // …, need … including fee)", so a case-sensitive match on either literal
       // never fired and this warning could not reach the composer at all.
       final msg = e.toString().toLowerCase();
-      if (isSendShortfall(msg)) {
+      if (msg.contains('too large for one vizor vault request')) {
+        setState(() => _amountError = context.l10n.vaultPaymentRequestTooLarge);
+      } else if (isSendShortfall(msg)) {
         // The amount fits but its fee does not. How much more it needs is
         // unknown, so no wait is promised for it.
         setState(() => _amountError = _notEnoughZecText);
@@ -2489,17 +2492,26 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       final lower = e.toString().toLowerCase();
       final limit = quantumSafeSignerLimit(e);
       final insufficientFunds = isSendShortfall(lower);
+      final vaultTooLarge = lower.contains(
+        'too large for one vizor vault request',
+      );
       setState(() {
         final recipient = newKeysRecipientMessage(context.l10n, e);
         _feeZatoshi = null;
         _reviewFeeQuote = null;
         _isRefreshingReviewFee = false;
         _reviewFeeRetryAvailable =
-            limit == null && !insufficientFunds && recipient == null;
+            limit == null &&
+            !insufficientFunds &&
+            !vaultTooLarge &&
+            recipient == null;
         if (limit != null) {
           _amountError = '';
           _amountSignerLimit = limit;
           _reviewFeeNotice = null;
+        } else if (vaultTooLarge) {
+          _amountError = '';
+          _reviewFeeNotice = context.l10n.vaultPaymentRequestTooLarge;
         } else if (insufficientFunds) {
           _amountError = _notEnoughZecText;
           _reviewFeeNotice = _notEnoughZecText;
@@ -2802,7 +2814,12 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     }
 
     if (!mounted) return;
-    _openStatusRoute(args);
+    final review = await prepareSendStatus(ref, args, hardwareSignerKind);
+    if (review == null) {
+      await _recoverCancelledProposal(args);
+      return;
+    }
+    if (mounted) _openStatusRoute(review);
   }
 
   Future<void> _recoverCancelledProposal(
@@ -4577,7 +4594,9 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                       leading: _canConsolidateCurrentLimit
                           ? null
                           : AppIcon(
-                              isKeystone
+                              isKeystone ||
+                                      hardwareSignerKind ==
+                                          HardwareSignerKind.vault
                                   ? AppIcons.qr
                                   : isLedger
                                   ? AppIcons.ledger
@@ -4603,6 +4622,8 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                             ? context.l10n.sendReviewFeeUnavailable
                             : isLedger
                             ? context.l10n.sendReviewConfirmWithLedger
+                            : hardwareSignerKind == HardwareSignerKind.vault
+                            ? context.l10n.vaultConfirmWithVizorVault
                             : isKeystone
                             ? context.l10n.commonConfirmWithKeystone
                             : _isDonation

@@ -1317,7 +1317,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       // including fee)", so a case-sensitive match on either literal never
       // fired and this warning could not reach the composer at all.
       final msg = e.toString().toLowerCase();
-      if (isSendShortfall(msg)) {
+      if (msg.contains('too large for one vizor vault request')) {
+        setState(() => _amountError = context.l10n.vaultPaymentRequestTooLarge);
+      } else if (isSendShortfall(msg)) {
         // The amount fits but its fee does not. How much more it needs is
         // unknown, so no wait is promised for it.
         setState(() => _amountError = _insufficientBalanceIncludingFeeText);

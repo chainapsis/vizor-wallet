@@ -23,6 +23,7 @@ import '../../fakes/fake_sync_notifier.dart';
 const _crossing = PoolCrossing.saplingToIronwood;
 const _software = 'software';
 const _other = 'other';
+const _vault = 'vault';
 const _ledger = 'ledger';
 const _keystone = 'keystone';
 
@@ -377,6 +378,31 @@ void main() {
     expect(crossing.needsSaplingParams(_state(oldKeys: oldKeys)), isFalse);
   });
 
+  test('knows which signers can make each move', () {
+    Set<HardwareSignerKind?> movers(PoolCrossing crossing, SyncState sync) => {
+      for (final signer in [null, ...HardwareSignerKind.values])
+        if (crossing.movableBy(signer, sync)) signer,
+    };
+    const vault = HardwareSignerKind.vault;
+    const keystone = HardwareSignerKind.keystone;
+    final nu9 = _state(
+      oldKeys: rust_sync.OldKeysBalance(
+        spendable: BigInt.one,
+        pending: BigInt.zero,
+        switched: false,
+      ),
+    );
+    expect(movers(PoolCrossing.saplingToIronwood, _state()), {null, vault});
+    expect(movers(PoolCrossing.saplingToIronwood, nu9), {null});
+    expect(movers(PoolCrossing.oldKeysToNewKeys, nu9), {null, keystone});
+  });
+
+  test('offers a Vault move without the unsupported device warning', () async {
+    await launch(_state(account: _vault, spendable: 300), account: _vault);
+    expect(offer()?.plan?.accountUuid, _vault);
+    expect(container.read(unmovablePoolBalanceProvider(_crossing)), isNull);
+  });
+
   test('names what a hardware account cannot move', () async {
     service.worthMoving = false;
     await launch(
@@ -487,6 +513,14 @@ AppBootstrapState _bootstrap(String account) => AppBootstrapState(
     accounts: const [
       AccountInfo(uuid: _software, name: 'One', order: 0),
       AccountInfo(uuid: _other, name: 'Two', order: 1),
+      AccountInfo(
+        uuid: _vault,
+        name: 'Vault',
+        order: 3,
+        isHardware: true,
+        hardwareSignerKind: HardwareSignerKind.vault,
+        zip32AccountIndex: 0,
+      ),
       AccountInfo(
         uuid: _ledger,
         name: 'Ledger',

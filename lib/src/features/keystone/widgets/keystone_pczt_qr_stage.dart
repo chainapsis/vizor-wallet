@@ -8,7 +8,7 @@ import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../services/qr_bridge.dart';
-import '../services/keystone_qr_encoder.dart';
+import '../../airgapped_signing/services/airgapped_qr_encoder.dart';
 import 'keystone_qr_painter.dart';
 
 enum KeystonePcztQrStagePhase { preparing, ready, working, failed }
@@ -49,7 +49,8 @@ class KeystoneQrPlaybackController extends ValueNotifier<int> {
 class KeystonePcztQrStage extends StatelessWidget {
   const KeystonePcztQrStage({
     required this.phase,
-    required this.urParts,
+    List<String>? urParts,
+    this.liveImage,
     required this.error,
     this.size = 230,
     this.scanOptimized = true,
@@ -57,7 +58,9 @@ class KeystonePcztQrStage extends StatelessWidget {
     this.quietZone,
     this.playback,
     super.key,
-  }) : wholePixelModules =
+  }) : assert(urParts == null || liveImage == null),
+       urParts = urParts ?? const <String>[],
+       wholePixelModules =
            wholePixelModules ?? (scanOptimized && quietZone == null),
        assert(
          wholePixelModules != true || (scanOptimized && quietZone == null),
@@ -65,6 +68,7 @@ class KeystonePcztQrStage extends StatelessWidget {
 
   final KeystonePcztQrStagePhase phase;
   final List<String> urParts;
+  final QrImage? liveImage;
   final String? error;
   final double size;
   final bool scanOptimized;
@@ -81,6 +85,15 @@ class KeystonePcztQrStage extends StatelessWidget {
       width: size,
       height: size,
       child: switch (phase) {
+        KeystonePcztQrStagePhase.ready when liveImage != null => ColoredBox(
+          color: colors.surface.qrCode,
+          child: CustomPaint(
+            painter: KeystoneQrPainter(
+              liveImage!,
+              MediaQuery.devicePixelRatioOf(context),
+            ),
+          ),
+        ),
         KeystonePcztQrStagePhase.ready => _AnimatedKeystoneQr(
           urParts: urParts,
           size: size,
@@ -175,7 +188,7 @@ class _AnimatedKeystoneQrState extends State<_AnimatedKeystoneQr> {
 
   QrImage _frameAt(int index) {
     return _frames[index] ??= widget.scanOptimized
-        ? encodeKeystoneQrImage(widget.urParts[index])
+        ? encodeAirgappedQrImage(widget.urParts[index])
         : QrImage(
             QrCode.fromData(
               data: widget.urParts[index],

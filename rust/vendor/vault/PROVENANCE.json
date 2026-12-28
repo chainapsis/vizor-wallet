@@ -1,0 +1,443 @@
+{
+  "declared_license": "MIT OR Apache-2.0",
+  "files": {
+    "crates/vizor-vault-core/Cargo.toml": {
+      "bytes": 5907,
+      "sha256": "a15805b69060e235e08be08013a5bc3713e9577cd488dec2f87101b52e9c5096",
+      "source_sha256": "01fb370ffb3ebb5cf444df5e12ea7aec9516d91b7c1cefe99c578759e6d9bcbd",
+      "transform": "standalone-package-fields"
+    },
+    "crates/vizor-vault-core/src/address_check.rs": {
+      "bytes": 24675,
+      "sha256": "690fab6885054c401f201a568efd7a41e335f239a0d029b7a2d99b19cb17c355",
+      "source_sha256": "690fab6885054c401f201a568efd7a41e335f239a0d029b7a2d99b19cb17c355",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/address_check_tests.rs": {
+      "bytes": 34763,
+      "sha256": "d6bc31f193d042fd092450d12cc77a6611ce1ed2c1653fe7b5767fa36034f227",
+      "source_sha256": "d6bc31f193d042fd092450d12cc77a6611ce1ed2c1653fe7b5767fa36034f227",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/bonsai/keys.rs": {
+      "bytes": 6750,
+      "sha256": "e65eed5d6b0a4219043e760533e4406a273bf1872ffa6019f49cb9ed8db35c3d",
+      "source_sha256": "e65eed5d6b0a4219043e760533e4406a273bf1872ffa6019f49cb9ed8db35c3d",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/bonsai/mod.rs": {
+      "bytes": 28329,
+      "sha256": "6307a1699592d58fedbb78ba6ad3c50765dec3de2299b6d086be7d4854643b20",
+      "source_sha256": "6307a1699592d58fedbb78ba6ad3c50765dec3de2299b6d086be7d4854643b20",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/bonsai/move_in.rs": {
+      "bytes": 13929,
+      "sha256": "b6dec4d3b2d37528cef478662956bf03d1ac436d9555f68871d3121e0b6f9c6a",
+      "source_sha256": "b6dec4d3b2d37528cef478662956bf03d1ac436d9555f68871d3121e0b6f9c6a",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/bonsai/preflight.rs": {
+      "bytes": 46674,
+      "sha256": "a7aa6cbfcafd3268801feefe1d91dcb88fe128e5118c900e48cef8affcc16e23",
+      "source_sha256": "a7aa6cbfcafd3268801feefe1d91dcb88fe128e5118c900e48cef8affcc16e23",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/bonsai/round.rs": {
+      "bytes": 11852,
+      "sha256": "148e767042d743e9e2dc5101f2f4cfa8a15b93af9f4b0fdc0c28b87f57a5632a",
+      "source_sha256": "148e767042d743e9e2dc5101f2f4cfa8a15b93af9f4b0fdc0c28b87f57a5632a",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/bonsai/shielding.rs": {
+      "bytes": 9002,
+      "sha256": "a1dbe6e666849c25b5a4c1a987d72b25606c22e8abe72e97f0215e21961cbece",
+      "source_sha256": "a1dbe6e666849c25b5a4c1a987d72b25606c22e8abe72e97f0215e21961cbece",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/bonsai/signature_tests.rs": {
+      "bytes": 1271,
+      "sha256": "8c1d85f70ad48626e111a4a437e9e6dc23e9a46d37a4f1d9641c3a66801c2684",
+      "source_sha256": "8c1d85f70ad48626e111a4a437e9e6dc23e9a46d37a4f1d9641c3a66801c2684",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/bonsai/transparent_key.rs": {
+      "bytes": 2272,
+      "sha256": "8b52f99a7c32cde76ec3d54cc0a4c1bdf8db22829a1d17a7a852b99dee3c9c49",
+      "source_sha256": "8b52f99a7c32cde76ec3d54cc0a4c1bdf8db22829a1d17a7a852b99dee3c9c49",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/bounded.rs": {
+      "bytes": 27391,
+      "sha256": "fc00f33789431570e41c28d35fc83aa682c9b82f05d31065694d602c191f77ac",
+      "source_sha256": "fc00f33789431570e41c28d35fc83aa682c9b82f05d31065694d602c191f77ac",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/bounded/tests.rs": {
+      "bytes": 15823,
+      "sha256": "c6ca9965fc0784fba69ffc3d3624c3c3d94926c2b9849cf1e4c641ae6b93a747",
+      "source_sha256": "c6ca9965fc0784fba69ffc3d3624c3c3d94926c2b9849cf1e4c641ae6b93a747",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/consensus_branch.rs": {
+      "bytes": 3246,
+      "sha256": "18737f9b0db1c624262f43acf8ef2c832e55ab94f88411cea2526154cfc81d50",
+      "source_sha256": "18737f9b0db1c624262f43acf8ef2c832e55ab94f88411cea2526154cfc81d50",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/consensus_parameters.rs": {
+      "bytes": 331,
+      "sha256": "9ecb57509e517bc6980ee600d9922b80108696be5764f72da2ef93cd82481eb3",
+      "source_sha256": "9ecb57509e517bc6980ee600d9922b80108696be5764f72da2ef93cd82481eb3",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/governance.rs": {
+      "bytes": 11314,
+      "sha256": "16e8019e2eafd2f137ff10470dcfebfab8f560c76c013df51f2b9e21ad093628",
+      "source_sha256": "16e8019e2eafd2f137ff10470dcfebfab8f560c76c013df51f2b9e21ad093628",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/governance/VOTING-CIRCUITS-LICENSE-MIT": {
+      "bytes": 1068,
+      "sha256": "98954f1729d7cc3fd1671c7967e18097849a5f7ab913d1955671889b3095d420",
+      "source_sha256": "98954f1729d7cc3fd1671c7967e18097849a5f7ab913d1955671889b3095d420",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/governance/cleanup_tests.rs": {
+      "bytes": 1987,
+      "sha256": "62cc75e9506fad17ca0c36575aa40341373245b9ef8d383c898e0f9660e701d8",
+      "source_sha256": "62cc75e9506fad17ca0c36575aa40341373245b9ef8d383c898e0f9660e701d8",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/governance/derivation.rs": {
+      "bytes": 13163,
+      "sha256": "a9c162b7030c13d5737bcd5a6353080a6c1888baad11cc71ec60c8c4d9852963",
+      "source_sha256": "a9c162b7030c13d5737bcd5a6353080a6c1888baad11cc71ec60c8c4d9852963",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/governance/prefix.rs": {
+      "bytes": 3905,
+      "sha256": "69c3c31ad5c63a286e1b07570bda70fce32f98fb14fc93984f8cf33883ec0c64",
+      "source_sha256": "69c3c31ad5c63a286e1b07570bda70fce32f98fb14fc93984f8cf33883ec0c64",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/governance/validation.rs": {
+      "bytes": 20064,
+      "sha256": "a11d620dc1c010c5efd14e8f45d3a998f38190f8772832b899884071f3b35034",
+      "source_sha256": "a11d620dc1c010c5efd14e8f45d3a998f38190f8772832b899884071f3b35034",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/governance/validation_cleanup_tests.rs": {
+      "bytes": 1597,
+      "sha256": "38d66aeaca21c94801d5b36e9d5beda0584ff74bcc67a7f5e56c6b762488cb45",
+      "source_sha256": "38d66aeaca21c94801d5b36e9d5beda0584ff74bcc67a7f5e56c6b762488cb45",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/inline_key_slot.rs": {
+      "bytes": 6569,
+      "sha256": "32513a5d681ccd42f339bdb484bd92133a60973a77208bc477a71b8bad401b46",
+      "source_sha256": "32513a5d681ccd42f339bdb484bd92133a60973a77208bc477a71b8bad401b46",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/lib.rs": {
+      "bytes": 20582,
+      "sha256": "513d4e3fb18273ec568c97c3b1ad152bc99eadbef6317cb55adbebbdb3f2bb25",
+      "source_sha256": "513d4e3fb18273ec568c97c3b1ad152bc99eadbef6317cb55adbebbdb3f2bb25",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/one_time_spend.rs": {
+      "bytes": 3298,
+      "sha256": "2f42d4964c049d68f7c2cb65a6836acf0a7da45598c0bf428a28f398d82a9f6e",
+      "source_sha256": "2f42d4964c049d68f7c2cb65a6836acf0a7da45598c0bf428a28f398d82a9f6e",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/one_time_spend/tests.rs": {
+      "bytes": 13004,
+      "sha256": "a105ea112a42ae116a72ea3b27ddf8d08f28f06b1928c38c1e9881739b54e7bf",
+      "source_sha256": "a105ea112a42ae116a72ea3b27ddf8d08f28f06b1928c38c1e9881739b54e7bf",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/review.proto": {
+      "bytes": 7289,
+      "sha256": "9ca0bc309bc189e63cf4cd5c8972125b0b8565d41061c603b82e26412517e3e3",
+      "source_sha256": "9ca0bc309bc189e63cf4cd5c8972125b0b8565d41061c603b82e26412517e3e3",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/round_validation.rs": {
+      "bytes": 8056,
+      "sha256": "38c186c1314a991dc42ff52180c683517f1d7c91d4cd3146ac734260c004ca51",
+      "source_sha256": "38c186c1314a991dc42ff52180c683517f1d7c91d4cd3146ac734260c004ca51",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/round_validation_tests.rs": {
+      "bytes": 10672,
+      "sha256": "88f98e49b8a85cac0c5d0b0fc4a61fa63f06a037f02c13443b18ee41bea60439",
+      "source_sha256": "88f98e49b8a85cac0c5d0b0fc4a61fa63f06a037f02c13443b18ee41bea60439",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/signing_account.rs": {
+      "bytes": 5767,
+      "sha256": "445507f61ff22eb328a720e8dcf898cf4014bda22cb5d56b3362a00e0a16df51",
+      "source_sha256": "445507f61ff22eb328a720e8dcf898cf4014bda22cb5d56b3362a00e0a16df51",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/signing_member.rs": {
+      "bytes": 7988,
+      "sha256": "775873ef2e93f304a15ebf3e8a9ddaaeb40d64511e41686a54d44c4965d2705d",
+      "source_sha256": "775873ef2e93f304a15ebf3e8a9ddaaeb40d64511e41686a54d44c4965d2705d",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/signing_round_verification.rs": {
+      "bytes": 47954,
+      "sha256": "119c7b8f47e7182833c641d5a05063ecdbd8d3d72d9a7b158f21278f980b541f",
+      "source_sha256": "119c7b8f47e7182833c641d5a05063ecdbd8d3d72d9a7b158f21278f980b541f",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/signing_round_verification/coin_edges.rs": {
+      "bytes": 5915,
+      "sha256": "5e8f5fa579785fb843a9b6642442344a1904e3d6037f453c9b4d3ef013aecf13",
+      "source_sha256": "5e8f5fa579785fb843a9b6642442344a1904e3d6037f453c9b4d3ef013aecf13",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/signing_round_verification/producer_tests.rs": {
+      "bytes": 31971,
+      "sha256": "c232cae1c88156f3bca482d512bfe4134058c038199c073bcad5d25bcd838eb7",
+      "source_sha256": "c232cae1c88156f3bca482d512bfe4134058c038199c073bcad5d25bcd838eb7",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/signing_round_verification/review_binding.rs": {
+      "bytes": 4005,
+      "sha256": "d5f9cf454af1cc963b2bd7580e9d02421a98c814c745bee554cba9af90a0b834",
+      "source_sha256": "d5f9cf454af1cc963b2bd7580e9d02421a98c814c745bee554cba9af90a0b834",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/spend.rs": {
+      "bytes": 129017,
+      "sha256": "8d12f12f04624be953ca5414431a316947c7f44d962b418d917c7d91f84ec511",
+      "source_sha256": "8d12f12f04624be953ca5414431a316947c7f44d962b418d917c7d91f84ec511",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/spend/action_checks.rs": {
+      "bytes": 8444,
+      "sha256": "e038f77135e41098e530d487fae576f0d4bd65213287f33702daa5fed1dca6a7",
+      "source_sha256": "e038f77135e41098e530d487fae576f0d4bd65213287f33702daa5fed1dca6a7",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/spend/effects.rs": {
+      "bytes": 6943,
+      "sha256": "a7709b0e2abf3de91a881815f7fa2c9752196edff96d9675891b6d608aed5c49",
+      "source_sha256": "a7709b0e2abf3de91a881815f7fa2c9752196edff96d9675891b6d608aed5c49",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/spend/sapling.rs": {
+      "bytes": 18560,
+      "sha256": "748ce68e9ac163ccdf4c0ada48dedb60d419e59a7596fe802815714073ee219a",
+      "source_sha256": "748ce68e9ac163ccdf4c0ada48dedb60d419e59a7596fe802815714073ee219a",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/spend/shape.rs": {
+      "bytes": 53839,
+      "sha256": "b3a63d3c610dc318726233417368f9cd4c3bcf77007bb218ae522ef437a098f5",
+      "source_sha256": "b3a63d3c610dc318726233417368f9cd4c3bcf77007bb218ae522ef437a098f5",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/spend/v7.rs": {
+      "bytes": 46680,
+      "sha256": "1696adab32d5c308456cf51c6f6db0c10dd9ebd5446cf690f8cfb360b4e7167a",
+      "source_sha256": "1696adab32d5c308456cf51c6f6db0c10dd9ebd5446cf690f8cfb360b4e7167a",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/spend/v7/coin_tests.rs": {
+      "bytes": 40397,
+      "sha256": "c82700845ca5f95ac85f9e461d3c94525b4ad1a1af0c512874d0e02cec00e398",
+      "source_sha256": "c82700845ca5f95ac85f9e461d3c94525b4ad1a1af0c512874d0e02cec00e398",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/spend/v7/coins.rs": {
+      "bytes": 7797,
+      "sha256": "b566cdd45b729e1da6662dbe5bbd12304f6167f8bbf8aeceb2a736d14ae84d72",
+      "source_sha256": "b566cdd45b729e1da6662dbe5bbd12304f6167f8bbf8aeceb2a736d14ae84d72",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/transparent_inputs.rs": {
+      "bytes": 31313,
+      "sha256": "56f1394770891889f37ab4a8728c3fff5981fb43ff9fb255b8d543e7dd24dc37",
+      "source_sha256": "56f1394770891889f37ab4a8728c3fff5981fb43ff9fb255b8d543e7dd24dc37",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/verified_facts.rs": {
+      "bytes": 3496,
+      "sha256": "360b4f7bd39af51a22a92d152d1e94be873220cc661e97a9e74ff51d8d535871",
+      "source_sha256": "360b4f7bd39af51a22a92d152d1e94be873220cc661e97a9e74ff51d8d535871",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/verified_graph.rs": {
+      "bytes": 15395,
+      "sha256": "0a6f5751482414124db073f98e82f5e18b865b596a986ba472f3c55116afd250",
+      "source_sha256": "0a6f5751482414124db073f98e82f5e18b865b596a986ba472f3c55116afd250",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/verified_graph/tests.rs": {
+      "bytes": 6224,
+      "sha256": "da542497da7524b3ee81e721f6c358d710a9c41cd81c241c394c90e322bc8e11",
+      "source_sha256": "da542497da7524b3ee81e721f6c358d710a9c41cd81c241c394c90e322bc8e11",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-core/src/worker_budget.rs": {
+      "bytes": 4999,
+      "sha256": "a17d5d1c828a703da873744ebfe983183813a5ab5b55b3f6699d0826180ffd30",
+      "source_sha256": "a17d5d1c828a703da873744ebfe983183813a5ab5b55b3f6699d0826180ffd30",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/Cargo.toml": {
+      "bytes": 954,
+      "sha256": "169faa1c93bb82cae1c981030fa91de241995583988866ffa939d81c29b80a2b",
+      "source_sha256": "c10b8ce4834c9f7c0dc60a08c64a6ba8ec285a121c62e56d6962955e0b25ae9a",
+      "transform": "standalone-package-fields"
+    },
+    "crates/vizor-vault-protocol/src/erasure.rs": {
+      "bytes": 27087,
+      "sha256": "003dee42ff1d8da43b52988f160a79033afea9387c3dad8f6c429c7a536184d1",
+      "source_sha256": "003dee42ff1d8da43b52988f160a79033afea9387c3dad8f6c429c7a536184d1",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/frame.proto": {
+      "bytes": 546,
+      "sha256": "97db8bea1cca659564754aaaa2c239f84088f56102782b5a83a1b443d3755077",
+      "source_sha256": "97db8bea1cca659564754aaaa2c239f84088f56102782b5a83a1b443d3755077",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/frame.rs": {
+      "bytes": 17554,
+      "sha256": "0c900521776d4fbafd77deb1d7f981e08e60cf55e804ebdedeb8ed2bb50b939e",
+      "source_sha256": "0c900521776d4fbafd77deb1d7f981e08e60cf55e804ebdedeb8ed2bb50b939e",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/frame/tests.rs": {
+      "bytes": 14133,
+      "sha256": "41720c629b294a904725f2152556c7e4cf1ef7b3d4bca289fc73b1111d734e36",
+      "source_sha256": "41720c629b294a904725f2152556c7e4cf1ef7b3d4bca289fc73b1111d734e36",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/hash_domains.rs": {
+      "bytes": 2515,
+      "sha256": "d244f91cbf82e9f098344579bab1f5d0d4afbee41aa5c365bba568dd1594f5cb",
+      "source_sha256": "d244f91cbf82e9f098344579bab1f5d0d4afbee41aa5c365bba568dd1594f5cb",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/lib.rs": {
+      "bytes": 39290,
+      "sha256": "5dd6b1ad32657d377aa661449b9c331f1f165e8d3ead108945d991eaa3239450",
+      "source_sha256": "5dd6b1ad32657d377aa661449b9c331f1f165e8d3ead108945d991eaa3239450",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/logical_manifest.rs": {
+      "bytes": 571,
+      "sha256": "0088a5e0a94e0988b8df9b538a0c1be230cd66800e037a17ce36dbd1325df0a6",
+      "source_sha256": "0088a5e0a94e0988b8df9b538a0c1be230cd66800e037a17ce36dbd1325df0a6",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/owned_buffer_cleanup_tests.rs": {
+      "bytes": 13725,
+      "sha256": "2e71c82fc0d7d8f83281fb7ef0445646f0b718ae1f0c4735e3735a72c81691b8",
+      "source_sha256": "2e71c82fc0d7d8f83281fb7ef0445646f0b718ae1f0c4735e3735a72c81691b8",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/pq_keys.rs": {
+      "bytes": 4188,
+      "sha256": "51f8df196f52df8d84237e6fb8915a9a91b27af0e7dc3b6b5ffae44472351788",
+      "source_sha256": "51f8df196f52df8d84237e6fb8915a9a91b27af0e7dc3b6b5ffae44472351788",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/protobuf.rs": {
+      "bytes": 7584,
+      "sha256": "15a9a701b55b39bdc1366c6a13cd89f59b06489aa2bd8fa6f24e27645b4d9efb",
+      "source_sha256": "15a9a701b55b39bdc1366c6a13cd89f59b06489aa2bd8fa6f24e27645b4d9efb",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/protobuf/body.proto": {
+      "bytes": 2102,
+      "sha256": "2a4af4aff0c5622622d9e5ec2239ef51bd774747bcc75fb7db64526ccac3dae4",
+      "source_sha256": "2a4af4aff0c5622622d9e5ec2239ef51bd774747bcc75fb7db64526ccac3dae4",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/protobuf/body.rs": {
+      "bytes": 12016,
+      "sha256": "453edf6dbd5ebeafd56ad1957c5da2fe7500c7ebea586cd62647bcae6611a65f",
+      "source_sha256": "453edf6dbd5ebeafd56ad1957c5da2fe7500c7ebea586cd62647bcae6611a65f",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/protobuf/tests.rs": {
+      "bytes": 6360,
+      "sha256": "b9a315c36d2706913dc444762f574811ddbe222bbce034ec97652241adbb0e13",
+      "source_sha256": "b9a315c36d2706913dc444762f574811ddbe222bbce034ec97652241adbb0e13",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/qr_boundary_vectors.rs": {
+      "bytes": 7537,
+      "sha256": "3f714157033256285c08a0baf747f375cb04684aff706718eccbbb81e3cc3106",
+      "source_sha256": "3f714157033256285c08a0baf747f375cb04684aff706718eccbbb81e3cc3106",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/resource_policy.rs": {
+      "bytes": 6771,
+      "sha256": "6403def7e747a75b2a20fabf6a55d7ca5a8885bf1863837f4f2f75d552b135a5",
+      "source_sha256": "6403def7e747a75b2a20fabf6a55d7ca5a8885bf1863837f4f2f75d552b135a5",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/sapling_proof_key.rs": {
+      "bytes": 2736,
+      "sha256": "939a52f76d4216ac6622b2b82d737800db21af4557ba8f04ae0f74aed2262017",
+      "source_sha256": "939a52f76d4216ac6622b2b82d737800db21af4557ba8f04ae0f74aed2262017",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/sensitive.rs": {
+      "bytes": 4564,
+      "sha256": "09069d350315321346533065524447e6be37ac2957be08e01ce817528cebeac2",
+      "source_sha256": "09069d350315321346533065524447e6be37ac2957be08e01ce817528cebeac2",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/signing_capacity_tests.rs": {
+      "bytes": 15709,
+      "sha256": "5c6f0443d58f0844cd02be033a705f4bcf83c3865e7374af21e9db898df4b889",
+      "source_sha256": "5c6f0443d58f0844cd02be033a705f4bcf83c3865e7374af21e9db898df4b889",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/signing_capacity_tests/playback.rs": {
+      "bytes": 6077,
+      "sha256": "28e64f44805361157a8f654207d65a9d0a186d940e164bb3724275c65f08b008",
+      "source_sha256": "28e64f44805361157a8f654207d65a9d0a186d940e164bb3724275c65f08b008",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/signing_request_cleanup_tests.rs": {
+      "bytes": 2647,
+      "sha256": "84a7d35c806f27e77c727a81a2f48c08caba00fdc531cf8cd548671df63527d4",
+      "source_sha256": "84a7d35c806f27e77c727a81a2f48c08caba00fdc531cf8cd548671df63527d4",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/signing_round.rs": {
+      "bytes": 22507,
+      "sha256": "64b61dbbb2cbe25532b76dd20732fe428931b427f2b4f3594e129fda51ef20f6",
+      "source_sha256": "64b61dbbb2cbe25532b76dd20732fe428931b427f2b4f3594e129fda51ef20f6",
+      "transform": "identity"
+    },
+    "crates/vizor-vault-protocol/src/wire.rs": {
+      "bytes": 1840,
+      "sha256": "c1f57491088c869868978529f96ac53628ba87cee42d9116074c86ec2a9f8a3e",
+      "source_sha256": "c1f57491088c869868978529f96ac53628ba87cee42d9116074c86ec2a9f8a3e",
+      "transform": "identity"
+    }
+  },
+  "package_fields": {
+    "edition": "2024",
+    "license": "MIT OR Apache-2.0",
+    "publish": false,
+    "rust-version": "1.97",
+    "version": "0.1.0"
+  },
+  "schema": "vizor.offline-validation-snapshot.v2",
+  "selection": "runtime",
+  "source_repository": "chainapsis/vizor-vault",
+  "source_revision": "a4c5133632463753cfed55947da718767c2252a5",
+  "source_tree": "bae432ca617f3a9afdf08a4f4ee51cfd1bc07366"
+}

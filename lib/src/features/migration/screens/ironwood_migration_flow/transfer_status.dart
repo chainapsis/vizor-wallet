@@ -2323,6 +2323,7 @@ int _currentMigrationHeight(SyncState? syncState) {
 }
 
 String _privateMigrationStartErrorMessage(AppLocalizations l10n, Object error) {
+  if (error is SignerCapabilityException) return error.text(l10n);
   final upgradeHold = networkUpgradeHoldMessage(l10n, error);
   if (upgradeHold != null) return upgradeHold;
   final message = error.toString();

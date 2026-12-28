@@ -15,6 +15,11 @@ import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
+import '../../../rust/api/vault_send.dart' as rust_vault;
+import '../../../rust/wallet/vault/qr_transport.dart'
+    show VaultRequestQrProfile;
+import '../../ledger/services/ledger_immediate_migration_service.dart'
+    show waitForHardwareMigrationProofs;
 import '../models/ironwood_migration_phases.dart';
 import 'ironwood_migration_background_credential_store.dart';
 import 'ironwood_migration_operation_registry.dart';
@@ -2117,6 +2122,69 @@ class IronwoodMigrationService {
         approvedInputNoteCount: approvedPlan.inputNoteCount,
         keystoneBatch: keystoneBatch,
       ),
+    );
+  }
+
+  /// Builds the Immediate migration for a Vizor Vault account to sign as one
+  /// QR round. Proofs start now; [completeVaultImmediateMigration] sends it.
+  Future<rust_vault.VaultPayment> prepareVaultImmediateMigration({
+    required String accountUuid,
+    required rust_sync.OrchardMigrationImmediatePlan approvedPlan,
+    required VaultRequestQrProfile qrProfile,
+  }) async {
+    final dbPath = await getWalletDbPath();
+    final endpoint = getEndpoint();
+    return operationRegistry.run(
+      network: endpoint.networkName,
+      accountUuid: accountUuid,
+      operation: () => rust_vault.prepareVaultImmediateMigration(
+        dbPath: dbPath,
+        network: endpoint.networkName,
+        accountUuid: accountUuid,
+        approvedTotalInputZatoshi: approvedPlan.totalInputZatoshi,
+        approvedFeeZatoshi: approvedPlan.feeZatoshi,
+        approvedMigratedZatoshi: approvedPlan.migratedZatoshi,
+        approvedInputNoteCount: approvedPlan.inputNoteCount,
+        qrProfile: qrProfile,
+      ),
+    );
+  }
+
+  /// Sends a migration Vault has signed, once its proofs are ready. Like
+  /// Ledger's, the proof wait runs outside the account's operation queue, so
+  /// deletion and status reads do not wait for it.
+  Future<rust_sync.IronwoodMigrationResult> completeVaultImmediateMigration({
+    required String accountUuid,
+    required rust_vault.VaultPayment payment,
+    Duration proofPollInterval = const Duration(seconds: 1),
+  }) async {
+    await waitForHardwareMigrationProofs(
+      requestId: payment.migrationRequestId(),
+      loadProofStatus: hardwareMigrationProofStatus,
+      pollInterval: proofPollInterval,
+    );
+    final endpoint = await _readyEndpoint();
+    return operationRegistry.run(
+      network: endpoint.networkName,
+      accountUuid: accountUuid,
+      operation: () => payment.completeMigration(
+        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+      ),
+    );
+  }
+
+  /// Releases a Vault Immediate migration's request and input lock inside the
+  /// account's operation queue, as [discardHardwareMigrationRequest] does for
+  /// Keystone and Ledger. A failure is the caller's to show.
+  Future<void> discardVaultImmediateMigration({
+    required String accountUuid,
+    required rust_vault.VaultPayment payment,
+  }) {
+    final endpoint = getEndpoint();
+    return operationRegistry.run(
+      network: endpoint.networkName,
+      accountUuid: accountUuid,
+      operation: payment.cancel,
     );
   }
 

@@ -74,6 +74,21 @@ void main() {
       }
     });
 
+    test(
+      'asks for a smaller amount when a Vault payment exceeds one request',
+      () {
+        expect(
+          friendlyProposeSendError(
+            testL10n,
+            'This payment is too large for one Vizor Vault request. '
+            'Try a smaller amount.',
+            privacyModeEnabled: false,
+          ),
+          testL10n.vaultPaymentRequestTooLarge,
+        );
+      },
+    );
+
     test('names the hardware wallet limit and what fits now', () {
       final error = rust_sync.ApiWalletError(
         code: rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit,

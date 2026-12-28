@@ -64,7 +64,10 @@ class _DesktopKeystoneVotingSigningState
       _qrSizing = KeystoneQrSizing.fromParts(widget.urParts);
     }
     if (oldWidget.bundleIndex != widget.bundleIndex) _memoIndex = 0;
-    if (!_ready) _expanded = false;
+    if (!_ready) {
+      _expanded = false;
+      _helpVisible = false;
+    }
     if (widget.terminalNotice != null &&
         oldWidget.terminalNotice != widget.terminalNotice) {
       _expanded = false;
@@ -135,7 +138,11 @@ class _DesktopKeystoneVotingSigningState
     constrainContent: true,
     growWithContent: true,
     onPressed: _ready && widget.onScan != null ? _scan : null,
-    child: Text(context.l10n.votingKeystoneScanSignature),
+    child: Text(
+      _ready
+          ? context.l10n.votingKeystoneScanSignature
+          : context.l10n.commonPreparing,
+    ),
   );
 
   Widget _bundleSummary() => Column(
@@ -149,7 +156,7 @@ class _DesktopKeystoneVotingSigningState
           color: context.colors.text.accent,
         ),
       ),
-      if (widget.batchMessageCount > 0) ...[
+      if (_ready && widget.batchMessageCount > 0) ...[
         const SizedBox(height: AppSpacing.xxs),
         Text(
           widget.batchTotalCount > widget.batchMessageCount
@@ -208,13 +215,15 @@ class _DesktopKeystoneVotingSigningState
             ),
           ),
         ],
-        const SizedBox(height: AppSpacing.sm),
-        Text(
-          context.l10n.votingKeystoneAfterApproval,
-          style: AppTypography.bodyMedium.copyWith(
-            color: context.colors.text.secondary,
+        if (_ready) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            context.l10n.votingKeystoneAfterApproval,
+            style: AppTypography.bodyMedium.copyWith(
+              color: context.colors.text.secondary,
+            ),
           ),
-        ),
+        ],
         if (widget.scanError != null) ...[
           const SizedBox(height: AppSpacing.xs),
           Text(
@@ -225,7 +234,7 @@ class _DesktopKeystoneVotingSigningState
           ),
         ],
         const SizedBox(height: AppSpacing.sm),
-        _scanButton(),
+        if (widget.qrError == null) _scanButton(),
         if (widget.canSkipRemainingBundles) ...[
           const SizedBox(height: AppSpacing.xs),
           AppButton(
@@ -238,19 +247,21 @@ class _DesktopKeystoneVotingSigningState
             child: Text(context.l10n.votingUseSignedBundles),
           ),
         ],
-        const SizedBox(height: AppSpacing.xs),
-        AppButton(
-          key: const ValueKey('voting_scan_help'),
-          variant: AppButtonVariant.ghost,
-          size: AppButtonSize.medium,
-          onPressed: () => setState(() => _helpVisible = !_helpVisible),
-          constrainContent: true,
-          growWithContent: true,
-          child: Text(context.l10n.keystoneScanIssuesTitle),
-        ),
-        if (_helpVisible) ...[
+        if (_ready) ...[
           const SizedBox(height: AppSpacing.xs),
-          const KeystoneScanHelpDetails(),
+          AppButton(
+            key: const ValueKey('voting_scan_help'),
+            variant: AppButtonVariant.ghost,
+            size: AppButtonSize.medium,
+            onPressed: () => setState(() => _helpVisible = !_helpVisible),
+            constrainContent: true,
+            growWithContent: true,
+            child: Text(context.l10n.keystoneScanIssuesTitle),
+          ),
+          if (_helpVisible) ...[
+            const SizedBox(height: AppSpacing.xs),
+            const KeystoneScanHelpDetails(),
+          ],
         ],
       ],
     );
@@ -281,15 +292,21 @@ class _DesktopKeystoneVotingSigningState
         children: [
           _qr(qrSize, enlarged: false),
           const SizedBox(height: AppSpacing.xs),
-          AppButton(
-            key: const ValueKey('voting_enlarge_qr'),
-            focusNode: _expandFocus,
-            constrainContent: true,
-            growWithContent: true,
-            variant: AppButtonVariant.ghost,
-            size: AppButtonSize.medium,
-            onPressed: _ready ? _openExpanded : null,
-            child: Text(context.l10n.votingEnlargeQr),
+          Visibility(
+            visible: _ready,
+            maintainState: true,
+            maintainSize: true,
+            maintainAnimation: true,
+            child: AppButton(
+              key: const ValueKey('voting_enlarge_qr'),
+              focusNode: _expandFocus,
+              constrainContent: true,
+              growWithContent: true,
+              variant: AppButtonVariant.ghost,
+              size: AppButtonSize.medium,
+              onPressed: _ready ? _openExpanded : null,
+              child: Text(context.l10n.votingEnlargeQr),
+            ),
           ),
         ],
       ),
@@ -313,13 +330,15 @@ class _DesktopKeystoneVotingSigningState
                   color: context.colors.text.accent,
                 ),
               ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                context.l10n.commonScanWithKeystone,
-                style: AppTypography.bodyMedium.copyWith(
-                  color: context.colors.text.secondary,
+              if (_ready) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  context.l10n.commonScanWithKeystone,
+                  style: AppTypography.bodyMedium.copyWith(
+                    color: context.colors.text.secondary,
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ),
@@ -379,7 +398,7 @@ class _DesktopKeystoneVotingSigningState
       child: BlockSemantics(
         child: FocusScope(
           node: _modalFocus,
-          child: KeystoneSigningFocus(
+          child: AirgappedSigningFocus(
             autofocus: true,
             child: Semantics(
               scopesRoute: true,
@@ -472,7 +491,7 @@ class _DesktopKeystoneVotingSigningState
                 excluding: _expanded,
                 child: ExcludeSemantics(
                   excluding: _expanded,
-                  child: KeystoneSigningFocus(
+                  child: AirgappedSigningFocus(
                     focusNode: _signingFocus,
                     child: _normal(height, width),
                   ),

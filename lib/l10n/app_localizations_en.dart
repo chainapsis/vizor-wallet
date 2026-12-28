@@ -3315,7 +3315,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ledgerFailureMsgMigrationTooLarge =>
-      'This migration step is too large for your Ledger to sign. Vizor can’t split it yet.';
+      'This migration transaction is too large for your Ledger to sign.';
 
   @override
   String get ledgerFailureMsgOpenZcash => 'Open the Zcash app on your Ledger.';
@@ -4421,7 +4421,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationHowFrozenBody =>
-      'A one-time migration to Ironwood is required to spend your existing shielded balance.';
+      'You need to migrate your existing shielded balance to Ironwood before you can spend it.';
 
   @override
   String get migrationHowFrozenTitle =>
@@ -4488,7 +4488,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String migrationImmediateTradeoffBody(String amount, String highlight) {
-    return 'Crosses in one visible step — your $amount and timing are $highlight.';
+    return 'The amount ($amount) and timing of this transaction are public and $highlight.';
   }
 
   @override
@@ -4505,6 +4505,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationImmediateTradeoffTitle => 'Privacy trade-off';
+
+  @override
+  String get migrationImmediateTransactionTime => 'Est. transaction time';
 
   @override
   String get migrationImmediateUnavailable => 'Unavailable';
@@ -5207,7 +5210,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String migrationMobileOptionImmediateBody(String estimate) {
-    return 'Migrates your entire balance in one batch. Fast ($estimate) but less private.';
+    return 'Fast ($estimate per transaction) but less private. You may need to approve several transactions.';
   }
 
   @override
@@ -5241,6 +5244,15 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String migrationMobileOptionsSubtitleLedgerRest(String amount) {
     return '$amount ZEC is still in Orchard. Private migration is not available for Ledger accounts. Choose Immediate to continue.';
+  }
+
+  @override
+  String get migrationMobileOptionsSubtitleVault =>
+      'Private migration is not available for Vizor Vault accounts. Choose Immediate to continue.';
+
+  @override
+  String migrationMobileOptionsSubtitleVaultRest(String amount) {
+    return '$amount ZEC is still in Orchard. Private migration is not available for Vizor Vault accounts. Choose Immediate to continue.';
   }
 
   @override
@@ -5669,7 +5681,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationOptionImmediateBody =>
-      'Migrates your entire balance in one batch. Fast but less private.';
+      'Fast but less private. You may need to approve more than one transaction.';
 
   @override
   String get migrationOptionPrivate => 'Private';
@@ -5681,6 +5693,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get migrationOptionPrivateLedger =>
       'Not available for Ledger accounts.';
+
+  @override
+  String get migrationOptionPrivateVault =>
+      'Not available for Vizor Vault accounts.';
 
   @override
   String get migrationOptionRecommended => 'Recommended';
@@ -7613,6 +7629,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'This group can’t be funded in one transaction. Try fewer cards or a smaller amount per card.';
 
   @override
+  String get paymentLinkBatchRejectedVaultSapling =>
+      'This group would spend older Sapling funds, which Vizor Vault can’t sign in a group. Try fewer cards or a smaller amount per card.';
+
+  @override
+  String get paymentLinkBatchRejectedVaultTooLarge =>
+      'This group is too large for Vizor Vault to sign at once. Try fewer cards or a smaller amount per card.';
+
+  @override
   String get paymentLinkBatchRemoveCard => 'Remove a card';
 
   @override
@@ -9376,6 +9400,35 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn’t load your transparent address. Try again in a moment.';
 
   @override
+  String get receiveVaultInstructions =>
+      'In Vizor Vault, tap Connect Vizor Wallet, select Shielded + Quantum-Safe keys, then tap Show QR.';
+
+  @override
+  String get receiveVaultKeyBody =>
+      'Vizor needs a public key from Vizor Vault to show your vault address.';
+
+  @override
+  String get receiveVaultKeyScan => 'Scan account QR';
+
+  @override
+  String get receiveVaultKeyTitle => 'Set up your address';
+
+  @override
+  String get receiveVaultOpenCamera => 'Open camera';
+
+  @override
+  String get receiveVaultRequestTitle => 'Share a public key';
+
+  @override
+  String get receiveVaultScanWithVizor => 'Scan with Vizor';
+
+  @override
+  String get receiveVaultShareKeys => 'Share public key';
+
+  @override
+  String get receiveVaultShowQr => 'Show QR in Vizor Vault';
+
+  @override
   String saplingMigrationBody(String amount) {
     return 'Your $amount is currently in Sapling. The pool no longer takes new funds, and withdrawals may be paused soon, so your balance leaves it out. You\'ll review the migration plan before any funds move.';
   }
@@ -10938,7 +10991,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsNearSwapPrivacyHardware =>
-      'Not available for hardware wallet accounts. Their swaps use regular Zcash addresses.';
+      'Not available for this account. Its swaps use regular Zcash addresses.';
 
   @override
   String get settingsNearSwapPrivacyInfoChangesBody =>
@@ -10953,7 +11006,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsNearSwapPrivacyInfoLimitsBody =>
-      'It keeps these addresses from being tied to your wallet; it doesn\'t change how your funds are secured. Addresses you enter yourself, like an Ethereum address you reuse, can still link your swaps. Hardware wallet accounts use regular addresses.';
+      'It keeps these addresses from being tied to your wallet; it doesn\'t change how your funds are secured. Addresses you enter yourself, like an Ethereum address you reuse, can still link your swaps. Keystone and Ledger accounts use regular addresses.';
 
   @override
   String get settingsNearSwapPrivacyInfoLimitsTitle => 'What it doesn\'t cover';
@@ -10996,6 +11049,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsNearSwapPrivacyUnknown =>
       'Vizor couldn\'t read your saved choice. Set it again to swap.';
+
+  @override
+  String get settingsNearSwapPrivacyVault =>
+      'Swaps use one-time Zcash addresses. To spend payouts and refunds, turn on One-time address signing in Vizor Vault under Settings > Experimental.';
 
   @override
   String get settingsNewBadge => 'New';
@@ -11809,6 +11866,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sidebarShowBalance => 'Show balance';
 
   @override
+  String get signerComingToVault => 'This feature is coming to Vizor Vault.';
+
+  @override
   String get swapActionAddRecipientAddress => 'Add recipient address';
 
   @override
@@ -12321,6 +12381,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get swapDepositOneTimeAddress => 'One-time address';
 
   @override
+  String get swapDepositPrivateGuidance =>
+      'Use this wallet to receive refunds.';
+
+  @override
   String get swapDepositRecoveryHelp => 'What if I deposit incorrectly?';
 
   @override
@@ -12822,6 +12886,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get swapSignZecDeposit => 'Sign ZEC deposit';
 
   @override
+  String get swapSignerUnavailable => 'This account’s signer is unavailable.';
+
+  @override
   String get swapSlippageCustom => 'Custom';
 
   @override
@@ -13119,6 +13186,307 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateRestart => 'Restart';
 
   @override
+  String get vaultAddQuantumSafe => 'Add Quantum-Safe';
+
+  @override
+  String get vaultAddQuantumSafeHint =>
+      'Vizor can then show this account\'s Quantum-Safe address and find payments to it.';
+
+  @override
+  String get vaultAddingSection => 'Adding';
+
+  @override
+  String get vaultAllowCameraAccessInSettingsThenTry =>
+      'Allow camera access in Settings, then try again.';
+
+  @override
+  String get vaultAnimatedVaultSigningRequestQR =>
+      'Animated Vizor Vault signing request QR';
+
+  @override
+  String get vaultBackToReview => 'Back to review';
+
+  @override
+  String get vaultBetaEnabled => 'Vizor Vault beta enabled.';
+
+  @override
+  String get vaultCameraAccessIsOff => 'Camera access is off';
+
+  @override
+  String get vaultCameraCleanupFailedCloseAndReopenVizor =>
+      'Camera cleanup failed. Close and reopen Vizor.';
+
+  @override
+  String get vaultCameraPermissionHint =>
+      'Allow camera access if prompted. Vizor needs it to scan the signed QR.';
+
+  @override
+  String get vaultCheckScreenTimeOrDeviceManagementSettings =>
+      'Check Screen Time or device management settings.';
+
+  @override
+  String get vaultCheckThatACameraIsConnectedAnd =>
+      'Check that a camera is connected and not in use, then try again.';
+
+  @override
+  String get vaultCheckWhatVizorCanSee => 'Check what Vizor can see';
+
+  @override
+  String get vaultChooseANameAndPictureForThis =>
+      'Choose a name and picture for this Vizor device.';
+
+  @override
+  String get vaultCloseOtherAppsUsingTheCameraThen =>
+      'Close other apps using the camera, then try again.';
+
+  @override
+  String get vaultConfirmWithVizorVault => 'Confirm with Vault';
+
+  @override
+  String get vaultConnectVizorVault => 'Connect Vizor Vault';
+
+  @override
+  String get vaultConnectedSection => 'Connected';
+
+  @override
+  String get vaultConnectingAccount => 'Connecting account...';
+
+  @override
+  String get vaultCouldNotCheckThisAccountStartA =>
+      'Could not check this account. Start a new scan.';
+
+  @override
+  String get vaultCouldNotConnectThisAccountTryAgain =>
+      'Could not connect this account. Try again.';
+
+  @override
+  String get vaultCouldNotFinishThePreviousScanTry =>
+      'Could not finish the previous scan. Try again to close it.';
+
+  @override
+  String get vaultCouldNotOpenTheAccountTryAgain =>
+      'Could not open the account. Try again.';
+
+  @override
+  String get vaultCouldNotReadThisAccountQRStart =>
+      'Could not read this account QR. Start a new scan.';
+
+  @override
+  String get vaultCouldNotReadThisResponseTryAgain =>
+      'Could not read this response. Try again to start a new scan.';
+
+  @override
+  String get vaultCouldNotScanThisAccountTryAgain =>
+      'Could not scan this account. Try again.';
+
+  @override
+  String get vaultCouldNotShowTheSigningRequestGo =>
+      'Could not show the signing request. Go back and try again.';
+
+  @override
+  String get vaultCouldNotStartScanningTryAgain =>
+      'Could not start scanning. Try again.';
+
+  @override
+  String get vaultCouldNotStartTheScannerTryAgain =>
+      'Could not start the scanner. Try again.';
+
+  @override
+  String get vaultDesktopRequestHint =>
+      'Scan this QR with Vizor Vault. Review the details on your phone before signing.';
+
+  @override
+  String get vaultDesktopRequestTitle => 'Sign on your phone';
+
+  @override
+  String get vaultDesktopResponseAction => 'Scan signed QR';
+
+  @override
+  String get vaultDesktopResponseHint =>
+      'Hold your phone up to this computer’s camera until the scan finishes.';
+
+  @override
+  String get vaultDesktopResponseTitle => 'Scan the signed QR';
+
+  @override
+  String get vaultFoundSeeBody => 'Balance, activity and messages';
+
+  @override
+  String get vaultFoundSeeTitle => 'Vizor can see';
+
+  @override
+  String get vaultFoundSendBody => 'You approve every payment there';
+
+  @override
+  String get vaultFoundSendTitle => 'Only Vizor Vault can send';
+
+  @override
+  String get vaultFoundTitle => 'Vault found';
+
+  @override
+  String get vaultIntroQuantumSafeStep =>
+      'Keep Shielded + Quantum-Safe keys selected or choose Shielded only. Tap Show QR.';
+
+  @override
+  String get vaultKeysStayOnAnotherPhone => 'Keys stay on another phone.';
+
+  @override
+  String get vaultNameInVizor => 'Name in Vizor';
+
+  @override
+  String get vaultNameThisAccountInVizor => 'Name this account in Vizor';
+
+  @override
+  String get vaultOnVizorVault => 'On Vizor Vault';
+
+  @override
+  String get vaultOnVizorVaultOpenConnectAWallet =>
+      'On Vizor Vault, open Connect wallet, then scan that QR.';
+
+  @override
+  String get vaultOpenAccount => 'Open account';
+
+  @override
+  String get vaultPaymentRequestTooLarge =>
+      'This payment is too large for one QR request. Go back and try a smaller amount.';
+
+  @override
+  String get vaultPaymentRequestTooLargeTitle => 'QR request too large';
+
+  @override
+  String get vaultPrepareYourVizorVault => 'Prepare your Vizor Vault';
+
+  @override
+  String get vaultPreparingCamera => 'Preparing camera…';
+
+  @override
+  String get vaultQrLowDensity => 'Low density';
+
+  @override
+  String get vaultQrNextFrame => 'Next frame';
+
+  @override
+  String get vaultQrPause => 'Pause playback';
+
+  @override
+  String get vaultQrPlay => 'Resume playback';
+
+  @override
+  String get vaultQrPreviousFrame => 'Previous frame';
+
+  @override
+  String get vaultQuantumSafeAccountMismatch =>
+      'This QR is for a different account. Scan the QR for this Vault account.';
+
+  @override
+  String get vaultQuantumSafeAdded => 'Quantum-Safe added';
+
+  @override
+  String get vaultQuantumSafeKeysDiffer =>
+      'This QR\'s Quantum-Safe keys don\'t match this account in Vizor.';
+
+  @override
+  String get vaultQuantumSafeLabel => 'Quantum-Safe';
+
+  @override
+  String get vaultQuantumSafeLaterHint =>
+      'You can add Quantum-Safe later from Receive.';
+
+  @override
+  String get vaultQuantumSafePublic =>
+      'Payments to Quantum-Safe addresses are public on chain.';
+
+  @override
+  String get vaultResponseExpired =>
+      'This payment expired. The signed response was discarded. Signing again with the same funds can link the two transactions.';
+
+  @override
+  String get vaultScanAccountQR => 'Scan Account QR';
+
+  @override
+  String get vaultScanTheAccountQR => 'Scan the account QR';
+
+  @override
+  String get vaultScanTheAccountQROnVizorVault =>
+      'Scan the account QR on Vizor Vault.';
+
+  @override
+  String get vaultScanTheQROnVizorVault =>
+      'Point this camera at the signed QR shown in Vizor Vault.';
+
+  @override
+  String get vaultScanTheSignedResponse => 'Scan the signed response';
+
+  @override
+  String get vaultScanTheVizorVaultAccountQR =>
+      'Scan the Vizor Vault account QR';
+
+  @override
+  String get vaultScanWithVizorVault => 'Scan with Vizor Vault';
+
+  @override
+  String get vaultScanningPausedStartANewScan =>
+      'Scanning paused. Start a new scan.';
+
+  @override
+  String get vaultScanningStoppedStartANewScan =>
+      'Scanning stopped. Start a new scan.';
+
+  @override
+  String get vaultSelectCamera => 'Select camera';
+
+  @override
+  String get vaultSignerTransactionSigningIsNotAvailable =>
+      'Vizor Vault cannot sign this transaction.';
+
+  @override
+  String get vaultStartNewScan => 'Start new scan';
+
+  @override
+  String get vaultTapConnectAWalletApp => 'Tap Connect wallet.';
+
+  @override
+  String get vaultTheNetworkChangedScanTheAccountQR =>
+      'The network changed. Scan the account QR on Vizor Vault again.';
+
+  @override
+  String get vaultThisAccountIsAlreadyInVizor =>
+      'This account is already in Vizor.';
+
+  @override
+  String get vaultThisAccountSSignerIsUnavailable =>
+      'This account’s signer is unavailable.';
+
+  @override
+  String get vaultThisQRExceedsTheAccountScanLimit =>
+      'This QR exceeds the account scan limit. Start a new scan.';
+
+  @override
+  String get vaultThisWalletNetworkDoesNotSupportVizor =>
+      'This wallet network does not support Vizor Vault.';
+
+  @override
+  String get vaultUpdateVizorToReadThisQR => 'Update Vizor to read this QR.';
+
+  @override
+  String get vaultUseTheSameNetworkInVizorAnd =>
+      'Use the same network in Vizor and Vizor Vault, then scan again.';
+
+  @override
+  String get vaultVizorGetsViewingAccessToThisAccount =>
+      'Vizor gets viewing access to this account\'s activity, amounts and memos. Signing keys stay in Vizor Vault.';
+
+  @override
+  String get vaultVizorVaultWillShowTheSameTransaction =>
+      'Use Vizor Vault to scan this QR. Check the payment details there before signing.';
+
+  @override
+  String get vaultWaitingForTheAccountQR => 'Waiting for the account QR';
+
+  @override
+  String get vaultZcashTestnet => 'Zcash testnet';
+
+  @override
   String get votingActionRetryEligibility => 'Retry eligibility';
 
   @override
@@ -13155,10 +13523,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Votes delivered. You can safely close Vizor';
 
   @override
-  String get votingBallotReplicating =>
-      'Servers received your votes. Keep Vizor open to finish delivery';
-
-  @override
   String get votingBallotDelivering => 'Delivering your responses';
 
   @override
@@ -13167,6 +13531,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get votingBallotPreparing => 'Preparing your ballot';
+
+  @override
+  String get votingBallotReplicating =>
+      'Servers received your votes. Keep Vizor open to finish delivery';
 
   @override
   String get votingBallotWaitingChain => 'Waiting for chain confirmation';
@@ -14118,6 +14486,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get votingStepSigningLedger => 'Signing with Ledger';
 
   @override
+  String get votingStepSigningVault => 'Signing with Vizor Vault';
+
+  @override
   String get votingSubmissionInProgress =>
       'Vote submission is still running. Wait for it to finish before removing an account or resetting the wallet.';
 
@@ -14170,6 +14541,30 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get votingUseSignedBundles => 'Skip and use signed bundles only';
+
+  @override
+  String get votingVaultClosed =>
+      'Vizor Vault signing closed. Retry to continue from the saved signatures.';
+
+  @override
+  String get votingVaultConflict =>
+      'This signature conflicts with saved voting data. Return to voting and check the round.';
+
+  @override
+  String get votingVaultInstructions =>
+      'Check the voting round and voting power in Vizor Vault before signing.';
+
+  @override
+  String get votingVaultRoundName =>
+      'Vizor Vault can’t display this voting round’s name. Choose another round.';
+
+  @override
+  String get votingVaultSaveFailed =>
+      'Couldn’t save the voting signatures. Retry to check which bundles still need signing.';
+
+  @override
+  String get votingVaultSaved =>
+      'You can submit with just the signatures already saved from Vizor Vault.';
 
   @override
   String get votingViewLess => 'View less';
@@ -14470,4 +14865,27 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get windowsUpdateTorRouteUnavailable =>
       'The software updater is not connected to Tor. Retry updates in Settings, or turn off Tor and try again.';
+
+  @override
+  String get zecReceiveVaultConnect => 'Connect Vizor Wallet';
+
+  @override
+  String get zecReceiveVaultKeys => 'Shielded + Quantum-Safe keys';
+
+  @override
+  String zecReceiveVaultScanMobile(String action) {
+    return 'Tap $action, then scan the account QR in Vizor Vault.';
+  }
+
+  @override
+  String get zecReceiveVaultShowQr => 'Show QR';
+
+  @override
+  String zecReceiveVaultShowQrMobile(
+    String connect,
+    String keys,
+    String showQr,
+  ) {
+    return 'Tap $connect, select $keys, then tap $showQr.';
+  }
 }

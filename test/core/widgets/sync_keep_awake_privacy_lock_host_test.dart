@@ -20,7 +20,10 @@ import 'package:zcash_wallet/src/core/platform/device_power.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/sync_keep_awake_interaction_listener.dart';
+import 'package:zcash_wallet/src/core/widgets/mobile/sync_keep_awake_native_host.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/sync_keep_awake_privacy_lock_host.dart';
+import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart';
+import 'package:zcash_wallet/src/services/native_screen_awake.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/passcode_widgets.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/providers/hide_balance_on_unlock_provider.dart';
@@ -105,6 +108,63 @@ const _fingerprintBiometricState = BiometricUnlockState(
 );
 
 void main() {
+  testWidgets(
+    'idle Vault signing locks without sync and resumes after passcode',
+    (tester) async {
+      _setMobileViewport(tester);
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      final awake = <bool>[];
+      const channel = MethodChannel(kNativeScreenAwakeChannelName);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        awake.add(call.arguments['enabled'] as bool);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(
+        _app(
+          syncNotifier: FakeSyncNotifier(_sync(isSyncing: false)),
+          child: SyncKeepAwakeNativeHost(child: _coveredApp(sendFocus: focus)),
+        ),
+      );
+      await _settleInitialSync(tester);
+      expect(awake, isEmpty);
+      final round = showVaultSigningPage(
+        context: tester.element(find.text(_coveredBalance)),
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel round'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final cancel = find.text('Cancel round');
+      expect(awake, [true]);
+      expect(cancel.hitTestable(), findsOneWidget);
+      await tester.pump(kSyncKeepAwakePrivacyIdleTimeout);
+      await tester.pump();
+      expect(find.text('Unlock Vizor'), findsOneWidget);
+      expect(cancel.hitTestable(), findsNothing);
+      expect(awake, [true, false]);
+      await tester.tap(find.text('Unlock Vizor'));
+      await tester.pump();
+      await _enterPasscode(tester, '123456');
+      await tester.pump();
+      expect(cancel.hitTestable(), findsOneWidget);
+      expect(awake, [true, false, true]);
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
+      expect(await round, isNull);
+      expect(awake, [true, false, true, false]);
+      await tester.pump(kSyncKeepAwakePrivacyIdleTimeout);
+      expect(find.text('Unlock Vizor'), findsNothing);
+    },
+  );
+
   testWidgets(
     'accessible actions extend idle time but focus notifications do not',
     (tester) async {

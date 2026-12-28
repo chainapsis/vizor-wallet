@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:zcash_wallet/src/rust/api/vault_voting.dart';
+import 'package:zcash_wallet/src/rust/wallet/vault/qr_transport.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     as frb;
@@ -341,6 +343,12 @@ class _ScriptedStepOutcome {
 /// prove, sign, and run one chain episode. Every outcome carries the plan
 /// with the completed work removed, the way the SDK re-plans after a step.
 class FakeVotingRoundSession implements VotingRoundSession {
+  @override
+  Future<VaultVoting> prepareVaultVoting(
+    List<int> indices,
+    VaultRequestQrProfile profile,
+  ) => throw UnsupportedError('Unexpected native Vault request');
+
   FakeVotingRoundSession({
     required this.driver,
     required this.ctx,

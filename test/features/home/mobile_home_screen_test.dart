@@ -1,6 +1,8 @@
 @Tags(['mobile'])
 library;
 
+import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart'
+    show VaultSigningPage;
 import 'dart:async';
 import '../../support/pool_migration_harness.dart';
 import '../../support/home_initialization_checks.dart';
@@ -357,6 +359,10 @@ Widget _app(
             );
           },
         ),
+      ),
+      GoRoute(
+        path: '/migration/fast/review',
+        builder: (_, _) => const Text('immediate review route'),
       ),
       GoRoute(
         path: '/migration/intro',
@@ -1850,6 +1856,38 @@ void main() {
     expect(find.text('sapling intro route'), findsOneWidget);
   });
 
+  for (final entry in [
+    'mobile_home_ironwood_migration_required_pill',
+    'mobile_home_ironwood_migration_banner',
+  ]) {
+    testWidgets('a final Orchard batch opens Immediate review from $entry', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(393, 852));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        _app(
+          _syncedState(
+            orchardBalance: BigInt.from(500000),
+            ironwoodBalance: BigInt.from(30000000),
+          ),
+          migrationCta: IronwoodHomeMigrationCtaState.start(
+            network: 'main',
+            accountUuid: 'account-1',
+            status: _migrationStatusForPhase(
+              kIronwoodMigrationReadyImmediatePhase,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.byKey(ValueKey(entry)));
+      await tester.pumpAndSettle();
+      expect(find.text('immediate review route'), findsOneWidget);
+    });
+  }
+
   testWidgets('shows the Ironwood home card state without hiding actions', (
     tester,
   ) async {
@@ -3095,6 +3133,51 @@ void main() {
       contains("Earlier public records don't match private recovery"),
     );
     expect(hint.tapToShow, isTrue);
+  });
+
+  testWidgets('Vizor Vault shielding opens the QR signing page', (
+    tester,
+  ) async {
+    final syncNotifier = FakeSyncNotifier(
+      _syncedState(
+        orchardBalance: BigInt.from(1492000000),
+        transparentBalance: BigInt.from(1412000000),
+        canShieldTransparentBalance: true,
+      ),
+    );
+    await tester.pumpWidget(
+      _app(
+        syncNotifier.initialState!,
+        syncNotifier: syncNotifier,
+        accountState: const AccountState(
+          accounts: [
+            AccountInfo(
+              uuid: 'account-1',
+              name: 'Vault',
+              zip32AccountIndex: 0,
+              order: 0,
+              isHardware: true,
+              hardwareSignerKind: HardwareSignerKind.vault,
+            ),
+          ],
+          activeAccountUuid: 'account-1',
+          activeAddress: 'u1homeaddress',
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    // The transparent tray enters when the asynchronous balance arrives.
+    await tester.pump(const Duration(milliseconds: 500));
+
+    await tester.tap(
+      find.byKey(const ValueKey('mobile_home_shield_balance_button')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(VaultSigningPage), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
   });
 
   testWidgets('Ledger shielding returns Home with immediate balance updates', (

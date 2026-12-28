@@ -61,6 +61,7 @@ Future<void> finishPersonalisedAccountSetup(
 }) async {
   final persona = args.persona;
   if (persona == null) throw StateError('Account personalisation is missing.');
+  requireVaultSetupNetwork(ref, args);
   final router = GoRouter.of(ref.context);
   await ref.read(linuxKeyringCoordinatorProvider).runMutation(() async {
     final security = ref.read(appSecurityProvider.notifier);

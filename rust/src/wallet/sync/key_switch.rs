@@ -211,7 +211,7 @@ fn signer(account: &zcash_client_sqlite::wallet::Account) -> Option<HardwareSign
 
 /// The account's spendable notes at old addresses in the Ironwood and the Orchard pool,
 /// largest first, for a transaction at the returned height. `None` before NU9, and for a
-/// Ledger, which can't approve a key switch.
+/// hardware wallet that can't approve a key switch.
 fn old_notes(
     db: &WalletDatabase,
     network: WalletNetwork,
@@ -221,7 +221,8 @@ fn old_notes(
         return Ok(None);
     };
     let owner = db.get_account(account).map_err(|e| e.to_string())?;
-    if owner.as_ref().and_then(signer) == Some(HardwareSignerKind::Ledger) {
+    let signer = owner.as_ref().and_then(signer);
+    if !matches!(signer, None | Some(HardwareSignerKind::Keystone)) {
         return Ok(None);
     }
     let notes = db

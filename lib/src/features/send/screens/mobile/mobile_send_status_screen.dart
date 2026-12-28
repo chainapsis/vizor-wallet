@@ -88,6 +88,9 @@ class _MobileSendStatusScreenState
   Future<SendBroadcastOutcome>? _broadcast;
   bool _canRetryBroadcast = false;
   KeystoneBroadcastArgs? _keystoneRecovery;
+  VaultSignedReview? get _vault => widget.args is VaultSignedReview
+      ? widget.args as VaultSignedReview
+      : null;
   String? _statusMessage;
   String? _error;
   NetworkUpgradeHold? _errorHold;
@@ -127,6 +130,7 @@ class _MobileSendStatusScreenState
           : _proposalRelease,
       // Idempotent in Rust, so no gate on the (optimistic) consumed flag.
       retryRelease: () => discardSendProposal(
+        payment: _vault?.payment,
         syncNotifier: _syncNotifier,
         accountUuid: widget.args.proposalAccountUuid,
         proposalId: widget.args.proposalId,
@@ -146,6 +150,7 @@ class _MobileSendStatusScreenState
   Future<bool> _discardProposalIfNeeded(String logContext) {
     if (_proposalConsumed) return Future<bool>.value(true);
     return _proposalRelease ??= discardSendProposal(
+      payment: _vault?.payment,
       syncNotifier: _syncNotifier,
       accountUuid: widget.args.proposalAccountUuid,
       proposalId: widget.args.proposalId,
@@ -169,8 +174,9 @@ class _MobileSendStatusScreenState
         (_phase == _MobileSendStatusPhase.sending && _broadcast != null)) {
       return;
     }
-    if (_canRetryBroadcast) {
-      _keystoneRecovery = widget.keystone!.forRecoveryRetry();
+    final retry = _canRetryBroadcast;
+    if (retry) {
+      _keystoneRecovery = widget.keystone?.forRecoveryRetry();
     }
     setState(() {
       _phase = _MobileSendStatusPhase.sending;
@@ -183,7 +189,7 @@ class _MobileSendStatusScreenState
     final broadcast = runner(
       ref: ref,
       l10n: context.l10n,
-      args: widget.args,
+      args: retry ? _vault?.forRecoveryRetry() ?? widget.args : widget.args,
       keystone: _keystoneRecovery ?? widget.keystone,
       ledger: widget.ledger,
       confirmSaplingParamsDownload: _confirmSaplingParamsDownload,

@@ -369,13 +369,126 @@ pub(crate) fn get_orchard_migration_immediate_plan(
         .get_target_and_anchor_heights(super::migration::trusted_anchor_confirmations())
         .map_err(|e| format!("Failed to read anchor height: {e}"))?
         .ok_or("Wallet must sync before estimating Immediate migration")?;
-    let orchard_notes =
-        select_spendable_orchard_v2_notes(&db, account_id, anchor_height)?;
-    let input_values = orchard_notes
+    Ok(
+        immediate_migration_batch(&db, network, account_id, target_height, anchor_height)?
+            .map(|(plan, _)| plan),
+    )
+}
+
+/// Review and construction select the same next batch. Never reserve later
+/// batches: each needs its own review and can resume after a partial move.
+fn immediate_migration_batch(
+    db: &WalletDatabase,
+    network: WalletNetwork,
+    account_id: AccountUuid,
+    target_height: TargetHeight,
+    anchor_height: BlockHeight,
+) -> Result<Option<(OrchardMigrationImmediatePlan, Vec<OrchardReceivedNote>)>, String> {
+    use crate::wallet::{
+        keys::HardwareSignerKind,
+        signer_capability::{require, SignerCapability},
+    };
+
+    let account = db
+        .get_account(account_id)
+        .map_err(|e| format!("Read migration account: {e}"))?
+        .ok_or("Account not found")?;
+    let signer = crate::wallet::keys::hardware_signer_kind(account.source());
+    require(signer, SignerCapability::IronwoodMigrationImmediate)?;
+    let limit = super::tx_limits::immediate_orchard_input_limit(
+        cfg!(any(target_os = "ios", target_os = "android")),
+        signer,
+    );
+    let target = BlockHeight::from(target_height);
+    let marginal_fee = crate::wallet::fees::marginal_fee(&network, target);
+    let mut candidates = select_spendable_orchard_v2_notes(db, account_id, anchor_height)?;
+    candidates.sort_by_key(|note| {
+        (
+            std::cmp::Reverse(note.note().value().inner()),
+            *note.internal_note_id(),
+        )
+    });
+    let mut notes = Vec::new();
+    for note in candidates {
+        // The minimum Orchard actions are already paid for. Replacing
+        // padding with a positive input adds value without raising the fee.
+        let incremental_fee = if notes.len() < MIGRATION_ORCHARD_ACTION_COUNT {
+            0
+        } else {
+            marginal_fee
+        };
+        if notes.len() == limit || note.note().value().inner() <= incremental_fee {
+            break;
+        }
+        // The historical snapshot can still contain reserved or pending spends.
+        if db
+            .get_spendable_note(
+                note.txid(),
+                ShieldedPool::Orchard,
+                note.output_index() as u32,
+                target_height,
+                LockFilter::Policy(&LockedInputPolicy::Exclude),
+            )
+            .map_err(|e| format!("Revalidate Immediate migration input: {e}"))?
+            .is_some()
+        {
+            notes.push(note);
+        }
+    }
+    while let Some(plan) = immediate_migration_plan_for_values(
+        network,
+        target,
+        notes.iter().map(|note| note.note().value().inner()),
+    )? {
+        if signer != Some(HardwareSignerKind::Vault)
+            || vault_migration_fits(network, target, &notes, plan.migrated_zatoshi)?
+        {
+            return Ok(Some((plan, notes)));
+        }
+        notes.pop();
+    }
+    Ok(None)
+}
+
+/// An external Orchard spend leaves a sealed output in the compact request.
+/// Change and padding use less space. Ask the same SDK policy as ordinary sends.
+fn vault_migration_fits(
+    network: WalletNetwork,
+    target: BlockHeight,
+    notes: &[OrchardReceivedNote],
+    migrated: u64,
+) -> Result<bool, String> {
+    use vault_core::spend::{CompactSignerView, SpendShape, VarintBytes};
+
+    let (network_id, branch, _) = vault_payment_limit(network, target)?;
+    let orchard_actions = notes.len().max(MIGRATION_ORCHARD_ACTION_COUNT);
+    let actions = orchard_actions + MIGRATION_IRONWOOD_ACTION_COUNT;
+    let sealed = notes
         .iter()
-        .map(|note| note.note_value().map(u64::from).map_err(|e| format!("{e}")))
-        .collect::<Result<Vec<_>, String>>()?;
-    immediate_migration_plan_for_values(network, target_height.into(), input_values)
+        .filter(|note| note.spending_key_scope() == zip32::Scope::External)
+        .count();
+    let amounts = notes
+        .iter()
+        .map(|note| note.note().value().inner())
+        .chain([migrated])
+        .chain(std::iter::repeat_n(0, 2 * actions - notes.len() - 1));
+    let shape = SpendShape {
+        orchard_actions,
+        ironwood_actions: MIGRATION_IRONWOOD_ACTION_COUNT,
+        required_signatures: notes.len(),
+        ..Default::default()
+    };
+    let view = CompactSignerView {
+        actions,
+        recoverable_outputs: actions - sealed,
+        signed_spends: shape.required_signatures,
+        spend_key_paths_cleared: true,
+        amounts: VarintBytes::of(amounts),
+        ..Default::default()
+    };
+    Ok(crate::wallet::vault::signing::policy::admits_one_payment(
+        network_id, branch, shape, view,
+    ))
 }
 
 fn dummy_orchard_merkle_path() -> Result<orchard::tree::MerklePath, String> {

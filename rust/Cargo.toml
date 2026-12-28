@@ -12,11 +12,13 @@ doctest = false
 # The key switch and its demo share this manifest's [patch.crates-io] pins and lockfile.
 [workspace]
 members = ["hw_demo", "key_switch"]
-exclude = ["examples"]
+exclude = ["examples", "vendor"]
 
 [dependencies]
 hw_demo = { path = "hw_demo", optional = true }
 key_switch = { path = "key_switch" }
+vizor-vault-core = { path = "vendor/vault/crates/vizor-vault-core" }
+vizor-vault-protocol = { path = "vendor/vault/crates/vizor-vault-protocol" }
 postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
 blake2s_simd = { version = "1", optional = true }
 polyval = { version = "=0.6.2", features = ["zeroize"] }
@@ -230,6 +232,7 @@ security-framework = { version = "3.7", features = ["OSX_10_15"] }
 hidapi = { version = "2.6.1", default-features = false, features = ["linux-static-hidraw"] }
 
 [dev-dependencies]
+vizor-vault-store = { path = "vendor/vault-host/crates/vizor-vault-store", features = ["test-authorization"] }
 # Structural checks are test-only and never linked into the wallet.
 vizor-rust-bridge-guard = { path = "../tools/rust-bridge-guard" }
 hyper = { version = "1", features = ["server", "http2"] }
@@ -341,8 +344,8 @@ debug = "line-tables-only"
 default = ["bonsai-hardware"]
 # The hardware-wallet key switch demo (rust/hw_demo). Off in every shipped build.
 hw-demo = ["dep:hw_demo"]
-bonsai-hardware = ["bonsai-regtest", "dep:postcard", "dep:blake2s_simd"]
-bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]
+bonsai-hardware = ["bonsai-regtest", "dep:blake2s_simd"]
+bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3", "dep:postcard"]
 # Opt-in gate for `#[ignore]`d live-chain regtest integration binaries so normal
 # `cargo test` / `cargo nextest` skips compiling and linking 10 unused binaries.
 regtest-tests = []
