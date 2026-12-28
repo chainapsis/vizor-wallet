@@ -8149,7 +8149,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get postQuantumPrivateQueriesBody =>
-      '在此之前，开启隐私查询时无法转入或转出保险库。如需立即转移，请先在设置中暂时关闭隐私查询。';
+      '你仍可收款和查看余额。如需立即转移，请先在设置中暂时关闭隐私查询。';
 
   @override
   String get postQuantumPrivateQueriesComing => '即将推出';
@@ -8158,7 +8158,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get postQuantumPrivateQueriesSettings => '打开设置';
 
   @override
-  String get postQuantumPrivateQueriesTitle => '保险库的隐私查询即将推出';
+  String get postQuantumPrivateQueriesTitle => '开启隐私查询时无法转入或转出';
 
   @override
   String get postQuantumProtected => '由 Bonsai 密钥保护';

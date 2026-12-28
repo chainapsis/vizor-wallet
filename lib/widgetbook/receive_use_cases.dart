@@ -110,7 +110,7 @@ class _ReceiveDesktopLiveHarness extends StatefulWidget {
   final ReceiveAddressType type;
   final bool bonsai;
 
-  /// The Post-quantum address refused under Private queries.
+  /// No private query server could load the Post-quantum address.
   final bool privateQueries;
   final TransparentReceiveKind kind;
 
@@ -279,7 +279,7 @@ class _ReceiveMobileHarness extends StatelessWidget {
   final ReceiveAddressType type;
   final bool bonsai;
 
-  /// The Post-quantum address refused under Private queries.
+  /// No private query server could load the Post-quantum address.
   final bool privateQueries;
   final TransparentReceiveKind kind;
 
@@ -444,11 +444,8 @@ class _WidgetbookPrivateQueriesBonsai extends BonsaiReceiveAddressNotifier {
   _WidgetbookPrivateQueriesBonsai(super.accountUuid);
   @override
   AsyncValue<String> build() => AsyncError(
-    StateError(
-      // l10n-ignore: the wallet SDK's refusal, matched rather than shown
-      'private retrieval is required, so PQ transparent addresses are not '
-      'sent to the index',
-    ),
+    // l10n-ignore: Rust's error, matched rather than shown
+    'private post-quantum discovery failed: server unavailable',
     StackTrace.empty,
   );
 }

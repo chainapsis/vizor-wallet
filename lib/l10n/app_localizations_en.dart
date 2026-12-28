@@ -8805,7 +8805,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get postQuantumPrivateQueriesBody =>
-      'Until then, you can’t move funds in or out of the vault while Private queries is on. To move now, turn off Private queries in Settings for a moment.';
+      'You can still receive and see your balance. To move funds now, turn off Private queries in Settings for a moment.';
 
   @override
   String get postQuantumPrivateQueriesComing => 'Coming soon';
@@ -8815,7 +8815,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get postQuantumPrivateQueriesTitle =>
-      'Private queries for the vault are coming';
+      'Can’t move vault funds with Private queries on';
 
   @override
   String get postQuantumProtected => 'Protected by Bonsai keys';

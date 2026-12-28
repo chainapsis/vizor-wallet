@@ -11280,7 +11280,7 @@
   "@postQuantumOpenShort": {
     "description": "Compact Open action beside the Post-quantum balance on mobile Home. Opens the vault."
   },
-  "postQuantumPrivateQueriesBody": "Until then, you can’t move funds in or out of the vault while Private queries is on. To move now, turn off Private queries in Settings for a moment.",
+  "postQuantumPrivateQueriesBody": "You can still receive and see your balance. To move funds now, turn off Private queries in Settings for a moment.",
   "@postQuantumPrivateQueriesBody": {
     "description": "Vault deposit and withdrawal dialog or sheet shown when Private queries blocked the move. Do not tell the user the setting is wrong; offer turning it off only as a way to move now."
   },
@@ -11292,7 +11292,7 @@
   "@postQuantumPrivateQueriesSettings": {
     "description": "Primary button in the vault Private queries dialog: opens Settings at the Private queries row."
   },
-  "postQuantumPrivateQueriesTitle": "Private queries for the vault are coming",
+  "postQuantumPrivateQueriesTitle": "Can’t move vault funds with Private queries on",
   "@postQuantumPrivateQueriesTitle": {
     "description": "Title of the vault dialog or sheet shown when Private queries blocked a deposit or withdrawal."
   },

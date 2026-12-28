@@ -14441,7 +14441,7 @@ abstract class AppLocalizations {
   /// Vault deposit and withdrawal dialog or sheet shown when Private queries blocked the move. Do not tell the user the setting is wrong; offer turning it off only as a way to move now.
   ///
   /// In en, this message translates to:
-  /// **'Until then, you can’t move funds in or out of the vault while Private queries is on. To move now, turn off Private queries in Settings for a moment.'**
+  /// **'You can still receive and see your balance. To move funds now, turn off Private queries in Settings for a moment.'**
   String get postQuantumPrivateQueriesBody;
 
   /// Small badge above the title of the vault Private queries dialog or sheet. Two or three words.
@@ -14459,7 +14459,7 @@ abstract class AppLocalizations {
   /// Title of the vault dialog or sheet shown when Private queries blocked a deposit or withdrawal.
   ///
   /// In en, this message translates to:
-  /// **'Private queries for the vault are coming'**
+  /// **'Can’t move vault funds with Private queries on'**
   String get postQuantumPrivateQueriesTitle;
 
   /// Post-quantum vault: postQuantumProtected. Figma-authored UI copy.

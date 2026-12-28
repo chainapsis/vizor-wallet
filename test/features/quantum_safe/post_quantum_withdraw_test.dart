@@ -993,7 +993,7 @@ void withdrawTests() {
       await tester.pumpAndSettle();
       // Explained once in a dialog, not as an amount notice.
       expect(
-        find.text('Private queries for the vault are coming'),
+        find.text('Can’t move vault funds with Private queries on'),
         findsOneWidget,
       );
       expect(amountView(tester).notice, isNull);

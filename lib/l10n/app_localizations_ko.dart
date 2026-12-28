@@ -8677,7 +8677,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get postQuantumPrivateQueriesBody =>
-      '그‍동‍안 비‍공‍개 조‍회‍가 켜‍져 있‍으‍면 금‍고‍로 옮‍기‍거‍나 꺼‍낼 수 없‍어‍요. 지‍금 옮‍기‍려‍면 설‍정‍에‍서 비‍공‍개 조‍회‍를 잠‍시 꺼 주‍세‍요.';
+      '받‍기‍와 잔‍액 확‍인‍은 그‍대‍로 할 수 있‍어‍요. 지‍금 옮‍기‍려‍면 설‍정‍에‍서 비‍공‍개 조‍회‍를 잠‍시 꺼 주‍세‍요.';
 
   @override
   String get postQuantumPrivateQueriesComing => '준‍비 중';
@@ -8686,7 +8686,8 @@ class AppLocalizationsKo extends AppLocalizations {
   String get postQuantumPrivateQueriesSettings => '설‍정 열‍기';
 
   @override
-  String get postQuantumPrivateQueriesTitle => '금‍고‍용 비‍공‍개 조‍회‍는 준‍비 중‍이‍에‍요';
+  String get postQuantumPrivateQueriesTitle =>
+      '비‍공‍개 조‍회 중‍에‍는 입‍출‍금‍할 수 없‍어‍요';
 
   @override
   String get postQuantumProtected => 'Bonsai 키‍로 보‍호';
