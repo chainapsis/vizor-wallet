@@ -1,20 +1,16 @@
 #!/usr/bin/env python3
-"""Bootstrap or replace the runtime SDK and test signer from an approved immutable Git commit."""
+"""Refresh the Vault SDK, test signer, E2E pins and Wallet fixtures together."""
 import argparse
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
-from vault_lock_drift import ALLOWLIST, check_lock_drift, report_peer_pin
-from verify_vault_sdk import (checked_path, digest, expand_manifest,
-                              git_files, host_files, package_fields, source_paths,
-                              PAIR_SCHEMA, verify_pair, verify_recorded_pair, workspace_dependencies)
+from verify_vault_sdk import (CRATES, FILES, INVENTORY, PINS, ROOT, checked_path, git_files,
+                              inventory, verify)
 
 
-ROOT = Path(__file__).resolve().parents[1]
 PARITY_SCRIPT = "scripts/check-wallet-parity.py"
 
 
@@ -22,7 +18,7 @@ PARITY_SCRIPT = "scripts/check-wallet-parity.py"
 VAULT_INPUTS = (PARITY_SCRIPT, "fixtures/support-matrix/v1.json", "docs/wallet-parity.json")
 WALLET_INPUTS = ("test/fixtures/signer_capabilities.json", "rust/src/wallet/signer_capability.rs",
                  "rust/src/wallet/vault/support_matrix.rs", "rust/src/wallet/sync/send.rs",
-                 "rust/vendor/vault-host/fixtures/support-matrix/v1.json")
+                 "rust/src/wallet/vault/fixtures/support-matrix/v1.json")
 PARITY_TIMEOUT = 60
 
 # Wallet's own code, run first in the sandboxed interpreter. It installs an audit
@@ -148,94 +144,84 @@ def check_wallet_parity(source_repo, revision, wallet_repo, wallet_commit):
         raise ValueError("Vault and Wallet capability parity differs:\n  " + "\n  ".join(found))
 
 
-def update(vendor, source_repo, revision, scratch, wallet_base, allowlist=ALLOWLIST,
-           *, wallet_repo=ROOT, wallet_commit=None):
-    vendor = Path(vendor)
-    if vendor.is_symlink():
-        raise ValueError("SDK symlink is not supported")
-    # Swap only the dedicated two-snapshot directory, never unrelated vendor files.
-    if vendor.exists() and set(vendor.iterdir()) != {vendor / "vault", vendor / "vault-host"}:
-        raise ValueError("Unexpected vendor directory contents")
-    exists = vendor.exists()
-    if exists:
-        verify_recorded_pair(vendor / "vault")
-    paths = source_paths(git_files(source_repo, revision))
-    source = git_files(source_repo, revision, paths | {"Cargo.toml", "Cargo.lock"})
-    report_peer_pin(revision, source_repo)
-    # Gate before anything is staged or swapped.
-    check_lock_drift(source.pop("Cargo.lock").decode(),
-                     (vendor.parent / "Cargo.lock").read_text(), allowlist)
-    if wallet_commit is None:
-        wallet_commit = subprocess.check_output(
-            ["git", "-C", str(wallet_repo), "rev-parse", "HEAD"], text=True).strip()
-    check_wallet_parity(source_repo, revision, wallet_repo, wallet_commit)
-    cargo = source.pop("Cargo.toml").decode()
-    fields, dependencies = package_fields(cargo), workspace_dependencies(cargo)
-    planned, records = {}, {}
-    for path in sorted(paths):
-        raw = source[path]
-        manifest = path in ("crates/vizor-vault-core/Cargo.toml", "crates/vizor-vault-protocol/Cargo.toml")
-        data = expand_manifest(raw, fields, dependencies) if manifest else raw
-        planned[path] = data
-        records[path] = {"bytes": len(data), "sha256": digest(data),
-                         "source_sha256": digest(raw),
-                         "transform": "standalone-package-fields" if manifest else "identity"}
-    provenance = {"schema": "vizor.offline-validation-snapshot.v2",
-                  "selection": "runtime",
-                  "source_repository": "chainapsis/vizor-vault",
-                  "source_revision": revision,
-                  "source_tree": subprocess.check_output(
-                      ["git", "-C", str(source_repo), "rev-parse", revision + "^{tree}"], text=True).strip(),
-                  "declared_license": fields["license"], "package_fields": fields, "files": records}
-    host = host_files(source_repo, revision, fields)
-    pair = {"schema": PAIR_SCHEMA, "wallet_base": wallet_base,
-            "source_repository": provenance["source_repository"], "source_revision": revision,
-            "host_sha256": {path: digest(data) for path, data in sorted(host.items())}}
-    scratch.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="vault-sdk-update-", dir=scratch) as temporary:
-        temporary = Path(temporary)
-        staged = temporary / "next"
-        for name, files in (("vault", planned), ("vault-host", host)):
-            for path, data in files.items():
-                destination = checked_path(staged / name, path)
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                destination.write_bytes(data)
-        for name, record in (("PROVENANCE.json", provenance), ("PAIRING.json", pair)):
-            (staged / "vault" / name).write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
-        if exists:
-            readme = vendor / "vault-host/README.md"
-            if readme.is_file():
-                (staged / "vault-host/README.md").write_bytes(readme.read_bytes())
-        verify_pair(staged / "vault", source_repo, revision)
-        vendor.parent.mkdir(parents=True, exist_ok=True)
-        previous = temporary / "previous"
-        if exists:
-            os.replace(vendor, previous)
+MANAGED = ("rust/Cargo.toml", "rust/Cargo.lock", *PINS, INVENTORY, *FILES)
+
+
+def require_clean(wallet, base):
+    head = subprocess.check_output(["git", "-C", wallet, "rev-parse", "HEAD"], text=True).strip()
+    if head != base:
+        raise ValueError("--wallet-base must be the full current Wallet HEAD")
+    if subprocess.run(["git", "-C", wallet, "diff", "--quiet", "HEAD", "--", *MANAGED]).returncode:
+        raise ValueError("Commit or restore local SDK, lock or fixture edits before refreshing")
+
+
+def resolve_lock(wallet, staged):
+    # Resolve against the existing lock without touching Wallet or building any code.
+    # Cargo also needs the path dependency and a target for each package.
+    for crate in ("rust", "tools/rust-bridge-guard"):
+        lib = staged / crate / "src/lib.rs"
+        lib.parent.mkdir(parents=True, exist_ok=True)
+        lib.touch()
+    guard = "tools/rust-bridge-guard/Cargo.toml"
+    (staged / guard).write_bytes((wallet / guard).read_bytes())
+    subprocess.run(["cargo", "tree", "--depth", "0"], cwd=staged / "rust",
+                   stdout=subprocess.DEVNULL, check=True)
+
+
+def replace_pins(data, keys, current, revision):
+    """Edit only the inline SDK entries or commit lines, preserving comments and line endings."""
+    lines = data.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        if line.partition(b"=")[0].strip().decode() in keys:
+            lines[index] = line.replace(current.encode(), revision.encode(), 1)
+    return b"".join(lines)
+
+
+def update(wallet, source_repo, revision, wallet_base):
+    require_clean(wallet, wallet_base)
+    current = verify(wallet)
+    check_wallet_parity(source_repo, revision, wallet, wallet_base)
+    source = git_files(source_repo, revision, FILES.values())
+    files = {path: source[remote] for path, remote in FILES.items()}
+    files[INVENTORY] = (json.dumps(inventory(revision, files), indent=2, sort_keys=True) + "\n").encode()
+    before = {path: checked_path(wallet, path).read_bytes() for path in MANAGED}
+    files["rust/Cargo.lock"] = before["rust/Cargo.lock"]
+    files["rust/Cargo.toml"] = replace_pins(before["rust/Cargo.toml"], CRATES, current, revision)
+    for path in PINS:
+        files[path] = replace_pins(before[path], {"commit"}, current, revision)
+
+    with tempfile.TemporaryDirectory(prefix="vault-sdk-") as directory:
+        staged = Path(directory)
+        for path, data in files.items():
+            target = staged / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        resolve_lock(wallet, staged)
+        verify(staged, source_repo, revision)
+        require_clean(wallet, wallet_base)
+        written = []
         try:
-            os.replace(staged, vendor)
+            for path, old in before.items():
+                data = (staged / path).read_bytes()
+                if old != data:
+                    target = checked_path(wallet, path)
+                    written.append(path)
+                    target.write_bytes(data)
         except BaseException:
-            if exists:
-                os.replace(previous, vendor)
+            for path in reversed(written):
+                (wallet / path).write_bytes(before[path])
             raise
-    return provenance, pair
+    return revision
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-repo", required=True, type=Path)
-    parser.add_argument("--revision", required=True, help="Full approved commit SHA; never a branch")
-    parser.add_argument("--wallet-base", required=True, help="Full Wallet commit used for the pairing")
+    parser.add_argument("--revision", required=True, help="Full approved Vault commit SHA")
+    parser.add_argument("--wallet-base", required=True, help="Full current Wallet commit SHA")
     args = parser.parse_args()
-    base = subprocess.check_output(
-        ["git", "-C", str(ROOT), "rev-parse", "--verify", "--end-of-options",
-         args.wallet_base + "^{commit}"], text=True).strip()
-    if base != args.wallet_base:
-        parser.error("--wallet-base must be a full Wallet commit SHA")
-    provenance, pair = update(ROOT / "rust/vendor", args.source_repo, args.revision,
-                              ROOT / "artifacts/vault-sdk-update", args.wallet_base)
-    print(json.dumps({"source_revision": provenance["source_revision"],
-                      "host_files": len(pair["host_sha256"]),
-                      "files": len(provenance["files"])}, indent=2))
+    update(ROOT, args.source_repo, args.revision, args.wallet_base)
+    print(f"Updated Vault SDK to {args.revision}")
 
 
 if __name__ == "__main__":
