@@ -14372,35 +14372,11 @@ abstract class AppLocalizations {
   /// **'There\'s nothing to migrate from {from} right now.'**
   String poolMigrationNothing(String from);
 
-  /// [security] Under poolMigrationPrivateTitle on the migration review.
+  /// [security] Note on the migration review, only when funds leave an older pool. {amount} is what leaves it and includes the ticker, which can be less than the whole move. {pool} is the pool's name, Orchard or Sapling.
   ///
   /// In en, this message translates to:
-  /// **'Only the fee and the time of the move are visible on the blockchain.'**
-  String get poolMigrationPrivateBody;
-
-  /// [security] Title of the review's note when the migration makes no amount public. Pairs with poolMigrationPublicTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'The amount you move stays private'**
-  String get poolMigrationPrivateTitle;
-
-  /// [security] Privacy note on the migration review, for one transaction. {amount} includes the ticker.
-  ///
-  /// In en, this message translates to:
-  /// **'{amount} and the time of the move are visible on the blockchain and may be linked to your wallet.'**
-  String poolMigrationPublicBody(String amount);
-
-  /// [security] Privacy note on the migration review when the move takes several transactions. {count} is the number of transactions.
-  ///
-  /// In en, this message translates to:
-  /// **'The amounts and times of {count} transactions are visible on the blockchain and may be linked to your wallet.'**
-  String poolMigrationPublicBodyMany(String count);
-
-  /// [security] Heading of the privacy note on the migration review.
-  ///
-  /// In en, this message translates to:
-  /// **'The amount you move is public'**
-  String get poolMigrationPublicTitle;
+  /// **'{amount} leaves the {pool} pool, so that amount is public.'**
+  String poolMigrationPublicNote(String amount, String pool);
 
   /// [security] Message on the migration review when a transaction was made but it is unknown whether the network has it. The wallet sends it again by itself.
   ///

@@ -8113,23 +8113,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get poolMigrationPrivateBody => '区块链上只会显示手续费和迁移时间。';
-
-  @override
-  String get poolMigrationPrivateTitle => '迁移金额不会公开';
-
-  @override
-  String poolMigrationPublicBody(String amount) {
-    return '$amount 和迁移时间会显示在区块链上，可能与你的钱包关联。';
+  String poolMigrationPublicNote(String amount, String pool) {
+    return '$amount 会离开 $pool 资金池，因此这笔金额会公开。';
   }
-
-  @override
-  String poolMigrationPublicBodyMany(String count) {
-    return '$count 笔交易的金额和时间会显示在区块链上，可能与你的钱包关联。';
-  }
-
-  @override
-  String get poolMigrationPublicTitle => '迁移金额会公开';
 
   @override
   String get poolMigrationQueued => '尚未确认，Vizor 会继续尝试。';

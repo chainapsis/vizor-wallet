@@ -99,7 +99,6 @@ class PoolMigrationReview {
     required this.amount,
     required this.fee,
     required this.completion,
-    required this.tradeoffTitle,
     required this.tradeoff,
     required this.message,
     required this.step,
@@ -111,9 +110,8 @@ class PoolMigrationReview {
   final String fee;
   final String completion;
 
-  /// What the move gives away, if anything.
-  final String tradeoffTitle;
-  final String tradeoff;
+  /// What the move makes public, or null when it is no amount.
+  final String? tradeoff;
 
   /// Why the move cannot go on, or null.
   final String? message;
@@ -171,7 +169,6 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       syncProvider.select((sync) => sync.value?.chainTipHeight ?? 0),
     );
     final total = plan?.batches.length ?? 0;
-    final private = plan != null && !empty && plan.publicZatoshi == BigInt.zero;
     final action = stuck || empty
         ? PoolMigrationAction.leave
         : unreadable
@@ -191,17 +188,11 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         l10n,
         ref.watch(blockSpacingProvider).fromTip(tip),
       ),
-      tradeoffTitle: private
-          ? l10n.poolMigrationPrivateTitle
-          : l10n.poolMigrationPublicTitle,
-      tradeoff: private
-          ? l10n.poolMigrationPrivateBody
-          : total > 1
-          ? l10n.poolMigrationPublicBodyMany('$total')
-          : l10n.poolMigrationPublicBody(
-              plan == null || empty
-                  ? placeholder
-                  : poolMigrationAmountText(ref, plan.publicZatoshi),
+      tradeoff: plan == null || plan.publicZatoshi == BigInt.zero
+          ? null
+          : l10n.poolMigrationPublicNote(
+              poolMigrationAmountText(ref, plan.publicZatoshi),
+              crossing.publicPool,
             ),
       message: switch (phase) {
         PoolMigrationPhase.queued => l10n.poolMigrationQueued,

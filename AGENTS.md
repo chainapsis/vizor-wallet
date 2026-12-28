@@ -1479,8 +1479,9 @@ change. The subsections below this list carry the detailed rules.
   and its right side ends the flow (`PoolMigrationArrival`).
 - The introduction says what is happening in a heading, one line and one
   paragraph. After it the screens show state, not explanations.
-- A note on what a move makes public names the facts (the amount, the time) on
-  the inverse card: dark on a light page, light on a dark one.
+- A note on what a move makes public is one line on the inverse card (dark on a
+  light page, light on a dark one) with the amount and the pool it leaves. A
+  move that makes no amount public shows no note.
 
 **Surfaces, cards and lists**
 

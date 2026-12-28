@@ -230,7 +230,6 @@ class _ImmediateReviewLayout extends StatelessWidget {
     required this.amount,
     required this.fee,
     required this.completion,
-    required this.tradeoffTitle,
     required this.tradeoff,
     required this.message,
     required this.backLabel,
@@ -240,6 +239,7 @@ class _ImmediateReviewLayout extends StatelessWidget {
     required this.warns,
     required this.busy,
     required this.onConfirm,
+    this.tradeoffTitle,
     this.tradeoffNote = '',
     super.key,
   });
@@ -248,9 +248,9 @@ class _ImmediateReviewLayout extends StatelessWidget {
   final String fee;
   final String completion;
 
-  /// What the move gives away. The highlighted words stand out in it.
-  final String tradeoffTitle;
-  final String tradeoff;
+  /// What the move gives away, if anything. The highlighted words stand out in it.
+  final String? tradeoffTitle;
+  final String? tradeoff;
 
   /// Follows [tradeoff], on a line of its own.
   final String tradeoffNote;
@@ -272,6 +272,8 @@ class _ImmediateReviewLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final tradeoffTitle = this.tradeoffTitle;
+    final tradeoff = this.tradeoff;
     final message = this.message;
     final backLabel = this.backLabel;
     return SizedBox(
@@ -323,52 +325,55 @@ class _ImmediateReviewLayout extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colors.background.inverse,
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 22, 16, 22),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        AppIcon(
-                          AppIcons.transparentBalance,
-                          size: 20,
-                          color: colors.text.inverse,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                tradeoffTitle,
-                                style: AppTypography.bodyMediumStrong.copyWith(
-                                  color: colors.text.inverse,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text.rich(
-                                TextSpan(
-                                  children: [
-                                    ..._tradeoffSpans(context, tradeoff),
-                                    TextSpan(text: tradeoffNote),
-                                  ],
-                                ),
-                                style: AppTypography.bodyMedium.copyWith(
-                                  color: colors.text.inverse,
-                                ),
-                              ),
-                            ],
+                if (tradeoff != null) ...[
+                  const SizedBox(height: 16),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: colors.background.inverse,
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 22, 16, 22),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          AppIcon(
+                            AppIcons.transparentBalance,
+                            size: 20,
+                            color: colors.text.inverse,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (tradeoffTitle != null) ...[
+                                  Text(
+                                    tradeoffTitle,
+                                    style: AppTypography.bodyMediumStrong
+                                        .copyWith(color: colors.text.inverse),
+                                  ),
+                                  const SizedBox(height: 8),
+                                ],
+                                Text.rich(
+                                  TextSpan(
+                                    children: [
+                                      ..._tradeoffSpans(context, tradeoff),
+                                      TextSpan(text: tradeoffNote),
+                                    ],
+                                  ),
+                                  style: AppTypography.bodyMedium.copyWith(
+                                    color: colors.text.inverse,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
+                ],
                 if (message != null) ...[
                   const SizedBox(height: 12),
                   Text(

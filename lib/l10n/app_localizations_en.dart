@@ -8770,24 +8770,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get poolMigrationPrivateBody =>
-      'Only the fee and the time of the move are visible on the blockchain.';
-
-  @override
-  String get poolMigrationPrivateTitle => 'The amount you move stays private';
-
-  @override
-  String poolMigrationPublicBody(String amount) {
-    return '$amount and the time of the move are visible on the blockchain and may be linked to your wallet.';
+  String poolMigrationPublicNote(String amount, String pool) {
+    return '$amount leaves the $pool pool, so that amount is public.';
   }
-
-  @override
-  String poolMigrationPublicBodyMany(String count) {
-    return 'The amounts and times of $count transactions are visible on the blockchain and may be linked to your wallet.';
-  }
-
-  @override
-  String get poolMigrationPublicTitle => 'The amount you move is public';
 
   @override
   String get poolMigrationQueued =>

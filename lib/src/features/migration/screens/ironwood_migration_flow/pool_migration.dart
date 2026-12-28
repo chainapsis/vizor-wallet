@@ -182,7 +182,6 @@ class _PoolMigrationReviewScreenState
         amount: review.amount,
         fee: review.fee,
         completion: review.completion,
-        tradeoffTitle: review.tradeoffTitle,
         tradeoff: review.tradeoff,
         message: review.message,
         backLabel: stuck ? null : l10n.commonBack,

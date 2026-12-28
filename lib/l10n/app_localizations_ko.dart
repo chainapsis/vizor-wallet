@@ -8642,23 +8642,9 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get poolMigrationPrivateBody => '수‍수‍료‍와 옮‍긴 시‍점‍만 블‍록‍체‍인‍에 보‍여‍요.';
-
-  @override
-  String get poolMigrationPrivateTitle => '옮‍기‍는 금‍액‍은 공‍개‍되‍지 않‍아‍요';
-
-  @override
-  String poolMigrationPublicBody(String amount) {
-    return '$amount‍와 옮‍긴 시‍점‍이 블‍록‍체‍인‍에 보‍여, 내 지‍갑‍과 연‍결‍될 수 있‍어‍요.';
+  String poolMigrationPublicNote(String amount, String pool) {
+    return '$amount‍가 $pool 풀‍에‍서 나‍가‍기 때‍문‍에 이 금‍액‍은 공‍개‍돼‍요.';
   }
-
-  @override
-  String poolMigrationPublicBodyMany(String count) {
-    return '거‍래 $count‍건‍의 금‍액‍과 시‍점‍이 블‍록‍체‍인‍에 보‍여, 내 지‍갑‍과 연‍결‍될 수 있‍어‍요.';
-  }
-
-  @override
-  String get poolMigrationPublicTitle => '옮‍기‍는 금‍액‍이 공‍개‍돼‍요';
 
   @override
   String get poolMigrationQueued =>

@@ -6,6 +6,8 @@ import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/features/send/widgets/sapling_params_prompt.dart';
+import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
+import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
 import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
@@ -16,6 +18,20 @@ import '../../support/widget_test_viewport.dart';
 const _crossing = poolMigrationTestCrossing;
 
 class _Payment extends Fake implements VaultPayment {}
+
+/// A move of 3.50 ZEC, of which [public] zatoshis leave another pool.
+PoolMigrationPlan _planLeaving(int public) => PoolMigrationPlan(
+  crossing: _crossing,
+  accountUuid: 'account',
+  batches: [
+    rust_pool.PoolMigrationBatch(
+      inputZatoshi: BigInt.from(350000000),
+      feeZatoshi: BigInt.from(188000),
+      noteCount: 2,
+      publicZatoshi: BigInt.from(public),
+    ),
+  ],
+);
 
 void main() {
   final rust = PoolMigrationRustApi();
@@ -225,11 +241,32 @@ void main() {
 
     testWidgets('says what one transaction makes public', (tester) async {
       await pump(tester, location: _crossing.reviewRoute);
-      expect(find.text('The amount you move is public'), findsOneWidget);
       expect(
-        find.textContaining('3.00 ZEC and the time of the move'),
+        find.text(
+          '3.00 ZEC leaves the Sapling pool, so that amount is public.',
+        ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('names only the amount that leaves another pool', (
+      tester,
+    ) async {
+      harness.plan = _planLeaving(150000000);
+      await pump(tester, location: _crossing.reviewRoute);
+      expect(
+        find.text(
+          '1.50 ZEC leaves the Sapling pool, so that amount is public.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('has no note when no amount becomes public', (tester) async {
+      harness.plan = _planLeaving(0);
+      await pump(tester, location: _crossing.reviewRoute);
+      expect(find.text('3.49812 ZEC'), findsOneWidget);
+      expect(find.textContaining('is public'), findsNothing);
     });
 
     testWidgets('shows which transaction it is on', (tester) async {
@@ -239,10 +276,6 @@ void main() {
           PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
         ];
       await approve(tester);
-      expect(
-        find.textContaining('amounts and times of 3 transactions'),
-        findsOneWidget,
-      );
       expect(find.text('Authorising… 2/3'), findsOneWidget);
       expect(tester.widget<AppButton>(confirm).onPressed, isNull);
     });

@@ -11223,35 +11223,17 @@
       }
     }
   },
-  "poolMigrationPrivateBody": "Only the fee and the time of the move are visible on the blockchain.",
-  "@poolMigrationPrivateBody": {
-    "description": "[security] Under poolMigrationPrivateTitle on the migration review."
-  },
-  "poolMigrationPrivateTitle": "The amount you move stays private",
-  "@poolMigrationPrivateTitle": {
-    "description": "[security] Title of the review's note when the migration makes no amount public. Pairs with poolMigrationPublicTitle."
-  },
-  "poolMigrationPublicBody": "{amount} and the time of the move are visible on the blockchain and may be linked to your wallet.",
-  "@poolMigrationPublicBody": {
-    "description": "[security] Privacy note on the migration review, for one transaction. {amount} includes the ticker.",
+  "poolMigrationPublicNote": "{amount} leaves the {pool} pool, so that amount is public.",
+  "@poolMigrationPublicNote": {
+    "description": "[security] Note on the migration review, only when funds leave an older pool. {amount} is what leaves it and includes the ticker, which can be less than the whole move. {pool} is the pool's name, Orchard or Sapling.",
     "placeholders": {
       "amount": {
         "type": "String"
-      }
-    }
-  },
-  "poolMigrationPublicBodyMany": "The amounts and times of {count} transactions are visible on the blockchain and may be linked to your wallet.",
-  "@poolMigrationPublicBodyMany": {
-    "description": "[security] Privacy note on the migration review when the move takes several transactions. {count} is the number of transactions.",
-    "placeholders": {
-      "count": {
+      },
+      "pool": {
         "type": "String"
       }
     }
-  },
-  "poolMigrationPublicTitle": "The amount you move is public",
-  "@poolMigrationPublicTitle": {
-    "description": "[security] Heading of the privacy note on the migration review."
   },
   "poolMigrationQueued": "Not confirmed yet. Vizor will keep trying.",
   "@poolMigrationQueued": {

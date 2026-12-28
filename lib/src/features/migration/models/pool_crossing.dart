@@ -117,6 +117,12 @@ enum PoolCrossing {
     oldKeysToNewKeys => l10n.keySwitchFrom,
   };
 
+  /// The pool whose funds this move makes public as they leave it.
+  String get publicPool => switch (this) {
+    saplingToIronwood => 'Sapling', // l10n-ignore: product name
+    oldKeysToNewKeys => 'Orchard', // l10n-ignore: product name
+  };
+
   /// The two sides of the diagram.
   ({String source, String destination}) sides(AppLocalizations l10n) =>
       switch (this) {
