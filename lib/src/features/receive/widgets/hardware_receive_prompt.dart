@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/untranslated_details.dart';
+import '../../../core/widgets/vault_app_icon.dart';
 import '../../../providers/account_models.dart';
 import '../../../providers/quantum_safe_discovery_provider.dart';
 import '../../../providers/receive_address_provider.dart';
@@ -67,6 +68,8 @@ class HardwareReceivePrompt {
     );
   }
 
+  bool get needsVaultKey =>
+      signer == HardwareSignerKind.vault && error is VaultQuantumSafeKeyRequired;
   bool get _ledger => signer == HardwareSignerKind.ledger;
   bool get syncing => error is HardwareAddressSyncPending;
   bool get _busy => _ledger && (retry == null || syncing);
@@ -76,12 +79,15 @@ class HardwareReceivePrompt {
 
   String title(AppLocalizations l) => syncing
       ? l.receiveSyncingAddress
+      : needsVaultKey
+      ? l.receiveVaultKeyTitle
       : _setup
       ? l.keystoneBonsaiAddressTitle
       : l.receiveHardwareErrorTitle;
 
   String message(AppLocalizations l, WidgetRef ref) {
     if (syncing) return '';
+    if (needsVaultKey) return l.receiveVaultKeyBody;
     if (_setup) {
       return _ledger ? l.receivePrepareLedgerBody : l.keystoneBonsaiAddressBody;
     }
@@ -114,11 +120,13 @@ class HardwareReceivePrompt {
       key: const ValueKey('receive_hardware_placeholder'),
       painter: _PlaceholderGrid(color, dots: _ledger),
       child: Center(
-        child: AppIcon(
-          _setup ? signer.icon : AppIcons.warningCircle,
-          size: _setup ? 52 : 44,
-          color: color,
-        ),
+        child: needsVaultKey
+            ? const VaultAppIcon(size: 52)
+            : AppIcon(
+                _setup ? signer.icon : AppIcons.warningCircle,
+                size: _setup ? 52 : 44,
+                color: color,
+              ),
       ),
     );
   }

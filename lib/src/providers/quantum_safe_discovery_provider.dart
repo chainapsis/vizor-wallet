@@ -12,6 +12,7 @@ import '../features/send/services/quantum_safe_operation_lifecycle.dart';
 import '../rust/api/ledger.dart' as rust_ledger;
 import '../features/quantum_safe/post_quantum_native.dart' as rust_sync;
 import 'account_provider.dart';
+import 'enhance_pir_provider.dart';
 import 'app_security_provider.dart';
 import 'rpc_endpoint_failover_provider.dart';
 import 'rpc_endpoint_provider.dart';
@@ -34,6 +35,10 @@ final quantumSafeDiscoveryRevisionProvider =
       QuantumSafeDiscoveryRevision.new,
     );
 
+class VaultQuantumSafeKeyRequired implements Exception {
+  const VaultQuantumSafeKeyRequired();
+}
+
 /// Discovery for a Keystone account stopped for receiver keys only the device
 /// can provide. See `shareKeystoneBonsaiKeys`.
 class KeystoneBonsaiKeysNeeded implements Exception {
@@ -53,10 +58,21 @@ class QuantumSafeDiscovery {
   final Ref ref;
   final _inFlight = <(String, int, String, String, bool), Future<void>>{};
 
+  // Rust asks the public index or the private query server by the setting in
+  // effect. While that changes, nothing starts, joins an existing operation or
+  // refills keys, so a public query can't follow the choice of private ones.
+  bool get _settingChanging =>
+      ref.read(enhancePirTransitionProvider) == EnhancePirTransition.changing;
+
+  StateError _paused() => StateError(
+    'Quantum-Safe discovery is paused while Private queries changes.',
+  );
+
   Future<void> refresh(
     String accountUuid, {
     HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
   }) {
+    if (_settingChanging) return Future.error(_paused());
     rust_sync.ensurePostQuantumBackendAvailable();
     final store = ref.read(linuxSecretOperationStoreProvider);
     final generation = store.authenticationGeneration;
@@ -100,6 +116,7 @@ class QuantumSafeDiscovery {
       if (!current()) {
         throw StateError('Unlock the wallet to discover Quantum-Safe funds.');
       }
+      if (_settingChanging) throw _paused();
     }
 
     check();
@@ -128,6 +145,10 @@ class QuantumSafeDiscovery {
       accountUuid: accountUuid,
     );
     checkEndpoint();
+    if (!ready &&
+        ref.read(accountProvider).value?.activeAccount?.isVaultSigner == true) {
+      throw const VaultQuantumSafeKeyRequired();
+    }
     if (ref.read(accountProvider).value?.activeAccount?.isLedger == true) {
       // Background discovery can consume stored public keys only.
       if (ready) {

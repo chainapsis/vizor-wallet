@@ -30,11 +30,20 @@ pub(super) fn destination(
                 .orchard()
                 .copied()
                 .ok_or("This path requires an Ironwood receiver")?;
+            let account = db
+                .get_account(id)
+                .map_err(error)?
+                .ok_or("Account not found")?;
+            let key = account
+                .ufvk()
+                .and_then(|k| k.orchard())
+                .ok_or("The account has no Ironwood viewing key")?;
             Ok(Destination::Ironwood {
                 network: bonsai_network().network_type(),
                 address,
-                ovk: Some(fvk(db, id)?.to_ovk(Scope::External)),
-                user_address: Some(a.to_zcash_address(bonsai_network().network_type())),
+                ovk: Some(key.to_ovk(Scope::External)),
+                // As typed. Encoding `a` again can yield another string.
+                user_address: Some(to.parse().map_err(|e| format!("Invalid address: {e}"))?),
             })
         }
         _ => Err("Unsupported cross-pool recipient".into()),
@@ -86,7 +95,6 @@ fn ironwood_coins(
     id: AccountUuid,
     height: BlockHeight,
 ) -> Result<(Vec<SelectedCoin>, Change), String> {
-    account(db, id)?;
     let policy = crate::wallet::confirmations_policy();
     let fvk = fvk(db, id)?;
     let notes = db
@@ -179,6 +187,9 @@ fn quote_payment(
     }
     // Only Ironwood notes fund this quote. Proposals still require a current
     // PQ index before checking ownership and reserving any inputs.
+    if keys::get_verified_vault_signing_account(path, bonsai_network(), uuid)?.is_none() {
+        account(&db, id)?;
+    }
     let (coins, change) = ironwood_coins(&mut db, id, height)?;
     let device = Device::of(&db, id)?;
     let fee = rule(height)?;
@@ -248,11 +259,20 @@ pub(crate) fn propose(
         schema(path)?;
         let id = keys::parse_account_uuid(uuid)?;
         let mut db = open_wallet_db_for_read(path, bonsai_network())?;
-        account(&db, id)?;
+        let signer = db
+            .get_account(id)
+            .map_err(error)?
+            .and_then(|a| keys::hardware_signer_kind(a.source()));
+        signer_capability::require(signer, SignerCapability::ShieldedToQuantumSafe)?;
+        if signer == Some(keys::HardwareSignerKind::Vault) {
+            vault::require_vault(path, bonsai_network(), id)?;
+        } else {
+            account(&db, id)?;
+        }
         let height = target(&db)?;
         require_index(path, id, height)?;
         let recipient = destination(&db, id, to, height)?;
-        let owned=match &recipient {Destination::PqTransparent(r)=>open_readonly_conn(path)?.query_row("SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.scope=0 AND k.commitment=?2)",params![id.expose_uuid(),r.commitment().as_slice()],|r|r.get(0)).map_err(error)?,_=>false};
+        let owned = owned(path, &db, id, &recipient)?;
         let (durable, q) = db
             .propose_ironwood_payment(
                 id,
@@ -273,7 +293,7 @@ pub(super) fn register(
     to: &str,
     flow: &str,
     durable: Uuid,
-    q: QuotedPayment,
+    mut q: QuotedPayment,
     source: &str,
     owned: bool,
 ) -> Result<send::ProposalResult, WalletFailure> {
@@ -312,6 +332,29 @@ pub(super) fn register(
             return Err(signer_limit(Device::Keystone, limit, size.coins, &max));
         }
     }
+    // As for Keystone and Ledger, an amount Vault cannot sign in one round is
+    // refused with the coded signer limit and the Max it can sign.
+    if source == "ironwood"
+        && matches!(Device::of(&db, id)?, Some(Device::VizorVault))
+        && !Device::VizorVault.signs(&q.pczt, false)
+    {
+        let actions = q
+            .pczt
+            .ironwood_bundle()
+            .map_err(|e| format!("{e:?}"))?
+            .map_or(0, |bundle| bundle.actions().len());
+        // Release the SDK's reservation before quoting the same notes again.
+        drop(draft);
+        let (limit, max) = quote_payment(path, uuid, to, None, MaxScope::Signable)?;
+        return Err(signer_limit(Device::VizorVault, limit, actions, &max));
+    }
+    let vault = if source == "ironwood" {
+        keys::get_verified_vault_signing_account(path, bonsai_network(), uuid)?
+            .map(|account| vault::round::request(path, &db, id, &account, &mut q.pczt, owned))
+            .transpose()?
+    } else {
+        None
+    };
     let (handle, _) = super::super::reserve_proposal_inputs(
         &mut db,
         path,
@@ -332,6 +375,7 @@ pub(super) fn register(
         handle,
         Request {
             state: RequestState::Ready,
+            vault,
             network: bonsai_network(),
             path: path.into(),
             account: id,
@@ -369,7 +413,11 @@ pub(crate) fn shield(
         schema(path)?;
         let id = keys::parse_account_uuid(uuid)?;
         let mut db = open_wallet_db_for_read(path, bonsai_network())?;
-        software_account(&db, id)?;
+        let vault =
+            keys::get_verified_vault_signing_account(path, bonsai_network(), uuid)?.is_some();
+        if !vault {
+            software_account(&db, id)?;
+        }
         let height = target(&db)?;
         require_index(path, id, height)?;
         let address = fvk(&db, id)?.address_at(0u32, Scope::Internal);
@@ -383,6 +431,9 @@ pub(crate) fn shield(
         .ok_or("Invalid internal receiver")?
         .to_zcash_address(bonsai_network().network_type())
         .to_string();
+        if vault {
+            return vault::propose_move(path, uuid, flow, to, Funding::Pq);
+        }
         let recipient = Destination::Ironwood {
             network: bonsai_network().network_type(),
             address,

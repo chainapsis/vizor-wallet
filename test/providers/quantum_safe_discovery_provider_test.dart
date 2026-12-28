@@ -22,6 +22,7 @@ import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dar
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/features/send/services/quantum_safe_operation_lifecycle.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
@@ -45,9 +46,11 @@ void main() {
     String network, {
     bool bonsai = true,
     bool bonsaiHardware = true,
+    bool privateQueries = false,
     FakeSyncNotifier? sync,
   }) => ProviderContainer(
     overrides: [
+      enhancePirProvider.overrideWithBuild((_, _) => privateQueries),
       appBootstrapProvider.overrideWithValue(
         AppBootstrapState(
           initialLocation: '/home',
@@ -159,6 +162,36 @@ void main() {
         expect(api.addressCalls, 0);
       },
     );
+  }
+
+  for (final private in [false, true]) {
+    test('discovery waits out a change of Private queries, then runs '
+        '(private=$private)', () async {
+      c.dispose();
+      c = containerFor('regtest', privateQueries: private);
+      await c.read(accountProvider.future);
+      final transition = c.read(enhancePirTransitionProvider.notifier);
+      final service = c.read(quantumSafeDiscoveryProvider);
+      transition.update(EnhancePirTransition.changing);
+      await expectLater(service.refresh('a'), throwsStateError);
+      expect(api.calls, 0);
+
+      // One that was already running refills no keys meanwhile.
+      transition.update(null);
+      api.gate = Completer<bool>();
+      final running = service.refresh('a');
+      await api.started.future;
+      transition.update(EnhancePirTransition.changing);
+      final refused = expectLater(running, throwsStateError);
+      api.gate!.complete(false);
+      await refused;
+      expect((api.calls, api.secretCalls), (1, 0));
+
+      transition.update(null);
+      expect(c.read(enhancePirProvider), private);
+      await service.refresh('a');
+      expect(api.calls, 2);
+    });
   }
 
   test(
@@ -692,44 +725,75 @@ void main() {
     },
   );
 
-  for (final stored in [false, true]) {
+  for (final (kind, missing) in [
+    (HardwareSignerKind.keystone, isA<KeystoneBonsaiKeysNeeded>()),
+    (HardwareSignerKind.vault, isA<VaultQuantumSafeKeyRequired>()),
+  ]) {
+    for (final stored in [false, true]) {
+      test(
+        '$kind Receive waits for a scan only with stored keys (stored=$stored)',
+        () async {
+          c.dispose();
+          final sync = _PendingScan();
+          c = containerFor('test', sync: sync);
+          await c.read(accountProvider.future);
+          (c.read(accountProvider.notifier) as _Accounts).hardware(kind);
+          api.storedKey = stored;
+          api.gate = Completer<bool>();
+          final provider = bonsaiReceiveAddressProvider('a');
+          final subscription = c.listen(provider, (_, _) {});
+          addTearDown(subscription.close);
+          await Future<void>.delayed(Duration.zero);
+          expect(sync.waits, stored ? 1 : 0);
+          expect(api.calls, 0);
+          expect(api.addressCalls, 0);
+          if (!stored) {
+            expect(c.read(provider).error, missing);
+            // Even if the key has just landed, only invalidation may restart preparation.
+            api.storedKey = true;
+            sync.reportFollowupUpdated();
+            await Future<void>.delayed(Duration.zero);
+            expect(sync.waits, 0);
+            expect(api.calls, 0);
+            expect(c.read(provider).error, missing);
+            c.invalidate(provider);
+            await c.pump();
+            await Future<void>.delayed(Duration.zero);
+            expect(sync.waits, 1);
+          }
+          expect(c.read(provider).isLoading, isTrue);
+          sync.scan.complete();
+          await Future<void>.delayed(Duration.zero);
+          expect(api.calls, 1);
+          expect(api.addressCalls, 0);
+          final refusal = StateError('private retrieval is required');
+          api.gate!.completeError(refusal);
+          await Future<void>.delayed(Duration.zero);
+          expect(c.read(provider).error, same(refusal));
+          expect(api.addressCalls, 0);
+        },
+      );
+    }
+
     test(
-      'Keystone Receive waits for a scan only with stored keys (stored=$stored)',
+      '$kind drops a cached address when the local key disappears',
       () async {
         c.dispose();
-        final sync = _PendingScan();
-        c = containerFor('regtest', sync: sync);
+        c = containerFor('test');
         await c.read(accountProvider.future);
-        (c.read(accountProvider.notifier) as _Accounts).hardware(
-          HardwareSignerKind.keystone,
-        );
-        api.storedKey = stored;
-        api.gate = Completer<bool>();
+        (c.read(accountProvider.notifier) as _Accounts).hardware(kind);
+        api.cachedAddress = 'cached-a';
         final provider = bonsaiReceiveAddressProvider('a');
         final subscription = c.listen(provider, (_, _) {});
         addTearDown(subscription.close);
         await Future<void>.delayed(Duration.zero);
-        expect(sync.waits, stored ? 1 : 0);
+        expect(c.read(provider).requireValue, 'cached-a');
+        api.cachedAddress = null;
+        c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+        await Future<void>.delayed(Duration.zero);
+        expect(c.read(provider).error, missing);
+        expect(c.read(provider).hasValue, isFalse);
         expect(api.calls, 0);
-        expect(api.addressCalls, 0);
-        if (!stored) {
-          expect(c.read(provider).error, isA<KeystoneBonsaiKeysNeeded>());
-          sync.reportFollowupUpdated();
-          await Future<void>.delayed(Duration.zero);
-          expect(sync.waits, 0);
-          expect(api.calls, 0);
-          return;
-        }
-        expect(c.read(provider).isLoading, isTrue);
-        sync.scan.complete();
-        await Future<void>.delayed(Duration.zero);
-        expect(api.calls, 1);
-        expect(api.addressCalls, 0);
-        final refusal = StateError('private retrieval is required');
-        api.gate!.completeError(refusal);
-        await Future<void>.delayed(Duration.zero);
-        expect(c.read(provider).error, same(refusal));
-        expect(api.addressCalls, 0);
       },
     );
   }
@@ -832,27 +896,6 @@ void main() {
   });
 
   test(
-    'Keystone drops a cached address when the local key disappears',
-    () async {
-      (c.read(accountProvider.notifier) as _Accounts).hardware(
-        HardwareSignerKind.keystone,
-      );
-      api.cachedAddress = 'cached-a';
-      final provider = bonsaiReceiveAddressProvider('a');
-      final subscription = c.listen(provider, (_, _) {});
-      addTearDown(subscription.close);
-      await Future<void>.delayed(Duration.zero);
-      expect(c.read(provider).requireValue, 'cached-a');
-      api.cachedAddress = null;
-      c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
-      await Future<void>.delayed(Duration.zero);
-      expect(c.read(provider).error, isA<KeystoneBonsaiKeysNeeded>());
-      expect(c.read(provider).hasValue, isFalse);
-      expect(api.calls, 0);
-    },
-  );
-
-  test(
     'Keystone Receive retries a failed load and keeps its key request',
     () async {
       (c.read(accountProvider.notifier) as _Accounts).hardware(
@@ -930,6 +973,7 @@ class _Accounts extends AccountNotifier {
           order: 0,
           isHardware: true,
           hardwareSignerKind: kind,
+          zip32AccountIndex: 0,
         ),
       ],
       activeAccountUuid: 'a',

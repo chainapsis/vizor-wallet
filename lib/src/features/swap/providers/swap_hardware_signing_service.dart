@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../main.dart' show log;
 import '../../../core/storage/wallet_paths.dart';
-import '../../../core/zcash/send_funding.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/sync_provider.dart';
@@ -12,6 +11,7 @@ import '../../../rust/api/sync.dart' as rust_sync;
 import '../../keystone/services/keystone_batch_signing.dart';
 import '../../send/services/send_flow.dart';
 import '../models/swap_models.dart';
+import 'swap_deposit_sender.dart' show proposeZecDeposit;
 
 final swapHardwareSigningServiceProvider = Provider<SwapHardwareSigningService>(
   (ref) => RustSwapHardwareSigningService(ref),
@@ -87,94 +87,13 @@ class RustSwapHardwareSigningService implements SwapHardwareSigningService {
   Future<SwapHardwarePcztDraft> createZecDepositPczt({
     required String accountUuid,
     required SwapIntent intent,
-  }) async {
-    if (intent.direction != SwapDirection.zecToExternal) {
-      throw StateError('Only ZEC deposit swaps can create a deposit PCZT');
-    }
-    final depositAddress = intent.depositAddress?.trim();
-    if (depositAddress == null || depositAddress.isEmpty) {
-      throw StateError('Swap deposit address is missing');
-    }
-    await _rejectTexDepositForKeystone(
-      depositAddress,
-      networkName: _ref.read(rpcEndpointProvider).networkName,
-    );
-    final amountZatoshi = zecDepositAmountZatoshiForIntent(intent);
-    final sendFlowId = _newSwapHardwareFlowId('deposit');
-    return _ref
-        .read(syncProvider.notifier)
-        .runWithAuthoritativeSpendable(
-          accountUuid: accountUuid,
-          operation: () async {
-            final dbPath = await getWalletDbPath();
-            final endpoint = await _ref
-                .read(rpcEndpointFailoverProvider.notifier)
-                .ensureReady();
-            BigInt? proposalId;
-            var proposalConsumed = false;
-
-            try {
-              log(
-                'SwapHardwareSigning: deposit propose begin flow=$sendFlowId '
-                'intent=${_shortSwapValue(intent.id)} '
-                'deposit=${_shortSwapValue(depositAddress)} '
-                'zatoshi=$amountZatoshi',
-              );
-              final proposal = await rust_sync.proposeSend(
-                fundingPool: kShieldedOnlyFundingPool,
-                dbPath: dbPath,
-                network: endpoint.networkName,
-                accountUuid: accountUuid,
-                sendFlowId: sendFlowId,
-                toAddress: depositAddress,
-                amountZatoshi: amountZatoshi,
-              );
-              proposalId = proposal.proposalId;
-              final pcztBytes = await rust_sync.createPcztFromProposal(
-                dbPath: dbPath,
-                lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-                network: endpoint.networkName,
-                proposalId: proposal.proposalId,
-                sendFlowId: sendFlowId,
-              );
-              proposalConsumed = true;
-              log(
-                'SwapHardwareSigning: deposit pczt ready flow=$sendFlowId '
-                'proposal=${proposal.proposalId} '
-                'needsSapling=${proposal.needsSaplingParams}',
-              );
-              return SwapHardwarePcztDraft(
-                accountUuid: accountUuid,
-                pcztBytes: pcztBytes,
-                needsSaplingParams: proposal.needsSaplingParams,
-                feeZatoshi: proposal.feeZatoshi,
-                proposalId: proposal.proposalId,
-                sendFlowId: sendFlowId,
-              );
-            } catch (e) {
-              log(
-                'SwapHardwareSigning: deposit pczt failed '
-                'flow=$sendFlowId error=$e',
-              );
-              rethrow;
-            } finally {
-              if (proposalId != null && !proposalConsumed) {
-                try {
-                  await rust_sync.discardProposal(
-                    proposalId: proposalId,
-                    sendFlowId: sendFlowId,
-                  );
-                } catch (e) {
-                  log(
-                    'SwapHardwareSigning: discard deposit proposal failed '
-                    'flow=$sendFlowId proposal=$proposalId error=$e',
-                  );
-                }
-              }
-            }
-          },
-        );
-  }
+  }) => createSwapZecDeposit(
+    _ref,
+    accountUuid: accountUuid,
+    intent: intent,
+    signerLabel: 'Keystone', // l10n-ignore: device name
+    pczt: true,
+  );
 
   @override
   Future<List<String>> encodeSigningUrParts({
@@ -322,9 +241,130 @@ const _swapKeystoneMessageId = 'swap-deposit';
 String _swapKeystoneRequestId(SwapHardwarePcztDraft draft) =>
     'vizor-${draft.sendFlowId}';
 
-Future<void> _rejectTexDepositForKeystone(
+/// The ZEC deposit proposal every hardware signer funds a swap with.
+/// Keystone and Ledger also get its PCZT. Vizor Vault builds its originals
+/// from the proposal itself, so [pczt] false returns the proposal alone,
+/// owned by the caller, who must sign or release it.
+Future<SwapHardwarePcztDraft> createSwapZecDeposit(
+  Ref ref, {
+  required String accountUuid,
+  required SwapIntent intent,
+  required String signerLabel,
+  required bool pczt,
+}) async {
+  if (intent.direction != SwapDirection.zecToExternal) {
+    throw StateError('Only ZEC deposit swaps can create a deposit PCZT');
+  }
+  if (intent.privateAddress != (intent.swapRefundIndex != null) ||
+      (pczt && intent.privateAddress)) {
+    throw StateError('Invalid private swap deposit reservation');
+  }
+  final depositAddress = intent.depositAddress?.trim();
+  if (depositAddress == null || depositAddress.isEmpty) {
+    throw StateError('Swap deposit address is missing');
+  }
+  await _rejectTexDeposit(
+    depositAddress,
+    networkName: ref.read(rpcEndpointProvider).networkName,
+    signerLabel: signerLabel,
+  );
+  final amountZatoshi = zecDepositAmountZatoshiForIntent(intent);
+  final sendFlowId = _newSwapHardwareFlowId('deposit');
+  return ref
+      .read(syncProvider.notifier)
+      .runWithAuthoritativeSpendable(
+        accountUuid: accountUuid,
+        operation: () async {
+          final dbPath = await getWalletDbPath();
+          final endpoint = await ref
+              .read(rpcEndpointFailoverProvider.notifier)
+              .ensureReady();
+          BigInt? proposalId;
+          var proposalConsumed = false;
+
+          try {
+            log(
+              'SwapHardwareSigning: deposit propose begin flow=$sendFlowId '
+              'intent=${_shortSwapValue(intent.id)} '
+              'deposit=${_shortSwapValue(depositAddress)} '
+              'zatoshi=$amountZatoshi',
+            );
+            final proposal = await proposeZecDeposit(
+              refundIndex: intent.swapRefundIndex,
+              dbPath: dbPath,
+              network: endpoint.networkName,
+              accountUuid: accountUuid,
+              sendFlowId: sendFlowId,
+              depositAddress: depositAddress,
+              amountZatoshi: amountZatoshi,
+            );
+            proposalId = proposal.proposalId;
+            if (!pczt) {
+              proposalConsumed = true;
+              log(
+                'SwapHardwareSigning: deposit proposal ready '
+                'flow=$sendFlowId proposal=${proposal.proposalId} '
+                'needsSapling=${proposal.needsSaplingParams}',
+              );
+              return SwapHardwarePcztDraft(
+                accountUuid: accountUuid,
+                pcztBytes: const [],
+                needsSaplingParams: proposal.needsSaplingParams,
+                feeZatoshi: proposal.feeZatoshi,
+                proposalId: proposal.proposalId,
+                sendFlowId: sendFlowId,
+              );
+            }
+            final pcztBytes = await rust_sync.createPcztFromProposal(
+              dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+              network: endpoint.networkName,
+              proposalId: proposal.proposalId,
+              sendFlowId: sendFlowId,
+            );
+            proposalConsumed = true;
+            log(
+              'SwapHardwareSigning: deposit pczt ready flow=$sendFlowId '
+              'proposal=${proposal.proposalId} '
+              'needsSapling=${proposal.needsSaplingParams}',
+            );
+            return SwapHardwarePcztDraft(
+              accountUuid: accountUuid,
+              pcztBytes: pcztBytes,
+              needsSaplingParams: proposal.needsSaplingParams,
+              feeZatoshi: proposal.feeZatoshi,
+              proposalId: proposal.proposalId,
+              sendFlowId: sendFlowId,
+            );
+          } catch (e) {
+            log(
+              'SwapHardwareSigning: deposit pczt failed '
+              'flow=$sendFlowId error=$e',
+            );
+            rethrow;
+          } finally {
+            if (proposalId != null && !proposalConsumed) {
+              try {
+                await rust_sync.discardProposal(
+                  proposalId: proposalId,
+                  sendFlowId: sendFlowId,
+                );
+              } catch (e) {
+                log(
+                  'SwapHardwareSigning: discard deposit proposal failed '
+                  'flow=$sendFlowId proposal=$proposalId error=$e',
+                );
+              }
+            }
+          }
+        },
+      );
+}
+
+Future<void> _rejectTexDeposit(
   String address, {
   required String networkName,
+  required String signerLabel,
 }) async {
   final validation = await rust_sync.validateAddress(
     address: address,
@@ -333,7 +373,9 @@ Future<void> _rejectTexDepositForKeystone(
   // `isValid` already excludes a wrong-network address, which the deposit
   // proposal refuses on its own; only a payable TEX recipient is blocked here.
   if (validation.isValid && validation.addressType == 'tex') {
-    throw UnsupportedError('Keystone does not support TEX sends yet.');
+    throw UnsupportedError(
+      '$signerLabel does not support TEX sends yet.', // l10n-ignore: diagnostic
+    );
   }
 }
 

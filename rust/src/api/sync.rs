@@ -132,6 +132,10 @@ pub enum ApiWalletErrorCode {
     PaymentLinkBatchLedgerSapling,
     /// A Gift Card group too large for a Ledger to sign.
     PaymentLinkBatchLedgerTooLarge,
+    /// A Gift Card group spending Sapling funds Vizor Vault does not sign.
+    PaymentLinkBatchVaultSapling,
+    /// A Gift Card group too large for one Vizor Vault request.
+    PaymentLinkBatchVaultTooLarge,
     /// A payment into Sapling after NU8, which consensus refuses. Retrying
     /// cannot help; the recipient needs another address.
     SaplingDepositAfterNu8,
@@ -207,6 +211,12 @@ impl From<WalletFailure> for ApiWalletError {
                 }
                 Some(FailureCode::PaymentLinkBatchLedgerTooLarge) => {
                     ApiWalletErrorCode::PaymentLinkBatchLedgerTooLarge
+                }
+                Some(FailureCode::PaymentLinkBatchVaultSapling) => {
+                    ApiWalletErrorCode::PaymentLinkBatchVaultSapling
+                }
+                Some(FailureCode::PaymentLinkBatchVaultTooLarge) => {
+                    ApiWalletErrorCode::PaymentLinkBatchVaultTooLarge
                 }
                 Some(FailureCode::QuantumSafeSignerLimit(_)) => {
                     ApiWalletErrorCode::QuantumSafeSignerLimit
@@ -1079,7 +1089,9 @@ pub struct AddressValidationResult {
 
 // ======================== Panic Guard ========================
 
-fn catch<T, E: From<String>>(f: impl FnOnce() -> Result<T, E> + panic::UnwindSafe) -> Result<T, E> {
+pub(super) fn catch<T, E: From<String>>(
+    f: impl FnOnce() -> Result<T, E> + panic::UnwindSafe,
+) -> Result<T, E> {
     match panic::catch_unwind(f) {
         Ok(result) => result,
         Err(e) => Err(super::panic_message(e.as_ref()).into()),
@@ -1783,6 +1795,24 @@ pub struct StoreAndBroadcastPcztsResult {
     pub message: Option<String>,
     /// `message` as sentences; see [`BroadcastNotice`].
     pub notices: Vec<BroadcastNotice>,
+    /// For stored Quantum-Safe payments, distinguishes rejection from an unknown result.
+    pub broadcast_failure_kind: Option<String>,
+    pub frozen_pool: Option<String>,
+}
+
+impl From<wallet_sync::StoreAndBroadcastPcztsResult> for StoreAndBroadcastPcztsResult {
+    fn from(result: wallet_sync::StoreAndBroadcastPcztsResult) -> Self {
+        Self {
+            txids: result.txids,
+            status: result.status,
+            broadcasted_count: result.broadcasted_count,
+            total_count: result.total_count,
+            message: result.message,
+            notices: api_broadcast_notices(result.notices),
+            broadcast_failure_kind: result.broadcast_failure_kind,
+            frozen_pool: result.frozen_pool,
+        }
+    }
 }
 
 pub struct SendMaxEstimateResult {
@@ -3809,6 +3839,26 @@ pub fn get_ledger_shielding_progress(
     })
 }
 
+/// Reserve the transparent inputs for prepare_vault_payment.
+pub fn propose_vault_shield(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    send_flow_id: String,
+) -> Result<u64, ApiWalletError> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        rt.block_on(wallet_sync::propose_vault_shield(
+            &db_path,
+            network,
+            &account_uuid,
+            &send_flow_id,
+        ))
+        .map_err(Into::into)
+    })
+}
+
 /// Create a height-appropriate transparent-shielding PCZT for hardware accounts.
 pub fn create_shield_transparent_pczt(
     db_path: String,
@@ -4707,14 +4757,7 @@ pub async fn store_and_broadcast_signed_pczts_for_proposal(
         output_params_path.as_deref(),
     )
     .await?;
-    Ok(StoreAndBroadcastPcztsResult {
-        txids: result.txids,
-        status: result.status,
-        broadcasted_count: result.broadcasted_count,
-        total_count: result.total_count,
-        message: result.message,
-        notices: api_broadcast_notices(result.notices),
-    })
+    Ok(result.into())
 }
 
 /// Apply a compact Keystone batch response to wallet-owned proof PCZTs,
@@ -4779,14 +4822,7 @@ pub async fn store_and_broadcast_pczts_with_keystone_signatures_for_proposal(
         output_params_path.as_deref(),
     )
     .await?;
-    Ok(StoreAndBroadcastPcztsResult {
-        txids: result.txids,
-        status: result.status,
-        broadcasted_count: result.broadcasted_count,
-        total_count: result.total_count,
-        message: result.message,
-        notices: api_broadcast_notices(result.notices),
-    })
+    Ok(result.into())
 }
 
 /// Computes the stable transaction ID before a finalized PCZT crosses the

@@ -10,7 +10,7 @@ import '../../../core/navigation/external_action_guard_hold.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../keystone/services/keystone_batch_signing.dart';
-import '../../keystone/widgets/keystone_signing_modal.dart';
+import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../../send/services/sapling_params.dart';
 import '../../send/screens/keystone_send_scan_screen.dart';
 import '../../send/widgets/sapling_params_prompt.dart';
@@ -345,11 +345,12 @@ class _SwapKeystoneSigningOverlayState
   @override
   Widget build(BuildContext context) {
     final modalPhase = switch (_phase) {
-      _SwapKeystonePhase.ready => KeystoneSigningModalPhase.ready,
-      _SwapKeystonePhase.failed => KeystoneSigningModalPhase.failed,
+      _SwapKeystonePhase.ready => AirgappedSigningModalPhase.ready,
+      _SwapKeystonePhase.failed => AirgappedSigningModalPhase.failed,
       _SwapKeystonePhase.preparing ||
-      _SwapKeystonePhase.broadcasting => KeystoneSigningModalPhase.preparing,
+      _SwapKeystonePhase.broadcasting => AirgappedSigningModalPhase.preparing,
     };
+    final qrReady = _phase == _SwapKeystonePhase.ready && _urParts.isNotEmpty;
     final isBroadcasting = _phase == _SwapKeystonePhase.broadcasting;
 
     return Stack(
@@ -358,7 +359,7 @@ class _SwapKeystoneSigningOverlayState
       children: [
         AppPaneModalOverlay(
           onDismiss: _cancel,
-          child: KeystoneSigningModal(
+          child: AirgappedSigningModal(
             phase: modalPhase,
             urParts: _urParts,
             error: _error,
@@ -367,15 +368,19 @@ class _SwapKeystoneSigningOverlayState
                 : context.l10n.swapKeystoneSignTitle,
             subtitle: isBroadcasting
                 ? context.l10n.commonSubmittingTransaction
-                : context.l10n.commonScanToSign,
+                : qrReady
+                ? context.l10n.commonScanToSign
+                : null,
             instruction: isBroadcasting
                 ? context.l10n.commonKeepVizorOpenWhileTheTransaction
-                : _phase == _SwapKeystonePhase.failed
+                : !qrReady
                 ? null
                 : _error ?? context.l10n.commonKeystoneAfterScan,
             primaryLabel: _phase == _SwapKeystonePhase.failed || isBroadcasting
                 ? null
-                : context.l10n.commonGetSignature,
+                : qrReady
+                ? context.l10n.commonGetSignature
+                : context.l10n.commonPreparing,
             onPrimary:
                 !_cancelling &&
                     _phase == _SwapKeystonePhase.ready &&

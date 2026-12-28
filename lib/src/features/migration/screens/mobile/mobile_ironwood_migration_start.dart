@@ -300,6 +300,13 @@ class _MobileIronwoodMigrationStartScreenState
           'Private migration is not available for Ledger accounts.',
         );
       }
+      final refusal = ref.read(
+        signerRefusalProvider((
+          accountUuid,
+          SignerCapability.ironwoodMigrationPrivate,
+        )),
+      );
+      if (refusal != null) throw refusal;
       final isKeystone = activeAccount?.isKeystone ?? false;
       if (isKeystone && !_keystoneTwoRoundPlanSupported(plan)) {
         throw StateError(

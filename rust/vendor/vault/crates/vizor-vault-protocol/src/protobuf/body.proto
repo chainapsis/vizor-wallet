@@ -1,0 +1,85 @@
+syntax = "proto3";
+package vizor.qr;
+
+// One message per reconstructed payload. The QR frame selects its type.
+// Fields are in numeric order, scalar zeros omitted, shortest varints only.
+// Unknown and duplicate singular fields are invalid.
+message Account {
+  uint32 network = 2;
+  uint32 account_index = 3;
+  bytes seed_fingerprint = 4;
+  string canonical_ufvk = 5;
+  bytes account_commitment = 6;
+  optional string display_name = 21;
+  PqKeys pq_keys = 23;
+  bytes pq_binding_signature = 24;
+}
+
+message PqKeys {
+  uint32 scheme = 1;
+  uint32 profile = 2;
+  uint32 start_index = 3;
+  repeated bytes public_keys = 4;
+}
+
+message SigningRequest {
+  bytes operation_id = 2;
+  uint32 network = 3;
+  bytes account_commitment = 4;
+  repeated Transaction children = 9;
+}
+
+message Transaction {
+  uint32 ordinal = 1;
+  bytes request_id = 2;
+  bytes pczt = 3;
+  bytes request_digest = 4;
+}
+
+message SigningResponse {
+  bytes operation_id = 2;
+  uint32 network = 3;
+  bytes account_commitment = 4;
+  bytes round_digest = 7;
+  bytes aggregate_review_hash = 8;
+  repeated Member children = 10;
+  repeated ProofKey sapling_proof_keys = 11;
+}
+
+// The three lists are nonempty and equal in length. Entry i in each
+// describes the same action. Both integer lists use one packed field.
+message Member {
+  repeated uint32 pools = 1 [packed = true];
+  repeated uint32 action_indices = 2 [packed = true];
+  repeated bytes signatures = 3;
+}
+
+message ProofKey {
+  uint32 scope = 1;
+  bytes key = 2;
+}
+
+// Semantic hashing inputs. Prefix each canonical encoding with its exact
+// domain bytes from hash_domains.rs, including the terminating NUL.
+message AccountPreimage {
+  uint32 network = 1;
+  uint32 account_index = 2;
+  string canonical_ufvk = 3;
+}
+message RequestPreimage {
+  bytes request_id = 1;
+  uint32 network = 2;
+  bytes account_commitment = 3;
+  bytes pczt = 4;
+}
+message RoundPreimage {
+  bytes operation_id = 1;
+  uint32 network = 2;
+  bytes account_commitment = 3;
+  repeated ChildPreimage children = 4;
+}
+message ChildPreimage {
+  uint32 ordinal = 1;
+  bytes request_id = 2;
+  bytes request_digest = 3;
+}

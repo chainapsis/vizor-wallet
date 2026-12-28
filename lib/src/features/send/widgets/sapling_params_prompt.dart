@@ -6,6 +6,30 @@ import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
+import '../services/sapling_params.dart';
+
+/// The Sapling proving parameters for a proposal that needs them, asking
+/// before a download. Null when the user declines.
+Future<SaplingParamsStatus?> confirmSaplingParams(
+  BuildContext context, {
+  required void Function(String message) log,
+}) async {
+  var params = await loadSaplingParamsStatus();
+  if (params.complete) return params;
+  if (!context.mounted) return null;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    barrierColor: Colors.transparent,
+    builder: (dialog) => SaplingParamsPrompt(
+      onDownload: () => Navigator.of(dialog).pop(true),
+      onCancel: () => Navigator.of(dialog).pop(false),
+    ),
+  );
+  if (confirmed != true) return null;
+  await downloadMissingSaplingParams(params, log: log);
+  params = await loadSaplingParamsStatus();
+  return params.complete ? params : null;
+}
 
 class SaplingParamsPrompt extends StatelessWidget {
   const SaplingParamsPrompt({

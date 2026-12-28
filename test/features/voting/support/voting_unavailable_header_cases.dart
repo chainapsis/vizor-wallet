@@ -5,6 +5,8 @@ import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/widgetbook/voting_unavailable_preview.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
+import '../../../support/hover_cursor.dart';
+
 void votingUnavailableHeaderTests() {
   for (final scale in [1.0, 2.0]) {
     testWidgets('unavailable notice stays below header at text scale $scale', (
@@ -43,7 +45,9 @@ void votingUnavailableHeaderTests() {
         find.ancestor(of: notice, matching: find.byType(SingleChildScrollView)),
         findsOneWidget,
       );
-      await tester.tap(find.text('Check again'));
+      final retry = find.text('Check again');
+      if (!mobile) await expectHoverCursor(tester, retry);
+      await tester.tap(retry);
       expect(retries, 1);
       await tester.drag(
         find.byType(SingleChildScrollView).first,

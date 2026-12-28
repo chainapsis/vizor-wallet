@@ -167,6 +167,7 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
           _submitError = OnboardingSubmitError.fromError(
             e,
             requiresRecovery: _submission.requiresRecovery,
+            vaultAccount: widget.args?.flow == SetPasswordFlow.importVault,
           );
         });
       }
@@ -208,6 +209,7 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
             _submitError = OnboardingSubmitError.fromError(
               error,
               requiresRecovery: _submission.requiresRecovery,
+              vaultAccount: widget.args?.flow == SetPasswordFlow.importVault,
             );
           });
         }
@@ -233,6 +235,7 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
           () async {
             switch (args.flow) {
               case SetPasswordFlow.importLedger:
+              case SetPasswordFlow.importVault:
                 throw StateError(
                   'Desktop Ledger uses its dedicated setup routes.',
                 );
@@ -327,6 +330,7 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
         _submitError = OnboardingSubmitError.fromError(
           e,
           requiresRecovery: _submission.requiresRecovery,
+          vaultAccount: widget.args?.flow == SetPasswordFlow.importVault,
         );
       });
       return;
@@ -422,6 +426,10 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
         backTarget: backTarget,
         child: content,
       ),
+      SetPasswordFlow.importVault => onboarding_chrome.OnboardingPaneChrome(
+        backTarget: backTarget,
+        child: content,
+      ),
       SetPasswordFlow.importWalletLink => ImportOnboardingTrailingPane(
         backTarget: backTarget,
         child: content,
@@ -437,6 +445,7 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
         SetPasswordFlow.create => OnboardingStep.secretPassphrase.label(l10n),
         SetPasswordFlow.importWallet =>
           ImportOnboardingStep.walletBirthdayHeight.label(l10n),
+        SetPasswordFlow.importVault => l10n.onboardingStepWalletBirthdayHeight,
         SetPasswordFlow.importKeystone =>
           KeystoneOnboardingStep.walletBirthdayHeight.label(l10n),
         SetPasswordFlow.importWalletLink => l10n.onboardingStepImportContacts,

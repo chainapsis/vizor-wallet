@@ -248,3 +248,127 @@ class _KeystonePermissionMessage extends StatelessWidget {
     );
   }
 }
+
+/// Scan failure card for errors that end the camera session: a warning tile,
+/// a wrapping title with an optional body, and a retry action. It fills the
+/// same modal card as the camera so the step keeps its geometry.
+class MobileScanErrorCard extends StatelessWidget {
+  const MobileScanErrorCard({
+    required this.title,
+    required this.height,
+    required this.retryLabel,
+    required this.onRetry,
+    this.body,
+    this.retryKey,
+    this.secondaryAction,
+    this.onClose,
+    this.retryVariant = AppButtonVariant.secondary,
+    super.key,
+  });
+
+  final String title;
+  final String? body;
+  final double? height;
+  final Widget? secondaryAction;
+  final VoidCallback? onClose;
+  final String retryLabel;
+  final Key? retryKey;
+  final AppButtonVariant retryVariant;
+
+  /// Null disables the retry while the previous camera is still closing.
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return SizedBox(
+      height: height,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.background.ground,
+          borderRadius: BorderRadius.circular(AppRadii.xLarge),
+        ),
+        child: Stack(
+          fit: height == null ? StackFit.loose : StackFit.expand,
+          children: [
+            Padding(
+              padding: EdgeInsets.only(top: onClose == null ? 0 : 56),
+              child: Center(
+                heightFactor: height == null ? 1 : null,
+                child: SingleChildScrollView(
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: colors.background.raised,
+                            borderRadius: BorderRadius.circular(AppRadii.small),
+                          ),
+                          child: Center(
+                            child: AppIcon(
+                              AppIcons.warning,
+                              size: 24,
+                              color: colors.icon.warning,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        Text(
+                          title,
+                          textAlign: TextAlign.center,
+                          style: AppTypography.bodyLarge.copyWith(
+                            color: colors.text.accent,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (body case final body?) ...[
+                          const SizedBox(height: AppSpacing.xxs),
+                          Text(
+                            body,
+                            textAlign: TextAlign.center,
+                            style: AppTypography.bodyMedium.copyWith(
+                              color: colors.text.secondary,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: AppSpacing.md),
+                        AppButton(
+                          key: retryKey,
+                          variant: retryVariant,
+                          size: AppButtonSize.medium,
+                          minWidth: 108,
+                          constrainContent: true,
+                          growWithContent: true,
+                          leading: const AppIcon(AppIcons.renew),
+                          onPressed: onRetry,
+                          child: Text(retryLabel),
+                        ),
+                        if (secondaryAction case final action?) ...[
+                          const SizedBox(height: AppSpacing.s),
+                          action,
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (onClose case final onClose?)
+              Positioned(
+                top: AppSpacing.base,
+                right: AppSpacing.base,
+                child: MobileScanCloseButton(
+                  onClose: onClose,
+                  onErrorCard: true,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

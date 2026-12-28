@@ -2843,6 +2843,7 @@ mod tests {
             let (label, key_source) = match hw {
                 crate::wallet::keys::HardwareSignerKind::Ledger => ("Ledger Test", crate::wallet::keys::KEY_SOURCE_LEDGER),
                 crate::wallet::keys::HardwareSignerKind::Keystone => ("Keystone Test", crate::wallet::keys::KEY_SOURCE_KEYSTONE),
+                crate::wallet::keys::HardwareSignerKind::Vault | crate::wallet::keys::HardwareSignerKind::Unavailable => panic!("not a regtest consolidation signer"),
             };
             let acct = db.import_account_ufvk(
                 label, &ufvk, &birthday,

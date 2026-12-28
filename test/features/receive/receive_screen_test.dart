@@ -1795,6 +1795,22 @@ void main() {
     expect(toast.iconName, AppIcons.cancel);
     expect(find.textContaining('QR image saved to'), findsNothing);
   });
+
+  // Initialize the Rust mock only for these final tests.
+  registerPrivateReceiveKeyTests((tester, sync, overrides) async {
+    await tester.binding.setSurfaceSize(const Size(1120, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _receiveHarness(
+        bootstrap: _hardwareBootstrap,
+        sync: sync,
+        extraOverrides: [
+          postQuantumActiveProvider.overrideWithValue(true),
+          ...overrides,
+        ],
+      ),
+    );
+  });
 }
 
 /// Drives the request modal to its result step and taps "Save QR image" with
@@ -1895,6 +1911,7 @@ Finder _findRenewShieldedAddressButton() {
 
 Widget _receiveHarness({
   AppBootstrapState? bootstrap,
+  FakeSyncNotifier? sync,
   ReceiveAddressService Function(Ref ref)? receiveAddressService,
   AppThemeData themeData = AppThemeData.light,
   List<Override> extraOverrides = const [],
@@ -1919,9 +1936,11 @@ Widget _receiveHarness({
     overrides: [
       appBootstrapProvider.overrideWithValue(effectiveBootstrap),
       syncProvider.overrideWith(
-        () => FakeSyncNotifier(
-          _syncedStateFor(effectiveBootstrap.initialAccountState),
-        ),
+        () =>
+            sync ??
+            FakeSyncNotifier(
+              _syncedStateFor(effectiveBootstrap.initialAccountState),
+            ),
       ),
       receiveAddressServiceProvider.overrideWith(
         receiveAddressService ?? _FakeReceiveAddressService.new,

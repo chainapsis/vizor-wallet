@@ -59,8 +59,8 @@ class _LedgerApi extends Fake implements RustLibApi {
 }
 
 class _Accounts extends AccountNotifier {
-  _Accounts(this.keystone, this.ledger);
-  final bool keystone, ledger;
+  _Accounts(this.keystone, this.ledger, this.vault);
+  final bool keystone, ledger, vault;
   @override
   Future<AccountState> build() async => AccountState(
     accounts: [
@@ -68,8 +68,11 @@ class _Accounts extends AccountNotifier {
         uuid: 'a',
         name: 'A',
         order: 0,
-        isHardware: keystone || ledger,
-        hardwareSignerKind: ledger
+        isHardware: keystone || ledger || vault,
+        zip32AccountIndex: vault ? 0 : null,
+        hardwareSignerKind: vault
+            ? HardwareSignerKind.vault
+            : ledger
             ? HardwareSignerKind.ledger
             : keystone
             ? HardwareSignerKind.keystone
@@ -176,6 +179,7 @@ void withdrawTests() {
     Future<SendReviewArgs> Function()? depositProposal,
     bool keystone = false,
     bool ledger = false,
+    bool vault = false,
     _DepositSync? depositSync,
     QuantumVaultReceiverLoader? receiverLoader,
     _Prices? prices,
@@ -276,7 +280,9 @@ void withdrawTests() {
             zecHomeUsdUnitPriceProvider.overrideWithValue(70)
           else
             zecHomeMarketDataStateProvider.overrideWith(() => prices),
-          accountProvider.overrideWith(() => _Accounts(keystone, ledger)),
+          accountProvider.overrideWith(
+            () => _Accounts(keystone, ledger, vault),
+          ),
           bonsaiHardwareEnabledProvider.overrideWithValue(keystone || ledger),
           privacyModeProvider.overrideWith(_Privacy.new),
           syncProvider.overrideWith(
@@ -353,6 +359,39 @@ void withdrawTests() {
 
   PostQuantumAmountView amountView(WidgetTester tester) =>
       tester.widget(find.byType(PostQuantumAmountView));
+
+  testWidgets(
+    'Vizor Vault deposits can switch from shielded to transparent funds',
+    (tester) async {
+      await mount(
+        tester,
+        cleanup: _Cleanup(),
+        deposit: true,
+        vault: true,
+        depositSync: _DepositSync(),
+      );
+      final view = tester.widget<QuantumVaultMoveInView>(
+        find.byType(QuantumVaultMoveInView),
+      );
+      expect(view.source, QuantumVaultSource.shielded);
+      expect(amountView(tester).onChooseSource, isNotNull);
+      view.onSourceChanged!(QuantumVaultSource.transparent);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<QuantumVaultMoveInView>(find.byType(QuantumVaultMoveInView))
+            .source,
+        QuantumVaultSource.transparent,
+      );
+    },
+  );
+
+  testWidgets('Vizor Vault withdrawals use the account shielded receiver', (
+    tester,
+  ) async {
+    await mount(tester, cleanup: _Cleanup(), vault: true);
+    expect(amountView(tester).destinationAddress, 'native-a');
+  });
 
   for (final deposit in [true, false]) {
     testWidgets('Keystone opens the vault amount page (deposit=$deposit)', (

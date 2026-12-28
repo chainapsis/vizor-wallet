@@ -435,7 +435,7 @@ class NearSwapPrivacyNotifier extends Notifier<bool?> {
 
   /// Saves `enabled`, then applies it to Rust, which reads it when reserving a
   /// new address and when a swap recovery round or filter step picks the
-  /// accounts it watches. Turning it on requests a round, so every software
+  /// accounts it watches. Turning it on requests a round, so every eligible
   /// account is watched now. A failed save changes nothing, except that an
   /// unreadable setting takes the choice for this session anyway.
   Future<void> set(bool enabled) async {

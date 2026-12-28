@@ -5609,7 +5609,7 @@ abstract class AppLocalizations {
   /// Message when a migration step is too large for the Ledger to sign.
   ///
   /// In en, this message translates to:
-  /// **'This migration step is too large for your Ledger to sign. Vizor can’t split it yet.'**
+  /// **'This migration transaction is too large for your Ledger to sign.'**
   String get ledgerFailureMsgMigrationTooLarge;
 
   /// Message asking the user to open the Zcash app on the Ledger. 'Zcash' is the app name shown on the device.
@@ -7346,10 +7346,10 @@ abstract class AppLocalizations {
   /// **'Delayed and randomized migrations'**
   String get migrationHowDelayedTitle;
 
-  /// Explains that a one-time migration is needed to spend the Orchard balance.
+  /// Explains that a migration is needed to spend the Orchard balance.
   ///
   /// In en, this message translates to:
-  /// **'A one-time migration to Ironwood is required to spend your existing shielded balance.'**
+  /// **'You need to migrate your existing shielded balance to Ironwood before you can spend it.'**
   String get migrationHowFrozenBody;
 
   /// Heading of the first step of "How the Migration Works".
@@ -7453,10 +7453,10 @@ abstract class AppLocalizations {
   /// **'Review Migration Plan'**
   String get migrationImmediateReviewTitle;
 
-  /// [security] Sentence of the privacy notice for the one-step migration. {amount} is the ZEC amount; {highlight} is the emphasized phrase 'easier to associate with your wallet' and can be moved anywhere in the sentence.
+  /// [security] Sentence of the privacy notice for the current Immediate transaction. {amount} is the ZEC amount; {highlight} is the emphasized phrase 'easier to associate with your wallet' and can be moved anywhere in the sentence.
   ///
   /// In en, this message translates to:
-  /// **'Crosses in one visible step — your {amount} and timing are {highlight}.'**
+  /// **'The amount ({amount}) and timing of this transaction are public and {highlight}.'**
   String migrationImmediateTradeoffBody(String amount, String highlight);
 
   /// [security] Emphasized phrase inserted into the privacy notice sentence as its highlight; it completes 'your amount and timing are …'.
@@ -7482,6 +7482,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Privacy trade-off'**
   String get migrationImmediateTradeoffTitle;
+
+  /// Estimated time for the transaction currently under review. Other batches may still need approval.
+  ///
+  /// In en, this message translates to:
+  /// **'Est. transaction time'**
+  String get migrationImmediateTransactionTime;
 
   /// Placeholder shown for the amount, fee or button when the Immediate migration plan is not available.
   ///
@@ -8539,10 +8545,10 @@ abstract class AppLocalizations {
   /// **'Enable notifications'**
   String get migrationMobileNotifyTitle;
 
-  /// Body of the Immediate migration option card. {estimate} is a short completion time estimate such as ~2 hours.
+  /// Body of the Immediate migration option card. {estimate} is the estimated time per transaction, such as ~4 mins.
   ///
   /// In en, this message translates to:
-  /// **'Migrates your entire balance in one batch. Fast ({estimate}) but less private.'**
+  /// **'Fast ({estimate} per transaction) but less private. You may need to approve several transactions.'**
   String migrationMobileOptionImmediateBody(String estimate);
 
   /// Body of the Private migration option card.
@@ -8592,6 +8598,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{amount} ZEC is still in Orchard. Private migration is not available for Ledger accounts. Choose Immediate to continue.'**
   String migrationMobileOptionsSubtitleLedgerRest(String amount);
+
+  /// Subtitle of the migration options screen for a Vizor Vault account. Immediate is the name of the fast option.
+  ///
+  /// In en, this message translates to:
+  /// **'Private migration is not available for Vizor Vault accounts. Choose Immediate to continue.'**
+  String get migrationMobileOptionsSubtitleVault;
+
+  /// Subtitle of the migration options screen for a Vizor Vault account when part of the balance is already migrated. Immediate is the name of the fast option. {amount} is the remaining Orchard balance without the ZEC unit.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} ZEC is still in Orchard. Private migration is not available for Vizor Vault accounts. Choose Immediate to continue.'**
+  String migrationMobileOptionsSubtitleVaultRest(String amount);
 
   /// Title-case heading of the migration options screen where the user picks Private or Immediate migration.
   ///
@@ -9256,7 +9274,7 @@ abstract class AppLocalizations {
   /// Describes the immediate migration option.
   ///
   /// In en, this message translates to:
-  /// **'Migrates your entire balance in one batch. Fast but less private.'**
+  /// **'Fast but less private. You may need to approve more than one transaction.'**
   String get migrationOptionImmediateBody;
 
   /// Name of the private (slower, split) migration option.
@@ -9276,6 +9294,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not available for Ledger accounts.'**
   String get migrationOptionPrivateLedger;
+
+  /// Shown instead of the private option description for Vizor Vault accounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available for Vizor Vault accounts.'**
+  String get migrationOptionPrivateVault;
 
   /// Badge on the recommended migration option.
   ///
@@ -12497,6 +12521,18 @@ abstract class AppLocalizations {
   /// **'This group can’t be funded in one transaction. Try fewer cards or a smaller amount per card.'**
   String get paymentLinkBatchRejectedNotOneTransaction;
 
+  /// Shown when a Gift Card group cannot be funded from a Vizor Vault account because it would spend Sapling funds. Nothing was sent.
+  ///
+  /// In en, this message translates to:
+  /// **'This group would spend older Sapling funds, which Vizor Vault can’t sign in a group. Try fewer cards or a smaller amount per card.'**
+  String get paymentLinkBatchRejectedVaultSapling;
+
+  /// Shown when a Gift Card group needs more inputs or outputs than one Vizor Vault signing request carries. Nothing was sent.
+  ///
+  /// In en, this message translates to:
+  /// **'This group is too large for Vizor Vault to sign at once. Try fewer cards or a smaller amount per card.'**
+  String get paymentLinkBatchRejectedVaultTooLarge;
+
   /// Screen reader label of the button that decreases the number of cards in a batch.
   ///
   /// In en, this message translates to:
@@ -15290,6 +15326,60 @@ abstract class AppLocalizations {
   /// **'Couldn’t load your transparent address. Try again in a moment.'**
   String get receiveTransparentAddressLoadFailed;
 
+  /// [security] First step for sharing public keys. Keep the English Vault control names.
+  ///
+  /// In en, this message translates to:
+  /// **'In Vizor Vault, tap Connect Vizor Wallet, select Shielded + Quantum-Safe keys, then tap Show QR.'**
+  String get receiveVaultInstructions;
+
+  /// [security] Explanation in place of the post-quantum address QR.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor needs a public key from Vizor Vault to show your vault address.'**
+  String get receiveVaultKeyBody;
+
+  /// [security] Accessibility hint for the public key action.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan account QR'**
+  String get receiveVaultKeyScan;
+
+  /// [security] Title in place of the post-quantum address QR.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up your address'**
+  String get receiveVaultKeyTitle;
+
+  /// [security] Open the account QR camera after the user reviews the steps.
+  ///
+  /// In en, this message translates to:
+  /// **'Open camera'**
+  String get receiveVaultOpenCamera;
+
+  /// [security] Title of the desktop public key sharing dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Share a public key'**
+  String get receiveVaultRequestTitle;
+
+  /// [security] Second step on the desktop wallet.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan with Vizor'**
+  String get receiveVaultScanWithVizor;
+
+  /// [security] Primary action replacing Copy address until the account has public keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Share public key'**
+  String get receiveVaultShareKeys;
+
+  /// [security] Heading for the first step on the signer.
+  ///
+  /// In en, this message translates to:
+  /// **'Show QR in Vizor Vault'**
+  String get receiveVaultShowQr;
+
   /// [security] Body of the introduction to moving funds out of the Sapling pool. Since NU8 nothing can enter the pool; a pause of withdrawals is proposed, not certain. {amount} includes the ticker.
   ///
   /// In en, this message translates to:
@@ -17597,10 +17687,10 @@ abstract class AppLocalizations {
   /// **'Checking past swaps'**
   String get settingsNearSwapPrivacyCheckingPastSwaps;
 
-  /// Subtitle under the Enhance swap privacy setting while a hardware wallet account is active.
+  /// Subtitle under Enhance swap privacy when the active account cannot spend one-time notes.
   ///
   /// In en, this message translates to:
-  /// **'Not available for hardware wallet accounts. Their swaps use regular Zcash addresses.'**
+  /// **'Not available for this account. Its swaps use regular Zcash addresses.'**
   String get settingsNearSwapPrivacyHardware;
 
   /// Body of the "What changes" section of the Enhance swap privacy explanation.
@@ -17624,7 +17714,7 @@ abstract class AppLocalizations {
   /// [security] Body of the "What it doesn't cover" section of the Enhance swap privacy explanation. Ethereum is a brand name.
   ///
   /// In en, this message translates to:
-  /// **'It keeps these addresses from being tied to your wallet; it doesn\'t change how your funds are secured. Addresses you enter yourself, like an Ethereum address you reuse, can still link your swaps. Hardware wallet accounts use regular addresses.'**
+  /// **'It keeps these addresses from being tied to your wallet; it doesn\'t change how your funds are secured. Addresses you enter yourself, like an Ethereum address you reuse, can still link your swaps. Keystone and Ledger accounts use regular addresses.'**
   String get settingsNearSwapPrivacyInfoLimitsBody;
 
   /// Section heading in the Enhance swap privacy explanation, about what the setting does not protect.
@@ -17698,6 +17788,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Vizor couldn\'t read your saved choice. Set it again to swap.'**
   String get settingsNearSwapPrivacyUnknown;
+
+  /// [security] Subtitle under Enhance swap privacy when enabled for a Vault account. Keep the Vizor Vault menu path Settings > Experimental and switch name One-time address signing in English.
+  ///
+  /// In en, this message translates to:
+  /// **'Swaps use one-time Zcash addresses. To spend payouts and refunds, turn on One-time address signing in Vizor Vault under Settings > Experimental.'**
+  String get settingsNearSwapPrivacyVault;
 
   /// Small pill next to a Settings row label that flags a recently added feature (gift cards).
   ///
@@ -19097,6 +19193,12 @@ abstract class AppLocalizations {
   /// **'Show balance'**
   String get sidebarShowBalance;
 
+  /// [security] Toast or error shown when a Vizor Vault account opens a feature Vizor cannot sign with Vault yet, such as swaps, gift cards or voting.
+  ///
+  /// In en, this message translates to:
+  /// **'This feature is coming to Vizor Vault.'**
+  String get signerComingToVault;
+
   /// Primary button label on the swap screen that opens the recipient address editor.
   ///
   /// In en, this message translates to:
@@ -19886,6 +19988,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'One-time address'**
   String get swapDepositOneTimeAddress;
+
+  /// [security] One short line under the private Swap or Pay deposit countdown. Tell the user to deposit from this wallet so it can find a refund.
+  ///
+  /// In en, this message translates to:
+  /// **'Use this wallet to receive refunds.'**
+  String get swapDepositPrivateGuidance;
 
   /// [security] Deposit screen button that opens the incorrect deposit help.
   ///
@@ -20709,6 +20817,12 @@ abstract class AppLocalizations {
   /// **'Sign ZEC deposit'**
   String get swapSignZecDeposit;
 
+  /// [security] Error on the Swap or Pay composer, or on a swap's status, when the account's signer cannot sign the ZEC deposit at all (an unrecognized signer, or a Vizor Vault account this wallet cannot sign with on this network).
+  ///
+  /// In en, this message translates to:
+  /// **'This account’s signer is unavailable.'**
+  String get swapSignerUnavailable;
+
   /// Label of the custom slippage input option in the slippage modal.
   ///
   /// In en, this message translates to:
@@ -21212,6 +21326,522 @@ abstract class AppLocalizations {
   /// **'Restart'**
   String get updateRestart;
 
+  /// [security] Title and button of the screen that adds Quantum-Safe to an existing Vizor Vault account after its account QR is scanned again.
+  ///
+  /// In en, this message translates to:
+  /// **'Add Quantum-Safe'**
+  String get vaultAddQuantumSafe;
+
+  /// [security] Under the Adding section of the Add Quantum-Safe screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor can then show this account\'s Quantum-Safe address and find payments to it.'**
+  String get vaultAddQuantumSafeHint;
+
+  /// [security] Section heading on the Add Quantum-Safe screen, above what the account QR adds.
+  ///
+  /// In en, this message translates to:
+  /// **'Adding'**
+  String get vaultAddingSection;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow camera access in Settings, then try again.'**
+  String get vaultAllowCameraAccessInSettingsThenTry;
+
+  /// [security] Accessibility label for the rotating request QR.
+  ///
+  /// In en, this message translates to:
+  /// **'Animated Vizor Vault signing request QR'**
+  String get vaultAnimatedVaultSigningRequestQR;
+
+  /// [security] Button dismissing a Vault signing camera error and returning to payment review.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to review'**
+  String get vaultBackToReview;
+
+  /// Toast on the welcome screen after repeated taps enable the Vizor Vault beta import option.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor Vault beta enabled.'**
+  String get vaultBetaEnabled;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the heading or action label in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera access is off'**
+  String get vaultCameraAccessIsOff;
+
+  /// [security] On the Vault payment review or signing flow surface, the status or error body in vault_multiple_recipient_send_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera cleanup failed. Close and reopen Vizor.'**
+  String get vaultCameraCleanupFailedCloseAndReopenVizor;
+
+  /// [security] Shown while the camera starts for a signed Vault response, including a possible system permission prompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow camera access if prompted. Vizor needs it to scan the signed QR.'**
+  String get vaultCameraPermissionHint;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Check Screen Time or device management settings.'**
+  String get vaultCheckScreenTimeOrDeviceManagementSettings;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Check that a camera is connected and not in use, then try again.'**
+  String get vaultCheckThatACameraIsConnectedAnd;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the heading or action label in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Check what Vizor can see'**
+  String get vaultCheckWhatVizorCanSee;
+
+  /// On the wallet connection or import surface, the supporting text in mobile_customise_account_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a name and picture for this Vizor device.'**
+  String get vaultChooseANameAndPictureForThis;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Close other apps using the camera, then try again.'**
+  String get vaultCloseOtherAppsUsingTheCameraThen;
+
+  /// [security] Button on the Send review that opens Vault signing.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm with Vault'**
+  String get vaultConfirmWithVizorVault;
+
+  /// On the wallet connection or import surface, the heading in mobile_method_selection_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect Vizor Vault'**
+  String get vaultConnectVizorVault;
+
+  /// [security] Section heading on the Vault found screen, above what the account QR connects.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected'**
+  String get vaultConnectedSection;
+
+  /// On the wallet connection or import surface, the status or error body in mobile_customise_account_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting account...'**
+  String get vaultConnectingAccount;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check this account. Start a new scan.'**
+  String get vaultCouldNotCheckThisAccountStartA;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not connect this account. Try again.'**
+  String get vaultCouldNotConnectThisAccountTryAgain;
+
+  /// [security] On the Vizor Vault account connection surface, the error body in vault_account_scan_controller; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not finish the previous scan. Try again to close it.'**
+  String get vaultCouldNotFinishThePreviousScanTry;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the account. Try again.'**
+  String get vaultCouldNotOpenTheAccountTryAgain;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_controller; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read this account QR. Start a new scan.'**
+  String get vaultCouldNotReadThisAccountQRStart;
+
+  /// [security] Error when the signed response cannot be read.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read this response. Try again to start a new scan.'**
+  String get vaultCouldNotReadThisResponseTryAgain;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not scan this account. Try again.'**
+  String get vaultCouldNotScanThisAccountTryAgain;
+
+  /// [security] Error preparing the signing request.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not show the signing request. Go back and try again.'**
+  String get vaultCouldNotShowTheSigningRequestGo;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start scanning. Try again.'**
+  String get vaultCouldNotStartScanningTryAgain;
+
+  /// [security] On the Vizor Vault account connection surface, the error body in vault_account_scan_controller; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start the scanner. Try again.'**
+  String get vaultCouldNotStartTheScannerTryAgain;
+
+  /// [security] Desktop Vizor Vault signing dialog. Default instruction above a request QR. The user must check the details on the other device before signing.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan this QR with Vizor Vault. Review the details on your phone before signing.'**
+  String get vaultDesktopRequestHint;
+
+  /// [security] Desktop Vizor Vault signing dialog. Title above the request QR. The phone running Vizor Vault signs the request.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign on your phone'**
+  String get vaultDesktopRequestTitle;
+
+  /// [security] Desktop Vizor Vault signing dialog. Button opening this computer’s camera to read the signed QR on the phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan signed QR'**
+  String get vaultDesktopResponseAction;
+
+  /// [security] Desktop Vizor Vault signing dialog. Above the camera preview while the computer reads a signed QR from the phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold your phone up to this computer’s camera until the scan finishes.'**
+  String get vaultDesktopResponseHint;
+
+  /// [security] Desktop Vizor Vault signing dialog. Title above the camera preview for the signed QR from Vizor Vault.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the signed QR'**
+  String get vaultDesktopResponseTitle;
+
+  /// [security] On the screen after a Vizor Vault's account QR is scanned, what Vizor can see once the vault is connected. Under vaultFoundSeeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Balance, activity and messages'**
+  String get vaultFoundSeeBody;
+
+  /// [security] On the screen after a Vizor Vault's account QR is scanned, the heading over what Vizor can see, vaultFoundSeeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor can see'**
+  String get vaultFoundSeeTitle;
+
+  /// [security] On the screen after a Vizor Vault's account QR is scanned, under vaultFoundSendTitle. "There" is the Vizor Vault app.
+  ///
+  /// In en, this message translates to:
+  /// **'You approve every payment there'**
+  String get vaultFoundSendBody;
+
+  /// [security] On the screen after a Vizor Vault's account QR is scanned, the heading that says Vizor cannot send from this account on its own.
+  ///
+  /// In en, this message translates to:
+  /// **'Only Vizor Vault can send'**
+  String get vaultFoundSendTitle;
+
+  /// Title of the screen after a Vizor Vault's account QR is scanned. The card below shows the vault.
+  ///
+  /// In en, this message translates to:
+  /// **'Vault found'**
+  String get vaultFoundTitle;
+
+  /// [security] Step on the Connect Vizor Vault intro, under On Vizor Vault. Keep the English Vault options Shielded + Quantum-Safe keys and Shielded only, and the Show QR button label.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep Shielded + Quantum-Safe keys selected or choose Shielded only. Tap Show QR.'**
+  String get vaultIntroQuantumSafeStep;
+
+  /// [security] On the wallet connection or import surface, the explanatory text in mobile_method_selection_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Keys stay on another phone.'**
+  String get vaultKeysStayOnAnotherPhone;
+
+  /// On the wallet connection or import surface, the heading or action label in mobile_customise_account_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Name in Vizor'**
+  String get vaultNameInVizor;
+
+  /// On the wallet connection or import surface, the heading in mobile_customise_account_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Name this account in Vizor'**
+  String get vaultNameThisAccountInVizor;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the heading or action label in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'On Vizor Vault'**
+  String get vaultOnVizorVault;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_controller; retain the existing English meaning and punctuation. “Connect wallet” names an English control on Vizor Vault; keep that control name recognizable.
+  ///
+  /// In en, this message translates to:
+  /// **'On Vizor Vault, open Connect wallet, then scan that QR.'**
+  String get vaultOnVizorVaultOpenConnectAWallet;
+
+  /// [security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Open account'**
+  String get vaultOpenAccount;
+
+  /// Shown when a Vault payment cannot fit the selected QR profile.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment is too large for one QR request. Go back and try a smaller amount.'**
+  String get vaultPaymentRequestTooLarge;
+
+  /// Title when a Vault payment exceeds the QR capacity.
+  ///
+  /// In en, this message translates to:
+  /// **'QR request too large'**
+  String get vaultPaymentRequestTooLargeTitle;
+
+  /// [security] On the Vizor Vault account connection surface, the supporting text in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepare your Vizor Vault'**
+  String get vaultPrepareYourVizorVault;
+
+  /// [security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing camera…'**
+  String get vaultPreparingCamera;
+
+  /// Vizor Vault signing request QR controls. Switch to less data per QR frame and more frames.
+  ///
+  /// In en, this message translates to:
+  /// **'Low density'**
+  String get vaultQrLowDensity;
+
+  /// Vizor Vault signing request QR controls. Pause and show the following frame.
+  ///
+  /// In en, this message translates to:
+  /// **'Next frame'**
+  String get vaultQrNextFrame;
+
+  /// Vizor Vault signing request QR controls. Stop automatic QR playback.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause playback'**
+  String get vaultQrPause;
+
+  /// Vizor Vault signing request QR controls. Resume automatic QR playback.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume playback'**
+  String get vaultQrPlay;
+
+  /// Vizor Vault signing request QR controls. Pause and show the preceding frame.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous frame'**
+  String get vaultQrPreviousFrame;
+
+  /// [security] Account QR scan error when adding Quantum-Safe to an existing Vault account and the scanned account does not match.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR is for a different account. Scan the QR for this Vault account.'**
+  String get vaultQuantumSafeAccountMismatch;
+
+  /// [security] Toast after Quantum-Safe is added to an existing Vizor Vault account.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantum-Safe added'**
+  String get vaultQuantumSafeAdded;
+
+  /// [security] Error when a rescanned Vizor Vault account QR carries Quantum-Safe keys that differ from the ones Vizor stores. Vizor keeps its stored keys.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR\'s Quantum-Safe keys don\'t match this account in Vizor.'**
+  String get vaultQuantumSafeKeysDiffer;
+
+  /// [security] Transparent Quantum-Safe key row on Vault account review and upgrade.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantum-Safe'**
+  String get vaultQuantumSafeLabel;
+
+  /// [security] Under the Connected section of the Vault found screen, when the account QR has no Quantum-Safe keys.
+  ///
+  /// In en, this message translates to:
+  /// **'You can add Quantum-Safe later from Receive.'**
+  String get vaultQuantumSafeLaterHint;
+
+  /// [security] Note under the Quantum-Safe line of the Connected or Adding section.
+  ///
+  /// In en, this message translates to:
+  /// **'Payments to Quantum-Safe addresses are public on chain.'**
+  String get vaultQuantumSafePublic;
+
+  /// [security] Vault QR signing warning about linking transactions when signing again after expiry.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment expired. The signed response was discarded. Signing again with the same funds can link the two transactions.'**
+  String get vaultResponseExpired;
+
+  /// [security] On the Vizor Vault account connection surface, the heading or action label in vault_onboarding_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan Account QR'**
+  String get vaultScanAccountQR;
+
+  /// [security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the account QR'**
+  String get vaultScanTheAccountQR;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the account QR on Vizor Vault.'**
+  String get vaultScanTheAccountQROnVizorVault;
+
+  /// [security] Camera instructions for the signed response.
+  ///
+  /// In en, this message translates to:
+  /// **'Point this camera at the signed QR shown in Vizor Vault.'**
+  String get vaultScanTheQROnVizorVault;
+
+  /// [security] Button and title for scanning the signed response.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the signed response'**
+  String get vaultScanTheSignedResponse;
+
+  /// [security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the Vizor Vault account QR'**
+  String get vaultScanTheVizorVaultAccountQR;
+
+  /// [security] Heading above the request QR.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan with Vizor Vault'**
+  String get vaultScanWithVizorVault;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning paused. Start a new scan.'**
+  String get vaultScanningPausedStartANewScan;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning stopped. Start a new scan.'**
+  String get vaultScanningStoppedStartANewScan;
+
+  /// [security] On the Vizor Vault account connection surface, the control label in vault_scan_camera; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Select camera'**
+  String get vaultSelectCamera;
+
+  /// [security] On the Vault payment review or signing flow surface, the status or error body in vault_send_error_copy; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor Vault cannot sign this transaction.'**
+  String get vaultSignerTransactionSigningIsNotAvailable;
+
+  /// [security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Start new scan'**
+  String get vaultStartNewScan;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation. “Connect wallet” names an English control on Vizor Vault; keep that control name recognizable.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap Connect wallet.'**
+  String get vaultTapConnectAWalletApp;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'The network changed. Scan the account QR on Vizor Vault again.'**
+  String get vaultTheNetworkChangedScanTheAccountQR;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'This account is already in Vizor.'**
+  String get vaultThisAccountIsAlreadyInVizor;
+
+  /// [security] On the Vault payment review or signing flow surface, the status or error body in vault_send_error_copy; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'This account’s signer is unavailable.'**
+  String get vaultThisAccountSSignerIsUnavailable;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_controller; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR exceeds the account scan limit. Start a new scan.'**
+  String get vaultThisQRExceedsTheAccountScanLimit;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'This wallet network does not support Vizor Vault.'**
+  String get vaultThisWalletNetworkDoesNotSupportVizor;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Update Vizor to read this QR.'**
+  String get vaultUpdateVizorToReadThisQR;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_controller; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the same network in Vizor and Vizor Vault, then scan again.'**
+  String get vaultUseTheSameNetworkInVizorAnd;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor gets viewing access to this account\'s activity, amounts and memos. Signing keys stay in Vizor Vault.'**
+  String get vaultVizorGetsViewingAccessToThisAccount;
+
+  /// [security] Explain the review on the offline signer.
+  ///
+  /// In en, this message translates to:
+  /// **'Use Vizor Vault to scan this QR. Check the payment details there before signing.'**
+  String get vaultVizorVaultWillShowTheSameTransaction;
+
+  /// [security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the account QR'**
+  String get vaultWaitingForTheAccountQR;
+
+  /// [security] On the Vizor Vault account connection surface, the heading or action label in vault_account_summary; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Zcash testnet'**
+  String get vaultZcashTestnet;
+
   /// Label of the bottom button that re-checks whether the account may vote.
   ///
   /// In en, this message translates to:
@@ -21278,12 +21908,6 @@ abstract class AppLocalizations {
   /// **'Votes delivered. You can safely close Vizor'**
   String get votingBallotDelivered;
 
-  /// Servers acknowledged every vote but some still need additional copies.
-  ///
-  /// In en, this message translates to:
-  /// **'Servers received your votes. Keep Vizor open to finish delivery'**
-  String get votingBallotReplicating;
-
   /// Detail under the casting step while vote shares are delivered to the voting servers.
   ///
   /// In en, this message translates to:
@@ -21301,6 +21925,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Preparing your ballot'**
   String get votingBallotPreparing;
+
+  /// Servers acknowledged every vote but some still need additional copies.
+  ///
+  /// In en, this message translates to:
+  /// **'Servers received your votes. Keep Vizor open to finish delivery'**
+  String get votingBallotReplicating;
 
   /// Detail under the casting step while waiting for the votes to confirm on chain.
   ///
@@ -22800,6 +23430,12 @@ abstract class AppLocalizations {
   /// **'Signing with Ledger'**
   String get votingStepSigningLedger;
 
+  /// Voting delegation signing step.
+  ///
+  /// In en, this message translates to:
+  /// **'Signing with Vizor Vault'**
+  String get votingStepSigningVault;
+
   /// [security] Toast shown when the user tries to remove an account or reset the wallet while a vote is still being submitted.
   ///
   /// In en, this message translates to:
@@ -22877,6 +23513,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Skip and use signed bundles only'**
   String get votingUseSignedBundles;
+
+  /// Cancelled voting delegation, before submission.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor Vault signing closed. Retry to continue from the saved signatures.'**
+  String get votingVaultClosed;
+
+  /// [security] A signature no longer matches the stored delegation.
+  ///
+  /// In en, this message translates to:
+  /// **'This signature conflicts with saved voting data. Return to voting and check the round.'**
+  String get votingVaultConflict;
+
+  /// [security] Review guidance before signing a voting delegation.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the voting round and voting power in Vizor Vault before signing.'**
+  String get votingVaultInstructions;
+
+  /// [security] Round name failed Vault validation before voting.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor Vault can’t display this voting round’s name. Choose another round.'**
+  String get votingVaultRoundName;
+
+  /// [security] Voting signature storage failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t save the voting signatures. Retry to check which bundles still need signing.'**
+  String get votingVaultSaveFailed;
+
+  /// [security] Confirmation before discarding unsigned voting bundles.
+  ///
+  /// In en, this message translates to:
+  /// **'You can submit with just the signatures already saved from Vizor Vault.'**
+  String get votingVaultSaved;
 
   /// Button that collapses a long description.
   ///
@@ -23279,6 +23951,40 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The software updater is not connected to Tor. Retry updates in Settings, or turn off Tor and try again.'**
   String get windowsUpdateTorRouteUnavailable;
+
+  /// [security] Mobile Receive. Keep this Vizor Vault home button in English in every language.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect Vizor Wallet'**
+  String get zecReceiveVaultConnect;
+
+  /// [security] Mobile Receive. Keep this Vizor Vault account QR option in English in every language.
+  ///
+  /// In en, this message translates to:
+  /// **'Shielded + Quantum-Safe keys'**
+  String get zecReceiveVaultKeys;
+
+  /// [security] Receive ZEC. Second mobile Vault step. {action} is the Open camera button.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap {action}, then scan the account QR in Vizor Vault.'**
+  String zecReceiveVaultScanMobile(String action);
+
+  /// [security] Mobile Receive. Keep this Vizor Vault button that shows the account QR in English in every language.
+  ///
+  /// In en, this message translates to:
+  /// **'Show QR'**
+  String get zecReceiveVaultShowQr;
+
+  /// [security] Receive ZEC. First mobile Vault step. The three placeholders are the English controls in Vizor Vault.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap {connect}, select {keys}, then tap {showQr}.'**
+  String zecReceiveVaultShowQrMobile(
+    String connect,
+    String keys,
+    String showQr,
+  );
 }
 
 class _AppLocalizationsDelegate

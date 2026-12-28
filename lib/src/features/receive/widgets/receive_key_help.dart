@@ -15,20 +15,24 @@ import '../../ledger/ledger_capability.dart';
 import '../../ledger/widgets/ledger_device_app_prompt.dart';
 
 extension ReceiveKeyHelp on HardwareSignerKind {
-  String title(AppLocalizations l) => l.receiveHardwareHelpTitle(
-    this == HardwareSignerKind.ledger
-        ? 'Ledger' // l10n-ignore: product name
-        : 'Keystone', // l10n-ignore: product name
-  );
+  String title(AppLocalizations l) => l.receiveHardwareHelpTitle(switch (this) {
+    HardwareSignerKind.ledger => 'Ledger', // l10n-ignore: product name
+    HardwareSignerKind.vault => 'Vizor Vault', // l10n-ignore: product name
+    _ => 'Keystone', // l10n-ignore: product name
+  });
 
-  String get icon =>
-      this == HardwareSignerKind.ledger ? AppIcons.ledger : AppIcons.keystone;
+  String get icon => switch (this) {
+    HardwareSignerKind.ledger => AppIcons.ledger,
+    HardwareSignerKind.vault => AppIcons.vizorVault,
+    _ => AppIcons.keystone,
+  };
 }
 
-Future<void> showMobileReceiveKeyHelp(
+/// Only the Vault guide's Open camera action returns true.
+Future<bool?> showMobileReceiveKeyHelp(
   BuildContext context,
   HardwareSignerKind signer,
-) => showAppMobileSheet<void>(
+) => showAppMobileSheet<bool>(
   context: context,
   builder: (sheet) =>
       ReceiveKeyGuide(signer: signer, onClose: () => Navigator.of(sheet).pop()),
@@ -53,15 +57,18 @@ class ReceiveKeyGuide extends ConsumerWidget {
     final colors = context.colors;
     final title = signer.title(l);
     final icon = AppIcon(signer.icon, size: 24, color: colors.text.accent);
-    final steps = signer == HardwareSignerKind.ledger
-        ? _ledgerSteps(
-            l,
-            ledgerSupportsBluetooth(ref.watch(ledgerTargetPlatformProvider)),
-            ledgerZcashAppName(
-              ref.watch(rpcEndpointProvider.select((s) => s.networkName)),
-            ),
-          )
-        : _keystoneSteps(l);
+    final vault = signer == HardwareSignerKind.vault;
+    final steps = switch (signer) {
+      HardwareSignerKind.vault => _vaultSteps(l),
+      HardwareSignerKind.ledger => _ledgerSteps(
+        l,
+        ledgerSupportsBluetooth(ref.watch(ledgerTargetPlatformProvider)),
+        ledgerZcashAppName(
+          ref.watch(rpcEndpointProvider.select((s) => s.networkName)),
+        ),
+      ),
+      _ => _keystoneSteps(l),
+    };
     final body = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -74,12 +81,16 @@ class ReceiveKeyGuide extends ConsumerWidget {
           ),
         const SizedBox(height: AppSpacing.md),
         AppButton(
-          key: const ValueKey('receive_key_help_done'),
+          key: vault
+              ? const ValueKey('vault_open_camera')
+              : const ValueKey('receive_key_help_done'),
           expand: true,
           height: _mobile ? 48 : kAppModalButtonHeight,
           size: _mobile ? AppButtonSize.large : AppButtonSize.mediumLarge,
-          onPressed: onClose,
-          child: Text(l.receiveHardwareHelpDone),
+          onPressed: vault ? () => Navigator.of(context).pop(true) : onClose,
+          child: Text(
+            vault ? l.receiveVaultOpenCamera : l.receiveHardwareHelpDone,
+          ),
         ),
       ],
     );
@@ -140,6 +151,23 @@ class ReceiveKeyGuide extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  List<_Step> _vaultSteps(AppLocalizations l) {
+    final connect = l.zecReceiveVaultConnect;
+    final keys = l.zecReceiveVaultKeys;
+    final showQr = l.zecReceiveVaultShowQr;
+    final scan = l.receiveVaultOpenCamera;
+    return [
+      _Step(
+        l.receiveVaultShowQr,
+        l.zecReceiveVaultShowQrMobile(connect, keys, showQr),
+        [connect, keys, showQr],
+      ),
+      _Step(l.receiveVaultScanWithVizor, l.zecReceiveVaultScanMobile(scan), [
+        scan,
+      ]),
+    ];
   }
 
   List<_Step> _keystoneSteps(AppLocalizations l) {

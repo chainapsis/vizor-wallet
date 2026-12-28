@@ -224,7 +224,7 @@ class IronwoodMigrationInputs {
   /// the tip is known, which keeps the higher pre-NU7 gate.
   final bool nu7Fees;
 
-  /// Whether the Orchard balance can still produce a migration output.
+  /// Whether the Orchard balance can still fund a Private migration.
   ///
   /// ZIP 318's smallest denomination is 0.01 ZEC, so a balance below that is
   /// residual value: the planner cannot emit any output for it and starting a
@@ -424,6 +424,9 @@ class IronwoodHomeMigrationCtaState {
   final rust_sync.MigrationStatus? status;
 
   bool get visible => mode != IronwoodHomeMigrationCtaMode.hidden;
+
+  bool get immediateOnly =>
+      status?.phase == kIronwoodMigrationReadyImmediatePhase;
 
   String buttonLabel(AppLocalizations l10n) => switch (mode) {
     IronwoodHomeMigrationCtaMode.start => l10n.migrationCtaStart,
@@ -916,8 +919,7 @@ final ironwoodMigrationRouteCtaProvider =
 
       if (inputs.hasAccountScopedData &&
           !inputs.hasSyncFailure &&
-          inputs.hasOrchardFunds &&
-          _shouldStartIronwoodMigration(status.phase)) {
+          _shouldStartIronwoodMigration(inputs, status.phase)) {
         return IronwoodHomeMigrationCtaState.start(
           network: inputs.network,
           accountUuid: accountUuid,
@@ -1132,7 +1134,7 @@ IronwoodPostMigrationState _postMigrationStateForStatus({
     return const IronwoodPostMigrationState.unavailable();
   }
 
-  if (inputs.hasOrchardFunds && _shouldStartIronwoodMigration(status.phase)) {
+  if (_shouldStartIronwoodMigration(inputs, status.phase)) {
     return IronwoodPostMigrationState.required(
       network: inputs.network,
       accountUuid: accountUuid,
@@ -1167,9 +1169,16 @@ IronwoodPostMigrationState _postMigrationStateForStatus({
 
 /// A run stopped by the upgrade leaves Orchard funds to move with a new run,
 /// so it counts as startable; the CTA shows it as stopped.
-bool _shouldStartIronwoodMigration(String phase) {
-  return kIronwoodMigrationStartPhases.contains(phase) ||
-      phase == kIronwoodMigrationStoppedByUpgradePhase;
+bool _shouldStartIronwoodMigration(
+  IronwoodMigrationInputs inputs,
+  String phase,
+) {
+  if (phase == kIronwoodMigrationReadyImmediatePhase) {
+    return inputs.orchardBalance > BigInt.zero;
+  }
+  return inputs.hasOrchardFunds &&
+      (kIronwoodMigrationStartPhases.contains(phase) ||
+          phase == kIronwoodMigrationStoppedByUpgradePhase);
 }
 
 bool _isStoppedByUpgrade(rust_sync.MigrationStatus status) {

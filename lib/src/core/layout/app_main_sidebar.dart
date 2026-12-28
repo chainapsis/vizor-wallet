@@ -43,6 +43,7 @@ import '../theme/app_theme.dart';
 import '../widgets/app_copy_feedback.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/app_profile_picture.dart';
+import '../widgets/hardware_signer_badge.dart';
 import '../widgets/app_tappable.dart';
 import '../widgets/app_tooltip.dart';
 import '../widgets/app_toast.dart';
@@ -1183,30 +1184,10 @@ class _SidebarAccountAvatar extends StatelessWidget {
             Positioned(
               right: -5,
               bottom: 0,
-              child: Container(
-                width: 16,
-                height: 16,
-                decoration: BoxDecoration(
-                  color: colors.background.inverse,
-                  borderRadius: BorderRadius.circular(4),
-                  // The ring sits OUTSIDE the 16px badge like the Figma
-                  // stroke, leaving the full box to the 14px logo.
-                  border: Border.all(
-                    color: colors.background.ground,
-                    width: 2,
-                    strokeAlign: BorderSide.strokeAlignOutside,
-                  ),
-                ),
-                child: Center(
-                  child: AppIcon(
-                    signerKind == HardwareSignerKind.keystone
-                        ? AppIcons.keystone
-                        : AppIcons.ledger,
-                    key: ValueKey('hardware_signer_badge_${signerKind.name}'),
-                    size: signerKind == HardwareSignerKind.ledger ? 16 : 14,
-                    color: colors.text.inverse,
-                  ),
-                ),
+              child: HardwareSignerBadge(
+                kind: signerKind,
+                ringColor: colors.background.ground,
+                iconColor: colors.text.inverse,
               ),
             ),
         ],

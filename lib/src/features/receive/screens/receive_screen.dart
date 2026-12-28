@@ -1,3 +1,5 @@
+import '../../onboarding/vault/vault_account_scan_screen.dart'
+    show kVaultQuantumSafeScanLocation;
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -676,6 +678,18 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                 ),
                 Expanded(
                   child: PostQuantumReceiveContent(
+                    onScanVaultAccount:
+                        prompt?.needsVaultKey == true
+                        ? () {
+                            if (ref
+                                    .read(accountProvider)
+                                    .value
+                                    ?.activeAccountUuid ==
+                                account) {
+                              context.push(kVaultQuantumSafeScanLocation);
+                            }
+                          }
+                        : null,
                     type: _selectedType,
                     controller: _qrPageController,
                     onTypeChanged: _selectAddressType,

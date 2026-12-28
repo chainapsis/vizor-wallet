@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import '../../support/vault_ui_capture.dart';
 import 'dart:ui' show CheckedState, ImageByteFormat;
 
 import '../../figma_compare/figma_compare_font_loader.dart';
@@ -6807,6 +6808,39 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('mobile_send_memo_clear')));
     await tester.pumpAndSettle();
     expect(find.text('Add short encrypted message'), findsOneWidget);
+  });
+
+  testWidgets('Vault review identifies the signer', (tester) async {
+    await tester.runAsync(loadFigmaCompareFonts);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: const ValueKey("vault-review"),
+        child: _app(
+          accountState: const AccountState(
+            accounts: [
+              AccountInfo(
+                uuid: 'account-1',
+                name: 'Vault',
+                order: 0,
+                isHardware: true,
+                hardwareSignerKind: HardwareSignerKind.vault,
+              ),
+            ],
+            activeAccountUuid: 'account-1',
+            activeAddress: 'u1activeaddress',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _toReviewStep(tester);
+
+    await saveVaultUiCapture(
+      tester,
+      find.byKey(const ValueKey('vault-review')),
+      'review-mobile',
+    );
+    expect(find.text('Confirm with Vault'), findsOneWidget);
   });
 
   testWidgets('review uses Keystone CTA for a hardware account', (

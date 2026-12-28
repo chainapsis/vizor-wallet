@@ -15,6 +15,8 @@ analyzer:
     # Cargokit build_tool is a vendored helper package with its own pubspec.
     # Root `flutter analyze` cannot resolve its package-scoped dependencies.
     - rust_builder/cargokit/build_tool/**
+    # The Vault e2e Flutter host is a separate package with its own pubspec.
+    - scripts/vault-e2e/flutter_host/**
     - android/**
     - ios/**
     - windows/**

@@ -68,6 +68,13 @@ class _IronwoodMigrationPrivateReviewContentState
           'Ledger private migration is excluded because the current flow requires batched signing.',
         );
       }
+      final refusal = ref.read(
+        signerRefusalProvider((
+          accountUuid,
+          SignerCapability.ironwoodMigrationPrivate,
+        )),
+      );
+      if (refusal != null) throw refusal;
       if (activeAccount?.isKeystone ?? false) {
         // A fully direct plan has no split stages, so the combined request
         // would carry zero messages, which Rust rejects. It signs nothing up

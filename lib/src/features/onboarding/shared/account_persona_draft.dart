@@ -23,9 +23,14 @@ class AccountPersona {
 /// Editable name and picture shared by desktop and mobile account setup.
 /// Submission and interrupted-setup protection remain with the owning screen.
 class AccountPersonaDraft {
-  AccountPersonaDraft({Random? random, AccountPersona? initialPersona}) {
+  AccountPersonaDraft({
+    Random? random,
+    AccountPersona? initialPersona,
+    String? initialName,
+  }) {
     if (initialPersona == null) {
       randomise(random: random);
+      if (initialName != null) nameController.text = initialName;
     } else {
       profilePictureId = initialPersona.profilePictureId;
       nameController.text = initialPersona.name;

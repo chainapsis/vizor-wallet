@@ -2,6 +2,7 @@
 //! process, through the entry points Receive uses.
 
 use secrecy::ExposeSecret;
+use vizor_vault_protocol::NetworkId;
 use zakura_pir_client::transparent::testing::events::{ReceiveEvent, SpendEvent, TransparentEvent};
 use zakura_pir_client::transparent::testing::filter::{LookupKey, PQ_LOOKUP_KEY_FORMAT_V0};
 use zakura_pir_client::transparent::RecoveryError;
@@ -50,6 +51,37 @@ impl PqWallet {
             keys::init_db_and_create_account(&path, MAIN, &seed, Some(BIRTHDAY.into()), "pq")
                 .unwrap();
         scan(&path, BIRTHDAY, BIRTHDAY, TOP, 0);
+        Self::over(dir, mode, path, uuid, seed)
+    }
+
+    /// A Vizor Vault account, whose account QR carried its keys. The wallet has
+    /// no seed for it.
+    fn vault() -> Self {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.db").to_str().unwrap().to_owned();
+        let mode = test_mode::set(&path, TransparentLedgerMode::PrivateRequired);
+        let qr = crate::wallet::vault::synthetic_account_qr(NetworkId::Mainnet, true);
+        let account = crate::wallet::vault::AccountExport::decode(&qr).unwrap();
+        let account = account.admit(MAIN).unwrap();
+        let (uuid, _) =
+            keys::import_vault_account(&path, MAIN, "vault", &account, BIRTHDAY.into()).unwrap();
+        let floor = crate::wallet::tree_states::restore_birthday(MAIN, BIRTHDAY.into());
+        let floor = u32::try_from(floor).unwrap();
+        scan(&path, floor, floor, TOP, 0);
+        // The seed behind the synthetic QR.
+        let seed = bip0039::Mnemonic::<bip0039::English>::from_entropy([0; 32]).unwrap();
+        let seed = SecretVec::new(seed.to_seed("").to_vec());
+        Self::over(dir, mode, path, uuid, seed)
+    }
+
+    fn over(
+        dir: tempfile::TempDir,
+        mode: test_mode::ModeOverride,
+        path: String,
+        uuid: String,
+        seed: SecretVec<u8>,
+    ) -> Self {
         let mut signer = SeedPqSigner::new(&seed, &MAIN, NU8.into()).unwrap();
         let key = signer
             .keygen_public(
@@ -214,6 +246,22 @@ async fn private_queries_load_the_address_and_balance_without_naming_the_address
     assert!(store.as_ref().unwrap().exists());
     super::super::pir::remove_companions(&wallet.path, &wallet.uuid).unwrap();
     assert!(!store.unwrap().exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_vault_account_is_read_privately_with_the_keys_from_its_qr() {
+    let _route = lock_route_policy();
+    let wallet = PqWallet::vault();
+    let service = service(TOP, vec![wallet.receive(NU8 + 20, 1)]);
+    let observer = service.observer();
+    let _seam = test_transport::set(&wallet.path, observer.clone());
+    let lwd = CapturingLwd::start_at_tip(TOP.into(), chain_hash(TOP, 0).0).await;
+    let refresh = refresh_at(&wallet.path, &lwd.url, &wallet.uuid, None);
+    assert_eq!(in_pq_network(MAIN, refresh).await, Ok(true));
+    assert!(wallet.address().unwrap().starts_with("tu1"));
+    assert_eq!(wallet.balance(), Some((VALUE, VALUE)));
+    assert_private(&observer.requests(), &[wallet.commitment.to_vec()]);
+    assert_eq!(lwd.requests(), Vec::<String>::new());
 }
 
 #[tokio::test(flavor = "multi_thread")]

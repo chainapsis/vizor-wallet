@@ -395,6 +395,8 @@ class PaymentLinkBatchRejected implements Exception {
     rust_sync.ApiWalletErrorCode.paymentLinkBatchLedgerRecipientLimit,
     rust_sync.ApiWalletErrorCode.paymentLinkBatchLedgerSapling,
     rust_sync.ApiWalletErrorCode.paymentLinkBatchLedgerTooLarge,
+    rust_sync.ApiWalletErrorCode.paymentLinkBatchVaultSapling,
+    rust_sync.ApiWalletErrorCode.paymentLinkBatchVaultTooLarge,
   };
 
   static PaymentLinkBatchRejected? from(Object error) {
@@ -417,6 +419,10 @@ class PaymentLinkBatchRejected implements Exception {
       l10n.paymentLinkBatchRejectedLedgerSapling,
     rust_sync.ApiWalletErrorCode.paymentLinkBatchLedgerTooLarge =>
       l10n.paymentLinkBatchRejectedLedgerTooLarge,
+    rust_sync.ApiWalletErrorCode.paymentLinkBatchVaultSapling =>
+      l10n.paymentLinkBatchRejectedVaultSapling,
+    rust_sync.ApiWalletErrorCode.paymentLinkBatchVaultTooLarge =>
+      l10n.paymentLinkBatchRejectedVaultTooLarge,
     _ => l10n.paymentLinkBatchRejectedNotOneTransaction,
   };
 

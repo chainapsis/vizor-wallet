@@ -108,7 +108,7 @@ class SwapHistoryCheckNotifier extends Notifier<SwapHistoryCheck> {
   /// after every recovery round. NEAR swap privacy doesn't affect it, since a
   /// running check keeps its accounts in a round's account set. Detection runs
   /// only for accounts in that set, which also takes accounts with evidence of
-  /// use and, with the toggle on, every software account. A round that finds
+  /// use and, with the toggle on, every eligible account. A round that finds
   /// the service compatible again ends an update request.
   @override
   SwapHistoryCheck build() {
@@ -120,8 +120,9 @@ class SwapHistoryCheckNotifier extends Notifier<SwapHistoryCheck> {
     });
     ref.listen(swapRecoveryRoundsProvider, (_, _) => unawaited(_reconcile()));
     ref.listen(swapRecoveryUpdateRequiredProvider, (_, required) {
-      if (required case AsyncData(value: false)
-          when state == SwapHistoryCheck.updateRequired) {
+      if (required case AsyncData(
+        value: false,
+      ) when state == SwapHistoryCheck.updateRequired) {
         state = SwapHistoryCheck.idle;
       }
     });
