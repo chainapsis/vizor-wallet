@@ -218,6 +218,7 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _controller = widget.controller ?? _createController();
+    _controller.addListener(_closeTipsIfInactive);
     _restriction = CameraRestrictionProbe(_controller)
       ..addListener(_handleRestrictionChanged);
     _camerasSubscription = _controller.camerasStream.listen(_applyCameras);
@@ -347,6 +348,13 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
       _troubleScanningPopoverOpen = false;
       _cameraPickerOpen = !_cameraPickerOpen;
     });
+  }
+
+  void _closeTipsIfInactive() {
+    if (_troubleScanningPopoverOpen &&
+        _cameraAccessStatus(_controller.value) != _CameraAccessStatus.active) {
+      _dismissTroubleScanning();
+    }
   }
 
   void _toggleTroubleScanning() {
@@ -538,6 +546,7 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _camerasSubscription?.cancel();
+    _controller.removeListener(_closeTipsIfInactive);
     _restriction.dispose();
     if (widget.controller == null) _controller.dispose();
     super.dispose();
@@ -834,11 +843,7 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
                         final active =
                             _cameraAccessStatus(scannerState) ==
                             _CameraAccessStatus.active;
-                        // Mobile has no footer at all — the scan screen is a
-                        // single camera workflow, and the back camera is the
-                        // only camera. Desktop keeps the link + camera
-                        // controls in every state.
-                        if (_mobileFormFactor) {
+                        if (_mobileFormFactor || !active) {
                           return const SizedBox.shrink();
                         }
                         return Column(
@@ -854,17 +859,15 @@ class _KeystoneQrScannerCardState extends State<KeystoneQrScannerCard>
                                   horizontal: AppSpacing.s,
                                   vertical: AppSpacing.sm,
                                 ),
-                                child: !active
-                                    ? const SizedBox.shrink()
-                                    : QrCameraControlRow(
-                                        label: _cameraLabel(scannerState),
-                                        canChooseCamera:
-                                            _cameras.length > 1 &&
-                                            !widget.decoding &&
-                                            scannerState.isInitialized,
-                                        disabled: widget.decoding,
-                                        onTap: _toggleCameraPicker,
-                                      ),
+                                child: QrCameraControlRow(
+                                  label: _cameraLabel(scannerState),
+                                  canChooseCamera:
+                                      _cameras.length > 1 &&
+                                      !widget.decoding &&
+                                      scannerState.isInitialized,
+                                  disabled: widget.decoding,
+                                  onTap: _toggleCameraPicker,
+                                ),
                               ),
                             ),
                           ],
