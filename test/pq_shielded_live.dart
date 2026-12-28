@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/features/hw_demo/hw_demo_screen.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
-import '../integration_test/regtest_software_recovery_test.dart' as scenario;
+import '../integration_test/regtest_pq_shielded_test.dart' as scenario;
 
 class _RegtestBinding extends LiveTestWidgetsFlutterBinding {
   @override
@@ -15,8 +15,8 @@ class _RegtestBinding extends LiveTestWidgetsFlutterBinding {
 
 void main() {
   _RegtestBinding();
-  scenario.recoveryTest((tester) async {
-    const library = String.fromEnvironment('VIZOR_RECOVERY_LIBRARY');
+  scenario.pqShieldedTest((tester) async {
+    const library = String.fromEnvironment('VIZOR_PQ_SHIELDED_LIBRARY');
     await RustLib.init(externalLibrary: ExternalLibrary.open(library));
     await tester.pumpWidget(const HwDemoApp());
   });

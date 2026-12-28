@@ -7,23 +7,19 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_button.dart';
 import '../../rust/api/hw_demo.dart';
 
-typedef RecoveryAction = Future<String> Function({required String action});
+typedef PqShieldedAction = Future<String> Function({required String action});
 
-class SoftwareRecoveryScreen extends StatefulWidget {
-  const SoftwareRecoveryScreen({
-    super.key,
-    required this.port,
-    this.run = hwDemoRun,
-  });
+class PqShieldedScreen extends StatefulWidget {
+  const PqShieldedScreen({super.key, required this.port, this.run = hwDemoRun});
 
   final int port;
-  final RecoveryAction run;
+  final PqShieldedAction run;
 
   @override
-  State<SoftwareRecoveryScreen> createState() => _SoftwareRecoveryScreenState();
+  State<PqShieldedScreen> createState() => _PqShieldedScreenState();
 }
 
-class _SoftwareRecoveryScreenState extends State<SoftwareRecoveryScreen> {
+class _PqShieldedScreenState extends State<PqShieldedScreen> {
   Map<String, dynamic>? _snapshot;
   String? _busy;
   String? _error;
@@ -39,14 +35,14 @@ class _SoftwareRecoveryScreenState extends State<SoftwareRecoveryScreen> {
     setState(() {
       _busy = pool == null
           ? 'Scanning Regtest'
-          : 'Proving and submitting $pool recovery';
+          : 'Proving and submitting the $pool transaction';
       _error = null;
     });
     try {
       final action = pool == null ? 'scan' : '$pool:${_snapshot!['anchor']}';
       final result =
           jsonDecode(
-                await widget.run(action: 'recovery:${widget.port}:$action'),
+                await widget.run(action: 'pq-shielded:${widget.port}:$action'),
               )
               as Map<String, dynamic>;
       if (!mounted) return;
@@ -69,15 +65,22 @@ class _SoftwareRecoveryScreenState extends State<SoftwareRecoveryScreen> {
     (row) => ['Submitted', 'Unknown'].contains(row['receipt']?['status']),
   );
 
+  String _destination(String pool) =>
+      pool == 'Sapling' ? 'PQ transparent' : 'Ironwood';
+
   Future<void> _review(Map<String, dynamic> row) async {
     final pool = row['pool'] as String;
     final approved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Recover from $pool?'),
+        title: Text(
+          pool == 'Sapling' ? 'Withdraw from Sapling?' : 'Switch $pool keys?',
+        ),
         content: Text(
-          'Send ${row['value'] - row['fee']} zatoshis to the demo recipient in Ironwood. '
-          'The fee is ${row['fee']} zatoshis. This uses public Regtest funds.',
+          'Send ${row['value'] - row['fee']} zatoshis to the demo recipient in ${_destination(pool)}. '
+          'The fee is ${row['fee']} zatoshis. '
+          "${pool == 'Sapling' ? 'The amount and receiver commitment will be public. ' : 'This key switch creates two Ironwood notes. '}"
+          'This uses public Regtest funds.',
         ),
         actions: [
           TextButton(
@@ -85,9 +88,9 @@ class _SoftwareRecoveryScreenState extends State<SoftwareRecoveryScreen> {
             child: const Text('Cancel'),
           ),
           AppButton(
-            key: const ValueKey('recovery-confirm'),
+            key: const ValueKey('pq-shielded-confirm'),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Confirm recovery'),
+            child: const Text('Confirm transaction'),
           ),
         ],
       ),
@@ -107,7 +110,10 @@ class _SoftwareRecoveryScreenState extends State<SoftwareRecoveryScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('Software recovery', style: AppTypography.headlineSmall),
+                  Text(
+                    'PQ shielded transfers',
+                    style: AppTypography.headlineSmall,
+                  ),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
                     'Local Regtest  •  Ztreamer on port ${widget.port}  •  '
@@ -115,7 +121,7 @@ class _SoftwareRecoveryScreenState extends State<SoftwareRecoveryScreen> {
                   ),
                   const SizedBox(height: AppSpacing.md),
                   const Text(
-                    'Move the two original notes from each pool to the Ironwood demo recipient. All amounts are in zatoshis.',
+                    'Withdraw Sapling to a PQ transparent address. Switch Orchard and Ironwood notes to a new Ironwood key. All amounts are in zatoshis.',
                   ),
                   for (final row in _rows) _poolCard(row),
                   if (_busy != null) ...[
@@ -123,15 +129,15 @@ class _SoftwareRecoveryScreenState extends State<SoftwareRecoveryScreen> {
                     Text('$_busy…'),
                   ],
                   if (_error != null)
-                    Text(_error!, key: const ValueKey('recovery-error')),
+                    Text(_error!, key: const ValueKey('pq-shielded-error')),
                   if (_pending)
                     const Text(
-                      'Check for confirmation before starting another recovery.',
+                      'Check for confirmation before starting another transaction.',
                     ),
                   Align(
                     alignment: Alignment.centerRight,
                     child: AppButton(
-                      key: const ValueKey('recovery-refresh'),
+                      key: const ValueKey('pq-shielded-refresh'),
                       variant: AppButtonVariant.secondary,
                       onPressed: _busy == null ? () => _request() : null,
                       child: const Text('Refresh'),
@@ -159,17 +165,17 @@ class _SoftwareRecoveryScreenState extends State<SoftwareRecoveryScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    '$pool → Ironwood',
+                    '$pool → ${_destination(pool)}',
                     style: AppTypography.bodyMediumStrong,
                   ),
                 ),
                 if (receipt == null)
                   AppButton(
-                    key: ValueKey('recover-$pool'),
+                    key: ValueKey('transfer-$pool'),
                     onPressed: _busy == null && _error == null && !_pending
                         ? () => _review(row)
                         : null,
-                    child: const Text('Recover'),
+                    child: Text(pool == 'Sapling' ? 'Withdraw' : 'Switch keys'),
                   )
                 else
                   Text(

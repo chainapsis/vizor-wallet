@@ -1,9 +1,9 @@
-//! Software recovery for the opt-in demo. The fixture has one sender, one
+//! PQ shielded transactions for the opt-in demo. The fixture has one sender, one
 //! recipient and a fresh chain per run. Only Ztreamer is reachable from here.
 #[cfg(feature = "driver")]
 pub mod fixture;
+mod operations;
 mod scan;
-mod transfer;
 
 use anyhow::{Context, Result, ensure};
 use scan::{ACTIVATION, Client, RECIPIENT, SENDER, Wallet, blocks, connect};
@@ -11,7 +11,30 @@ use serde::Serialize;
 use std::{collections::BTreeMap, sync::Mutex};
 use zakura_recovery_tree::Pool;
 use zcash_client_backend::data_api::WalletRead;
-use zcash_client_backend::proto::service::RawTransaction;
+use zcash_client_backend::proto::service::{RawTransaction, TxFilter};
+use zcash_primitives::transaction::{
+    Transaction,
+    v7::{Envelope, pq_shielded::Operation},
+};
+
+fn decode(bytes: &[u8]) -> Result<Transaction> {
+    let mut wire = bytes;
+    let envelope = Envelope::read(&mut wire)?;
+    ensure!(wire.is_empty(), "Trailing transaction bytes");
+    Transaction::from_v7_envelope_with_pq_shielded(envelope)
+        .map_err(|_| anyhow::anyhow!("Invalid NU9 transaction"))
+}
+
+fn withdrawal_value(tx: &Transaction) -> Result<u64> {
+    let Some(Operation::SaplingWithdrawal { output, .. }) = tx.pq_shielded() else {
+        anyhow::bail!("Expected a Sapling withdrawal")
+    };
+    ensure!(
+        output.commitment() == operations::transparent_receiver()?.commitment(),
+        "Wrong PQ transparent recipient"
+    );
+    Ok(u64::from(output.value()))
+}
 
 const POOLS: [(&str, Pool); 3] = [
     ("Sapling", Pool::Sapling),
@@ -38,7 +61,9 @@ static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 /// One bridge action at a time, including the interval between signing and
 /// receiving a reply. An uncertain submission is reconciled by scanning only.
 pub fn run(request: &str) -> Result<String, String> {
-    let mut session = SESSION.try_lock().map_err(|_| "Recovery is busy")?;
+    let mut session = SESSION
+        .try_lock()
+        .map_err(|_| "A transaction is in progress")?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -54,7 +79,9 @@ pub fn run(request: &str) -> Result<String, String> {
 
 impl Session {
     async fn execute(&mut self, request: &str) -> Result<String> {
-        let (port, action) = request.split_once(':').context("Missing recovery action")?;
+        let (port, action) = request
+            .split_once(':')
+            .context("Missing PQ shielded action")?;
         let channel = connect(port.parse()?).await?;
         let mut client = Client::new(channel.clone());
         let records = blocks(&mut client).await?;
@@ -74,10 +101,33 @@ impl Session {
         let receiver = Wallet::restore(&records, RECIPIENT)?;
         let mut rows = vec![];
         for (name, pool) in POOLS {
-            let proposal = transfer::proposal(&original, pool)?;
+            let proposal = operations::proposal(&original, pool)?;
             let inputs = proposal.payment();
             if let Some(receipt) = self.receipts.get_mut(name) {
-                let mut amounts = receiver.received(&receipt.id)?;
+                let mut amounts = if pool == Pool::Sapling {
+                    // The compact spend identifies the mined transaction. Check its full
+                    // output because a transparent destination has no decryptable note.
+                    if let Some(tx) = records
+                        .iter()
+                        .flat_map(|block| &block.vtx)
+                        .find(|tx| tx.txid().to_string() == receipt.id)
+                    {
+                        let raw = client
+                            .get_transaction(TxFilter {
+                                hash: tx.txid.clone(),
+                                ..Default::default()
+                            })
+                            .await?
+                            .into_inner();
+                        let mined = decode(&raw.data)?;
+                        ensure!(mined.txid() == tx.txid(), "Wrong mined transaction");
+                        vec![withdrawal_value(&mined)?]
+                    } else {
+                        vec![]
+                    }
+                } else {
+                    receiver.received(&receipt.id)?
+                };
                 amounts.sort_unstable();
                 if !amounts.is_empty() {
                     ensure!(amounts == inputs.outputs(), "Wrong {name} output values");
@@ -99,8 +149,8 @@ impl Session {
         let (name, reviewed) = action.split_once(':').context("Missing reviewed block")?;
         let pool = self.authorize(name, reviewed)?;
         let mut live = Wallet::restore(&records, SENDER)?;
-        let quote = transfer::proposal(&original, pool)?;
-        let id = transfer::create(channel, &mut live, quote.payment()).await?;
+        let quote = operations::proposal(&original, pool)?;
+        let id = operations::create(channel, &mut live, quote.payment()).await?;
         let receipt = self.receipts.entry(name.into()).or_insert(Receipt {
             id: id.to_string(),
             status: "Unknown",
@@ -111,8 +161,8 @@ impl Session {
             .or_insert(live)
             .db
             .get_transaction(id)?
-            .context("Missing signed recovery")?;
-        ensure!(stored.txid() == id, "Stored recovery ID mismatch");
+            .context("Missing signed transaction")?;
+        ensure!(stored.txid() == id, "Stored transaction ID mismatch");
         let mut data = vec![];
         stored.write(&mut data)?;
         if let Ok(reply) = client
@@ -135,7 +185,7 @@ impl Session {
         );
         ensure!(
             !self.receipts.contains_key(name),
-            "Already attempted this recovery"
+            "Already attempted this transaction"
         );
         ensure!(
             self.receipts

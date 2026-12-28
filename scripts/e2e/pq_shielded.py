@@ -1,4 +1,4 @@
-"""Fund a disposable NU9 chain for a manual session or the Flutter recovery test."""
+"""Fund a disposable NU9 chain for a manual session or the Flutter PQ shielded test."""
 import argparse
 import json
 import os
@@ -15,7 +15,7 @@ from urllib.error import URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXTURE = ROOT / "rust/target/debug/recovery-fixture"
+FIXTURE = ROOT / "rust/target/debug/pq-shielded-fixture"
 POOLS = ("Sapling", "Orchard", "Ironwood")
 HTTP = build_opener(ProxyHandler({}))
 
@@ -84,9 +84,9 @@ class Chain:
             return False
 
     def configure(self, directory):
-        faucet = subprocess.check_output([os.environ["RECOVERY_FUNDER"]], text=True, timeout=30).strip()
+        faucet = subprocess.check_output([os.environ["PQ_SHIELDED_FUNDER"]], text=True, timeout=30).strip()
         address = subprocess.check_output([FIXTURE, "miner", faucet], text=True, timeout=30).strip()
-        template = (ROOT / "scripts/hw-demo/recovery.toml").read_text()
+        template = (ROOT / "scripts/hw-demo/pq-shielded.toml").read_text()
         config = template.replace("PORT", str(self.port)).replace("ADDRESS", address)
         (directory / "node.toml").write_text(config)
 
@@ -95,7 +95,7 @@ class Chain:
             self.rpc("generate", count)
         reward = self.rpc("getblock", "2", 0)
         _, raw = subprocess.check_output(
-            [os.environ["RECOVERY_FUNDER"], reward], text=True, timeout=180
+            [os.environ["PQ_SHIELDED_FUNDER"], reward], text=True, timeout=180
         ).strip().split()
         funding = self.rpc("sendrawtransaction", raw)
         self.rpc("generate", 1)
@@ -106,13 +106,13 @@ class Chain:
 
     def mine(self, pool, txid):
         if len(self.mined) >= 3 or pool != POOLS[len(self.mined)]:
-            raise ValueError("Wrong recovery order")
+            raise ValueError("Unexpected transaction order")
         if not re.fullmatch("[0-9a-f]{64}", txid) or txid not in self.rpc("getrawmempool"):
             raise ValueError(f"Missing {pool} submission in the mempool")
         height = 123 + len(self.mined)
         self.rpc("generate", 1)
         if txid not in self.rpc("getblock", str(height), 1)["tx"]:
-            raise RuntimeError(f"Missing {pool} recovery in block {height}")
+            raise RuntimeError(f"Missing {pool} transaction in block {height}")
         raw = self.rpc("getrawtransaction", txid, 0)
         self.mined.append((txid, raw))
         return height
@@ -127,7 +127,7 @@ def indexed(port, height):
 
 
 def serve(chain, node, indexer, port):
-    print(f"Recovery Regtest ready on 127.0.0.1:{port}. Press Ctrl-C to stop.", flush=True)
+    print(f"PQ shielded Regtest ready on 127.0.0.1:{port}. Press Ctrl-C to stop.", flush=True)
     while node.poll() is None and indexer.poll() is None:
         if chain.rpc("getrawmempool"):
             chain.rpc("generate", 1)
@@ -135,7 +135,7 @@ def serve(chain, node, indexer, port):
             wait_until_ready(indexer, lambda: indexed(port, height))
             print(f"Block {height} indexed. Click Refresh in Vizor.", flush=True)
         time.sleep(1)
-    raise RuntimeError("A recovery Regtest service exited")
+    raise RuntimeError("A Regtest service exited")
 
 
 def run_flutter(chain, indexer, port):
@@ -159,21 +159,21 @@ def run_flutter(chain, indexer, port):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            if os.environ.get("VIZOR_RECOVERY_HEADLESS") == "1":
+            if os.environ.get("VIZOR_PQ_SHIELDED_HEADLESS") == "1":
                 library = FIXTURE.parent / "librust_lib_zcash_wallet.dylib"
                 target = [
-                    "test/software_recovery_live.dart",
-                    f"--dart-define=VIZOR_RECOVERY_LIBRARY={library}",
+                    "test/pq_shielded_live.dart",
+                    f"--dart-define=VIZOR_PQ_SHIELDED_LIBRARY={library}",
                 ]
             else:
-                target = ["-d", "macos", "integration_test/regtest_software_recovery_test.dart"]
+                target = ["-d", "macos", "integration_test/regtest_pq_shielded_test.dart"]
             subprocess.run([
                 "fvm", "flutter", "test", *target,
                 "--dart-define=ZCASH_DEFAULT_NETWORK=regtest",
-                f"--dart-define=VIZOR_RECOVERY_PORT={port}",
+                f"--dart-define=VIZOR_PQ_SHIELDED_PORT={port}",
                 f"--dart-define=ZCASH_E2E_DRIVER_URL=http://127.0.0.1:{server.server_port}",
                 "--dart-define=VIZOR_E2E_HIDDEN_WINDOW=" + os.getenv("VIZOR_E2E_HIDDEN_WINDOW", "true"),
-            ], cwd=ROOT, env=dict(os.environ, VIZOR_RUST_FEATURES="recovery-demo"),
+            ], cwd=ROOT, env=dict(os.environ, VIZOR_RUST_FEATURES="pq-shielded-demo"),
                 timeout=3000, check=True)
         finally:
             server.shutdown()
@@ -188,7 +188,7 @@ def main():
     if args.serve is not None and not 1 <= args.serve <= 65535:
         parser.error("Port must be between 1 and 65535")
     chain = Chain()
-    with tempfile.TemporaryDirectory(prefix="vizor-recovery-") as temp:
+    with tempfile.TemporaryDirectory(prefix="vizor-pq-shielded-") as temp:
         directory = Path(temp)
         chain.configure(directory)
         with service(directory, os.environ["ZAKURAD"], "--config", "node.toml", "start") as node:
@@ -213,4 +213,4 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        print("Stopped recovery Regtest.")
+        print("Stopped PQ shielded Regtest.")

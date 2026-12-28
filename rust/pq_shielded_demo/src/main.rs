@@ -7,7 +7,7 @@ fn main() -> Result<()> {
     match args.next().as_deref() {
         Some("miner") => println!(
             "{}",
-            recovery_demo::fixture::miner(&args.next().context("Missing faucet")?)?
+            pq_shielded_demo::fixture::miner(&args.next().context("Missing faucet")?)?
         ),
         Some("verify") => {
             let port = args.next().context("Missing port")?.parse()?;
@@ -15,7 +15,7 @@ fn main() -> Result<()> {
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?
-                .block_on(recovery_demo::fixture::verify(port, transactions))?;
+                .block_on(pq_shielded_demo::fixture::verify(port, transactions))?;
         }
         _ => anyhow::bail!("Expected miner or verify"),
     }

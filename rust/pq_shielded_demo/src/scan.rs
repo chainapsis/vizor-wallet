@@ -1,5 +1,5 @@
 //! Every scan starts at genesis in an empty database. This is intentionally
-//! specific to the short-lived recovery fixture and its public test accounts.
+//! specific to the short-lived Regtest fixture and its public test accounts.
 use anyhow::{Context, Result, ensure};
 use rand::{rand_core::UnwrapErr, rngs::SysRng};
 use secrecy::SecretVec;
@@ -7,7 +7,7 @@ use std::time::Duration;
 use tonic::transport::{Channel, Endpoint};
 use zcash_client_backend::{
     data_api::{
-        AccountBirthday, WalletWrite,
+        Account, AccountBirthday, AccountPurpose, WalletWrite,
         chain::{ChainState, scan_cached_blocks},
         testing::TestCache,
     },
@@ -65,7 +65,7 @@ fn check_chain(name: &str, height: u64) -> Result<()> {
     );
     ensure!(
         height >= u64::from(ACTIVATION),
-        "Recovery activates at block {ACTIVATION}"
+        "NU9 activates at block {ACTIVATION}"
     );
     Ok(())
 }
@@ -126,12 +126,28 @@ impl Wallet {
         let mut db = WalletDb::for_path(":memory:", network(), SystemClock, UnwrapErr(SysRng))?;
         init_wallet_db(&mut db, None)
             .map_err(|_| anyhow::anyhow!("Cannot initialize demo wallet"))?;
-        let (account, _) = db.create_account(
-            "Recovery demo",
-            &SecretVec::new(vec![seed; 32]),
-            &AccountBirthday::from_parts(genesis.clone(), None),
-            None,
-        )?;
+        let birthday = AccountBirthday::from_parts(genesis.clone(), None);
+        let account = if seed == RECIPIENT {
+            let viewing_key = super::operations::recipient_keys()?
+                .payment_account()
+                .context("Missing Ironwood payment account")?;
+            db.import_account_ufvk(
+                "Payment recipient",
+                &viewing_key,
+                &birthday,
+                AccountPurpose::Spending { derivation: None },
+                None,
+            )?
+            .id()
+        } else {
+            db.create_account(
+                "Demo sender",
+                &SecretVec::new(vec![seed; 32]),
+                &birthday,
+                None,
+            )?
+            .0
+        };
         let tip = BlockHeight::from_u32(records.len().try_into()?);
         db.update_chain_tip(tip)?;
         let scan = scan_cached_blocks(
@@ -166,7 +182,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn require_a_regtest_chain_that_has_activated_recovery() {
+    fn require_a_regtest_chain_that_has_activated_nu9() {
         assert!(check_chain("Regtest", 119).is_err());
         assert!(check_chain("main", 120).is_err());
         assert!(check_chain("test", 120).is_err());

@@ -7,13 +7,13 @@ import 'support/desktop_regtest_flow.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  recoveryTest((_) => demo.main());
+  pqShieldedTest((_) => demo.main());
 }
 
-void recoveryTest(Future<void> Function(WidgetTester) launch) {
+void pqShieldedTest(Future<void> Function(WidgetTester) launch) {
   const driver = String.fromEnvironment('ZCASH_E2E_DRIVER_URL');
 
-  testWidgets('recover pre-NU9 notes from all three pools into Ironwood', (
+  testWidgets('withdraw Sapling and switch Orchard and Ironwood keys', (
     tester,
   ) async {
     expect(const String.fromEnvironment('ZCASH_DEFAULT_NETWORK'), 'regtest');
@@ -25,12 +25,12 @@ void recoveryTest(Future<void> Function(WidgetTester) launch) {
         tester,
         () =>
             target.evaluate().isNotEmpty ||
-            byKey('recovery-error').evaluate().isNotEmpty,
+            byKey('pq-shielded-error').evaluate().isNotEmpty,
         description: description,
         timeout: const Duration(minutes: 10),
       );
-      if (byKey('recovery-error').evaluate().isNotEmpty) {
-        fail(tester.widget<Text>(byKey('recovery-error')).data!);
+      if (byKey('pq-shielded-error').evaluate().isNotEmpty) {
+        fail(tester.widget<Text>(byKey('pq-shielded-error')).data!);
       }
     }
 
@@ -41,13 +41,26 @@ void recoveryTest(Future<void> Function(WidgetTester) launch) {
       await tester.pump();
     }
 
-    await waitFor(byKey('recover-Sapling'), 'three funded pools');
+    await waitFor(byKey('transfer-Sapling'), 'three funded pools');
     final ids = <String>{};
     for (final pool in ['Sapling', 'Orchard', 'Ironwood']) {
-      await tap('recover-$pool');
+      await tap('transfer-$pool');
       await tester.pumpAndSettle();
-      expect(find.text('Recover from $pool?'), findsOneWidget);
-      await tap('recovery-confirm');
+      expect(
+        find.text(
+          pool == 'Sapling' ? 'Withdraw from Sapling?' : 'Switch $pool keys?',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          pool == 'Sapling'
+              ? 'receiver commitment will be public'
+              : 'two Ironwood notes',
+        ),
+        findsOneWidget,
+      );
+      await tap('pq-shielded-confirm');
       await waitFor(byKey('txid-$pool'), '$pool proof and submission');
       String status() => tester.widget<Text>(byKey('status-$pool')).data!;
       expect(status(), 'Submitted');
@@ -60,18 +73,18 @@ void recoveryTest(Future<void> Function(WidgetTester) launch) {
         payload: {'pool': pool, 'id': id},
       );
       expect(block['mined'], id);
-      await tap('recovery-refresh');
+      await tap('pq-shielded-refresh');
       await pumpUntil(
         tester,
         () =>
             status() == 'Mined' ||
-            byKey('recovery-error').evaluate().isNotEmpty,
+            byKey('pq-shielded-error').evaluate().isNotEmpty,
         description: '$pool receipt after mining',
         timeout: const Duration(minutes: 2),
       );
       expect(status(), 'Mined');
       expect(tester.widget<Text>(byKey('txid-$pool')).data, id);
-      expect(byKey('recover-$pool'), findsNothing);
+      expect(byKey('transfer-$pool'), findsNothing);
     }
     expect(find.text('Mined'), findsNWidgets(3));
   }, timeout: const Timeout(Duration(minutes: 35)));

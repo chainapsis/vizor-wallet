@@ -239,19 +239,19 @@ All pins live in `rust/Cargo.toml`. After any bump, run the test, then `scripts/
 
 Orchard pins the digest of every statement but the one for old Orchard notes, so a circuit that differs from its pin doesn't compile. Each one is compiled when a proof needs it.
 
-## Software recovery to Ironwood
+## PQ shielded transactions on Regtest
 
-The separate `recovery-demo` feature enables a software wallet in the demo
-entry point. It uses public Regtest accounts. The [wallet backend](https://github.com/zakura-core/wallet-libraries/pull/670)
-selects two notes and quotes both outputs and the fee. After confirmation,
+The separate `pq-shielded-demo` feature enables a software wallet in the demo
+entry point. It uses public Regtest accounts. The [wallet backend](https://github.com/zakura-core/wallet-libraries/pull/672)
+selects two notes and quotes the destination amounts and fee. After confirmation,
 it checks the proposal against the live wallet, calls Common for proofs and
 saves the signed transaction in SQLite. Vizor reads it back by ID to submit
 through Ztreamer. The databases and receipts live only in memory.
 Start a fresh chain for every session. The normal wallet and the Keystone
 workflow do not share accounts or storage with this screen.
 
-Use a Regtest mining build of [Zakura #3145](https://github.com/zakura-core/zakura/pull/3145),
-[Ztreamer #483](https://github.com/zcashlabs/ztreamer/pull/483) and the historical
+Use a Regtest mining build of [Zakura #3171](https://github.com/zakura-core/zakura/pull/3171),
+[Ztreamer with NU9 key-switch scanning](https://github.com/zcashlabs/ztreamer/pull/486) and the historical
 funder from [wallet-libraries #669](https://github.com/zakura-core/wallet-libraries/pull/669).
 Install grpcurl and use the repository Flutter SDK through FVM.
 Build the funder from the wallet-libraries checkout in its own workspace.
@@ -259,7 +259,7 @@ Build the funder from the wallet-libraries checkout in its own workspace.
 ```sh
 FUNDING=zakura/pir-client/tests/recovery_witness/regtest/funder
 cargo build --release --locked --manifest-path "$FUNDING/Cargo.toml"
-export RECOVERY_FUNDER="$PWD/$FUNDING/target/release/regtest-funder"
+export PQ_SHIELDED_FUNDER="$PWD/$FUNDING/target/release/regtest-funder"
 ```
 
 From the Vizor root, with absolute binary paths, run
@@ -267,44 +267,46 @@ From the Vizor root, with absolute binary paths, run
 ```sh
 export ZAKURAD=/path/to/zakurad
 export ZTREAMERD=/path/to/ztreamerd
-scripts/e2e/flutter-macos-software-recovery.sh
+scripts/e2e/flutter-macos-pq-shielded.sh
 ```
 
 The default runs the packaged macOS app with Xcode. Set
 `VIZOR_E2E_HIDDEN_WINDOW=false` to watch it. With only Command Line Tools,
-use `scripts/e2e/flutter-macos-software-recovery.sh --headless` to exercise the
+use `scripts/e2e/flutter-macos-pq-shielded.sh --headless` to exercise the
 same Flutter controls and Rust library in the Flutter test engine.
 
 For manual testing, run the following on the machine hosting the chain
 with the same three binary paths. This mode needs no Flutter installation.
 
 ```sh
-scripts/e2e/flutter-macos-software-recovery.sh --serve 19667
+scripts/e2e/flutter-macos-pq-shielded.sh --serve 19667
 ```
 
-Wait for "Recovery Regtest ready". If the Mac is separate, forward its
+Wait for "PQ shielded Regtest ready". If the Mac is separate, forward its
 loopback port 19667 to the server's loopback port 19667 over SSH. Keep the
 node RPC private. From the Vizor checkout on the Mac with Xcode, run
 
 ```sh
-VIZOR_RUST_FEATURES=recovery-demo fvm flutter run -d macos \
+VIZOR_RUST_FEATURES=pq-shielded-demo fvm flutter run -d macos \
   -t lib/hw_demo_main.dart --dart-define=ZCASH_DEFAULT_NETWORK=regtest \
-  --dart-define=VIZOR_RECOVERY_PORT=19667
+  --dart-define=VIZOR_PQ_SHIELDED_PORT=19667
 ```
 
-Choose Recover on any pool and confirm. The server mines when a transaction
+Choose Withdraw for Sapling or Switch keys for Orchard or Ironwood and confirm. The server mines when a transaction
 arrives. Once the block is indexed, click Refresh before choosing another
 pool. Keep the app open for all three. Quit the app and stop the server
 with Ctrl-C to discard the chain. Start both again for a fresh session.
 
 The driver mines Sapling and Orchard deposits at 104, two Ironwood rewards at
-110 and 111, and activates recovery at 120. The software wallet trusts the
+110 and 111, and activates NU9 at 120. The software wallet trusts the
 loopback Ztreamer endpoint for roots and submits through that same channel.
 The driver alone uses node RPC to fund, mine and read the transactions.
-Each recovery needs a confirmation click. Refresh checks for both recipient
-outputs. If submission is uncertain, refresh never signs a replacement.
+The Sapling withdrawal pays one PQ transparent receiver. The amount and
+receiver commitment are public. Both key switches create two Ironwood notes
+for the recipient’s payment account. If submission is uncertain, refreshing
+checks the transaction without signing a replacement.
 
-The automated test opens empty sender and recipient databases. It compares both
-spend identifiers from each mined transaction with the original notes and
-checks two Ironwood outputs per transaction after fees. The three transaction
-IDs and restored amounts are printed only for the disposable test chain.
+The automated test opens empty sender and recipient databases. It checks the
+original spent notes and the net proceeds against the mined transactions.
+It checks the PQ transparent commitment directly and restores both pairs
+of Ironwood notes from compact blocks.

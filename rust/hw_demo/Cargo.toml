@@ -7,7 +7,7 @@ description = "Demo of the hardware-wallet key switch: a virtual Keystone, a pho
 
 [features]
 default = ["std"]
-recovery = ["std", "dep:recovery_demo"]
+pq-shielded = ["std", "dep:pq_shielded_demo"]
 # Everything but the device core: the phone, the demo chain, the virtual Keystone,
 # the QR signer and the provers. Without it the crate builds for `no_std`.
 std = [
@@ -38,7 +38,7 @@ std = [
 
 # Keep these circuit versions aligned with the node. See rust/hw_demo/README.md.
 [dependencies]
-recovery_demo = { path = "../recovery_demo", optional = true }
+pq_shielded_demo = { path = "../pq_shielded_demo", optional = true }
 orchard = { package = "zakura-orchard", version = "=8.0.0-alpha.9", default-features = false, features = ["backend-halo2", "hardware-wallet", "wallet"] }
 zpq-blake2-144 = { version = "=0.1.0-alpha.1", default-features = false, features = ["sign"] }
 blake2b_simd = { version = "1", default-features = false }

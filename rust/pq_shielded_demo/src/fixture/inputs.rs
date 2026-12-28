@@ -68,7 +68,7 @@ impl Inputs {
                 let selected = if pool == Pool::Orchard {
                     db.get_unspent_orchard_notes_at_historical_height(account, wallet.tip)?
                 } else {
-                    // Only the first two rewards. Later rewards and withdrawal proceeds
+                    // Only the first two rewards. Later rewards and key-switch outputs
                     // must never substitute for these inputs.
                     db.get_unspent_ironwood_notes_at_historical_height(account, wallet.tip)?
                         .into_iter()

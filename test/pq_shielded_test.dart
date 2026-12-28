@@ -3,20 +3,20 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme_host.dart';
-import 'package:zcash_wallet/src/features/hw_demo/software_recovery_screen.dart';
+import 'package:zcash_wallet/src/features/hw_demo/pq_shielded_screen.dart';
 
 void main() {
-  testWidgets('unavailable recovery service leaves only refresh enabled', (
+  testWidgets('unavailable PQ shielded service leaves only refresh enabled', (
     tester,
   ) async {
     await tester.pumpWidget(
       MaterialApp(
         builder: (context, child) =>
             AppThemeHost(themeMode: ThemeMode.dark, child: child!),
-        home: SoftwareRecoveryScreen(
+        home: PqShieldedScreen(
           port: 9000,
           run: ({required String action}) async {
-            expect(action, 'recovery:9000:scan');
+            expect(action, 'pq-shielded:9000:scan');
             throw StateError('Ztreamer unavailable');
           },
         ),
@@ -25,7 +25,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Ztreamer unavailable'), findsOneWidget);
     expect(find.text('Refresh'), findsOneWidget);
-    expect(find.text('Recover'), findsNothing);
+    expect(find.text('Withdraw'), findsNothing);
+    expect(find.text('Switch keys'), findsNothing);
   });
 
   for (final status in ['Submitted', 'Unknown', 'Rejected']) {
@@ -44,7 +45,11 @@ void main() {
                   {
                     'pool': pool,
                     'value': 1000000,
-                    'fee': pool == 'Ironwood' ? 64000 : 128000,
+                    'fee': switch (pool) {
+                      'Sapling' => 56000,
+                      'Orchard' => 188000,
+                      _ => 120000,
+                    },
                     'notes': 2,
                   },
               ],
@@ -57,23 +62,28 @@ void main() {
           MaterialApp(
             builder: (context, child) =>
                 AppThemeHost(themeMode: ThemeMode.dark, child: child!),
-            home: SoftwareRecoveryScreen(port: 9000, run: run),
+            home: PqShieldedScreen(port: 9000, run: run),
           ),
         );
         await tester.pumpAndSettle();
-        final recover = find.byKey(const ValueKey('recover-Sapling'));
-        await tester.tap(recover);
+        final transfer = find.byKey(const ValueKey('transfer-Sapling'));
+        await tester.tap(transfer);
         await tester.pumpAndSettle();
-        expect(find.textContaining('Send 872000'), findsOneWidget);
+        expect(find.textContaining('Send 944000'), findsOneWidget);
+        expect(
+          find.textContaining('receiver commitment will be public'),
+          findsOneWidget,
+        );
+        expect(find.text('Sapling → PQ transparent'), findsOneWidget);
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
-        expect(actions, ['recovery:9000:scan']);
-        await tester.tap(recover);
+        expect(actions, ['pq-shielded:9000:scan']);
+        await tester.tap(transfer);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Confirm recovery'));
+        await tester.tap(find.text('Confirm transaction'));
         await tester.pumpAndSettle();
-        expect(actions.last, 'recovery:9000:Sapling:first-chain');
-        expect(recover, findsNothing);
+        expect(actions.last, 'pq-shielded:9000:Sapling:first-chain');
+        expect(transfer, findsNothing);
         expect(find.text(status), findsOneWidget);
       },
     );
