@@ -319,6 +319,11 @@ void main() {
     await pumpEventQueue();
     expect(api.running, isTrue);
     await wait(allowFollowup: true);
+    // The completion handler has finished long before that.
+    api.historyGate!.complete([]);
+    await pumpEventQueue();
+    expect(api.running, isTrue);
+    await wait(allowFollowup: true);
     await expectLater(wait(allowFollowup: false), throwsStateError);
     unawaited(api.finish(0));
     await wait(allowFollowup: false);

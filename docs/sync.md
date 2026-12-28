@@ -307,14 +307,16 @@ would learn every PQ address.
   switch and in Receive. Completion doesn't wait for it. Each new block makes
   the PQ balance incomplete until the active account's discovery reaches it,
   and Home keeps showing the last complete total meanwhile.
-- Progress is durable in one store per account and server generation
-  (`{db}.tpir/pq`, `pq_store.rs`), so a pass that stops early resumes. Account
-  deletion, a reset and turning Private queries off remove it.
+- Progress is durable in one store per account, server and service schema
+  (`{db}.tpir/pq`, `pq_store.rs`), so a pass that stops early resumes. One that
+  cannot be opened is replaced. Account deletion, a reset and turning Private
+  queries off remove it.
 - One call asks once and never waits for the service, and runs for at most
-  55 s. It opens no lightwalletd connection. A service that has not reached the wallet's tip, normal for the
-  seconds after each block, ends it with "still catching up". The waiting is a
-  Dart timer: the sync provider asks again after 10 s and Receive, which keeps
-  loading, after 5 s for about three minutes.
+  55 s. It opens no lightwalletd connection. A service that has not reached the
+  wallet's tip, normal for the seconds after each block, ends it with "still
+  catching up", as does another writer that keeps the wallet database past its
+  busy timeout. The waiting is a Dart timer: the sync provider asks again after
+  10 s and Receive, which keeps loading, after 5 s for about three minutes.
 - Receive asks a failing service three times, then offers another try and the
   server list. A service older than v13 has no PQ data, so that shows at once.
 - Account deletion, a reset and turning Private queries off stop a running

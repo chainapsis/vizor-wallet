@@ -5755,7 +5755,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     bool nativeScanFinished() {
       final completed = _lastForegroundSyncProgress?.isComplete ?? false;
       if (rust_sync.isSyncRunning()) {
-        return allowFollowup && _isSyncing && completed;
+        // Completion clears `_isSyncing`. The stream stays open until the
+        // follow-up ends.
+        return allowFollowup && _syncSub != null && completed;
       }
       return !_isSyncing || completed;
     }

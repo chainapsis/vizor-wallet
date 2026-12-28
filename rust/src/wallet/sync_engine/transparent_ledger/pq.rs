@@ -87,8 +87,9 @@ pub(crate) enum Found {
 /// the cases apart by it (`private_retrieval.dart`), so neither changes alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Stop {
-    /// The service has not reached the wallet's tip or is busy, or discovery
-    /// was stopped with more to retrieve. What was retrieved is kept.
+    /// The service has not reached the wallet's tip or is busy, another writer
+    /// holds the wallet database, or discovery was stopped with more to
+    /// retrieve. What was retrieved is kept.
     Pending,
     /// The wallet has not scanned its own tip yet. A caller catches up first,
     /// as after any other tip race.
@@ -309,14 +310,23 @@ fn retrieve(
 ) -> Result<PqPirSyncOutcome, (Stop, &'static str)> {
     let mut db =
         open_existing_wallet_db_committing_until(db_path, network, WALLET_DB_BUSY_TIMEOUT, exit)
-            .map_err(|_| (Stop::Failed, "wallet unreadable"))?;
+            .map_err(|error| local(error, "wallet unreadable"))?;
     // The library recovers privately only through a private handle over a
     // private policy. This handle asks nothing of the public index.
     db.set_transparent_ledger_mode(TransparentLedgerMode::PrivateRequired);
-    let unusable = |_| (Stop::Failed, "store unusable");
+    let unusable = |error| local(error, "store unusable");
     let name = account.expose_uuid().to_string();
     let path = pq_store::prepare(db_path, &name, origin).map_err(unusable)?;
-    let mut store = SqliteStore::open(&path).map_err(|_| (Stop::Failed, "store unusable"))?;
+    // A damaged store, or one of another build's version, costs only another
+    // retrieval. Kept, it would fail every pass.
+    let mut store = SqliteStore::open(&path).or_else(|error| {
+        let error = local(error, "store unusable");
+        if error.0 == Stop::Pending {
+            return Err(error);
+        }
+        pq_store::remove_account(db_path, &name).map_err(unusable)?;
+        SqliteStore::open(&path).map_err(|error| local(error, "store unusable"))
+    })?;
     let limits = PqPirRecoveryLimits {
         shards: MAX_SHARDS,
         queries: MAX_QUERIES,
@@ -352,16 +362,26 @@ fn retrieve(
     }
 }
 
+/// A failure in the wallet's own files. Another writer that kept a database
+/// past its busy timeout says nothing about the service, and is soon done.
+fn local(error: impl fmt::Display, name: &'static str) -> (Stop, &'static str) {
+    if error.to_string().contains("database is locked") {
+        (Stop::Pending, "database locked")
+    } else {
+        (Stop::Failed, name)
+    }
+}
+
 /// `outage` says a request failed because the service was unreachable or not
 /// serving.
-fn classify(error: RecoveryError, outage: bool) -> (Stop, &'static str) {
+pub(super) fn classify(error: RecoveryError, outage: bool) -> (Stop, &'static str) {
     match error {
         _ if outage => (Stop::Unavailable, "service unavailable"),
         RecoveryError::Invalid(message) => match SourceError::from(PassError::Invalid(message)) {
             SourceError::IncompatibleServer => (Stop::Incompatible, "incompatible server"),
             _ => (Stop::Failed, "invalid"),
         },
-        RecoveryError::Failure(_) => (Stop::Failed, "failure"),
+        RecoveryError::Failure(message) => local(message, "failure"),
         RecoveryError::PublicationChanged => (Stop::Failed, "publication changed"),
     }
 }

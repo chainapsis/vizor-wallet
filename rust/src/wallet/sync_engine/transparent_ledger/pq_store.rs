@@ -2,7 +2,8 @@
 //!
 //! Each account has its own store in the `pq` directory inside the wallet's
 //! companion directory, `{db}.tpir/pq/{account}-{tag}.sqlite`, where the tag
-//! names the origin, so another server names another store. A store caches
+//! names the origin and the service's schema, so another server, or a build
+//! that reads another schema, names another store. A store caches
 //! what the service already answered; it never holds balances, so deleting
 //! one costs only another retrieval. It does record which shards matched the
 //! account's keys, so none outlives its account or the private policy.
@@ -16,6 +17,8 @@ use std::path::{Path, PathBuf};
 
 #[cfg(feature = "bonsai-regtest")]
 use sha2::{Digest, Sha256};
+#[cfg(feature = "bonsai-regtest")]
+use zakura_pir_client::transparent::SCHEMA;
 
 use super::pir::COMPANION_DIR_SUFFIX;
 
@@ -28,14 +31,21 @@ fn dir(db_path: &str) -> PathBuf {
     Path::new(&format!("{db_path}{COMPANION_DIR_SUFFIX}")).join("pq")
 }
 
+/// The library refuses a store another schema filled, so the schema is part of
+/// the name, as it is of a companion's.
+#[cfg(feature = "bonsai-regtest")]
+fn tag(origin: &str, schema: &str) -> String {
+    let digest = Sha256::digest([origin.as_bytes(), schema.as_bytes()].join(&0));
+    hex::encode(&digest[..8])
+}
+
 /// The store of `account` for `origin`, in a directory that now exists. The
-/// account's stores for other origins are deleted.
+/// account's other stores are deleted.
 #[cfg(feature = "bonsai-regtest")]
 pub(super) fn prepare(db_path: &str, account: &str, origin: &str) -> io::Result<PathBuf> {
     let dir = dir(db_path);
     std::fs::create_dir_all(&dir)?;
-    let tag = hex::encode(&Sha256::digest(origin.as_bytes())[..8]);
-    let name = format!("{account}-{tag}{EXTENSION}");
+    let name = format!("{account}-{}{EXTENSION}", tag(origin, SCHEMA));
     remove_where(db_path, |found| {
         found.starts_with(account) && !found.starts_with(&name)
     })?;
@@ -121,6 +131,10 @@ mod tests {
         let other = make(B, "https://one.example");
         assert_eq!(prepare(db, A, "https://one.example").unwrap(), first);
         assert!(first.exists());
+        assert_ne!(
+            tag("https://one.example", SCHEMA),
+            tag("https://one.example", "next")
+        );
         // Another server replaces only this account's store.
         let second = make(A, "https://two.example");
         assert!(!first.exists() && second.exists() && other.exists());

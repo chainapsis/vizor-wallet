@@ -4,11 +4,12 @@
 use secrecy::ExposeSecret;
 use zakura_pir_client::transparent::testing::events::{ReceiveEvent, SpendEvent, TransparentEvent};
 use zakura_pir_client::transparent::testing::filter::{LookupKey, PQ_LOOKUP_KEY_FORMAT_V0};
+use zakura_pir_client::transparent::RecoveryError;
 use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, PqSigner as _, SeedPqSigner};
 use zcash_client_backend::pq_transparent::PqTransparentReceiver;
 
 use super::super::pir::test_transport;
-use super::super::pq::{discover, required, stops_at, Found, Stop};
+use super::super::pq::{classify, discover, required, stops_at, Found, Stop};
 use super::super::pq_store;
 use super::pir::assert_private;
 use super::shard_service::{noise, tagged, ShardService, ShardSpec};
@@ -327,35 +328,176 @@ async fn a_pass_past_its_deadline_changes_nothing_and_later_resumes() {
     assert_eq!(wallet.balance(), Some((VALUE, VALUE)));
 }
 
+/// The switch account deletion, a reset and turning Private queries off use. It
+/// is process-wide, so its tests hold [`lock_route_policy`], as every discovery
+/// here does.
+struct Pause;
+
+impl Pause {
+    fn begin() -> Self {
+        crate::api::sync::pause_private_post_quantum_discovery(true);
+        Self
+    }
+}
+
+impl Drop for Pause {
+    fn drop(&mut self) {
+        crate::api::sync::pause_private_post_quantum_discovery(false);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_paused_discovery_stops_mid_pass_and_later_resumes() {
     let _route = lock_route_policy();
-    static PAUSED: AtomicBool = AtomicBool::new(false);
     let wallet = PqWallet::new();
     wallet.provision();
     let service = service(TOP, vec![wallet.receive(NU8 + 20, 1)]);
     // The pause lands while a private query is out.
-    let paused = service.observer_with(|request, _, _| {
+    let pause = Arc::new(Mutex::new(None));
+    let set = pause.clone();
+    let paused = service.observer_with(move |request, _, _| {
         if request.method == http::Method::POST {
-            PAUSED.store(true, Ordering::SeqCst);
+            set.lock().unwrap().get_or_insert_with(Pause::begin);
         }
     });
     let seam = test_transport::set(&wallet.path, paused.clone());
-    let stop = || PAUSED.load(Ordering::SeqCst);
-    let stopped = discover(&mut wallet.open(), &wallet.path, MAIN, wallet.account, stop).await;
-    assert_eq!(stopped, Err(Stop::Pending));
+    let long = Duration::from_secs(30);
+    assert_eq!(wallet.discover(long).await, Err(Stop::Pending));
     assert_eq!(queries(&paused.requests()), 1);
     assert_eq!(wallet.balance(), None);
     // One that starts while paused asks the service nothing.
     let asked = paused.requests().len();
-    let stopped = discover(&mut wallet.open(), &wallet.path, MAIN, wallet.account, stop).await;
-    assert_eq!(stopped, Err(Stop::Pending));
+    assert_eq!(wallet.discover(long).await, Err(Stop::Pending));
     assert_eq!(paused.requests().len(), asked);
     drop(seam);
 
     let _seam = test_transport::set(&wallet.path, service.observer());
+    pause.lock().unwrap().take();
+    assert_eq!(wallet.discover(long).await, Ok(Found::Complete));
+    assert_eq!(wallet.balance(), Some((VALUE, VALUE)));
+}
+
+/// Another writer that takes the wallet database at the first private query,
+/// as a sync's follow-up can, and keeps it until [`Self::release`].
+struct Writer(Arc<Mutex<Option<rusqlite::Connection>>>);
+
+impl Writer {
+    fn observer(&self, wallet: &PqWallet, service: &ShardService) -> RequestObserver {
+        let (held, path) = (self.0.clone(), wallet.path.clone());
+        service.observer_with(move |request, _, _| {
+            if request.method == http::Method::POST {
+                held.lock().unwrap().get_or_insert_with(|| {
+                    let conn = rusqlite::Connection::open(&path).unwrap();
+                    conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+                    conn
+                });
+            }
+        })
+    }
+
+    /// Returns once every request is answered, so that only the commit is left.
+    async fn retrieved(&self, observer: &RequestObserver) {
+        let mut seen = 0;
+        loop {
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            let now = observer.requests().len();
+            if now == seen && self.0.lock().unwrap().is_some() {
+                return;
+            }
+            seen = now;
+        }
+    }
+
+    fn release(&self) {
+        self.0.lock().unwrap().take();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_waits_for_another_writer_instead_of_blaming_the_server() {
+    let _route = lock_route_policy();
+    let wallet = PqWallet::new();
+    wallet.provision();
+    let service = service(TOP, vec![wallet.receive(NU8 + 20, 1)]);
+    let writer = Writer(Default::default());
+    let observer = writer.observer(&wallet, &service);
+    let _seam = test_transport::set(&wallet.path, observer.clone());
+    let release = async {
+        writer.retrieved(&observer).await;
+        writer.release();
+    };
+    let (found, ()) = tokio::join!(wallet.discover(Duration::from_secs(30)), release);
+    assert_eq!(found, Ok(Found::Complete));
+    assert_eq!(wallet.balance(), Some((VALUE, VALUE)));
+}
+
+#[test]
+fn a_database_that_stays_locked_is_asked_again_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = || rusqlite::Connection::open(dir.path().join("db")).unwrap();
+    let (writer, other) = (open(), open());
+    other.busy_timeout(Duration::ZERO).unwrap();
+    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let locked = other.execute_batch("BEGIN IMMEDIATE").unwrap_err();
+    let error = |text: String| RecoveryError::Failure(text);
+    assert_eq!(classify(error(locked.to_string()), false).0, Stop::Pending);
+    assert_eq!(classify(error("other".into()), false).0, Stop::Failed);
+}
+
+/// Account deletion pauses discovery and may stop waiting for it. A pass that
+/// already has every reply must not write the account back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_after_the_last_reply_still_stops_the_commit() {
+    let _route = lock_route_policy();
+    let wallet = PqWallet::new();
+    wallet.provision();
+    let service = service(TOP, vec![wallet.receive(NU8 + 20, 1)]);
+    let writer = Writer(Default::default());
+    let observer = writer.observer(&wallet, &service);
+    let seam = test_transport::set(&wallet.path, observer.clone());
+    let delete = async {
+        writer.retrieved(&observer).await;
+        let pause = Pause::begin();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        writer.release();
+        pause
+    };
+    let (stopped, pause) = tokio::join!(wallet.discover(Duration::from_secs(30)), delete);
+    assert_eq!(stopped, Err(Stop::Pending));
+    assert_eq!(wallet.balance(), None);
+    drop((seam, pause));
+
+    let _seam = test_transport::set(&wallet.path, service.observer());
     let found = wallet.discover(Duration::from_secs(30)).await;
     assert_eq!(found, Ok(Found::Complete));
+    assert_eq!(wallet.balance(), Some((VALUE, VALUE)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unreadable_store_is_replaced() {
+    let _route = lock_route_policy();
+    let wallet = PqWallet::new();
+    wallet.provision();
+    let origin = super::super::pir::TEST_ORIGIN;
+    let store = pq_store::prepare(&wallet.path, &wallet.uuid, origin).unwrap();
+    // Not a database, then one from a build with another store version.
+    let older = |path: &std::path::Path| {
+        std::fs::remove_file(path).unwrap();
+        rusqlite::Connection::open(path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE wallet_meta (key TEXT PRIMARY KEY, value TEXT);
+                 INSERT INTO wallet_meta VALUES ('schema_version', '1');",
+            )
+            .unwrap();
+    };
+    let service = service(TOP, vec![wallet.receive(NU8 + 20, 1)]);
+    let _seam = test_transport::set(&wallet.path, service.observer());
+    let long = Duration::from_secs(30);
+    std::fs::write(&store, vec![b'x'; 8192]).unwrap();
+    assert_eq!(wallet.discover(long).await, Ok(Found::Complete));
+    older(&store);
+    assert_eq!(wallet.discover(long).await, Ok(Found::Complete));
     assert_eq!(wallet.balance(), Some((VALUE, VALUE)));
 }
 
