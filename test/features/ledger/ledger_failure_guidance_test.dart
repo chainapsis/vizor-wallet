@@ -585,7 +585,7 @@ void main() {
         );
         expect(
           messages[LedgerRequestKind.migration],
-          contains('can’t split it yet'),
+          'This migration transaction is too large for your Ledger to sign.',
         );
         expect(
           messages[LedgerRequestKind.voting],

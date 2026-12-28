@@ -16,6 +16,9 @@ use zeroize::Zeroizing;
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct VaultPayment {
+    // Short synchronous operations take this before inner. Cancellation
+    // waits here, never on the async owner held through a network send.
+    preparation: std::sync::Mutex<()>,
     inner: Mutex<Option<Payment>>,
     profile: VaultRequestQrProfile,
 }
@@ -136,6 +139,7 @@ pub async fn prepare_vault_payment(
         payment.bind_deposit(intent_id)?;
     }
     Ok(VaultPayment {
+        preparation: std::sync::Mutex::new(()),
         inner: Mutex::new(Some(payment)),
         profile: qr_profile,
     })
@@ -168,6 +172,7 @@ pub fn prepare_vault_immediate_migration(
         qr_profile,
     )?;
     Ok(VaultPayment {
+        preparation: std::sync::Mutex::new(()),
         inner: Mutex::new(Some(Payment::Migration(migration))),
         profile: qr_profile,
     })
@@ -200,6 +205,7 @@ impl VaultPayment {
     /// status (`get_keystone_proof_status`).
     #[flutter_rust_bridge::frb(sync)]
     pub fn migration_request_id(&self) -> Result<String, String> {
+        let _preparing = self.preparation.try_lock().map_err(|_| BUSY)?;
         let owner = self.inner.try_lock().map_err(|_| BUSY)?;
         match owner.as_ref() {
             Some(Payment::Migration(migration)) => Ok(migration.request_id().to_string()),
@@ -209,6 +215,7 @@ impl VaultPayment {
     }
 
     pub fn request(&self) -> Result<VaultRoundPlan, String> {
+        let _preparing = self.preparation.try_lock().map_err(|_| BUSY)?;
         let slot = self.inner.try_lock().map_err(|_| BUSY)?;
         let payment = slot.as_ref().ok_or(CLOSED)?;
         let request = payment.request()?;
@@ -239,6 +246,7 @@ impl VaultPayment {
         response: Option<Vec<u8>>,
     ) -> Result<bool, String> {
         let response = response.map(Zeroizing::new);
+        let _preparing = self.preparation.try_lock().map_err(|_| BUSY)?;
         let mut slot = self.inner.try_lock().map_err(|_| BUSY)?;
         let payment = slot.as_mut().ok_or(CLOSED)?;
         let response = match response {
@@ -252,6 +260,7 @@ impl VaultPayment {
 
     /// Recovery records these before the first broadcast attempt.
     pub fn prepared_transactions(&self) -> Result<Vec<VaultPreparedTransaction>, String> {
+        let _preparing = self.preparation.try_lock().map_err(|_| BUSY)?;
         let slot = self.inner.try_lock().map_err(|_| BUSY)?;
         let payment = slot.as_ref().ok_or(CLOSED)?;
         Ok(payment
@@ -265,6 +274,7 @@ impl VaultPayment {
     }
 
     pub fn cancel(&self) -> Result<(), String> {
+        let _preparing = self.preparation.lock().map_err(|_| BUSY)?;
         cancel_slot(&self.inner, Payment::cancel)
     }
 
@@ -350,6 +360,33 @@ pub(crate) fn retained_test_request(payment: &VaultPayment) -> Zeroizing<Vec<u8>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancel_waits_for_preparation_but_never_for_a_send() {
+        use std::{sync::mpsc, time::Duration};
+        let payment = VaultPayment {
+            preparation: std::sync::Mutex::new(()),
+            inner: Mutex::new(None),
+            profile: VaultRequestQrProfile::Mobile,
+        };
+        std::thread::scope(|scope| {
+            let preparing = payment.preparation.lock().unwrap();
+            let slot = payment.inner.try_lock().unwrap();
+            let (done, result) = mpsc::channel();
+            let owner = &payment;
+            scope.spawn(move || done.send(owner.cancel()).unwrap());
+            assert_eq!(
+                result.recv_timeout(Duration::from_millis(50)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            );
+            drop(slot);
+            drop(preparing);
+            assert_eq!(result.recv_timeout(Duration::from_secs(2)).unwrap(), Ok(()));
+        });
+        let _sending = payment.inner.try_lock().unwrap();
+        assert_eq!(payment.cancel(), Err(BUSY.into()));
+    }
+
     #[test]
     fn failed_release_keeps_the_owner_for_retry() {
         let slot = Mutex::new(Some(17));

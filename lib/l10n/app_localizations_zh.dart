@@ -3084,8 +3084,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '请更新 Ledger 的 Zcash 应用以签署非英文备注';
 
   @override
-  String get ledgerFailureMsgMigrationTooLarge =>
-      '此迁移步骤过大，Ledger 无法签名。Vizor 暂时无法拆分。';
+  String get ledgerFailureMsgMigrationTooLarge => '这笔迁移交易过大，Ledger 无法签名。';
 
   @override
   String get ledgerFailureMsgOpenZcash => '请在 Ledger 上打开 Zcash 应用。';
@@ -4100,7 +4099,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationHowDelayedTitle => '延迟且随机的迁移';
 
   @override
-  String get migrationHowFrozenBody => '要使用现有的隐私余额，需要先迁移到 Ironwood（只需迁移一次）。';
+  String get migrationHowFrozenBody => '要使用现有的隐私余额，需要先迁移到 Ironwood。';
 
   @override
   String get migrationHowFrozenTitle => 'Orchard（旧版隐私）余额已冻结';
@@ -4164,7 +4163,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String migrationImmediateTradeoffBody(String amount, String highlight) {
-    return '将在一个链上可见的步骤中完成，你的 $amount 和时间点会$highlight。';
+    return '这笔交易的金额（$amount）和时间会公开，因此$highlight。';
   }
 
   @override
@@ -4178,6 +4177,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationImmediateTradeoffTitle => '隐私权衡';
+
+  @override
+  String get migrationImmediateTransactionTime => '本次交易预计用时';
 
   @override
   String get migrationImmediateUnavailable => '不可用';
@@ -4813,7 +4815,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String migrationMobileOptionImmediateBody(String estimate) {
-    return '一次性迁移你的全部余额。速度快（$estimate），但隐私性较低。';
+    return '速度快（每笔交易$estimate），但隐私性较低。可能需要逐笔批准多笔交易。';
   }
 
   @override
@@ -5245,7 +5247,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationOptionImmediate => '即时';
 
   @override
-  String get migrationOptionImmediateBody => '一次性迁移全部余额。速度快，但隐私性较低。';
+  String get migrationOptionImmediateBody => '速度快，但隐私性较低。可能需要逐笔批准多笔交易。';
 
   @override
   String get migrationOptionPrivate => '私密';

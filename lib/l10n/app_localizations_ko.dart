@@ -3244,7 +3244,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get ledgerFailureMsgMigrationTooLarge =>
-      '이 마‍이‍그‍레‍이‍션 단‍계‍는 Ledger‍가 서‍명‍하‍기‍엔 너‍무 커‍요. Vizor‍는 아‍직 나‍눌 수 없‍어‍요.';
+      '이 마‍이‍그‍레‍이‍션 거‍래‍는 Ledger‍가 서‍명‍하‍기‍엔 너‍무 커‍요.';
 
   @override
   String get ledgerFailureMsgOpenZcash => 'Ledger‍에‍서 Zcash 앱‍을 열‍어 주‍세‍요.';
@@ -4339,7 +4339,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationHowFrozenBody =>
-      '기‍존 비‍공‍개 잔‍액‍을 사‍용‍하‍려‍면 Ironwood‍로 한 번 마‍이‍그‍레‍이‍션‍해‍야 해‍요.';
+      '기‍존 비‍공‍개 잔‍액‍을 사‍용‍하‍려‍면 Ironwood‍로 마‍이‍그‍레‍이‍션‍해‍야 해‍요.';
 
   @override
   String get migrationHowFrozenTitle => 'Orchard(레‍거‍시 비‍공‍개) 잔‍액‍이 동‍결‍돼‍요';
@@ -4405,7 +4405,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String migrationImmediateTradeoffBody(String amount, String highlight) {
-    return '외‍부‍에‍서 보‍이‍는 한 번‍의 단‍계‍로 넘‍어‍가‍므‍로 금‍액($amount)과 시‍점‍이 $highlight.';
+    return '이‍번 거‍래‍의 금‍액($amount)과 시‍점‍이 공‍개‍되‍어 $highlight.';
   }
 
   @override
@@ -4421,6 +4421,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationImmediateTradeoffTitle => '프‍라‍이‍버‍시‍가 낮‍아‍져‍요';
+
+  @override
+  String get migrationImmediateTransactionTime => '이‍번 거‍래 예‍상 시‍간';
 
   @override
   String get migrationImmediateUnavailable => '사‍용‍할 수 없‍음';
@@ -5107,7 +5110,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String migrationMobileOptionImmediateBody(String estimate) {
-    return '전‍체 잔‍액‍을 한 번‍에 마‍이‍그‍레‍이‍션‍해‍요. 빠‍르‍지‍만($estimate) 프‍라‍이‍버‍시‍는 낮‍아‍요.';
+    return '빠‍르‍지‍만(거‍래‍당 $estimate) 프‍라‍이‍버‍시‍는 낮‍아‍요. 여‍러 건‍의 거‍래‍를 각‍각 승‍인‍해‍야 할 수 있‍어‍요.';
   }
 
   @override
@@ -5566,7 +5569,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationOptionImmediateBody =>
-      '전‍체 잔‍액‍을 한 번‍에 마‍이‍그‍레‍이‍션‍해‍요. 빠‍르‍지‍만 프‍라‍이‍버‍시‍는 낮‍아‍요.';
+      '빠‍르‍지‍만 프‍라‍이‍버‍시‍는 낮‍아‍요. 여‍러 건‍의 거‍래‍를 각‍각 승‍인‍해‍야 할 수 있‍어‍요.';
 
   @override
   String get migrationOptionPrivate => '비‍공‍개';

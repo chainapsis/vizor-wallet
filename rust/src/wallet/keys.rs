@@ -1606,16 +1606,15 @@ pub fn delete_account(
         crate::wallet::sync_engine::payment_checks::forget(db_path, Some(account_id));
         crate::wallet::wallet_summary_cache::evict_db(db_path);
         crate::wallet::sync::history_pages::evict_db(db_path);
-        if let Err(error) = crate::wallet::sync::discard_keystone_migration_requests_for_account(
-            account_uuid,
-            network,
-        ) {
-            log::warn!(
-                "Failed to discard Keystone migration requests after deleting account: {error}"
-            );
-        }
         Ok::<_, String>(())
     })?;
+    // After the lock: a one-step request releases its inputs through the same
+    // write lock when it is dropped.
+    if let Err(error) =
+        crate::wallet::sync::discard_keystone_migration_requests_for_account(account_uuid, network)
+    {
+        log::warn!("Failed to discard Keystone migration requests after deleting account: {error}");
+    }
     if let Err(error) = crate::wallet::sync_engine::transparent_ledger::pir::remove_companions(
         db_path,
         account_uuid,

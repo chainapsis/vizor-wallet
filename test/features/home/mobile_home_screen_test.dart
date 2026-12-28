@@ -365,6 +365,10 @@ Widget _app(
         ),
       ),
       GoRoute(
+        path: '/migration/fast/review',
+        builder: (_, _) => const Text('immediate review route'),
+      ),
+      GoRoute(
         path: '/migration/intro',
         builder: (_, _) => const Text('migration intro route'),
       ),
@@ -1854,6 +1858,33 @@ void main() {
     await tester.tap(sapling);
     await tester.pumpAndSettle();
     expect(find.text('sapling intro route'), findsOneWidget);
+  });
+
+  testWidgets('a final Orchard batch opens Immediate review from Home', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(393, 852));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _app(
+        _syncedState(
+          orchardBalance: BigInt.from(500000),
+          ironwoodBalance: BigInt.from(30000000),
+        ),
+        migrationCta: IronwoodHomeMigrationCtaState.start(
+          network: 'main',
+          accountUuid: 'account-1',
+          status: _migrationStatusForPhase(
+            kIronwoodMigrationReadyImmediatePhase,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('Migration required'));
+    await tester.pumpAndSettle();
+    expect(find.text('immediate review route'), findsOneWidget);
   });
 
   testWidgets('shows the Ironwood home card state without hiding actions', (

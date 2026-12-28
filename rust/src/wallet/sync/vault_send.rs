@@ -689,6 +689,7 @@ pub(super) mod tests {
         /// Notes of the Orchard protocol in the Orchard pool, which Immediate
         /// migration moves to Ironwood.
         Orchard,
+        OrchardChange,
         Ironwood,
     }
 
@@ -731,6 +732,59 @@ pub(super) mod tests {
         below: u32,
         source: crate::wallet::vault::AdmittedAccountExport,
     ) -> (String, u32) {
+        let n = WalletNetwork::Test;
+        let (uuid, _) =
+            keys::import_vault_account(path, n, "Synthetic", &source, u64::from(below + 1))
+                .unwrap();
+        let ufvk = zcash_keys::keys::UnifiedFullViewingKey::decode(
+            &n,
+            &source.account().effective_watch_ufvk().unwrap(),
+        )
+        .unwrap();
+        (uuid, scan_funding(path, pool, values, below, &ufvk))
+    }
+
+    pub(in crate::wallet::sync) fn fund_orchard_account(
+        path: &str,
+        signer: Option<keys::HardwareSignerKind>,
+        values: &[u64],
+    ) -> String {
+        use secrecy::{ExposeSecret, SecretVec};
+        use zcash_keys::keys::UnifiedSpendingKey;
+
+        let n = WalletNetwork::Test;
+        let seed = SecretVec::new(vec![17; 64]);
+        let ufvk = UnifiedSpendingKey::from_seed(&n, seed.expose_secret(), zip32::AccountId::ZERO)
+            .unwrap()
+            .to_unified_full_viewing_key();
+        let birthday = Some(u64::from(BELOW + 1));
+        let (uuid, _) = match signer {
+            None => keys::init_db_and_create_account(path, n, &seed, birthday, "Software"),
+            Some(device) => keys::import_hardware_account(
+                path,
+                n,
+                "Hardware",
+                &ufvk.encode(&n).unwrap(),
+                &zip32::fingerprint::SeedFingerprint::from_seed(seed.expose_secret())
+                    .unwrap()
+                    .to_bytes(),
+                0,
+                birthday,
+                device,
+            ),
+        }
+        .unwrap();
+        scan_funding(path, Funding::Orchard, values, BELOW, &ufvk);
+        uuid
+    }
+
+    fn scan_funding(
+        path: &str,
+        pool: Funding,
+        values: &[u64],
+        below: u32,
+        ufvk: &zcash_keys::keys::UnifiedFullViewingKey,
+    ) -> u32 {
         use zcash_client_backend::data_api::{
             chain::{scan_cached_blocks, ChainState},
             testing::{AddressType, InitialChainState, IronwoodFvk, TestBuilder},
@@ -772,14 +826,6 @@ pub(super) mod tests {
             })
             .with_account_having_current_birthday()
             .build();
-        let (uuid, _) =
-            keys::import_vault_account(path, n, "Synthetic", &source, u64::from(below + 1))
-                .unwrap();
-        let ufvk = zcash_keys::keys::UnifiedFullViewingKey::decode(
-            &n,
-            &source.account().effective_watch_ufvk().unwrap(),
-        )
-        .unwrap();
         let notes = values.len() as u32;
         let mut first = None;
         for value in values {
@@ -791,11 +837,14 @@ pub(super) mod tests {
                         .generate_next_block(fvk, AddressType::DefaultExternal, value)
                         .0
                 }
-                Funding::Orchard => {
+                Funding::Orchard | Funding::OrchardChange => {
                     let fvk = ufvk.orchard().unwrap().clone();
-                    chain
-                        .generate_next_block(&fvk, AddressType::DefaultExternal, value)
-                        .0
+                    let address = if matches!(pool, Funding::OrchardChange) {
+                        AddressType::Internal
+                    } else {
+                        AddressType::DefaultExternal
+                    };
+                    chain.generate_next_block(&fvk, address, value).0
                 }
                 Funding::Ironwood => {
                     let fvk = IronwoodFvk(ufvk.orchard().unwrap().clone());
@@ -822,7 +871,7 @@ pub(super) mod tests {
             (notes + 12) as usize,
         )
         .unwrap();
-        (uuid, tip)
+        tip
     }
 
     async fn round_trip(tex: bool, stage: Stage) {

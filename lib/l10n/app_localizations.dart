@@ -5609,7 +5609,7 @@ abstract class AppLocalizations {
   /// Message when a migration step is too large for the Ledger to sign.
   ///
   /// In en, this message translates to:
-  /// **'This migration step is too large for your Ledger to sign. Vizor can’t split it yet.'**
+  /// **'This migration transaction is too large for your Ledger to sign.'**
   String get ledgerFailureMsgMigrationTooLarge;
 
   /// Message asking the user to open the Zcash app on the Ledger. 'Zcash' is the app name shown on the device.
@@ -7346,10 +7346,10 @@ abstract class AppLocalizations {
   /// **'Delayed and randomized migrations'**
   String get migrationHowDelayedTitle;
 
-  /// Explains that a one-time migration is needed to spend the Orchard balance.
+  /// Explains that a migration is needed to spend the Orchard balance.
   ///
   /// In en, this message translates to:
-  /// **'A one-time migration to Ironwood is required to spend your existing shielded balance.'**
+  /// **'You need to migrate your existing shielded balance to Ironwood before you can spend it.'**
   String get migrationHowFrozenBody;
 
   /// Heading of the first step of "How the Migration Works".
@@ -7453,10 +7453,10 @@ abstract class AppLocalizations {
   /// **'Review Migration Plan'**
   String get migrationImmediateReviewTitle;
 
-  /// [security] Sentence of the privacy notice for the one-step migration. {amount} is the ZEC amount; {highlight} is the emphasized phrase 'easier to associate with your wallet' and can be moved anywhere in the sentence.
+  /// [security] Sentence of the privacy notice for the current Immediate transaction. {amount} is the ZEC amount; {highlight} is the emphasized phrase 'easier to associate with your wallet' and can be moved anywhere in the sentence.
   ///
   /// In en, this message translates to:
-  /// **'Crosses in one visible step — your {amount} and timing are {highlight}.'**
+  /// **'The amount ({amount}) and timing of this transaction are public and {highlight}.'**
   String migrationImmediateTradeoffBody(String amount, String highlight);
 
   /// [security] Emphasized phrase inserted into the privacy notice sentence as its highlight; it completes 'your amount and timing are …'.
@@ -7482,6 +7482,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Privacy trade-off'**
   String get migrationImmediateTradeoffTitle;
+
+  /// Estimated time for the transaction currently under review. Other batches may still need approval.
+  ///
+  /// In en, this message translates to:
+  /// **'Est. transaction time'**
+  String get migrationImmediateTransactionTime;
 
   /// Placeholder shown for the amount, fee or button when the Immediate migration plan is not available.
   ///
@@ -8539,10 +8545,10 @@ abstract class AppLocalizations {
   /// **'Enable notifications'**
   String get migrationMobileNotifyTitle;
 
-  /// Body of the Immediate migration option card. {estimate} is a short completion time estimate such as ~2 hours.
+  /// Body of the Immediate migration option card. {estimate} is the estimated time per transaction, such as ~4 mins.
   ///
   /// In en, this message translates to:
-  /// **'Migrates your entire balance in one batch. Fast ({estimate}) but less private.'**
+  /// **'Fast ({estimate} per transaction) but less private. You may need to approve several transactions.'**
   String migrationMobileOptionImmediateBody(String estimate);
 
   /// Body of the Private migration option card.
@@ -9268,7 +9274,7 @@ abstract class AppLocalizations {
   /// Describes the immediate migration option.
   ///
   /// In en, this message translates to:
-  /// **'Migrates your entire balance in one batch. Fast but less private.'**
+  /// **'Fast but less private. You may need to approve more than one transaction.'**
   String get migrationOptionImmediateBody;
 
   /// Name of the private (slower, split) migration option.

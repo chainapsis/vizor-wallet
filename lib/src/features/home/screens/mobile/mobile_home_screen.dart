@@ -1271,7 +1271,10 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
               onTogglePrivacyMode: widget.onTogglePrivacyMode,
               onIronwoodMigrationTap: () {
                 final target = switch (widget.ironwoodMigrationCta.mode) {
-                  IronwoodHomeMigrationCtaMode.start => '/migration/intro',
+                  IronwoodHomeMigrationCtaMode.start =>
+                    widget.ironwoodMigrationCta.immediateOnly
+                        ? '/migration/fast/review'
+                        : '/migration/intro',
                   IronwoodHomeMigrationCtaMode.resume ||
                   IronwoodHomeMigrationCtaMode.stopped =>
                     '/migration/private/status',

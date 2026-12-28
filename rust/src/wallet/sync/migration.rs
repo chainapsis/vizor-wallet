@@ -101,6 +101,7 @@ pub(crate) const PHASE_NO_ORCHARD_FUNDS: &str = "no_orchard_funds";
 pub(crate) const PHASE_WAITING_FOR_SPENDABLE_ORCHARD: &str = "waiting_for_spendable_orchard";
 pub(crate) const PHASE_WAITING_FOR_IRONWOOD_SPENDABILITY: &str =
     "waiting_for_ironwood_spendability";
+pub(crate) const PHASE_READY_IMMEDIATE: &str = "ready_immediate";
 pub(crate) const PHASE_READY_TO_PREPARE: &str = "ready_to_prepare";
 pub(crate) const PHASE_AWAITING_PREPARATION: &str = "awaiting_preparation";
 // Never written. This phase is only ever read: it widens draft matching and
@@ -538,12 +539,15 @@ fn migration_status_with_projection_height(
         return status_for_run(&conn, run, current_scanned_height);
     }
 
-    let orchard_migratable = orchard_spendable > 0
-        && orchard_balance_can_create_migration_output(
-            orchard_spendable,
-            network,
-            super::send::fee_policy_target(db_path, network)?,
-        )?;
+    let target = (orchard_spendable > 0)
+        .then(|| super::send::fee_policy_target(db_path, network))
+        .transpose()?;
+    let orchard_migratable = match target {
+        Some(height) => {
+            orchard_balance_can_create_migration_output(orchard_spendable, network, height)?
+        }
+        None => false,
+    };
     if orchard_pending > 0 || orchard_migratable {
         if let Some(run) = latest_run(&conn, account_uuid, network)?
             .filter(|run| run.phase == PHASE_STOPPED_BY_UPGRADE)
@@ -585,6 +589,13 @@ fn migration_status_with_projection_height(
         PHASE_WAITING_FOR_SPENDABLE_ORCHARD
     } else if orchard_migratable {
         PHASE_READY_TO_PREPARE
+    } else if target.is_some_and(|height| network.is_nu_active(NetworkUpgrade::Nu6_3, height.into()))
+        && super::send::get_orchard_migration_immediate_plan(db_path, network, account_uuid)?
+            .is_some()
+    {
+        // Immediate pays its fee from Orchard alone. Earlier Ironwood
+        // outputs may still be pending or may already have been spent.
+        PHASE_READY_IMMEDIATE
     } else if ironwood_spendable > 0 {
         PHASE_COMPLETE
     } else if ironwood_pending > 0 {
