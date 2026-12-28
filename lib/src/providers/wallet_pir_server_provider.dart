@@ -164,7 +164,10 @@ final walletPirRouteProvider = Provider<bool?>((ref) {
   if (ref.watch(appSecurityProvider.select((s) => s.requiresUnlock))) {
     return null;
   }
-  if (!ref.watch(privateQueriesControlEnabledProvider) &&
+  // Ironwood recovery needs the selected Mainnet server even when private
+  // history lookups and swap recovery are both off.
+  if (ref.watch(walletPirConfigSourceProvider) == null &&
+      !ref.watch(privateQueriesControlEnabledProvider) &&
       ref.watch(swapRecoveryUsesServerProvider).value != true) {
     return null;
   }

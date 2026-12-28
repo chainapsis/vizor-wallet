@@ -18,11 +18,9 @@ import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/mobile/mobile_radio_card.dart';
 import '../../../core/widgets/mobile_text_field.dart';
-import '../../../providers/enhance_pir_provider.dart';
 import '../../../providers/wallet_pir_server_provider.dart';
 import '../../../services/wallet_pir/wallet_pir_latency.dart';
 import '../widgets/endpoint_controls.dart';
-import '../widgets/private_queries_turn_off.dart';
 import '../widgets/wallet_pir_operator_menu.dart';
 import '../widgets/wallet_pir_server_settings.dart';
 
@@ -86,18 +84,11 @@ class _WalletPirEndpointScreenState
     if (!customOnly && state.source == null) {
       return _page([_note(l.settingsPirUnavailable)]);
     }
-    final ready =
-        customOnly ||
-        ref.watch(privateQueriesControlEnabledProvider) ||
-        ref.watch(swapRecoveryUsesServerProvider).value == true;
-    if (!ready && !ref.watch(enhancePirAvailableProvider)) {
-      return _page([_note(l.settingsPirUnavailable)]);
-    }
+    final ready = customOnly || ref.watch(walletPirRouteProvider) != null;
     final live = customOnly
         ? const <String, WalletPirPingSample>{}
         : samplesFor(state);
     final samples = ready ? live : const <String, WalletPirPingSample>{};
-    final transition = ref.watch(enhancePirTransitionProvider);
     if (_customTab == null) {
       _customTab = customOnly || state.customServer != null;
       customController.text = state.customServer?.baseUrl ?? '';
@@ -135,34 +126,13 @@ class _WalletPirEndpointScreenState
             ? input?.url != null &&
                   (retry || input?.url != state.customServer?.baseUrl)
             : _pending != null && (retry || _pending != current));
-    final canSubmit =
-        changed &&
-        !selecting &&
-        (customOnly || ref.watch(walletPirRouteProvider) != null);
+    final canSubmit = changed && !selecting && ready;
     Future<void> submit() {
       if (remove) return selectServer(automaticPirChoice);
       return custom ? selectCustom() : selectServer(choice!);
     }
 
-    final action = !ready
-        ? AppButton(
-            key: const ValueKey('wallet_pir_enable'),
-            expand: _mobile,
-            constrainContent: true,
-            onPressed: transition == EnhancePirTransition.changing
-                ? null
-                : () {
-                    if (!ref.read(privateQueriesControlEnabledProvider)) {
-                      togglePrivateQueries(context, ref);
-                    }
-                  },
-            child: Text(
-              l.settingsPirEnable,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          )
-        : changed || selecting
+    final action = changed || selecting
         ? AppButton(
             key: const ValueKey('wallet_pir_server_update'),
             expand: _mobile,
@@ -181,10 +151,7 @@ class _WalletPirEndpointScreenState
     return _page([
       if (!customOnly) _tabs(custom),
       const SizedBox(height: AppSpacing.base),
-      if (!ready) ...[
-        _note(l.settingsPirEnableHint),
-        if (transition != null) _note(transition.message(l)),
-      ],
+      if (!ready) _note(l.settingsPirUnavailable),
       if ((custom || !state.automatic) && saved != null)
         _note(l.endpointCurrent(ping == null ? saved : '$saved · $ping')),
       if (status != null) _note(status.text),

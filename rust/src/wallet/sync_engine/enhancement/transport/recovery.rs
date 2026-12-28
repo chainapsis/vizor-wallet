@@ -44,8 +44,9 @@ fn never_cancel() -> bool {
 fn transport_error(error: RoutedHttpError) -> Error {
     match error {
         RoutedHttpError::HttpStatus(410) => Error::Revision,
-        RoutedHttpError::HttpStatus(status) => Error::Transport(format!("HTTP {status}")),
-        _ => Error::Transport("Ironwood PIR request failed".into()),
+        RoutedHttpError::HttpStatus(404 | 429) => Error::Transport("PIR unavailable".into()),
+        e if e.is_server_outage() => Error::Transport("Ironwood PIR request failed".into()),
+        _ => Error::Pir,
     }
 }
 
@@ -94,6 +95,14 @@ mod tests {
 
     #[test]
     fn expired_table_is_distinct_from_a_service_outage() {
+        assert!(matches!(
+            transport_error(RoutedHttpError::Cancelled),
+            Error::Pir
+        ));
+        assert!(matches!(
+            transport_error(RoutedHttpError::HttpStatus(302)),
+            Error::Pir
+        ));
         assert!(matches!(
             transport_error(RoutedHttpError::HttpStatus(410)),
             Error::Revision

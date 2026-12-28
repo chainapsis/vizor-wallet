@@ -1054,11 +1054,11 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       // for a Keystone.
       final quantumSafe =
           !args.usesTexFlow && ref.read(bonsaiHardwareEnabledProvider)
-          ? await rust_sync.bonsaiKeystoneSignRequest(
+          ? await prepareKeystoneSignRequest(
+              ref,
+              args,
               dbPath: dbPath,
               lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-              proposalId: args.proposalId,
-              sendFlowId: args.sendFlowId,
             )
           : null;
       if (!isCurrent()) return;
@@ -1157,6 +1157,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       setState(() {
         _keystonePcztsWithProofs = proofs;
       });
+    } on PublicRecoveryCancelled {
+      if (isCurrent()) await _cancelSigningAndRefreshReview();
     } catch (e, st) {
       log('SendReview._prepareKeystonePczt: ERROR: $e\n$st');
       if (!isCurrent()) return;

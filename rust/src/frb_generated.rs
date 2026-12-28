@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.11.1";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1080577547;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 262056052;
 
 // Section: executor
 
@@ -12793,6 +12793,47 @@ fn wire__crate__api__sync__set_enhance_pir_preference_confirmed_impl(
         },
     )
 }
+fn wire__crate__api__pool_migration__set_ironwood_recovery_prompt_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "set_ironwood_recovery_prompt",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_proposal_id = <u64>::sse_decode(&mut deserializer);
+            let api_send_flow_id = <String>::sse_decode(&mut deserializer);
+            let api_confirm_public = decode_DartFn_Inputs__Output_bool_AnyhowException(
+                <flutter_rust_bridge::DartOpaque>::sse_decode(&mut deserializer),
+            );
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::pool_migration::set_ironwood_recovery_prompt(
+                        api_proposal_id,
+                        api_send_flow_id,
+                        api_confirm_public,
+                    )?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__sync__set_near_swap_privacy_enabled_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -15139,6 +15180,35 @@ const _: fn() = || {
 
 // Section: related_funcs
 
+fn decode_DartFn_Inputs__Output_bool_AnyhowException(
+    dart_opaque: flutter_rust_bridge::DartOpaque,
+) -> impl Fn() -> flutter_rust_bridge::DartFnFuture<bool> {
+    use flutter_rust_bridge::IntoDart;
+
+    async fn body(dart_opaque: flutter_rust_bridge::DartOpaque) -> bool {
+        let args = vec![];
+        let message = FLUTTER_RUST_BRIDGE_HANDLER
+            .dart_fn_invoke(dart_opaque, args)
+            .await;
+
+        let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+        let action = deserializer.cursor.read_u8().unwrap();
+        let ans = match action {
+            0 => std::result::Result::Ok(<bool>::sse_decode(&mut deserializer)),
+            1 => std::result::Result::Err(
+                <flutter_rust_bridge::for_generated::anyhow::Error>::sse_decode(&mut deserializer),
+            ),
+            _ => unreachable!(),
+        };
+        deserializer.end();
+        let ans = ans.expect("Dart throws exception but Rust side assume it is not failable");
+        ans
+    }
+
+    move || {
+        flutter_rust_bridge::for_generated::convert_into_dart_fn_future(body(dart_opaque.clone()))
+    }
+}
 fn decode_DartFn_Inputs_ledger_apdu_command_Output_list_prim_u_8_strict_AnyhowException(
     dart_opaque: flutter_rust_bridge::DartOpaque,
 ) -> impl Fn(crate::api::ledger::LedgerApduCommand) -> flutter_rust_bridge::DartFnFuture<Vec<u8>> {
@@ -22036,41 +22106,42 @@ fn pde_ffi_dispatcher_primary_impl(
 306 => wire__crate__api__one_time_ivk__run_swap_recovery_impl(port, ptr, rust_vec_len, data_len),
 308 => wire__crate__api__balance_cache__save_balance_cache_impl(port, ptr, rust_vec_len, data_len),
 309 => wire__crate__api__sync__scan_blocks_impl(port, ptr, rust_vec_len, data_len),
-319 => wire__crate__api__sync__set_transaction_status_impl(port, ptr, rust_vec_len, data_len),
-320 => wire__crate__api__voting__set_voting_observability_sink_impl(port, ptr, rust_vec_len, data_len),
-321 => wire__crate__api__voting__setup_delegation_bundles_impl(port, ptr, rust_vec_len, data_len),
-322 => wire__zcash_voting__wire__share_tracking_pass_report_view_default_impl(port, ptr, rust_vec_len, data_len),
-323 => wire__crate__api__sync__shield_transparent_balance_impl(port, ptr, rust_vec_len, data_len),
-324 => wire__crate__api__sync__shield_transparent_balance_with_macos_stored_mnemonic_impl(port, ptr, rust_vec_len, data_len),
-325 => wire__crate__api__sync__shutdown_signing_reservations_impl(port, ptr, rust_vec_len, data_len),
-326 => wire__crate__api__sync__start_full_sync_impl(port, ptr, rust_vec_len, data_len),
-327 => wire__crate__api__sync__start_mempool_observer_impl(port, ptr, rust_vec_len, data_len),
-328 => wire__crate__api__one_time_ivk__start_receive_quote_impl(port, ptr, rust_vec_len, data_len),
-329 => wire__crate__api__network_privacy__start_tor_update_relay_impl(port, ptr, rust_vec_len, data_len),
-331 => wire__crate__api__network_privacy__stop_tor_update_relay_impl(port, ptr, rust_vec_len, data_len),
-332 => wire__crate__api__sync__store_and_broadcast_pczts_with_keystone_signatures_for_proposal_impl(port, ptr, rust_vec_len, data_len),
-333 => wire__crate__api__sync__store_and_broadcast_signed_pczts_for_proposal_impl(port, ptr, rust_vec_len, data_len),
-334 => wire__crate__api__sync__store_keystone_new_keys_impl(port, ptr, rust_vec_len, data_len),
-335 => wire__crate__api__voting__store_keystone_signatures_batch_impl(port, ptr, rust_vec_len, data_len),
-336 => wire__crate__api__sync__suggest_scan_ranges_impl(port, ptr, rust_vec_len, data_len),
-338 => wire__crate__api__gift_card_tracking__sync_gift_card_observers_impl(port, ptr, rust_vec_len, data_len),
-339 => wire__crate__api__voting__sync_vote_tree_impl(port, ptr, rust_vec_len, data_len),
-342 => wire__crate__api__network_privacy__tor_http_download_impl(port, ptr, rust_vec_len, data_len),
-343 => wire__crate__api__network_privacy__tor_http_get_impl(port, ptr, rust_vec_len, data_len),
-344 => wire__crate__api__network_privacy__tor_http_post_impl(port, ptr, rust_vec_len, data_len),
-346 => wire__crate__api__voting__trusted_voting_round_params_from_config_impl(port, ptr, rust_vec_len, data_len),
-347 => wire__crate__api__sync__update_chain_tip_impl(port, ptr, rust_vec_len, data_len),
-348 => wire__crate__api__sync__validate_address_impl(port, ptr, rust_vec_len, data_len),
-349 => wire__crate__api__wallet__validate_gift_address_impl(port, ptr, rust_vec_len, data_len),
-351 => wire__crate__api__vault__validate_vault_account_export_impl(port, ptr, rust_vec_len, data_len),
-352 => wire__crate__api__vault__vault_account_identity_matches_impl(port, ptr, rust_vec_len, data_len),
-353 => wire__crate__api__vault__vault_account_quantum_safe_keys_impl(port, ptr, rust_vec_len, data_len),
-354 => wire__crate__api__vault_send__vault_deposit_attempt_impl(port, ptr, rust_vec_len, data_len),
-355 => wire__crate__api__vault_batch__vault_round_transport_impl(port, ptr, rust_vec_len, data_len),
-357 => wire__crate__api__voting__voting_proposal_id_range_impl(port, ptr, rust_vec_len, data_len),
-362 => wire__crate__api__voting__warm_pir_proof_cache_impl(port, ptr, rust_vec_len, data_len),
-364 => wire__crate__api__sync__write_block_metadata_impl(port, ptr, rust_vec_len, data_len),
-365 => wire__crate__api__keystone__zcash_sign_batch_round_message_counts_impl(port, ptr, rust_vec_len, data_len),
+315 => wire__crate__api__pool_migration__set_ironwood_recovery_prompt_impl(port, ptr, rust_vec_len, data_len),
+320 => wire__crate__api__sync__set_transaction_status_impl(port, ptr, rust_vec_len, data_len),
+321 => wire__crate__api__voting__set_voting_observability_sink_impl(port, ptr, rust_vec_len, data_len),
+322 => wire__crate__api__voting__setup_delegation_bundles_impl(port, ptr, rust_vec_len, data_len),
+323 => wire__zcash_voting__wire__share_tracking_pass_report_view_default_impl(port, ptr, rust_vec_len, data_len),
+324 => wire__crate__api__sync__shield_transparent_balance_impl(port, ptr, rust_vec_len, data_len),
+325 => wire__crate__api__sync__shield_transparent_balance_with_macos_stored_mnemonic_impl(port, ptr, rust_vec_len, data_len),
+326 => wire__crate__api__sync__shutdown_signing_reservations_impl(port, ptr, rust_vec_len, data_len),
+327 => wire__crate__api__sync__start_full_sync_impl(port, ptr, rust_vec_len, data_len),
+328 => wire__crate__api__sync__start_mempool_observer_impl(port, ptr, rust_vec_len, data_len),
+329 => wire__crate__api__one_time_ivk__start_receive_quote_impl(port, ptr, rust_vec_len, data_len),
+330 => wire__crate__api__network_privacy__start_tor_update_relay_impl(port, ptr, rust_vec_len, data_len),
+332 => wire__crate__api__network_privacy__stop_tor_update_relay_impl(port, ptr, rust_vec_len, data_len),
+333 => wire__crate__api__sync__store_and_broadcast_pczts_with_keystone_signatures_for_proposal_impl(port, ptr, rust_vec_len, data_len),
+334 => wire__crate__api__sync__store_and_broadcast_signed_pczts_for_proposal_impl(port, ptr, rust_vec_len, data_len),
+335 => wire__crate__api__sync__store_keystone_new_keys_impl(port, ptr, rust_vec_len, data_len),
+336 => wire__crate__api__voting__store_keystone_signatures_batch_impl(port, ptr, rust_vec_len, data_len),
+337 => wire__crate__api__sync__suggest_scan_ranges_impl(port, ptr, rust_vec_len, data_len),
+339 => wire__crate__api__gift_card_tracking__sync_gift_card_observers_impl(port, ptr, rust_vec_len, data_len),
+340 => wire__crate__api__voting__sync_vote_tree_impl(port, ptr, rust_vec_len, data_len),
+343 => wire__crate__api__network_privacy__tor_http_download_impl(port, ptr, rust_vec_len, data_len),
+344 => wire__crate__api__network_privacy__tor_http_get_impl(port, ptr, rust_vec_len, data_len),
+345 => wire__crate__api__network_privacy__tor_http_post_impl(port, ptr, rust_vec_len, data_len),
+347 => wire__crate__api__voting__trusted_voting_round_params_from_config_impl(port, ptr, rust_vec_len, data_len),
+348 => wire__crate__api__sync__update_chain_tip_impl(port, ptr, rust_vec_len, data_len),
+349 => wire__crate__api__sync__validate_address_impl(port, ptr, rust_vec_len, data_len),
+350 => wire__crate__api__wallet__validate_gift_address_impl(port, ptr, rust_vec_len, data_len),
+352 => wire__crate__api__vault__validate_vault_account_export_impl(port, ptr, rust_vec_len, data_len),
+353 => wire__crate__api__vault__vault_account_identity_matches_impl(port, ptr, rust_vec_len, data_len),
+354 => wire__crate__api__vault__vault_account_quantum_safe_keys_impl(port, ptr, rust_vec_len, data_len),
+355 => wire__crate__api__vault_send__vault_deposit_attempt_impl(port, ptr, rust_vec_len, data_len),
+356 => wire__crate__api__vault_batch__vault_round_transport_impl(port, ptr, rust_vec_len, data_len),
+358 => wire__crate__api__voting__voting_proposal_id_range_impl(port, ptr, rust_vec_len, data_len),
+363 => wire__crate__api__voting__warm_pir_proof_cache_impl(port, ptr, rust_vec_len, data_len),
+365 => wire__crate__api__sync__write_block_metadata_impl(port, ptr, rust_vec_len, data_len),
+366 => wire__crate__api__keystone__zcash_sign_batch_round_message_counts_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -22244,54 +22315,54 @@ fn pde_ffi_dispatcher_sync_impl(
             rust_vec_len,
             data_len,
         ),
-        315 => {
+        316 => {
             wire__crate__api__sync__set_near_swap_privacy_enabled_impl(ptr, rust_vec_len, data_len)
         }
-        316 => wire__crate__api__network_privacy__set_network_privacy_dormant_impl(
+        317 => wire__crate__api__network_privacy__set_network_privacy_dormant_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        317 => wire__crate__api__sync__set_sync_mode_impl(ptr, rust_vec_len, data_len),
-        318 => wire__crate__api__sync__set_sync_scan_power_impl(ptr, rust_vec_len, data_len),
-        330 => wire__crate__api__sync__stop_mempool_observer_impl(ptr, rust_vec_len, data_len),
-        337 => wire__crate__api__one_time_ivk__swap_recovery_generation_impl(
+        318 => wire__crate__api__sync__set_sync_mode_impl(ptr, rust_vec_len, data_len),
+        319 => wire__crate__api__sync__set_sync_scan_power_impl(ptr, rust_vec_len, data_len),
+        331 => wire__crate__api__sync__stop_mempool_observer_impl(ptr, rust_vec_len, data_len),
+        338 => wire__crate__api__one_time_ivk__swap_recovery_generation_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        340 => wire__crate__api__network_privacy__tor_http_begin_request_impl(
+        341 => wire__crate__api__network_privacy__tor_http_begin_request_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        341 => wire__crate__api__network_privacy__tor_http_cancel_request_impl(
+        342 => wire__crate__api__network_privacy__tor_http_cancel_request_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        345 => wire__crate__api__sync__transparent_recovery_retry_delay_ms_impl(
+        346 => wire__crate__api__sync__transparent_recovery_retry_delay_ms_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        350 => wire__crate__api__wallet__validate_mnemonic_impl(ptr, rust_vec_len, data_len),
-        356 => wire__crate__api__vault_voting__vault_voting_round_name_valid_impl(
+        351 => wire__crate__api__wallet__validate_mnemonic_impl(ptr, rust_vec_len, data_len),
+        357 => wire__crate__api__vault_voting__vault_voting_round_name_valid_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        358 => wire__crate__api__wallet__wallet_exists_impl(ptr, rust_vec_len, data_len),
-        359 => wire__crate__api__pir_config__wallet_pir_probes_impl(ptr, rust_vec_len, data_len),
-        360 => wire__crate__api__pir_config__wallet_pir_server_ping_url_impl(
+        359 => wire__crate__api__wallet__wallet_exists_impl(ptr, rust_vec_len, data_len),
+        360 => wire__crate__api__pir_config__wallet_pir_probes_impl(ptr, rust_vec_len, data_len),
+        361 => wire__crate__api__pir_config__wallet_pir_server_ping_url_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        361 => {
+        362 => {
             wire__crate__api__sync__warm_orchard_proving_key_cache_impl(ptr, rust_vec_len, data_len)
         }
-        363 => {
+        364 => {
             wire__crate__api__voting__warm_voting_proving_caches_impl(ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),

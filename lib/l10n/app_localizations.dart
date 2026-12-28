@@ -4454,6 +4454,24 @@ abstract class AppLocalizations {
   /// **'Migrating to new keys'**
   String get keySwitchPending;
 
+  /// [security] Warn before switching from private Ironwood recovery to a public compact scan for a single spend.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor can switch to public queries for this transaction. The server can see which block ranges you request. Cancel to retry privately later.'**
+  String get keySwitchPublicRecoveryBody;
+
+  /// [security] Confirm public Ironwood recovery for this transaction only.
+  ///
+  /// In en, this message translates to:
+  /// **'Use public queries'**
+  String get keySwitchPublicRecoveryConfirm;
+
+  /// [security] Title of the warning when the wallet cannot reach a private recovery server.
+  ///
+  /// In en, this message translates to:
+  /// **'Private Ironwood recovery is unavailable'**
+  String get keySwitchPublicRecoveryTitle;
+
   /// Home banner for a Keystone account whose new keys Vizor doesn't have yet. Tapping it shows a QR code for the Keystone. Until then Vizor can't see funds at the new keys.
   ///
   /// In en, this message translates to:
@@ -17963,10 +17981,10 @@ abstract class AppLocalizations {
   /// **'The saved custom server is invalid. Edit it or choose another server.'**
   String get settingsPirCustomInvalid;
 
-  /// [security] PIR endpoint screen. Explains that a custom server has no fallback.
+  /// [security] A custom endpoint never switches to another PIR server. Public recovery requires confirmation.
   ///
   /// In en, this message translates to:
-  /// **'Only this server will be used. If it’s unavailable, private queries will wait.'**
+  /// **'Private queries use only this server. If it’s unavailable, Ironwood recovery asks before switching to public queries.'**
   String get settingsPirCustomOnly;
 
   /// Label of the custom private query server field and list entry.
@@ -17992,18 +18010,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Edit custom server…'**
   String get settingsPirEditCustomServer;
-
-  /// PIR endpoint screen button to enable private queries.
-  ///
-  /// In en, this message translates to:
-  /// **'Turn on private queries'**
-  String get settingsPirEnable;
-
-  /// PIR endpoint screen when the wallet is not using PIR.
-  ///
-  /// In en, this message translates to:
-  /// **'Turn on private queries to check servers and change the PIR endpoint.'**
-  String get settingsPirEnableHint;
 
   /// Privacy settings sub-option and the title of the private query server screen.
   ///

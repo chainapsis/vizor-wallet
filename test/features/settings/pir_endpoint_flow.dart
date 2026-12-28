@@ -315,17 +315,17 @@ void runPirEndpointTests(Widget Function(List<Override>) app) {
     },
   );
   testWidgets(
-    'PIR endpoint is discoverable while off without starting probes',
+    'Ironwood can use a chosen endpoint with private queries and swaps off',
     (tester) async {
       final servers = _Servers();
       await start(tester, servers, enabled: false);
-      expectFooter(tester, find.byKey(const ValueKey('wallet_pir_enable')));
       expect(find.text('Juniper'), findsOneWidget);
       await tester.tap(find.text('Juniper'));
       await tester.pumpAndSettle();
-      expect(update, findsNothing);
-      expect(find.textContaining('42ms'), findsNothing);
-      expect(servers.probes, 0);
+      expectFooter(tester, update);
+      await tester.tap(update);
+      await tester.pumpAndSettle();
+      expect(servers.saved, _b);
     },
   );
 }

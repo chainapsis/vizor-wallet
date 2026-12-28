@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,7 +11,6 @@ import '../../../core/navigation/external_action_guard_hold.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../rust/api/keystone.dart' as rust_keystone;
-import '../../../rust/api/sync.dart' as rust_sync;
 import '../../keystone/services/keystone_qr_config.dart';
 import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../screens/keystone_send_scan_screen.dart';
@@ -32,12 +32,17 @@ Future<KeystoneBroadcastArgs?> approveWithKeystone(
   final endpoint = await ref
       .read(rpcEndpointFailoverProvider.notifier)
       .ensureReady();
-  final request = await rust_sync.bonsaiKeystoneSignRequest(
-    dbPath: await getWalletDbPath(),
-    lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-    proposalId: args.proposalId,
-    sendFlowId: args.sendFlowId,
-  );
+  final Uint8List? request;
+  try {
+    request = await prepareKeystoneSignRequest(
+      ref,
+      args,
+      dbPath: await getWalletDbPath(),
+      lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+    );
+  } on PublicRecoveryCancelled {
+    return null;
+  }
   if (request == null) throw StateError('Nothing for the Keystone to approve');
   final urParts = await rust_keystone.encodePcztUrParts(
     pcztBytes: request,
