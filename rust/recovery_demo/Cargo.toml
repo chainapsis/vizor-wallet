@@ -20,10 +20,10 @@ sapling = { package = "zakura-sapling-crypto", version = "=8.0.0-alpha.9", featu
 zcash_address = { package = "zakura-address", version = "=8.0.0-alpha.9" }
 zcash_primitives = { package = "zakura-primitives", version = "=8.0.0-alpha.9", features = ["recovery-transaction"] }
 zcash_protocol = { package = "zakura-protocol", version = "=8.0.0-alpha.9", features = ["local-consensus"] }
-zcash_client_backend = { package = "zakura-client-backend", git = "https://github.com/zakura-core/wallet-libraries", rev = "dca938a5a971005f7f0d75fe4bce8eea213e4e61", features = ["orchard", "test-dependencies", "recovery-trees"] }
-zcash_client_sqlite = { package = "zakura-client-sqlite", git = "https://github.com/zakura-core/wallet-libraries", rev = "dca938a5a971005f7f0d75fe4bce8eea213e4e61", features = ["orchard", "test-dependencies", "transparent-inputs", "unstable", "recovery-trees"] }
-zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "dca938a5a971005f7f0d75fe4bce8eea213e4e61", default-features = false, features = ["recovery-witness-wallet", "sqlite", "lightwalletd"] }
-zakura-recovery-tree = { git = "https://github.com/zakura-core/wallet-libraries", rev = "dca938a5a971005f7f0d75fe4bce8eea213e4e61" }
+zcash_client_backend = { package = "zakura-client-backend", git = "https://github.com/zakura-core/wallet-libraries", rev = "804bec849e5e95edf818d751fdd9a22e783558b0", features = ["orchard", "test-dependencies", "recovery-trees"] }
+zcash_client_sqlite = { package = "zakura-client-sqlite", git = "https://github.com/zakura-core/wallet-libraries", rev = "804bec849e5e95edf818d751fdd9a22e783558b0", features = ["orchard", "test-dependencies", "transparent-inputs", "unstable", "recovery-trees"] }
+zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "804bec849e5e95edf818d751fdd9a22e783558b0", default-features = false, features = ["recovery-witness-wallet", "sqlite", "lightwalletd"] }
+zakura-recovery-tree = { git = "https://github.com/zakura-core/wallet-libraries", rev = "804bec849e5e95edf818d751fdd9a22e783558b0" }
 
 [features]
 driver = []
