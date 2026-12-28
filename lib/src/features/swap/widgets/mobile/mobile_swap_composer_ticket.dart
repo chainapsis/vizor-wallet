@@ -18,6 +18,7 @@ import '../../models/swap_models.dart';
 import '../one_time_address_label.dart';
 import '../swap_asset_icon.dart';
 import '../swap_confidential_ui.dart';
+import '../swap_skeleton_bar.dart';
 
 /// Mobile swap composer ticket — Figma `Swap` (4686:101421): the white
 /// rounded wrapper holding the pay card (base fill), the inverse switch
@@ -209,7 +210,13 @@ class _MobileSwapComposerTicketState extends State<MobileSwapComposerTicket> {
           : null,
       amount: _SwapAmountInput(
         semanticsLabel: context.l10n.commonYouPay,
+        hintText: swapAmountEstimateMissing(state, SwapAmountInputSide.pay)
+            ? '--' // l10n-ignore: placeholder glyph
+            : '0',
         key: const ValueKey('swap_amount_field'),
+        loading:
+            state.priceLoading &&
+            swapAmountEstimateMissing(state, SwapAmountInputSide.pay),
         controller: _amountController,
         focusNode: _amountFocusNode,
         onChanged: payInputIsFiat
@@ -233,12 +240,8 @@ class _MobileSwapComposerTicketState extends State<MobileSwapComposerTicket> {
               onTap: widget.onOpenExternalAssetPicker,
             ),
       fiat: _FiatModeToggle(
-        text: _amountMetaText(
-          state,
-          asset: state.direction.fromAsset(state.externalAsset),
-          tokenAmountText: state.amountText,
-          inputMode: state.amountInputMode,
-        ),
+        loading: state.priceLoading,
+        text: swapAmountMetaText(state, SwapAmountInputSide.pay),
         showModeIcon: payActive,
         active: payInputIsFiat,
         strong: payActive,
@@ -266,9 +269,16 @@ class _MobileSwapComposerTicketState extends State<MobileSwapComposerTicket> {
       amount: _SwapAmountInput(
         semanticsLabel: context.l10n.swapComposerYouReceive,
         key: const ValueKey('swap_receive_amount_field'),
+        loading:
+            state.priceLoading &&
+            swapAmountEstimateMissing(state, SwapAmountInputSide.receive),
         controller: _receiveAmountController,
         focusNode: _receiveAmountFocusNode,
-        hintText: widget.receiveAmountPlaceholder ?? '0',
+        hintText:
+            widget.receiveAmountPlaceholder ??
+            (swapAmountEstimateMissing(state, SwapAmountInputSide.receive)
+                ? '--' // l10n-ignore: placeholder glyph
+                : '0'),
         onChanged: receiveInputIsFiat
             ? widget.onReceiveAmountFiatChanged
             : widget.onReceiveAmountChanged,
@@ -290,14 +300,10 @@ class _MobileSwapComposerTicketState extends State<MobileSwapComposerTicket> {
               label: 'Zcash', // l10n-ignore: product name
             ),
       fiat: _FiatModeToggle(
+        loading: state.priceLoading,
         text:
             widget.receiveAmountMetaText ??
-            _amountMetaText(
-              state,
-              asset: state.direction.toAsset(state.externalAsset),
-              tokenAmountText: state.receiveAmountText,
-              inputMode: state.receiveAmountInputMode,
-            ),
+            swapAmountMetaText(state, SwapAmountInputSide.receive),
         showModeIcon: receiveActive,
         active: receiveInputIsFiat,
         strong: receiveActive,
@@ -502,6 +508,7 @@ class _SwapAmountInput extends StatelessWidget {
     required this.onChanged,
     required this.maxFractionDigits,
     this.prefixText,
+    this.loading = false,
     this.hintText = '0',
     super.key,
   });
@@ -516,6 +523,9 @@ class _SwapAmountInput extends StatelessWidget {
   final String hintText;
   final int maxFractionDigits;
 
+  /// Shows a skeleton over the empty field; typing in it still works.
+  final bool loading;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -526,35 +536,44 @@ class _SwapAmountInput extends StatelessWidget {
       children: [
         if (prefixText != null) Text(prefixText!, style: valueStyle),
         Expanded(
-          child: Semantics(
-            label: semanticsLabel,
-            child: TextField(
-              controller: controller,
-              focusNode: focusNode,
-              onChanged: onChanged,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              inputFormatters: [
-                // The decimal-pad key follows the device locale, so map a
-                // comma to the period the validator below expects.
-                const CommaToDotInputFormatter(),
-                DecimalAmountInputFormatter(
-                  maxFractionDigits: maxFractionDigits,
+          child: Stack(
+            alignment: Alignment.centerLeft,
+            children: [
+              Semantics(
+                label: semanticsLabel,
+                child: TextField(
+                  controller: controller,
+                  focusNode: focusNode,
+                  onChanged: onChanged,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: [
+                    // The decimal-pad key follows the device locale, so map a
+                    // comma to the period the validator below expects.
+                    const CommaToDotInputFormatter(),
+                    DecimalAmountInputFormatter(
+                      maxFractionDigits: maxFractionDigits,
+                    ),
+                  ],
+                  style: valueStyle,
+                  cursorColor: colors.text.accent,
+                  cursorWidth: 2,
+                  cursorRadius: const Radius.circular(AppRadii.full),
+                  decoration: InputDecoration.collapsed(
+                    // Muted "0" so an empty field reads as a placeholder rather
+                    // than an entered zero — matches the desktop composer, which
+                    // recolours the hint to text.disabled over the same serif.
+                    hintText: loading ? '' : hintText,
+                    hintStyle: valueStyle.copyWith(color: colors.text.disabled),
+                  ),
                 ),
-              ],
-              style: valueStyle,
-              cursorColor: colors.text.accent,
-              cursorWidth: 2,
-              cursorRadius: const Radius.circular(AppRadii.full),
-              decoration: InputDecoration.collapsed(
-                // Muted "0" so an empty field reads as a placeholder rather
-                // than an entered zero — matches the desktop composer, which
-                // recolours the hint to text.disabled over the same serif.
-                hintText: hintText,
-                hintStyle: valueStyle.copyWith(color: colors.text.disabled),
               ),
-            ),
+              if (loading)
+                const IgnorePointer(
+                  child: SwapSkeletonBar(width: 96, height: 20),
+                ),
+            ],
           ),
         ),
       ],
@@ -649,6 +668,7 @@ class _CurrencyPicker extends StatelessWidget {
 class _FiatModeToggle extends StatelessWidget {
   const _FiatModeToggle({
     required this.text,
+    this.loading = false,
     required this.showModeIcon,
     required this.active,
     required this.strong,
@@ -656,6 +676,9 @@ class _FiatModeToggle extends StatelessWidget {
   });
 
   final String text;
+
+  /// Shows a skeleton where [text] has `--`.
+  final bool loading;
   final bool showModeIcon;
 
   /// Fiat input mode engaged (crimson mode icon).
@@ -669,6 +692,7 @@ class _FiatModeToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final unknown = loading && text.endsWith('--');
     final content = Align(
       alignment: Alignment.centerLeft,
       child: Row(
@@ -685,7 +709,7 @@ class _FiatModeToggle extends StatelessWidget {
           ],
           Flexible(
             child: Text(
-              text,
+              unknown ? text.replaceFirst('--', '') : text,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTypography.labelLarge.copyWith(
@@ -694,6 +718,10 @@ class _FiatModeToggle extends StatelessWidget {
               ),
             ),
           ),
+          if (unknown) ...[
+            const SizedBox(width: AppSpacing.xxs),
+            const SwapSkeletonBar(width: 48),
+          ],
         ],
       ),
     );
@@ -924,20 +952,4 @@ class _SwapDirectionButtonState extends State<_SwapDirectionButton>
       ),
     );
   }
-}
-
-String _amountMetaText(
-  SwapState state, {
-  required SwapAsset asset,
-  required String tokenAmountText,
-  required SwapAmountInputMode inputMode,
-}) {
-  if (inputMode == SwapAmountInputMode.fiat) {
-    return swapTokenAmountDisplayText(tokenAmountText: tokenAmountText);
-  }
-  return swapFiatDisplayText(
-    state,
-    asset: asset,
-    tokenAmountText: tokenAmountText,
-  );
 }

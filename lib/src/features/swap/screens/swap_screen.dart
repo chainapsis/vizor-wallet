@@ -382,6 +382,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                             onOpenDestinationAddress: _openAddressEditor,
                             onReviewQuote: openReview,
                             onGetConfidentialQuote: getConfidentialQuote,
+                            onRetryPricing: swapNotifier.retryPricing,
                           ),
                         ],
                       );
@@ -535,6 +536,7 @@ class _SwapReviewFooter extends StatelessWidget {
     required this.onOpenDestinationAddress,
     required this.onReviewQuote,
     required this.onGetConfidentialQuote,
+    required this.onRetryPricing,
   });
 
   final SwapState state;
@@ -544,6 +546,7 @@ class _SwapReviewFooter extends StatelessWidget {
   final VoidCallback onOpenDestinationAddress;
   final VoidCallback onReviewQuote;
   final VoidCallback onGetConfidentialQuote;
+  final VoidCallback onRetryPricing;
 
   @override
   Widget build(BuildContext context) {
@@ -562,7 +565,9 @@ class _SwapReviewFooter extends StatelessWidget {
         destinationFormatError == null &&
         !balanceExceeded;
     final offersConfidential = canReview && state.offersConfidentialQuote;
-    final onPressed = needsDestinationAddress
+    final onPressed = state.priceUnavailable
+        ? (state.pricingLoading ? null : onRetryPricing)
+        : needsDestinationAddress
         ? onOpenDestinationAddress
         : offersConfidential
         ? onGetConfidentialQuote
@@ -571,8 +576,12 @@ class _SwapReviewFooter extends StatelessWidget {
         : chooseServer
         ? () => unawaited(showWalletPirServerPopup(context))
         : null;
-    final loading = state.quoteLoading && !needsDestinationAddress;
-    final label = needsDestinationAddress
+    final loading = state.priceUnavailable
+        ? state.pricingLoading
+        : state.quoteLoading && !needsDestinationAddress;
+    final label = state.priceUnavailable
+        ? context.l10n.commonRetry
+        : needsDestinationAddress
         ? _destinationAddressActionLabel(context.l10n, state)
         : destinationFormatError ??
               (balanceExceeded
@@ -585,6 +594,7 @@ class _SwapReviewFooter extends StatelessWidget {
                   ? context.l10n.swapActionGetConfidentialQuote
                   : context.l10n.commonReviewSwap);
     final reviewReady =
+        !state.priceUnavailable &&
         !needsDestinationAddress &&
         destinationFormatError == null &&
         !balanceExceeded &&
@@ -633,11 +643,12 @@ class _SwapReviewButtonLabel extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label, maxLines: 1),
         if (loading) ...[
-          const SizedBox(width: 4),
           const AppIcon(AppIcons.loader),
-        ] else if (showChevron) ...[
+          const SizedBox(width: 4),
+        ],
+        Text(label, maxLines: 1),
+        if (!loading && showChevron) ...[
           const SizedBox(width: 4),
           const AppIcon(AppIcons.chevronForward, size: 20),
         ],

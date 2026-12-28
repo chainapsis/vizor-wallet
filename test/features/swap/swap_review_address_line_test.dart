@@ -15,6 +15,7 @@ import 'package:zcash_wallet/src/features/swap/widgets/swap_review_page_content.
 import 'package:zcash_wallet/src/features/swap/widgets/swap_status_page_content.dart';
 
 import '../../figma_compare/figma_compare_font_loader.dart';
+import 'support/test_swap_rates.dart';
 
 // The desktop swap review and status summaries name the counterparty address
 // beside a Copy action. A saved contact's name or a longer translation must
@@ -102,6 +103,7 @@ void main() {
                 quote: SwapQuote.estimate(
                   direction: direction,
                   externalAsset: SwapAsset.usdc,
+                  externalPerZec: testSwapRate(SwapAsset.usdc),
                   amount: 1.12,
                 ),
                 addressPlan: SwapAddressPlan.fromUserInput(
@@ -188,6 +190,7 @@ void main() {
             quote: SwapQuote.estimate(
               direction: direction,
               externalAsset: asset,
+              externalPerZec: testSwapRate(asset),
               amount: 1.12,
             ),
             addressPlan: SwapAddressPlan.fromUserInput(

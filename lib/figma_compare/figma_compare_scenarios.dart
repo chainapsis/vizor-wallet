@@ -2897,6 +2897,30 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     builder: buildSwapReviewDefaultUseCase,
   ),
   FigmaCompareScenario(
+    id: 'swap-price-unavailable',
+    description: 'Desktop Swap when live prices could not be loaded',
+    builder: buildSwapPagePriceUnavailableUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-swap-price-unavailable',
+    description: 'Mobile Swap when live prices could not be loaded',
+    builder: buildMobileSwapPriceUnavailableUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pay-price-unavailable',
+    description: 'Desktop Pay amount when live prices could not be loaded',
+    builder: buildPayAmountPriceUnavailableUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-pay-price-unavailable',
+    description: 'Mobile Pay amount when live prices could not be loaded',
+    builder: buildMobilePayAmountPriceUnavailableUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
     id: 'swap-rate-composer-zec-btc',
     description: 'Desktop Swap rate line selling ZEC for BTC',
     builder: buildSwapRateComposerZecToBtcUseCase,

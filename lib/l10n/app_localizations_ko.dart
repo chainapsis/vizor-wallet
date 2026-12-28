@@ -12154,6 +12154,10 @@ class AppLocalizationsKo extends AppLocalizations {
       '이 경‍로‍나 금‍액‍에 사‍용‍할 수 있‍는 견‍적‍이 없‍어‍요.\n금‍액, 슬‍리‍피‍지 또‍는 자‍산‍을 조‍정‍하‍고 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
+  String get swapFailurePricesUnavailable =>
+      '가‍격‍을 불‍러‍오‍지 못‍했‍어‍요.\n네‍트‍워‍크‍나 VPN‍을 확‍인‍해 주‍세‍요.';
+
+  @override
   String get swapFailureQuoteTimeout =>
       '견‍적 요‍청 시‍간‍이 초‍과‍됐‍어‍요.\n연‍결‍을 확‍인‍하‍고 다‍시 시‍도‍해 주‍세‍요.';
 

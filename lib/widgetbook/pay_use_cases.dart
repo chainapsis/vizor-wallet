@@ -68,6 +68,16 @@ Widget buildPayAmountValueUnfocusedUseCase(BuildContext context) {
   );
 }
 
+Widget buildPayAmountPriceUnavailableUseCase(BuildContext context) {
+  return const _PayDesktopFrame(
+    child: _PayAmountPreview(
+      initialAmount: '25',
+      focused: false,
+      priceUnavailable: true,
+    ),
+  );
+}
+
 Widget buildPayRecipientUseCase(BuildContext context) {
   return const _PayDesktopFrame(child: _PayRecipientPreview());
 }
@@ -165,10 +175,15 @@ class _PayDesktopFrame extends StatelessWidget {
 }
 
 class _PayAmountPreview extends StatefulWidget {
-  const _PayAmountPreview({this.initialAmount = '', this.focused = true});
+  const _PayAmountPreview({
+    this.initialAmount = '',
+    this.focused = true,
+    this.priceUnavailable = false,
+  });
 
   final String initialAmount;
   final bool focused;
+  final bool priceUnavailable;
 
   @override
   State<_PayAmountPreview> createState() => _PayAmountPreviewState();
@@ -192,6 +207,7 @@ class _PayAmountPreviewState extends State<_PayAmountPreview> {
       externalAsset: SwapAsset.usdc,
       reviewVisible: false,
       intents: const [],
+      pricingLoadFailed: widget.priceUnavailable,
       payMode: true,
     );
     _controller = TextEditingController(text: _state.receiveAmountText);
@@ -234,7 +250,11 @@ class _PayAmountPreviewState extends State<_PayAmountPreview> {
       backLabel: 'Home',
       onBack: () {},
       headingTrailing: const _PreviewSlippageControl(),
-      actions: PayAmountAction(state: _state, onContinue: () {}),
+      actions: PayAmountAction(
+        state: _state,
+        onContinue: () {},
+        onRetryPricing: () {},
+      ),
       child: PayAmountStep(
         state: _state,
         controller: _controller,

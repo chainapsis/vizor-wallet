@@ -12453,6 +12453,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'No quote is available for this route or amount.\nAdjust the amount, slippage, or asset and try again.';
 
   @override
+  String get swapFailurePricesUnavailable =>
+      'Prices could not be loaded.\nCheck your network or VPN.';
+
+  @override
   String get swapFailureQuoteTimeout =>
       'Quote request timed out.\nCheck your connection and try again.';
 

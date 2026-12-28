@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/features/swap/models/swap_intent_presentation_mapper.dart';
 import 'package:zcash_wallet/src/features/swap/models/swap_models.dart';
+import 'support/test_swap_rates.dart';
 
 void main() {
   test('builds presentation rows from raw swap intent records', () {
@@ -643,6 +644,7 @@ SwapQuote _quoteWithDepositDeadline(DateTime deadline) {
   return SwapQuote.estimate(
     direction: SwapDirection.zecToExternal,
     externalAsset: SwapAsset.usdc,
+    externalPerZec: testSwapRate(SwapAsset.usdc),
     amount: 0.003,
     depositDeadline: deadline,
   );
