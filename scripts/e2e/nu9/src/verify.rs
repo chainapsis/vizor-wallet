@@ -121,7 +121,15 @@ pub async fn receipt(
     )?;
     let tx = decode(&raw.data)?;
     shape(seed, signed, &tx, withdrawal)?;
-    let scan = Scan::read(client).await?;
+    // Ztreamer can return a mined transaction shortly before its compact blocks reach it.
+    let mut scan = Scan::read(client).await?;
+    for _ in 0..15 {
+        if u64::from(scan.tip()) >= raw.height {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        scan = Scan::read(client).await?;
+    }
     let height = raw.height as u32;
     let block = scan
         .blocks
