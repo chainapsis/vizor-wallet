@@ -27,6 +27,7 @@ HERE = Path(__file__).resolve().parent
 DRIVER = HERE / "target/release/vizor-nu9-e2e"
 DEVNET = "https://nu9-devnet.valargroup.dev/api/status"
 EXPLORER = "https://lab.zecblock.com"
+SYNC_SECONDS = 60
 
 
 def now():
@@ -41,20 +42,28 @@ def read(url):
 
 
 def network(generation):
-    data = json.loads(read(DEVNET))
-    chain = data["network"]
-    if (
-        chain["generation"] != generation
-        or chain["network"] != "Testnet fork"
-        or chain["schedule"]["NU9"] != 4795153
-        or chain["branch"] != "3d9f4c21"
-        or chain["upgrade"] != "NU9"
-        or not chain["synced"]
-    ):
-        raise RuntimeError(
-            "Devnet changed or is not synced on NU9. Check the reservation."
-        )
-    return data
+    """Read the devnet's status once its nodes agree.
+
+    They differ for some seconds around most blocks, so wait for that to pass. A reset or
+    another upgrade stops the run at once.
+    """
+    deadline = time.monotonic() + SYNC_SECONDS
+    while True:
+        data = json.loads(read(DEVNET))
+        chain = data["network"]
+        if (
+            chain["generation"] != generation
+            or chain["network"] != "Testnet fork"
+            or chain["schedule"]["NU9"] != 4795153
+            or chain["branch"] != "3d9f4c21"
+            or chain["upgrade"] != "NU9"
+        ):
+            raise RuntimeError("Devnet changed. Check the reservation.")
+        if chain["synced"]:
+            return data
+        if time.monotonic() >= deadline:
+            raise RuntimeError("The devnet's nodes stayed out of sync.")
+        time.sleep(2)
 
 
 def page_text(url):

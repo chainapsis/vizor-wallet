@@ -12,8 +12,9 @@ use transparent::pq::{ParameterSet, output::SIGNING_CONTEXT, single_key};
 
 use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, PqSignRequest, PqSigner, SeedPqSigner};
 use zakura_recovery_tree::Pool;
-use zcash_client_backend::pq_shielded::{
-    self, Funding, IronwoodPayment, IronwoodReceiver, Proposal,
+use zcash_client_backend::{
+    data_api::wallet::ConfirmationsPolicy,
+    pq_shielded::{self, Funding, IronwoodPayment, IronwoodReceiver, Proposal},
 };
 use zcash_client_sqlite::AccountUuid;
 use zcash_primitives::transaction::{
@@ -117,8 +118,15 @@ impl Step {
             lengths,
         )
         .map_err(|e| anyhow::anyhow!("Invalid payment: {e:?}"))?;
-        let quote =
-            pq_shielded::propose_mixed(&wallet.db, &Fork, wallet.account, to, coins, transactions)?;
+        let quote = pq_shielded::propose_mixed(
+            &wallet.db,
+            &Fork,
+            wallet.account,
+            to,
+            coins,
+            transactions,
+            ConfirmationsPolicy::MIN,
+        )?;
         ensure!(
             quote.terms().inputs().len() == if self == Self::Shield { 0 } else { 2 },
             "Unexpected Ironwood inputs"

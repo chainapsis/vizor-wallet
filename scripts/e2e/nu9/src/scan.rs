@@ -6,9 +6,10 @@ use std::time::Duration;
 use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 use zcash_client_backend::{
     data_api::{
-        Account, AccountBirthday, AccountPurpose, WalletWrite,
+        Account, AccountBirthday, InputSource, WalletWrite,
         chain::{ChainState, scan_cached_blocks},
         testing::TestCache,
+        wallet::{ConfirmationsPolicy, input_selection::LockFilter},
     },
     pq_shielded::SpendingKeys,
     proto::{
@@ -18,9 +19,11 @@ use zcash_client_backend::{
             compact_tx_streamer_client::CompactTxStreamerClient,
         },
     },
+    wallet::ReceivedNote,
 };
 use zcash_client_sqlite::{
-    AccountUuid, WalletDb, testing::BlockCache, util::SystemClock, wallet::init::init_wallet_db,
+    AccountUuid, ReceivedNoteId, WalletDb, testing::BlockCache, util::SystemClock,
+    wallet::init::init_wallet_db,
 };
 use zcash_protocol::consensus::{
     BlockHeight, NetworkType, NetworkUpgrade, Parameters, TEST_NETWORK,
@@ -143,21 +146,15 @@ impl Scan {
         init_wallet_db(&mut db, None)
             .map_err(|_| anyhow::anyhow!("Wallet initialization failed"))?;
         let birthday = AccountBirthday::from_parts(self.prior.clone(), None);
-        let account = if index == SOURCE {
-            db.create_account("Source", seed, &birthday, None)?.0
-        } else {
-            let viewing = keys(seed, index)?
-                .payment_account()
-                .context("Missing payment account")?;
-            db.import_account_ufvk(
-                "Post-switch",
-                &viewing,
-                &birthday,
-                AccountPurpose::Spending { derivation: None },
-                None,
-            )?
-            .id()
-        };
+        let account = db
+            .import_account_hd("Devnet", seed, index.try_into()?, &birthday, None)?
+            .0
+            .id();
+        // Stored before the scan, so that it finds the notes this key receives.
+        let switched = keys(seed, index)?
+            .payment_viewing_key()
+            .context("Missing switched key")?;
+        db.set_switched_ironwood_key(account, &switched)?;
         let tip = BlockHeight::from_u32(through);
         db.update_chain_tip(tip)?;
         let scan = scan_cached_blocks(
@@ -182,10 +179,20 @@ pub struct Wallet {
     pub tip: BlockHeight,
 }
 impl Wallet {
+    /// The unspent notes that the account's switched key received, locked or not.
+    pub fn switched_notes(&self) -> Result<Vec<ReceivedNote<ReceivedNoteId, orchard::Note>>> {
+        Ok(self.db.select_switched_ironwood_notes(
+            self.account,
+            (self.tip + 1).into(),
+            ConfirmationsPolicy::MIN,
+            &[],
+            LockFilter::Unfiltered,
+        )?)
+    }
+
     pub fn received(&self, id: &str) -> Result<Vec<u64>> {
         let mut amounts: Vec<_> = self
-            .db
-            .get_unspent_ironwood_notes_at_historical_height(self.account, self.tip)?
+            .switched_notes()?
             .into_iter()
             .filter(|n| n.txid().to_string() == id)
             .map(|n| n.note().value().inner())

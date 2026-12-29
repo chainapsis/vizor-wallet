@@ -93,6 +93,34 @@ class DevnetTests(unittest.TestCase):
         ):
             network("dev")
 
+    def test_short_sync_gap_is_waited_out_but_not_a_reset_or_a_long_gap(self):
+        chain = {
+            "generation": "dev",
+            "network": "Testnet fork",
+            "schedule": {"NU9": 4795153},
+            "branch": "3d9f4c21",
+            "upgrade": "NU9",
+            "synced": True,
+        }
+        good = json.dumps({"network": chain})
+        behind = json.dumps({"network": dict(chain, synced=False)})
+        reset = json.dumps({"network": dict(chain, generation="new", synced=False)})
+        with patch("suite.time.sleep") as sleep:
+            with patch("suite.read", side_effect=[behind, behind, good]):
+                self.assertEqual(network("dev")["network"], chain)
+            self.assertEqual(sleep.call_count, 2)
+            with (
+                patch("suite.read", side_effect=[behind, reset]),
+                self.assertRaisesRegex(RuntimeError, "changed"),
+            ):
+                network("dev")
+            with (
+                patch("suite.read", return_value=behind),
+                patch("suite.time.monotonic", side_effect=[0, 30, 61]),
+                self.assertRaisesRegex(RuntimeError, "out of sync"),
+            ):
+                network("dev")
+
     def test_uncertain_submission_is_only_verified(self):
         run = run_data()
         run["rows"]["Sapling"] = {"signed": receipt_row()["signed"]}
