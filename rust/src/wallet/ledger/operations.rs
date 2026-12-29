@@ -249,9 +249,14 @@ pub(crate) fn checkpoint_batch(
                 }
             }
         }
-        let metadata = load_metadata(&conn, network, operation_id)?.ok_or_else(|| {
+        let mut metadata = load_metadata(&conn, network, operation_id)?.ok_or_else(|| {
             format!("Ledger operation {operation_id} was not found after checkpointing")
         })?;
+        // An identical checkpoint from an older build can lack receipt IDs.
+        // Return the IDs validated above even if the original row omitted them.
+        if metadata.state == STATE_SIGNED_PENDING_BROADCAST && receipt_txids.is_some() {
+            metadata.txid = receipt_txids;
+        }
         conn.commit()
             .map_err(|e| format!("Commit signed checkpoint: {e}"))?;
         Ok(metadata)
@@ -1409,6 +1414,13 @@ mod tests {
         let first = checkpoint_test_operation(db_path, "op-1", "send");
         let second = checkpoint_test_operation(db_path, "op-1", "send");
         assert_eq!(second, first);
+        assert!(first.txid.is_some());
+        rusqlite::Connection::open(db_path)
+            .unwrap()
+            .execute(&format!("UPDATE {TABLE} SET txid = NULL"), [])
+            .unwrap();
+        let repeated = checkpoint_test_operation(db_path, "op-1", "send");
+        assert_eq!(repeated.txid, first.txid);
 
         let (different_proof, different_signature, _) = signed_pczt(1_234_501);
         let error = checkpoint(

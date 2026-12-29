@@ -728,11 +728,12 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     final pcztsWithProofs = _ledgerPcztsWithProofs;
     if (pcztsWithProofs == null || !_ledgerSigningComplete) return;
 
+    final String? checkpointTxids;
     try {
       final operationService = ref.read(ledgerSignedOperationServiceProvider);
       if (pcztsWithProofs.length == 1) {
         _ledgerCheckpointStarted = true;
-        await operationService.checkpoint(
+        checkpointTxids = await operationService.checkpoint(
           operationId: _ledgerOperationId,
           accountUuid: _reviewArgs.proposalAccountUuid,
           kind: LedgerSignedOperationKind.send,
@@ -742,7 +743,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       } else if (operationService
           case final LedgerSignedOperationBatchCheckpointService batchService) {
         _ledgerCheckpointStarted = true;
-        await batchService.checkpointBatch(
+        checkpointTxids = await batchService.checkpointBatch(
           operationId: _ledgerOperationId,
           accountUuid: _reviewArgs.proposalAccountUuid,
           kind: LedgerSignedOperationKind.send,
@@ -789,6 +790,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       _ledgerRecoveryAction = null;
     });
     final statusArgs = LedgerBroadcastArgs(
+      checkpointTxids: checkpointTxids,
       reviewArgs: _reviewArgs,
       operationId: _ledgerOperationId,
     );

@@ -361,7 +361,7 @@ class _OperationService implements LedgerSignedOperationService {
   var acknowledged = false;
 
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -371,6 +371,7 @@ class _OperationService implements LedgerSignedOperationService {
   }) async {
     checkpointCalls++;
     await checkpointGate?.future;
+    return null;
   }
 
   @override

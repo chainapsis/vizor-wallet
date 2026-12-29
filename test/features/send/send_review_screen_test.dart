@@ -1632,6 +1632,7 @@ void main() {
         expect(signingRequest, const [4, 5, 6]);
         final extra = statusExtras.single as LedgerBroadcastArgs;
         expect(extra.reviewArgs.flowKind, flowKind);
+        expect(extra.checkpointTxids, 'recipient');
         expect(
           extra.operationId,
           'send:test-account:${extra.reviewArgs.sendFlowId}',
@@ -2320,6 +2321,7 @@ void main() {
     testWidgets(
       'Ledger signs two rounds then checkpoints one batch (opt-in: $optIn)',
       (tester) async {
+        final statusExtras = <Object?>[];
         final firstApproval = Completer<List<int>>();
         final secondApproval = Completer<List<int>>();
         final operationService = _FakeLedgerSignedOperationService();
@@ -2341,6 +2343,7 @@ void main() {
               isHardware: true,
               hardwareSignerKind: HardwareSignerKind.ledger,
             ),
+            statusExtras: statusExtras,
             ledgerOperationService: operationService,
             ledgerSigner: (pczt) {
               signingRequests.add([...pczt]);
@@ -2370,6 +2373,10 @@ void main() {
         secondApproval.complete([9, 2]);
         await _flushRealAsync(tester);
         expect(find.text('status-route'), findsOneWidget);
+        expect(
+          (statusExtras.single as LedgerBroadcastArgs).checkpointTxids,
+          'funding,recipient',
+        );
         expect(operationService.checkpoints, isEmpty);
         expect(operationService.batchCheckpoints, hasLength(1));
         expect(operationService.batchCheckpoints.single.proofs, const [
@@ -3848,7 +3855,7 @@ class _FakeLedgerSignedOperationService
   Completer<void>? checkpointGate;
 
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -3871,10 +3878,11 @@ class _FakeLedgerSignedOperationService
       failuresRemaining--;
       throw checkpointError;
     }
+    return 'recipient';
   }
 
   @override
-  Future<void> checkpointBatch({
+  Future<String?> checkpointBatch({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -3897,6 +3905,7 @@ class _FakeLedgerSignedOperationService
       failuresRemaining--;
       throw checkpointError;
     }
+    return 'funding,recipient';
   }
 
   @override

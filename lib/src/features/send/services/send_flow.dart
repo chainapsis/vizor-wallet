@@ -441,10 +441,12 @@ class LedgerBroadcastArgs {
   const LedgerBroadcastArgs({
     required this.reviewArgs,
     required this.operationId,
+    this.checkpointTxids,
   });
 
   final SendReviewArgs reviewArgs;
   final String operationId;
+  final String? checkpointTxids;
 }
 
 class SendStatusRoutePayloadNotifier extends Notifier<Object?> {
@@ -2136,35 +2138,41 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         logContext: 'SendBroadcast(ledger-retryable)',
       );
       proposalReleased = true;
-      LedgerSignedOperationMetadata? pending;
-      try {
-        final operations = await ledgerOperations!.list();
-        pending = operations
-            .where(
-              (op) =>
-                  op.operationId == ledger.operationId &&
-                  op.accountUuid == args.proposalAccountUuid &&
-                  op.kind == LedgerSignedOperationKind.send &&
-                  op.state == 'signed_pending_broadcast',
-            )
-            .firstOrNull;
-      } catch (error) {
-        log('SendBroadcast: Ledger outbox lookup failed: $error');
+      // A signed checkpoint survives endpoint and outbox read failures.
+      // Use its validated IDs even if recovery already consumed the row.
+      var ids = ledger.checkpointTxids;
+      if (ids == null || ids.isEmpty) {
+        // Older checkpoints may not have returned IDs. Retry a transient
+        // read once without ever repeating the broadcast or signing request.
+        for (var attempt = 0; attempt < 2; attempt++) {
+          try {
+            final operations = await ledgerOperations!.list();
+            ids = operations
+                .where(
+                  (op) =>
+                      op.operationId == ledger.operationId &&
+                      op.accountUuid == args.proposalAccountUuid &&
+                      op.kind == LedgerSignedOperationKind.send &&
+                      op.state == 'signed_pending_broadcast',
+                )
+                .firstOrNull
+                ?.txid;
+            break;
+          } catch (error) {
+            log('SendBroadcast: Ledger outbox lookup failed: $error');
+          }
+        }
       }
-      if (pending != null ||
-          walletErrorCode(e) ==
-              rust_sync.ApiWalletErrorCode.retryAfterRecovery) {
-        final ids = pending?.txid ?? '';
-        final recipient = _paymentTxid(ids, args.usesTexFlow ? 2 : 1);
-        return SendBroadcastOutcome(
-          phase: SendBroadcastPhase.pendingBroadcast,
-          proposalConsumed: true,
-          txid: _firstTxid(ids),
-          paymentTxid: recipient,
-          activityTxid: recipient,
-          statusMessage: l10n.sendBroadcastLocalRetry,
-        );
-      }
+      final signedIds = ids ?? '';
+      final recipient = _paymentTxid(signedIds, args.usesTexFlow ? 2 : 1);
+      return SendBroadcastOutcome(
+        phase: SendBroadcastPhase.pendingBroadcast,
+        proposalConsumed: true,
+        txid: _firstTxid(signedIds),
+        paymentTxid: recipient,
+        activityTxid: recipient,
+        statusMessage: l10n.sendBroadcastLocalRetry,
+      );
     }
     if (!proposalReleased) {
       proposalConsumed = await discardSendProposal(

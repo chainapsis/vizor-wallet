@@ -700,14 +700,14 @@ class _FakeLedgerSignedOperationService
   final String status;
 
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
     required List<int> pcztWithProofsBytes,
     required List<int> pcztWithSignaturesBytes,
     String? externalRef,
-  }) async {}
+  }) async => null;
 
   @override
   Future<List<LedgerSignedOperationMetadata>> list() async => const [];
