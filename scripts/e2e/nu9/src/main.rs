@@ -1,0 +1,276 @@
+//! One NU9 transfer at a time. The controller records a signed transaction's ID
+//! before broadcast and can later verify it without sending it a second time.
+mod coins;
+mod inputs;
+mod operations;
+mod scan;
+mod verify;
+use anyhow::{Context, Result, bail, ensure};
+use bip0039::{English, Mnemonic};
+use coins::Step;
+use scan::*;
+use secrecy::SecretVec;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::{io::Write, time::Duration};
+use zakura_recovery_tree::Pool;
+use zcash_client_backend::{
+    data_api::WalletRead,
+    proto::service::{RawTransaction, TxFilter},
+};
+use zcash_primitives::transaction::{
+    Transaction,
+    v7::{Envelope, pq_shielded::Operation},
+};
+
+const POOLS: [(&str, Pool); 3] = [
+    ("Sapling", Pool::Sapling),
+    ("Orchard", Pool::Orchard),
+    ("Ironwood", Pool::Ironwood),
+];
+const FUNDS: u64 = 150_000_000;
+
+#[derive(Deserialize, Serialize)]
+struct Signed {
+    flow: String,
+    id: String,
+    digest: String,
+    input: u64,
+    fee: u64,
+    outputs: Vec<u64>,
+}
+#[derive(Deserialize)]
+struct Request {
+    words: String,
+    flow: String,
+    withdrawal: Option<String>,
+    shield: Option<String>,
+    verify: Option<Signed>,
+    #[serde(default)]
+    broadcast: bool,
+}
+
+fn decode(bytes: &[u8]) -> Result<Transaction> {
+    let mut wire = bytes;
+    let envelope = Envelope::read(&mut wire)?;
+    ensure!(wire.is_empty(), "Trailing transaction bytes");
+    Transaction::from_v7_envelope_with_pq_shielded(envelope)
+        .map_err(|_| anyhow::anyhow!("Invalid NU9 transaction"))
+}
+
+fn withdrawal_value(seed: &Seed, tx: &Transaction) -> Result<u64> {
+    let Some(Operation::SaplingWithdrawal { output, .. }) = tx.pq_shielded() else {
+        bail!("Expected a Sapling withdrawal")
+    };
+    ensure!(
+        output.commitment() == operations::transparent_receiver(seed)?.commitment(),
+        "Wrong PQ transparent receiver"
+    );
+    Ok(output.value().into())
+}
+
+async fn mined(client: &mut Client, id: &str) -> Result<RawTransaction> {
+    let mut hash = hex::decode(id)?;
+    ensure!(hash.len() == 32, "Invalid transaction ID");
+    hash.reverse();
+    let raw = client
+        .get_transaction(TxFilter {
+            hash,
+            ..Default::default()
+        })
+        .await?
+        .into_inner();
+    ensure!(
+        raw.height >= ACTIVATION as u64 && raw.height < u32::MAX as u64,
+        "Not mined on NU9"
+    );
+    ensure!(
+        decode(&raw.data)?.txid().to_string() == id,
+        "Transaction ID mismatch"
+    );
+    Ok(raw)
+}
+
+fn print_record(record: serde_json::Value) -> Result<()> {
+    println!("{record}");
+    std::io::stdout().flush()?;
+    Ok(())
+}
+
+async fn run(request: Request) -> Result<()> {
+    let phrase = Mnemonic::<English>::from_phrase(request.words.trim())
+        .map_err(|_| anyhow::anyhow!("Invalid test wallet"))?;
+    let seed = SecretVec::new(phrase.to_seed("").to_vec());
+    let channel = connect().await?;
+    let mut client = Client::new(channel.clone());
+    if let Some(signed) = request.verify {
+        ensure!(
+            signed.flow == request.flow && !request.broadcast,
+            "Cannot send during verification"
+        );
+        return verify::receipt(
+            &mut client,
+            &seed,
+            &signed,
+            request.shield.as_deref(),
+            request.withdrawal.as_deref(),
+        )
+        .await;
+    }
+    let scan = Scan::read(&mut client).await?;
+
+    if request.flow == "check" {
+        let source = scan.restore(&seed, SOURCE, scan.tip())?;
+        for (_, pool) in POOLS {
+            let quote = operations::proposal(&seed, &source, pool)?;
+            ensure!(
+                quote.terms().inputs().len() == 2 && quote.terms().value() == FUNDS,
+                "Expected two funded notes per pool"
+            );
+            let expected = inputs::Inputs::load(&source, &scan.blocks, pool)?;
+            ensure!(expected.value() == FUNDS, "Wrong fixture");
+        }
+        return print_record(json!({"ready":true,"tip":scan.tip()}));
+    }
+    ensure!(
+        request.broadcast,
+        "An explicit broadcast request is required"
+    );
+    let (id, wallet, input, fee, outputs) =
+        if let Some((_, pool)) = POOLS.into_iter().find(|(name, _)| *name == request.flow) {
+            let mut wallet = scan.restore(&seed, SOURCE, scan.tip())?;
+            let proposal = operations::proposal(&seed, &wallet, pool)?;
+            let terms = proposal.terms();
+            ensure!(
+                terms.inputs().len() == 2 && terms.value() == FUNDS,
+                "Funding changed"
+            );
+            let id = operations::create(&seed, channel, &mut wallet, terms).await?;
+            (
+                id,
+                wallet,
+                terms.value(),
+                terms.fee(),
+                terms.outputs().to_vec(),
+            )
+        } else {
+            let step = match request.flow.as_str() {
+                "Shield" => Step::Shield,
+                "Unshield" => Step::Unshield,
+                _ => bail!("Unknown transaction"),
+            };
+            let withdrawal = mined(
+                &mut client,
+                request
+                    .withdrawal
+                    .as_deref()
+                    .context("Missing withdrawal")?,
+            )
+            .await?;
+            let funding = decode(&withdrawal.data)?;
+            let mut wallet = scan.restore(&seed, step.sender(), scan.tip())?;
+            let quote = step.propose(&seed, &wallet, &funding)?;
+            let terms = quote.terms();
+            let input = match step {
+                Step::Shield => withdrawal_value(&seed, &funding)?,
+                Step::Unshield => {
+                    let shield = request
+                        .shield
+                        .as_deref()
+                        .context("Missing shielding transaction")?;
+                    let notes = wallet.received(shield)?;
+                    ensure!(
+                        notes.len() == 2
+                            && notes.iter().sum::<u64>() == terms.value()
+                            && terms
+                                .inputs()
+                                .iter()
+                                .all(|(note, _)| note.txid().to_string() == shield),
+                        "Shielded notes changed"
+                    );
+                    terms.value()
+                }
+            };
+            let id = step.create(&seed, channel, &mut wallet, &quote).await?;
+            (id, wallet, input, terms.fee(), terms.outputs().to_vec())
+        };
+    let stored = wallet
+        .db
+        .get_transaction(id)?
+        .context("Missing signed transaction")?;
+    ensure!(stored.txid() == id, "Wrong stored ID");
+    let mut data = vec![];
+    stored.write(&mut data)?;
+    let signed = Signed {
+        flow: request.flow,
+        id: id.to_string(),
+        digest: hex::encode(Sha256::digest(&data)),
+        input,
+        fee,
+        outputs,
+    };
+    verify::shape(
+        &seed,
+        &signed,
+        &decode(&data)?,
+        request.withdrawal.as_deref(),
+    )?;
+    print_record(json!({"signed":signed}))?;
+    // The controller checks the current generation and journals the ID first.
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    ensure!(
+        answer.trim() == format!("submit {id}"),
+        "Broadcast cancelled"
+    );
+    let reply = client
+        .send_transaction(RawTransaction { data, height: 0 })
+        .await?
+        .into_inner();
+    ensure!(
+        reply.error_code == 0,
+        "Ztreamer refused the transaction ({}): {}",
+        reply.error_code,
+        reply.error_message.chars().take(260).collect::<String>()
+    );
+    print_record(json!({"submitted":id.to_string()}))?;
+    for _ in 0..75 {
+        let reply = client
+            .get_transaction(TxFilter {
+                hash: id.as_ref().to_vec(),
+                ..Default::default()
+            })
+            .await;
+        if let Ok(raw) = reply {
+            let h = raw.into_inner().height;
+            if h >= ACTIVATION as u64 && h < u32::MAX as u64 {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    verify::receipt(
+        &mut client,
+        &seed,
+        &signed,
+        request.shield.as_deref(),
+        request.withdrawal.as_deref(),
+    )
+    .await
+}
+
+fn main() -> Result<()> {
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    let request =
+        serde_json::from_str(&line).map_err(|_| anyhow::anyhow!("Invalid driver request"))?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            tokio::time::timeout(Duration::from_secs(600), run(request))
+                .await
+                .context("Driver timed out. Check the saved ID before continuing")?
+        })
+}

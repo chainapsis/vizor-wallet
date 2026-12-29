@@ -1,0 +1,65 @@
+# NU9 shared devnet transactions
+
+This opt-in suite runs the five wallet flows from [Vizor #1573](https://github.com/chainapsis/vizor-wallet/pull/1573)
+on the team's Testnet fork. It uses the Rust wallet libraries with temporary
+SQLite databases. The Flutter UI, hardware signers and private recovery service
+are outside this check. The runner trusts the devnet Ztreamer for recovery roots
+and downloads compact data. It cannot mine or reset the fork.
+
+## Run
+
+Use Python 3.12 or later on macOS or Linux and the repository's Rust toolchain.
+From this directory, build the isolated driver and read the current generation.
+
+```sh
+cargo build --release --locked
+generation=$(curl --fail --silent --show-error --max-time 15 https://nu9-devnet.valargroup.dev/api/status | python3 -c 'import json,sys; print(json.load(sys.stdin)["network"]["generation"])')
+```
+
+Reserve one **All three pools** copy on the team's NU9 dashboard. Use only
+the worthless devnet fixture for this generation. Each of Sapling, Orchard and
+Ironwood should hold two notes worth 1.5 TAZ in total. Use a new output directory
+outside the checkout. Enter the reserved words at the hidden prompt, never in
+command arguments, logs or source files. Clear the clipboard afterwards.
+
+```sh
+run=$(mktemp -d)/receipts
+python3 suite.py "$run" --generation "$generation" --broadcast
+```
+
+The run spends the six original notes, shields the withdrawal coin, and spends
+both resulting notes to send 100,000 zatoshis to a second PQ transparent
+receiver with Ironwood change. It waits for the network's own blocks. The
+test account uses index zero for the original notes, one for the switch
+destinations and PQ transparent receivers, and two for shielding.
+
+Open `report.html` in the output directory. Keep `results.json` with it.
+The journal contains test transaction IDs, amounts and block hashes. Keep it
+local. Neither file needs a seed to read.
+
+## Interrupted runs
+
+Use the same directory, generation and reserved test wallet. The controller
+journals a signed ID before authorizing each broadcast. It checks existing IDs
+again and never automatically resends an uncertain submission.
+
+```sh
+python3 suite.py "$run" --generation "$generation" --resume --broadcast
+python3 suite.py "$run" --generation "$generation" --verify-only
+```
+
+The first command continues unfinished work. The second can only check
+receipts. Ztreamer must return the original signed bytes, the transaction in
+the compact block and the expected wallet effects. The public node status
+feed exposes only recent blocks. A recheck compares the recorded node hash
+with the fresh block and both explorer pages. If the first observation fell
+outside that window, the suite reports missing evidence. A reset invalidates
+the run. A changed birthday checkpoint or NU9 schedule requires reviewing
+the fork settings before testing again.
+
+## Offline checks
+
+```sh
+python3 -m unittest test_suite
+cargo test --release --locked
+```
