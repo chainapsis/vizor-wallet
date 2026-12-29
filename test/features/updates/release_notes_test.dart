@@ -182,24 +182,39 @@ void main() {
     },
   );
 
-  testWidgets('scrolling long notes leaves version and Close in place', (
-    tester,
-  ) async {
-    await _pump(
-      tester,
-      '# Vizor Wallet v1.2.3\n\n${'- More information\n' * 35}- End',
-    );
-    final header = find.text('Vizor v1.2.3');
-    final close = find.text('Close');
-    final before = (tester.getCenter(header), tester.getCenter(close));
-    await tester.drag(
-      find.byType(SingleChildScrollView),
-      const Offset(0, -1800),
-    );
-    await tester.pumpAndSettle();
-    expect((tester.getCenter(header), tester.getCenter(close)), before);
-    expect(find.text('End', findRichText: true).hitTestable(), findsOneWidget);
-  });
+  testWidgets(
+    'long notes shrink with the window and keep both controls visible',
+    (tester) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.binding.setSurfaceSize(const Size(1280, 840));
+      await _pump(
+        tester,
+        '# Vizor Wallet v1.2.3\n\n${'- More information\n' * 35}- End',
+      );
+      final content = find
+          .descendant(of: find.byType(Dialog), matching: find.byType(Column))
+          .first;
+      expect(tester.getSize(content), const Size(640, 680));
+      await tester.binding.setSurfaceSize(const Size(640, 480));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(content).width, lessThan(640));
+      expect(tester.getSize(content).height, lessThan(480));
+      final header = find.text('Vizor v1.2.3');
+      final close = find.text('Close');
+      expect(close.hitTestable(), findsOneWidget);
+      final before = (tester.getCenter(header), tester.getCenter(close));
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -1800),
+      );
+      await tester.pumpAndSettle();
+      expect((tester.getCenter(header), tester.getCenter(close)), before);
+      expect(
+        find.text('End', findRichText: true).hitTestable(),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 Future<void> _pump(WidgetTester tester, String source) async {

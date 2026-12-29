@@ -99,14 +99,14 @@ class ReleaseNotesDialog extends StatelessWidget {
       backgroundColor: colors.background.ground,
       shape: appModalShape(BorderRadius.circular(AppRadii.large)),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 544, maxHeight: 548),
+        constraints: const BoxConstraints(maxWidth: 640, maxHeight: 680),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
+                horizontal: AppSpacing.base,
                 vertical: AppSpacing.sm,
               ),
               child: Row(
@@ -125,13 +125,15 @@ class ReleaseNotesDialog extends StatelessWidget {
                         Text(
                           l10n.appUpdateNotesTitle,
                           style: AppTypography.bodyLarge.copyWith(
+                            fontSize: 20,
+                            height: 28 / 20,
                             fontWeight: FontWeight.w600,
                             color: colors.text.accent,
                           ),
                         ),
                         Text(
                           l10n.appUpdateNotesVersion(notes.version),
-                          style: AppTypography.bodySmall.copyWith(
+                          style: AppTypography.bodyMedium.copyWith(
                             color: colors.text.secondary,
                           ),
                         ),
@@ -154,9 +156,9 @@ class ReleaseNotesDialog extends StatelessWidget {
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md,
+                  AppSpacing.base,
                   AppSpacing.sm,
-                  AppSpacing.md,
+                  AppSpacing.base,
                   AppSpacing.md,
                 ),
                 child: SelectionArea(
@@ -170,7 +172,7 @@ class ReleaseNotesDialog extends StatelessWidget {
             Divider(height: 1, color: colors.border.subtle),
             Padding(
               padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
+                horizontal: AppSpacing.base,
                 vertical: AppSpacing.sm,
               ),
               child: Align(
@@ -191,8 +193,14 @@ class ReleaseNotesDialog extends StatelessWidget {
 
   List<Widget> _blocks(BuildContext context) {
     final colors = context.colors;
-    final body = AppTypography.bodyMedium.copyWith(color: colors.text.primary);
+    final body = AppTypography.bodyLarge.copyWith(
+      fontWeight: FontWeight.w400,
+      height: 26 / 16,
+      color: colors.text.primary,
+    );
     final heading = AppTypography.bodyLarge.copyWith(
+      fontSize: 18,
+      height: 26 / 18,
       fontWeight: FontWeight.w600,
       color: colors.text.accent,
     );
@@ -209,12 +217,12 @@ class ReleaseNotesDialog extends StatelessWidget {
       }.contains(tag);
       if (children.isNotEmpty) {
         children.add(
-          SizedBox(height: isHeading ? AppSpacing.md : AppSpacing.xs),
+          SizedBox(height: isHeading ? AppSpacing.base : AppSpacing.xs),
         );
       }
       if (node is md.Element && (tag == 'ul' || tag == 'ol')) {
         for (final (i, item) in (node.children ?? const <md.Node>[]).indexed) {
-          if (i > 0) children.add(const SizedBox(height: AppSpacing.xs));
+          if (i > 0) children.add(const SizedBox(height: AppSpacing.s));
           children.add(
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
