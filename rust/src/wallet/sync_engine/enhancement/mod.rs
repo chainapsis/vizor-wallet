@@ -54,10 +54,15 @@ pub(super) use transport::{response, ObservedRequest, RequestObserver};
 use std::collections::HashSet;
 use std::time::Instant;
 use tonic::transport::Channel;
-use zcash_client_backend::data_api::{status::TransactionStatusRead, WalletRead};
+use zcash_client_backend::data_api::{
+    status::{TransactionStatusRead, TransactionStatusWork},
+    WalletRead,
+};
 use zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient;
+use zcash_primitives::transaction::TxId;
 
 use super::{block_source::MemoryBlockSource, SyncError, TransparentLookupGate, WalletDatabase};
+use crate::wallet::db::{open_readonly_conn_with_timeout, SYNC_DB_BUSY_TIMEOUT};
 use auxiliary::{fees::backfill_stored_fees, transparent_history::HistoryPass};
 use payload::public::PublicPayloadRetries;
 use payload::{EnhancePirRunError, ProductionEnhancementEffects, RoutedPayloadEnhancement};
@@ -246,6 +251,32 @@ impl EnhancementSession {
             if should_exit() {
                 return Ok(true);
             }
+            // These have no end but an answer, so a server that keeps failing
+            // on one must not fail every sync. It is asked again next time.
+            let dormant = self.dormant_statuses(db, &attempted_statuses)?;
+            match status::run_requests(
+                &mut status_reader,
+                db,
+                &dormant,
+                &gate,
+                &mut attempted_statuses,
+                &mut self.private_status_failed,
+                &self.db_path,
+                &mut self.ready_resubmission,
+                should_exit,
+            )
+            .await
+            {
+                Err(SyncError::Network(error)) => {
+                    log::warn!("sync: status of an expired transaction deferred: {error}");
+                }
+                result => {
+                    result?;
+                }
+            }
+            if should_exit() {
+                return Ok(true);
+            }
         }
         history
             .run_requests(
@@ -264,6 +295,32 @@ impl EnhancementSession {
 
         self.drain(db, client, cached, route, before, should_exit)
             .await
+    }
+
+    /// The public lookups the backend stopped offering because scanning is long
+    /// past the transaction's expiry height, without those already `attempted`.
+    /// After an absence the first status lookup can run only then, and without
+    /// it a mined TEX payment would look expired.
+    fn dormant_statuses(
+        &self,
+        db: &WalletDatabase,
+        attempted: &HashSet<TxId>,
+    ) -> Result<Vec<TransactionStatusWork>, SyncError> {
+        let conn = open_readonly_conn_with_timeout(&self.db_path, Some(SYNC_DB_BUSY_TIMEOUT))
+            .map_err(SyncError::db)?;
+        let mut dormant = Vec::new();
+        for txid in
+            crate::wallet::sync::unsettled_public_statuses(&conn, &self.db_path, self.network)
+                .map_err(SyncError::db)?
+        {
+            let work = db
+                .transaction_status_work_for(txid)
+                .map_err(|error| SyncError::db(format!("transaction_status_work_for: {error}")))?;
+            if matches!(work, TransactionStatusWork::Public(_)) && !attempted.contains(&txid) {
+                dormant.push(work);
+            }
+        }
+        Ok(dormant)
     }
 
     /// Retries already-routed payload work without running metadata lanes.
