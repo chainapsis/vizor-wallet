@@ -53,6 +53,7 @@ class FakeSendApi {
   var validateCalls = 0;
   bool isLedger = false;
   bool saplingClosed = false;
+  bool privateQueries = false;
   var proposeCalls = 0;
   String? lastValidatedNetwork;
   final discarded = <BigInt>[];
@@ -130,6 +131,7 @@ class FakeSendApi {
     proposeTransfer: proposeTransfer,
     discardProposal: discardProposal,
     saplingClosed: () => saplingClosed,
+    privateQueries: () => privateQueries,
   );
 }
 
@@ -302,6 +304,23 @@ void main() {
     );
     expect(api.proposeCalls, 0);
   });
+
+  test(
+    'Private queries refuses a post-quantum request before proposing',
+    () async {
+      final api = FakeSendApi(addressType: 'quantum_safe')
+        ..privateQueries = true;
+      final result = await run(api);
+      expect(
+        (result as PaymentRequestPrecheckInvalidAddress).issue,
+        PaymentRequestCheckIssue.postQuantumPrivateQueries,
+      );
+      expect(api.proposeCalls, 0);
+
+      final ordinary = FakeSendApi()..privateQueries = true;
+      expect(await run(ordinary), isA<PaymentRequestPrecheckReady>());
+    },
+  );
 
   test('a validation call that throws is an invalid address', () async {
     final api = FakeSendApi(validateThrows: Exception('rust exploded'));

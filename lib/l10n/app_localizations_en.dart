@@ -10342,6 +10342,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendPaymentRequestYourAccount => 'Your account';
 
   @override
+  String get sendPostQuantumPrivateQueries =>
+      'Can’t send this with Private queries on';
+
+  @override
   String get sendPostQuantumUnavailable =>
       'Post-quantum transfers are unavailable.';
 

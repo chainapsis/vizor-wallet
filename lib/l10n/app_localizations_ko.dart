@@ -10085,6 +10085,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sendPaymentRequestYourAccount => '내 계‍정';
 
   @override
+  String get sendPostQuantumPrivateQueries =>
+      '비‍공‍개 조‍회‍가 켜‍져 있‍으‍면 이 송‍금‍은 할 수 없‍어‍요';
+
+  @override
   String get sendPostQuantumUnavailable => '포‍스‍트‍퀀‍텀 송‍금‍을 사‍용‍할 수 없‍어‍요.';
 
   @override

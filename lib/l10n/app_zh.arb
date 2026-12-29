@@ -2757,6 +2757,7 @@
   "sendPaymentRequestUsingQrInstead": "改用二维码——链接可能已被更改。",
   "sendPaymentRequestViewNote": "查看留言",
   "sendPaymentRequestYourAccount": "你的账户",
+  "sendPostQuantumPrivateQueries": "开启隐私查询时无法进行此转账",
   "sendPostQuantumUnavailable": "暂时无法进行后量子转账。",
   "sendQrScannerOpenFailed": "无法打开二维码扫描器，请重试。",
   "sendQuantumSafeInsufficient": "后量子余额不足",

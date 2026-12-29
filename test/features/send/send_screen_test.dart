@@ -29,6 +29,7 @@ import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
 import 'package:zcash_wallet/src/features/send/widgets/send_recipient_resolver.dart';
 import 'package:zcash_wallet/src/features/send/services/payment_request_precheck.dart';
 import 'package:zcash_wallet/src/features/send/services/send_proving_key_warmup.dart';
+import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/providers/payment_request_flow_provider.dart';
@@ -2106,6 +2107,53 @@ void main() {
     });
   }
 
+  for (final (fromVault, address, refused) in [
+    (true, _shieldedAddress, true),
+    (false, 'pq-test', true),
+    (false, _shieldedAddress, false),
+  ]) {
+    testWidgets(
+      'Private queries is named for a payment it refuses (vault: $fromVault, $address)',
+      (tester) async {
+        await _setDesktopViewport(tester);
+        final sync = _FakeSyncNotifier(
+          spendableBalance: BigInt.from(200000000),
+          displaySpendableBalance: BigInt.from(200000000),
+          ironwoodBalance: BigInt.from(200000000),
+          displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+          transparentBalance: BigInt.zero,
+        );
+        await tester.pumpWidget(
+          _sendHarness(
+            postQuantumActive: true,
+            privateQueries: true,
+            syncNotifier: sync,
+            prefill: fromVault
+                ? const SendPrefillArgs(
+                    id: 'vault',
+                    source: 'post-quantum-vault',
+                    address: '',
+                  )
+                : null,
+          ),
+        );
+        await tester.pumpAndSettle();
+        sync.setFunding(pq: 300000000, ironwood: 200000000);
+        await tester.enterText(_editableIn('send_address_field'), address);
+        await tester.enterText(_editableIn('send_amount_field'), '0.5');
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(testL10n.sendPostQuantumPrivateQueries),
+          refused ? findsOneWidget : findsNothing,
+        );
+        await tester.tap(find.byKey(const ValueKey('send_review_button')));
+        await tester.pumpAndSettle();
+        expect(rustApi.proposeSendCalls, refused ? 0 : 1);
+      },
+    );
+  }
+
   testWidgets('a malformed address keeps the plain invalid copy', (
     tester,
   ) async {
@@ -2605,9 +2653,17 @@ MigrationStatus _migrationStatus(String phase) {
   );
 }
 
+class _PrivateQueries extends EnhancePirNotifier {
+  _PrivateQueries(this.on);
+  final bool on;
+  @override
+  bool build() => on;
+}
+
 Widget _sendHarness({
   bool bonsaiHardware = false,
   bool? postQuantumActive,
+  bool? privateQueries,
   SendPrefillArgs? prefill,
   AddressBookRepository? addressBookRepository,
   Future<Map<String, AccountInfo>>? ownAccounts,
@@ -2658,6 +2714,8 @@ Widget _sendHarness({
       if (bonsaiHardware) bonsaiHardwareEnabledProvider.overrideWithValue(true),
       if (postQuantumActive != null)
         postQuantumActiveProvider.overrideWithValue(postQuantumActive),
+      if (privateQueries != null)
+        enhancePirProvider.overrideWith(() => _PrivateQueries(privateQueries)),
       if (spendableWait != null)
         spendableWaitProvider.overrideWith((ref, accountUuid) => spendableWait),
       if (spendableWaitSource != null)

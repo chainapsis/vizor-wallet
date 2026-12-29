@@ -2,6 +2,7 @@ import 'package:characters/characters.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/zcash/network_upgrade_hold.dart';
 import 'package:zcash_wallet/src/core/zcash/transparent_ledger_errors.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/private_retrieval.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import '../../support/test_l10n.dart';
@@ -35,6 +36,17 @@ void main() {
     );
   });
   group('friendlyProposeSendError', () {
+    test('names Private queries when it refused the payment', () {
+      expect(
+        friendlyProposeSendError(
+          testL10n,
+          const PostQuantumPaymentRefused(),
+          privacyModeEnabled: false,
+        ),
+        testL10n.sendPostQuantumPrivateQueries,
+      );
+    });
+
     test('uses donation copy for an unknown donation proposal failure', () {
       expect(
         friendlyProposeSendError(

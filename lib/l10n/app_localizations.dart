@@ -16715,6 +16715,12 @@ abstract class AppLocalizations {
   /// **'Your account'**
   String get sendPaymentRequestYourAccount;
 
+  /// Error under the recipient field, on a payment request and after a refused Send: the payment comes from the vault or goes to a Post-quantum address, which Private queries does not support yet. Mobile gives it one line. Do not tell the user the setting is wrong.
+  ///
+  /// In en, this message translates to:
+  /// **'Can’t send this with Private queries on'**
+  String get sendPostQuantumPrivateQueries;
+
   /// The active network or hardware account cannot make a Post-quantum payment.
   ///
   /// In en, this message translates to:

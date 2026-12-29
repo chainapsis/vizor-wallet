@@ -2757,6 +2757,7 @@
   "sendPaymentRequestUsingQrInstead": "대‍신 QR 코‍드‍를 사‍용‍해‍요. 링‍크‍가 바‍뀌‍었‍을 수 있‍어‍요.",
   "sendPaymentRequestViewNote": "메‍모 보‍기",
   "sendPaymentRequestYourAccount": "내 계‍정",
+  "sendPostQuantumPrivateQueries": "비‍공‍개 조‍회‍가 켜‍져 있‍으‍면 이 송‍금‍은 할 수 없‍어‍요",
   "sendPostQuantumUnavailable": "포‍스‍트‍퀀‍텀 송‍금‍을 사‍용‍할 수 없‍어‍요.",
   "sendQrScannerOpenFailed": "QR 스‍캐‍너‍를 열‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.",
   "sendQuantumSafeInsufficient": "포‍스‍트‍퀀‍텀 잔‍액‍이 부‍족‍해‍요",

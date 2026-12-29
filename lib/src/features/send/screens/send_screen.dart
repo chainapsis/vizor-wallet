@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../providers/enhance_pir_provider.dart';
 import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../../providers/quantum_safe_discovery_provider.dart';
 import '../../quantum_safe/quantum_safe_hardware.dart';
@@ -843,6 +844,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                 networkName: ref.read(rpcEndpointProvider).networkName,
               )),
       saplingClosed: ref.read(postQuantumActiveProvider),
+      privateQueries:
+          _funding != SendFunding.shielded && ref.read(enhancePirProvider),
     );
   }
 

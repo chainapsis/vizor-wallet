@@ -9455,6 +9455,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendPaymentRequestYourAccount => '你的账户';
 
   @override
+  String get sendPostQuantumPrivateQueries => '开启隐私查询时无法进行此转账';
+
+  @override
   String get sendPostQuantumUnavailable => '暂时无法进行后量子转账。';
 
   @override

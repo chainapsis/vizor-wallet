@@ -13142,6 +13142,10 @@
   "@sendPaymentRequestYourAccount": {
     "description": "Sub-label shown when the recipient address of a request belongs to one of the user's own accounts."
   },
+  "sendPostQuantumPrivateQueries": "Can’t send this with Private queries on",
+  "@sendPostQuantumPrivateQueries": {
+    "description": "Error under the recipient field, on a payment request and after a refused Send: the payment comes from the vault or goes to a Post-quantum address, which Private queries does not support yet. Mobile gives it one line. Do not tell the user the setting is wrong."
+  },
   "sendPostQuantumUnavailable": "Post-quantum transfers are unavailable.",
   "@sendPostQuantumUnavailable": {
     "description": "The active network or hardware account cannot make a Post-quantum payment."

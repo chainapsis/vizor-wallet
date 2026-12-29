@@ -26,11 +26,13 @@ void main() {
       String type, {
       bool unsupported = false,
       bool available = true,
+      bool privateQueries = false,
     }) => SendFunding.vault.recipientIssue(
       addressType: type,
       vaultUnsupported: unsupported,
       available: available,
       saplingClosed: true,
+      privateQueries: privateQueries,
     );
     expect(issue('tex'), isNull);
     expect(issue('sapling'), PaymentRequestCheckIssue.vaultUnsupported);
@@ -43,6 +45,35 @@ void main() {
       issue('quantum_safe', available: false),
       PaymentRequestCheckIssue.postQuantumUnavailable,
     );
+    // The setting is named only when turning it off would help.
+    expect(
+      issue('sapling', privateQueries: true),
+      PaymentRequestCheckIssue.vaultUnsupported,
+    );
+    expect(
+      issue('unified', privateQueries: true),
+      PaymentRequestCheckIssue.postQuantumPrivateQueries,
+    );
+  });
+  test('Private queries rules out only post-quantum payments', () {
+    for (final (type, issue) in [
+      ('unified', null),
+      ('transparent', null),
+      ('tex', null),
+      ('quantum_safe', PaymentRequestCheckIssue.postQuantumPrivateQueries),
+    ]) {
+      expect(
+        SendFunding.resolve(fromVault: false, addressType: type).recipientIssue(
+          addressType: type,
+          vaultUnsupported: false,
+          available: true,
+          saplingClosed: true,
+          privateQueries: true,
+        ),
+        issue,
+        reason: type,
+      );
+    }
   });
   test('only a closed Sapling pool rules out an ordinary recipient', () {
     PaymentRequestCheckIssue? issue(String type, {required bool closed}) =>
@@ -51,6 +82,7 @@ void main() {
           vaultUnsupported: true,
           available: true,
           saplingClosed: closed,
+          privateQueries: false,
         );
     expect(
       issue('sapling', closed: true),
