@@ -420,6 +420,34 @@ void main() {
     expect(find.text('3.5 ZEC'), findsNothing);
   });
 
+  testWidgets('sidebar keeps locked shielded notes visible during send review', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _sidebarHarness(
+        SyncState(
+          accountUuid: 'account-1',
+          hasBalanceData: true,
+          isSyncComplete: true,
+          orchardBalance: BigInt.zero,
+          orchardLockedBalance: BigInt.from(150_000_000),
+          ironwoodBalance: BigInt.zero,
+          ironwoodLockedBalance: BigInt.from(250_000_000),
+          spendableBalance: BigInt.zero,
+          totalBalance: BigInt.from(400_000_000),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('sidebar_account_balance')))
+          .data,
+      '4 ZEC',
+    );
+  });
+
   testWidgets('sidebar limits visible balance fractions to four places', (
     tester,
   ) async {

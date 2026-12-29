@@ -411,6 +411,57 @@ fn vault_review_keeps_unselected_notes_spendable_and_both_notes_in_home() {
 }
 
 #[test]
+fn vault_home_preserves_ordinary_ironwood_lock_without_double_counting_vault_lock() {
+    use zcash_client_backend::{
+        data_api::OutputLockStore,
+        wallet::{LockOwner, OutputRef},
+    };
+    use zcash_protocol::{PoolType, TxId};
+
+    let f = ironwood_fixture(2);
+    let read = || {
+        crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone()).unwrap()
+    };
+    let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "vault-lock").unwrap();
+    let conn = open_readonly_conn(f.path()).unwrap();
+    let (tip, txid, action_index): (u32, Vec<u8>, u32) = conn
+        .query_row(
+            "SELECT (SELECT MAX(height) FROM blocks), t.txid, rn.action_index
+             FROM ironwood_received_notes rn
+             JOIN transactions t ON t.id_tx = rn.transaction_id
+             WHERE rn.lock_expiry_height IS NULL
+             LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    let output = OutputRef::new(
+        TxId::from_bytes(txid.try_into().unwrap()),
+        PoolType::IRONWOOD,
+        action_index,
+    );
+    let ordinary_owner = LockOwner::new([0x42; 32]);
+    let mut db = open_wallet_db(f.path(), WalletNetwork::Regtest).unwrap();
+    db.lock_outputs(
+        std::slice::from_ref(&output),
+        ordinary_owner,
+        BlockHeight::from_u32(tip + 40),
+    )
+    .unwrap();
+
+    let both_locked = read();
+    assert_eq!(both_locked.spendable, 0);
+    assert_eq!(both_locked.ironwood_locked, 2_000_000);
+    assert_eq!(
+        both_locked.vault_home.and_then(|v| v.ironwood),
+        Some(2_000_000)
+    );
+
+    db.unlock_output(&output, ordinary_owner).unwrap();
+    super::super::super::pczt::discard_proposal(p.proposal_id, "vault-lock").unwrap();
+}
+
+#[test]
 fn self_shield_review_uses_only_pq_coins_and_has_no_change_key() {
     let f = Fixture::new();
     f.add_legacy(2_000_000);
