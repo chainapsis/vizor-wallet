@@ -34,9 +34,9 @@ def receipt_row(flow="Sapling"):
         "signed": {
             "flow": flow,
             "id": TXID,
-            "input": 150000000,
+            "input": 75000000,
             "fee": 56000,
-            "outputs": [149944000],
+            "outputs": [74944000],
         },
         "verified": RECEIPT,
         "node": HASH,

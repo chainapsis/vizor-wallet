@@ -18,7 +18,7 @@ generation=$(curl --fail --silent --show-error --max-time 15 https://nu9-devnet.
 
 Reserve one **All three pools** copy on the team's NU9 dashboard. Use only
 the worthless devnet fixture for this generation. Each of Sapling, Orchard and
-Ironwood should hold two notes worth 1.5 TAZ in total. Use a new output directory
+Ironwood should hold two notes worth 0.75 TAZ in total. Use a new output directory
 outside the checkout. Enter the reserved words at the hidden prompt, never in
 command arguments, logs or source files. Clear the clipboard afterwards.
 
