@@ -11594,7 +11594,7 @@
   "@receiveAboutAddressType": {
     "description": "Accessibility label of the help button that explains shielded versus transparent addresses."
   },
-  "receiveAboutPoolAddresses": "About {pool} addresses",
+  "receiveAboutPoolAddresses": "About {pool} address",
   "@receiveAboutPoolAddresses": {
     "description": "Receive overflow menu: receiveAboutPoolAddresses. Uses the selected address pool.",
     "placeholders": {
@@ -11963,6 +11963,15 @@
   "@receiveShareFailed": {
     "description": "Toast on the Receive screen when the system share sheet fails for an address."
   },
+  "receiveSharePoolAddress": "Share {pool} address",
+  "@receiveSharePoolAddress": {
+    "description": "Receive overflow menu on macOS and Windows: opens the system share menu with the address. Uses the selected address pool.",
+    "placeholders": {
+      "pool": {
+        "type": "String"
+      }
+    }
+  },
   "receiveSharePostQuantumAddress": "Share post-quantum address",
   "@receiveSharePostQuantumAddress": {
     "description": "Mobile Receive address options: share the selected Post-quantum address through the system share sheet."
@@ -11978,15 +11987,6 @@
   "receiveShieldedAddressLoadFailed": "Couldn’t load your shielded address. Try again in a moment.",
   "@receiveShieldedAddressLoadFailed": {
     "description": "Summary line of the inline Receive error when the shielded address could not be read; a technical details line follows."
-  },
-  "receiveShowPoolAddress": "Show {pool} address",
-  "@receiveShowPoolAddress": {
-    "description": "Receive overflow menu: receiveShowPoolAddress. Uses the selected address pool.",
-    "placeholders": {
-      "pool": {
-        "type": "String"
-      }
-    }
   },
   "receiveSyncingAddress": "Syncing your address…",
   "@receiveSyncingAddress": {

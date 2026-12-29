@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart' show showDialog, SelectableText;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../providers/account_models.dart';
@@ -11,7 +10,6 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_profile_picture.dart';
 import '../../../core/widgets/app_context_menu.dart';
-import '../../../core/widgets/app_modal_card.dart';
 import '../../../core/widgets/app_tappable.dart';
 import '../../../core/widgets/untranslated_details.dart';
 import 'receive_address_widgets.dart';
@@ -52,6 +50,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
     this.scrollingHeader,
     this.onMobileOptions,
     this.onRequest,
+    this.onShare,
     required this.onAbout,
     super.key,
   }) : assert(
@@ -80,6 +79,9 @@ class PostQuantumReceiveContent extends StatelessWidget {
   final ValueChanged<HardwareSignerKind> onKeyHelp;
   final VoidCallback onCopy, onAbout;
   final VoidCallback? onRequest;
+
+  /// Desktop only: shares the address from the options menu. Null hides it.
+  final ValueChanged<BuildContext>? onShare;
   final ValueChanged<BuildContext>? onMobileOptions;
   final Widget? scrollingHeader;
   @override
@@ -182,7 +184,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
         ),
       ),
     );
-    const hardwareActionWidth = mobile ? 192.0 : 172.0;
+    const mobileHardwareActionWidth = 192.0;
     final split = mobile && box.maxWidth >= 560;
     final dock = hardware && !split && box.maxHeight < (mobile ? 720 : 650);
     final needsVaultKey = pq && onScanVaultAccount != null;
@@ -240,10 +242,19 @@ class PostQuantumReceiveContent extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Flexible(
-          child: SizedBox(
-            width: hardware ? hardwareActionWidth : null,
-            child: primary,
-          ),
+          child: mobile
+              ? SizedBox(
+                  width: hardware ? mobileHardwareActionWidth : null,
+                  child: primary,
+                )
+              // Copy and the hardware setup actions hug their labels, but
+              // never shrink below the English Copy button.
+              : IntrinsicWidth(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 140),
+                    child: primary,
+                  ),
+                ),
         ),
         const SizedBox(width: AppSpacing.xs),
         if (prompt != null && !needsVaultKey)
@@ -273,7 +284,8 @@ class PostQuantumReceiveContent extends StatelessWidget {
                 : quantumSafe
                 ? l.poolQuantumSafe
                 : l.poolTransparent,
-            quantumSafe: quantumSafe,
+            quantumSafe: pq,
+            onShare: onShare,
             onRequest: onRequest!,
             onAbout: onAbout,
           ),
@@ -540,11 +552,13 @@ class _ReceiveOptions extends StatefulWidget {
     required this.address,
     required this.poolName,
     required this.quantumSafe,
+    required this.onShare,
     required this.onRequest,
     required this.onAbout,
   });
   final String address, poolName;
   final bool quantumSafe;
+  final ValueChanged<BuildContext>? onShare;
   final VoidCallback onRequest, onAbout;
   @override
   State<_ReceiveOptions> createState() => _OptionsState();
@@ -597,42 +611,39 @@ class _OptionsState extends State<_ReceiveOptions> {
               followerAnchor: Alignment.topRight,
               offset: const Offset(0, 8),
               child: AppContextMenu(
-                width: 240,
+                width: null,
+                raised: true,
+                // 36px trigger, with the 8px gap on both sides when flipped.
+                anchorSpan: 36 + AppSpacing.xs * 2,
                 children: [
-                  AppContextMenuItem(
-                    key: const ValueKey('receive_show_address_button'),
-                    height: 26,
-                    iconName: AppIcons.qr,
-                    label: context.l10n.receiveShowPoolAddress(widget.poolName),
-                    onTap: () => _action(
-                      () => showDialog<void>(
-                        context: context,
-                        builder: (dialogContext) => Center(
-                          child: AppModalCard(
-                            child: SelectableText(
-                              widget.address,
-                              style: AppTypography.bodyMedium.copyWith(
-                                color: dialogContext.colors.text.accent,
-                              ),
-                            ),
-                          ),
-                        ),
+                  if (widget.onShare case final onShare?) ...[
+                    AppContextMenuItem(
+                      key: const ValueKey('receive_share_address_button'),
+                      height: 32,
+                      iconName: AppIcons.share,
+                      label: context.l10n.receiveSharePoolAddress(
+                        widget.poolName,
                       ),
+                      onTap: () => _action(() => onShare(this.context)),
                     ),
-                  ),
+                    const SizedBox(height: AppSpacing.xxs),
+                  ],
                   AppContextMenuItem(
                     key: const ValueKey('receive_request_button'),
-                    height: 26,
-                    iconName: AppIcons.coins,
+                    height: 32,
+                    iconName: AppIcons.request,
                     label: context.l10n.receiveRequestPoolZec(
                       widget.poolName,
                       kZcashDefaultCurrencyTicker,
                     ),
                     onTap: () => _action(widget.onRequest),
                   ),
+                  const SizedBox(height: AppSpacing.xxs),
+                  const AppContextMenuDivider(),
+                  const SizedBox(height: AppSpacing.xxs),
                   AppContextMenuItem(
                     key: const ValueKey('receive_about_button'),
-                    height: 26,
+                    height: 32,
                     iconName: AppIcons.help,
                     label: widget.quantumSafe
                         ? context.l10n.receiveAboutPostQuantumVault

@@ -9067,7 +9067,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String receiveAboutPoolAddresses(String pool) {
-    return 'About $pool addresses';
+    return 'About $pool address';
   }
 
   @override
@@ -9340,6 +9340,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t share this address. Copy it instead.';
 
   @override
+  String receiveSharePoolAddress(String pool) {
+    return 'Share $pool address';
+  }
+
+  @override
   String get receiveSharePostQuantumAddress => 'Share post-quantum address';
 
   @override
@@ -9351,11 +9356,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get receiveShieldedAddressLoadFailed =>
       'Couldn’t load your shielded address. Try again in a moment.';
-
-  @override
-  String receiveShowPoolAddress(String pool) {
-    return 'Show $pool address';
-  }
 
   @override
   String get receiveSyncingAddress => 'Syncing your address…';

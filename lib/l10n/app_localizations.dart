@@ -14855,7 +14855,7 @@ abstract class AppLocalizations {
   /// Receive overflow menu: receiveAboutPoolAddresses. Uses the selected address pool.
   ///
   /// In en, this message translates to:
-  /// **'About {pool} addresses'**
+  /// **'About {pool} address'**
   String receiveAboutPoolAddresses(String pool);
 
   /// Receive overflow menu: opens the Post-quantum vault explanation.
@@ -15290,6 +15290,12 @@ abstract class AppLocalizations {
   /// **'Couldn\'t share this address. Copy it instead.'**
   String get receiveShareFailed;
 
+  /// Receive overflow menu on macOS and Windows: opens the system share menu with the address. Uses the selected address pool.
+  ///
+  /// In en, this message translates to:
+  /// **'Share {pool} address'**
+  String receiveSharePoolAddress(String pool);
+
   /// Mobile Receive address options: share the selected Post-quantum address through the system share sheet.
   ///
   /// In en, this message translates to:
@@ -15313,12 +15319,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn’t load your shielded address. Try again in a moment.'**
   String get receiveShieldedAddressLoadFailed;
-
-  /// Receive overflow menu: receiveShowPoolAddress. Uses the selected address pool.
-  ///
-  /// In en, this message translates to:
-  /// **'Show {pool} address'**
-  String receiveShowPoolAddress(String pool);
 
   /// A saved receiving key is awaiting wallet discovery.
   ///

@@ -277,9 +277,17 @@ class _KeystoneKeyRequestButtonState extends State<KeystoneKeyRequestButton> {
   @override
   Widget build(BuildContext context) {
     if (widget._receive) {
+      const mobile = kAppFormFactor == AppFormFactor.mobile;
       return AppButton(
-        height: kAppFormFactor == AppFormFactor.mobile ? 44 : 36,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        size: mobile ? AppButtonSize.large : AppButtonSize.mediumLarge,
+        height: mobile ? 44 : 36,
+        iconGap: mobile ? null : 0,
+        contentPadding: mobile
+            ? const EdgeInsets.symmetric(horizontal: 8)
+            // Stands in for the 1.5px border a disabled button drops.
+            : _busy
+            ? const EdgeInsets.symmetric(horizontal: 12 + 1.5)
+            : null,
         constrainContent: true,
         growWithContent: true,
         leading: const AppIcon(AppIcons.keystoneScan, size: 16),

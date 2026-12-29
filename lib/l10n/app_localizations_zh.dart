@@ -8643,6 +8643,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveShareFailed => '无法分享此地址。请改为复制。';
 
   @override
+  String receiveSharePoolAddress(String pool) {
+    return '分享$pool地址';
+  }
+
+  @override
   String get receiveSharePostQuantumAddress => '分享后量子地址';
 
   @override
@@ -8653,11 +8658,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get receiveShieldedAddressLoadFailed => '无法加载你的隐私地址。请稍后重试。';
-
-  @override
-  String receiveShowPoolAddress(String pool) {
-    return '显示$pool地址';
-  }
 
   @override
   String get receiveSyncingAddress => '正在同步地址…';
