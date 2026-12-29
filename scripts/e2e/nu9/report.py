@@ -4,7 +4,7 @@ import re
 from html import escape
 from pathlib import Path
 
-from invariants import FLOWS, PARENTS, complete, expected
+from invariants import FLOWS, FUNDS, PARENTS, complete, expected
 
 RULES = {
     "SpendOrchard": "Spend both Ironwood notes received from the Orchard key switch and recover the proceeds in a fresh account.",
@@ -153,7 +153,7 @@ def render(run):
     )
     wallet = (
         f"Six notes restored at block {number(check['tip'])}. "
-        "Each pool held 150,000,000 zatoshis."
+        f"Each pool held {FUNDS:,} zatoshis."
         if complete("check", check) and check.get("passed")
         else escape(check.get("error", "Waiting for the wallet scan."))
     )

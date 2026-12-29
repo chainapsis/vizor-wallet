@@ -1,5 +1,7 @@
 """The expected evidence for each flow, including checks that have yet to run."""
 
+# In zatoshis, for each pool. It must equal FUNDS in src/main.rs.
+FUNDS = 75_000_000
 PARENTS = {
     "SpendOrchard": "Orchard",
     "SpendIronwood": "Ironwood",
@@ -35,7 +37,7 @@ def expected(flow):
         for pool in ("Sapling", "Orchard", "Ironwood"):
             checks[f"{pool}_pair"] = f"{pool} has two funded inputs."
             checks[f"{pool}_funds"] = (
-                f"{pool} holds 150,000,000 zatoshis in the restored wallet."
+                f"{pool} holds {FUNDS:,} zatoshis in the restored wallet."
             )
         return checks
     operations = {
@@ -67,10 +69,10 @@ def expected(flow):
                 "The PQ transparent receiver matches the withdrawal key."
             )
             checks["withdrawal_amount"] = (
-                "The withdrawal spends 150,000,000 zatoshis and pays the quoted output."
+                f"The withdrawal spends {FUNDS:,} zatoshis and pays the quoted output."
             )
         else:
-            checks["switch_input"] = "The switch spends 150,000,000 zatoshis."
+            checks["switch_input"] = f"The switch spends {FUNDS:,} zatoshis."
     if flow == "Shield":
         checks["withdrawal_coin"] = (
             "The sole public input spends output zero of the Sapling withdrawal."
