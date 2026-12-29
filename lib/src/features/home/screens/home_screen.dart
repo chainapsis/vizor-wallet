@@ -42,6 +42,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_tooltip.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/enhance_pir_provider.dart';
@@ -51,6 +52,7 @@ import '../../../providers/network_privacy_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/wallet_provider.dart';
+import '../../../providers/signer_capabilities.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../activity/activity_feed_sections.dart';
 import '../../activity/gift_card_activity_index.dart';
@@ -151,8 +153,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       return;
     }
 
+    final refusal = ref.read(
+      signerRefusalProvider((
+        accountUuid,
+        SignerCapability.transparentShielding,
+      )),
+    );
+    if (refusal != null) {
+      showAppToast(context, refusal.text(context.l10n));
+      return;
+    }
+
     final accountNotifier = ref.read(accountProvider.notifier);
-    if (accountNotifier.isHardwareAccount(accountUuid)) {
+    final vault =
+        accountNotifier.hardwareSignerKindForAccount(accountUuid) ==
+        HardwareSignerKind.vault;
+    if (!vault && accountNotifier.isHardwareAccount(accountUuid)) {
       setState(() {
         _shieldHardwareSignerKind = accountNotifier
             .hardwareSignerKindForAccount(accountUuid);
@@ -169,6 +185,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     });
 
     try {
+      if (vault) {
+        final notice = await shieldTransparentVaultBalance(ref, accountUuid);
+        if (mounted && notice != null) {
+          setState(() => _shieldBalanceError = notice);
+        }
+        return;
+      }
       final result = await shieldTransparentSoftwareBalance(
         ref: ref,
         accountUuid: accountUuid,
@@ -260,8 +283,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
     final priceChange24hPct = ref.watch(zecPriceChange24hPctProvider);
     final transparentBalance = TransparentBalanceDisplay.of(sync);
+    // A kept Vault shield can lock every UTXO a new shield would plan.
+    final keptVaultShield = ref.watch(
+      vaultShieldRetryProvider.select(
+        (accounts) => accounts.contains(activeAccountUuid),
+      ),
+    );
     final canShieldTransparentBalance =
-        sync.canShieldTransparentBalance && !isMigrationRequired;
+        (sync.canShieldTransparentBalance || keptVaultShield) &&
+        !isMigrationRequired;
     final isImportingForBackground = ref
         .watch(homeInitializationPresentationProvider)
         .showImporting;

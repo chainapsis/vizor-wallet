@@ -1,7 +1,11 @@
 //! Private status observation. A selected private lookup never issues a txid RPC.
 use super::super::{super::WalletDatabase, transport::StatusPirTransport};
 use crate::wallet::network::WalletNetwork;
-use crate::wallet::pir_config::{client_origin, PirProduct};
+use crate::wallet::pir_config::{
+    client_origin,
+    health::{Outcome, Scope},
+    PirProduct,
+};
 use crate::wallet::transaction_data::{LookupError, TransactionObservation};
 use std::time::{SystemTime, UNIX_EPOCH};
 use zakura_pir_client::status::policy::{
@@ -241,6 +245,19 @@ impl<F: Fn() -> bool + Sync> PrivateStatusSession<'_, F> {
         txid: TxId,
         coverage: LocalCoverageContext,
     ) -> Result<TransactionObservation, LookupError> {
+        let scope = Scope::product(&self.endpoint, PirProduct::Status);
+        let result = self.observe_inner(txid, coverage).await;
+        if !(self.should_exit)() {
+            report_status(scope, &result);
+        }
+        result
+    }
+
+    async fn observe_inner(
+        &self,
+        txid: TxId,
+        coverage: LocalCoverageContext,
+    ) -> Result<TransactionObservation, LookupError> {
         let mut client = self.client.lock().await;
         let mut retried = false;
         let mut positive_only;
@@ -285,7 +302,40 @@ impl<F: Fn() -> bool + Sync> PrivateStatusSession<'_, F> {
     }
 }
 
+fn report_status<T>(scope: Option<Scope>, result: &Result<T, LookupError>) {
+    let Some(scope) = scope else {
+        return;
+    };
+    if let Some(outcome) = status_outcome(result) {
+        scope.report(outcome);
+    }
+}
+
+fn status_outcome<T>(result: &Result<T, LookupError>) -> Option<Outcome> {
+    Some(match result {
+        Err(LookupError::Unsupported) => Outcome::Incompatible,
+        Err(LookupError::CoverageIncomplete | LookupError::Stale) => Outcome::Behind,
+        Ok(_) => Outcome::Success,
+        _ => return None,
+    })
+}
+
 async fn initialize<F: Fn() -> bool + Sync>(
+    route: &StatusPirTransport<'_, F>,
+    endpoint: &str,
+    db_path: &str,
+    network: WalletNetwork,
+) -> Result<SessionClient, LookupError> {
+    let scope = Scope::product(endpoint, PirProduct::Status);
+    let result = initialize_inner(route, endpoint, db_path, network).await;
+    // Successful initialization alone never clears a query failure.
+    if result.is_err() && !route.cancelled() {
+        report_status(scope, &result);
+    }
+    result
+}
+
+async fn initialize_inner<F: Fn() -> bool + Sync>(
     route: &StatusPirTransport<'_, F>,
     endpoint: &str,
     db_path: &str,
@@ -372,6 +422,22 @@ mod tests {
             accepted_anchor(&db, &manifest),
             Err(LookupError::Unavailable)
         ));
+    }
+
+    #[test]
+    fn unsupported_protocol_and_transaction_failures_are_distinct() {
+        assert_eq!(
+            status_outcome::<()>(&Err(classify_session(Error::Unsupported))),
+            Some(Outcome::Incompatible)
+        );
+        for error in [
+            LookupError::UnsupportedTransaction,
+            LookupError::UnverifiedTransactionId,
+            LookupError::Cancelled,
+            LookupError::Malformed,
+        ] {
+            assert_eq!(status_outcome::<()>(&Err(error)), None);
+        }
     }
 
     #[test]

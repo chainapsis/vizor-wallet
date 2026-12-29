@@ -532,6 +532,7 @@ class _MobileSwapScreenState extends ConsumerState<MobileSwapScreen> {
                                   onOpenDestinationAddress: _openAddressEditor,
                                   onReviewQuote: openReview,
                                   onGetConfidentialQuote: getConfidentialQuote,
+                                  onRetryPricing: swapNotifier.retryPricing,
                                 ),
                               ),
                             ],
@@ -586,6 +587,7 @@ class _MobileSwapReviewButton extends StatelessWidget {
     required this.onOpenDestinationAddress,
     required this.onReviewQuote,
     required this.onGetConfidentialQuote,
+    required this.onRetryPricing,
   });
 
   final SwapState state;
@@ -595,6 +597,7 @@ class _MobileSwapReviewButton extends StatelessWidget {
   final VoidCallback onOpenDestinationAddress;
   final VoidCallback onReviewQuote;
   final VoidCallback onGetConfidentialQuote;
+  final VoidCallback onRetryPricing;
 
   /// Whether the ZEC amount [state] sends is not below [available].
   static bool amountExceeds(SwapState state, BigInt available) {
@@ -618,7 +621,9 @@ class _MobileSwapReviewButton extends StatelessWidget {
         destinationFormatError == null &&
         !balanceExceeded;
     final offersConfidential = canReview && state.offersConfidentialQuote;
-    final onPressed = needsDestinationAddress
+    final onPressed = state.priceUnavailable
+        ? (state.pricingLoading ? null : onRetryPricing)
+        : needsDestinationAddress
         ? onOpenDestinationAddress
         : offersConfidential
         ? onGetConfidentialQuote
@@ -627,7 +632,9 @@ class _MobileSwapReviewButton extends StatelessWidget {
         : chooseServer
         ? () => unawaited(showWalletPirServerPopup(context))
         : null;
-    final label = needsDestinationAddress
+    final label = state.priceUnavailable
+        ? context.l10n.commonRetry
+        : needsDestinationAddress
         ? (state.direction.sendsZec
               ? context.l10n.swapActionAddRecipientAddress
               : context.l10n.swapActionAddRefundAddress)
@@ -653,7 +660,9 @@ class _MobileSwapReviewButton extends StatelessWidget {
       onPressed: onPressed,
       child: _MobileSwapReviewButtonLabel(
         label: label,
-        loading: state.quoteLoading && !needsDestinationAddress,
+        loading: state.priceUnavailable
+            ? state.pricingLoading
+            : state.quoteLoading && !needsDestinationAddress,
       ),
     );
   }
@@ -675,16 +684,16 @@ class _MobileSwapReviewButtonLabel extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (loading) ...[
+            const AppIcon(AppIcons.loader),
+            const SizedBox(width: 4),
+          ],
           Text(
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
           ),
-          if (loading) ...[
-            const SizedBox(width: 4),
-            const AppIcon(AppIcons.loader),
-          ],
         ],
       ),
     );

@@ -4,7 +4,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart' show Colors, Icons, TextDecoration;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
+import 'scanner_torch.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -20,6 +22,7 @@ import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
+import '../../../core/widgets/scan_progress_caption.dart';
 import '../../../core/zcash/wallet_error_code.dart';
 import '../../../rust/api/keystone.dart' as rust_keystone;
 import '../../../services/camera_permission_settings.dart';
@@ -501,7 +504,6 @@ class _MobileKeystonePcztSigningFlowState
   }
 
   Widget _buildQrPage() {
-    final colors = context.colors;
     final actionEnabled = _stage == _SignStage.showQr;
     final isPreparing = _stage == _SignStage.preparing;
     final isFailed = _stage == _SignStage.failed;
@@ -516,205 +518,25 @@ class _MobileKeystonePcztSigningFlowState
         : isFailed
         ? _error ?? widget.friendlyError(StateError('Keystone signing failed.'))
         : null;
-    final header = Column(
-      children: [
-        const SizedBox(height: _mobileKeystoneTitleTopGap),
-        _KeystoneSigningTitle(
-          title: title,
-          subtitle: subtitle,
-          titleColor: colors.text.accent,
-          subtitleColor: colors.text.accent,
-        ),
-        if (widget.signingContextLabel != null) ...[
-          const SizedBox(height: AppSpacing.xxs),
-          _KeystoneSigningContextBadge(
-            label: widget.signingContextLabel!,
-            foreground: colors.text.accent,
-            background: colors.background.neutralSubtleOpacity,
-          ),
-        ],
-        if (widget.requestDetails != null) ...[
-          const SizedBox(height: AppSpacing.xs),
-          widget.requestDetails!,
-        ],
-      ],
-    );
-
-    Widget qrRegion(double width, double height, {double? viewportHeight}) {
-      final availableForQr =
-          height -
-          _mobileKeystoneQrPromptGap -
-          _mobileKeystonePromptBlockHeight;
-      final minimumSize = widget.minimumQrModulePixels;
-      final minimumLogicalSize = minimumSize == null
-          ? 120.0
-          : math
-                .min(
-                  math.min(width, viewportHeight ?? height),
-                  math.max(
-                    120.0,
-                    _qrSizing?.minimumSize(
-                          MediaQuery.devicePixelRatioOf(context),
-                          pixelsPerModule: minimumSize,
-                        ) ??
-                        120.0,
-                  ),
-                )
-                .clamp(0.0, _mobileKeystoneQrFrameSize);
-      var frameSize = math
-          .min(_mobileKeystoneQrFrameSize, math.min(width, availableForQr))
-          .clamp(minimumLogicalSize, _mobileKeystoneQrFrameSize)
-          .toDouble();
-      if (widget.wholePixelModules &&
-          widget.allowQrContentScrolling &&
-          _qrSizing != null) {
-        // Spend scrollable room on the next whole-pixel pitch rather than
-        // paying for the wider border by making the data pattern smaller.
-        frameSize = math.min(
-          math.min(width, viewportHeight ?? height),
-          _qrSizing!.sizePreservingPattern(
-            frameSize,
-            MediaQuery.devicePixelRatioOf(context),
-          ),
-        );
-      }
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildQrFrame(frameSize: frameSize),
-            const SizedBox(height: _mobileKeystoneQrPromptGap),
-            if (message != null)
-              _KeystoneSigningPromptText(
-                text: message,
-                color: isFailed ? colors.text.destructive : colors.text.primary,
-              )
-            else
-              _KeystoneScanPrompt(color: colors.text.primary),
-          ],
-        ),
-      );
-    }
-
-    // Camera-facing modules and their quiet zone must remain solid while scrolling.
-    return MobileScrollEdgeFades.off(
-      child: ColoredBox(
-        color: colors.background.window,
-        child: SafeArea(
-          child: Column(
-            children: [
-              // Warm the flutter_svg cache for the scanner's return-to-QR icon
-              // while Step 1 is on screen. It is an async SvgPicture.asset (unlike
-              // the flashlight's synchronous font glyph), so without this it paints
-              // blank on the first, uncached frame of Step 2 and looks "missing".
-              const Offstage(
-                child: AppIcon(
-                  AppIcons.qr,
-                  size: _mobileKeystoneQrActionIconSize,
-                ),
-              ),
-              _KeystoneSigningTopNav(
-                color: colors.icon.accent,
-                trackColor: colors.background.overlay,
-                fillColor: colors.background.inverse,
-                progress: _activeProgress,
-                trackKey: _key('progress_track'),
-                fillKey: _key('progress_fill'),
-                onBack: _cancel,
-              ),
-              if (widget.allowQrContentScrolling)
-                Expanded(
-                  child: CustomScrollView(
-                    slivers: [
-                      SliverToBoxAdapter(child: header),
-                      SliverLayoutBuilder(
-                        builder: (context, constraints) => SliverFillRemaining(
-                          hasScrollBody: false,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: kMobilePageMargin,
-                            ),
-                            child: qrRegion(
-                              constraints.crossAxisExtent -
-                                  2 * kMobilePageMargin,
-                              constraints.viewportMainAxisExtent -
-                                  constraints.precedingScrollExtent,
-                              viewportHeight:
-                                  constraints.viewportMainAxisExtent,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-              else ...[
-                header,
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: kMobilePageMargin,
-                    ),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) =>
-                          qrRegion(constraints.maxWidth, constraints.maxHeight),
-                    ),
-                  ),
-                ),
-              ],
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  kMobilePageMargin,
-                  0,
-                  kMobilePageMargin,
-                  kMobileFooterGap,
-                ),
-                child: Column(
-                  key: _key('actions'),
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    AppButton(
-                      key: _key('get_signature'),
-                      expand: true,
-                      constrainContent: widget.allowQrContentScrolling,
-                      growWithContent: widget.allowQrContentScrolling,
-                      onPressed: actionEnabled ? _startScanning : null,
-                      trailing: const AppIcon(
-                        AppIcons.chevronForward,
-                        size: 20,
-                      ),
-                      child: Text(context.l10n.commonNextStep),
-                    ),
-                    if (widget.requestAuxiliaryActionLabel != null &&
-                        widget.onRequestAuxiliaryAction != null) ...[
-                      const SizedBox(height: AppSpacing.s),
-                      AppButton(
-                        key: _key('auxiliary_action'),
-                        expand: true,
-                        constrainContent: true,
-                        growWithContent: widget.allowQrContentScrolling,
-                        variant: AppButtonVariant.secondary,
-                        onPressed: widget.onRequestAuxiliaryAction,
-                        child: Text(widget.requestAuxiliaryActionLabel!),
-                      ),
-                    ],
-                    if (widget.showCancelAction) ...[
-                      const SizedBox(height: AppSpacing.s),
-                      AppButton(
-                        key: _key('cancel'),
-                        expand: true,
-                        variant: AppButtonVariant.ghost,
-                        onPressed: _cancel,
-                        child: Text(context.l10n.commonCancel),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return MobileSigningRequest(
+      title: title,
+      subtitle: subtitle,
+      message: message,
+      isFailed: isFailed,
+      keyPrefix: widget.keyPrefix,
+      progress: _activeProgress,
+      onCancel: _cancel,
+      onNext: actionEnabled ? _startScanning : null,
+      sizing: _qrSizing,
+      qrBuilder: (size) => _buildQrFrame(frameSize: size),
+      minimumQrModulePixels: widget.minimumQrModulePixels,
+      wholePixelModules: widget.wholePixelModules,
+      allowQrContentScrolling: widget.allowQrContentScrolling,
+      signingContextLabel: widget.signingContextLabel,
+      requestDetails: widget.requestDetails,
+      requestAuxiliaryActionLabel: widget.requestAuxiliaryActionLabel,
+      onRequestAuxiliaryAction: widget.onRequestAuxiliaryAction,
+      showCancelAction: widget.showCancelAction,
     );
   }
 
@@ -778,9 +600,361 @@ class _MobileKeystonePcztSigningFlowState
     if (scanController == null) return const SizedBox.shrink();
     final scanSessionResetToken = (_stage, _scanSessionResetToken);
 
-    final caption = _scannerCaption;
-    final showProgressCaption = _showScannerProgressCaption;
+    return MobileSigningScanner(
+      keyPrefix: widget.keyPrefix,
+      progress: _activeProgress,
+      onCancel: _cancel,
+      subtitle: context.l10n.commonConfirmWithKeystone,
+      signingContextLabel: widget.signingContextLabel,
+      caption: _scannerCaption,
+      percent: _showScannerProgressCaption ? _scanProgress : null,
+      torchState: widget.forceScannerActiveForTesting ? null : scanController,
+      onToggleTorch: () => unawaited(_toggleTorchIfRunning()),
+      onShowQr: _decoding ? null : _backToQr,
+      preview: (context, scanWindow) {
+        assert(() {
+          widget.onScanWindowForTesting?.call(scanWindow);
+          return true;
+        }());
+        return widget.scannerBuilder?.call(
+              context,
+              (result) => unawaited(_handleScanComplete(result)),
+              _handleScanProgress,
+              scanSessionResetToken,
+            ) ??
+            AnimatedUrScannerView(
+              controller: scanController,
+              expectedUrType: widget.expectedSignedUrType,
+              scanSessionResetToken: scanSessionResetToken,
+              // Constrain detection to the visible viewfinder (this full-screen
+              // scanner's viewfinder is positioned, not centred), so a QR is
+              // only accepted when aimed at the bracket.
+              scanWindow: scanWindow,
+              errorBuilder: (context, error) => const SizedBox.shrink(),
+              onProgress: _handleScanProgress,
+              onDecodeError: _handleDecodeError,
+              onComplete: (result) => unawaited(_handleScanComplete(result)),
+            );
+      },
+      errorOverlay: widget.forceScannerActiveForTesting
+          ? null
+          : (viewfinderSize) => MobileScanCameraErrorOverlay(
+              controller: scanController,
+              maxWidth: viewfinderSize,
+              permissionDeniedMessage: context.l10n.keystoneCameraOffAllow,
+              unavailableMessage: context.l10n.commonCameraUnavailableNow,
+              onOpenSettings: _openCameraSettings,
+            ),
+    );
+  }
 
+  String get _scannerCaption {
+    final l10n = context.l10n;
+    if (_decoding) {
+      return _scanHint ??
+          widget.readingSignatureLabel ??
+          l10n.commonReadingSignature;
+    }
+    if (_scanHint != null) return _scanHint!;
+    return widget.scanCaption ?? l10n.keystoneScanCaptionConfirm;
+  }
+
+  bool get _showScannerProgressCaption =>
+      _scanHint == null && _scanProgressStarted;
+}
+
+class MobileSigningRequest extends StatelessWidget {
+  const MobileSigningRequest({
+    this.qrAction,
+    this.fillQrSurface = false,
+    required this.keyPrefix,
+    required this.progress,
+    required this.onCancel,
+    required this.subtitle,
+    this.signingContextLabel,
+    required this.title,
+    this.message,
+    required this.isFailed,
+    this.onNext,
+    this.sizing,
+    required this.qrBuilder,
+    this.minimumQrModulePixels,
+    required this.wholePixelModules,
+    required this.allowQrContentScrolling,
+    this.requestDetails,
+    this.requestAuxiliaryActionLabel,
+    this.onRequestAuxiliaryAction,
+    required this.showCancelAction,
+    super.key,
+  });
+  final String keyPrefix;
+  final double progress;
+  final VoidCallback onCancel;
+  final String subtitle;
+  final String? signingContextLabel;
+  final String title;
+  final String? message;
+  final bool isFailed;
+  final VoidCallback? onNext;
+  final KeystoneQrSizing? sizing;
+  final Widget Function(double) qrBuilder;
+  final Widget? qrAction;
+  final bool fillQrSurface;
+  final int? minimumQrModulePixels;
+  final bool wholePixelModules;
+  final bool allowQrContentScrolling;
+  final Widget? requestDetails;
+  final String? requestAuxiliaryActionLabel;
+  final VoidCallback? onRequestAuxiliaryAction;
+  final bool showCancelAction;
+  ValueKey<String> _key(String suffix) => ValueKey('${keyPrefix}_$suffix');
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final header = Column(
+      children: [
+        const SizedBox(height: _mobileKeystoneTitleTopGap),
+        _KeystoneSigningTitle(
+          title: title,
+          subtitle: subtitle,
+          titleColor: colors.text.accent,
+          subtitleColor: colors.text.accent,
+        ),
+        if (signingContextLabel != null) ...[
+          const SizedBox(height: AppSpacing.xxs),
+          _KeystoneSigningContextBadge(
+            label: signingContextLabel!,
+            foreground: colors.text.accent,
+            background: colors.background.neutralSubtleOpacity,
+          ),
+        ],
+        if (requestDetails != null) ...[
+          const SizedBox(height: AppSpacing.xs),
+          requestDetails!,
+        ],
+      ],
+    );
+
+    Widget qrRegion(double width, double height, {double? viewportHeight}) {
+      final availableForQr =
+          height -
+          _mobileKeystoneQrPromptGap -
+          _mobileKeystonePromptBlockHeight;
+      final minimumSize = minimumQrModulePixels;
+      final minimumLogicalSize = minimumSize == null
+          ? 120.0
+          : math
+                .min(
+                  math.min(width, viewportHeight ?? height),
+                  math.max(
+                    120.0,
+                    sizing?.minimumSize(
+                          MediaQuery.devicePixelRatioOf(context),
+                          pixelsPerModule: minimumSize,
+                        ) ??
+                        120.0,
+                  ),
+                )
+                .clamp(0.0, _mobileKeystoneQrFrameSize);
+      var frameSize = math
+          .min(_mobileKeystoneQrFrameSize, math.min(width, availableForQr))
+          .clamp(minimumLogicalSize, _mobileKeystoneQrFrameSize)
+          .toDouble();
+      if (fillQrSurface && allowQrContentScrolling) {
+        // Hold the square and its controls still while live frames change
+        // density. The renderer still snaps modules to whole physical pixels.
+        frameSize = math.min(360.0, math.min(width, viewportHeight ?? height));
+      } else if (wholePixelModules &&
+          allowQrContentScrolling &&
+          sizing != null) {
+        // Spend scrollable room on the next whole-pixel pitch rather than
+        // paying for the wider border by making the data pattern smaller.
+        frameSize = math.min(
+          math.min(width, viewportHeight ?? height),
+          sizing!.sizePreservingPattern(
+            frameSize,
+            MediaQuery.devicePixelRatioOf(context),
+          ),
+        );
+      }
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            qrBuilder(frameSize),
+            if (qrAction case final action?) ...[
+              const SizedBox(height: AppSpacing.xs),
+              action,
+            ],
+            const SizedBox(height: _mobileKeystoneQrPromptGap),
+            if (message != null)
+              _KeystoneSigningPromptText(
+                text: message!,
+                color: isFailed ? colors.text.destructive : colors.text.primary,
+              )
+            else
+              _KeystoneScanPrompt(color: colors.text.primary),
+          ],
+        ),
+      );
+    }
+
+    // Camera-facing modules and their quiet zone must remain solid while scrolling.
+    return MobileScrollEdgeFades.off(
+      child: ColoredBox(
+        color: colors.background.window,
+        child: SafeArea(
+          child: Column(
+            children: [
+              // Warm the flutter_svg cache for the scanner's return-to-QR icon
+              // while Step 1 is on screen. It is an async SvgPicture.asset (unlike
+              // the flashlight's synchronous font glyph), so without this it paints
+              // blank on the first, uncached frame of Step 2 and looks "missing".
+              const Offstage(
+                child: AppIcon(
+                  AppIcons.qr,
+                  size: _mobileKeystoneQrActionIconSize,
+                ),
+              ),
+              _KeystoneSigningTopNav(
+                color: colors.icon.accent,
+                trackColor: colors.background.overlay,
+                fillColor: colors.background.inverse,
+                progress: progress,
+                trackKey: _key('progress_track'),
+                fillKey: _key('progress_fill'),
+                onBack: onCancel,
+              ),
+              if (allowQrContentScrolling)
+                Expanded(
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverToBoxAdapter(child: header),
+                      SliverLayoutBuilder(
+                        builder: (context, constraints) => SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: kMobilePageMargin,
+                            ),
+                            child: qrRegion(
+                              constraints.crossAxisExtent -
+                                  2 * kMobilePageMargin,
+                              constraints.viewportMainAxisExtent -
+                                  constraints.precedingScrollExtent,
+                              viewportHeight:
+                                  constraints.viewportMainAxisExtent,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else ...[
+                header,
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: kMobilePageMargin,
+                    ),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) =>
+                          qrRegion(constraints.maxWidth, constraints.maxHeight),
+                    ),
+                  ),
+                ),
+              ],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  kMobilePageMargin,
+                  0,
+                  kMobilePageMargin,
+                  kMobileFooterGap,
+                ),
+                child: Column(
+                  key: _key('actions'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AppButton(
+                      key: _key('get_signature'),
+                      expand: true,
+                      constrainContent: allowQrContentScrolling,
+                      growWithContent: allowQrContentScrolling,
+                      onPressed: onNext,
+                      trailing: const AppIcon(
+                        AppIcons.chevronForward,
+                        size: 20,
+                      ),
+                      child: Text(context.l10n.commonNextStep),
+                    ),
+                    if (requestAuxiliaryActionLabel != null &&
+                        onRequestAuxiliaryAction != null) ...[
+                      const SizedBox(height: AppSpacing.s),
+                      AppButton(
+                        key: _key('auxiliary_action'),
+                        expand: true,
+                        constrainContent: true,
+                        growWithContent: allowQrContentScrolling,
+                        variant: AppButtonVariant.secondary,
+                        onPressed: onRequestAuxiliaryAction,
+                        child: Text(requestAuxiliaryActionLabel!),
+                      ),
+                    ],
+                    if (showCancelAction) ...[
+                      const SizedBox(height: AppSpacing.s),
+                      AppButton(
+                        key: _key('cancel'),
+                        expand: true,
+                        variant: AppButtonVariant.ghost,
+                        onPressed: onCancel,
+                        child: Text(context.l10n.commonCancel),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class MobileSigningScanner extends StatelessWidget {
+  const MobileSigningScanner({
+    required this.keyPrefix,
+    required this.progress,
+    required this.onCancel,
+    required this.subtitle,
+    this.signingContextLabel,
+    required this.caption,
+    this.percent,
+    this.torchState,
+    this.onToggleTorch,
+    this.onShowQr,
+    this.errorOverlay,
+    required this.preview,
+    super.key,
+  });
+  final String keyPrefix;
+  final double progress;
+  final VoidCallback onCancel;
+  final String subtitle;
+  final String? signingContextLabel;
+  final String caption;
+  final int? percent;
+  final ValueListenable<MobileScannerState>? torchState;
+  final VoidCallback? onToggleTorch;
+  final VoidCallback? onShowQr;
+  final Widget Function(double)? errorOverlay;
+  final Widget Function(BuildContext, Rect) preview;
+  ValueKey<String> _key(String suffix) => ValueKey('${keyPrefix}_$suffix');
+
+  @override
+  Widget build(BuildContext context) {
     return ColoredBox(
       key: _key('scanner_card'),
       color: Colors.black,
@@ -799,7 +973,7 @@ class _MobileKeystonePcztSigningFlowState
               AppSpacing.s +
               (AppTypography.bodyLarge.fontSize ?? 18) *
                   (AppTypography.bodyLarge.height ?? 1) +
-              (widget.signingContextLabel == null ? 0 : 30);
+              (signingContextLabel == null ? 0 : 30);
           // Space reserved for the caption + action row below the viewfinder.
           const chromeReserve =
               _mobileKeystoneScanMinCaptionGap +
@@ -889,30 +1063,7 @@ class _MobileKeystonePcztSigningFlowState
             viewfinderSize,
             viewfinderSize,
           );
-          assert(() {
-            widget.onScanWindowForTesting?.call(scanWindow);
-            return true;
-          }());
-          final scannerView =
-              widget.scannerBuilder?.call(
-                context,
-                (result) => unawaited(_handleScanComplete(result)),
-                _handleScanProgress,
-                scanSessionResetToken,
-              ) ??
-              AnimatedUrScannerView(
-                controller: scanController,
-                expectedUrType: widget.expectedSignedUrType,
-                scanSessionResetToken: scanSessionResetToken,
-                // Constrain detection to the visible viewfinder (this full-screen
-                // scanner's viewfinder is positioned, not centred), so a QR is
-                // only accepted when aimed at the bracket.
-                scanWindow: scanWindow,
-                errorBuilder: (context, error) => const SizedBox.shrink(),
-                onProgress: _handleScanProgress,
-                onDecodeError: _handleDecodeError,
-                onComplete: (result) => unawaited(_handleScanComplete(result)),
-              );
+          final scannerView = preview(context, scanWindow);
 
           return Stack(
             fit: StackFit.expand,
@@ -938,14 +1089,7 @@ class _MobileKeystonePcztSigningFlowState
                   ),
                 ),
               ),
-              if (!widget.forceScannerActiveForTesting)
-                MobileScanCameraErrorOverlay(
-                  controller: scanController,
-                  maxWidth: viewfinderSize,
-                  permissionDeniedMessage: context.l10n.keystoneCameraOffAllow,
-                  unavailableMessage: context.l10n.commonCameraUnavailableNow,
-                  onOpenSettings: _openCameraSettings,
-                ),
+              if (errorOverlay != null) errorOverlay!(viewfinderSize),
               SafeArea(
                 child: Column(
                   children: [
@@ -955,28 +1099,47 @@ class _MobileKeystonePcztSigningFlowState
                         alpha: 0.32,
                       ),
                       fillColor: _mobileKeystoneLightText,
-                      progress: _activeProgress,
+                      progress: progress,
                       trackKey: _key('progress_track'),
                       fillKey: _key('progress_fill'),
-                      onBack: _cancel,
+                      onBack: onCancel,
                     ),
-                    const SizedBox(height: _mobileKeystoneTitleTopGap),
-                    _KeystoneSigningTitle(
-                      title: context.l10n.commonStepTwoOfTwo,
-                      subtitle: context.l10n.commonConfirmWithKeystone,
-                      titleColor: _mobileKeystoneLightText,
-                      subtitleColor: _mobileKeystoneLightText,
-                    ),
-                    if (widget.signingContextLabel != null) ...[
-                      const SizedBox(height: AppSpacing.xxs),
-                      _KeystoneSigningContextBadge(
-                        label: widget.signingContextLabel!,
-                        foreground: _mobileKeystoneLightText,
-                        background: _mobileKeystoneLightText.withValues(
-                          alpha: 0.16,
+                    SizedBox(
+                      height: math.max(
+                        0,
+                        viewfinderTop - topInset - kMobileTopNavHeight,
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.topCenter,
+                        child: SizedBox(
+                          width: constraints.maxWidth,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const SizedBox(
+                                height: _mobileKeystoneTitleTopGap,
+                              ),
+                              _KeystoneSigningTitle(
+                                title: context.l10n.commonStepTwoOfTwo,
+                                subtitle: subtitle,
+                                titleColor: _mobileKeystoneLightText,
+                                subtitleColor: _mobileKeystoneLightText,
+                              ),
+                              if (signingContextLabel != null) ...[
+                                const SizedBox(height: AppSpacing.xxs),
+                                _KeystoneSigningContextBadge(
+                                  label: signingContextLabel!,
+                                  foreground: _mobileKeystoneLightText,
+                                  background: _mobileKeystoneLightText
+                                      .withValues(alpha: 0.16),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
                       ),
-                    ],
+                    ),
                   ],
                 ),
               ),
@@ -995,41 +1158,60 @@ class _MobileKeystonePcztSigningFlowState
                 child: SizedBox(
                   key: _key('scan_caption'),
                   width: _mobileKeystoneScanCaptionWidth,
-                  child: showProgressCaption
-                      ? _KeystoneScannerProgressCaption(
-                          progress: _scanProgress,
-                          color: _mobileKeystoneLightText,
-                          maxLines: 3,
-                        )
-                      : _KeystoneSigningPromptText(
-                          text: caption,
-                          color: _mobileKeystoneLightText,
-                          maxLines: 3,
-                        ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: actionTop - captionTop,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: SizedBox(
+                        width: MediaQuery.textScalerOf(
+                          context,
+                        ).scale(_mobileKeystoneScanCaptionWidth),
+                        child: percent != null
+                            ? ScanProgressCaption(
+                                percent: percent!,
+                                builder: (text) => _KeystoneSigningPromptText(
+                                  text: text,
+                                  color: _mobileKeystoneLightText,
+                                  maxLines: 3,
+                                ),
+                              )
+                            : _KeystoneSigningPromptText(
+                                text: caption,
+                                color: _mobileKeystoneLightText,
+                              ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              Positioned(
-                top: actionTop,
-                left: actionInset.clamp(
-                  AppSpacing.sm,
-                  math.max(
+              if (onToggleTorch != null)
+                Positioned(
+                  top: actionTop,
+                  left: actionInset.clamp(
                     AppSpacing.sm,
-                    constraints.maxWidth -
-                        (AppSpacing.sm * 2) -
-                        _mobileKeystoneScanActionSize,
+                    math.max(
+                      AppSpacing.sm,
+                      constraints.maxWidth -
+                          (AppSpacing.sm * 2) -
+                          _mobileKeystoneScanActionSize,
+                    ),
+                  ),
+                  child: ScannerTorch(
+                    state: torchState,
+                    child: _KeystoneScannerIconButton(
+                      controlKey: _key('flashlight_action'),
+                      semanticLabel: context.l10n.commonToggleFlashlight,
+                      onTap: onToggleTorch,
+                      child: const Icon(
+                        Icons.flashlight_on_outlined,
+                        color: _mobileKeystoneLightText,
+                        size: _mobileKeystoneFlashlightIconSize,
+                      ),
+                    ),
                   ),
                 ),
-                child: _KeystoneScannerIconButton(
-                  controlKey: _key('flashlight_action'),
-                  semanticLabel: context.l10n.commonToggleFlashlight,
-                  onTap: () => unawaited(_toggleTorchIfRunning()),
-                  child: const Icon(
-                    Icons.flashlight_on_outlined,
-                    color: _mobileKeystoneLightText,
-                    size: _mobileKeystoneFlashlightIconSize,
-                  ),
-                ),
-              ),
               Positioned(
                 top: actionTop,
                 right: actionInset.clamp(
@@ -1044,11 +1226,11 @@ class _MobileKeystonePcztSigningFlowState
                 child: _KeystoneScannerIconButton(
                   controlKey: _key('qr_action'),
                   semanticLabel: context.l10n.commonShowTransactionQR,
-                  onTap: _decoding ? null : _backToQr,
+                  onTap: onShowQr,
                   child: AppIcon(
                     AppIcons.qr,
                     color: _mobileKeystoneLightText.withValues(
-                      alpha: _decoding ? 0.4 : 1,
+                      alpha: onShowQr == null ? 0.4 : 1,
                     ),
                     size: _mobileKeystoneQrActionIconSize,
                   ),
@@ -1073,20 +1255,6 @@ class _MobileKeystonePcztSigningFlowState
       math.max(0.0, constraints.maxHeight - height - AppSpacing.xxs),
     );
   }
-
-  String get _scannerCaption {
-    final l10n = context.l10n;
-    if (_decoding) {
-      return _scanHint ??
-          widget.readingSignatureLabel ??
-          l10n.commonReadingSignature;
-    }
-    if (_scanHint != null) return _scanHint!;
-    return widget.scanCaption ?? l10n.keystoneScanCaptionConfirm;
-  }
-
-  bool get _showScannerProgressCaption =>
-      _scanHint == null && _scanProgressStarted;
 }
 
 class _MobileKeystoneQrPlaceholder extends StatefulWidget {
@@ -1263,12 +1431,15 @@ class _KeystoneSigningTitle extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: kMobilePageMargin),
       child: Column(
         children: [
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: AppTypography.displayLarge.copyWith(color: titleColor),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: AppTypography.displayLarge.copyWith(color: titleColor),
+            ),
           ),
           const SizedBox(height: AppSpacing.s),
           Text(
@@ -1324,52 +1495,23 @@ class _KeystoneSigningContextBadge extends StatelessWidget {
   }
 }
 
-class _KeystoneScannerProgressCaption extends StatelessWidget {
-  const _KeystoneScannerProgressCaption({
-    required this.progress,
-    required this.color,
-    this.maxLines = 2,
-  });
-
-  final int progress;
-  final Color color;
-  final int maxLines;
-
-  @override
-  Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0, end: progress.toDouble()),
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-      builder: (context, animatedProgress, child) {
-        final percent = animatedProgress.round().clamp(0, 100);
-        return _KeystoneSigningPromptText(
-          text: context.l10n.keystoneScanProgress(percent),
-          color: color,
-          maxLines: maxLines,
-        );
-      },
-    );
-  }
-}
-
 class _KeystoneSigningPromptText extends StatelessWidget {
   const _KeystoneSigningPromptText({
     required this.text,
     required this.color,
-    this.maxLines = 2,
+    this.maxLines,
   });
 
   final String text;
   final Color color;
-  final int maxLines;
+  final int? maxLines;
 
   @override
   Widget build(BuildContext context) {
     return Text(
       text,
       maxLines: maxLines,
-      overflow: TextOverflow.ellipsis,
+      overflow: maxLines == null ? TextOverflow.visible : TextOverflow.ellipsis,
       textAlign: TextAlign.center,
       style: AppTypography.bodyMediumStrong.copyWith(color: color),
     );

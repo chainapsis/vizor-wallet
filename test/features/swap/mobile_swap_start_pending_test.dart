@@ -195,6 +195,7 @@ Future<_DrivenSwapNotifier> _pumpDetail(
               onReviewFreshQuote: () {},
               onSignZecDeposit: (_) {},
               intentIsHardware: false,
+              hardwareDepositSignable: true,
             );
           },
         ),

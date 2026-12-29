@@ -17,8 +17,11 @@ recovery resumable under the saved private policy.
 
 A birthday chosen too late can omit earlier transparent history and address
 use. Existing public records that private recovery cannot explain block
-activation; a fresh import has no such records to reveal an omission. The
-birthday is not automatically lowered. Turning Private queries off explicitly
+activation. A spend missing its receipt can trigger a private replay within
+the birthday shard. Locally recorded older public receipts or shielded notes
+can also justify an earlier scan. A fresh import with no evidence of an older
+deposit can still miss it. See [Historical recovery](../sync.md#historical-recovery).
+Turning Private queries off explicitly
 restores the public discovery described below, which checks from height 0.
 
 ## Initial public recovery

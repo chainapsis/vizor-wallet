@@ -908,7 +908,7 @@ async fn an_activated_wallet_discloses_nothing_through_any_lane_including_the_pi
         MAIN,
         required,
         &source,
-        Some(account),
+        || Some(account),
         &|| false,
         &progress,
         (u64::from(TOP), u64::from(TOP) + 1),
@@ -975,16 +975,30 @@ async fn an_activated_wallet_discloses_nothing_through_any_lane_including_the_pi
     );
 
     // The source sent only service routes, on the wallet's route, and no
-    // script or txid: the map, the schema, and the one filter it refused.
+    // script or txid. One complete refusal and at most one in-flight peer.
     let requests = seam.seam.observer.requests();
     let paths: Vec<_> = requests
         .iter()
         .map(|request| request.path.as_str())
         .collect();
-    assert_eq!(paths[..2], [MAP, INIT]);
-    assert_eq!(requests.len(), 3, "one filter, then the pass failed");
-    assert_eq!(seam.seam.transports(), 1);
-    let mut secrets = watched_hashes(&db, account);
+    let (mut maps, mut schemas, mut filters) = (0, 0, 0);
+    for path in paths {
+        match path {
+            MAP => maps += 1,
+            INIT => schemas += 1,
+            super::pir::FILTER => filters += 1,
+            _ => panic!("unexpected route"),
+        }
+        assert!(filters <= schemas && schemas <= maps && maps <= 2);
+    }
+    assert!(filters >= 1);
+    assert!((maps..=2).contains(&seam.seam.transports()));
+    let mut secrets: Vec<_> = db
+        .get_account_ids()
+        .unwrap()
+        .into_iter()
+        .flat_map(|id| watched_hashes(&db, id))
+        .collect();
     secrets.push(txid.to_vec());
     assert_private(&requests, &secrets);
 
@@ -1183,7 +1197,7 @@ async fn private_queries_discloses_nothing_before_it_raises_the_wallet() {
         MAIN,
         selected,
         &source,
-        Some(account),
+        || Some(account),
         &|| false,
         &progress,
         (u64::from(TOP), u64::from(TOP) + 1),

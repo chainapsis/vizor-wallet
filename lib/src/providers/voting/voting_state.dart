@@ -79,6 +79,7 @@ enum VotingSessionPhase {
   readyToDelegate,
   keystoneSigning,
   ledgerSigning,
+  vaultSigning,
   delegating,
   delegated,
   readyToVote,
@@ -356,6 +357,19 @@ class VotingSessionState {
 
   bool get isKeystoneAccount =>
       isHardwareAccount && hardwareSignerKind == HardwareSignerKind.keystone;
+
+  bool get isVaultAccount =>
+      isHardwareAccount && hardwareSignerKind == HardwareSignerKind.vault;
+
+  List<int> get pendingVaultBundles => delegationBundleIndexesNeedingSigning(
+    roundPlan,
+  ).where((index) => !keystoneSignatures.containsKey(index)).toList();
+
+  bool get canSkipRemainingVaultBundles =>
+      isVaultAccount &&
+      phase == VotingSessionPhase.vaultSigning &&
+      keystoneResolvedBundlePrefixCount > 0 &&
+      keystoneResolvedBundlePrefixCount < roundPlanBundleCount(roundPlan);
 
   bool get isLedgerAccount =>
       isHardwareAccount && hardwareSignerKind == HardwareSignerKind.ledger;

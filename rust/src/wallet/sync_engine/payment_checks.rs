@@ -48,6 +48,8 @@ pub(crate) struct FilterRead {
 pub(crate) enum FilterStatus {
     Trailing,
     Refreshing,
+    /// The service answered for this scan, but publication is too far behind.
+    Behind,
 }
 
 impl FilterRead {
@@ -63,15 +65,30 @@ impl FilterRead {
 
     pub(crate) fn status(&self, tip: u32) -> Option<FilterStatus> {
         let lag = self.scanned.checked_sub(self.marker.height.into())?;
-        // Allow the extra block between a publication and the next scan
-        // only when successive successful reads actually moved the marker.
-        if lag > 2 && !(lag == 3 && self.advancing) {
-            return None;
-        }
+        // A new scan can beat publication by one block on top of the
+        // usual two. A wider gap needs evidence of progress.
+        const MAX_ADVANCING_LAG: u32 = 5;
+        let healthy = lag <= 3 || (lag <= MAX_ADVANCING_LAG && self.advancing);
         match tip.checked_sub(self.scanned)? {
-            0 => Some(FilterStatus::Trailing),
-            1 if lag <= 2 => Some(FilterStatus::Refreshing),
+            0 if healthy => Some(FilterStatus::Trailing),
+            0 => Some(FilterStatus::Behind),
+            1 if healthy && lag < MAX_ADVANCING_LAG => Some(FilterStatus::Refreshing),
             _ => None,
+        }
+    }
+}
+
+/// Changing the active account only changes scheduling. Retire the worker
+/// while holding the same lock as record_filter and filter_read, carrying
+/// forward only completed reads from the generation we just cancelled.
+/// Late replies still fail record_filter's worker check. Server, recovery
+/// token and marker checks still apply on every balance read.
+pub(crate) fn cancel_for_account_switch() {
+    let mut checks = CHECKS.lock().unwrap();
+    let retired = super::cancel_recovery();
+    for read in checks.filters.values_mut() {
+        if read.generation == retired {
+            read.generation = retired.wrapping_add(1);
         }
     }
 }
@@ -323,8 +340,8 @@ mod tests {
         record_filter(path, account, server, generation, token, 103, Some(marker));
         assert_eq!(
             read(path, account, token, marker, 103),
-            None,
-            "no previous read"
+            Some(FilterStatus::Trailing),
+            "three blocks need no previous read"
         );
         forget(path, None);
     }

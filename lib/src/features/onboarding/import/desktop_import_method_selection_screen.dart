@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/l10n/l10n.dart';
 import '../../../core/widgets/app_icon.dart';
+import '../providers/vault_beta_provider.dart';
+import 'desktop_import_navigation.dart';
 import 'desktop_method_selection.dart';
 import '../../ledger/ledger_capability.dart';
 
@@ -21,6 +23,16 @@ class DesktopImportMethodSelectionScreen extends ConsumerWidget {
   final String hardwareRoute;
   final String secretPassphraseRoute;
 
+  String _vaultLocation(BuildContext context) {
+    final origin = GoRouterState.of(context).uri;
+    return preserveDesktopImportEntry(
+      origin.replace(
+        queryParameters: {...origin.queryParameters, 'entry': 'import-method'},
+      ),
+      '/onboarding/vault/intro',
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return DesktopMethodSelectionScaffold(
@@ -37,6 +49,14 @@ class DesktopImportMethodSelectionScreen extends ConsumerWidget {
               context.l10n.onboardingImportSecretPassphraseDescriptionDesktop,
           onPressed: () => context.go(secretPassphraseRoute),
         ),
+        if (showVaultImport(ref))
+          DesktopMethodSelectionCard(
+            key: const ValueKey('desktop_import_vault_card'),
+            iconName: AppIcons.vizorVault,
+            title: context.l10n.vaultConnectVizorVault,
+            description: context.l10n.vaultKeysStayOnAnotherPhone,
+            onPressed: () => context.go(_vaultLocation(context)),
+          ),
         DesktopMethodSelectionCard(
           key: const ValueKey('desktop_import_hardware_card'),
           iconName: AppIcons.usb,

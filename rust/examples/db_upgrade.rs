@@ -1059,6 +1059,9 @@ fn read_api(db_path: &str) -> ApiSnapshot {
                     sync::WalletBalanceAvailability::Available => "available",
                     sync::WalletBalanceAvailability::SummaryUnavailable => "summary-unavailable",
                     sync::WalletBalanceAvailability::AccountUnavailable => "account-unavailable",
+                    sync::WalletBalanceAvailability::ShieldedRecoveryRequired => {
+                        "shielded-recovery-required"
+                    }
                 }
                 .to_string(),
                 transparent: b.transparent,

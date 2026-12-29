@@ -65,6 +65,8 @@ enum SwapNoticeKind {
   recoveryUpdateRequired,
   noQuoteForAmount,
   noConfidentialQuoteForAmount,
+  comingToVault,
+  signerUnavailable,
   txLimitConsolidatable,
   txLimitTooLarge,
 }
@@ -151,6 +153,8 @@ final class SwapNotice extends SwapMessage {
     SwapNoticeKind.noQuoteForAmount => l10n.swapNoticeNoQuoteForAmount,
     SwapNoticeKind.noConfidentialQuoteForAmount =>
       l10n.swapNoticeNoConfidentialQuoteForAmount,
+    SwapNoticeKind.comingToVault => l10n.signerComingToVault,
+    SwapNoticeKind.signerUnavailable => l10n.swapSignerUnavailable,
     SwapNoticeKind.txLimitConsolidatable =>
       l10n.sendTxLimitExceededConsolidatable,
     SwapNoticeKind.txLimitTooLarge => l10n.sendTxLimitExceededTooLarge,

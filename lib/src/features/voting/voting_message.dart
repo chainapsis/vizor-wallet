@@ -52,6 +52,14 @@ enum VotingNoticeKind {
   chainNoUsableTransaction,
   chainRecoveryPending,
   chainCancelled,
+  comingToVault,
+  vaultUnavailable,
+  vaultRoundName,
+  vaultClosed,
+  vaultConflict,
+  vaultSaveFailed,
+  vaultResponse,
+  vaultPreparation,
 }
 
 /// A message voting state keeps. It records what happened; [text] builds the
@@ -145,6 +153,17 @@ final class VotingNotice extends VotingMessage {
     VotingNoticeKind.chainRecoveryPending =>
       l10n.votingErrorChainRecoveryPending,
     VotingNoticeKind.chainCancelled => l10n.votingErrorChainCancelled,
+    VotingNoticeKind.vaultUnavailable =>
+      l10n.vaultThisAccountSSignerIsUnavailable,
+    VotingNoticeKind.vaultRoundName => l10n.votingVaultRoundName,
+    VotingNoticeKind.vaultClosed => l10n.votingVaultClosed,
+    VotingNoticeKind.vaultConflict => l10n.votingVaultConflict,
+    VotingNoticeKind.vaultSaveFailed => l10n.votingVaultSaveFailed,
+    VotingNoticeKind.vaultResponse =>
+      l10n.vaultCouldNotReadThisResponseTryAgain,
+    VotingNoticeKind.vaultPreparation =>
+      l10n.vaultCouldNotShowTheSigningRequestGo,
+    VotingNoticeKind.comingToVault => l10n.signerComingToVault,
   };
 
   @override
@@ -209,10 +228,12 @@ final class VotingSignerNotice extends VotingMessage {
       'VotingSignerNotice(${kind.name}, ${signer.name}, $bundleNumber)';
 }
 
-String votingHardwareSignerName(HardwareSignerKind signer) =>
-    signer == HardwareSignerKind.ledger
-    ? 'Ledger' // l10n-ignore: product name
-    : 'Keystone'; // l10n-ignore: product name
+String votingHardwareSignerName(HardwareSignerKind signer) => switch (signer) {
+  HardwareSignerKind.ledger => 'Ledger', // l10n-ignore: product name
+  HardwareSignerKind.keystone => 'Keystone', // l10n-ignore: product name
+  HardwareSignerKind.vault => 'Vizor Vault', // l10n-ignore: product name
+  HardwareSignerKind.unavailable => throw StateError('Missing voting signer'),
+};
 
 enum VotingEligibilityFailureKind { noSpendableNotes, minimumWeight }
 

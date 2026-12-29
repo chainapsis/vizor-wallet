@@ -139,7 +139,7 @@ class _CompletingSwapMaxAmountEstimator implements SwapMaxAmountEstimator {
   }
 }
 
-class _FakeSwapProvider implements SwapProvider {
+class _FakeSwapProvider implements SwapProvider, SwapPricingProvider {
   _FakeSwapProvider({
     List<SwapAsset>? supportedAssets,
     this.submitDepositError,
@@ -188,6 +188,11 @@ class _FakeSwapProvider implements SwapProvider {
     return supportedAssets;
   }
 
+  @override
+  Future<SwapPricingSnapshot> loadPricingSnapshot({
+    bool forceRefresh = false,
+  }) async => TestSwapRatesSnapshot(supportedAssets);
+
   /// Sends `request` as the NEAR adapter does: its send hook runs, then the
   /// request counts as received.
   Future<void> send(SwapQuoteRequest request) async {
@@ -210,6 +215,7 @@ class _FakeSwapProvider implements SwapProvider {
     final estimate = SwapQuote.estimate(
       direction: request.direction,
       externalAsset: request.externalAsset,
+      externalPerZec: testSwapRate(request.externalAsset),
       mode: request.mode,
       amount: request.amount,
       slippageBps: request.slippageBps ?? 50,
@@ -744,11 +750,28 @@ class _PricingThenTorBlockedSwapProvider extends _FakeSwapProvider
   }
 }
 
-class _InitialPricingFailureSwapProvider extends _FakeSwapProvider
-    implements SwapPricingProvider {
+class _PendingPricesSwapProvider extends _FakeSwapProvider {
+  final prices = Completer<SwapPricingSnapshot>();
+  var pricingRequests = 0;
+
   @override
   Future<SwapPricingSnapshot> loadPricingSnapshot({bool forceRefresh = false}) {
-    throw StateError('temporary token list failure');
+    pricingRequests++;
+    return prices.future;
+  }
+}
+
+class _InitialPricingFailureSwapProvider extends _FakeSwapProvider {
+  var failing = true;
+
+  @override
+  Future<SwapPricingSnapshot> loadPricingSnapshot({
+    bool forceRefresh = false,
+  }) async {
+    if (failing) throw StateError('temporary token list failure');
+    return SwapPricingSnapshot(
+      usdPrices: {SwapAsset.zec: 800, SwapAsset.usdc: 1, SwapAsset.usdt: 1},
+    );
   }
 }
 

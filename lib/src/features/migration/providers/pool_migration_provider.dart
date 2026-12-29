@@ -67,8 +67,7 @@ final poolMigrationOfferProvider =
           : PoolMigrationOffer.of(plan, paused: pause != null);
     });
 
-/// What a hardware account holds in the source pool. No device signs a spend
-/// from one, so the funds can only be named, not moved.
+/// What a hardware account without Sapling signing support holds.
 final unmovablePoolBalanceProvider = Provider.family<BigInt?, PoolCrossing>((
   ref,
   crossing,
@@ -76,7 +75,9 @@ final unmovablePoolBalanceProvider = Provider.family<BigInt?, PoolCrossing>((
   final hardwareAccount = ref.watch(
     accountProvider.select((state) {
       final account = state.value?.activeAccount;
-      return account != null && account.isHardware ? account.uuid : null;
+      return account != null && account.isHardware && !account.isVaultSigner
+          ? account.uuid
+          : null;
     }),
   );
   if (hardwareAccount == null) return null;

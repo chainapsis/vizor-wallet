@@ -526,6 +526,55 @@ void main() {
     expect(find.text('keystone-immediate-sign-route:9990000'), findsOneWidget);
   });
 
+  // Drift item 26: the capability table, not a signer boolean, decides who is
+  // offered Private migration.
+  testWidgets('an account whose signer is unavailable is not offered Private '
+      'migration', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _migrationOptionsHarness(
+        activeAccountIsHardware: true,
+        activeHardwareSignerKind: HardwareSignerKind.unavailable,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final privateGesture = find.descendant(
+      of: find.byKey(const ValueKey('ironwood_migration_private_option')),
+      matching: find.byType(GestureDetector),
+    );
+    expect(tester.widget<GestureDetector>(privateGesture).onTap, isNull);
+  });
+
+  testWidgets('Vault reviews a batch without suggesting Private migration', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      _migrationOptionsHarness(
+        activeAccountIsHardware: true,
+        activeHardwareSignerKind: HardwareSignerKind.vault,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.migrationOptionImmediateBody), findsOneWidget);
+    await tester.tap(find.text('Select & review'));
+    await tester.pumpAndSettle();
+    expect(find.text('Review Migration Plan'), findsOneWidget);
+    expect(find.widgetWithText(AppButton, 'Back'), findsOneWidget);
+    expect(
+      find.textContaining('Consider choosing a Private Migration option.'),
+      findsNothing,
+    );
+  });
+
   testWidgets('Ledger offers only Immediate migration and signs with Ledger', (
     tester,
   ) async {
@@ -5486,6 +5535,21 @@ void main() {
     expect(find.text('home-route'), findsNothing);
   });
 
+  testWidgets('prepare opens Immediate review for a final small batch', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _migrationPrepareHarness(
+        inputs: _migrationInputs(orchardBalance: BigInt.from(500000)),
+        statusGetter:
+            ({required dbPath, required network, required accountUuid}) async =>
+                _migrationStatus(phase: kIronwoodMigrationReadyImmediatePhase),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('immediate-review-route'), findsOneWidget);
+  });
+
   testWidgets('prepare opens intro after confirming migration is startable', (
     tester,
   ) async {
@@ -6894,6 +6958,10 @@ Widget _migrationPrepareHarness({
       GoRoute(
         path: '/migration/prepare',
         builder: (_, _) => const IronwoodMigrationPrepareScreen(),
+      ),
+      GoRoute(
+        path: '/migration/immediate/review',
+        builder: (_, _) => const Text('immediate-review-route'),
       ),
       GoRoute(
         path: '/migration/intro',

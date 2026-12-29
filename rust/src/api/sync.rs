@@ -132,6 +132,10 @@ pub enum ApiWalletErrorCode {
     PaymentLinkBatchLedgerSapling,
     /// A Gift Card group too large for a Ledger to sign.
     PaymentLinkBatchLedgerTooLarge,
+    /// A Gift Card group spending Sapling funds Vizor Vault does not sign.
+    PaymentLinkBatchVaultSapling,
+    /// A Gift Card group too large for one Vizor Vault request.
+    PaymentLinkBatchVaultTooLarge,
     /// A payment into Sapling after NU8, which consensus refuses. Retrying
     /// cannot help; the recipient needs another address.
     SaplingDepositAfterNu8,
@@ -207,6 +211,12 @@ impl From<WalletFailure> for ApiWalletError {
                 }
                 Some(FailureCode::PaymentLinkBatchLedgerTooLarge) => {
                     ApiWalletErrorCode::PaymentLinkBatchLedgerTooLarge
+                }
+                Some(FailureCode::PaymentLinkBatchVaultSapling) => {
+                    ApiWalletErrorCode::PaymentLinkBatchVaultSapling
+                }
+                Some(FailureCode::PaymentLinkBatchVaultTooLarge) => {
+                    ApiWalletErrorCode::PaymentLinkBatchVaultTooLarge
                 }
                 Some(FailureCode::QuantumSafeSignerLimit(_)) => {
                     ApiWalletErrorCode::QuantumSafeSignerLimit
@@ -900,6 +910,7 @@ pub enum WalletBalanceAvailability {
     Available,
     SummaryUnavailable,
     AccountUnavailable,
+    ShieldedRecoveryRequired,
 }
 
 /// What the transparent fields of a [`WalletBalance`] represent.
@@ -957,6 +968,8 @@ pub enum PaymentCheck {
     /// The last successful filter check covered the preceding scan.
     /// A new check is needed before settling this block.
     FilterRefresh,
+    /// No pending lookup. Retry the verified publication gap even at an unchanged tip.
+    FilterBehind,
 }
 
 pub struct WalletBalance {
@@ -1076,7 +1089,9 @@ pub struct AddressValidationResult {
 
 // ======================== Panic Guard ========================
 
-fn catch<T, E: From<String>>(f: impl FnOnce() -> Result<T, E> + panic::UnwindSafe) -> Result<T, E> {
+pub(super) fn catch<T, E: From<String>>(
+    f: impl FnOnce() -> Result<T, E> + panic::UnwindSafe,
+) -> Result<T, E> {
     match panic::catch_unwind(f) {
         Ok(result) => result,
         Err(e) => Err(super::panic_message(e.as_ref()).into()),
@@ -1286,6 +1301,9 @@ pub fn get_balance(
             wallet_sync::WalletBalanceAvailability::AccountUnavailable => {
                 WalletBalanceAvailability::AccountUnavailable
             }
+            wallet_sync::WalletBalanceAvailability::ShieldedRecoveryRequired => {
+                WalletBalanceAvailability::ShieldedRecoveryRequired
+            }
         };
         let transparent_authority = match b.transparent_authority {
             wallet_sync::TransparentBalanceAuthority::Current => {
@@ -1339,6 +1357,7 @@ pub fn get_balance(
                 pending_spendable.swap_filter.map(|status| match status {
                     FilterStatus::Trailing => PaymentCheck::FilterLag,
                     FilterStatus::Refreshing => PaymentCheck::FilterRefresh,
+                    FilterStatus::Behind => PaymentCheck::FilterBehind,
                 })
             },
             vault_home,
@@ -1776,6 +1795,24 @@ pub struct StoreAndBroadcastPcztsResult {
     pub message: Option<String>,
     /// `message` as sentences; see [`BroadcastNotice`].
     pub notices: Vec<BroadcastNotice>,
+    /// For stored Quantum-Safe payments, distinguishes rejection from an unknown result.
+    pub broadcast_failure_kind: Option<String>,
+    pub frozen_pool: Option<String>,
+}
+
+impl From<wallet_sync::StoreAndBroadcastPcztsResult> for StoreAndBroadcastPcztsResult {
+    fn from(result: wallet_sync::StoreAndBroadcastPcztsResult) -> Self {
+        Self {
+            txids: result.txids,
+            status: result.status,
+            broadcasted_count: result.broadcasted_count,
+            total_count: result.total_count,
+            message: result.message,
+            notices: api_broadcast_notices(result.notices),
+            broadcast_failure_kind: result.broadcast_failure_kind,
+            frozen_pool: result.frozen_pool,
+        }
+    }
 }
 
 pub struct SendMaxEstimateResult {
@@ -3802,6 +3839,26 @@ pub fn get_ledger_shielding_progress(
     })
 }
 
+/// Reserve the transparent inputs for prepare_vault_payment.
+pub fn propose_vault_shield(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    send_flow_id: String,
+) -> Result<u64, ApiWalletError> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        rt.block_on(wallet_sync::propose_vault_shield(
+            &db_path,
+            network,
+            &account_uuid,
+            &send_flow_id,
+        ))
+        .map_err(Into::into)
+    })
+}
+
 /// Create a height-appropriate transparent-shielding PCZT for hardware accounts.
 pub fn create_shield_transparent_pczt(
     db_path: String,
@@ -4700,14 +4757,7 @@ pub async fn store_and_broadcast_signed_pczts_for_proposal(
         output_params_path.as_deref(),
     )
     .await?;
-    Ok(StoreAndBroadcastPcztsResult {
-        txids: result.txids,
-        status: result.status,
-        broadcasted_count: result.broadcasted_count,
-        total_count: result.total_count,
-        message: result.message,
-        notices: api_broadcast_notices(result.notices),
-    })
+    Ok(result.into())
 }
 
 /// Apply a compact Keystone batch response to wallet-owned proof PCZTs,
@@ -4772,14 +4822,7 @@ pub async fn store_and_broadcast_pczts_with_keystone_signatures_for_proposal(
         output_params_path.as_deref(),
     )
     .await?;
-    Ok(StoreAndBroadcastPcztsResult {
-        txids: result.txids,
-        status: result.status,
-        broadcasted_count: result.broadcasted_count,
-        total_count: result.total_count,
-        message: result.message,
-        notices: api_broadcast_notices(result.notices),
-    })
+    Ok(result.into())
 }
 
 /// Computes the stable transaction ID before a finalized PCZT crosses the
@@ -4865,6 +4908,12 @@ pub fn get_payment_link_spend_evidence(
 /// Durable signed or submitted transactions are retained for recovery.
 pub fn shutdown_signing_reservations() -> Result<(), String> {
     wallet_sync::shutdown_signing_reservations()
+}
+
+/// In-memory only. No wallet read or network request on the UI thread.
+#[frb(sync)]
+pub fn transparent_recovery_retry_delay_ms(db_path: String) -> Option<u32> {
+    sync_engine::transparent_ledger::retry_delay_ms(&db_path, std::time::Instant::now())
 }
 
 /// Durable pending work, including obligations that cannot currently be retried.

@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
-import 'package:zcash_wallet/src/features/keystone/widgets/keystone_signing_modal.dart';
+import 'package:zcash_wallet/src/features/airgapped_signing/widgets/airgapped_signing_modal.dart';
 import 'package:zcash_wallet/src/features/send/services/note_consolidation_service.dart';
 import 'package:zcash_wallet/src/features/send/widgets/consolidate_notes_dialog.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
@@ -429,7 +429,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
       await tester.pump();
       await tester.pump();
-      expect(find.byType(KeystoneSigningModal), findsOneWidget);
+      expect(find.byType(AirgappedSigningModal), findsOneWidget);
       expect(find.text('Sign 2 consolidation transactions'), findsOneWidget);
       expect(find.text('32 notes · 0.0016 ZEC fee'), findsOneWidget);
       expect(provedIds, ['req-1']);

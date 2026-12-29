@@ -677,6 +677,109 @@ fn immediate_migration_plan_ignores_zero_value_orchard_notes() {
 }
 
 #[test]
+fn immediate_migration_batches_software_keystone_and_ledger_inputs() {
+    use super::super::{pczt, tx_limits, vault_send::tests::fund_orchard_account};
+    use crate::wallet::{
+        keys::HardwareSignerKind::{Keystone, Ledger},
+        keystone, ledger,
+    };
+
+    let network = WalletNetwork::Test;
+    for (signer, expected) in [(None, 63), (Some(Keystone), 28), (Some(Ledger), 32)] {
+        assert_eq!(
+            tx_limits::immediate_orchard_input_limit(false, signer),
+            expected
+        );
+        assert_eq!(
+            tx_limits::immediate_orchard_input_limit(true, signer),
+            expected.min(31)
+        );
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        // Smallest first, with dust below the marginal fee.
+        let mut values = vec![1, 500_000];
+        values.extend(std::iter::repeat_n(1_000_000, expected));
+        let uuid = fund_orchard_account(path, signer, &values);
+        let review = || {
+            get_orchard_migration_immediate_plan(path, network, &uuid)
+                .unwrap()
+                .unwrap()
+        };
+        let plan = review();
+        assert_eq!(plan.input_note_count as usize, expected);
+        assert_eq!(plan.total_input_zatoshi, expected as u64 * 1_000_000);
+        let built = build_orchard_migration_immediate_pczt(path, network, &uuid, plan).unwrap();
+        assert_eq!(built.orchard_spend_action_indices.len(), expected);
+        assert_eq!(
+            built.fee_zatoshi + built.migrated_zatoshi,
+            plan.total_input_zatoshi
+        );
+        match signer {
+            Some(Keystone) => {
+                let id = new_keystone_migration_request_id("immediate");
+                let message = keystone::ZcashBatchMessageInput {
+                    id: format!("{id}-transaction"),
+                    pczt_bytes: pczt::redact_pczt_for_batch_signer(&built.base_pczt).unwrap(),
+                    expected_signature_count: plan.input_note_count,
+                };
+                assert_eq!(
+                    keystone::zcash_sign_batch_round_message_counts(&id, &[message], 1).unwrap(),
+                    [1]
+                );
+            }
+            Some(Ledger) => {
+                let bytes = pczt::redact_pczt_for_signer(&built.base_pczt).unwrap();
+                ledger::build_pczt_signing_plan(&bytes, ledger::LedgerAppSupport::NEWEST).unwrap();
+            }
+            None => {}
+            _ => unreachable!(),
+        }
+        let remainder = review();
+        // The one-zatoshi note replaces padding in this two-input batch.
+        assert_eq!(remainder.total_input_zatoshi, 500_001);
+        assert_eq!(remainder.input_note_count, 2);
+        let phase = |spendable, pending| {
+            migration::migration_status(
+                path,
+                network,
+                &uuid,
+                remainder.total_input_zatoshi,
+                0,
+                spendable,
+                pending,
+            )
+            .unwrap()
+            .phase
+        };
+        // The first batch's Ironwood can be pending, spendable or already spent.
+        let output = plan.migrated_zatoshi;
+        assert_eq!(
+            [(0, output), (output, 0), (0, 0)].map(|(s, p)| phase(s, p)),
+            [migration::PHASE_READY_IMMEDIATE; 3]
+        );
+        let last = build_orchard_migration_immediate_pczt(path, network, &uuid, remainder).unwrap();
+        assert!(get_orchard_migration_immediate_plan(path, network, &uuid)
+            .unwrap()
+            .is_none());
+        // A stale balance cannot make a locked remainder actionable.
+        assert_eq!(phase(0, 0), migration::PHASE_NO_ORCHARD_FUNDS);
+        assert_eq!(
+            phase(0, output),
+            migration::PHASE_WAITING_FOR_IRONWOOD_SPENDABILITY
+        );
+        drop(last);
+        assert!(
+            build_orchard_migration_immediate_pczt(path, network, &uuid, plan)
+                .err()
+                .unwrap()
+                .contains("plan changed")
+        );
+        drop(built);
+        assert_eq!(review(), plan);
+    }
+}
+
+#[test]
 fn migration_anchor_uses_latest_checkpoint_before_an_empty_bucket_boundary() {
     let checkpoints = [5_318, 5_450, 5_460, 5_500];
 
@@ -5018,19 +5121,19 @@ fn gift_card_ledger_preflight_counts_pool_actions_at_the_consensus_version() {
     use zcash_protocol::consensus::BranchId;
 
     assert_eq!(
-        super::payment_link_ledger_action_count(BranchId::Nu6_3, ValuePool::Orchard, 1, 31),
+        super::payment_link_action_count(BranchId::Nu6_3, ValuePool::Orchard, 1, 31),
         Ok(32),
     );
     assert_eq!(
-        super::payment_link_ledger_action_count(BranchId::Nu6_3, ValuePool::Orchard, 2, 31),
+        super::payment_link_action_count(BranchId::Nu6_3, ValuePool::Orchard, 2, 31),
         Ok(33),
     );
     assert_eq!(
-        super::payment_link_ledger_action_count(BranchId::Nu6_2, ValuePool::Orchard, 2, 31),
+        super::payment_link_action_count(BranchId::Nu6_2, ValuePool::Orchard, 2, 31),
         Ok(31),
     );
     assert_eq!(
-        super::payment_link_ledger_action_count(BranchId::Nu6_3, ValuePool::Ironwood, 1, 31),
+        super::payment_link_action_count(BranchId::Nu6_3, ValuePool::Ironwood, 1, 31),
         Ok(31),
     );
 }
@@ -5236,13 +5339,18 @@ fn gift_card_batch_rejects_more_than_one_funding_transaction_for_every_signer() 
         None,
         Some(HardwareSignerKind::Keystone),
         Some(HardwareSignerKind::Ledger),
+        Some(HardwareSignerKind::Vault),
     ] {
         assert_eq!(
             validate_batch(&two_steps, signer).unwrap_err(),
             "This group can’t be funded in one transaction. \
              Try fewer cards or a smaller amount per card."
         );
-        assert_eq!(validate_batch(&first, signer), Ok(()));
+        // Vault signs only on public networks from NU6.3, so its single
+        // step is checked by the `vault_send` Gift Card tests instead.
+        if signer != Some(HardwareSignerKind::Vault) {
+            assert_eq!(validate_batch(&first, signer), Ok(()));
+        }
     }
 }
 
@@ -5270,55 +5378,43 @@ fn gift_card_batch_hardware_signers_reject_sapling_inputs() {
         "This group would spend older Sapling funds, which your Ledger can’t sign. \
          Try fewer cards or a smaller amount per card."
     );
-}
-
-#[test]
-fn gift_card_batch_keystone_counts_orchard_and_ironwood_signatures() {
-    use crate::wallet::keys::HardwareSignerKind::Keystone;
-
     assert_eq!(
-        validate_batch(
-            &fabricated_batch_step(2, batch_orchard_inputs(96), 1),
-            Some(Keystone)
-        ),
-        Ok(())
-    );
-    let mixed = BatchInputs {
-        orchard: 50,
-        ironwood: 47,
-        ..BatchInputs::default()
-    };
-    for inputs in [batch_orchard_inputs(97), mixed] {
-        assert_eq!(
-            validate_batch(&fabricated_batch_step(2, inputs, 1), Some(Keystone)).unwrap_err(),
-            "This group needs more inputs than your Keystone can sign at once. \
-             Try fewer cards or a smaller amount per card."
-        );
-    }
-}
-
-#[test]
-fn gift_card_batch_ledger_limits_orchard_actions() {
-    use crate::wallet::keys::HardwareSignerKind::Ledger;
-
-    // Four displayed payments plus unreviewed change fit beside 32 spends.
-    // The action budget and the device-review budget are independent.
-    assert_eq!(
-        validate_batch(
-            &fabricated_batch_step(4, batch_orchard_inputs(32), 1),
-            Some(Ledger)
-        ),
-        Ok(())
-    );
-    assert_eq!(
-        validate_batch(
-            &fabricated_batch_step(4, batch_orchard_inputs(33), 1),
-            Some(Ledger)
-        )
-        .unwrap_err(),
-        "This group is too large for your Ledger to sign. \
+        validate_batch(&sapling, Some(HardwareSignerKind::Vault)).unwrap_err(),
+        "This group would spend older Sapling funds, which Vizor Vault can’t sign in a group. \
          Try fewer cards or a smaller amount per card."
     );
+}
+
+/// Vault's own limits, not the Wallet's, decide which groups it signs: the
+/// counts of the step meet `SpendPolicy::check_shape` and
+/// `CompactSignerView::fit_one_request` from the vendored SDK.
+#[test]
+fn gift_card_batch_vault_counts_meet_the_sdk_limits() {
+    use vault_core::spend::PROVISIONAL_MAX_REQUIRED_SIGNATURES as MAX_SIGNATURES;
+
+    let admits = |cards: u32, inputs: usize| {
+        let proposal = fabricated_batch_step(cards, batch_orchard_inputs(inputs), 1);
+        let branch = consensus::BranchId::for_height(
+            &WalletNetwork::Regtest,
+            BlockHeight::from(proposal.min_target_height()),
+        );
+        let (shape, view) = vault_payment_link_batch_counts(&proposal, branch).unwrap();
+        crate::wallet::vault::signing::policy::admits_one_payment(
+            vault_protocol::NetworkId::Testnet,
+            vault_core::SupportedConsensusBranch::latest(),
+            shape,
+            view,
+        )
+    };
+    // The largest group, funded from as many notes as Vault signs for.
+    assert!(admits(PAYMENT_LINK_BATCH_MAX_CARDS as u32, MAX_SIGNATURES));
+    // One more note is one more signature, and an action past the pool's.
+    assert!(!admits(
+        PAYMENT_LINK_BATCH_MAX_CARDS as u32,
+        MAX_SIGNATURES + 1
+    ));
+    // Spends alone can fill the request.
+    assert!(!admits(2, MAX_SIGNATURES + 1));
 }
 
 /// Records the status observations actually sent.

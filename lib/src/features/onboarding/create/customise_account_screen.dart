@@ -25,6 +25,7 @@ import '../import/import_split_view.dart';
 import '../keystone/keystone_onboarding_flow.dart';
 import '../ledger/ledger_connect_screen.dart';
 import '../shared/customise_account_mutation.dart';
+import '../shared/onboarding_chrome.dart' show OnboardingPaneChrome;
 import '../shared/onboarding_error_messages.dart';
 import '../shared/onboarding_flow_args.dart';
 import '../shared/account_persona_draft.dart';
@@ -127,6 +128,8 @@ class _CustomiseAccountScreenState
     _persona = AccountPersonaDraft(
       random: widget.random,
       initialPersona: widget.initialPersona ?? widget.args?.setupArgs.persona,
+      initialName:
+          widget.args?.setupArgs.vaultAccountDraft?.suggestedAccountName,
     );
   }
 
@@ -198,6 +201,7 @@ class _CustomiseAccountScreenState
             _requiresSetupRecovery || _isInterruptedSetup(e);
         _submitError = OnboardingSubmitError.fromError(
           e,
+          vaultAccount: widget.args?.flow == SetPasswordFlow.importVault,
           requiresRecovery: _requiresSetupRecovery,
         );
       });
@@ -350,6 +354,10 @@ class _CustomiseAccountScreenState
             context,
             KeystoneOnboardingStep.setPassword.routePath,
           ),
+          SetPasswordFlow.importVault => desktopImportLocation(
+            context,
+            args.setupArgs.desktopPasswordRoutePath,
+          ),
           SetPasswordFlow.importWalletLink => throw StateError(
             'Wallet Link does not use account customisation.',
           ),
@@ -369,6 +377,8 @@ class _CustomiseAccountScreenState
           ImportOnboardingStep.walletBirthdayHeight.label(context.l10n),
         SetPasswordFlow.importKeystone =>
           KeystoneOnboardingStep.walletBirthdayHeight.label(context.l10n),
+        SetPasswordFlow.importVault =>
+          context.l10n.onboardingStepWalletBirthdayHeight,
         SetPasswordFlow.importWalletLink => throw StateError(
           'Wallet Link does not use account customisation.',
         ),
@@ -445,6 +455,13 @@ class _CustomiseAccountScreenState
         overlay: profilePictureOverlay,
         child: _buildContent(),
       ),
+      SetPasswordFlow.importVault => OnboardingPaneChrome(
+        backTarget: (_isSubmitting || _requiresSetupRecovery)
+            ? null
+            : _backTarget,
+        overlay: profilePictureOverlay,
+        child: _buildContent(),
+      ),
       SetPasswordFlow.importWalletLink => throw StateError(
         'Wallet Link does not use account customisation.',
       ),
@@ -453,6 +470,7 @@ class _CustomiseAccountScreenState
   }
 
   Widget _buildContent() => _CustomiseAccountContent(
+    vaultAccount: widget.args?.flow == SetPasswordFlow.importVault,
     nameController: _persona.nameController,
     profilePictureId: _persona.profilePictureId,
     nameMessage: _nameMessage,
@@ -474,6 +492,7 @@ class _CustomiseAccountScreenState
 
 class _CustomiseAccountContent extends StatelessWidget {
   const _CustomiseAccountContent({
+    required this.vaultAccount,
     required this.nameController,
     required this.profilePictureId,
     required this.nameMessage,
@@ -491,6 +510,7 @@ class _CustomiseAccountContent extends StatelessWidget {
   final String profilePictureId;
   final String? nameMessage;
   final _FinishPhase finishPhase;
+  final bool vaultAccount;
   final bool canFinish;
   final bool continueToSecurity;
   final bool requiresSetupRecovery;
@@ -515,9 +535,12 @@ class _CustomiseAccountContent extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const _CustomiseAccountTitle(),
+                    _CustomiseAccountTitle(vaultAccount: vaultAccount),
                     const SizedBox(height: _sectionGap),
                     _AccountProfileCard(
+                      nameLabel: vaultAccount
+                          ? context.l10n.vaultNameInVizor
+                          : context.l10n.accountNameLabel,
                       nameController: nameController,
                       profilePictureId: profilePictureId,
                       message: nameMessage,
@@ -547,7 +570,9 @@ class _CustomiseAccountContent extends StatelessWidget {
                       : context.l10n.onboardingFinishSetup,
                 _FinishPhase.stoppingSync => context.l10n.onboardingStopSyncing,
                 _FinishPhase.creatingWallet =>
-                  context.l10n.onboardingCreatingWallet,
+                  vaultAccount
+                      ? context.l10n.vaultConnectingAccount
+                      : context.l10n.onboardingCreatingWallet,
                 _FinishPhase.recoveringSetup =>
                   context.l10n.onboardingRecoveringWallet,
               }),
@@ -560,7 +585,8 @@ class _CustomiseAccountContent extends StatelessWidget {
 }
 
 class _CustomiseAccountTitle extends StatelessWidget {
-  const _CustomiseAccountTitle();
+  const _CustomiseAccountTitle({required this.vaultAccount});
+  final bool vaultAccount;
 
   @override
   Widget build(BuildContext context) {
@@ -570,7 +596,9 @@ class _CustomiseAccountTitle extends StatelessWidget {
         FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
-            context.l10n.commonCustomiseAccount,
+            vaultAccount
+                ? context.l10n.vaultNameThisAccountInVizor
+                : context.l10n.commonCustomiseAccount,
             textAlign: TextAlign.center,
             style: AppTypography.displayLarge.copyWith(
               color: colors.text.accent,
@@ -581,7 +609,9 @@ class _CustomiseAccountTitle extends StatelessWidget {
         SizedBox(
           width: 308,
           child: Text(
-            context.l10n.onboardingCustomiseAccountSubtitle,
+            vaultAccount
+                ? context.l10n.vaultChooseANameAndPictureForThis
+                : context.l10n.onboardingCustomiseAccountSubtitle,
             textAlign: TextAlign.center,
             style: AppTypography.bodyMediumStrong.copyWith(
               color: colors.text.accent,
@@ -595,6 +625,7 @@ class _CustomiseAccountTitle extends StatelessWidget {
 
 class _AccountProfileCard extends StatelessWidget {
   const _AccountProfileCard({
+    required this.nameLabel,
     required this.nameController,
     required this.profilePictureId,
     required this.message,
@@ -606,6 +637,7 @@ class _AccountProfileCard extends StatelessWidget {
   });
 
   final TextEditingController nameController;
+  final String nameLabel;
   final String profilePictureId;
   final String? message;
   final bool enabled;
@@ -646,7 +678,7 @@ class _AccountProfileCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        context.l10n.accountNameLabel,
+                        nameLabel,
                         style: AppTypography.labelLarge.copyWith(
                           color: cardTextColor.withValues(alpha: 0.5),
                           fontWeight: FontWeight.w400,

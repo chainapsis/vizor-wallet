@@ -3,23 +3,46 @@ import '../../core/l10n/l10n.dart';
 
 const kWalletPirPingInterval = Duration(seconds: 10);
 
-enum WalletPirPingStatus { checking, available, unavailable }
+enum WalletPirPingStatus {
+  checking,
+  available,
+  unavailable,
+  incompatible,
+  stale,
+}
 
 class WalletPirPingSample {
   const WalletPirPingSample.checking()
     : status = WalletPirPingStatus.checking,
-      latency = null;
-  const WalletPirPingSample.available(Duration value)
+      latency = null,
+      heights = const [];
+  const WalletPirPingSample.available(Duration value, {this.heights = const []})
     : status = WalletPirPingStatus.available,
       latency = value;
   const WalletPirPingSample.unavailable()
     : status = WalletPirPingStatus.unavailable,
-      latency = null;
+      latency = null,
+      heights = const [];
+
+  const WalletPirPingSample.incompatible()
+    : status = WalletPirPingStatus.incompatible,
+      latency = null,
+      heights = const [];
+  const WalletPirPingSample.stale()
+    : status = WalletPirPingStatus.stale,
+      latency = null,
+      heights = const [];
+
+  // Enhance, Status and Receiver publish independently. Compare like with like.
+  final List<int> heights;
+  bool get usable => status == WalletPirPingStatus.available;
 
   final WalletPirPingStatus status;
   final Duration? latency;
 
   String label(AppLocalizations l10n) => switch (status) {
+    WalletPirPingStatus.incompatible => l10n.settingsPirIncompatible,
+    WalletPirPingStatus.stale => l10n.settingsPirOutdated,
     WalletPirPingStatus.checking => l10n.commonChecking,
     WalletPirPingStatus.available => '${latency!.inMilliseconds}ms',
     WalletPirPingStatus.unavailable => l10n.endpointLatencyUnavailable,
@@ -117,9 +140,14 @@ class WalletPirLatencyMonitor {
     }
     onChanged();
     try {
-      await Future.wait([
-        for (final url in targets) _measure(url, generation, cancel.future),
-      ]);
+      final queue = targets.iterator;
+      Future<void> worker() async {
+        while (generation == _generation && queue.moveNext()) {
+          await _measure(queue.current, generation, cancel.future);
+        }
+      }
+
+      await Future.wait([worker(), worker()]);
     } finally {
       if (generation == _generation) _inFlight = false;
     }

@@ -126,8 +126,8 @@ Future<SwapStatusRecord> observeSwapStatus({
 );
 
 /// Stops the network worker. Durable manual and automatic progress remains resumable.
-void cancelSwapRecovery() =>
-    RustLib.instance.api.crateApiOneTimeIvkCancelSwapRecovery();
+void cancelSwapRecovery({required bool accountSwitch}) => RustLib.instance.api
+    .crateApiOneTimeIvkCancelSwapRecovery(accountSwitch: accountSwitch);
 
 /// The cancellation generation to pass to the next [`run_swap_recovery`],
 /// [`run_swap_filter_step`] or [`check_swap_history`]. Read it synchronously before the
@@ -165,7 +165,7 @@ Future<SwapFilterStep> runSwapFilterStep({
 );
 
 /// Starts or resumes an explicit PIR search of every address the wallet has enrolled, on
-/// every software account whatever NEAR swap privacy says, and returns its round. Its
+/// every eligible account whatever NEAR swap privacy says, and returns its round. Its
 /// jobs start on every account or none. A new check first forgets earlier answers, so
 /// every address is read again from its history start, while a paused one resumes. Refunds require known funding memos, so a refund
 /// funded before the wallet birthday is found only after restoring with an earlier
@@ -471,7 +471,7 @@ class SwapRecoveryRound {
           rescan == other.rescan;
 }
 
-/// Private swap recovery state across the software accounts, read without network
+/// Private swap recovery state across the eligible accounts, read without network
 /// access (see `one_time_ivk::recovery_status`). The work and history fields cover only
 /// accounts in the set rounds cover (see `one_time_ivk::in_set`).
 class SwapRecoveryStatus {
@@ -481,7 +481,7 @@ class SwapRecoveryStatus {
   /// (see `RecoveryStatus::round_due`).
   final bool roundDue;
 
-  /// Found payments on any software account wait for ordinary sync, or a rescan it
+  /// Found payments on any eligible account wait for ordinary sync, or a rescan it
   /// queued, to admit them, so the app should start sync.
   final bool awaitingAdmission;
 

@@ -79,6 +79,30 @@ void main() {
       networkUpgradeHoldText(testL10n),
     );
   });
+
+  // Drift item 15: the Vault shield's StoreAndBroadcastPcztsResult takes the
+  // same copy as Keystone's, upgrade hold included.
+  test('a Vault shield the upgrade expired shows the hold copy', () {
+    const result = rust_sync.StoreAndBroadcastPcztsResult(
+      txids: 'txid',
+      status: 'expired',
+      broadcastedCount: 0,
+      totalCount: 1,
+      message:
+          "Transactions can't be sent this close to the network upgrade. "
+          'Try again after it activates.',
+      notices: [],
+    );
+    expect(
+      shieldBroadcastStatusMessage(
+        testL10n,
+        status: result.status,
+        message: result.message,
+        notices: result.notices,
+      ),
+      networkUpgradeHoldText(testL10n),
+    );
+  });
 }
 
 rust_sync.ShieldTransparentResult _shieldResult({required String status}) {

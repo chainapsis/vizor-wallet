@@ -1,23 +1,33 @@
 import 'dart:ui' show SemanticsAction, Size;
 
-import 'package:flutter/material.dart' show MaterialApp;
-import 'package:flutter/widgets.dart' show Text, ValueKey, Widget;
+import 'package:flutter/material.dart' show MaterialApp, ThemeMode;
+import 'package:flutter/widgets.dart'
+    show RepaintBoundary, Text, ValueKey, Widget;
+import '../../support/vault_ui_capture.dart';
+import '../../figma_compare/figma_compare_font_loader.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
 import 'package:zcash_wallet/src/features/onboarding/import/desktop_hardware_selection_screen.dart';
 import 'package:zcash_wallet/src/features/onboarding/import/desktop_import_method_selection_screen.dart';
+import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   for (final screen in [
     (
       location: '/import/method',
       labels: {
         'desktop_import_secret_passphrase_card':
             'Import secret passphrase\nVizor or any other Zcash wallet',
+        'desktop_import_vault_card':
+            'Connect Vizor Vault\nKeys stay on another phone.',
         'desktop_import_hardware_card':
             'Connect hardware wallet\nLedger or Keystone wallet',
       },
@@ -35,6 +45,7 @@ void main() {
     testWidgets('${screen.location} announces each card label once', (
       tester,
     ) async {
+      SharedPreferences.setMockInitialValues({'vizor_vault_beta': true});
       final semantics = tester.ensureSemantics();
       try {
         await _setDesktopViewport(tester);
@@ -44,6 +55,7 @@ void main() {
             capability: const LedgerCapability.supported(),
           ),
         );
+        await tester.pumpAndSettle();
         for (final card in screen.labels.entries) {
           final node = tester.getSemantics(find.byKey(ValueKey(card.key)));
           final data = node.getSemanticsData();
@@ -57,7 +69,32 @@ void main() {
     });
   }
 
-  testWidgets('desktop import picker renders the two supported methods', (
+  testWidgets('Vault import picker layout', (tester) async {
+    SharedPreferences.setMockInitialValues({'vizor_vault_beta': true});
+    await loadFigmaCompareFonts();
+    await _setDesktopViewport(tester);
+    const boundary = ValueKey('desktop-picker');
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: boundary,
+        child: _harness(
+          initialLocation: '/import/method',
+          capability: const LedgerCapability.supported(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Import secret passphrase'), findsOneWidget);
+    await saveVaultUiCapture(tester, find.byKey(boundary), 'desktop-picker');
+    await tester.tap(
+      find.byKey(const ValueKey('desktop_import_hardware_card')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Connect Keystone'), findsOneWidget);
+    await saveVaultUiCapture(tester, find.byKey(boundary), 'desktop-hardware');
+  });
+
+  testWidgets('desktop import picker renders supported methods', (
     tester,
   ) async {
     await _setDesktopViewport(tester);
@@ -69,6 +106,10 @@ void main() {
     );
     await tester.pump();
 
+    expect(
+      find.byKey(const ValueKey('desktop_import_vault_card')),
+      findsNothing,
+    );
     expect(find.text('Import Account\nto Vizor'), findsOneWidget);
     expect(find.text('Select the method you want.'), findsOneWidget);
     expect(find.text('Import secret passphrase'), findsOneWidget);
@@ -153,6 +194,82 @@ void main() {
     expect(find.text('add account destination'), findsOneWidget);
   });
 
+  testWidgets('regtest import skips Vault and keeps hardware', (tester) async {
+    SharedPreferences.setMockInitialValues({'vizor_vault_beta': true});
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(
+        initialLocation: '/import/method',
+        capability: const LedgerCapability.supported(),
+        network: 'regtest',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('desktop_import_vault_card')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('desktop_import_hardware_card')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+    'desktop import picker exposes Vizor Vault on both public networks and '
+    'preserves its import-method return entry',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({'vizor_vault_beta': true});
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          initialLocation: '/import/method?from=add-account',
+          capability: const LedgerCapability.supported(),
+          network: 'test',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Connect Vizor Vault'), findsOneWidget);
+      expect(find.text('Keys stay on another phone.'), findsOneWidget);
+      final passphrase = find.byKey(
+        const ValueKey('desktop_import_secret_passphrase_card'),
+      );
+      final vault = find.byKey(const ValueKey('desktop_import_vault_card'));
+      final hardware = find.byKey(
+        const ValueKey('desktop_import_hardware_card'),
+      );
+      expect(
+        tester.getBottomLeft(passphrase).dy,
+        lessThan(tester.getTopLeft(vault).dy),
+      );
+      expect(
+        tester.getBottomLeft(vault).dy,
+        lessThan(tester.getTopLeft(hardware).dy),
+      );
+      await tester.tap(vault);
+      await tester.pumpAndSettle();
+      final destination = GoRouterState.of(
+        tester.element(find.text('vault destination')),
+      ).uri;
+      expect(destination.path, '/onboarding/vault/intro');
+      expect(destination.queryParameters['entry'], 'import-method');
+      expect(destination.queryParameters['from'], 'add-account');
+
+      await tester.pumpWidget(
+        _harness(
+          initialLocation: '/import/method',
+          capability: const LedgerCapability.supported(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('desktop_import_vault_card')),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets('desktop hardware picker routes supported devices', (
     tester,
   ) async {
@@ -208,6 +325,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Import Account\nto Vizor'), findsOneWidget);
   });
+
+  testWidgets('desktop hardware picker keeps only device entries', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(
+        initialLocation: '/import/hardware?from=gift',
+        capability: const LedgerCapability.supported(),
+        network: 'test',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Connect Vizor Vault'), findsNothing);
+    expect(find.text('Connect Keystone'), findsOneWidget);
+    expect(find.text('Connect Ledger'), findsOneWidget);
+  });
 }
 
 Future<void> _setDesktopViewport(WidgetTester tester) async {
@@ -218,6 +352,7 @@ Future<void> _setDesktopViewport(WidgetTester tester) async {
 Widget _harness({
   required String initialLocation,
   required LedgerCapability capability,
+  String network = 'main',
 }) {
   final router = GoRouter(
     initialLocation: initialLocation,
@@ -246,11 +381,15 @@ Widget _harness({
       ),
       GoRoute(
         path: '/import/hardware',
-        builder: (_, state) => DesktopHardwareSelectionScreen(
-          backRoute: state.uri.queryParameters['from'] == 'add-account'
-              ? '/import/method?from=add-account'
-              : '/import/method',
-        ),
+        builder: (_, state) {
+          final from = state.uri.queryParameters['from'];
+          return DesktopHardwareSelectionScreen(
+            deviceBackRoute: state.uri.toString(),
+            backRoute: from == null
+                ? '/import/method'
+                : '/import/method?from=$from',
+          );
+        },
       ),
       GoRoute(
         path: '/onboarding/keystone',
@@ -260,16 +399,37 @@ Widget _harness({
         path: '/onboarding/ledger',
         builder: (_, _) => const Text('ledger destination'),
       ),
+      GoRoute(
+        path: '/onboarding/vault/intro',
+        builder: (_, _) => const Text('vault destination'),
+      ),
     ],
   );
   addTearDown(router.dispose);
 
   return ProviderScope(
-    overrides: [ledgerStaticCapabilityProvider.overrideWithValue(capability)],
+    overrides: [
+      appBootstrapProvider.overrideWithValue(_bootstrap(network)),
+      ledgerStaticCapabilityProvider.overrideWithValue(capability),
+    ],
     child: MaterialApp.router(
+      debugShowCheckedModeBanner: false,
       localizationsDelegates: appLocalizationsDelegates,
       routerConfig: router,
       builder: (_, child) => AppTheme(data: AppThemeData.light, child: child!),
     ),
   );
 }
+
+AppBootstrapState _bootstrap(String network) => AppBootstrapState(
+  initialLocation: '/welcome',
+  initialAccountState: AccountState(),
+  initialSyncSnapshot: AppSyncSnapshot.empty,
+  network: network,
+  rpcEndpointConfig: defaultRpcEndpointConfig(network),
+  themeMode: ThemeMode.system,
+  privacyModeEnabled: false,
+  isPasswordConfigured: false,
+  isUnlocked: false,
+  passwordRotationRecoveryFailed: false,
+);

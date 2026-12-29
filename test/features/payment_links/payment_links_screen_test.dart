@@ -18,7 +18,7 @@ import 'package:zcash_wallet/src/core/widgets/app_back_link.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/core/widgets/app_modal_card.dart';
-import 'package:zcash_wallet/src/features/keystone/widgets/keystone_signing_modal.dart';
+import 'package:zcash_wallet/src/features/airgapped_signing/widgets/airgapped_signing_modal.dart';
 import 'package:zcash_wallet/src/features/payment_links/models/vizor_payment_link.dart';
 import 'package:zcash_wallet/src/features/payment_links/providers/payment_link_cards_provider.dart';
 import 'package:zcash_wallet/src/features/payment_links/providers/payment_link_intake_provider.dart';
@@ -2350,7 +2350,7 @@ void main() {
       expect(hardwareSigning.createdFromAccounts, ['hardware-account']);
       expect(hardwareSigning.createdArtworkIds, ['ruby']);
       expect(hardwareSigning.createdMessages, ['For Keystone']);
-      expect(find.byType(KeystoneSigningModal), findsOneWidget);
+      expect(find.byType(AirgappedSigningModal), findsOneWidget);
       expect(find.text('Sign gift card on Keystone'), findsOneWidget);
 
       await tester.tap(find.text('Cancel'));
@@ -2358,7 +2358,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(hardwareSigning.discardedDrafts, [BigInt.one]);
-      expect(find.byType(KeystoneSigningModal), findsNothing);
+      expect(find.byType(AirgappedSigningModal), findsNothing);
       expect(
         find.text('Card amount'),
         findsOneWidget,
@@ -2567,10 +2567,10 @@ void main() {
     await tester.tap(find.text('Create card'));
     await tester.pump();
 
-    expect(find.byType(KeystoneSigningModal), findsOneWidget);
+    expect(find.byType(AirgappedSigningModal), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pump();
-    expect(find.byType(KeystoneSigningModal), findsOneWidget);
+    expect(find.byType(AirgappedSigningModal), findsOneWidget);
     expect(find.text('Cancelling…'), findsOneWidget);
 
     createCompleter.complete(hardwareSigning.draft);
@@ -2578,7 +2578,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(hardwareSigning.discardedDrafts, [BigInt.one]);
-    expect(find.byType(KeystoneSigningModal), findsNothing);
+    expect(find.byType(AirgappedSigningModal), findsNothing);
   });
 
   testWidgets('account switch cancels an open Keystone Gift Card request', (
@@ -2612,13 +2612,13 @@ void main() {
     await tester.tap(find.text('Create card'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(KeystoneSigningModal), findsOneWidget);
+    expect(find.byType(AirgappedSigningModal), findsOneWidget);
 
     accountNotifier.setActiveAccount('account-2');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    expect(find.byType(KeystoneSigningModal), findsNothing);
+    expect(find.byType(AirgappedSigningModal), findsNothing);
     expect(hardwareSigning.discardedDrafts, [BigInt.one]);
     expect(
       find.byKey(const ValueKey('payment_link_amount_editor')),
