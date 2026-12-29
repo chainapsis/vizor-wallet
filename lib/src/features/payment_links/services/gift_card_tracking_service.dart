@@ -20,6 +20,8 @@ abstract interface class GiftCardTrackingBackend {
 /// transaction until it is mined and scanned.
 const giftCardConfirmingWindow = Duration(minutes: 3);
 
+const defaultGiftCardMinRefreshInterval = Duration(seconds: 30);
+
 /// One owner serializes registration, scans and deletion. Durable card records
 /// are the registration intents; an interrupted import is repaired idempotently.
 class GiftCardTrackingService {
@@ -29,6 +31,7 @@ class GiftCardTrackingService {
     required this.network,
     required this.allowed,
     required this.onState,
+    this.minRefreshInterval = defaultGiftCardMinRefreshInterval,
     DateTime Function()? now,
   }) : now = now ?? DateTime.now;
 
@@ -39,6 +42,7 @@ class GiftCardTrackingService {
   final void Function(bool checking, bool failed, Set<String> failedAddresses)
   onState;
   final DateTime Function() now;
+  final Duration minRefreshInterval;
   Future<void> _tail = Future.value();
   Future<void>? _refresh;
   int _epoch = 0;
@@ -124,7 +128,7 @@ class GiftCardTrackingService {
           if (!force &&
               _lastNetwork == currentNetwork &&
               _lastSync != null &&
-              now().difference(_lastSync!) < const Duration(seconds: 30)) {
+              now().difference(_lastSync!) < minRefreshInterval) {
             return;
           }
           onState(true, false, const {});

@@ -11,14 +11,21 @@ enum _ProxyMode { healthy, slowHeight, down }
 
 class RegtestLightwalletdProxy
     extends service_grpc.CompactTxStreamerServiceBase {
+  /// Default upstream lightwalletd port. The prebuilt E2E suite runner points
+  /// this at the active lane proxy so proxy-based tests work against dynamic
+  /// Zakura and Zebra containers.
+  static int defaultTargetPort = 9067;
+
   RegtestLightwalletdProxy({
     this.listenPort = 19068,
-    this.targetPort = 9067,
+    int? targetPort,
+    this.normalizeRegtestChainName = false,
     void Function(String message)? log,
-  }) : _log = log ?? ((_) {}),
+  }) : targetPort = targetPort ?? defaultTargetPort,
+       _log = log ?? ((_) {}),
        _channel = grpc.ClientChannel(
          '127.0.0.1',
-         port: targetPort,
+         port: targetPort ?? defaultTargetPort,
          options: const grpc.ChannelOptions(
            credentials: grpc.ChannelCredentials.insecure(),
          ),
@@ -28,6 +35,7 @@ class RegtestLightwalletdProxy
 
   final int listenPort;
   final int targetPort;
+  final bool normalizeRegtestChainName;
   final void Function(String message) _log;
   final grpc.ClientChannel _channel;
   late final service_grpc.CompactTxStreamerClient _client;
@@ -134,11 +142,19 @@ class RegtestLightwalletdProxy
 
   service.LightdInfo _withModeInfoHeight(service.LightdInfo info) {
     final slowHeight = _slowHeight;
-    if (_mode != _ProxyMode.slowHeight || slowHeight == null) return info;
+    final needsHeightClamp =
+        _mode == _ProxyMode.slowHeight && slowHeight != null;
+    final needsChainFix = normalizeRegtestChainName && info.chainName == 'test';
+    if (!needsHeightClamp && !needsChainFix) return info;
     final copy = info.deepCopy();
-    final height = Int64(slowHeight);
-    if (copy.blockHeight > height) copy.blockHeight = height;
-    if (copy.estimatedHeight > height) copy.estimatedHeight = height;
+    if (needsHeightClamp) {
+      final height = Int64(slowHeight);
+      if (copy.blockHeight > height) copy.blockHeight = height;
+      if (copy.estimatedHeight > height) copy.estimatedHeight = height;
+    }
+    if (needsChainFix) {
+      copy.chainName = 'regtest';
+    }
     return copy;
   }
 

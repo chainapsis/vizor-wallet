@@ -18,26 +18,28 @@ void main() {
 
   testWidgets(
     'creates a regtest wallet via passcode onboarding and syncs',
-    (tester) async {
-      tolerateRenderOverflows();
-      addTearDown(() async {
-        await cleanupE2eWalletState();
-      });
-      await cleanupE2eWalletState();
-
-      logE2e('pumping app');
-      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-
-      await createWalletWithPasscode(tester);
-
-      await pumpUntil(
-        tester,
-        () => tester.any(find.text('Vizor is synced')),
-        description: 'sync to complete',
-        timeout: const Duration(minutes: 2),
-      );
-      logE2e('sync completed');
-    },
+    runRegtestMobileCreateSyncTest,
     timeout: const Timeout(Duration(minutes: 5)),
   );
+}
+
+Future<void> runRegtestMobileCreateSyncTest(WidgetTester tester) async {
+  tolerateRenderOverflows();
+  addTearDown(() async {
+    await cleanupE2eWalletState();
+  });
+  await cleanupE2eWalletState();
+
+  logE2e('pumping app');
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+
+  await createWalletWithPasscode(tester);
+
+  await pumpUntil(
+    tester,
+    () => tester.any(find.text('Vizor is synced')),
+    description: 'sync to complete',
+    timeout: const Duration(minutes: 2),
+  );
+  logE2e('sync completed');
 }

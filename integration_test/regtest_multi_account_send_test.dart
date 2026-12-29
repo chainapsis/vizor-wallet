@@ -12,25 +12,17 @@ import 'package:zcash_wallet/src/core/storage/wallet_paths.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
-import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
 import 'support/desktop_activity_flow.dart';
 import 'support/desktop_onboarding_flow.dart';
+import 'support/regtest_progress.dart';
+import 'support/regtest_rpc_client.dart';
 
 const _network = String.fromEnvironment(
   'ZCASH_E2E_NETWORK',
   defaultValue: 'regtest',
 );
-const _lightwalletdUrl = String.fromEnvironment(
-  'ZCASH_E2E_LIGHTWALLETD_URL',
-  defaultValue: 'http://127.0.0.1:9067',
-);
-const _zcashdRpcUrl = String.fromEnvironment(
-  'ZCASH_E2E_ZCASHD_RPC_URL',
-  defaultValue: 'http://127.0.0.1:18232',
-);
-const _zcashdRpcUser = 'zcash';
-const _zcashdRpcPassword = 'zcash';
+const _birthdayHeight = int.fromEnvironment('ZCASH_E2E_BIRTHDAY_HEIGHT');
 const _accountsKey = 'zcash_accounts';
 const _firstMnemonic =
     'winter shiver fetch refuse absurd mail pistol eight market lounge manual '
@@ -52,147 +44,195 @@ void main() {
 
   testWidgets(
     'sends shielded funds between two imported regtest accounts',
-    (tester) async {
-      addTearDown(() async {
-        await _cleanupE2eWalletState();
-      });
-
-      await _cleanupE2eWalletState();
-
-      _log('pumping app');
-      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-
-      await _importFirstWallet(tester);
-      await _waitForBalance(
-        tester,
-        shielded: '1.25',
-        transparent: 'Transparent: 0.75 $_currencyTicker',
-      );
-
-      await _openAddAccountFlow(tester);
-      await _importAdditionalWallet(tester);
-      await _waitForHome(tester);
-
-      _log('copying second account shielded address');
-      final secondAddress = await _copyActiveShieldedAddress(tester);
-      expect(secondAddress, startsWith('uregtest1'));
-      final secondAccountUuid = await _accountUuidAtOrder(1);
-      _log('second account shielded address copied');
-
-      await _openWallet(tester);
-      await _switchAccount(tester, 0);
-      await _waitForBalance(tester, shielded: '1.25');
-      await _waitForMempoolObserver();
-
-      await _sendToAddress(tester, secondAddress, '0.25');
-
-      await _openWallet(tester);
-      await _switchAccount(tester, 1);
-      await _waitForHistoryEntry(
-        tester,
-        accountUuid: secondAccountUuid,
-        txKind: 'receiving',
-        displayAmount: BigInt.from(25_000_000),
-        pending: true,
-      );
-      await _expectActivityRow(
-        tester,
-        const ValueKey('home_desktop_activity_row_0'),
-        title: 'Receiving',
-        amount: '+0.25 $_currencyTicker',
-        status: 'In progress',
-      );
-      await _openActivity(tester);
-      await _expectActivityRow(
-        tester,
-        const ValueKey('activity_screen_row_0'),
-        title: 'Receiving',
-        amount: '+0.25 $_currencyTicker',
-        status: 'In progress',
-      );
-
-      await _mineRegtestBlocks(10);
-
-      await _openWallet(tester);
-      await _waitForBalance(
-        tester,
-        shielded: '0.25',
-        timeout: const Duration(minutes: 4),
-      );
-      await _expectActivityRow(
-        tester,
-        const ValueKey('home_desktop_activity_row_0'),
-        title: 'Received',
-        amount: '+0.25 $_currencyTicker',
-        status: 'Completed',
-      );
-      _expectNoActivityRow(
-        tester,
-        rowKeyPrefix: 'home_desktop_activity',
-        title: 'Receiving',
-        amount: '+0.25 $_currencyTicker',
-        status: 'In progress',
-      );
-      await _openActivity(tester);
-      await _expectActivityRow(
-        tester,
-        const ValueKey('activity_screen_row_0'),
-        title: 'Received',
-        amount: '+0.25 $_currencyTicker',
-        status: 'Completed',
-      );
-      _expectNoActivityRow(
-        tester,
-        rowKeyPrefix: 'activity_screen',
-        title: 'Receiving',
-        amount: '+0.25 $_currencyTicker',
-        status: 'In progress',
-      );
-      _log('second account received shielded funds');
-
-      await _openWallet(tester);
-      await _switchAccount(tester, 0);
-      await _expectActivityRow(
-        tester,
-        const ValueKey('home_desktop_activity_row_0'),
-        title: 'Sent',
-        amount: '-0.25 $_currencyTicker',
-        status: 'Completed',
-      );
-      _expectNoActivityRow(
-        tester,
-        rowKeyPrefix: 'home_desktop_activity',
-        title: 'Sending',
-        amount: '-0.25 $_currencyTicker',
-        status: 'In progress',
-      );
-      await _openActivity(tester);
-      await _expectActivityRow(
-        tester,
-        const ValueKey('activity_screen_row_0'),
-        title: 'Sent',
-        amount: '-0.25 $_currencyTicker',
-        status: 'Completed',
-      );
-      _expectNoActivityRow(
-        tester,
-        rowKeyPrefix: 'activity_screen',
-        title: 'Sending',
-        amount: '-0.25 $_currencyTicker',
-        status: 'In progress',
-      );
-      _log('first account sent activity matched');
-    },
+    (tester) => runRegtestMultiAccountSendTest(
+      tester,
+      lightwalletdUrl: RegtestRpcClient.defaultLightwalletdUrl,
+      zcashdRpcUrl: RegtestRpcClient.defaultRpcUrl,
+      birthdayHeight: _birthdayHeight,
+    ),
     timeout: const Timeout(Duration(minutes: 10)),
   );
 }
 
-Future<void> _importFirstWallet(WidgetTester tester) async {
-  _log('importing first wallet');
-  await _tapAppButton(
+Future<void> runRegtestMultiAccountSendTest(
+  WidgetTester tester, {
+  String lightwalletdUrl = RegtestRpcClient.defaultLightwalletdUrl,
+  String zcashdRpcUrl = RegtestRpcClient.defaultRpcUrl,
+  int birthdayHeight = _birthdayHeight,
+}) async {
+  addTearDown(() async {
+    await _cleanupE2eWalletState();
+  });
+
+  final timer = RegtestStepTimer();
+  await _cleanupE2eWalletState();
+  timer.finish(RegtestStep.walletCleanup);
+
+  _log('pumping app');
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+  timer.finish(RegtestStep.appBootstrap);
+
+  await _importFirstWallet(tester, birthdayHeight: birthdayHeight);
+  timer.finish(RegtestStep.firstImport);
+  await _waitForBalance(
     tester,
-    const ValueKey('welcome_import_wallet_button'),
+    shielded: '1.25',
+    transparent: 'Transparent: 0.75 $_currencyTicker',
   );
+  timer.finish(RegtestStep.initialBalance);
+
+  await _openAddAccountFlow(tester);
+  timer.finish(RegtestStep.openAddAccount);
+  await _importAdditionalWallet(tester, birthdayHeight: birthdayHeight);
+  await _waitForHome(tester);
+  timer.finish(RegtestStep.additionalImport);
+
+  _log('copying second account shielded address');
+  final secondAddress = await _copyActiveShieldedAddress(tester);
+  expect(secondAddress, startsWith('uregtest1'));
+  final secondAccountUuid = await _accountUuidAtOrder(1);
+  _log('second account shielded address copied');
+
+  await _openWallet(tester);
+  await _switchAccount(tester, 0);
+  await _waitForBalance(tester, shielded: '1.25');
+  await _waitForMempoolObserver();
+  timer.finish(RegtestStep.prepareSend);
+
+  await _sendToAddress(tester, secondAddress, '0.25');
+  timer.finish(RegtestStep.send);
+
+  await _openWallet(tester);
+  await _switchAccount(tester, 1);
+  await _waitForHistoryEntry(
+    tester,
+    accountUuid: secondAccountUuid,
+    txKind: 'receiving',
+    displayAmount: BigInt.from(25_000_000),
+    pending: true,
+  );
+  await _expectActivityRow(
+    tester,
+    const ValueKey('home_desktop_activity_row_0'),
+    title: 'Receiving',
+    amount: '+0.25 $_currencyTicker',
+    status: 'In progress',
+  );
+  await _openActivity(tester);
+  await _expectActivityRow(
+    tester,
+    const ValueKey('activity_screen_row_0'),
+    title: 'Receiving',
+    amount: '+0.25 $_currencyTicker',
+    status: 'In progress',
+  );
+  timer.finish(RegtestStep.pendingReceipt);
+
+  await RegtestRpcClient(
+    lightwalletdUrl: lightwalletdUrl,
+    zcashdRpcUrl: zcashdRpcUrl,
+    log: _log,
+  ).mine(10);
+  timer.finish(RegtestStep.minePayment);
+
+  await _openWallet(tester);
+  await _waitForBalance(
+    tester,
+    shielded: '0.25',
+    timeout: const Duration(minutes: 4),
+  );
+  await _expectActivityRow(
+    tester,
+    const ValueKey('home_desktop_activity_row_0'),
+    title: 'Received',
+    amount: '+0.25 $_currencyTicker',
+    status: 'Completed',
+  );
+  _expectNoActivityRow(
+    tester,
+    rowKeyPrefix: 'home_desktop_activity',
+    title: 'Receiving',
+    amount: '+0.25 $_currencyTicker',
+    status: 'In progress',
+  );
+  await _openActivity(tester);
+  await _expectActivityRow(
+    tester,
+    const ValueKey('activity_screen_row_0'),
+    title: 'Received',
+    amount: '+0.25 $_currencyTicker',
+    status: 'Completed',
+  );
+  _expectNoActivityRow(
+    tester,
+    rowKeyPrefix: 'activity_screen',
+    title: 'Receiving',
+    amount: '+0.25 $_currencyTicker',
+    status: 'In progress',
+  );
+  _log('second account received shielded funds');
+
+  await _openWallet(tester);
+  await _switchAccount(tester, 0);
+  await _expectActivityRow(
+    tester,
+    const ValueKey('home_desktop_activity_row_0'),
+    title: 'Sent',
+    amount: '-0.25 $_currencyTicker',
+    status: 'Completed',
+  );
+  _expectNoActivityRow(
+    tester,
+    rowKeyPrefix: 'home_desktop_activity',
+    title: 'Sending',
+    amount: '-0.25 $_currencyTicker',
+    status: 'In progress',
+  );
+  await _openActivity(tester);
+  await _expectActivityRow(
+    tester,
+    const ValueKey('activity_screen_row_0'),
+    title: 'Sent',
+    amount: '-0.25 $_currencyTicker',
+    status: 'Completed',
+  );
+  _expectNoActivityRow(
+    tester,
+    rowKeyPrefix: 'activity_screen',
+    title: 'Sending',
+    amount: '-0.25 $_currencyTicker',
+    status: 'In progress',
+  );
+  _log('first account sent activity matched');
+  timer.finish(RegtestStep.confirmedReceipt);
+}
+
+Future<void> _selectBirthday(WidgetTester tester, {required int height}) async {
+  if (height == 0) {
+    await _tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
+    await _tapAppButton(
+      tester,
+      const ValueKey('unknown_birthday_confirm_button'),
+    );
+    return;
+  }
+
+  // Start after the bootstrap block so lightwalletd can serve the prior tree.
+  final tab = find.text('Enter the block height');
+  await _pumpUntil(tester, () => tester.any(tab), description: 'birthday tab');
+  await tester.tap(tab);
+  await tester.pump(const Duration(milliseconds: 250));
+  await tester.enterText(find.byType(EditableText), height.toString());
+  await tester.pump();
+  await _tapAppButton(tester, const ValueKey('import_birthday_submit_button'));
+}
+
+Future<void> _importFirstWallet(
+  WidgetTester tester, {
+  required int birthdayHeight,
+}) async {
+  _log('importing first wallet');
+  await _tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await _tapWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -203,11 +243,7 @@ Future<void> _importFirstWallet(WidgetTester tester) async {
     _firstMnemonic,
   );
   await _tapAppButton(tester, const ValueKey('import_secret_submit_button'));
-  await _tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
-  await _tapAppButton(
-    tester,
-    const ValueKey('unknown_birthday_confirm_button'),
-  );
+  await _selectBirthday(tester, height: birthdayHeight);
   await finishDesktopAccountCustomisation(tester);
   await _enterText(
     tester,
@@ -225,12 +261,12 @@ Future<void> _importFirstWallet(WidgetTester tester) async {
   _log('first wallet imported');
 }
 
-Future<void> _importAdditionalWallet(WidgetTester tester) async {
+Future<void> _importAdditionalWallet(
+  WidgetTester tester, {
+  required int birthdayHeight,
+}) async {
   _log('importing second wallet');
-  await _tapAppButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
-  );
+  await _tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await _tapWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -241,11 +277,7 @@ Future<void> _importAdditionalWallet(WidgetTester tester) async {
     _secondMnemonic,
   );
   await _tapAppButton(tester, const ValueKey('import_secret_submit_button'));
-  await _tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
-  await _tapAppButton(
-    tester,
-    const ValueKey('unknown_birthday_confirm_button'),
-  );
+  await _selectBirthday(tester, height: birthdayHeight);
   await finishDesktopAccountCustomisation(tester);
   await _waitForHome(tester);
   _log('second wallet imported');
@@ -269,15 +301,10 @@ Future<String> _copyActiveShieldedAddress(WidgetTester tester) async {
   await _tapReceiveButton(tester);
   await _pumpUntil(
     tester,
-    () => tester.any(
-      find.byKey(const ValueKey('receive_copy_address_button')),
-    ),
+    () => tester.any(find.byKey(const ValueKey('receive_copy_address_button'))),
     description: 'shielded receive copy button',
   );
-  await _tapWidget(
-    tester,
-    const ValueKey('receive_copy_address_button'),
-  );
+  await _tapWidget(tester, const ValueKey('receive_copy_address_button'));
   final data = await Clipboard.getData('text/plain');
   final address = data?.text?.trim() ?? '';
   if (address.isEmpty) {
@@ -312,70 +339,6 @@ Future<void> _sendToAddress(
     timeout: const Duration(minutes: 4),
   );
   _log('send succeeded');
-}
-
-Future<void> _mineRegtestBlocks(int blocks) async {
-  _log('mining $blocks regtest blocks');
-
-  final before = await _zcashdRpc<int>('getblockcount');
-  await _zcashdRpc<List<Object?>>('generate', [blocks]);
-  final targetHeight = before + blocks;
-  final deadline = DateTime.now().add(const Duration(seconds: 30));
-
-  while (DateTime.now().isBefore(deadline)) {
-    final lightwalletdHeight = await rust_wallet.getLatestBlockHeight(
-      lightwalletdUrl: _lightwalletdUrl,
-      network: 'regtest',
-    );
-    if (lightwalletdHeight.toInt() >= targetHeight) {
-      _log('lightwalletd reached mined height $targetHeight');
-      return;
-    }
-    await Future<void>.delayed(const Duration(seconds: 1));
-  }
-
-  throw StateError('Timed out waiting for lightwalletd height $targetHeight.');
-}
-
-Future<T> _zcashdRpc<T>(
-  String method, [
-  List<Object?> params = const [],
-]) async {
-  final client = HttpClient();
-  try {
-    final request = await client.postUrl(Uri.parse(_zcashdRpcUrl));
-    final credentials = base64Encode(
-      utf8.encode('$_zcashdRpcUser:$_zcashdRpcPassword'),
-    );
-    request.headers
-      ..set(HttpHeaders.authorizationHeader, 'Basic $credentials')
-      ..contentType = ContentType.json;
-    request.write(
-      jsonEncode({
-        'jsonrpc': '1.0',
-        'id': 'regtest-e2e',
-        'method': method,
-        'params': params,
-      }),
-    );
-
-    final response = await request.close();
-    final body = await utf8.decoder.bind(response).join();
-    if (response.statusCode != HttpStatus.ok) {
-      throw StateError(
-        'zcashd RPC $method failed: HTTP ${response.statusCode}',
-      );
-    }
-
-    final decoded = jsonDecode(body) as Map<String, Object?>;
-    final error = decoded['error'];
-    if (error != null) {
-      throw StateError('zcashd RPC $method failed: $error');
-    }
-    return decoded['result'] as T;
-  } finally {
-    client.close(force: true);
-  }
 }
 
 Future<void> _openWallet(WidgetTester tester) async {

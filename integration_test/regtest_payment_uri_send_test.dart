@@ -12,8 +12,8 @@ import 'package:zcash_wallet/src/core/storage/wallet_paths.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
-import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 import 'support/desktop_onboarding_flow.dart';
+import 'support/regtest_rpc_client.dart';
 
 // End-to-end regtest coverage for the ZIP-321 payment-URI feature: opening a
 // `zcash:<address>?amount=...` link must raise the payment-request card over
@@ -24,20 +24,11 @@ import 'support/desktop_onboarding_flow.dart';
 // implement), so this exercises the Dart consumer + ZIP-321 parser + send flow
 // against the live regtest network with funds actually moving.
 
+const _rpc = RegtestRpcClient(log: _log);
 const _network = String.fromEnvironment(
   'ZCASH_E2E_NETWORK',
   defaultValue: 'regtest',
 );
-const _lightwalletdUrl = String.fromEnvironment(
-  'ZCASH_E2E_LIGHTWALLETD_URL',
-  defaultValue: 'http://127.0.0.1:9067',
-);
-const _zcashdRpcUrl = String.fromEnvironment(
-  'ZCASH_E2E_ZCASHD_RPC_URL',
-  defaultValue: 'http://127.0.0.1:18232',
-);
-const _zcashdRpcUser = 'zcash';
-const _zcashdRpcPassword = 'zcash';
 const _accountsKey = 'zcash_accounts';
 const _paymentUriChannel = 'com.zcash.wallet/payment_uri';
 const _firstMnemonic =
@@ -49,6 +40,7 @@ const _secondMnemonic =
     'range neck proof gauge east rifle swim tray twin venue fossil will '
     'version';
 const _password = 'Vizor123!';
+const _defaultBirthdayHeight = int.fromEnvironment('ZCASH_E2E_BIRTHDAY_HEIGHT');
 final _currencyTicker = kZcashDefaultCurrencyTicker;
 
 void main() {
@@ -60,71 +52,79 @@ void main() {
 
   testWidgets(
     'opening a zcash: payment URI prefills and sends shielded funds',
-    (tester) async {
-      addTearDown(() async {
-        await _cleanupE2eWalletState();
-      });
-
-      await _cleanupE2eWalletState();
-
-      _log('pumping app');
-      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-
-      await _importFirstWallet(tester);
-      await _waitForBalance(tester, shielded: '1.25');
-
-      await _openAddAccountFlow(tester);
-      await _importAdditionalWallet(tester);
-      await _waitForHome(tester);
-
-      _log('copying second account shielded address');
-      final secondAddress = await _copyActiveShieldedAddress(tester);
-      expect(secondAddress, startsWith('uregtest1'));
-      final secondAccountUuid = await _accountUuidAtOrder(1);
-
-      await _openWallet(tester);
-      await _switchAccount(tester, 0);
-      await _waitForBalance(tester, shielded: '1.25');
-      await _waitForMempoolObserver();
-
-      // The heart of this test: a zcash: URI must raise the payment-request
-      // card and be answered from it, not typed into the composer by hand.
-      await _sendViaPaymentUri(tester, secondAddress, '0.25');
-
-      await _openWallet(tester);
-      await _switchAccount(tester, 1);
-      await _waitForHistoryEntry(
-        tester,
-        accountUuid: secondAccountUuid,
-        txKind: 'receiving',
-        displayAmount: BigInt.from(25_000_000),
-        pending: true,
-      );
-      _log('second account observed the incoming payment-URI transaction');
-
-      await _mineRegtestBlocks(10);
-
-      await _openWallet(tester);
-      await _waitForBalance(
-        tester,
-        shielded: '0.25',
-        timeout: const Duration(minutes: 4),
-      );
-      _log('second account received the payment-URI funds');
-
-      await _openWallet(tester);
-      await _switchAccount(tester, 0);
-      await _expectActivityRow(
-        tester,
-        const ValueKey('home_desktop_activity_row_0'),
-        title: 'Sent',
-        amount: '-0.25 $_currencyTicker',
-        status: 'Completed',
-      );
-      _log('first account sent activity matched');
-    },
+    (tester) => runRegtestPaymentUriSendTest(
+      tester,
+      birthdayHeight: _defaultBirthdayHeight,
+    ),
     timeout: const Timeout(Duration(minutes: 10)),
   );
+}
+
+Future<void> runRegtestPaymentUriSendTest(
+  WidgetTester tester, {
+  int birthdayHeight = _defaultBirthdayHeight,
+}) async {
+  addTearDown(() async {
+    await _cleanupE2eWalletState();
+  });
+
+  await _cleanupE2eWalletState();
+
+  _log('pumping app');
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+
+  await _importFirstWallet(tester, birthdayHeight: birthdayHeight);
+  await _waitForBalance(tester, shielded: '1.25');
+
+  await _openAddAccountFlow(tester);
+  await _importAdditionalWallet(tester, birthdayHeight: birthdayHeight);
+  await _waitForHome(tester);
+
+  _log('copying second account shielded address');
+  final secondAddress = await _copyActiveShieldedAddress(tester);
+  expect(secondAddress, startsWith('uregtest1'));
+  final secondAccountUuid = await _accountUuidAtOrder(1);
+
+  await _openWallet(tester);
+  await _switchAccount(tester, 0);
+  await _waitForBalance(tester, shielded: '1.25');
+  await _waitForMempoolObserver();
+
+  // The heart of this test: a zcash: URI must raise the payment-request
+  // card and be answered from it, not typed into the composer by hand.
+  await _sendViaPaymentUri(tester, secondAddress, '0.25');
+
+  await _openWallet(tester);
+  await _switchAccount(tester, 1);
+  await _waitForHistoryEntry(
+    tester,
+    accountUuid: secondAccountUuid,
+    txKind: 'receiving',
+    displayAmount: BigInt.from(25_000_000),
+    pending: true,
+  );
+  _log('second account observed the incoming payment-URI transaction');
+
+  await _rpc.mine(10);
+
+  await _openWallet(tester);
+  await _waitForBalance(
+    tester,
+    shielded: '0.25',
+    timeout: const Duration(minutes: 4),
+  );
+  _log('second account received the payment-URI funds');
+
+  await _openWallet(tester);
+  await _switchAccount(tester, 0);
+  await _expectActivityRow(
+    tester,
+    const ValueKey('home_desktop_activity_row_0'),
+    title: 'Sent',
+    amount: '-0.25 $_currencyTicker',
+    status: 'Completed',
+  );
+  _log('first account sent activity matched');
 }
 
 /// Simulates the native side delivering a `zcash:` deep link, then asserts the
@@ -194,12 +194,12 @@ Future<void> _sendViaPaymentUri(
   _log('payment-URI send succeeded');
 }
 
-Future<void> _importFirstWallet(WidgetTester tester) async {
+Future<void> _importFirstWallet(
+  WidgetTester tester, {
+  required int birthdayHeight,
+}) async {
   _log('importing first wallet');
-  await _tapAppButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
-  );
+  await _tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await _tapWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -210,11 +210,7 @@ Future<void> _importFirstWallet(WidgetTester tester) async {
     _firstMnemonic,
   );
   await _tapAppButton(tester, const ValueKey('import_secret_submit_button'));
-  await _tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
-  await _tapAppButton(
-    tester,
-    const ValueKey('unknown_birthday_confirm_button'),
-  );
+  await selectDesktopImportBirthday(tester, height: birthdayHeight);
   await finishDesktopAccountCustomisation(tester);
   await _enterText(
     tester,
@@ -232,12 +228,12 @@ Future<void> _importFirstWallet(WidgetTester tester) async {
   _log('first wallet imported');
 }
 
-Future<void> _importAdditionalWallet(WidgetTester tester) async {
+Future<void> _importAdditionalWallet(
+  WidgetTester tester, {
+  required int birthdayHeight,
+}) async {
   _log('importing second wallet');
-  await _tapAppButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
-  );
+  await _tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await _tapWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -248,11 +244,7 @@ Future<void> _importAdditionalWallet(WidgetTester tester) async {
     _secondMnemonic,
   );
   await _tapAppButton(tester, const ValueKey('import_secret_submit_button'));
-  await _tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
-  await _tapAppButton(
-    tester,
-    const ValueKey('unknown_birthday_confirm_button'),
-  );
+  await selectDesktopImportBirthday(tester, height: birthdayHeight);
   await finishDesktopAccountCustomisation(tester);
   await _waitForHome(tester);
   _log('second wallet imported');
@@ -274,85 +266,16 @@ Future<String> _copyActiveShieldedAddress(WidgetTester tester) async {
   await _tapReceiveButton(tester);
   await _pumpUntil(
     tester,
-    () => tester.any(
-      find.byKey(const ValueKey('receive_copy_address_button')),
-    ),
+    () => tester.any(find.byKey(const ValueKey('receive_copy_address_button'))),
     description: 'shielded receive copy button',
   );
-  await _tapWidget(
-    tester,
-    const ValueKey('receive_copy_address_button'),
-  );
+  await _tapWidget(tester, const ValueKey('receive_copy_address_button'));
   final data = await Clipboard.getData('text/plain');
   final address = data?.text?.trim() ?? '';
   if (address.isEmpty) {
     fail('Shielded address was not copied to the clipboard.');
   }
   return address;
-}
-
-Future<void> _mineRegtestBlocks(int blocks) async {
-  _log('mining $blocks regtest blocks');
-
-  final before = await _zcashdRpc<int>('getblockcount');
-  await _zcashdRpc<List<Object?>>('generate', [blocks]);
-  final targetHeight = before + blocks;
-  final deadline = DateTime.now().add(const Duration(seconds: 30));
-
-  while (DateTime.now().isBefore(deadline)) {
-    final lightwalletdHeight = await rust_wallet.getLatestBlockHeight(
-      network: 'regtest',
-      lightwalletdUrl: _lightwalletdUrl,
-    );
-    if (lightwalletdHeight.toInt() >= targetHeight) {
-      _log('lightwalletd reached mined height $targetHeight');
-      return;
-    }
-    await Future<void>.delayed(const Duration(seconds: 1));
-  }
-
-  throw StateError('Timed out waiting for lightwalletd height $targetHeight.');
-}
-
-Future<T> _zcashdRpc<T>(
-  String method, [
-  List<Object?> params = const [],
-]) async {
-  final client = HttpClient();
-  try {
-    final request = await client.postUrl(Uri.parse(_zcashdRpcUrl));
-    final credentials = base64Encode(
-      utf8.encode('$_zcashdRpcUser:$_zcashdRpcPassword'),
-    );
-    request.headers
-      ..set(HttpHeaders.authorizationHeader, 'Basic $credentials')
-      ..contentType = ContentType.json;
-    request.write(
-      jsonEncode({
-        'jsonrpc': '1.0',
-        'id': 'regtest-e2e',
-        'method': method,
-        'params': params,
-      }),
-    );
-
-    final response = await request.close();
-    final body = await utf8.decoder.bind(response).join();
-    if (response.statusCode != HttpStatus.ok) {
-      throw StateError(
-        'zcashd RPC $method failed: HTTP ${response.statusCode}',
-      );
-    }
-
-    final decoded = jsonDecode(body) as Map<String, Object?>;
-    final error = decoded['error'];
-    if (error != null) {
-      throw StateError('zcashd RPC $method failed: $error');
-    }
-    return decoded['result'] as T;
-  } finally {
-    client.close(force: true);
-  }
 }
 
 Future<void> _openWallet(WidgetTester tester) async {

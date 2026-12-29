@@ -11,12 +11,14 @@ import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
 import 'support/desktop_onboarding_flow.dart';
+import 'support/regtest_progress.dart';
 
 const _mnemonic =
     'abandon abandon abandon abandon abandon abandon abandon abandon abandon '
     'abandon abandon about';
 const _bip39Passphrase = 'TREZOR';
 const _password = 'Vizor123!';
+const _birthdayHeight = int.fromEnvironment('ZCASH_E2E_BIRTHDAY_HEIGHT');
 final _currencyTicker = kZcashDefaultCurrencyTicker;
 
 void main() {
@@ -28,103 +30,123 @@ void main() {
 
   testWidgets(
     'imports a funded regtest wallet, syncs, and displays balances',
-    (tester) async {
-      addTearDown(() async {
-        await _cleanupE2eWalletState();
-      });
-
-      await _cleanupE2eWalletState();
-
-      _log('pumping app');
-      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-
-      _log('opening import flow');
-      await _tapButton(
-        tester,
-        const ValueKey('welcome_import_wallet_button'),
-      );
-      await _tapButton(
-        tester,
-        const ValueKey('desktop_import_secret_passphrase_card'),
-      );
-
-      _log('entering mnemonic');
-      await _enterText(
-        tester,
-        const ValueKey('import_mnemonic_first_word_field'),
-        _mnemonic,
-      );
-      _log('entering BIP39 passphrase');
-      await _tapButton(tester, const ValueKey('bip39_passphrase_action'));
-      await _enterText(
-        tester,
-        const ValueKey('bip39_passphrase_field'),
-        _bip39Passphrase,
-      );
-      await _tapButton(tester, const ValueKey('bip39_passphrase_save_button'));
-      await _tapButton(tester, const ValueKey('import_secret_submit_button'));
-
-      _log('skipping birthday');
-      await _tapButton(tester, const ValueKey('import_birthday_skip_button'));
-      await _tapButton(
-        tester,
-        const ValueKey('unknown_birthday_confirm_button'),
-      );
-
-      _log('setting password');
-      await finishDesktopAccountCustomisation(tester);
-      await _enterText(
-        tester,
-        const ValueKey('set_password_password_field'),
-        _password,
-      );
-      await _enterText(
-        tester,
-        const ValueKey('set_password_confirm_field'),
-        _password,
-      );
-      await _tapButton(tester, const ValueKey('set_password_submit_button'));
-
-
-      await _pumpUntil(
-        tester,
-        () => tester.any(
-          find.byKey(const ValueKey('home_desktop_balance_amount_text')),
-        ),
-        description: 'home balance card to render',
-        timeout: const Duration(minutes: 1),
-      );
-      _log(
-        'home rendered with shielded='
-        '${_textForKey(tester, const ValueKey('home_desktop_balance_amount_text'))}',
-      );
-
-      await _pumpUntil(
-        tester,
-        () => _keyedTextEquals(
-          tester,
-          const ValueKey('home_desktop_balance_amount_text'),
-          '1.25',
-        ),
-        description: 'shielded balance to show 1.25',
-        timeout: const Duration(minutes: 4),
-      );
-      _log('shielded balance matched');
-
-      await _pumpUntil(
-        tester,
-        () => _keyedTextEquals(
-          tester,
-          const ValueKey('home_transparent_balance_text'),
-          'Transparent: 0.75 $_currencyTicker',
-        ),
-        description: 'transparent balance to show 0.75 $_currencyTicker',
-        timeout: const Duration(minutes: 1),
-      );
-      _log('transparent balance matched');
-    },
+    (tester) =>
+        runRegtestImportSyncTest(tester, birthdayHeight: _birthdayHeight),
     timeout: const Timeout(Duration(minutes: 5)),
   );
+}
+
+Future<void> runRegtestImportSyncTest(
+  WidgetTester tester, {
+  int birthdayHeight = _birthdayHeight,
+}) async {
+  addTearDown(() async {
+    await _cleanupE2eWalletState();
+  });
+
+  final timer = RegtestStepTimer();
+  await _cleanupE2eWalletState();
+  timer.finish(RegtestStep.walletCleanup);
+
+  _log('pumping app');
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+  timer.finish(RegtestStep.appBootstrap);
+
+  _log('opening import flow');
+  await _tapButton(tester, const ValueKey('welcome_import_wallet_button'));
+  await _tapButton(
+    tester,
+    const ValueKey('desktop_import_secret_passphrase_card'),
+  );
+
+  _log('entering mnemonic');
+  await _enterText(
+    tester,
+    const ValueKey('import_mnemonic_first_word_field'),
+    _mnemonic,
+  );
+  _log('entering BIP39 passphrase');
+  await _tapButton(tester, const ValueKey('bip39_passphrase_action'));
+  await _enterText(
+    tester,
+    const ValueKey('bip39_passphrase_field'),
+    _bip39Passphrase,
+  );
+  await _tapButton(tester, const ValueKey('bip39_passphrase_save_button'));
+  await _tapButton(tester, const ValueKey('import_secret_submit_button'));
+
+  await _selectBirthday(tester, height: birthdayHeight);
+
+  _log('setting password');
+  await finishDesktopAccountCustomisation(tester);
+  await _enterText(
+    tester,
+    const ValueKey('set_password_password_field'),
+    _password,
+  );
+  await _enterText(
+    tester,
+    const ValueKey('set_password_confirm_field'),
+    _password,
+  );
+  await _tapButton(tester, const ValueKey('set_password_submit_button'));
+
+  await _pumpUntil(
+    tester,
+    () => tester.any(
+      find.byKey(const ValueKey('home_desktop_balance_amount_text')),
+    ),
+    description: 'home balance card to render',
+    timeout: const Duration(minutes: 1),
+  );
+  timer.finish(RegtestStep.firstImport);
+  _log(
+    'home rendered with shielded='
+    '${_textForKey(tester, const ValueKey('home_desktop_balance_amount_text'))}',
+  );
+
+  await _pumpUntil(
+    tester,
+    () => _keyedTextEquals(
+      tester,
+      const ValueKey('home_desktop_balance_amount_text'),
+      '1.25',
+    ),
+    description: 'shielded balance to show 1.25',
+    timeout: const Duration(minutes: 4),
+  );
+  _log('shielded balance matched');
+
+  await _pumpUntil(
+    tester,
+    () => _keyedTextEquals(
+      tester,
+      const ValueKey('home_transparent_balance_text'),
+      'Transparent: 0.75 $_currencyTicker',
+    ),
+    description: 'transparent balance to show 0.75 $_currencyTicker',
+    timeout: const Duration(minutes: 1),
+  );
+  timer.finish(RegtestStep.initialBalance);
+  _log('transparent balance matched');
+}
+
+Future<void> _selectBirthday(WidgetTester tester, {required int height}) async {
+  if (height == 0) {
+    _log('skipping birthday');
+    await _tapButton(tester, const ValueKey('import_birthday_skip_button'));
+    await _tapButton(tester, const ValueKey('unknown_birthday_confirm_button'));
+    return;
+  }
+
+  _log('entering birthday height $height');
+  final tab = find.text('Enter the block height');
+  await _pumpUntil(tester, () => tester.any(tab), description: 'birthday tab');
+  await tester.tap(tab);
+  await tester.pump(const Duration(milliseconds: 250));
+  await tester.enterText(find.byType(EditableText), height.toString());
+  await tester.pump();
+  await _tapButton(tester, const ValueKey('import_birthday_submit_button'));
 }
 
 Future<void> _cleanupE2eWalletState() async {

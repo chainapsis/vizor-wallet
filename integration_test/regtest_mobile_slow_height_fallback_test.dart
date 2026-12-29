@@ -34,90 +34,99 @@ void main() {
 
   testWidgets(
     'falls back from a slow-height primary and recovers on mobile',
-    (tester) async {
-      tolerateRenderOverflows();
-      addTearDown(() async {
-        await cleanupE2eWalletState();
-      });
-      await cleanupE2eWalletState();
-
-      final proxy = RegtestLightwalletdProxy(log: logE2e);
-      await proxy.start();
-      addTearDown(proxy.stop);
-      await _configureSlowPresetPrimary();
-
-      logE2e('pumping app with slow regtest primary proxy');
-      await tester.pumpWidget(
-        await buildBootstrappedZcashWalletApp(
-          overrides: [
-            rpcEndpointFailoverSettingsProvider.overrideWithValue(
-              const RpcEndpointFailoverSettings(
-                primaryProbeInterval: Duration(seconds: 3),
-                slowHeightWindow: Duration(seconds: 3),
-                minHeightIncreaseInSlowWindow: 2,
-                slowFallbackLeadBlocks: 2,
-              ),
-            ),
-          ],
-        ),
-      );
-
-      await Clipboard.setData(const ClipboardData(text: _mnemonic));
-      await importWalletViaPaste(
-        tester,
-        mnemonic: _mnemonic,
-        birthdayHeight: 1,
-        isFirstWallet: true,
-      );
-      await waitForShieldedBalance(tester, '1.25 $mobileE2eTicker');
-
-      final baselineHeight = await rust_wallet.getLatestBlockHeight(
-        lightwalletdUrl: mobileE2eLightwalletdUrl,
-        network: 'regtest',
-      );
-      proxy.setSlowHeight(baselineHeight.toInt() + 1);
-      await _pumpFor(tester, const Duration(seconds: 4));
-
-      logE2e('funding while primary reports slow height');
-      await _fundWallet('0.50');
-      await pumpUntil(
-        tester,
-        () => tester.any(find.text(_fallbackToast)),
-        description: 'slow-height fallback toast',
-        timeout: const Duration(minutes: 2),
-      );
-      await waitForShieldedBalance(tester, '1.75 $mobileE2eTicker');
-
-      logE2e('recovering primary proxy');
-      proxy.setHealthy();
-      await pumpUntil(
-        tester,
-        () => tester.any(find.text(_primaryToast)),
-        description: 'primary recovery toast',
-        timeout: const Duration(minutes: 2),
-      );
-      await _pumpFor(tester, const Duration(seconds: 5));
-
-      logE2e('funding after primary recovery');
-      await _fundWallet('0.25');
-      await _waitForAnyShieldedBalance(tester, {
-        '2 $mobileE2eTicker',
-        '2.00 $mobileE2eTicker',
-      });
-
-      logE2e('making primary proxy unavailable');
-      proxy.setDown();
-      await _fundWallet('0.25');
-      await pumpUntil(
-        tester,
-        () => tester.any(find.text(_fallbackToast)),
-        description: 'fallback toast after primary down',
-        timeout: const Duration(minutes: 2),
-      );
-      await waitForShieldedBalance(tester, '2.25 $mobileE2eTicker');
-    },
+    runRegtestMobileSlowHeightFallbackTest,
     timeout: const Timeout(Duration(minutes: 12)),
   );
+}
+
+Future<void> runRegtestMobileSlowHeightFallbackTest(
+  WidgetTester tester, {
+  String unifiedAddress = _unifiedAddress,
+  String? driverUrl,
+}) async {
+  tolerateRenderOverflows();
+  addTearDown(() async {
+    await cleanupE2eWalletState();
+  });
+  await cleanupE2eWalletState();
+
+  final proxy = RegtestLightwalletdProxy(
+    log: logE2e,
+    normalizeRegtestChainName: true,
+  );
+  await proxy.start();
+  addTearDown(proxy.stop);
+  await _configureSlowPresetPrimary();
+
+  logE2e('pumping app with slow regtest primary proxy');
+  await tester.pumpWidget(
+    await buildBootstrappedZcashWalletApp(
+      overrides: [
+        rpcEndpointFailoverSettingsProvider.overrideWithValue(
+          const RpcEndpointFailoverSettings(
+            primaryProbeInterval: Duration(seconds: 3),
+            slowHeightWindow: Duration(seconds: 3),
+            minHeightIncreaseInSlowWindow: 2,
+            slowFallbackLeadBlocks: 2,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  await Clipboard.setData(const ClipboardData(text: _mnemonic));
+  await importWalletViaPaste(
+    tester,
+    mnemonic: _mnemonic,
+    birthdayHeight: 1,
+    isFirstWallet: true,
+  );
+  await waitForShieldedBalance(tester, '1.25 $mobileE2eTicker');
+
+  final baselineHeight = await rust_wallet.getLatestBlockHeight(
+    lightwalletdUrl: mobileE2eLightwalletdUrl,
+    network: 'regtest',
+  );
+  proxy.setSlowHeight(baselineHeight.toInt() + 1);
+  await _pumpFor(tester, const Duration(seconds: 4));
+
+  logE2e('funding while primary reports slow height');
+  await _fundWallet(unifiedAddress, '0.50', driverUrl: driverUrl);
+  await pumpUntil(
+    tester,
+    () => tester.any(find.text(_fallbackToast)),
+    description: 'slow-height fallback toast',
+    timeout: const Duration(minutes: 2),
+  );
+  await waitForShieldedBalance(tester, '1.75 $mobileE2eTicker');
+
+  logE2e('recovering primary proxy');
+  proxy.setHealthy();
+  await pumpUntil(
+    tester,
+    () => tester.any(find.text(_primaryToast)),
+    description: 'primary recovery toast',
+    timeout: const Duration(minutes: 2),
+  );
+  await _pumpFor(tester, const Duration(seconds: 5));
+
+  logE2e('funding after primary recovery');
+  await _fundWallet(unifiedAddress, '0.25', driverUrl: driverUrl);
+  await _waitForAnyShieldedBalance(tester, {
+    '2 $mobileE2eTicker',
+    '2.00 $mobileE2eTicker',
+  });
+
+  logE2e('making primary proxy unavailable');
+  proxy.setDown();
+  await _fundWallet(unifiedAddress, '0.25', driverUrl: driverUrl);
+  await pumpUntil(
+    tester,
+    () => tester.any(find.text(_fallbackToast)),
+    description: 'fallback toast after primary down',
+    timeout: const Duration(minutes: 2),
+  );
+  await waitForShieldedBalance(tester, '2.25 $mobileE2eTicker');
 }
 
 Future<void> _configureSlowPresetPrimary() async {
@@ -129,16 +138,20 @@ Future<void> _configureSlowPresetPrimary() async {
   );
 }
 
-Future<void> _fundWallet(String amountZec) async {
-  if (_unifiedAddress.isEmpty) {
+Future<void> _fundWallet(
+  String unifiedAddress,
+  String amountZec, {
+  String? driverUrl,
+}) async {
+  if (unifiedAddress.isEmpty) {
     fail('ZCASH_E2E_UNIFIED_ADDRESS define is required for this test.');
   }
-  logE2e('funding $_unifiedAddress with $amountZec');
+  logE2e('funding $unifiedAddress with $amountZec');
   await postDriver('/fund-unmined-prepared', {
-    'address': _unifiedAddress,
+    'address': unifiedAddress,
     'amount': amountZec,
-  });
-  await postDriver('/mine', {'blocks': 3});
+  }, baseUrl: driverUrl);
+  await postDriver('/mine', {'blocks': 3}, baseUrl: driverUrl);
 }
 
 Future<void> _waitForAnyShieldedBalance(

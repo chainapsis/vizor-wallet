@@ -1,19 +1,19 @@
-//! Gift Card claims on the Dockerized Ironwood regtest stack
-//! (`scripts/ironwood-regtest`). Each test resets the chain.
+mod common;
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use common::lightwalletd_url;
+use std::path::Path;
 use std::sync::Mutex;
 
-use rust_lib_zcash_wallet::api::{simple as simple_api, sync as sync_api, wallet as wallet_api};
+use rust_lib_zcash_wallet::api::{sync as sync_api, wallet as wallet_api};
 use tempfile::TempDir;
 
 const NETWORK: &str = "regtest";
 const FUNDER_MNEMONIC: &str = "winter shiver fetch refuse absurd mail pistol eight market lounge manual roast miracle ethics found child scare curve congress renew salute pig better used";
-const GIFT_ZATOSHI: u64 = 50_000_000;
+// Keep ordinary spending in the four-confirmation tier (at least 10 ZEC).
+const GIFT_ZATOSHI: u64 = 1_000_000_000;
 const CLAIM_FEE_RESERVE_ZATOSHI: u64 = 10_000;
 const CLAIM_CONFIRMATIONS: u32 = 2;
-const ORDINARY_UNTRUSTED_CONFIRMATIONS: u32 = 6;
+const ORDINARY_UNTRUSTED_CONFIRMATIONS: u32 = 4;
 
 static STACK: Mutex<()> = Mutex::new(());
 
@@ -27,21 +27,20 @@ struct Wallet {
 /// A claim at two confirmations survives a one-block reorg, and only the
 /// claim that discards its OVK hides the recipient from the link's seed.
 #[test]
-#[ignore = "requires the Dockerized Ironwood zcashd/lightwalletd regtest stack"]
+#[ignore = "requires the isolated Zebra fixture from scripts/e2e/ironwood-regtest-migration.sh"]
 fn gift_card_claims_at_two_confirmations_and_discards_the_card_ovk() {
     let _guard = STACK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    start_post_activation_chain();
+    let activation_height = common::prepare_ironwood_chain();
 
     // One pre-activation Orchard note per funder, so both cards can be funded
     // in the same block without waiting for change.
     let second_funder_mnemonic = wallet_api::generate_mnemonic();
-    let funder = import("Funder", FUNDER_MNEMONIC, 1);
-    let second_funder = import("Second funder", &second_funder_mnemonic, 1);
-    let destinations = serde_json::json!([funder.address, second_funder.address]).to_string();
-    run_harness("fund-orchard.sh", &[&destinations, "2.0", "10", "1", "2"]);
-    run_harness("activate-ironwood.sh", &[]);
+    let funder = import("Funder", FUNDER_MNEMONIC, 2);
+    let second_funder = import("Second funder", &second_funder_mnemonic, 2);
+    common::fund_orchard(2_200_000_000, &[&funder.address, &second_funder.address]);
+    common::activate_ironwood(activation_height);
     mine(ORDINARY_UNTRUSTED_CONFIRMATIONS);
     sync(&funder.db);
     sync(&second_funder.db);
@@ -78,7 +77,7 @@ fn gift_card_claims_at_two_confirmations_and_discards_the_card_ovk() {
     assert!(claimable(&discard_card, &recipient) >= GIFT_ZATOSHI);
     assert!(
         ordinary_claimable(&discard_card, &recipient) < GIFT_ZATOSHI,
-        "the ordinary six-confirmation policy must still refuse this note"
+        "the ordinary four-confirmation policy must still refuse this note"
     );
 
     let claim = sync_api::propose_payment_link_claim(
@@ -105,16 +104,7 @@ fn gift_card_claims_at_two_confirmations_and_discards_the_card_ovk() {
     // Replace the tip block. The claim's anchor is one block below the old tip,
     // so the reorg cannot invalidate it.
     let tip = latest_height();
-    let reorg = run_harness("reorg.sh", &[&(tip - 1).to_string()]);
-    let held = held_txids(&reorg);
-    assert!(
-        held.iter()
-            .any(|txid| claim_result.txids.split(',').any(|id| id == txid)),
-        "the claim must be held in the mempool across the reorg: {reorg}"
-    );
-    let mut release_args: Vec<&str> = held.iter().map(String::as_str).collect();
-    release_args.sort_unstable();
-    run_harness("release-reorg-transactions.sh", &release_args);
+    common::reorg_pending_claim(tip - 1, &claim_result.txids);
     mine(1);
 
     sync(&recipient.db);
@@ -236,13 +226,6 @@ fn link_holder_view_of_spend(mnemonic: &str, birthday: u64) -> LinkHolderView {
     }
 }
 
-fn start_post_activation_chain() {
-    simple_api::configure_regtest_ironwood_activation_height(activation_height())
-        .expect("configure wallet NU6.3 activation");
-    run_harness("reset.sh", &[]);
-    run_harness("up.sh", &[]);
-}
-
 fn import(name: &str, mnemonic: &str, birthday: u64) -> Wallet {
     let dir = tempfile::tempdir().expect("wallet tempdir");
     let db = path_string(&dir.path().join("zcash_wallet.db"));
@@ -345,66 +328,12 @@ fn sync(db: &str) {
 }
 
 fn mine(blocks: u32) {
-    run_harness("mine.sh", &[&blocks.to_string()]);
-}
-
-fn held_txids(reorg_json: &str) -> Vec<String> {
-    let value: serde_json::Value =
-        serde_json::from_str(reorg_json.lines().last().unwrap_or_default())
-            .unwrap_or_else(|error| panic!("parse reorg output {reorg_json}: {error}"));
-    value["heldTxids"]
-        .as_array()
-        .expect("heldTxids")
-        .iter()
-        .map(|txid| txid.as_str().expect("txid").to_string())
-        .collect()
+    common::mine_blocks(blocks);
 }
 
 fn latest_height() -> u64 {
     wallet_api::get_latest_block_height(lightwalletd_url(), NETWORK.into())
         .expect("read Ironwood regtest tip")
-}
-
-fn activation_height() -> u32 {
-    std::env::var("IRONWOOD_ACTIVATION_HEIGHT")
-        .unwrap_or_else(|_| "500".to_string())
-        .parse()
-        .expect("IRONWOOD_ACTIVATION_HEIGHT must be a u32")
-}
-
-fn lightwalletd_url() -> String {
-    let port = std::env::var("IRONWOOD_LIGHTWALLETD_PORT").unwrap_or_else(|_| "19067".to_string());
-    format!("http://127.0.0.1:{port}")
-}
-
-fn run_harness(script: &str, args: &[&str]) -> String {
-    let path = repo_root()
-        .join("scripts")
-        .join("ironwood-regtest")
-        .join(script);
-    let output = Command::new(path)
-        .args(args)
-        .current_dir(repo_root())
-        .env(
-            "IRONWOOD_ACTIVATION_HEIGHT",
-            activation_height().to_string(),
-        )
-        .output()
-        .unwrap_or_else(|error| panic!("run {script}: {error}"));
-    assert!(
-        output.status.success(),
-        "{script} failed\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8_lossy(&output.stdout).trim().to_string()
-}
-
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("rust crate must be inside the repository")
-        .to_path_buf()
 }
 
 fn path_string(path: &Path) -> String {

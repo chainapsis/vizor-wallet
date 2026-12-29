@@ -15,6 +15,7 @@ import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
 import 'desktop_onboarding_flow.dart';
+import 'regtest_progress.dart';
 
 const desktopRegtestMnemonic =
     'winter shiver fetch refuse absurd mail pistol eight market lounge manual '
@@ -27,13 +28,23 @@ const secondDesktopRegtestMnemonic =
 const desktopRegtestPassword = 'Vizor123!';
 var _nextE2ePointer = 1000;
 
+const _defaultDesktopBirthdayHeight = int.fromEnvironment(
+  'ZCASH_E2E_BIRTHDAY_HEIGHT',
+);
+
+/// Runtime override set by the prebuilt suite runner so shared desktop flows
+/// use the active backend's birthday height (e.g. 2 for Zakura/Zebra) without
+/// changing standalone test signatures.
+int desktopRegtestBirthdayHeightOverride = _defaultDesktopBirthdayHeight;
+
 int _takeE2ePointer() => _nextE2ePointer++;
 
-Future<void> importDesktopRegtestWallet(WidgetTester tester) async {
-  await tapAppButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
-  );
+Future<void> importDesktopRegtestWallet(
+  WidgetTester tester, {
+  int? birthdayHeight,
+}) async {
+  final timer = RegtestStepTimer();
+  await tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await tapAppWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -44,8 +55,10 @@ Future<void> importDesktopRegtestWallet(WidgetTester tester) async {
     desktopRegtestMnemonic,
   );
   await tapAppButton(tester, const ValueKey('import_secret_submit_button'));
-  await tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
-  await tapAppButton(tester, const ValueKey('unknown_birthday_confirm_button'));
+  await selectDesktopImportBirthday(
+    tester,
+    height: birthdayHeight ?? desktopRegtestBirthdayHeightOverride,
+  );
   await finishDesktopAccountCustomisation(tester);
   await enterAppText(
     tester,
@@ -67,9 +80,14 @@ Future<void> importDesktopRegtestWallet(WidgetTester tester) async {
     description: 'desktop home to render',
     timeout: const Duration(minutes: 2),
   );
+  timer.finish(RegtestStep.firstImport);
 }
 
-Future<void> importAdditionalDesktopRegtestWallet(WidgetTester tester) async {
+Future<void> importAdditionalDesktopRegtestWallet(
+  WidgetTester tester, {
+  int? birthdayHeight,
+}) async {
+  final timer = RegtestStepTimer();
   await tapAppWidget(tester, const ValueKey('sidebar_accounts_button'));
   await tapAppWidget(tester, const ValueKey('sidebar_accounts_add'));
   await pumpUntil(
@@ -78,10 +96,8 @@ Future<void> importAdditionalDesktopRegtestWallet(WidgetTester tester) async {
         tester.any(find.byKey(const ValueKey('welcome_import_wallet_button'))),
     description: 'add-account import option',
   );
-  await tapAppButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
-  );
+  timer.finish(RegtestStep.openAddAccount);
+  await tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await tapAppWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -92,8 +108,10 @@ Future<void> importAdditionalDesktopRegtestWallet(WidgetTester tester) async {
     secondDesktopRegtestMnemonic,
   );
   await tapAppButton(tester, const ValueKey('import_secret_submit_button'));
-  await tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
-  await tapAppButton(tester, const ValueKey('unknown_birthday_confirm_button'));
+  await selectDesktopImportBirthday(
+    tester,
+    height: birthdayHeight ?? desktopRegtestBirthdayHeightOverride,
+  );
   await finishDesktopAccountCustomisation(tester);
   await pumpUntil(
     tester,
@@ -103,6 +121,7 @@ Future<void> importAdditionalDesktopRegtestWallet(WidgetTester tester) async {
     description: 'home after importing an additional account',
     timeout: const Duration(minutes: 2),
   );
+  timer.finish(RegtestStep.additionalImport);
 }
 
 Future<void> switchDesktopRegtestAccount(
@@ -568,12 +587,58 @@ Future<void> enterAppText(WidgetTester tester, Key key, String text) async {
     description: '$key editable text field',
   );
   await tester.tap(editable, pointer: _takeE2ePointer());
-  await tester.enterText(editable, text);
-  await tester.pump(const Duration(milliseconds: 100));
-  final editableText = tester.widget<EditableText>(editable);
-  final actualText = editableText.controller.text;
+  // Split WidgetTester.enterText at the keyboard handoff. A live integration
+  // binding uses the native keyboard, so the stub's client count is unavailable.
+  await tester.showKeyboard(editable);
+  final input = tester.testTextInput;
+  final field = tester.state<EditableTextState>(editable);
+  bool ready() =>
+      field.mounted &&
+      !field.widget.readOnly &&
+      field.widget.focusNode.hasPrimaryFocus &&
+      identical(tester.binding.focusedEditable, field) &&
+      (!input.isRegistered || input.hasAnyClients);
+  String diagnostics() {
+    final focused = field.mounted && field.widget.focusNode.hasPrimaryFocus;
+    final target = identical(tester.binding.focusedEditable, field);
+    final client = input.isRegistered ? input.hasAnyClients : 'native';
+    final writable = field.mounted && !field.widget.readOnly;
+    return 'focused=$focused target=$target writable=$writable testClient=$client';
+  }
+
+  final wait = tester.binding.clock.stopwatch()..start();
+  while (!ready()) {
+    if (!field.mounted || wait.elapsed >= const Duration(seconds: 2)) {
+      fail('$key was not ready for input. ${diagnostics()}');
+    }
+    await pumpRegtestFrame(tester);
+  }
+
+  // Record only whether text reached the target, never its contents or length.
+  final controller = field.widget.controller;
+  var received = false;
+  void observe() {
+    if (controller.text.isNotEmpty) received = true;
+  }
+
+  controller.addListener(observe);
+  try {
+    input.enterText(text);
+    await tester.idle();
+    await tester.pump(const Duration(milliseconds: 100));
+  } finally {
+    controller.removeListener(observe);
+  }
+  if (!field.mounted || !identical(field.widget.controller, controller)) {
+    fail('$key was replaced during input. received=$received ${diagnostics()}');
+  }
+  final editableText = field.widget;
+  final actualText = controller.text;
   if (actualText.isEmpty) {
-    fail('$key did not receive text input.');
+    final reason = received
+        ? 'lost text after delivery'
+        : 'did not receive text input';
+    fail('$key $reason. ${diagnostics()}');
   }
   // Pasted mnemonics distribute across multiple controllers, so notify with
   // the value retained by this field rather than the original input string.
@@ -613,7 +678,7 @@ Future<void> pumpUntil(
     } catch (error) {
       lastError = error;
     }
-    await tester.pump(const Duration(milliseconds: 100));
+    await pumpRegtestFrame(tester);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     polls++;
     if (polls % 50 == 0) e2eLog('still waiting for $description');

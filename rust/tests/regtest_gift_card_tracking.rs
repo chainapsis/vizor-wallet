@@ -2,7 +2,7 @@ mod common;
 use common::*;
 use rust_lib_zcash_wallet::api::gift_card_tracking as tracking;
 
-/// Explicit opt-in: shares the Docker regtest chain and mines blocks.
+/// Explicit opt-in: uses a private Docker regtest chain and mines blocks.
 #[test]
 #[ignore = "requires explicitly requested Docker regtest execution"]
 fn observer_scans_multiple_view_only_accounts_and_retires_only_used_card() {
@@ -29,7 +29,7 @@ fn observer_scans_multiple_view_only_accounts_and_retires_only_used_card() {
         tracking::sync_gift_card_observers(
             observer_path.clone(),
             "regtest".into(),
-            LIGHTWALLETD_URL.into(),
+            lightwalletd_url(),
         )
         .unwrap()
     };
@@ -113,12 +113,8 @@ fn observer_reuses_empty_db_without_scanning_idle_gap() {
         .unwrap()
     };
     let scan = || {
-        tracking::sync_gift_card_observers(
-            path_str(&path),
-            "regtest".into(),
-            LIGHTWALLETD_URL.into(),
-        )
-        .unwrap()
+        tracking::sync_gift_card_observers(path_str(&path), "regtest".into(), lightwalletd_url())
+            .unwrap()
     };
     let inspect = |uuid: &str, funding: &str| {
         tokio::runtime::Runtime::new()

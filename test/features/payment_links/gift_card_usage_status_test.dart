@@ -1,13 +1,59 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/payment_links/models/gift_card_usage.dart';
 import 'package:zcash_wallet/src/features/payment_links/providers/gift_card_tracking_provider.dart';
+import 'package:zcash_wallet/src/features/payment_links/services/gift_card_tracking_service.dart';
 import 'package:zcash_wallet/src/features/payment_links/widgets/gift_card_usage_status.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
+import '../../support/payment_links_screen_support.dart'
+    show paymentLinksBootstrap;
+
+class _CountingTracker extends Fake implements GiftCardTrackingService {
+  int polls = 0;
+
+  @override
+  Future<void> refresh({bool force = false}) async {
+    expect(force, isFalse);
+    polls++;
+  }
+}
+
 void main() {
+  testWidgets('tracking timing is scoped to the app override', (tester) async {
+    final defaults = ProviderContainer();
+    addTearDown(defaults.dispose);
+    expect(defaults.read(giftCardTrackingTimingProvider), const (
+      pollInterval: Duration(seconds: 30),
+      minRefreshInterval: Duration(seconds: 30),
+    ));
+    final tracker = _CountingTracker();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appBootstrapProvider.overrideWithValue(paymentLinksBootstrap),
+          giftCardTrackingServiceProvider.overrideWithValue(tracker),
+          giftCardTrackingTimingProvider.overrideWithValue(const (
+            pollInterval: Duration(seconds: 1),
+            minRefreshInterval: Duration(milliseconds: 500),
+          )),
+        ],
+        child: const GiftCardTrackingScope(child: SizedBox()),
+      ),
+    );
+    expect(tracker.polls, 1);
+    await tester.pump(const Duration(milliseconds: 999));
+    expect(tracker.polls, 1);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(tracker.polls, 2);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+    expect(tracker.polls, 2);
+  });
+
   testWidgets('only the failed card displays a card-specific update error', (
     tester,
   ) async {

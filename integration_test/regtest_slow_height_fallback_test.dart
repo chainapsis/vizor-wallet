@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -15,6 +14,8 @@ import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
 import 'support/desktop_onboarding_flow.dart';
 import 'support/regtest_lightwalletd_proxy.dart';
+import 'support/regtest_progress.dart';
+import 'support/regtest_rpc_client.dart';
 
 const _mnemonic =
     'winter shiver fetch refuse absurd mail pistol eight market lounge manual '
@@ -31,6 +32,8 @@ const _fallbackToast =
 const _primaryToast = 'Selected endpoint recovered. Switched back.';
 final _currencyTicker = kZcashDefaultCurrencyTicker;
 
+const _defaultBirthdayHeight = int.fromEnvironment('ZCASH_E2E_BIRTHDAY_HEIGHT');
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -40,102 +43,118 @@ void main() {
 
   testWidgets(
     'falls back on slow height, returns to primary, then falls back when down',
-    (tester) async {
-      if (_unifiedAddress.isEmpty || _faucetZaddr.isEmpty) {
-        fail(
-          'ZCASH_E2E_UNIFIED_ADDRESS and ZCASH_E2E_FAUCET_ZADDR are required.',
-        );
-      }
-      if (_driverUrl.isEmpty) {
-        fail('ZCASH_E2E_DRIVER_URL is required.');
-      }
-
-      addTearDown(() async {
-        await _cleanupE2eWalletState();
-      });
-
-      await _cleanupE2eWalletState();
-      final proxy = RegtestLightwalletdProxy(log: _log);
-      await proxy.start();
-      addTearDown(proxy.stop);
-      await _configureSlowPresetPrimary();
-
-      _log('pumping app with slow regtest primary proxy');
-      await tester.pumpWidget(
-        await buildBootstrappedZcashWalletApp(
-          overrides: [
-            rpcEndpointFailoverSettingsProvider.overrideWithValue(
-              const RpcEndpointFailoverSettings(
-                primaryProbeInterval: Duration(seconds: 3),
-                slowHeightWindow: Duration(seconds: 3),
-                minHeightIncreaseInSlowWindow: 2,
-                slowFallbackLeadBlocks: 2,
-              ),
-            ),
-          ],
-        ),
-      );
-
-      await _importWallet(tester);
-      await _waitForBalance(tester, {'1.25'}, 'initial primary sync');
-
-      final baselineHeight = await rust_wallet.getLatestBlockHeight(
-        lightwalletdUrl: _realLightwalletdUrl,
-        network: 'regtest',
-      );
-      proxy.setSlowHeight(baselineHeight.toInt() + 1);
-      await _pumpFor(tester, const Duration(seconds: 4));
-
-      _log('funding while primary reports slow height');
-      await _fundWallet('0.50');
-      await _pumpUntil(
-        tester,
-        () => tester.any(find.text(_fallbackToast)),
-        description: 'slow-height fallback toast',
-        timeout: const Duration(minutes: 2),
-      );
-      await _waitForBalance(tester, {'1.75'}, 'sync through fallback');
-
-      _log('recovering primary proxy');
-      proxy.setHealthy();
-      await _pumpUntil(
-        tester,
-        () => tester.any(find.text(_primaryToast)),
-        description: 'primary recovery toast',
-        timeout: const Duration(minutes: 2),
-      );
-      await _pumpFor(tester, const Duration(seconds: 5));
-
-      _log('funding after primary recovery');
-      await _fundWallet('0.25');
-      await _waitForBalance(tester, {
-        '2',
-        '2.00',
-      }, 'sync through recovered primary');
-
-      _log('making primary proxy unavailable');
-      proxy.setDown();
-      await _fundWallet('0.25');
-      await _pumpUntil(
-        tester,
-        () => tester.any(find.text(_fallbackToast)),
-        description: 'fallback toast after primary down',
-        timeout: const Duration(minutes: 2),
-      );
-      await _waitForBalance(tester, {
-        '2.25',
-      }, 'sync through fallback after primary down');
-    },
+    (tester) => runRegtestSlowHeightFallbackTest(
+      tester,
+      unifiedAddress: _unifiedAddress,
+      driverUrl: _driverUrl,
+      birthdayHeight: _defaultBirthdayHeight,
+      requireFaucetZaddr: true,
+    ),
     timeout: const Timeout(Duration(minutes: 12)),
   );
 }
 
-Future<void> _importWallet(WidgetTester tester) async {
-  _log('opening import flow');
-  await _tapButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
+Future<void> runRegtestSlowHeightFallbackTest(
+  WidgetTester tester, {
+  String unifiedAddress = _unifiedAddress,
+  String driverUrl = _driverUrl,
+  int birthdayHeight = _defaultBirthdayHeight,
+  bool requireFaucetZaddr = false,
+}) async {
+  if (unifiedAddress.isEmpty || (requireFaucetZaddr && _faucetZaddr.isEmpty)) {
+    fail('ZCASH_E2E_UNIFIED_ADDRESS and ZCASH_E2E_FAUCET_ZADDR are required.');
+  }
+  if (driverUrl.isEmpty) {
+    fail('ZCASH_E2E_DRIVER_URL is required.');
+  }
+  final rpc = RegtestRpcClient(driverUrl: driverUrl);
+
+  addTearDown(() async {
+    await _cleanupE2eWalletState();
+  });
+
+  await _cleanupE2eWalletState();
+  final proxy = RegtestLightwalletdProxy(
+    log: _log,
+    normalizeRegtestChainName: true,
   );
+  await proxy.start();
+  addTearDown(proxy.stop);
+  await _configureSlowPresetPrimary();
+
+  _log('pumping app with slow regtest primary proxy');
+  await tester.pumpWidget(
+    await buildBootstrappedZcashWalletApp(
+      overrides: [
+        rpcEndpointFailoverSettingsProvider.overrideWithValue(
+          const RpcEndpointFailoverSettings(
+            primaryProbeInterval: Duration(seconds: 3),
+            slowHeightWindow: Duration(seconds: 3),
+            minHeightIncreaseInSlowWindow: 2,
+            slowFallbackLeadBlocks: 2,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  await _importWallet(tester, birthdayHeight: birthdayHeight);
+  await _waitForBalance(tester, {'1.25'}, 'initial primary sync');
+
+  final baselineHeight = await rust_wallet.getLatestBlockHeight(
+    lightwalletdUrl: _realLightwalletdUrl,
+    network: 'regtest',
+  );
+  proxy.setSlowHeight(baselineHeight.toInt() + 1);
+  await _pumpFor(tester, const Duration(seconds: 4));
+
+  _log('funding while primary reports slow height');
+  await _fundWallet(rpc, unifiedAddress, '0.50');
+  await _pumpUntil(
+    tester,
+    () => tester.any(find.text(_fallbackToast)),
+    description: 'slow-height fallback toast',
+    timeout: const Duration(minutes: 2),
+  );
+  await _waitForBalance(tester, {'1.75'}, 'sync through fallback');
+
+  _log('recovering primary proxy');
+  proxy.setHealthy();
+  await _pumpUntil(
+    tester,
+    () => tester.any(find.text(_primaryToast)),
+    description: 'primary recovery toast',
+    timeout: const Duration(minutes: 2),
+  );
+  await _pumpFor(tester, const Duration(seconds: 5));
+
+  _log('funding after primary recovery');
+  await _fundWallet(rpc, unifiedAddress, '0.25');
+  await _waitForBalance(tester, {
+    '2',
+    '2.00',
+  }, 'sync through recovered primary');
+
+  _log('making primary proxy unavailable');
+  proxy.setDown();
+  await _fundWallet(rpc, unifiedAddress, '0.25');
+  await _pumpUntil(
+    tester,
+    () => tester.any(find.text(_fallbackToast)),
+    description: 'fallback toast after primary down',
+    timeout: const Duration(minutes: 2),
+  );
+  await _waitForBalance(tester, {
+    '2.25',
+  }, 'sync through fallback after primary down');
+}
+
+Future<void> _importWallet(
+  WidgetTester tester, {
+  required int birthdayHeight,
+}) async {
+  _log('opening import flow');
+  await _tapButton(tester, const ValueKey('welcome_import_wallet_button'));
   await _tapButton(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -149,9 +168,7 @@ Future<void> _importWallet(WidgetTester tester) async {
   );
   await _tapButton(tester, const ValueKey('import_secret_submit_button'));
 
-  _log('skipping birthday');
-  await _tapButton(tester, const ValueKey('import_birthday_skip_button'));
-  await _tapButton(tester, const ValueKey('unknown_birthday_confirm_button'));
+  await selectDesktopImportBirthday(tester, height: birthdayHeight);
 
   _log('setting password');
   await finishDesktopAccountCustomisation(tester);
@@ -166,7 +183,6 @@ Future<void> _importWallet(WidgetTester tester) async {
     _password,
   );
   await _tapButton(tester, const ValueKey('set_password_submit_button'));
-
 }
 
 Future<void> _configureSlowPresetPrimary() async {
@@ -178,39 +194,17 @@ Future<void> _configureSlowPresetPrimary() async {
   );
 }
 
-Future<void> _fundWallet(String amountZec) async {
-  _log('funding $_unifiedAddress with $amountZec $_currencyTicker');
-  await _postDriver('/fund-unmined-prepared', {
-    'address': _unifiedAddress,
+Future<void> _fundWallet(
+  RegtestRpcClient rpc,
+  String unifiedAddress,
+  String amountZec,
+) async {
+  _log('funding $unifiedAddress with $amountZec $_currencyTicker');
+  await rpc.postDriver('/fund-unmined-prepared', {
+    'address': unifiedAddress,
     'amount': amountZec,
   });
-  await _postDriver('/mine', {'blocks': 3});
-}
-
-Future<Map<String, dynamic>> _postDriver(
-  String path,
-  Map<String, Object> payload,
-) async {
-  final client = HttpClient();
-  try {
-    final bodyBytes = utf8.encode(jsonEncode(payload));
-    final request = await client.postUrl(Uri.parse('$_driverUrl$path'));
-    request.headers.contentType = ContentType.json;
-    request.contentLength = bodyBytes.length;
-    request.add(bodyBytes);
-    final response = await request.close();
-    final body = await utf8.decodeStream(response);
-    final decoded = jsonDecode(body) as Map<String, dynamic>;
-    if (response.statusCode != HttpStatus.ok) {
-      fail(
-        'E2E driver $path failed with status ${response.statusCode}: '
-        '${decoded['error'] ?? body}',
-      );
-    }
-    return decoded;
-  } finally {
-    client.close(force: true);
-  }
+  await rpc.postDriver('/mine', {'blocks': 3});
 }
 
 Future<void> _cleanupE2eWalletState() async {
@@ -257,15 +251,11 @@ Future<void> _stopRustWorkForCleanup() async {
 
 Future<void> _tapButton(WidgetTester tester, Key key) async {
   final finder = find.byKey(key);
-  await _pumpUntil(
-    tester,
-    () {
-      if (!tester.any(finder)) return false;
-      final widget = tester.widget(finder);
-      return widget is! AppButton || widget.onPressed != null;
-    },
-    description: '$key button to be enabled',
-  );
+  await _pumpUntil(tester, () {
+    if (!tester.any(finder)) return false;
+    final widget = tester.widget(finder);
+    return widget is! AppButton || widget.onPressed != null;
+  }, description: '$key button to be enabled');
   await tester.ensureVisible(finder);
   await tester.pump(const Duration(milliseconds: 50));
   await tester.tap(finder);
@@ -316,7 +306,7 @@ bool _keyedTextIn(WidgetTester tester, Key key, Set<String> expected) {
 Future<void> _pumpFor(WidgetTester tester, Duration duration) async {
   final end = DateTime.now().add(duration);
   while (DateTime.now().isBefore(end)) {
-    await tester.pump(const Duration(milliseconds: 100));
+    await pumpRegtestFrame(tester);
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
 }
@@ -336,7 +326,7 @@ Future<void> _pumpUntil(
     } catch (e) {
       lastError = e;
     }
-    await tester.pump(const Duration(milliseconds: 100));
+    await pumpRegtestFrame(tester);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     polls++;
     if (polls % 25 == 0) {

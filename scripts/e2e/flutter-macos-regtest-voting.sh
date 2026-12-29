@@ -20,8 +20,6 @@ PIR_REV="20356d14f61a825ef28726f38270c37d604cc268"
 VOTE_SDK_DIR="$DEPS_DIR/vote-sdk-$VOTE_SDK_REV"
 PIR_DIR="$DEPS_DIR/vote-nullifier-pir-$PIR_REV"
 
-ACTIVATION_HEIGHT=500
-LWD_PORT="${E2E_IRONWOOD_LIGHTWALLETD_PORT:-19067}"
 PIR_PORT="${E2E_PIR_PORT:-13000}"
 VOTE_PORT="${E2E_VOTE_PORT:-1317}"
 VOTE_RPC_PORT="${E2E_VOTE_RPC_PORT:-26657}"
@@ -39,13 +37,10 @@ cleanup() {
   for pid in "${pids[@]:-}"; do
     kill "$pid" >/dev/null 2>&1 || true
   done
-  if [[ "${KEEP_VOTING_REGTEST:-0}" != "1" ]]; then
-    IRONWOOD_ACTIVATION_HEIGHT="$ACTIVATION_HEIGHT" \
-      IRONWOOD_LIGHTWALLETD_PORT="$LWD_PORT" \
-      "$ROOT_DIR/scripts/ironwood-regtest/down.sh" >/dev/null 2>&1 || true
-  fi
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || {
@@ -104,30 +99,27 @@ require_cmd jq
 require_cmd make
 require_cmd python3
 
-mkdir -p "$DEPS_DIR" "$LOG_DIR" "$CONFIG_DIR" "$SHIM_DIR"
-fetch_exact_revision "$VOTE_SDK_URL" "$VOTE_SDK_REV" "$VOTE_SDK_DIR"
-fetch_exact_revision "$PIR_URL" "$PIR_REV" "$PIR_DIR"
+if [[ "${1:-}" == "--build-deps" ]]; then
+  mkdir -p "$DEPS_DIR" "$LOG_DIR" "$CONFIG_DIR" "$SHIM_DIR"
+  fetch_exact_revision "$VOTE_SDK_URL" "$VOTE_SDK_REV" "$VOTE_SDK_DIR"
+  fetch_exact_revision "$PIR_URL" "$PIR_REV" "$PIR_DIR"
 
-echo "building pinned vote-sdk and PIR services"
-make -C "$VOTE_SDK_DIR" build-ffi build-voting-config
-cargo build --release --manifest-path "$PIR_DIR/Cargo.toml" \
-  -p pir-export --features cli -p nf-server --features serve
+  echo "building pinned vote-sdk and PIR services"
+  make -C "$VOTE_SDK_DIR" build-ffi build-voting-config
+  cargo build --release --manifest-path "$PIR_DIR/Cargo.toml" \
+    -p pir-export --features cli -p nf-server --features serve
+  exit 0
+elif [[ "${1:-}" != "--on-chain" ]]; then
+  exec "$ROOT_DIR/scripts/e2e/run-suite.sh" ironwood voting "$@"
+fi
 
-echo "creating voting power through the real Orchard-to-Ironwood migration"
-IRONWOOD_ACTIVATION_HEIGHT="$ACTIVATION_HEIGHT" \
-  IRONWOOD_LIGHTWALLETD_PORT="$LWD_PORT" \
-  FLUTTER_DEVICE=macos \
-  VIZOR_FORM_FACTOR=desktop \
-  E2E_TEST_FILE=integration_test/regtest_voting_ironwood_setup_test.dart \
-  E2E_LIGHTWALLETD_URL="http://127.0.0.1:$LWD_PORT" \
-  E2E_ORCHARD_FUNDING_AMOUNT=0.13 \
-  E2E_ORCHARD_FUNDING_ZATOSHI=13000000 \
-  VIZOR_E2E_HIDDEN_WINDOW="${VIZOR_E2E_HIDDEN_WINDOW:-true}" \
-  "$ROOT_DIR/scripts/ironwood-regtest/run-flutter-test.sh"
-
-SNAPSHOT_HEIGHT="$(IRONWOOD_ACTIVATION_HEIGHT="$ACTIVATION_HEIGHT" \
-  IRONWOOD_LIGHTWALLETD_PORT="$LWD_PORT" \
-  "$ROOT_DIR/scripts/ironwood-regtest/rpc.sh" getblockcount)"
+ACTIVATION_HEIGHT="${NU7_REGTEST_NU63_HEIGHT:?}"
+LWD_PORT="${NU7_REGTEST_LIGHTWALLETD_PORT:?}"
+SNAPSHOT_HEIGHT="$("$ROOT_DIR/scripts/nu7-regtest/rpc.sh" getblockcount)"
+if (( SNAPSHOT_HEIGHT < ACTIVATION_HEIGHT || SNAPSHOT_HEIGHT >= NU7_REGTEST_NU7_HEIGHT )); then
+  echo "Expected an Ironwood snapshot before NU7, got $SNAPSHOT_HEIGHT" >&2
+  exit 1
+fi
 rm -rf "$PIR_DATA_DIR"
 mkdir -p "$PIR_DATA_DIR"
 python3 "$ROOT_DIR/scripts/e2e/export-regtest-ironwood-nullifiers.py" \
@@ -276,7 +268,6 @@ fi
 if [[ "$VIZOR_FORM_FACTOR" == "mobile" ]]; then
   gateway_args+=(--simulator "$FLUTTER_DEVICE" --enable-zcash-mining)
 fi
-IRONWOOD_ACTIVATION_HEIGHT="$ACTIVATION_HEIGHT" IRONWOOD_LIGHTWALLETD_PORT="$LWD_PORT" \
 python3 "$ROOT_DIR/scripts/e2e/voting-regtest-gateway.py" "${gateway_args[@]}" \
   --port "$GATEWAY_PORT" --config-dir "$CONFIG_DIR" \
   --pir-target "http://127.0.0.1:$PIR_PORT" \
@@ -328,6 +319,7 @@ voting_defines=( \
   --dart-define=VIZOR_LEDGER_REGTEST_SIGNER_URL="${VIZOR_LEDGER_REGTEST_SIGNER_URL:-}" \
   --dart-define=ZCASH_E2E_FINAL_TALLY="${E2E_FINAL_TALLY:-false}" \
   --dart-define=VIZOR_LEDGER_SPECULOS_API_URL="${VIZOR_LEDGER_SPECULOS_SIGNING_API_URL:-}" \
+  --dart-define=ZCASH_REGTEST_NU7_ACTIVATION_HEIGHT="$NU7_REGTEST_NU7_HEIGHT" \
   --dart-define=ZCASH_REGTEST_IRONWOOD_ACTIVATION_HEIGHT="$ACTIVATION_HEIGHT" \
   --dart-define=ZCASH_E2E_LIGHTWALLETD_URL="http://127.0.0.1:$LWD_PORT" \
   --dart-define=ZCASH_E2E_VOTING_GATEWAY_URL="http://127.0.0.1:$GATEWAY_PORT" \

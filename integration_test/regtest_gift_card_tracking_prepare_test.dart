@@ -13,69 +13,67 @@ void main() {
   setUpAll(initializeZcashWalletRuntime);
   testWidgets(
     'tracks first card through automatic cleanup before restart',
-    (tester) async {
-      var prepared = false;
-      addTearDown(() async {
-        await Clipboard.setData(const ClipboardData(text: ''));
-        if (!prepared) await cleanupTrackingE2e(tester);
-      });
-      await cleanupTrackingE2e(tester);
-      await pumpTrackingApp(tester);
-      await importDesktopRegtestWallet(tester);
-      final sender = await firstDesktopRegtestAccountUuid();
-      await waitForForegroundSyncIdle(tester);
-      await waitForPaymentLinkAccountBalance(
-        tester,
-        accountUuid: sender,
-        total: BigInt.from(125000000),
-        spendable: BigInt.from(125000000),
-      );
-      await openPaymentLinksFromSettings(tester);
-      final link = await createPaymentLinkForRegtest(
-        tester,
-        amountText: '0.1',
-        artworkId: 'coin',
-        message: 'Observer before idle gap',
-      );
-      await openPaymentLinksFromSettings(tester);
-      await waitForTrackedUsage(
-        tester,
-        link.address,
-        GiftCardUsageStatus.unknown,
-        reason: GiftCardUsageReason.awaitingConfirmation,
-      );
-      await trackingScreenshot(tester, 'first-awaiting-confirmation');
-      await minePaymentLinkRegtestBlocks(6);
-      await openPaymentLinksFromSettings(tester);
-      await waitForTrackedUsage(
-        tester,
-        link.address,
-        GiftCardUsageStatus.unused,
-      );
-      await trackingScreenshot(tester, 'first-unused');
-      await importAdditionalDesktopRegtestWallet(tester);
-      final receiver = (await desktopRegtestAccounts())
-          .singleWhere((a) => a.uuid != sender)
-          .uuid;
-      await switchDesktopRegtestAccount(tester, sender);
-      await openPaymentLinksFromSettings(tester);
-      final used = await consumeTrackedCard(
-        tester,
-        link,
-        sender,
-        receiver,
-        'first',
-      );
-      await saveTrackingManifest({
-        'sender': sender,
-        'receiver': receiver,
-        'address': link.address,
-        'observerPath': await getGiftCardTrackingDbPath('regtest'),
-        'usage': used.toJson(),
-        'oldTip': await paymentLinkZcashdRpc<int>('getblockcount'),
-      });
-      prepared = true;
-    },
+    runRegtestGiftCardTrackingPrepareTest,
     timeout: const Timeout(Duration(minutes: 15)),
   );
+}
+
+Future<void> runRegtestGiftCardTrackingPrepareTest(WidgetTester tester) async {
+  var prepared = false;
+  addTearDown(() async {
+    await Clipboard.setData(const ClipboardData(text: ''));
+    if (!prepared) await cleanupTrackingE2e(tester);
+  });
+  await cleanupTrackingE2e(tester);
+  await pumpTrackingApp(tester);
+  await importDesktopRegtestWallet(tester);
+  final sender = await firstDesktopRegtestAccountUuid();
+  await waitForForegroundSyncIdle(tester);
+  await waitForPaymentLinkAccountBalance(
+    tester,
+    accountUuid: sender,
+    total: BigInt.from(125000000),
+    spendable: BigInt.from(125000000),
+  );
+  await openPaymentLinksFromSettings(tester);
+  final link = await createPaymentLinkForRegtest(
+    tester,
+    amountText: '0.1',
+    artworkId: 'coin',
+    message: 'Observer before idle gap',
+  );
+  await openPaymentLinksFromSettings(tester);
+  await waitForTrackedUsage(
+    tester,
+    link.address,
+    GiftCardUsageStatus.unknown,
+    reason: GiftCardUsageReason.awaitingConfirmation,
+  );
+  await trackingScreenshot(tester, 'first-awaiting-confirmation');
+  await minePaymentLinkRegtestBlocks(6);
+  await openPaymentLinksFromSettings(tester);
+  await waitForTrackedUsage(tester, link.address, GiftCardUsageStatus.unused);
+  await trackingScreenshot(tester, 'first-unused');
+  await importAdditionalDesktopRegtestWallet(tester);
+  final receiver = (await desktopRegtestAccounts())
+      .singleWhere((a) => a.uuid != sender)
+      .uuid;
+  await switchDesktopRegtestAccount(tester, sender);
+  await openPaymentLinksFromSettings(tester);
+  final used = await consumeTrackedCard(
+    tester,
+    link,
+    sender,
+    receiver,
+    'first',
+  );
+  await saveTrackingManifest({
+    'sender': sender,
+    'receiver': receiver,
+    'address': link.address,
+    'observerPath': await getGiftCardTrackingDbPath('regtest'),
+    'usage': used.toJson(),
+    'oldTip': await paymentLinkZcashdRpc<int>('getblockcount'),
+  });
+  prepared = true;
 }

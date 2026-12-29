@@ -28,114 +28,106 @@ void main() {
 
   testWidgets(
     'recovers from a stalled startup UTXO stream instead of staying at zero percent',
-    (tester) async {
-      await cleanupDesktopRegtestWallet();
-      final proxy = RegtestLightwalletdProxy(log: e2eLog);
-      await proxy.start();
-      // Keep later scanning minimal while retaining a persisted completed tip.
-      proxy.setSlowHeight(1);
-      proxy.serveEmptyGenesisTreeState();
-      addTearDown(() async {
-        proxy.releaseStalledAddressUtxosStream();
-        try {
-          await cleanupDesktopRegtestWallet();
-        } finally {
-          await proxy.stop();
-        }
-      });
-
-      final storage = AppSecureStore.instance;
-      await storage.writePlain(kRpcEndpointUrlKey, proxy.url);
-      await storage.writePlain(
-        kRpcEndpointPresetKey,
-        kCustomRpcEndpointPresetId,
-      );
-
-      e2eLog('pumping app with a custom endpoint proxy');
-      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-
-      await tapAppButton(
-        tester,
-        const ValueKey('welcome_import_wallet_button'),
-      );
-      await tapAppWidget(
-        tester,
-        const ValueKey('desktop_import_secret_passphrase_card'),
-      );
-      await enterAppText(
-        tester,
-        const ValueKey('import_mnemonic_first_word_field'),
-        desktopRegtestMnemonic,
-      );
-      await tapAppButton(tester, const ValueKey('import_secret_submit_button'));
-      await tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
-      await tapAppButton(
-        tester,
-        const ValueKey('unknown_birthday_confirm_button'),
-      );
-      await finishDesktopAccountCustomisation(tester);
-      await enterAppText(
-        tester,
-        const ValueKey('set_password_password_field'),
-        desktopRegtestPassword,
-      );
-      await enterAppText(
-        tester,
-        const ValueKey('set_password_confirm_field'),
-        desktopRegtestPassword,
-      );
-      proxy.stallNextAddressUtxosStreamAfterHeaders();
-      await tapAppButton(tester, const ValueKey('set_password_submit_button'));
-
-
-      await pumpUntil(
-        tester,
-        () => proxy.addressUtxosStreamCallCount >= 1,
-        description: 'stalled transparent UTXO stream request',
-        timeout: const Duration(seconds: 60),
-      );
-      expect(rust_sync.isSyncRunning(), isTrue);
-      final visibleSyncLabels = tester
-          .widgetList<Text>(find.byType(Text))
-          .map((widget) => widget.data)
-          .whereType<String>()
-          .where((label) => label.contains('Sync'))
-          .toList();
-      e2eLog(
-        'visible sync labels while UTXO stream is stalled: '
-        '$visibleSyncLabels',
-      );
-      expect(visibleSyncLabels, hasLength(1));
-      expect(
-        visibleSyncLabels.single,
-        matches(RegExp(r'^\d+% Syncing\.\.\.$')),
-      );
-      e2eLog('reproduced the pre-progress sync wait');
-
-      await pumpUntil(
-        tester,
-        () =>
-            proxy.addressUtxosStreamCallCount >= 2 &&
-            !rust_sync.isSyncRunning() &&
-            textForKey(tester, const ValueKey('sidebar_sync_text')) == 'Synced',
-        description: 'completed sync after the stalled UTXO stream timeout',
-        timeout: const Duration(seconds: 75),
-      );
-
-      expect(proxy.addressUtxosStreamCallCount, greaterThanOrEqualTo(2));
-      expect(rust_sync.isSyncRunning(), isFalse);
-      final persistedStatus = await rust_sync.getSyncStatus(
-        dbPath: await getWalletDbPath(),
-        network: 'regtest',
-      );
-      expect(persistedStatus.isComplete, isTrue);
-      expect(textForKey(tester, const ValueKey('sidebar_sync_text')), 'Synced');
-      expect(find.text(_networkFailure), findsNothing);
-      expect(find.text(_endpointFailure), findsNothing);
-      expect(find.text(_genericFailure), findsNothing);
-      expect(find.text(_fallbackToast), findsNothing);
-      e2eLog('stalled UTXO stream recovered on the healthy retry');
-    },
+    runRegtestSyncStartupStallRecoveryTest,
     timeout: const Timeout(Duration(minutes: 3)),
   );
+}
+
+Future<void> runRegtestSyncStartupStallRecoveryTest(WidgetTester tester) async {
+  await cleanupDesktopRegtestWallet();
+  final proxy = RegtestLightwalletdProxy(log: e2eLog);
+  await proxy.start();
+  // Keep later scanning minimal while retaining a persisted completed tip.
+  proxy.setSlowHeight(1);
+  proxy.serveEmptyGenesisTreeState();
+  addTearDown(() async {
+    proxy.releaseStalledAddressUtxosStream();
+    try {
+      await cleanupDesktopRegtestWallet();
+    } finally {
+      await proxy.stop();
+    }
+  });
+
+  final storage = AppSecureStore.instance;
+  await storage.writePlain(kRpcEndpointUrlKey, proxy.url);
+  await storage.writePlain(kRpcEndpointPresetKey, kCustomRpcEndpointPresetId);
+
+  e2eLog('pumping app with a custom endpoint proxy');
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+
+  await tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
+  await tapAppWidget(
+    tester,
+    const ValueKey('desktop_import_secret_passphrase_card'),
+  );
+  await enterAppText(
+    tester,
+    const ValueKey('import_mnemonic_first_word_field'),
+    desktopRegtestMnemonic,
+  );
+  await tapAppButton(tester, const ValueKey('import_secret_submit_button'));
+  await tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
+  await tapAppButton(tester, const ValueKey('unknown_birthday_confirm_button'));
+  await finishDesktopAccountCustomisation(tester);
+  await enterAppText(
+    tester,
+    const ValueKey('set_password_password_field'),
+    desktopRegtestPassword,
+  );
+  await enterAppText(
+    tester,
+    const ValueKey('set_password_confirm_field'),
+    desktopRegtestPassword,
+  );
+  proxy.stallNextAddressUtxosStreamAfterHeaders();
+  await tapAppButton(tester, const ValueKey('set_password_submit_button'));
+
+  await pumpUntil(
+    tester,
+    () => proxy.addressUtxosStreamCallCount >= 1,
+    description: 'stalled transparent UTXO stream request',
+    timeout: const Duration(seconds: 60),
+  );
+  expect(rust_sync.isSyncRunning(), isTrue);
+  final visibleSyncLabels = tester
+      .widgetList<Text>(find.byType(Text))
+      .map((widget) => widget.data)
+      .whereType<String>()
+      .where((label) => label.contains('Sync'))
+      .toList();
+  e2eLog(
+    'visible sync labels while UTXO stream is stalled: '
+    '$visibleSyncLabels',
+  );
+  expect(visibleSyncLabels, hasLength(1));
+  expect(
+    visibleSyncLabels.single,
+    matches(RegExp(r'^\d+% Syncing(?:\.\.\.|…)$')),
+  );
+  e2eLog('reproduced the pre-progress sync wait');
+
+  await pumpUntil(
+    tester,
+    () =>
+        proxy.addressUtxosStreamCallCount >= 2 &&
+        !rust_sync.isSyncRunning() &&
+        textForKey(tester, const ValueKey('sidebar_sync_text')) == 'Synced',
+    description: 'completed sync after the stalled UTXO stream timeout',
+    timeout: const Duration(seconds: 75),
+  );
+
+  expect(proxy.addressUtxosStreamCallCount, greaterThanOrEqualTo(2));
+  expect(rust_sync.isSyncRunning(), isFalse);
+  final persistedStatus = await rust_sync.getSyncStatus(
+    dbPath: await getWalletDbPath(),
+    network: 'regtest',
+  );
+  expect(persistedStatus.isComplete, isTrue);
+  expect(textForKey(tester, const ValueKey('sidebar_sync_text')), 'Synced');
+  expect(find.text(_networkFailure), findsNothing);
+  expect(find.text(_endpointFailure), findsNothing);
+  expect(find.text(_genericFailure), findsNothing);
+  expect(find.text(_fallbackToast), findsNothing);
+  e2eLog('stalled UTXO stream recovered on the healthy retry');
 }

@@ -1,0 +1,2 @@
+// A generic simulator destination has no active device for ONLY_ACTIVE_ARCH.
+ARCHS[sdk=iphonesimulator*][config=Debug] = $(NATIVE_ARCH_ACTUAL)

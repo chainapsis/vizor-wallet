@@ -32,7 +32,15 @@ Future<void> pumpTrackingApp(WidgetTester tester) async {
   await tester.pumpWidget(
     RepaintBoundary(
       key: trackingCaptureKey,
-      child: await buildBootstrappedZcashWalletApp(),
+      child: await buildBootstrappedZcashWalletApp(
+        overrides: [
+          // Leave room for a scan to finish before the next automatic poll.
+          giftCardTrackingTimingProvider.overrideWithValue(const (
+            pollInterval: Duration(seconds: 1),
+            minRefreshInterval: Duration(milliseconds: 500),
+          )),
+        ],
+      ),
     ),
   );
 }

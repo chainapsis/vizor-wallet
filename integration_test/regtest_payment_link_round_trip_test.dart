@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,18 +20,13 @@ import 'support/desktop_regtest_flow.dart';
 import 'support/gift_card_amount_regtest.dart';
 import 'support/payment_link_regtest_flow.dart' as payment_link_flow;
 import '../test/support/test_l10n.dart';
+import 'support/regtest_rpc_client.dart';
 
+const _rpc = RegtestRpcClient(
+  log: e2eLog,
+  requestId: 'payment-link-regtest-e2e',
+);
 const _network = 'regtest';
-const _lightwalletdUrl = String.fromEnvironment(
-  'ZCASH_E2E_LIGHTWALLETD_URL',
-  defaultValue: 'http://127.0.0.1:9067',
-);
-const _zcashdRpcUrl = String.fromEnvironment(
-  'ZCASH_E2E_ZCASHD_RPC_URL',
-  defaultValue: 'http://127.0.0.1:18232',
-);
-const _zcashdRpcUser = 'zcash';
-const _zcashdRpcPassword = 'zcash';
 const _walletSpendableConfirmationTarget = 6;
 const _giftMessage = 'Congrats from the payment link E2E!';
 
@@ -47,283 +39,254 @@ void main() {
 
   testWidgets(
     'creates, opens, and claims a payment link between two regtest accounts',
-    (tester) async {
-      addTearDown(() async {
-        await Clipboard.setData(const ClipboardData(text: ''));
-        await cleanupDesktopRegtestWallet();
-        await cleanupRegtestPaymentLinkClaimWallets();
-      });
-
-      await cleanupDesktopRegtestWallet();
-      await cleanupRegtestPaymentLinkClaimWallets();
-
-      e2eLog('pumping app for payment-link round trip');
-      await tester.pumpWidget(await buildGiftCardAmountRegtestApp());
-
-      await importDesktopRegtestWallet(tester);
-      final senderAccountUuid = await firstDesktopRegtestAccountUuid();
-      await _waitForForegroundSyncIdle(tester);
-      final senderStartingBalance = await _waitForAccountBalanceAtLeast(
-        tester,
-        accountUuid: senderAccountUuid,
-        total: BigInt.from(125000000),
-        spendable: BigInt.from(125000000),
-      );
-      await _waitForHomeBalance(
-        tester,
-        ZecAmount.fromZatoshi(senderStartingBalance.total).balance.amountText,
-      );
-
-      await _openPaymentLinksFromSettings(tester);
-      await tapAppButton(
-        tester,
-        const ValueKey('payment_link_create_card_button'),
-      );
-      final giftAmountZatoshi = await enterGiftCardRegtestAmount(
-        tester,
-        sourceAccountUuid: senderAccountUuid,
-        tap: (key) => tapAppWidget(tester, key),
-        enter: (key, value) => enterAppText(tester, key, value),
-      );
-      final fundingAmountZatoshi = giftAmountZatoshi + BigInt.from(10000);
-      final giftAmountText = formatZecAmount(giftAmountZatoshi);
-      await payment_link_flow.selectPaymentLinkArtworkForRegtest(
-        tester,
-        'coin',
-      );
-      await tapAppButton(
-        tester,
-        const ValueKey('payment_link_amount_continue_button'),
-      );
-      final startTyping = find.text('Start typing…');
-      await pumpUntil(
-        tester,
-        () => tester.any(startTyping),
-        description: 'payment-link message card action',
-      );
-      await tester.tap(startTyping);
-      await tester.pumpAndSettle();
-      await enterAppText(
-        tester,
-        const ValueKey('payment_link_message_editor'),
-        _giftMessage,
-      );
-      await tapAppButton(
-        tester,
-        const ValueKey('payment_link_message_continue_button'),
-      );
-      await tapAppButton(
-        tester,
-        const ValueKey('payment_link_confirm_create_button'),
-      );
-      await pumpUntil(
-        tester,
-        () => tester.any(
-          find.byKey(const ValueKey('payment_link_copy_link_button')),
-        ),
-        description: 'payment-link copy action after broadcast acceptance',
-        timeout: const Duration(minutes: 2),
-      );
-      expect(
-        find.byKey(const ValueKey('payment_link_copy_link_button')),
-        findsOneWidget,
-      );
-
-      await tapAppButton(
-        tester,
-        const ValueKey('payment_link_copy_link_button'),
-      );
-
-      final rawLink = await payment_link_flow.readPaymentLinkFromClipboard();
-      var link = VizorPaymentLink.parse(rawLink);
-      expect(Uri.parse(rawLink).fragment, startsWith('v3='));
-      expect(link.mnemonic.split(' ').length, 12);
-      expect(link.network, _network);
-      expect(link.amountZatoshi, giftAmountZatoshi);
-      expect(link.presentation?.artworkId, 'coin');
-      expect(link.presentation?.message, _giftMessage);
-
-      final pendingFunding = await _waitForHistoryTransaction(
-        tester,
-        accountUuid: senderAccountUuid,
-        txKind: 'sent',
-        amount: fundingAmountZatoshi,
-        pending: true,
-      );
-      await _mineRegtestBlocks(kPaymentLinkShareConfirmationTarget);
-      final minedFunding = await _waitForHistoryTransaction(
-        tester,
-        accountUuid: senderAccountUuid,
-        txKind: 'sent',
-        amount: fundingAmountZatoshi,
-        pending: false,
-        txid: pendingFunding.txidHex,
-      );
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(ZcashWalletApp)),
-      );
-      final operations = container.read(paymentLinkOperationsProvider);
-      final senderRecoveries =
-          (await operations.loadCreatedLinkRecoveries())
-              .where((record) => record.sourceAccountUuid == senderAccountUuid)
-              .toList()
-            ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-      final fundingRecovery = senderRecoveries.first;
-      expect(link.hasSameCanonicalPayload(fundingRecovery.link), isTrue);
-      for (final uri in [
-        fundingRecovery.link.toRecoveryUri(),
-        legacyPaymentLinkUri(fundingRecovery.link),
-        fundingRecovery.link.toShareUri(),
-      ]) {
-        final recovered = VizorPaymentLink.parse(uri.toString());
-        expect(recovered.hasSameCanonicalPayload(link), isTrue);
-        await rust_wallet.validateGiftAddress(
-          mnemonic: recovered.mnemonic,
-          network: recovered.network,
-          address: fundingRecovery.link.address,
-        );
-      }
-      link = link.withResolvedMetadata(
-        address: fundingRecovery.link.address,
-        createdAt: fundingRecovery.link.createdAt,
-      );
-      final fundingProgress = await operations.inspectCreatedLinkFundings([
-        fundingRecovery,
-      ]);
-      expect(
-        fundingProgress[fundingRecovery.link.address]?.confirmationCount,
-        kPaymentLinkShareConfirmationTarget,
-      );
-
-      await importAdditionalDesktopRegtestWallet(tester);
-      final accounts = await desktopRegtestAccounts();
-      final receiverAccountUuid = accounts
-          .singleWhere((account) => account.uuid != senderAccountUuid)
-          .uuid;
-      await _waitForForegroundSyncIdle(tester);
-      final receiverStartingBalance = await _readAccountBalance(
-        receiverAccountUuid,
-      );
-      await _openPaymentLinksFromSettings(tester);
-      await _tapText(tester, 'Redeem a card');
-      await _tapText(tester, 'Paste card link');
-      await pumpUntil(
-        tester,
-        () =>
-            tester.any(find.text(testL10n.paymentLinkClaimWaitingDescription)),
-        description: 'received payment-link confirmation wait to render',
-        timeout: const Duration(minutes: 1),
-      );
-      expect(
-        find.byKey(const ValueKey('payment_link_claim_button')),
-        findsNothing,
-      );
-      expect(find.text(giftAmountText), findsOneWidget);
-      expect(
-        tester
-            .widget<PaymentLinkGiftCard>(find.byType(PaymentLinkGiftCard))
-            .artwork,
-        PaymentLinkCardArtwork.coin,
-      );
-
-      await _mineRegtestBlocks(
-        kPaymentLinkClaimConfirmationTarget -
-            kPaymentLinkShareConfirmationTarget,
-      );
-      await pumpUntil(
-        tester,
-        () =>
-            tester.any(find.byKey(const ValueKey('payment_link_claim_button'))),
-        description: 'received payment-link claim after claim confirmations',
-        timeout: const Duration(minutes: 2),
-      );
-      await tapAppWidget(
-        tester,
-        const ValueKey('payment_link_reveal_message_action'),
-      );
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text(_giftMessage), findsOneWidget);
-
-      await tapAppButton(tester, const ValueKey('payment_link_claim_button'));
-      await pumpUntil(
-        tester,
-        () => tester.any(find.text('Receiving…')),
-        description: 'accepted claim to remain in Receiving state',
-      );
-      final pendingClaim = await _waitForHistoryTransaction(
-        tester,
-        accountUuid: receiverAccountUuid,
-        txKind: 'receiving',
-        amount: giftAmountZatoshi,
-        pending: true,
-      );
-      expect(pendingClaim.txidHex, isNot(minedFunding.txidHex));
-      final receivingRecord = (await operations.loadReceivedLinkRecoveries())
-          .singleWhere((record) => record.address == link.address);
-      expect(receivingRecord.status, PaymentLinkReceivedStatus.receiving);
-      expect(receivingRecord.claimTxids, isNotEmpty);
-      expect(
-        receivingRecord.claimLink?.toUri().toString(),
-        link.toUri().toString(),
-      );
-
-      // Receipt display follows ordinary Receive at the first mined block.
-      await _mineRegtestBlocks(kPaymentLinkReceiptConfirmationTarget);
-      final minedClaim = await _waitForHistoryTransaction(
-        tester,
-        accountUuid: receiverAccountUuid,
-        txKind: 'received',
-        amount: giftAmountZatoshi,
-        pending: false,
-        txid: pendingClaim.txidHex,
-      );
-      expect(minedClaim.txidHex, isNot(minedFunding.txidHex));
-      final receivedRow = find.byKey(
-        ValueKey('payment_link_received_${link.address}'),
-      );
-      await pumpUntil(
-        tester,
-        () => tester.any(
-          find.descendant(of: receivedRow, matching: find.text('Received')),
-        ),
-        description: 'mined claim to transition from Receiving to Received',
-        timeout: const Duration(minutes: 2),
-      );
-      final receivedRecord = (await operations.loadReceivedLinkRecoveries())
-          .singleWhere((record) => record.address == link.address);
-      expect(receivedRecord.status, PaymentLinkReceivedStatus.received);
-      expect(receivedRecord.claimLink, isNotNull);
-      await _waitForAccountBalance(
-        tester,
-        accountUuid: receiverAccountUuid,
-        total: receiverStartingBalance.total + giftAmountZatoshi,
-      );
-
-      // Receipt display is already complete; spendability and recovery cleanup
-      // still wait for six confirmations.
-      await _mineRegtestBlocks(
-        _walletSpendableConfirmationTarget -
-            kPaymentLinkReceiptConfirmationTarget,
-      );
-      await _waitForFinalizedClaim(tester, operations, link.address);
-
-      await _waitForAccountBalance(
-        tester,
-        accountUuid: receiverAccountUuid,
-        total: receiverStartingBalance.total + giftAmountZatoshi,
-        spendable: receiverStartingBalance.spendable + giftAmountZatoshi,
-      );
-      await tapAppWidget(tester, const ValueKey('sidebar_home_button'));
-      await _waitForHomeBalance(
-        tester,
-        ZecAmount.fromZatoshi(
-          receiverStartingBalance.total + giftAmountZatoshi,
-        ).balance.amountText,
-      );
-      e2eLog('payment-link round trip completed with two distinct txids');
-    },
+    runRegtestPaymentLinkRoundTripTest,
     timeout: const Timeout(Duration(minutes: 12)),
   );
+}
+
+Future<void> runRegtestPaymentLinkRoundTripTest(WidgetTester tester) async {
+  addTearDown(() async {
+    await Clipboard.setData(const ClipboardData(text: ''));
+    await cleanupDesktopRegtestWallet();
+    await cleanupRegtestPaymentLinkClaimWallets();
+  });
+
+  await cleanupDesktopRegtestWallet();
+  await cleanupRegtestPaymentLinkClaimWallets();
+
+  e2eLog('pumping app for payment-link round trip');
+  await tester.pumpWidget(await buildGiftCardAmountRegtestApp());
+
+  await importDesktopRegtestWallet(tester);
+  final senderAccountUuid = await firstDesktopRegtestAccountUuid();
+  await _waitForForegroundSyncIdle(tester);
+  final senderStartingBalance = await _waitForAccountBalanceAtLeast(
+    tester,
+    accountUuid: senderAccountUuid,
+    total: BigInt.from(125000000),
+    spendable: BigInt.from(125000000),
+  );
+  await _waitForHomeBalance(
+    tester,
+    ZecAmount.fromZatoshi(senderStartingBalance.total).balance.amountText,
+  );
+
+  await _openPaymentLinksFromSettings(tester);
+  await tapAppButton(tester, const ValueKey('payment_link_create_card_button'));
+  final giftAmountZatoshi = await enterGiftCardRegtestAmount(
+    tester,
+    sourceAccountUuid: senderAccountUuid,
+    tap: (key) => tapAppWidget(tester, key),
+    enter: (key, value) => enterAppText(tester, key, value),
+  );
+  final fundingAmountZatoshi = giftAmountZatoshi + BigInt.from(10000);
+  final giftAmountText = formatZecAmount(giftAmountZatoshi);
+  await payment_link_flow.selectPaymentLinkArtworkForRegtest(tester, 'coin');
+  await tapAppButton(
+    tester,
+    const ValueKey('payment_link_amount_continue_button'),
+  );
+  final startTyping = find.text('Start typing…');
+  await pumpUntil(
+    tester,
+    () => tester.any(startTyping),
+    description: 'payment-link message card action',
+  );
+  await tester.tap(startTyping);
+  await tester.pumpAndSettle();
+  await enterAppText(
+    tester,
+    const ValueKey('payment_link_message_editor'),
+    _giftMessage,
+  );
+  await tapAppButton(
+    tester,
+    const ValueKey('payment_link_message_continue_button'),
+  );
+  await tapAppButton(
+    tester,
+    const ValueKey('payment_link_confirm_create_button'),
+  );
+  final copied = await payment_link_flow.copyPaymentLinkForRegtest(tester);
+  var link = copied.link;
+  expect(copied.isV3, isTrue);
+  expect(link.mnemonic.split(' ').length, 12);
+  expect(link.network, _network);
+  expect(link.amountZatoshi, giftAmountZatoshi);
+  expect(link.presentation?.artworkId, 'coin');
+  expect(link.presentation?.message, _giftMessage);
+
+  final pendingFunding = await _waitForHistoryTransaction(
+    tester,
+    accountUuid: senderAccountUuid,
+    txKind: 'sent',
+    amount: fundingAmountZatoshi,
+    pending: true,
+  );
+  await _rpc.mine(kPaymentLinkShareConfirmationTarget);
+  final minedFunding = await _waitForHistoryTransaction(
+    tester,
+    accountUuid: senderAccountUuid,
+    txKind: 'sent',
+    amount: fundingAmountZatoshi,
+    pending: false,
+    txid: pendingFunding.txidHex,
+  );
+  final container = ProviderScope.containerOf(
+    tester.element(find.byType(ZcashWalletApp)),
+  );
+  final operations = container.read(paymentLinkOperationsProvider);
+  final senderRecoveries =
+      (await operations.loadCreatedLinkRecoveries())
+          .where((record) => record.sourceAccountUuid == senderAccountUuid)
+          .toList()
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  final fundingRecovery = senderRecoveries.first;
+  expect(link.hasSameCanonicalPayload(fundingRecovery.link), isTrue);
+  for (final uri in [
+    fundingRecovery.link.toRecoveryUri(),
+    legacyPaymentLinkUri(fundingRecovery.link),
+    fundingRecovery.link.toShareUri(),
+  ]) {
+    final recovered = VizorPaymentLink.parse(uri.toString());
+    expect(recovered.hasSameCanonicalPayload(link), isTrue);
+    await rust_wallet.validateGiftAddress(
+      mnemonic: recovered.mnemonic,
+      network: recovered.network,
+      address: fundingRecovery.link.address,
+    );
+  }
+  link = link.withResolvedMetadata(
+    address: fundingRecovery.link.address,
+    createdAt: fundingRecovery.link.createdAt,
+  );
+  final fundingProgress = await operations.inspectCreatedLinkFundings([
+    fundingRecovery,
+  ]);
+  expect(
+    fundingProgress[fundingRecovery.link.address]?.confirmationCount,
+    kPaymentLinkShareConfirmationTarget,
+  );
+
+  await importAdditionalDesktopRegtestWallet(tester);
+  final accounts = await desktopRegtestAccounts();
+  final receiverAccountUuid = accounts
+      .singleWhere((account) => account.uuid != senderAccountUuid)
+      .uuid;
+  await _waitForForegroundSyncIdle(tester);
+  final receiverStartingBalance = await _readAccountBalance(
+    receiverAccountUuid,
+  );
+  await _openPaymentLinksFromSettings(tester);
+  await _tapText(tester, 'Redeem a card');
+  await _tapText(tester, 'Paste card link');
+  await pumpUntil(
+    tester,
+    () => tester.any(find.text(testL10n.paymentLinkClaimWaitingDescription)),
+    description: 'received payment-link confirmation wait to render',
+    timeout: const Duration(minutes: 1),
+  );
+  expect(find.byKey(const ValueKey('payment_link_claim_button')), findsNothing);
+  expect(find.text(giftAmountText), findsOneWidget);
+  expect(
+    tester
+        .widget<PaymentLinkGiftCard>(find.byType(PaymentLinkGiftCard))
+        .artwork,
+    PaymentLinkCardArtwork.coin,
+  );
+
+  await _rpc.mine(
+    kPaymentLinkClaimConfirmationTarget - kPaymentLinkShareConfirmationTarget,
+  );
+  await pumpUntil(
+    tester,
+    () => tester.any(find.byKey(const ValueKey('payment_link_claim_button'))),
+    description: 'received payment-link claim after claim confirmations',
+    timeout: const Duration(minutes: 2),
+  );
+  await tapAppWidget(
+    tester,
+    const ValueKey('payment_link_reveal_message_action'),
+  );
+  await tester.pump(const Duration(milliseconds: 300));
+  expect(find.text(_giftMessage), findsOneWidget);
+
+  await tapAppButton(tester, const ValueKey('payment_link_claim_button'));
+  await pumpUntil(
+    tester,
+    () => tester.any(find.text('Receiving…')),
+    description: 'accepted claim to remain in Receiving state',
+  );
+  final pendingClaim = await _waitForHistoryTransaction(
+    tester,
+    accountUuid: receiverAccountUuid,
+    txKind: 'receiving',
+    amount: giftAmountZatoshi,
+    pending: true,
+  );
+  expect(pendingClaim.txidHex, isNot(minedFunding.txidHex));
+  final receivingRecord = (await operations.loadReceivedLinkRecoveries())
+      .singleWhere((record) => record.address == link.address);
+  expect(receivingRecord.status, PaymentLinkReceivedStatus.receiving);
+  expect(receivingRecord.claimTxids, isNotEmpty);
+  expect(
+    receivingRecord.claimLink?.toUri().toString(),
+    link.toUri().toString(),
+  );
+
+  // Receipt display follows ordinary Receive at the first mined block.
+  await _rpc.mine(kPaymentLinkReceiptConfirmationTarget);
+  final minedClaim = await _waitForHistoryTransaction(
+    tester,
+    accountUuid: receiverAccountUuid,
+    txKind: 'received',
+    amount: giftAmountZatoshi,
+    pending: false,
+    txid: pendingClaim.txidHex,
+  );
+  expect(minedClaim.txidHex, isNot(minedFunding.txidHex));
+  final receivedRow = find.byKey(
+    ValueKey('payment_link_received_${link.address}'),
+  );
+  await pumpUntil(
+    tester,
+    () => tester.any(
+      find.descendant(of: receivedRow, matching: find.text('Received')),
+    ),
+    description: 'mined claim to transition from Receiving to Received',
+    timeout: const Duration(minutes: 2),
+  );
+  final receivedRecord = (await operations.loadReceivedLinkRecoveries())
+      .singleWhere((record) => record.address == link.address);
+  expect(receivedRecord.status, PaymentLinkReceivedStatus.received);
+  expect(receivedRecord.claimLink, isNotNull);
+  await _waitForAccountBalance(
+    tester,
+    accountUuid: receiverAccountUuid,
+    total: receiverStartingBalance.total + giftAmountZatoshi,
+  );
+
+  // Receipt display is already complete; spendability and recovery cleanup
+  // still wait for six confirmations.
+  await _rpc.mine(
+    _walletSpendableConfirmationTarget - kPaymentLinkReceiptConfirmationTarget,
+  );
+  await _waitForFinalizedClaim(tester, operations, link.address);
+
+  await _waitForAccountBalance(
+    tester,
+    accountUuid: receiverAccountUuid,
+    total: receiverStartingBalance.total + giftAmountZatoshi,
+    spendable: receiverStartingBalance.spendable + giftAmountZatoshi,
+  );
+  await tapAppWidget(tester, const ValueKey('sidebar_home_button'));
+  await _waitForHomeBalance(
+    tester,
+    ZecAmount.fromZatoshi(
+      receiverStartingBalance.total + giftAmountZatoshi,
+    ).balance.amountText,
+  );
+  e2eLog('payment-link round trip completed with two distinct txids');
 }
 
 Future<void> _waitForForegroundSyncIdle(WidgetTester tester) async {
@@ -360,66 +323,6 @@ Future<void> _tapText(WidgetTester tester, String text) async {
   await tester.ensureVisible(finder);
   await tester.tap(finder);
   await tester.pump(const Duration(milliseconds: 250));
-}
-
-Future<void> _mineRegtestBlocks(int blocks) async {
-  e2eLog('mining $blocks regtest block(s)');
-  final before = await _zcashdRpc<int>('getblockcount');
-  await _zcashdRpc<List<Object?>>('generate', [blocks]);
-  final targetHeight = before + blocks;
-  final deadline = DateTime.now().add(const Duration(seconds: 30));
-
-  while (DateTime.now().isBefore(deadline)) {
-    final lightwalletdHeight = await rust_wallet.getLatestBlockHeight(
-      network: 'regtest',
-      lightwalletdUrl: _lightwalletdUrl,
-    );
-    if (lightwalletdHeight.toInt() >= targetHeight) {
-      e2eLog('lightwalletd reached mined height $targetHeight');
-      return;
-    }
-    await Future<void>.delayed(const Duration(seconds: 1));
-  }
-  throw StateError('Timed out waiting for lightwalletd height $targetHeight.');
-}
-
-Future<T> _zcashdRpc<T>(
-  String method, [
-  List<Object?> params = const [],
-]) async {
-  final client = HttpClient();
-  try {
-    final request = await client.postUrl(Uri.parse(_zcashdRpcUrl));
-    final credentials = base64Encode(
-      utf8.encode('$_zcashdRpcUser:$_zcashdRpcPassword'),
-    );
-    request.headers
-      ..set(HttpHeaders.authorizationHeader, 'Basic $credentials')
-      ..contentType = ContentType.json;
-    request.write(
-      jsonEncode({
-        'jsonrpc': '1.0',
-        'id': 'payment-link-regtest-e2e',
-        'method': method,
-        'params': params,
-      }),
-    );
-    final response = await request.close();
-    final body = await utf8.decoder.bind(response).join();
-    if (response.statusCode != HttpStatus.ok) {
-      throw StateError(
-        'zcashd RPC $method failed: HTTP ${response.statusCode}',
-      );
-    }
-    final decoded = jsonDecode(body) as Map<String, Object?>;
-    final error = decoded['error'];
-    if (error != null) {
-      throw StateError('zcashd RPC $method failed: $error');
-    }
-    return decoded['result'] as T;
-  } finally {
-    client.close(force: true);
-  }
 }
 
 Future<rust_sync.TransactionInfo> _waitForHistoryTransaction(

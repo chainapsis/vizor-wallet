@@ -21,6 +21,7 @@ const _password = 'Vizor123!';
 const _primaryProxyUrl = 'http://127.0.0.1:19068';
 const _fallbackToast =
     'Selected endpoint is unstable. Switched to fallback endpoint.';
+const _defaultBirthdayHeight = int.fromEnvironment('ZCASH_E2E_BIRTHDAY_HEIGHT');
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -31,87 +32,86 @@ void main() {
 
   testWidgets(
     'falls back when the primary endpoint becomes unavailable during sync',
-    (tester) async {
-      addTearDown(() async {
-        await _cleanupE2eWalletState();
-      });
-
-      await _cleanupE2eWalletState();
-      final proxy = RegtestLightwalletdProxy(log: _log);
-      await proxy.start();
-      addTearDown(proxy.stop);
-      await _configureProxyPresetPrimary();
-
-      _log('pumping app with healthy primary endpoint proxy');
-      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-
-      _log('opening import flow');
-      await _tapButton(
-        tester,
-        const ValueKey('welcome_import_wallet_button'),
-      );
-      await _tapButton(
-        tester,
-        const ValueKey('desktop_import_secret_passphrase_card'),
-      );
-
-      _log('entering mnemonic');
-      await _enterText(
-        tester,
-        const ValueKey('import_mnemonic_first_word_field'),
-        _mnemonic,
-      );
-      await _tapButton(tester, const ValueKey('import_secret_submit_button'));
-
-      await _waitForBirthdayMetadata(tester);
-
-      _log('skipping birthday');
-      await _tapButton(tester, const ValueKey('import_birthday_skip_button'));
-      await _tapButton(
-        tester,
-        const ValueKey('unknown_birthday_confirm_button'),
-      );
-
-      _log('setting password');
-      await finishDesktopAccountCustomisation(tester);
-      await _enterText(
-        tester,
-        const ValueKey('set_password_password_field'),
-        _password,
-      );
-      await _enterText(
-        tester,
-        const ValueKey('set_password_confirm_field'),
-        _password,
-      );
-
-      _log('making primary proxy unavailable before sync starts');
-      proxy.setDown();
-      await _tapButton(tester, const ValueKey('set_password_submit_button'));
-
-
-      await _pumpUntil(
-        tester,
-        () => tester.any(find.text(_fallbackToast)),
-        description: 'fallback endpoint toast during sync',
-        timeout: const Duration(seconds: 60),
-      );
-      _log('fallback toast appeared during sync');
-
-      await _pumpUntil(
-        tester,
-        () => _keyedTextEquals(
-          tester,
-          const ValueKey('home_desktop_balance_amount_text'),
-          '1.25',
-        ),
-        description: 'shielded balance to sync through fallback',
-        timeout: const Duration(minutes: 4),
-      );
-      _log('shielded balance synced through fallback');
-    },
+    (tester) => runRegtestFallbackEndpointTest(
+      tester,
+      birthdayHeight: _defaultBirthdayHeight,
+    ),
     timeout: const Timeout(Duration(minutes: 6)),
   );
+}
+
+Future<void> runRegtestFallbackEndpointTest(
+  WidgetTester tester, {
+  int birthdayHeight = _defaultBirthdayHeight,
+}) async {
+  addTearDown(() async {
+    await _cleanupE2eWalletState();
+  });
+
+  await _cleanupE2eWalletState();
+  final proxy = RegtestLightwalletdProxy(log: _log);
+  await proxy.start();
+  addTearDown(proxy.stop);
+  await _configureProxyPresetPrimary();
+
+  _log('pumping app with healthy primary endpoint proxy');
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+
+  _log('opening import flow');
+  await _tapButton(tester, const ValueKey('welcome_import_wallet_button'));
+  await _tapButton(
+    tester,
+    const ValueKey('desktop_import_secret_passphrase_card'),
+  );
+
+  _log('entering mnemonic');
+  await _enterText(
+    tester,
+    const ValueKey('import_mnemonic_first_word_field'),
+    _mnemonic,
+  );
+  await _tapButton(tester, const ValueKey('import_secret_submit_button'));
+
+  await _waitForBirthdayMetadata(tester);
+
+  await selectDesktopImportBirthday(tester, height: birthdayHeight);
+
+  _log('setting password');
+  await finishDesktopAccountCustomisation(tester);
+  await _enterText(
+    tester,
+    const ValueKey('set_password_password_field'),
+    _password,
+  );
+  await _enterText(
+    tester,
+    const ValueKey('set_password_confirm_field'),
+    _password,
+  );
+
+  _log('making primary proxy unavailable before sync starts');
+  proxy.setDown();
+  await _tapButton(tester, const ValueKey('set_password_submit_button'));
+
+  await _pumpUntil(
+    tester,
+    () => tester.any(find.text(_fallbackToast)),
+    description: 'fallback endpoint toast during sync',
+    timeout: const Duration(seconds: 60),
+  );
+  _log('fallback toast appeared during sync');
+
+  await _pumpUntil(
+    tester,
+    () => _keyedTextEquals(
+      tester,
+      const ValueKey('home_desktop_balance_amount_text'),
+      '1.25',
+    ),
+    description: 'shielded balance to sync through fallback',
+    timeout: const Duration(minutes: 4),
+  );
+  _log('shielded balance synced through fallback');
 }
 
 Future<void> _configureProxyPresetPrimary() async {
@@ -167,15 +167,11 @@ Future<void> _stopRustWorkForCleanup() async {
 
 Future<void> _tapButton(WidgetTester tester, Key key) async {
   final finder = find.byKey(key);
-  await _pumpUntil(
-    tester,
-    () {
-      if (!tester.any(finder)) return false;
-      final widget = tester.widget(finder);
-      return widget is! AppButton || widget.onPressed != null;
-    },
-    description: '$key button to be enabled',
-  );
+  await _pumpUntil(tester, () {
+    if (!tester.any(finder)) return false;
+    final widget = tester.widget(finder);
+    return widget is! AppButton || widget.onPressed != null;
+  }, description: '$key button to be enabled');
   await tester.ensureVisible(finder);
   await tester.pump(const Duration(milliseconds: 50));
   await tester.tap(finder);

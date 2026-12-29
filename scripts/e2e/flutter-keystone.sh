@@ -21,7 +21,7 @@ fi
 work="$(mktemp -d "${TMPDIR:-/tmp}/vizor-keystone.XXXXXX")"
 pid=""
 chain="$work/chain"
-compose_file="$chain/docker-compose.zcash-nu7-regtest.yml"
+compose_file="$chain/docker/regtest/compose.zebra.yml"
 cleanup() {
   if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
   if [[ -f "$compose_file" ]]; then
@@ -40,10 +40,10 @@ export NU7_REGTEST_RPC_PORT="${NU7_REGTEST_RPC_PORT:-49242}"
 export NU7_REGTEST_LIGHTWALLETD_PORT="${NU7_REGTEST_LIGHTWALLETD_PORT:-49177}"
 export NU7_REGTEST_NU63_HEIGHT=300 NU7_REGTEST_NU7_HEIGHT=600
 export LIGHTWALLETD_HOST=127.0.0.1
-mkdir -p "$chain/scripts"
+mkdir -p "$chain/scripts" "$chain/docker/regtest"
 cp -R scripts/nu7-regtest "$chain/scripts/"
 ln -s "$PWD/protos" "$chain/protos"
-cp docker-compose.zcash-nu7-regtest.yml "$compose_file"
+cp docker/regtest/compose.zebra.yml "$compose_file"
 "$chain/scripts/nu7-regtest/up.sh"
 "$fixture_tool" regtest-account "$work/wallet.db" < "$work/gui/payment/account.ur" > "$work/account.json"
 funding="$(jq -er .fundingAddress "$work/account.json")"
