@@ -2347,16 +2347,28 @@ fn check_reviewed_payment(
     reviewed: &Pczt,
     payment: &zcash_client_backend::proto::PaymentTarget,
 ) -> Result<(), WalletFailure> {
-    if reviewed.transaction_branch() != payment.branch() {
+    check_payment_window(
+        reviewed.transaction_branch(),
+        reviewed.expiry_height(),
+        payment,
+    )
+}
+
+fn check_payment_window(
+    branch: zcash_primitives::transaction::TransactionBranch,
+    signed_expiry: BlockHeight,
+    payment: &zcash_client_backend::proto::PaymentTarget,
+) -> Result<(), WalletFailure> {
+    if branch != payment.branch() {
         return Err(WalletFailure::coded(
             FailureCode::PaymentBranchChanged,
             "Payment branch changed. Review a new payment.",
         ));
     }
     let expiry = payment
-        .checked_expiry(reviewed.expiry_height())
+        .checked_expiry(signed_expiry)
         .map_err(|e| WalletFailure::coded(FailureCode::PaymentExpired, error(e)))?;
-    if expiry != reviewed.expiry_height() {
+    if expiry != signed_expiry {
         return Err(WalletFailure::coded(
             FailureCode::PaymentExpired,
             "The payment expiry changed. Review a new payment.",

@@ -3042,7 +3042,33 @@ async fn tex_receipt_survives_failed_hand_off_and_recovery() {
     let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
     let (a, b) = signed_tex_pair(&conn);
     conn.execute_batch("DROP TRIGGER reject_hand_off").unwrap();
+
+    // The initial submission must have checked the channel again between legs.
+    let requests = server.requests();
+    let sends: Vec<_> = requests
+        .iter()
+        .enumerate()
+        .filter_map(|(i, path)| path.ends_with("/SendTransaction").then_some(i))
+        .collect();
+    assert!(requests[sends[0] + 1..sends[1]]
+        .iter()
+        .any(|path| path.ends_with("/GetLatestBlock")));
+
+    // The local wallet still has time, but this route is inside the relay
+    // margin. Do not send B or hand it to ordinary recovery on a failed check.
+    let late = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(u64::from(
+        u32::from(b.expiry_height()) - 3,
+    ))
+    .await;
+    rebroadcast_against(&f, &late.url).await;
+    assert!(late.count("/GetLatestBlock") > 0);
+    assert_eq!(late.count("/SendTransaction"), 0);
+    let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    assert!(db.get_transaction(b.txid()).unwrap().is_none());
+    drop(db);
+
     rebroadcast_against(&f, &server.url).await;
+    assert_eq!(server.count("/SendTransaction"), 3);
     for tx in [a, b] {
         assert_eq!(leg_status(&f, tx.txid()).0, None);
     }

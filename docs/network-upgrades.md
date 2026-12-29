@@ -170,6 +170,12 @@ wallet for sync to retry. If the payment expired or its branch permanently
 changed, only the funding transaction is stored. Discovery runs before
 the wallet reserves the SQLite writer for submission.
 
+For Quantum-Safe TEX payments, Vizor also checks the signed second
+transaction against the submitting server immediately before handing it
+off to the ordinary wallet. If that check fails, the signed pair stays in
+Quantum-Safe recovery. Each retry checks its own connection. After expiry
+recovery can still record mined transactions without submitting them.
+
 ## Swaps and Gift Cards
 
 Both have side effects before Rust builds the transaction, so they check
