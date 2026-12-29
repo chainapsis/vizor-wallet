@@ -9431,7 +9431,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendAvailableReceivedRow => 'Just received';
 
   @override
-  String get sendAvailableReservedDetail => 'Held for a pending transaction';
+  String get sendAvailableReservedDetail => 'Pending transaction';
 
   @override
   String get sendAvailableReservedFootnote =>

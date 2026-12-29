@@ -80,7 +80,7 @@ void main() {
 
     expect(find.byKey(const ValueKey('spendable_wait_row_reserved')), findsOneWidget);
     expect(find.text('Reserved'), findsOneWidget);
-    expect(find.text('Held for a pending transaction'), findsOneWidget);
+    expect(find.text('Pending transaction'), findsOneWidget);
     expect(find.text('2 ZEC'), findsNWidgets(2));
     expect(
       find.text('Reserved funds unlock if the transaction is cancelled or expires.'),
@@ -186,6 +186,6 @@ void main() {
     expect(find.textContaining('1.2'), findsNothing);
     expect(find.textContaining('2.5'), findsNothing);
     expect(find.textContaining('4.7'), findsNothing);
-    expect(find.text('Held for a pending transaction'), findsOneWidget);
+    expect(find.text('Pending transaction'), findsOneWidget);
   });
 }

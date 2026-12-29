@@ -2550,7 +2550,7 @@
   "sendAvailableChangeRow": "방금 보낸 결제의 잔돈",
   "sendAvailableFootnote": "네트워크 확인이 몇 번 끝나면 자금을 사용할 수 있어요.",
   "sendAvailableReceivedRow": "방금 받은 자금",
-  "sendAvailableReservedDetail": "진행 중인 거래에 묶여 있음",
+  "sendAvailableReservedDetail": "진행 중인 거래",
   "sendAvailableReservedFootnote": "거래가 취소되거나 만료되면 예약된 자금이 다시 풀려요.",
   "sendAvailableReservedRow": "예약된 자금",
   "sendAvailableTitle": "지금 사용 가능",

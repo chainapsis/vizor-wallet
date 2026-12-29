@@ -15452,10 +15452,10 @@ abstract class AppLocalizations {
   /// **'Just received'**
   String get sendAvailableReceivedRow;
 
-  /// Subtitle under the Reserved row in the Available now sheet (mobile) and popover (desktop) on Send: explains why reserved notes cannot be spent right now.
+  /// Short one-line subtitle under the Reserved row in the Available now sheet (mobile) and popover (desktop) on Send: explains why reserved notes cannot be spent right now.
   ///
   /// In en, this message translates to:
-  /// **'Held for a pending transaction'**
+  /// **'Pending transaction'**
   String get sendAvailableReservedDetail;
 
   /// Footnote of the Available now sheet (mobile) and popover (desktop) on Send when only reserved funds are held and none are waiting on confirmations.

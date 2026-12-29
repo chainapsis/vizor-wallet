@@ -9300,7 +9300,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sendAvailableReceivedRow => '방‍금 받‍은 자‍금';
 
   @override
-  String get sendAvailableReservedDetail => '진‍행 중‍인 거‍래‍에 묶‍여 있‍음';
+  String get sendAvailableReservedDetail => '진‍행 중‍인 거‍래';
 
   @override
   String get sendAvailableReservedFootnote =>
