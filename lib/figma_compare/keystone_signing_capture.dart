@@ -12,7 +12,7 @@ import '../src/core/layout/app_main_sidebar.dart';
 import '../src/core/layout/mobile/mobile_page_viewport.dart';
 import '../src/core/widgets/app_pane_modal_overlay.dart';
 import '../src/features/keystone/widgets/keystone_pczt_qr_stage.dart';
-import '../src/features/keystone/widgets/keystone_signing_modal.dart';
+import '../src/features/airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../src/features/keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
 import '../src/features/home/widgets/mobile/shield/mobile_shield_scene.dart';
 import '../src/features/home/widgets/mobile/shield/keystone_shield_morph.dart';
@@ -63,8 +63,8 @@ Widget _desktop(BuildContext context, KeystoneCaptureFlow flow) {
   final texRound = flow == KeystoneCaptureFlow.texOne ? 1 : 2;
   final tex =
       flow == KeystoneCaptureFlow.texOne || flow == KeystoneCaptureFlow.texTwo;
-  final modal = KeystoneSigningModal(
-    phase: KeystoneSigningModalPhase.ready,
+  final modal = AirgappedSigningModal(
+    phase: AirgappedSigningModalPhase.ready,
     urParts: _parts(flow),
     error: null,
     title: switch (flow) {

@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import '../../features/voting/services/vault_voting_owner.dart';
+import '../../rust/wallet/vault/qr_transport.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -626,6 +628,12 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     );
   }
 
+  Future<void> delegatePendingBundlesWithVaultSignatures() =>
+      _delegatePendingBundles(
+        hardware: true,
+        signerKind: HardwareSignerKind.vault,
+      );
+
   Future<void> delegatePendingBundlesWithLedgerSignatures() {
     return _delegatePendingBundles(
       hardware: true,
@@ -911,6 +919,57 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     );
   }
 
+  Future<void> prepareVaultSigning() => _enqueue(
+    () => _prepareHardwareSigningUnlocked(HardwareSignerKind.vault),
+    cleanupProcessStateOnError: false,
+  );
+
+  /// Keep the operation epoch live until the QR owner drains the last write.
+  Future<VaultVotingOwner> openVaultSigning(
+    VaultRequestQrProfile profile,
+    bool Function() current,
+  ) async {
+    final context = _currentContext;
+    final snapshot = state.value;
+    if (context == null ||
+        !context.isVaultAccount ||
+        snapshot == null ||
+        snapshot.phase != VotingSessionPhase.vaultSigning ||
+        !current()) {
+      throw const VotingMessageException(
+        VotingNotice(VotingNoticeKind.vaultClosed),
+      );
+    }
+    bool valid() =>
+        current() &&
+        _isCurrentContext(context) &&
+        !_isDisposed &&
+        !ref.read(appSecurityProvider).requiresUnlock;
+    final secret = await _readStoredHotkey(context);
+    if (secret == null || !valid()) {
+      throw const VotingMessageException(
+        VotingNotice(VotingNoticeKind.vaultClosed),
+      );
+    }
+    final session = _openRoundSession(
+      ref.read(votingRustApiProvider),
+      context,
+      storedHotkeySecret: secret,
+    );
+    try {
+      // Rust plans the first bundles the SDK bounds one plan to. Durable
+      // signatures are re-read before the next plan opens.
+      final native = await session.prepareVaultVoting(
+        snapshot.pendingVaultBundles,
+        profile,
+      );
+      return VaultVotingOwner(native, valid, () => _closeRoundSession(session));
+    } catch (_) {
+      _closeRoundSession(session);
+      rethrow;
+    }
+  }
+
   Future<void> prepareKeystoneSigning() {
     return _enqueue(
       () => _prepareHardwareSigningUnlocked(HardwareSignerKind.keystone),
@@ -1184,11 +1243,27 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     }, cleanupProcessStateOnError: false).whenComplete(release);
   }
 
-  Future<void> skipRemainingKeystoneBundles() {
+  Future<void> skipRemainingKeystoneBundles() =>
+      _skipRemainingBundles(HardwareSignerKind.keystone);
+  Future<void> skipRemainingVaultBundles() =>
+      _skipRemainingBundles(HardwareSignerKind.vault);
+
+  Future<void> _skipRemainingBundles(HardwareSignerKind signer) {
     return _enqueue(() async {
       final current = await future;
       final context = await _loadContext(_roundId);
-      if (!_requireKeystoneVotingAccount(context)) return;
+      if (signer == HardwareSignerKind.keystone) {
+        if (!_requireKeystoneVotingAccount(context)) return;
+      } else if (!_requireHardwareVotingAccount(context, signer)) {
+        return;
+      }
+      if (context.isVaultAccount && !current.canSkipRemainingVaultBundles) {
+        _setError(
+          const VotingNotice(VotingNoticeKind.vaultClosed),
+          context: context,
+        );
+        return;
+      }
 
       final roundPlan = current.roundPlan ?? context.roundPlan;
       final signatures = await _loadHardwareSignatures(context);
@@ -1198,7 +1273,11 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
       );
       if (signedPrefixCount <= 0) {
         _setError(
-          const VotingNotice(VotingNoticeKind.keystoneSkipNeedsSignature),
+          VotingNotice(
+            context.isVaultAccount
+                ? VotingNoticeKind.vaultClosed
+                : VotingNoticeKind.keystoneSkipNeedsSignature,
+          ),
           context: context,
         );
         return;
@@ -1219,7 +1298,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
       }
 
       debugPrint(
-        '[zcash] Voting: Keystone skipping remaining bundles '
+        '[zcash] Voting: ${context.hardwareSignerLabel} skipping remaining bundles '
         'round=${context.round.roundId} keepCount=$signedPrefixCount '
         'bundleCount=${roundPlanBundleCount(roundPlan)}',
       );
@@ -1307,6 +1386,15 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
               ) ||
               !approved.planOpen(context.roundPlan))) {
         throw StateError('Voting request changed since review.');
+      }
+      // Check the freshly loaded title before writing, including on retries.
+      if (context.isVaultAccount &&
+          !ref.read(vaultVotingNameValidatorProvider)(context.round.title)) {
+        _setError(
+          const VotingNotice(VotingNoticeKind.vaultRoundName),
+          context: context,
+        );
+        return;
       }
       // An empty ballot records nothing. `_ballotIntentsFor` marks every listed
       // proposal without a draft vote as skipped, so recording here with no
@@ -1529,6 +1617,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
             if (event.kind == rust_wire.RoundDriveEventKind.planRefreshed) {
               final plan = event.plan;
               if (plan == null) return;
+              roundPlan = plan;
               // The tally is exact where counting steps is not: an atomic
               // batch projects to one step carrying only its first proposal's
               // id, so six proposals would read as one question here.
@@ -1918,6 +2007,18 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
       storedHotkeySecret: storedHotkeySecret,
       operationEpoch: BigInt.from(context.sessionGeneration),
     );
+    try {
+      ref
+          .read(votingSubmissionGuardProvider.notifier)
+          .retainDatabase(
+            accountUuid: session.accountUuid,
+            roundId: session.roundId,
+            retain: session.retainDatabase,
+          );
+    } catch (_) {
+      session.dispose();
+      rethrow;
+    }
     _activeRoundSessions.add(session);
     return session;
   }
@@ -2951,10 +3052,11 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   ) async {
     if (event.kind != rust_wire.ShareTrackingEventKind.passFinished) return;
     final pass = event.report;
-    // Only a durable confirmation changes what the UI shows mid-run. A
-    // resubmission leaves the share pending and looks identical, so it does
-    // not pay for a plan read.
-    if (pass == null || pass.confirmed.isEmpty) return;
+    // A retry can reach the delivery target before any new confirmation.
+    // Reload once per pass with definite progress, never for ambiguity alone.
+    if (pass == null || (pass.confirmed.isEmpty && pass.resubmitted.isEmpty)) {
+      return;
+    }
     if (!_isCurrentContext(context)) return;
     // No state to update yet means a rebuild is in flight and will publish its
     // own. Awaiting it here would stall the run's event stream — and with it
@@ -3511,9 +3613,12 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     var current = await future;
     var context = await _loadContext(_roundId);
     if (!_requireHardwareVotingAccount(context, signerKind)) return;
-    final signingPhase = signerKind == HardwareSignerKind.ledger
-        ? VotingSessionPhase.ledgerSigning
-        : VotingSessionPhase.keystoneSigning;
+    final signingPhase = switch (signerKind) {
+      HardwareSignerKind.ledger => VotingSessionPhase.ledgerSigning,
+      HardwareSignerKind.vault => VotingSessionPhase.vaultSigning,
+      HardwareSignerKind.keystone => VotingSessionPhase.keystoneSigning,
+      HardwareSignerKind.unavailable => throw StateError('Signer unavailable'),
+    };
     final signerLabel = context.hardwareSignerLabel;
     await _waitUntilWalletReadyForVoting(context);
 
@@ -3556,10 +3661,11 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         existingHotkey ??
         await _ensureHotkey(context, alreadyBound: signatures.isNotEmpty);
 
-    _setStateForContext(
+    final published = _setStateForContext(
       context,
       (state.value ?? current).copyWith(
         phase: signingPhase,
+        roundPlan: roundPlan,
         isHardwareAccount: true,
         keystoneSignatures: signatures,
         currentBundleIndex: unsignedBundleIndexes.first,
@@ -3570,6 +3676,11 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
       ),
     );
 
+    // Vault retains PCZTs and governance openings inside the native owner.
+    if (signerKind == HardwareSignerKind.vault) {
+      if (published) _currentContext = context;
+      return;
+    }
     final rust = ref.read(votingRustApiProvider);
     final requests = await withVotingRetry(
       policy: _delegationSetupRetryPolicy,
@@ -4319,6 +4430,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         next == VotingSessionPhase.done ||
         next == VotingSessionPhase.error ||
         next == VotingSessionPhase.keystoneSigning ||
+        next == VotingSessionPhase.vaultSigning ||
         next == VotingSessionPhase.ledgerSigning) {
       return next;
     }
@@ -4624,8 +4736,10 @@ class _VotingSessionContext {
       isHardwareAccount && hardwareSignerKind == HardwareSignerKind.keystone;
   bool get isLedgerAccount =>
       isHardwareAccount && hardwareSignerKind == HardwareSignerKind.ledger;
+  bool get isVaultAccount =>
+      isHardwareAccount && hardwareSignerKind == HardwareSignerKind.vault;
   HardwareSignerKind get signerForCopy =>
-      isLedgerAccount ? HardwareSignerKind.ledger : HardwareSignerKind.keystone;
+      hardwareSignerKind ?? HardwareSignerKind.unavailable;
   String get hardwareSignerLabel => votingHardwareSignerName(signerForCopy);
 }
 

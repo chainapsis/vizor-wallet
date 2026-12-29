@@ -5,6 +5,8 @@ import 'package:flutter/material.dart' show Colors, Dialog, showDialog;
 import 'package:flutter/widgets.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
 
+import '../../../core/formatting/sync_status_label.dart'
+    show withTabularFigures;
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_form_factor.dart';
 import '../../../core/layout/mobile/app_mobile_sheet.dart';
@@ -19,6 +21,7 @@ import '../domain/swap_contract.dart';
 import '../../../core/formatting/address_display.dart';
 import '../models/swap_deposit_qr_payload.dart';
 import '../models/swap_token_amount_formatting.dart';
+import 'swap_asset_icon.dart';
 import 'swap_support_notice.dart';
 
 class SwapDepositTokensPageContent extends StatelessWidget {
@@ -94,7 +97,7 @@ class SwapHardwareZecDepositPageContent extends StatelessWidget {
 
   final SwapAsset asset;
   final String amountText;
-  final String depositAddress;
+  final String? depositAddress;
   final String expiresInLabel;
   final DateTime? expiresAt;
   final DateTime Function()? now;
@@ -140,7 +143,7 @@ class _SwapDepositPageShell extends StatelessWidget {
 
   final SwapAsset asset;
   final String amountText;
-  final String depositAddress;
+  final String? depositAddress;
   final String expiresInLabel;
   final DateTime? expiresAt;
   final DateTime Function()? now;
@@ -151,52 +154,14 @@ class _SwapDepositPageShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (mobile) return _buildMobile(context);
-    return _buildDesktop(context);
-  }
-
-  Widget _buildMobile(BuildContext context) {
-    // Figma 4731:96923: the screen title comes from the host top nav
-    // ("Review quote"), so the content starts with the full-width QR card.
-    return Column(
-      key: const ValueKey('swap_deposit_tokens_panel'),
+    final colors = context.colors;
+    final address = depositAddress;
+    const panelKey = ValueKey('swap_deposit_tokens_panel');
+    final content = Column(
+      key: mobile ? panelKey : null,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        KeyedSubtree(
-          key: const ValueKey('swap_activity_deposit_qr_panel'),
-          child: _MobileDepositQrCard(
-            asset: asset,
-            qrData: swapDepositQrPayload(depositAddress, memo),
-            amountText: amountText,
-            expiresInLabel: expiresInLabel,
-            expiresAt: expiresAt,
-            now: now,
-          ),
-        ),
-        if (showNetworkGuidance)
-          _DepositNetworkGuidance(asset: asset)
-        else
-          const SizedBox(height: AppSpacing.lg),
-        _DepositDetailsList(
-          asset: asset,
-          amountText: amountText,
-          depositAddress: depositAddress,
-          memo: memo,
-          mobile: true,
-        ),
-        actionArea,
-      ],
-    );
-  }
-
-  Widget _buildDesktop(BuildContext context) {
-    final colors = context.colors;
-    return SizedBox(
-      key: const ValueKey('swap_deposit_tokens_panel'),
-      width: 396,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+        if (!mobile) ...[
           Text(
             context.l10n.swapDepositTitle,
             key: const ValueKey('swap_deposit_tokens_title'),
@@ -204,16 +169,29 @@ class _SwapDepositPageShell extends StatelessWidget {
             style: appSerifDisplayStyle(color: colors.text.accent),
           ),
           const SizedBox(height: AppSpacing.lg),
+        ],
+        if (address == null)
+          _privateDepositCard(context)
+        else ...[
           KeyedSubtree(
             key: const ValueKey('swap_activity_deposit_qr_panel'),
-            child: _DepositQrCard(
-              asset: asset,
-              qrData: swapDepositQrPayload(depositAddress, memo),
-              amountText: amountText,
-              expiresInLabel: expiresInLabel,
-              expiresAt: expiresAt,
-              now: now,
-            ),
+            child: mobile
+                ? _MobileDepositQrCard(
+                    asset: asset,
+                    qrData: swapDepositQrPayload(address, memo),
+                    amountText: amountText,
+                    expiresInLabel: expiresInLabel,
+                    expiresAt: expiresAt,
+                    now: now,
+                  )
+                : _DepositQrCard(
+                    asset: asset,
+                    qrData: swapDepositQrPayload(address, memo),
+                    amountText: amountText,
+                    expiresInLabel: expiresInLabel,
+                    expiresAt: expiresAt,
+                    now: now,
+                  ),
           ),
           if (showNetworkGuidance)
             _DepositNetworkGuidance(asset: asset)
@@ -222,11 +200,94 @@ class _SwapDepositPageShell extends StatelessWidget {
           _DepositDetailsList(
             asset: asset,
             amountText: amountText,
-            depositAddress: depositAddress,
+            depositAddress: address,
             memo: memo,
+            mobile: mobile,
           ),
-          actionArea,
         ],
+        actionArea,
+      ],
+    );
+    return mobile
+        ? content
+        : SizedBox(key: panelKey, width: 396, child: content);
+  }
+
+  Widget _privateDepositCard(BuildContext context) {
+    final card = _depositCardStyle(context, mobile: mobile);
+    return Center(
+      child: Container(
+        key: const ValueKey('swap_private_deposit_card'),
+        width: card.width,
+        decoration: card.decoration,
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.base,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SwapAssetIcon(asset: asset, size: 48, showChainBadge: false),
+            const SizedBox(height: AppSpacing.sm),
+            if (mobile)
+              _mobileDepositAmount(card.foreground)
+            else
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  groupSwapAmountText(amountText),
+                  style: AppTypography.headlineLarge.copyWith(
+                    color: card.foreground,
+                  ),
+                ),
+              ),
+            const SizedBox(height: AppSpacing.s),
+            _DepositExpiryLine(
+              expiresInLabel: expiresInLabel,
+              expiresAt: expiresAt,
+              now: now,
+              onCardColor: card.foreground,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              context.l10n.swapDepositPrivateGuidance,
+              textAlign: TextAlign.center,
+              style: AppTypography.bodyMedium.copyWith(
+                color: card.foreground.withValues(alpha: 0.8),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _mobileDepositAmount(Color color) {
+    final style = withTabularFigures(AppTypography.displayLarge).copyWith(
+      color: color,
+      fontSize: 48,
+      height: 40 / 48,
+      fontWeight: FontWeight.w500,
+    );
+    final amount = _depositAmountCopyText(amountText, asset);
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text.rich(
+        TextSpan(
+          text: groupSwapAmountText(amount),
+          children: [
+            TextSpan(
+              text: ' ${asset.symbol}',
+              style: style.copyWith(
+                color: color.withValues(alpha: 0.5),
+                fontSize: 38,
+                height: 40 / 38,
+              ),
+            ),
+          ],
+        ),
+        style: style,
+        maxLines: 1,
       ),
     );
   }
@@ -365,6 +426,32 @@ class _DepositRecoveryHelp extends StatelessWidget {
   }
 }
 
+// Private deposits share the QR card's surface without offering an
+// external funding path. Both themes use a dark card on desktop.
+({double width, BoxDecoration decoration, Color foreground}) _depositCardStyle(
+  BuildContext context, {
+  required bool mobile,
+}) {
+  final colors = context.colors;
+  final isDark = AppTheme.of(context) == AppThemeData.dark;
+  return (
+    width: mobile ? 337.0 : 396.0,
+    decoration: BoxDecoration(
+      color: mobile
+          ? colors.background.homeCard
+          : isDark
+          ? colors.background.ground
+          : colors.background.inverse,
+      borderRadius: BorderRadius.circular(mobile ? 48 : AppRadii.large),
+    ),
+    foreground: mobile
+        ? colors.text.homeCard
+        : isDark
+        ? colors.text.accent
+        : colors.text.inverse,
+  );
+}
+
 /// Figma 4731:96923 deposit card: a full-width rounded surface with the
 /// large QR stacked over the amount and the deposit countdown, all
 /// centred. Desktop keeps the side-by-side [_DepositQrCard].
@@ -378,9 +465,7 @@ class _MobileDepositQrCard extends StatelessWidget {
     required this.now,
   });
 
-  static const _width = 337.0;
   static const _height = 452.0;
-  static const _radius = 48.0;
   static const _padding = AppSpacing.s;
   static const _qrSize = 313.0;
   static const _qrPadding = AppSpacing.sm;
@@ -395,12 +480,10 @@ class _MobileDepositQrCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
+    final card = _depositCardStyle(context, mobile: true);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final cardWidth = constraints.hasBoundedWidth
-            ? constraints.maxWidth.clamp(0.0, _width).toDouble()
-            : _width;
+        final cardWidth = math.min(constraints.maxWidth, card.width);
         final qrSize = (cardWidth - _padding * 2)
             .clamp(0.0, _qrSize)
             .toDouble();
@@ -411,10 +494,7 @@ class _MobileDepositQrCard extends StatelessWidget {
             width: cardWidth,
             constraints: const BoxConstraints(minHeight: _height),
             padding: const EdgeInsets.all(_padding),
-            decoration: BoxDecoration(
-              color: colors.background.homeCard,
-              borderRadius: BorderRadius.circular(_radius),
-            ),
+            decoration: card.decoration,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,
@@ -445,7 +525,7 @@ class _MobileDepositQrCard extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppTypography.headlineLarge.copyWith(
-                              color: colors.text.homeCard,
+                              color: card.foreground,
                             ),
                           ),
                         ),
@@ -754,25 +834,13 @@ class _DepositQrCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    final isDark = AppTheme.of(context) == AppThemeData.dark;
-    // Dark navy card in both themes: `ground` is the deep surface in dark mode,
-    // `inverse` (#2E3232) is the dark surface in light mode. Text reads light
-    // on it via `accent` (dark mode) / `inverse` (light mode), matching the
-    // receive-screen QR card pattern.
-    final cardColor = isDark
-        ? colors.background.ground
-        : colors.background.inverse;
-    final onCardColor = isDark ? colors.text.accent : colors.text.inverse;
+    final card = _depositCardStyle(context, mobile: false);
     return Container(
       key: const ValueKey('swap_deposit_qr_card'),
-      width: 396,
+      width: card.width,
       height: 210,
       padding: const EdgeInsets.all(AppSpacing.xs),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(AppRadii.large),
-      ),
+      decoration: card.decoration,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -792,7 +860,7 @@ class _DepositQrCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.headlineSmall.copyWith(
-                        color: onCardColor,
+                        color: card.foreground,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xxs),
@@ -800,7 +868,7 @@ class _DepositQrCard extends StatelessWidget {
                       expiresInLabel: expiresInLabel,
                       expiresAt: expiresAt,
                       now: now,
-                      onCardColor: onCardColor,
+                      onCardColor: card.foreground,
                     ),
                   ],
                 ),

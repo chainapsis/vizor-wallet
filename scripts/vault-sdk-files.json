@@ -1,0 +1,14 @@
+{
+  "revision": "e97868ad17393bc47cd06e9432d05b66a5a9beb6",
+  "sha256": {
+    "rust/src/wallet/vault/fixtures/hash-domains-v1/adapter-contracts/batch-review.json": "30329f4a3f83a4dbe1b80fe4aafcac90f83954c031674da6f610771ae643d881",
+    "rust/src/wallet/vault/fixtures/hash-domains-v1/adapter-contracts/coin-round-review.json": "de6ee091d23a16c5247d9a80e6fc024dc39b919fc4897ca5a1fffbb826895f15",
+    "rust/src/wallet/vault/fixtures/hash-domains-v1/adapter-contracts/ordinary-send-review.json": "45afba6378d1a038ef69a5ef890366d21996496d67b281214b57f2c0831382b5",
+    "rust/src/wallet/vault/fixtures/hash-domains-v1/adapter-contracts/voting-review.json": "f257137599568bf77180bf39b1c74f8dee6e15da7c15f945c9d3ccc15cc844cb",
+    "rust/src/wallet/vault/fixtures/mobile/response-limits.json": "2d8211d7605c9e97ad39a6cd34a7dde45aab220ce400efdbff320932b0a90876",
+    "rust/src/wallet/vault/fixtures/signing-round-v1/testnet/base-independent-two-round/members/000-original.pczt": "7beab2e7dd3cc6d32610222fad3afae541890abf36a5b761e41de17e67052f09",
+    "rust/src/wallet/vault/fixtures/signing-round-v1/testnet/base-independent-two-round/members/001-original.pczt": "e6fe6ab440549c57316b3586cb9f6a8524f40e17637d6fe9667180ecfb301db6",
+    "rust/src/wallet/vault/fixtures/support-matrix/v1.json": "15494a6e40e0a03cb5fe314bc94164ef79acce57e89a5c3f941eaec42356c227",
+    "third_party/vizor-vault/VOTING-CIRCUITS-LICENSE-MIT": "98954f1729d7cc3fd1671c7967e18097849a5f7ab913d1955671889b3095d420"
+  }
+}

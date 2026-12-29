@@ -5,12 +5,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust;
+import '../../../rust/api/vault_send.dart';
+import '../../../rust/wallet/vault/qr_transport.dart';
 import '../../ledger/services/ledger_operation_lifecycle.dart';
 import '../../ledger/services/ledger_signed_operation_service.dart';
 import '../../send/services/send_flow.dart' show discardSendProposal;
 
 /// Owns only the process-scoped reservation. Signed checkpoints and submitted
 /// transactions keep Rust's durable ownership even after this surface closes.
+///
+/// Keystone and Ledger prepare a shielding PCZT; Vault opens a stored shield
+/// as one Vault payment ([openVault], [broadcastVault]). Either way every
+/// wallet mutation runs under the same [LedgerOperationLifecycle] lease, so
+/// wallet deletion waits for it, and [close] releases what was prepared.
 class HardwareShieldingSession {
   HardwareShieldingSession({
     required this.accountUuid,
@@ -35,7 +42,10 @@ class HardwareShieldingSession {
   Future<rust.ShieldTransparentPcztResult>? _creation;
   rust.ShieldTransparentPcztResult? _prepared;
   Future<void>? _checkpoint;
-  Future<rust.ExtractAndBroadcastPcztResult>? _broadcast;
+  Future<Object>? _broadcast;
+  Future<VaultPayment>? _vaultOpen;
+  BigInt? _vaultProposal;
+  VaultPayment? _vaultPayment;
   Future<bool>? _cleanup;
   bool _closed = false;
   bool _durable = false;
@@ -66,6 +76,56 @@ class HardwareShieldingSession {
     });
   }
 
+  /// Stores Vault's shield proposal and opens it as one Vault payment, for
+  /// `signWithVault`'s opener.
+  Future<VaultPayment> openVault({
+    required String dbPath,
+    required String lightwalletdUrl,
+    required String network,
+    required VaultRequestQrProfile qrProfile,
+  }) {
+    if (_closed) return Future.error(StateError('Shielding was cancelled.'));
+    if (_vaultOpen != null) {
+      return Future.error(StateError('The Vault shield is already open.'));
+    }
+    _dbPath = dbPath;
+    _network = network;
+    return _vaultOpen = lifecycle.run(() async {
+      final proposal = _vaultProposal = await rust.proposeVaultShield(
+        dbPath: dbPath,
+        network: network,
+        accountUuid: accountUuid,
+        sendFlowId: flowId,
+      );
+      return _vaultPayment = await prepareVaultPayment(
+        dbPath: dbPath,
+        network: network,
+        lightwalletdUrl: lightwalletdUrl,
+        accountUuid: accountUuid,
+        proposalId: proposal,
+        sendFlowId: flowId,
+        qrProfile: qrProfile,
+      );
+    });
+  }
+
+  /// Sends the signed Vault shield. A failed send keeps the payment, so a
+  /// retry sends the same signatures again.
+  Future<rust.StoreAndBroadcastPcztsResult> broadcastVault({
+    required String lightwalletdUrl,
+    required String network,
+  }) {
+    final payment = _vaultPayment;
+    if (_closed || payment == null || network != _network) {
+      return Future.error(StateError('Shielding reservation is unavailable.'));
+    }
+    final broadcast = lifecycle.run(
+      () => payment.broadcast(lightwalletdUrl: lightwalletdUrl),
+    );
+    _broadcast = broadcast;
+    return broadcast;
+  }
+
   Future<void> checkpoint(Future<void> Function() save) {
     if (_closed) return Future.error(StateError('Shielding was cancelled.'));
     return _checkpoint = lifecycle.run(() async {
@@ -90,7 +150,7 @@ class HardwareShieldingSession {
         network != _network) {
       return Future.error(StateError('Shielding reservation is unavailable.'));
     }
-    return _broadcast = lifecycle.run(() async {
+    final broadcast = lifecycle.run(() async {
       final result = await rust.storeAndBroadcastSignedPcztsForProposal(
         dbPath: dbPath,
         lightwalletdUrl: lightwalletdUrl,
@@ -109,6 +169,8 @@ class HardwareShieldingSession {
         notices: result.notices,
       );
     });
+    _broadcast = broadcast;
+    return broadcast;
   }
 
   Future<bool> close() {
@@ -126,18 +188,22 @@ class HardwareShieldingSession {
       await _creation;
     } catch (_) {}
     try {
+      await _vaultOpen;
+    } catch (_) {}
+    try {
       await _checkpoint;
     } catch (_) {}
     try {
       await _broadcast;
     } catch (_) {}
     if (_durable) return true;
-    final prepared = _prepared;
-    if (prepared == null) return true;
+    final proposalId = _prepared?.proposalId ?? _vaultProposal;
+    if (proposalId == null) return true;
     try {
       return await lifecycle.run(
         () => discardSendProposal(
-          proposalId: prepared.proposalId,
+          payment: _vaultPayment,
+          proposalId: proposalId,
           sendFlowId: flowId,
           logContext: 'HardwareShielding',
           syncNotifier: sync,

@@ -34,11 +34,47 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  for (final (state, spendable, pending) in [
+    ('pending', 0, 30_000_000),
+    ('spendable', 30_000_000, 0),
+    ('spent', 0, 0),
+  ]) {
+    test(
+      'the final Immediate batch stays reachable when Ironwood is $state',
+      () async {
+        final container = _container(
+          migrationPhase: kIronwoodMigrationReadyImmediatePhase,
+          syncState: SyncState(
+            accountUuid: _accountUuid,
+            hasAccountScopedData: true,
+            isSyncComplete: true,
+            scannedHeight: 3_500_000,
+            chainTipHeight: 3_500_000,
+            orchardBalance: BigInt.from(500_000),
+            ironwoodBalance: BigInt.from(spendable),
+            ironwoodPendingBalance: BigInt.from(pending),
+            spendableBalance: BigInt.from(500_000 + spendable),
+            totalBalance: BigInt.from(500_000 + spendable + pending),
+          ),
+        );
+        addTearDown(container.dispose);
+        await _settleCoreProviders(container);
+        for (final provider in [
+          ironwoodHomeMigrationCtaProvider,
+          ironwoodMigrationRouteCtaProvider,
+        ]) {
+          final cta = await container.read(provider.future);
+          expect(cta.mode, IronwoodHomeMigrationCtaMode.start);
+          expect(cta.immediateOnly, isTrue);
+        }
+      },
+    );
+  }
+
   test(
     'stays hidden for Orchard residual value below a denomination',
     () async {
-      // ZIP 318's smallest denomination is 0.01 ZEC; less than that cannot be
-      // migrated at all, so prompting for it only produces a dead end.
+      // Below the Private minimum, only a ready Immediate plan can start.
       final container = _container(
         ironwoodActiveAtTip: true,
         syncState: SyncState(

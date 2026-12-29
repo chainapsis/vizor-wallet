@@ -5,6 +5,7 @@ import '../../../core/l10n/l10n.dart';
 import 'mobile_onboarding_progress_scope.dart';
 
 import '../../../core/widgets/app_icon.dart';
+import '../providers/vault_beta_provider.dart';
 import '../../ledger/ledger_capability.dart';
 import 'mobile_onboarding_selection.dart';
 
@@ -30,6 +31,14 @@ class MobileMethodSelectionScreen extends ConsumerWidget {
               context.l10n.onboardingImportSecretPassphraseDescriptionMobile,
           onPressed: () => context.pushOnboarding('/import'),
         ),
+        if (showVaultImport(ref))
+          MobileOnboardingSelectionCard(
+            key: const ValueKey('mobile_import_vault'),
+            iconName: AppIcons.vizorVault,
+            title: context.l10n.vaultConnectVizorVault,
+            description: context.l10n.vaultKeysStayOnAnotherPhone,
+            onPressed: () => context.pushOnboarding('/onboarding/vault/intro'),
+          ),
         MobileOnboardingSelectionCard(
           key: const ValueKey('mobile_welcome_link_desktop'),
           iconName: AppIcons.monitor,

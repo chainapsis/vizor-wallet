@@ -1,3 +1,5 @@
+import '../../../onboarding/vault/vault_account_scan_screen.dart'
+    show kVaultQuantumSafeScanLocation;
 import 'dart:async';
 
 import 'package:flutter/material.dart' show Scaffold;
@@ -349,80 +351,101 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
         quantumAddress.hasError &&
         prompt == null &&
         !privateQueries;
-    return Scaffold(
-      backgroundColor: context.colors.background.window,
-      body: AppToastHost(
-        child: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, box) {
-              // Let short landscape windows scroll the nav away to expose the
-              // full QR and its background, including on foldable panes.
-              final scrollNav =
-                  box.maxHeight <
-                  kMobileTopNavHeight +
-                      ReceiveQrCard.stageHeight(context, supportsQuantumSafe);
-              final nav = MobileTopNav.back(
-                title: context.l10n.receiveTitle(kZcashDefaultCurrencyTicker),
-                onBack: () => context.pop(),
-              );
-              return Column(
-                children: [
-                  if (!scrollNav) nav,
-                  Expanded(
-                    child: PostQuantumReceiveContent(
-                      scrollingHeader: scrollNav ? nav : null,
-                      type: _selectedType,
-                      controller: _pageController,
-                      onTypeChanged: _selectType,
-                      onPageChanged: _handlePageChanged,
-                      shieldedAddress: _shieldedAddress ?? '',
-                      transparentAddress: _transparentReceiver,
-                      legacyTransparentAddress: _transparentAddress ?? '',
-                      postQuantumAddress: quantumAddress.value ?? '',
-                      loadingShielded: _shieldedAddress == null,
-                      loadingTransparent: _usesQuantumSafe
-                          ? _quantumLoading
-                          : _transparentAddress == null,
-                      accountName: activeAccount?.name ?? '',
-                      pictureId: activeAccount?.profilePictureId,
-                      signer: activeAccount?.hardwareSignerKind,
-                      quantumSafe: _usesQuantumSafe,
-                      transparentSelector: supportsQuantumSafe
-                          ? TransparentReceiveSelector(
-                              width: 280,
-                              selected: _transparentKind,
-                              onChanged: (kind) =>
-                                  setState(() => _transparentKind = kind),
-                            )
-                          : null,
-                      renewing: _renewing,
-                      onRenew: () => unawaited(_renewShieldedAddress()),
-                      hardwarePrompt: prompt,
-                      onPrivateQueriesSettings: privateQueries
-                          ? () => openSettingsAt(
-                              context,
-                              ref,
-                              SettingsFocus.privateQueries,
-                            )
-                          : null,
-                      onKeyHelp: (signer) =>
-                          unawaited(showMobileReceiveKeyHelp(context, signer)),
-                      errorDetails: showQuantumError
-                          ? quantumAddress.error?.toString()
-                          : null,
-                      onRetry: showQuantumError && account != null
-                          ? () => ref.invalidate(
-                              bonsaiReceiveAddressProvider(account),
-                            )
-                          : null,
-                      onCopy: () => unawaited(_copyAddress()),
-                      onMobileOptions: _openOptions,
-                      onAbout: _showAbout,
+    final router = GoRouter.maybeOf(context);
+    final route = ModalRoute.of(context);
+    final canPop = route == null || !route.isFirst;
+    return PopScope(
+      canPop: canPop,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && mounted) router?.go('/home');
+      },
+      child: Scaffold(
+        backgroundColor: context.colors.background.window,
+        body: AppToastHost(
+          child: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                // Let short landscape windows scroll the nav away to expose the
+                // full QR and its background, including on foldable panes.
+                final scrollNav =
+                    box.maxHeight <
+                    kMobileTopNavHeight +
+                        ReceiveQrCard.stageHeight(context, supportsQuantumSafe);
+                final nav = MobileTopNav.back(
+                  title: context.l10n.receiveTitle(kZcashDefaultCurrencyTicker),
+                  onBack: () {
+                    final r = GoRouter.maybeOf(context);
+                    if (r == null) return;
+                    if (r.canPop()) {
+                      r.pop();
+                    } else {
+                      r.go('/home');
+                    }
+                  },
+                );
+                return Column(
+                  children: [
+                    if (!scrollNav) nav,
+                    Expanded(
+                      child: PostQuantumReceiveContent(
+                        onScanVaultAccount: prompt?.needsVaultKey == true
+                            ? () => context.push(kVaultQuantumSafeScanLocation)
+                            : null,
+                        scrollingHeader: scrollNav ? nav : null,
+                        type: _selectedType,
+                        controller: _pageController,
+                        onTypeChanged: _selectType,
+                        onPageChanged: _handlePageChanged,
+                        shieldedAddress: _shieldedAddress ?? '',
+                        transparentAddress: _transparentReceiver,
+                        legacyTransparentAddress: _transparentAddress ?? '',
+                        postQuantumAddress: quantumAddress.value ?? '',
+                        loadingShielded: _shieldedAddress == null,
+                        loadingTransparent: _usesQuantumSafe
+                            ? _quantumLoading
+                            : _transparentAddress == null,
+                        accountName: activeAccount?.name ?? '',
+                        pictureId: activeAccount?.profilePictureId,
+                        signer: activeAccount?.hardwareSignerKind,
+                        quantumSafe: _usesQuantumSafe,
+                        transparentSelector: supportsQuantumSafe
+                            ? TransparentReceiveSelector(
+                                width: 280,
+                                selected: _transparentKind,
+                                onChanged: (kind) =>
+                                    setState(() => _transparentKind = kind),
+                              )
+                            : null,
+                        renewing: _renewing,
+                        onRenew: () => unawaited(_renewShieldedAddress()),
+                        hardwarePrompt: prompt,
+                        onPrivateQueriesSettings: privateQueries
+                            ? () => openSettingsAt(
+                                context,
+                                ref,
+                                SettingsFocus.privateQueries,
+                              )
+                            : null,
+                        onKeyHelp: (signer) => unawaited(
+                          showMobileReceiveKeyHelp(context, signer),
+                        ),
+                        errorDetails: showQuantumError
+                            ? quantumAddress.error?.toString()
+                            : null,
+                        onRetry: showQuantumError && account != null
+                            ? () => ref.invalidate(
+                                bonsaiReceiveAddressProvider(account),
+                              )
+                            : null,
+                        onCopy: () => unawaited(_copyAddress()),
+                        onMobileOptions: _openOptions,
+                        onAbout: _showAbout,
+                      ),
                     ),
-                  ),
-                ],
-              );
-            },
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),

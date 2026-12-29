@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart' show Icons;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
+import 'package:mobile_scanner/mobile_scanner.dart' show MobileScannerState;
+import '../../../../keystone/widgets/scanner_torch.dart';
 import '../../../../../core/l10n/l10n.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../../../core/widgets/app_button.dart';
@@ -15,6 +18,7 @@ class KeystoneShieldScannerSurface extends StatelessWidget {
     required this.constraints,
     required this.morph,
     required this.cameraBuilder,
+    this.torchState,
     required this.onToggleTorch,
     this.cameraErrorBuilder,
     this.decoding = false,
@@ -26,6 +30,7 @@ class KeystoneShieldScannerSurface extends StatelessWidget {
   final KeystoneShieldMorph morph;
   final Widget Function(double size) cameraBuilder;
   final Widget Function(double size)? cameraErrorBuilder;
+  final ValueListenable<MobileScannerState>? torchState;
   final VoidCallback onToggleTorch;
   final bool decoding;
   final int progress;
@@ -103,20 +108,25 @@ class KeystoneShieldScannerSurface extends StatelessWidget {
               ),
             ),
           ),
-          AppButton(
-            variant: AppButtonVariant.ghost,
-            disabledBackgroundColor: const Color(0x00000000),
-            onPressed: morph.scannerGlyphOpacity >= 0.99 ? onToggleTorch : null,
-            child: KeystoneShieldAnchor(
-              morph: morph,
-              kind: KeystoneShieldAnchorKind.torch,
-              child: Opacity(
-                opacity: morph.scannerGlyphOpacity,
-                alwaysIncludeSemantics: true,
-                child: Icon(
-                  Icons.flashlight_on_outlined,
-                  color: const Color(0xFFFFFFFF),
-                  semanticLabel: context.l10n.commonToggleFlashlight,
+          ScannerTorch(
+            state: torchState,
+            child: AppButton(
+              variant: AppButtonVariant.ghost,
+              disabledBackgroundColor: const Color(0x00000000),
+              onPressed: morph.scannerGlyphOpacity >= 0.99
+                  ? onToggleTorch
+                  : null,
+              child: KeystoneShieldAnchor(
+                morph: morph,
+                kind: KeystoneShieldAnchorKind.torch,
+                child: Opacity(
+                  opacity: morph.scannerGlyphOpacity,
+                  alwaysIncludeSemantics: true,
+                  child: Icon(
+                    Icons.flashlight_on_outlined,
+                    color: const Color(0xFFFFFFFF),
+                    semanticLabel: context.l10n.commonToggleFlashlight,
+                  ),
                 ),
               ),
             ),

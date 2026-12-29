@@ -24,6 +24,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/l10n/locale_typography.dart';
 import '../../core/widgets/support/review_info_row_trailing_cases.dart';
 import '../../figma_compare/figma_compare_font_loader.dart';
+import 'support/test_swap_rates.dart';
 
 Widget _harness(Widget child) {
   return MaterialApp(
@@ -52,6 +53,7 @@ MobileSwapReviewContent _content({
   final quote = SwapQuote.estimate(
     direction: direction,
     externalAsset: SwapAsset.usdc,
+    externalPerZec: testSwapRate(SwapAsset.usdc),
     amount: 1.12,
   );
   final addressPlan = SwapAddressPlan.fromUserInput(

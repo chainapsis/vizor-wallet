@@ -37,6 +37,35 @@ typedef LedgerImmediateMigrationRequestDiscarder =
 const kLedgerImmediateMigrationProofPollInterval = Duration(seconds: 1);
 const kLedgerImmediateMigrationProofTimeout = Duration(minutes: 10);
 
+/// Waits until a hardware Immediate request's proofs are ready. Callers run
+/// it outside the account's migration queue, so deletion and status reads are
+/// not held for the proof time. Ledger and Vault both use it.
+Future<void> waitForHardwareMigrationProofs({
+  required String requestId,
+  required LedgerImmediateMigrationProofStatusLoader loadProofStatus,
+  Duration pollInterval = kLedgerImmediateMigrationProofPollInterval,
+  Duration timeout = kLedgerImmediateMigrationProofTimeout,
+  LedgerImmediateMigrationDelay? delay,
+  LedgerImmediateMigrationClock? now,
+}) async {
+  final clock = now ?? DateTime.now;
+  final wait = delay ?? Future<void>.delayed;
+  final deadline = clock().add(timeout);
+  while (true) {
+    final status = await loadProofStatus(requestId: requestId);
+    if (status.isFailed) {
+      throw StateError(
+        status.message ?? 'Vizor could not prepare migration proofs.',
+      );
+    }
+    if (status.isReady) return;
+    if (!clock().isBefore(deadline)) {
+      throw StateError('Timed out while preparing migration proofs.');
+    }
+    await wait(pollInterval);
+  }
+}
+
 class LedgerImmediateMigrationCancellation {
   bool _cancelled = false;
 
@@ -161,22 +190,15 @@ class LedgerImmediateMigrationService {
     );
   }
 
-  Future<void> _waitForProofs(String requestId) async {
-    final deadline = _now().add(proofTimeout);
-    while (true) {
-      final status = await loadProofStatus(requestId: requestId);
-      if (status.isFailed) {
-        throw StateError(
-          status.message ?? 'Vizor could not prepare migration proofs.',
-        );
-      }
-      if (status.isReady) return;
-      if (!_now().isBefore(deadline)) {
-        throw StateError('Timed out while preparing migration proofs.');
-      }
-      await _delay(proofPollInterval);
-    }
-  }
+  Future<void> _waitForProofs(String requestId) =>
+      waitForHardwareMigrationProofs(
+        requestId: requestId,
+        loadProofStatus: loadProofStatus,
+        pollInterval: proofPollInterval,
+        timeout: proofTimeout,
+        delay: _delay,
+        now: _now,
+      );
 }
 
 final ledgerImmediateMigrationServiceProvider =

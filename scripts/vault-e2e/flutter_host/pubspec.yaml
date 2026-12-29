@@ -1,0 +1,11 @@
+name: vault_host_pixels
+publish_to: none
+environment:
+  sdk: ^3.10.0
+dependencies:
+  flutter:
+    sdk: flutter
+  pretty_qr_code: 3.6.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

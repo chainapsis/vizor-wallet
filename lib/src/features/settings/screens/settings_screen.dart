@@ -39,6 +39,7 @@ import '../../payment_links/providers/payment_link_cards_provider.dart';
 import '../../donation/donation_config.dart';
 import '../settings_platform.dart';
 import '../widgets/near_swap_privacy_info.dart';
+import '../widgets/wallet_pir_endpoint_row.dart';
 import '../widgets/network_privacy_control.dart';
 import '../widgets/hide_balance_on_unlock_control.dart';
 import '../widgets/enhance_pir_privacy_control.dart';
@@ -695,12 +696,18 @@ class _SettingsList extends ConsumerWidget {
               SettingsFocusTarget(
                 focus: SettingsFocus.privateQueries,
                 child: EnhancePirPrivacyControl(
+                  serverSettings: false,
                   enabled: enhancePirEnabled,
                   transition: recoveryTransition,
                   onToggle: changingRecovery
                       ? null
                       : () => unawaited(togglePrivateQueries(context, ref)),
                 ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              WalletPirEndpointRow(
+                enabled: !changingRecovery,
+                divider: nearSwapPrivacy != null,
               ),
             ],
             if (nearSwapPrivacy != null) ...[

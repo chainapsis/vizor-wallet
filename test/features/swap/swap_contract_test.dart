@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import '../../support/test_l10n.dart';
 import 'package:zcash_wallet/src/features/swap/models/swap_models.dart';
+import 'support/test_swap_rates.dart';
 
 void main() {
   const validEvmRecipient = '0x52908400098527886E0F7030069857D2E4169EE7';
@@ -197,6 +198,7 @@ void main() {
       final sendZecQuote = SwapQuote.estimate(
         direction: SwapDirection.zecToExternal,
         externalAsset: SwapAsset.usdc,
+        externalPerZec: testSwapRate(SwapAsset.usdc),
         amount: 0.002,
         slippageBps: 50,
       );
@@ -228,6 +230,7 @@ void main() {
       reviewQuote: SwapQuote.estimate(
         direction: SwapDirection.externalToZec,
         externalAsset: SwapAsset.usdc,
+        externalPerZec: testSwapRate(SwapAsset.usdc),
         mode: SwapQuoteMode.flexInput,
         amount: 2,
       ),

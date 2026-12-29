@@ -87,6 +87,19 @@ const _payAmountEmptyState = SwapState(
   payMode: true,
 );
 
+const _payAmountPriceUnavailableState = SwapState(
+  direction: SwapDirection.zecToExternal,
+  quoteMode: SwapQuoteMode.exactOutput,
+  amountText: '',
+  receiveAmountText: '25',
+  destinationText: '',
+  externalAsset: SwapAsset.usdc,
+  reviewVisible: false,
+  intents: [],
+  pricingLoadFailed: true,
+  payMode: true,
+);
+
 const _payAmountRefreshingState = SwapState(
   direction: SwapDirection.zecToExternal,
   quoteMode: SwapQuoteMode.exactOutput,
@@ -154,6 +167,15 @@ Widget buildMobilePayAmountUseCase(BuildContext context) {
   return const _MobilePayFrame(
     child: _MobilePayAmountPreview(
       key: ValueKey('mobile_pay_amount_loaded_preview'),
+    ),
+  );
+}
+
+Widget buildMobilePayAmountPriceUnavailableUseCase(BuildContext context) {
+  return const _MobilePayFrame(
+    child: _MobilePayAmountPreview(
+      key: ValueKey('mobile_pay_amount_price_unavailable_preview'),
+      initialState: _payAmountPriceUnavailableState,
     ),
   );
 }
@@ -346,6 +368,7 @@ class _MobilePayAmountPreviewState extends State<_MobilePayAmountPreview> {
                 confidentialReveal: 0,
                 onOpenSlippage: _noop,
                 onContinue: _noop,
+                onRetryPricing: _noop,
               ),
             ),
           ],

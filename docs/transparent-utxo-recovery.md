@@ -135,9 +135,10 @@ funds come from the transparent PIR service instead (see
 `rust/src/wallet/sync_engine/enhancement/README.md`, "Transparent policy gate"
 and the recovery sections after it):
 
-- Private coverage starts at each account's birthday, not at height zero. No
-  height-zero first lookup is sent, so outputs received before the birthday are
-  not recovered privately.
+- Private coverage begins at the account birthday. Unmatched spends or an
+  unexplained local public receipt can extend the private range as described
+  in [Historical recovery](sync.md#historical-recovery). This does not provide
+  a general search from height zero.
 - The UTXO refresh, the deferred inactive-account refresh and the internal
   address schedule above do not run. The `.receive.redb` completion maps are
   neither read for a lookup nor advanced, and their recorded heights, like queued

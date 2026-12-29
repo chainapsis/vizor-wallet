@@ -1,0 +1,43 @@
+{
+  "coarserPieceBytes": [
+    441
+  ],
+  "platform": {
+    "maximumAccountedReviewBytes": 2787347,
+    "maximumActionsPerPool": 64,
+    "maximumBallots": 168000000,
+    "maximumCoarserCycles": 1,
+    "maximumCycleFrames": 128,
+    "maximumEnvelopeBytes": 131072,
+    "maximumFacts": 5120,
+    "maximumFrames": 149,
+    "maximumIntermediates": 64,
+    "maximumMemberJsonBytes": 276480,
+    "maximumMembers": 64,
+    "maximumMetadataBytes": 4096,
+    "maximumMoney": 2100000000000000,
+    "maximumPlaybackFrames": 149,
+    "maximumPqInputs": 16,
+    "maximumPqOutputs": 16,
+    "maximumRequiredSignatures": 64,
+    "maximumResponseBytes": 131072,
+    "maximumResponseSlots": 512,
+    "maximumReviewAddressBytes": 512,
+    "maximumReviewBytes": 551994,
+    "maximumReviewItems": 128,
+    "maximumReviewProtobufBytes": 101376,
+    "maximumRoundAddressBytes": 128,
+    "maximumRoundNameBytes": 384,
+    "maximumSequenceNumber": 1024,
+    "maximumSide": 117,
+    "maximumSignatures": 817,
+    "maximumSignerPcztBytes": 65536,
+    "maximumTotalActions": 128,
+    "repairSlotsPerFragment": 1,
+    "requestSourceParts": 256,
+    "requestUniqueFragments": 512,
+    "responseFragmentBytes": 882,
+    "responseUniqueFragments": 512,
+    "votingUnitZat": 12500000
+  }
+}

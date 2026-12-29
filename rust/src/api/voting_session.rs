@@ -24,7 +24,12 @@ use zcash_voting::{
 };
 use zeroize::Zeroizing;
 
+use super::vault_voting::VaultVoting;
 use crate::frb_generated::StreamSink;
+use crate::wallet::vault::{
+    qr_transport::VaultRequestQrProfile,
+    voting::{VotingFailure, VotingRoundPlan},
+};
 use crate::wallet::voting::delegation::{self, RoundInputs, VizorDelegationPipeline};
 use crate::wallet::voting::signer::SeedSpendAuthSigner;
 use crate::wallet::voting::{db, hotkey, observability};
@@ -219,6 +224,13 @@ pub struct ApiShareTrackingRunEvent {
     pub error: Option<ApiRoundStepError>,
 }
 
+/// Holds the wallet's voting connection across short-lived round sessions.
+/// Dropping it releases only this reference. It owns no signer or transaction.
+#[frb(opaque)]
+pub struct VotingDatabaseLease {
+    _database: Arc<zcash_voting::round::VotingDb>,
+}
+
 /// SDK-owned execution of one round for one account.
 #[frb(opaque)]
 pub struct VotingRoundSession {
@@ -299,6 +311,14 @@ pub fn open_voting_round_session(
 }
 
 impl VotingRoundSession {
+    /// Keep the existing connection open without retaining this session.
+    #[frb(sync)]
+    pub fn retain_database(&self) -> VotingDatabaseLease {
+        VotingDatabaseLease {
+            _database: self.executor.database(),
+        }
+    }
+
     /// Cancels every step in flight or queued on this session.
     #[frb(sync)]
     pub fn cancel(&self) {
@@ -483,6 +503,45 @@ impl VotingRoundSession {
             report: Some(RoundRunReportView::try_from(report).map_err(VotingErrorView::from)?),
             error: None,
         })
+    }
+
+    /// Bind the Vault plan to this session's account, epoch and existing hotkey.
+    pub async fn prepare_vault_voting(
+        &self,
+        bundle_indices: Vec<u32>,
+        qr_profile: VaultRequestQrProfile,
+    ) -> Result<VaultVoting, VotingFailure> {
+        let control = self.control.clone();
+        let epoch = control.operation_epoch();
+        if control.is_cancelled() {
+            return Err(VotingFailure::Closed);
+        }
+        let inputs = self.inputs.clone();
+        let secret = self
+            .hotkey_secret
+            .as_ref()
+            .ok_or(VotingFailure::Preparation)?;
+        let hotkey = hotkey::voting_hotkey_from_stored_secret(secret.as_slice(), inputs.network)
+            .map_err(|_| VotingFailure::Preparation)?;
+        let receiver = *hotkey.raw_orchard_address();
+        let pipeline = self
+            .pipeline()
+            .await
+            .map_err(|_| VotingFailure::Preparation)?;
+        let plan = tokio::task::spawn_blocking(move || {
+            VotingRoundPlan::new(
+                inputs,
+                &pipeline,
+                receiver,
+                bundle_indices,
+                qr_profile,
+                control,
+                epoch,
+            )
+        })
+        .await
+        .map_err(|_| VotingFailure::Preparation)??;
+        Ok(VaultVoting::new(plan, qr_profile))
     }
 
     /// Builds redacted Keystone signing requests for the given bundles.
@@ -793,6 +852,15 @@ mod tests {
 
     #[tokio::test]
     async fn session_tree_and_chain_requests_fail_closed_without_presync() {
+        // Saved v1 delegations pay zero. Current v2 delegations pay one
+        // zatoshi to the hotkey. Both must reach the transport checks.
+        assert_eq!(zcash_voting::tx1::TX1_EFFECTS_VERSION, 2);
+        for (version, output_zatoshi) in [(1, 0), (2, 1)] {
+            check_session_routes(version, output_zatoshi).await;
+        }
+    }
+
+    async fn check_session_routes(version: u8, output_zatoshi: u64) {
         use crate::wallet::voting::test_support::{
             test_api_round_params, test_note_info, ROUND_ID,
         };
@@ -831,8 +899,7 @@ mod tests {
         let rseed = orchard::note::RandomSeed::from_bytes(rseed_output, &rho).unwrap();
         let note = orchard::Note::from_parts(
             address,
-            // The version 2 delegation below pays the voting hotkey one zatoshi.
-            orchard::value::NoteValue::from_raw(1),
+            orchard::value::NoteValue::from_raw(output_zatoshi),
             rho,
             rseed,
             orchard::note::NoteVersion::V3,
@@ -875,7 +942,7 @@ mod tests {
             &[0x49; 32],
             &{
                 let mut bytes = vec![0; zcash_voting::tx1::TX1_EFFECTS_LEN];
-                bytes[0] = zcash_voting::tx1::TX1_EFFECTS_VERSION;
+                bytes[0] = version;
                 bytes
             },
         )

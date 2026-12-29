@@ -33,6 +33,7 @@ import 'mobile_welcome_backdrop.dart';
 import '../shared/welcome_accent_button.dart';
 import '../shared/welcome_button_tokens.dart';
 import '../shared/welcome_gift_card_button.dart';
+import '../shared/welcome_tagline.dart';
 
 /// Figma `Welcome` (8635:103040): native video with create and import entry paths.
 class MobileWelcomeScreen extends ConsumerStatefulWidget {
@@ -380,16 +381,7 @@ class _MobileWelcomeScreenState extends ConsumerState<MobileWelcomeScreen> {
       children: [
         const VizorWordmark(width: 106, height: 40, color: Color(0xffffffff)),
         const SizedBox(height: AppSpacing.md),
-        Text(
-          'Shielded\nby default', // l10n-ignore: brand tagline
-          textAlign: TextAlign.center,
-          style: AppTypography.displayLarge.copyWith(
-            color: const Color(0xffffffff),
-            fontSize: 56,
-            height: 1.02,
-            letterSpacing: -1.68,
-          ),
-        ),
+        const WelcomeTagline(),
         const SizedBox(height: AppSpacing.md),
         SizedBox(
           width: 240,

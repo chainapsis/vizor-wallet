@@ -48,8 +48,15 @@ enum LedgerDepositBroadcastDisposition { accepted, expired, invalid }
 /// provider deposit was funded.
 LedgerDepositBroadcastDisposition classifyLedgerDepositBroadcastResult(
   LedgerSignedOperationBroadcastResult result,
-) {
-  final status = result.status.trim();
+) => classifyDepositBroadcast(status: result.status, txid: result.txid);
+
+/// [classifyLedgerDepositBroadcastResult] for any hardware deposit's
+/// broadcast status and transaction id; Vault deposits use it too.
+LedgerDepositBroadcastDisposition classifyDepositBroadcast({
+  required String status,
+  required String txid,
+}) {
+  status = status.trim();
   if (status == 'expired') return LedgerDepositBroadcastDisposition.expired;
   final accepted = switch (status) {
     SwapDepositBroadcastStatus.partialBroadcast ||
@@ -58,7 +65,7 @@ LedgerDepositBroadcastDisposition classifyLedgerDepositBroadcastResult(
     SwapDepositBroadcastStatus.broadcastedStorageFailed => true,
     _ => false,
   };
-  return accepted && result.txid.trim().isNotEmpty
+  return accepted && txid.trim().isNotEmpty
       ? LedgerDepositBroadcastDisposition.accepted
       : LedgerDepositBroadcastDisposition.invalid;
 }

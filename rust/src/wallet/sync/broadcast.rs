@@ -42,6 +42,7 @@ pub(super) fn frozen_pool(error: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::broadcast_notice::BroadcastNotice;
     use super::*;
 
     /// The iOS background outbox repeats this list in `isAcceptedEquivalent`;
@@ -90,6 +91,18 @@ mod tests {
                 "SendTransaction gRPC failed: status: Internal, message: \"{refusal}\""
             )),
             Some("sapling")
+        );
+        // A Vault payment reports the refusal only in its message, which Dart
+        // matches with the same words.
+        let message = super::super::broadcast_notice::english(&[
+            BroadcastNotice::transaction_unknown(1, 1, rejected),
+            BroadcastNotice::stored_locally(),
+        ])
+        .unwrap();
+        assert_eq!(frozen_pool(&message), Some("sapling"));
+        assert!(
+            include_str!("../../../../lib/src/features/send/services/send_flow.dart")
+                .contains("'the sapling pool is frozen from height'")
         );
         assert_eq!(
             frozen_pool(

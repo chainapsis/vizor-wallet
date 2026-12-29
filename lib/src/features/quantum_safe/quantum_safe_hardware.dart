@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/account_models.dart';
+import '../../providers/signer_capabilities.dart';
 import '../../rust/api/sync.dart' as rust_sync;
 import '../ledger/ledger_capability.dart'
     show ledgerSupportsBonsaiNetwork, ledgerSupportsUsb, isLedgerMobilePlatform;
@@ -33,6 +34,11 @@ bool quantumSafeAccountSupported(
 }) =>
     account != null &&
     (!account.isHardware ||
+        (account.isVaultSigner &&
+            SignerCapabilities.of(
+              account,
+              network: networkName,
+            ).allows(SignerCapability.quantumSafeSend)) ||
         (bonsaiHardware &&
             (account.isKeystone ||
                 (account.isLedger &&

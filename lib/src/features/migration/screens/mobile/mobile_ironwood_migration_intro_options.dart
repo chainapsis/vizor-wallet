@@ -152,6 +152,7 @@ class _MobileMigrationOptions extends ConsumerStatefulWidget {
     required this.privateEnabled,
     required this.privacyModeEnabled,
     this.privateUnavailableForLedger = false,
+    this.privateUnavailableForVault = false,
     this.movingRest = false,
   });
 
@@ -159,6 +160,7 @@ class _MobileMigrationOptions extends ConsumerStatefulWidget {
   final bool privateEnabled;
   final bool privacyModeEnabled;
   final bool privateUnavailableForLedger;
+  final bool privateUnavailableForVault;
   final bool movingRest;
 
   @override
@@ -272,6 +274,10 @@ class _MobileMigrationOptionsState
             ? widget.movingRest
                   ? l10n.migrationOptionsBodyMoveRest(restAmount)
                   : l10n.migrationOptionsBody
+            : widget.privateUnavailableForVault
+            ? widget.movingRest
+                  ? l10n.migrationMobileOptionsSubtitleVaultRest(restAmount)
+                  : l10n.migrationMobileOptionsSubtitleVault
             : widget.privateUnavailableForLedger
             ? widget.movingRest
                   ? l10n.migrationMobileOptionsSubtitleLedgerRest(restAmount)
@@ -307,6 +313,8 @@ class _MobileMigrationOptionsState
               title: l10n.migrationOptionPrivate,
               body: widget.privateEnabled
                   ? l10n.migrationMobileOptionPrivateBody
+                  : widget.privateUnavailableForVault
+                  ? l10n.migrationOptionPrivateVault
                   : widget.privateUnavailableForLedger
                   ? l10n.migrationOptionPrivateLedger
                   : l10n.migrationMobileOptionPrivateUnavailableAndroid,

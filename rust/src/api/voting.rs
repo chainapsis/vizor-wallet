@@ -1853,6 +1853,41 @@ mod tests {
     }
 
     #[test]
+    fn database_leases_keep_only_the_shared_connection_until_the_last_drop() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("voting.sqlite");
+        let session = test_session(&path, TEST_ACCOUNT_UUID);
+        let open = || db::open_voting_db(path.to_str().unwrap(), TEST_ACCOUNT_UUID).unwrap();
+        // A temporary table belongs to this SQLite connection alone.
+        open()
+            .conn()
+            .execute_batch("CREATE TEMP TABLE lease_marker(id INTEGER)")
+            .unwrap();
+        let has_marker = || {
+            open()
+                .conn()
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_temp_master WHERE name='lease_marker')",
+                    [],
+                    |row| row.get::<_, bool>(0),
+                )
+                .unwrap()
+        };
+        let first = session.retain_database();
+        let second = session.retain_database();
+        session.cancel();
+        drop(session);
+        assert!(has_marker());
+        drop(first);
+        let next = test_session(&path, TEST_ACCOUNT_UUID);
+        assert!(!next.is_cancelled());
+        drop(next);
+        assert!(has_marker());
+        drop(second);
+        assert!(!has_marker());
+    }
+
+    #[test]
     fn cancelling_one_session_leaves_another_running() {
         // Background tracking and a foreground cast run on separate sessions
         // for the same round, so a destructive drain that stops tracking must

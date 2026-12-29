@@ -26,6 +26,11 @@ import '../../features/onboarding/mobile/mobile_onboarding_progress_scope.dart';
 import '../../features/onboarding/mobile/mobile_wallet_link_screens.dart';
 import '../../features/onboarding/ledger/ledger_setup_args.dart';
 import '../../features/onboarding/shared/onboarding_flow_args.dart';
+import '../../features/onboarding/vault/vault_account_scan_screen.dart';
+import '../../features/onboarding/vault/vault_intro_screen.dart';
+import '../../features/onboarding/vault/vault_onboarding_flow.dart';
+import '../../features/onboarding/vault/vault_account_confirmation_screen.dart';
+import '../../features/onboarding/vault/vault_wallet_birthday_screen.dart';
 import 'mobile_page.dart';
 
 /// Mobile onboarding tree: single-pane screens pushed as [MobilePage]s
@@ -116,37 +121,62 @@ List<RouteBase> mobileOnboardingRoutes() => [
   ),
   GoRoute(
     path: '/onboarding/set-passcode',
-    redirect: (_, state) =>
+    redirect: (context, state) =>
         mobileOnboardingPayload(state.extra) is SetPasswordScreenArgs &&
             ((mobileOnboardingPayload(state.extra) as SetPasswordScreenArgs)
                         .flow ==
                     SetPasswordFlow.importWalletLink ||
                 (mobileOnboardingPayload(state.extra) as SetPasswordScreenArgs)
                         .persona !=
-                    null)
+                    null) &&
+            ((mobileOnboardingPayload(state.extra) as SetPasswordScreenArgs)
+                        .flow !=
+                    SetPasswordFlow.importVault ||
+                hasCurrentVaultAccountDraft(
+                  context,
+                  mobileOnboardingPayload(state.extra),
+                ))
         ? null
-        : '/welcome',
+        : vaultPairingRecoveryLocation(
+            context,
+            mobileOnboardingPayload(state.extra),
+            '/welcome',
+            scanLocation: '/onboarding/vault/scan',
+          ),
     pageBuilder: (context, state) => _mobileOnboardingPage(
       state,
-      child: MobilePasscodeScreen(
-        args: mobileOnboardingPayload(state.extra) as SetPasswordScreenArgs,
+      child: guardVaultPairing(
+        mobileOnboardingPayload(state.extra),
+        MobilePasscodeScreen(
+          args: mobileOnboardingPayload(state.extra) as SetPasswordScreenArgs,
+        ),
       ),
     ),
   ),
   GoRoute(
     path: '/onboarding/customise-account',
-    redirect: (_, state) {
+    redirect: (context, state) {
       final args = mobileOnboardingPayload(state.extra);
       return args is CustomiseAccountArgs &&
               args.flow != SetPasswordFlow.importWalletLink &&
-              args.flow != SetPasswordFlow.create
+              args.flow != SetPasswordFlow.create &&
+              (args.flow != SetPasswordFlow.importVault ||
+                  hasCurrentVaultAccountDraft(context, args))
           ? null
-          : '/welcome';
+          : vaultPairingRecoveryLocation(
+              context,
+              mobileOnboardingPayload(state.extra),
+              '/welcome',
+              scanLocation: '/onboarding/vault/scan',
+            );
     },
     pageBuilder: (context, state) => _mobileOnboardingPage(
       state,
-      child: MobileCustomiseAccountScreen(
-        args: mobileOnboardingPayload(state.extra) as CustomiseAccountArgs,
+      child: guardVaultPairing(
+        mobileOnboardingPayload(state.extra),
+        MobileCustomiseAccountScreen(
+          args: mobileOnboardingPayload(state.extra) as CustomiseAccountArgs,
+        ),
       ),
     ),
   ),
@@ -216,6 +246,64 @@ List<RouteBase> mobileOnboardingRoutes() => [
     pageBuilder: (context, state) => _mobileOnboardingPage(
       state,
       child: const MobileWalletLinkSelectContactsScreen(),
+    ),
+  ),
+  GoRoute(
+    path: '/onboarding/vault/intro',
+    pageBuilder: (_, state) =>
+        _mobileOnboardingPage(state, child: const VaultIntroScreen()),
+  ),
+  GoRoute(
+    path: '/onboarding/vault/scan',
+    pageBuilder: (_, state) =>
+        _mobileOnboardingPage(state, child: const VaultAccountScanScreen()),
+  ),
+  GoRoute(
+    path: '/onboarding/vault/account',
+    redirect: (context, state) =>
+        mobileOnboardingPayload(state.extra) is VaultBirthdayArgs &&
+            hasCurrentVaultAccountDraft(
+              context,
+              mobileOnboardingPayload(state.extra),
+            )
+        ? null
+        : vaultPairingRecoveryLocation(
+            context,
+            mobileOnboardingPayload(state.extra),
+            '/onboarding/vault/scan',
+          ),
+    pageBuilder: (_, state) => _mobileOnboardingPage(
+      state,
+      child: guardVaultPairing(
+        mobileOnboardingPayload(state.extra),
+        VaultAccountConfirmationScreen(
+          args: mobileOnboardingPayload(state.extra) as VaultBirthdayArgs,
+        ),
+      ),
+    ),
+  ),
+  GoRoute(
+    path: '/onboarding/vault/birthday',
+    redirect: (context, state) =>
+        mobileOnboardingPayload(state.extra) is VaultBirthdayArgs &&
+            hasCurrentVaultAccountDraft(
+              context,
+              mobileOnboardingPayload(state.extra),
+            )
+        ? null
+        : vaultPairingRecoveryLocation(
+            context,
+            mobileOnboardingPayload(state.extra),
+            '/onboarding/vault/scan',
+          ),
+    pageBuilder: (_, state) => _mobileOnboardingPage(
+      state,
+      child: guardVaultPairing(
+        mobileOnboardingPayload(state.extra),
+        VaultWalletBirthdayScreen(
+          args: mobileOnboardingPayload(state.extra) as VaultBirthdayArgs,
+        ),
+      ),
     ),
   ),
   // Keystone onboarding — same route paths as the desktop flow so the

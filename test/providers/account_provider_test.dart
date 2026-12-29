@@ -903,6 +903,21 @@ void main() {
           .read(votingSubmissionGuardProvider.notifier)
           .acquire(accountUuid: 'account-1', roundId: 'round-1');
 
+      var held = false;
+      container
+          .read(votingSubmissionGuardProvider.notifier)
+          .retainDatabase(
+            accountUuid: guard.accountUuid,
+            roundId: guard.roundId,
+            retain: () {
+              held = true;
+              return () {
+                held = false;
+              };
+            },
+          );
+      expect(held, isTrue);
+
       await expectLater(
         container.read(accountProvider.notifier).removeAccount('account-2'),
         throwsA(isA<VotingSubmissionInProgressException>()),
@@ -916,7 +931,9 @@ void main() {
       expect(state.activeAccountUuid, 'account-1');
       expect(state.accounts, hasLength(2));
 
+      expect(held, isTrue);
       container.read(votingSubmissionGuardProvider.notifier).release(guard);
+      expect(held, isFalse);
     },
   );
 

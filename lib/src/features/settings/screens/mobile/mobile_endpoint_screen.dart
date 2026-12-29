@@ -1,12 +1,10 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart' show Scaffold;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../../main.dart' show log;
-import '../../../../core/feedback/app_haptics.dart';
+import '../../widgets/endpoint_controls.dart';
 import '../../../../core/config/rpc_endpoint_config.dart';
 import '../../../../core/l10n/l10n.dart';
 import '../../../../core/layout/mobile/mobile_top_nav.dart';
@@ -194,7 +192,7 @@ class _MobileEndpointScreenState extends ConsumerState<MobileEndpointScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Expanded(
-                    child: _ModeTab(
+                    child: MobileEndpointModeTab(
                       key: const ValueKey('mobile_endpoint_tab_list'),
                       iconName: AppIcons.endpoint,
                       label: context.l10n.settingsEndpointSelectFromList,
@@ -205,7 +203,7 @@ class _MobileEndpointScreenState extends ConsumerState<MobileEndpointScreen> {
                   ),
                   const SizedBox(width: AppSpacing.xs),
                   Expanded(
-                    child: _ModeTab(
+                    child: MobileEndpointModeTab(
                       key: const ValueKey('mobile_endpoint_tab_custom'),
                       iconName: AppIcons.edit,
                       label: context.l10n.endpointCustom,
@@ -476,76 +474,6 @@ class _MobileEndpointScreenState extends ConsumerState<MobileEndpointScreen> {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// One side of the list / custom toggle (same shape as the import
-/// birthday mode tabs).
-class _ModeTab extends StatelessWidget {
-  const _ModeTab({
-    required this.iconName,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.alignment = Alignment.center,
-    super.key,
-  });
-
-  final String iconName;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final Alignment alignment;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final color = selected
-        ? colors.text.accent
-        : colors.text.accent.withValues(alpha: 0.5);
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          if (!selected) unawaited(AppHaptics.selection());
-          onTap();
-        },
-        child: Align(
-          alignment: alignment,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.xxs,
-              vertical: 2,
-            ),
-            child: SizedBox(
-              height: 28,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AppIcon(iconName, size: AppIconSize.medium, color: color),
-                  const SizedBox(width: AppSpacing.xxs),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style:
-                          (selected
-                                  ? AppTypography.bodyMediumStrong
-                                  : AppTypography.bodyMedium)
-                              .copyWith(color: color),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

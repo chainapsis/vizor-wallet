@@ -398,6 +398,24 @@ pub(crate) fn restore_signed_owner(
     Ok(())
 }
 
+/// Whether `owner`'s reservation is held by `operation_id`, as
+/// [`checkpoint_owner`] left it.
+pub(crate) fn holds_operation(
+    conn: &Connection,
+    owner: LockOwner,
+    operation_id: &str,
+) -> Result<bool, String> {
+    conn.query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM {TABLE} WHERE owner = ?1 AND operation_id = ?2
+                AND phase IN ('signed', 'broadcast'))"
+        ),
+        params![owner.as_bytes().as_slice(), operation_id],
+        |row| row.get(0),
+    )
+    .map_err(|e| format!("Read checkpointed reservation: {e}"))
+}
+
 /// Must be committed with removal/terminalization of the outbox operation.
 pub(crate) fn release_operation(conn: &Connection, operation_id: &str) -> Result<(), String> {
     ensure_schema(conn)?;

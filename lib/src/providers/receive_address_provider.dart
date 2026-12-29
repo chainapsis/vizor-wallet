@@ -151,6 +151,9 @@ class ReceiveAddressService {
     if (account.isLedger && stored) throw const HardwareAddressSyncPending();
     // Only an empty key store can skip discovery on the first load.
     if (account.isKeystone && !stored) throw const KeystoneBonsaiKeysNeeded();
+    if (account.isVaultSigner && !stored) {
+      throw const VaultQuantumSafeKeyRequired();
+    }
     return null;
   });
 
@@ -298,8 +301,8 @@ class ReceiveAddressService {
 
 /// Address display is independent of the spendable-balance state. The native
 /// slot is reconciled by PQ discovery; these notifications only read that slot.
-/// Retry transient preparation failures on sync. Once a Keystone needs keys,
-/// only an explicit key exchange can unblock it and will invalidate this lookup.
+/// Retry transient preparation failures on sync. Keystone and Vault key
+/// imports explicitly invalidate this lookup after a successful exchange.
 final bonsaiReceiveAddressProvider = NotifierProvider.autoDispose
     .family<BonsaiReceiveAddressNotifier, AsyncValue<String>, String>(
       BonsaiReceiveAddressNotifier.new,
@@ -349,6 +352,7 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
       final prepare =
           state.hasError &&
           state.error is! KeystoneBonsaiKeysNeeded &&
+          state.error is! VaultQuantumSafeKeyRequired &&
           account.$2 != true;
       unawaited(_reload(generation, prepare: prepare));
     }
@@ -433,7 +437,8 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
           generation == _generation &&
           (!state.hasValue ||
               e is HardwareAddressSyncPending ||
-              e is KeystoneBonsaiKeysNeeded)) {
+              e is KeystoneBonsaiKeysNeeded ||
+              e is VaultQuantumSafeKeyRequired)) {
         if (userInitiated &&
             e is LedgerMobileException &&
             e.failure == LedgerMobileFailure.cancelled) {

@@ -466,16 +466,11 @@ pub(crate) fn acknowledge(
                 "Ledger operation {operation_id} has no broadcast result awaiting acknowledgment"
             )
             })?;
-        // Partial results may still report failed wallet storage. Caller metadata
-        // alone cannot protect inputs while sync recovers an unrecorded spend.
-        // store_and_broadcast_pczts_inner reports it when both wallet-storage
-        // paths fail, regardless of the broadcast count. Rows from earlier
-        // builds have only the English message.
-        let storage_failed = result_reports_storage_failure(
+        let release = acknowledgment_releases_reservation(
+            status.as_deref(),
             message.as_deref(),
             &broadcast_notice::notices_from_json(notices.as_deref()),
         );
-        let release = status.as_deref() == Some("partial_broadcast") && !storage_failed;
         if release {
             proposal_locks::release_operation(&conn, operation_id)?;
         }
@@ -528,6 +523,21 @@ fn load_for_broadcast(
             })
         })
     })
+}
+
+/// Whether acknowledging a broadcast result may release the inputs it
+/// reserved. Only a partial batch whose wallet storage succeeded may: a
+/// broadcast whose storage failed keeps its inputs until expiry or until
+/// sync reconciles the spend, since caller metadata alone cannot protect
+/// them; a stored or expired result was settled when it was recorded.
+/// store_and_broadcast_pczts_inner reports a storage failure when both
+/// wallet-storage paths fail, regardless of the broadcast count.
+pub(crate) fn acknowledgment_releases_reservation(
+    status: Option<&str>,
+    message: Option<&str>,
+    notices: &[BroadcastNotice],
+) -> bool {
+    status == Some("partial_broadcast") && !result_reports_storage_failure(message, notices)
 }
 
 /// Whether a stored result says wallet storage failed after the broadcast.

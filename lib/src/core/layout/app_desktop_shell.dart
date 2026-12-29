@@ -31,6 +31,7 @@ class AppDesktopShell extends StatelessWidget {
     this.background,
     this.backgroundColor,
     this.sidebarWidth = kAppDesktopSidebarWidth,
+    this.hideSidebarWhenNarrow = false,
     super.key,
   });
 
@@ -40,37 +41,60 @@ class AppDesktopShell extends StatelessWidget {
   final Color? backgroundColor;
   final double sidebarWidth;
 
+  /// Focused flows retain their toolbar navigation and give compact windows the full pane.
+  final bool hideSidebarWhenNarrow;
+
   @override
   Widget build(BuildContext context) {
     final background = this.background;
     // Window-level overlays clear these so they align with the pane rather
     // than with the whole window.
-    return ContentOverlayInset(
-      leftInset: appDesktopPaneLeftInset(sidebarWidth),
-      rightInset: kAppDesktopShellMargin,
-      child: Scaffold(
-        backgroundColor: backgroundColor ?? context.colors.macosUtility.window,
-        body: SafeArea(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (background != null)
-                Positioned.fill(child: IgnorePointer(child: background)),
-              Padding(
-                padding: const EdgeInsets.all(kAppDesktopShellMargin),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(width: sidebarWidth, child: sidebar),
-                    const SizedBox(width: kAppDesktopShellMargin),
-                    Expanded(child: pane),
-                  ],
-                ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact =
+            hideSidebarWhenNarrow &&
+            constraints.maxWidth <
+                sidebarWidth + 420 + kAppDesktopShellMargin * 3;
+        return ContentOverlayInset(
+          leftInset: compact ? 0 : appDesktopPaneLeftInset(sidebarWidth),
+          rightInset: compact ? 0 : kAppDesktopShellMargin,
+          child: Scaffold(
+            backgroundColor:
+                backgroundColor ?? context.colors.macosUtility.window,
+            body: SafeArea(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (background != null)
+                    Positioned.fill(child: IgnorePointer(child: background)),
+                  Padding(
+                    padding: EdgeInsets.all(
+                      compact ? 0 : kAppDesktopShellMargin,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ExcludeFocus(
+                          excluding: compact,
+                          child: Offstage(
+                            offstage: compact,
+                            child: SizedBox(
+                              width: sidebarWidth,
+                              child: sidebar,
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: compact ? 0 : kAppDesktopShellMargin),
+                        Expanded(child: pane),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

@@ -295,7 +295,7 @@ class PayRecipientActions extends StatelessWidget {
           variant: AppButtonVariant.primary,
           size: AppButtonSize.large,
           minWidth: PayWizardActionMetrics.width,
-          trailing: busy ? const AppIcon(AppIcons.loader) : null,
+          leading: busy ? const AppIcon(AppIcons.loader) : null,
           iconGap: AppSpacing.xxs,
           onPressed: busy || !enabled || waitLabel != null
               ? null
