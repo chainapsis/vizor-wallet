@@ -30,7 +30,8 @@ const POOLS: [(&str, Pool); 3] = [
     ("Orchard", Pool::Orchard),
     ("Ironwood", Pool::Ironwood),
 ];
-const FUNDS: u64 = 150_000_000;
+/// What the devnet puts in each pool of the reserved wallet, as notes of 0.5 and 0.25 TAZ.
+const FUNDS: u64 = 75_000_000;
 
 #[derive(Deserialize, Serialize)]
 struct Signed {

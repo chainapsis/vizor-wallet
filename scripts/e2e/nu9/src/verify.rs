@@ -259,7 +259,7 @@ mod tests {
 
     #[test]
     fn a_withdrawal_must_return_the_full_net_amount() {
-        let mut signed = quote("Sapling", FUNDS, 56_000, &[149_944_000]);
+        let mut signed = quote("Sapling", FUNDS, 56_000, &[FUNDS - 56_000]);
         amounts(&signed, 0).unwrap();
         signed.outputs[0] -= 1;
         assert!(amounts(&signed, 0).is_err());
