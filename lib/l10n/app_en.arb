@@ -2250,6 +2250,10 @@
   "@commonPleaseWait": {
     "description": "Short status chip while waiting. Shared by: ledger, swap."
   },
+  "commonPostQuantumAddress": "Post-quantum address",
+  "@commonPostQuantumAddress": {
+    "description": "Title of the modal that shows the full post-quantum address of the user's own account. Matches commonShieldedAddress and commonTransparentAddress."
+  },
   "commonPrepareYourKeystoneWallet": "Prepare your Keystone wallet",
   "@commonPrepareYourKeystoneWallet": {
     "description": "Subtitle under the Keystone connect, scan and select-account headings, asking the user to get their Keystone device ready. Shared by: keystone, migration."
@@ -11581,7 +11585,7 @@
   "@receiveAboutAddressType": {
     "description": "Accessibility label of the help button that explains shielded versus transparent addresses."
   },
-  "receiveAboutPoolAddresses": "About {pool} addresses",
+  "receiveAboutPoolAddresses": "About {pool} address",
   "@receiveAboutPoolAddresses": {
     "description": "Receive overflow menu: receiveAboutPoolAddresses. Uses the selected address pool.",
     "placeholders": {
@@ -11950,6 +11954,15 @@
   "@receiveShareFailed": {
     "description": "Toast on the Receive screen when the system share sheet fails for an address."
   },
+  "receiveSharePoolAddress": "Share {pool} address",
+  "@receiveSharePoolAddress": {
+    "description": "Receive overflow menu on desktop: opens the full address with a Copy button. Uses the selected address pool.",
+    "placeholders": {
+      "pool": {
+        "type": "String"
+      }
+    }
+  },
   "receiveSharePostQuantumAddress": "Share post-quantum address",
   "@receiveSharePostQuantumAddress": {
     "description": "Mobile Receive address options: share the selected Post-quantum address through the system share sheet."
@@ -11965,15 +11978,6 @@
   "receiveShieldedAddressLoadFailed": "Couldn’t load your shielded address. Try again in a moment.",
   "@receiveShieldedAddressLoadFailed": {
     "description": "Summary line of the inline Receive error when the shielded address could not be read; a technical details line follows."
-  },
-  "receiveShowPoolAddress": "Show {pool} address",
-  "@receiveShowPoolAddress": {
-    "description": "Receive overflow menu: receiveShowPoolAddress. Uses the selected address pool.",
-    "placeholders": {
-      "pool": {
-        "type": "String"
-      }
-    }
   },
   "receiveSyncingAddress": "Syncing your address…",
   "@receiveSyncingAddress": {

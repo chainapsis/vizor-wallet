@@ -30,6 +30,7 @@ import '../../../providers/sync_provider.dart';
 import '../../../providers/wallet_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../../quantum_safe/private_retrieval.dart';
+import '../../send/widgets/verify_address_modal.dart';
 import '../../settings/settings_focus.dart';
 import '../services/request_qr_export.dart';
 import '../services/zec_request_draft.dart';
@@ -102,6 +103,12 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
   String? _transparentLoadingAccountUuid;
   HardwareSignerKind? _helpSigner;
   void _closeKeyHelp() => setState(() => _helpSigner = null);
+
+  /// The address the full-address modal was opened for. A snapshot, so a
+  /// refresh behind the modal never swaps the text being compared.
+  ({String address, String accountName, VerifyAddressModalAddressKind kind})?
+  _fullAddress;
+  void _closeFullAddress() => setState(() => _fullAddress = null);
 
   ReceiveAddressType? _infoDialogType;
   bool _infoDialogQuantumSafe = false;
@@ -401,6 +408,22 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     };
   }
 
+  void _showFullAddress(String accountName) {
+    final address = _selectedAddress;
+    if (address.isEmpty) return;
+    setState(() {
+      _fullAddress = (
+        address: address,
+        accountName: accountName,
+        kind: _selectedType == ReceiveAddressType.shielded
+            ? VerifyAddressModalAddressKind.shielded
+            : _usesQuantumSafe
+            ? VerifyAddressModalAddressKind.quantumSafe
+            : VerifyAddressModalAddressKind.transparent,
+      );
+    });
+  }
+
   /// Opens the request modal against the address currently on screen.
   ///
   /// The address is snapshotted here rather than read live: renewing the
@@ -582,6 +605,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
       final nextUuid = next.value?.activeAccountUuid;
       if (nextUuid != _activeAccountUuid) {
         _helpSigner = null;
+        _fullAddress = null;
         _transparentKind = TransparentReceiveKind.quantumSafe;
         // The request modal covers only the trailing pane, so the sidebar's
         // account selector stays reachable behind it. A draft snapshotted
@@ -716,6 +740,8 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                               : null
                         : _transparentErrorDetails,
                     onCopy: _copySelectedAddress,
+                    onShowAddress: () =>
+                        _showFullAddress(activeAccount?.name ?? ''),
                     onRequest: _openRequest,
                     onAbout: () => quantumSafe
                         ? unawaited(context.push(kQuantumSafeHowItWorksRoute))
@@ -763,6 +789,18 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
               AppPaneModalOverlay(
                 onDismiss: _closeKeyHelp,
                 child: ReceiveKeyGuide(signer: signer, onClose: _closeKeyHelp),
+              ),
+            if (_fullAddress case final shown?)
+              AppPaneModalOverlay(
+                onDismiss: _closeFullAddress,
+                child: VerifyAddressModal(
+                  key: const ValueKey('receive_full_address_modal'),
+                  address: shown.address,
+                  variant: VerifyAddressModalVariant.ownAccount,
+                  unknownAddressKind: shown.kind,
+                  accountName: shown.accountName,
+                  onClose: _closeFullAddress,
+                ),
               ),
             if (infoDialogType != null)
               AppPaneModalOverlay(

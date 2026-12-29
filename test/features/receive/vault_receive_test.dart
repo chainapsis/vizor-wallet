@@ -466,7 +466,7 @@ void main() {
         expect(shared.last, address);
       } else {
         await tester.tap(
-          find.byKey(const ValueKey('receive_show_address_button')),
+          find.byKey(const ValueKey('receive_share_address_button')),
         );
         await _settle(tester);
         expect(find.text(address), findsOneWidget);

@@ -2119,6 +2119,10 @@ class WidgetbookApp extends StatelessWidget {
                       builder: buildVerifyAddressKnownContactUseCase,
                     ),
                     WidgetbookUseCase(
+                      name: 'Own receive address',
+                      builder: buildReceiveFullAddressUseCase,
+                    ),
+                    WidgetbookUseCase(
                       name: 'O / 0 showcase',
                       builder: buildVerifyAddressActionFooterUseCase,
                     ),

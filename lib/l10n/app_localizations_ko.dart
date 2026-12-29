@@ -1667,6 +1667,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get commonPleaseWait => '기‍다‍리‍는 중';
 
   @override
+  String get commonPostQuantumAddress => '포‍스‍트‍퀀‍텀 주‍소';
+
+  @override
   String get commonPrepareYourKeystoneWallet => 'Keystone 지‍갑‍을 준‍비‍해 주‍세‍요';
 
   @override
@@ -9202,6 +9205,11 @@ class AppLocalizationsKo extends AppLocalizations {
   String get receiveShareFailed => '이 주‍소‍를 공‍유‍하‍지 못‍했‍어‍요. 대‍신 복‍사‍해 주‍세‍요.';
 
   @override
+  String receiveSharePoolAddress(String pool) {
+    return '$pool 주‍소 공‍유';
+  }
+
+  @override
   String get receiveSharePostQuantumAddress => '포‍스‍트‍퀀‍텀 주‍소 공‍유';
 
   @override
@@ -9213,11 +9221,6 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get receiveShieldedAddressLoadFailed =>
       '비‍공‍개 주‍소‍를 불‍러‍오‍지 못‍했‍어‍요. 잠‍시 후 다‍시 시‍도‍해 주‍세‍요.';
-
-  @override
-  String receiveShowPoolAddress(String pool) {
-    return '$pool 주‍소 보‍기';
-  }
 
   @override
   String get receiveSyncingAddress => '주‍소 동‍기‍화 중…';

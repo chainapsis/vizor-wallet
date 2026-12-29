@@ -2897,6 +2897,12 @@ abstract class AppLocalizations {
   /// **'Please wait'**
   String get commonPleaseWait;
 
+  /// Title of the modal that shows the full post-quantum address of the user's own account. Matches commonShieldedAddress and commonTransparentAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Post-quantum address'**
+  String get commonPostQuantumAddress;
+
   /// Subtitle under the Keystone connect, scan and select-account headings, asking the user to get their Keystone device ready. Shared by: keystone, migration.
   ///
   /// In en, this message translates to:
@@ -14843,7 +14849,7 @@ abstract class AppLocalizations {
   /// Receive overflow menu: receiveAboutPoolAddresses. Uses the selected address pool.
   ///
   /// In en, this message translates to:
-  /// **'About {pool} addresses'**
+  /// **'About {pool} address'**
   String receiveAboutPoolAddresses(String pool);
 
   /// Receive overflow menu: opens the Post-quantum vault explanation.
@@ -15278,6 +15284,12 @@ abstract class AppLocalizations {
   /// **'Couldn\'t share this address. Copy it instead.'**
   String get receiveShareFailed;
 
+  /// Receive overflow menu on desktop: opens the full address with a Copy button. Uses the selected address pool.
+  ///
+  /// In en, this message translates to:
+  /// **'Share {pool} address'**
+  String receiveSharePoolAddress(String pool);
+
   /// Mobile Receive address options: share the selected Post-quantum address through the system share sheet.
   ///
   /// In en, this message translates to:
@@ -15301,12 +15313,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn’t load your shielded address. Try again in a moment.'**
   String get receiveShieldedAddressLoadFailed;
-
-  /// Receive overflow menu: receiveShowPoolAddress. Uses the selected address pool.
-  ///
-  /// In en, this message translates to:
-  /// **'Show {pool} address'**
-  String receiveShowPoolAddress(String pool);
 
   /// A saved receiving key is awaiting wallet discovery.
   ///

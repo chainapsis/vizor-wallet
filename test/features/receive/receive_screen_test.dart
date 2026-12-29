@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -1224,53 +1225,58 @@ void main() {
     expect(find.text('activity route'), findsOneWidget);
   });
 
-  testWidgets('switching accounts closes a request drafted for the previous '
-      'one', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(1512, 982));
-    addTearDown(() async {
-      await tester.binding.setSurfaceSize(null);
+  for (final (open, modal) in [
+    ('receive_request_button', 'receive_request_modal'),
+    ('receive_share_address_button', 'receive_full_address_modal'),
+  ]) {
+    testWidgets('switching accounts closes the $open modal opened for the '
+        'previous one', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1512, 982));
+      addTearDown(() async {
+        await tester.binding.setSurfaceSize(null);
+      });
+
+      final bootstrap = _twoAccountBootstrap;
+      await tester.pumpWidget(
+        _receiveHarness(
+          bootstrap: bootstrap,
+          extraOverrides: [
+            accountProvider.overrideWith(
+              () => _FakeAccountNotifier(bootstrap.initialAccountState, {
+                'account-1': _accountOneAddress,
+                'account-2': _accountTwoAddress,
+              }),
+            ),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      await _openRequestMenu(tester);
+      await tester.tap(find.byKey(ValueKey(open)));
+      await tester.pump();
+      expect(find.byKey(ValueKey(modal)), findsOneWidget);
+
+      // The modal covers only the trailing pane; the sidebar's account
+      // selector is still reachable behind it.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ReceiveScreen)),
+        listen: false,
+      );
+      await container.read(accountProvider.notifier).switchAccount('account-2');
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        find.byKey(ValueKey(modal)),
+        findsNothing,
+        reason:
+            'an address opened for account 1 must not be handed out under '
+            'account 2',
+      );
     });
-
-    final bootstrap = _twoAccountBootstrap;
-    await tester.pumpWidget(
-      _receiveHarness(
-        bootstrap: bootstrap,
-        extraOverrides: [
-          accountProvider.overrideWith(
-            () => _FakeAccountNotifier(bootstrap.initialAccountState, {
-              'account-1': _accountOneAddress,
-              'account-2': _accountTwoAddress,
-            }),
-          ),
-        ],
-      ),
-    );
-    await tester.pump();
-    await tester.pump();
-
-    await _openRequestMenu(tester);
-    await tester.tap(find.byKey(const ValueKey('receive_request_button')));
-    await tester.pump();
-    expect(find.byKey(const ValueKey('receive_request_modal')), findsOneWidget);
-
-    // The modal covers only the trailing pane; the sidebar's account
-    // selector is still reachable behind it.
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(ReceiveScreen)),
-      listen: false,
-    );
-    await container.read(accountProvider.notifier).switchAccount('account-2');
-    await tester.pump();
-    await tester.pump();
-
-    expect(
-      find.byKey(const ValueKey('receive_request_modal')),
-      findsNothing,
-      reason:
-          'a request drafted for account 1 must not be handed out under '
-          'account 2',
-    );
-  });
+  }
 
   testWidgets('ignores stale shielded load failure after account switch', (
     tester,
@@ -1405,13 +1411,97 @@ void main() {
         await tester.pumpAndSettle();
       }
       await _openRequestMenu(tester);
+      expect(find.text('Share $pool address'), findsOneWidget);
+      expect(find.text('About $pool address'), findsOneWidget);
       await tester.tap(
-        find.byKey(const ValueKey('receive_show_address_button')),
+        find.byKey(const ValueKey('receive_share_address_button')),
       );
       await tester.pumpAndSettle();
       expect(
         find.text(pool == 'Shielded' ? _shieldedAddress : _transparentAddress),
         findsOneWidget,
+      );
+
+      final modal = find.byKey(const ValueKey('receive_full_address_modal'));
+      expect(
+        find.descendant(of: modal, matching: find.text('$pool address')),
+        findsOneWidget,
+      );
+      // Centered over the pane like the other Receive modals, not the window.
+      expect(
+        tester.getCenter(modal),
+        offsetMoreOrLessEquals(
+          tester.getCenter(find.byType(AppDesktopPane)),
+          epsilon: 1,
+        ),
+      );
+      final copied = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied.add((call.arguments as Map)['text'] as String);
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('full_address_copy_button')));
+      await tester.pump();
+      expect(copied, [
+        pool == 'Shielded' ? _shieldedAddress : _transparentAddress,
+      ]);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('verify_address_close_button')),
+      );
+      await tester.pump();
+      expect(modal, findsNothing);
+    });
+
+    testWidgets('$pool options menu fits its labels clear of the trigger', (
+      tester,
+    ) async {
+      await loadAppTestFonts();
+      await tester.binding.setSurfaceSize(const Size(1080, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(_receiveHarness());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text(pool));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await _openRequestMenu(tester);
+
+      final item = find.byKey(const ValueKey('receive_about_button'));
+      final label = tester.renderObject<RenderParagraph>(
+        find.descendant(of: item, matching: find.byType(RichText)).last,
+      );
+      expect(label.didExceedMaxLines, isFalse);
+      // The longest label ends at the item's own 8px padding.
+      expect(
+        tester.getSize(item).width,
+        moreOrLessEquals(
+          label.getMaxIntrinsicWidth(double.infinity) +
+              AppIconSize.medium +
+              AppSpacing.xs * 3,
+          epsilon: 1,
+        ),
+      );
+      // The short window flips the menu above the button.
+      final trigger = tester.getRect(
+        find.byKey(const ValueKey('receive_options')),
+      );
+      expect(
+        trigger.top - tester.getRect(item).bottom,
+        // 8px gap plus the menu's own 16px bottom padding.
+        moreOrLessEquals(AppSpacing.xs + AppSpacing.sm, epsilon: 1),
       );
     });
   }
