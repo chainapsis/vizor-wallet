@@ -235,8 +235,6 @@ vizor-vault-store = { git = "https://github.com/chainapsis/vizor-vault.git", rev
 # Structural checks are test-only and never linked into the wallet.
 vizor-rust-bridge-guard = { path = "../tools/rust-bridge-guard" }
 hyper = { version = "1", features = ["server", "http2"] }
-# Answers for a Keystone, in the tests and in `examples/nu9_keystone.rs`.
-key_switch = { path = "key_switch" }
 # Deterministic signatures for validator-rotation verification tests.
 ed25519-consensus = "2.1"
 tempfile = "3"

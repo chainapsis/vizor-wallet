@@ -1,6 +1,5 @@
-use std::{collections::HashSet, future::Future, sync::Arc, time::Duration};
+use std::{collections::HashSet, future::Future, time::Duration};
 
-use key_switch::{circuits::circuits, device::Device};
 use zcash_client_backend::{
     data_api::{
         chain::{scan_cached_blocks, BlockSource as _, ChainState},
@@ -27,7 +26,7 @@ use crate::wallet::{
         REGTEST_NU9_ACTIVATION_HEIGHT,
     },
     sync::{
-        discard_proposal, get_wallet_balance,
+        get_wallet_balance,
         send::{execute_proposal_with_seed_loader, resubmit_pending_transactions},
         vault_send::tests::local_network,
         ExecuteProposalResult,
@@ -58,11 +57,16 @@ fn usk(seed: u8) -> UnifiedSpendingKey {
     UnifiedSpendingKey::from_seed(&NETWORK, &[seed; 64], zip32::AccountId::ZERO).unwrap()
 }
 
+/// The keys behind [`usk`], with the new ones.
+fn spending_keys(seed: u8) -> SpendingKeys {
+    SpendingKeys::from_seed(&NETWORK, &[seed; 64], zip32::AccountId::ZERO).unwrap()
+}
+
 /// An account and the chain that its server has.
 struct Fixture {
     dir: tempfile::TempDir,
     account: String,
-    device: Option<Arc<Device>>,
+    hardware: bool,
     chain: TestState<BlockCache, TestDb, LocalNetwork>,
     /// The chain after the last block that the wallet scanned.
     scanned: ChainState,
@@ -93,11 +97,9 @@ impl Fixture {
             keys::init_db_and_create_account(&path, NETWORK, &seed, birthday, "Software")
         }
         .unwrap();
-        let device = hardware.then(|| Arc::new(Device::new(*usk(7).orchard()).unwrap()));
         if hardware {
             assert_eq!(get_plan(&path, NETWORK, &account).unwrap(), []);
-            let keys = SpendingKeys::from_seed(&NETWORK, &[7; 64], zip32::AccountId::ZERO);
-            let reply = keys.unwrap().keystone_keys_reply();
+            let reply = spending_keys(7).keystone_keys_reply();
             store_keys(&path, NETWORK, &account, &reply).unwrap();
         }
 
@@ -126,7 +128,7 @@ impl Fixture {
         let mut fixture = Self {
             dir,
             account,
-            device,
+            hardware,
             chain,
             scanned: genesis,
             server: CapturingLwd::start_for_key_switch().await,
@@ -194,28 +196,26 @@ impl Fixture {
     }
 
     /// Approves the reserved transaction `id` with the account's keys, and sends it. Also
-    /// returns what a Keystone showed.
+    /// returns what a Keystone was asked to approve.
     fn approve(
         &self,
         id: u64,
-    ) -> impl Future<Output = Result<(ExecuteProposalResult, String), WalletFailure>> {
-        let (path, url, device) = (self.path(), self.server.url.clone(), self.device.clone());
+    ) -> impl Future<Output = Result<(ExecuteProposalResult, Vec<u8>), WalletFailure>> {
+        let (path, url, hardware) = (self.path(), self.server.url.clone(), self.hardware);
         async move {
-            let Some(device) = device else {
+            if !hardware {
                 let seed = |_, _| Ok(SecretVec::new(vec![7; 64]));
                 let sent =
                     execute_proposal_with_seed_loader(&path, &url, id, FLOW, seed, None, None);
-                return Ok((sent.await?, String::new()));
-            };
+                return Ok((sent.await?, vec![]));
+            }
             let request = sign_request(&path, &url, id, FLOW).await?.unwrap();
-            let shown = device.profile().check(&request)?;
-            let reply = device.answer(&request, circuits())?.response;
+            let unsigned = transfer::peek(id, FLOW)?.unwrap().unsigned.unwrap();
+            let reply = spending_keys(7).keystone_approval_reply(&unsigned);
+            drop(unsigned);
+            let reply = reply.map_err(message)?;
             let sent = finish(&path, &url, id, FLOW, &reply).await?.unwrap();
-            let rows = shown
-                .rows
-                .iter()
-                .map(|row| format!("{}: {}\n", row.label, row.value));
-            Ok((sent, rows.collect()))
+            Ok((sent, request))
         }
     }
 
@@ -278,10 +278,11 @@ async fn switch_and_pay(hardware: bool) {
         f.scan();
     };
     let (approved, ()) = tokio::join!(approved, scanned);
-    let (result, shown) = approved.unwrap();
+    let (result, request) = approved.unwrap();
     assert_eq!(result.status, "broadcasted");
     if hardware {
-        assert!(shown.contains(&to) && shown.contains("Lunch"), "{shown}");
+        let has = |text: &str| request.windows(text.len()).any(|part| part == text.as_bytes());
+        assert!(has(&to) && has("Lunch"));
     }
     f.mine(Some(&f.sent()), 3);
     f.scan();

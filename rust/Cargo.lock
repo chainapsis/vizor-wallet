@@ -3872,7 +3872,6 @@ dependencies = [
  "ics23",
  "incrementalmerkletree 0.8.2",
  "ipir-sp",
- "key_switch",
  "libc",
  "log",
  "minicbor",

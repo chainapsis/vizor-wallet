@@ -70,7 +70,7 @@ pub(in super::super) struct Transfer {
     pub(super) target_height: BlockHeight,
     what: What,
     /// Built for a Keystone, whose reply finishes it.
-    unsigned: Option<Arc<Unsigned<AccountUuid>>>,
+    pub(super) unsigned: Option<Arc<Unsigned<AccountUuid>>>,
     pub(super) confirm_public: Option<ironwood::Prompt>,
 }
 
@@ -488,7 +488,7 @@ pub(crate) fn set_recovery_prompt(
 
 /// The reserved transaction `id`, which stays in the proposal store. `None` if `id` is an
 /// ordinary proposal.
-fn peek(id: u64, send_flow_id: &str) -> Result<Option<Transfer>, String> {
+pub(super) fn peek(id: u64, send_flow_id: &str) -> Result<Option<Transfer>, String> {
     let store = PROPOSAL_STORE
         .lock()
         .map_err(|e| format!("Lock proposal store: {e}"))?;

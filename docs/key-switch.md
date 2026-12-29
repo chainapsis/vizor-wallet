@@ -98,7 +98,6 @@ know NU9 at all, so it refuses every transaction from then on.
 | --- | --- |
 | Choosing notes, building, proving and storing key switches and payments, and the Keystone request | The wallet library's `pq_shielded` module |
 | Reserving, broadcasting and sending them again | `key_switch` in `rust/src/wallet/sync` |
-| A stand-in for the Keystone, and the older wallet side that the demo runs | `rust/key_switch`, for tests and `rust/hw_demo` only |
 | Merkle paths in the rehashed note trees | The wallet library's `recovery` module, updated from the server |
 | Banner, screens and progress | `PoolCrossing.oldKeysToNewKeys` in `lib/src/features/migration` |
 | Keystone dialogs | `keystone_bonsai_keys_dialog.dart` and `keystone_approval_dialog.dart` |
@@ -108,12 +107,16 @@ know NU9 at all, so it refuses every transaction from then on.
 `scripts/nu9-devnet/run-macos.sh` opens the app on the NU9 test network with a
 picker of funded test wallets.
 
-`scripts/nu9-devnet/keystone.sh <wallet> <copy>` stands in for a Keystone. It
-holds the words of a test wallet, shows what the app asks it to approve, and
-answers as the device would. The app and the script pass the QR codes through
-files in the folder that `NU9_QR_BRIDGE` names, so neither needs a camera. Only
-debug builds have this bridge. When you connect it, enter 4793853 as the wallet
-birthday height, or the sync starts far before the network's own blocks.
+The Keystone simulator can stand in for the device. With `NU9_QR_BRIDGE` set to
+a folder, the app writes its QR codes to `vizor_out.txt` there and reads the
+simulator's from `sim_out.txt`, so neither needs a camera. Only debug builds
+have this bridge.
+
+A Keystone only shows a Mainnet viewing key, which a Testnet wallet refuses, so
+`scripts/nu9-devnet/connect-keystone.sh <wallet> <copy>` shows the app the code
+that connects one of the network's Keystone wallets. The simulator, with the
+same words, answers everything after that. Enter 4793853 as the wallet birthday
+height, or the sync starts far before the network's own blocks.
 
 ### How Vizor recovers spend paths
 
