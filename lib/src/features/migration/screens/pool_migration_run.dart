@@ -17,6 +17,7 @@ import '../../send/widgets/keystone_approval_dialog.dart';
 import '../../send/widgets/vault_sign_dialog.dart';
 import '../models/ironwood_migration_presentation.dart';
 import '../models/pool_crossing.dart';
+import '../providers/note_recovery_provider.dart';
 import '../providers/pool_migration_provider.dart';
 import '../services/pool_migration_service.dart';
 import '../widgets/pool_migration_text.dart';
@@ -153,6 +154,9 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   PoolMigrationReview watchReview(AppLocalizations l10n) {
     final provider = poolMigrationReviewPlanProvider(crossing);
     final planAsync = ref.watch(provider);
+    final blocks = ref.watch(
+      noteRecoveryProvider.select((jobs) => jobs[crossing]),
+    );
     final loaded = planAsync.isLoading ? null : planAsync.value;
     // A run keeps showing what was approved.
     final plan = switch (phase) {
@@ -201,6 +205,12 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         ),
         PoolMigrationPhase.failed when _reason != null => _reason,
         _ when empty => l10n.poolMigrationNothing(crossing.from(l10n)),
+        _ when unreadable && planAsync.error is NoteRecoveryUnavailable =>
+          l10n.poolMigrationRecoveryUnavailable,
+        _ when planAsync.isLoading && blocks != null && plan == null =>
+          blocks == 0
+              ? l10n.poolMigrationRecoveryChecking
+              : l10n.poolMigrationRecoveryBlocks(blocks),
         _ when unreadable => poolMigrationErrorText(l10n, planAsync.error!),
         PoolMigrationPhase.failed => l10n.migrationErrorStart,
         _ => null,
