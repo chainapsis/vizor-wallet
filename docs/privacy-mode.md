@@ -112,8 +112,10 @@ Boundary rules:
   record. Import discovery shows per-account balances because the user chooses
   accounts by them. The swap awaiting-deposit pages show the amount to deposit
   because the user may send it from another device, and the deposit QR carries
-  no amount. A value that only tells the user how much the wallet holds stays
-  masked, such as Max labels, shortfalls, and the shield amount.
+  no amount. A hardware account's ZEC deposit page shows it so the user can
+  check it against the amount on the device. A value that only tells the user
+  how much the wallet holds stays masked, such as Max labels, shortfalls, and
+  the shield amount.
 - **Explicit actions carry real values.** Copy, CSV export, share, and the Max
   fill may use the real amount because the user chose where it goes. After
   tapping Max, the amount field shows the filled amount; the Max label stays

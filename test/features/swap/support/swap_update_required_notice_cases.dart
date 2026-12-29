@@ -63,7 +63,7 @@ void swapUpdateRequiredNoticeTests(SwapActivityDetailLayout layout) {
                 onReviewFreshQuote: () {},
                 onSignZecDeposit: (_) {},
                 intentIsHardware: false,
-                hardwareDepositSignable: true,
+                hardwareDepositUnsent: true,
               ),
             ),
           ),

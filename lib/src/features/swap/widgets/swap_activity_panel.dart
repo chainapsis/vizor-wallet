@@ -18,6 +18,7 @@ import '../../../core/widgets/app_copy_feedback.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/widgets/app_toast.dart';
+import '../../../core/widgets/mobile/mobile_address_verify_sheet.dart';
 import '../../../core/zcash/broadcast_notice_text.dart';
 import '../../../core/zcash/network_upgrade_hold.dart';
 import '../../../providers/account_provider.dart';
@@ -33,17 +34,20 @@ import '../../send/widgets/sapling_params_prompt.dart';
 import '../../send/widgets/vault_sign_dialog.dart';
 import '../../address_book/models/address_book_contact.dart';
 import '../../address_book/providers/address_book_provider.dart';
+import '../../keystone/services/keystone_batch_signing.dart';
 import '../../send/widgets/verify_address_modal.dart';
 import '../models/swap_activity_navigation.dart';
 import '../models/swap_activity_status_mapper.dart';
 import '../models/swap_address_book_helpers.dart';
+import '../models/swap_deposit_broadcast_result.dart';
+import '../models/swap_deposit_deadline.dart';
 import '../models/swap_hardware_broadcast_result.dart';
 import '../models/swap_models.dart';
 import '../providers/pay_deposit_transaction_provider.dart';
 import '../providers/swap_payout_discovery_provider.dart';
 import '../providers/swap_state_provider.dart';
-import '../providers/swap_ledger_completion_service.dart'
-    show LedgerDepositBroadcastDisposition, classifyDepositBroadcast;
+import '../providers/swap_hardware_signing_service.dart';
+import '../providers/swap_signed_deposit_sender.dart';
 import '../providers/swap_vault_deposit_service.dart';
 import '../screens/mobile/mobile_swap_keystone_sign_screen.dart';
 import '../screens/mobile/mobile_swap_ledger_sign_screen.dart';
@@ -59,6 +63,8 @@ import 'one_time_address_label.dart';
 import 'swap_confidential_ui.dart';
 import 'swap_status_page_content.dart';
 import 'swap_unused_zec_card.dart';
+import 'swap_zec_deposit_card.dart';
+import 'swap_asset_icon.dart';
 import '../../../core/l10n/l10n.dart';
 
 /// Which rendering the detail surface uses. The orchestration (intent
@@ -73,6 +79,7 @@ class SwapActivityDetailSurface extends ConsumerStatefulWidget {
     this.returnTarget,
     this.autoSignZecDeposit = false,
     this.layout = SwapActivityDetailLayout.desktop,
+    this.onDepositDeadline,
     super.key,
   });
 
@@ -81,26 +88,16 @@ class SwapActivityDetailSurface extends ConsumerStatefulWidget {
   final bool autoSignZecDeposit;
   final SwapActivityDetailLayout layout;
 
+  /// Called when the time of an unsent hardware deposit runs out here, so a
+  /// host that titles the page can follow.
+  final VoidCallback? onDepositDeadline;
+
   @override
   ConsumerState<SwapActivityDetailSurface> createState() =>
       _SwapActivityDetailSurfaceState();
 }
 
-class _SwapHardwareSigningRequest {
-  const _SwapHardwareSigningRequest({
-    required this.intent,
-    required this.intentId,
-    required this.accountUuid,
-    this.removeUnsentIntentOnCancel = false,
-    this.clearPendingIntentOnCancel = false,
-  });
-
-  final SwapIntent intent;
-  final String intentId;
-  final String accountUuid;
-  final bool removeUnsentIntentOnCancel;
-  final bool clearPendingIntentOnCancel;
-}
+typedef _PageToast = void Function(String message, {String iconName});
 
 class _PayRecipientOverlayRequest {
   const _PayRecipientOverlayRequest({required this.address, this.contact});
@@ -114,13 +111,17 @@ class _SwapActivityDetailSurfaceState
   final _toastOverlayContextKey = GlobalKey(
     debugLabel: 'swap_activity_toast_overlay_context',
   );
-  _SwapHardwareSigningRequest? _hardwareSigningRequest;
-  String? _vaultSigningIntentId;
-  bool _vaultBroadcasting = false;
+  late final SwapNotifier _swapNotifier;
 
-  /// Rust's answer per Vault intent: whether its deposit may be signed.
-  /// Missing means not asked yet, which offers no signature.
-  final _vaultDepositSignable = <String, bool>{};
+  /// The order whose device approval, or the send after it, is under way.
+  SwapIntent? _signingIntent;
+
+  /// Whether the desktop approval modal of [_signingIntent] is open.
+  bool _signingModalOpen = false;
+
+  /// Rust's answer per saved Vault intent without a deposit hash: whether its
+  /// deposit never left. Missing means not asked yet.
+  final _vaultDepositUnsent = <String, bool>{};
   final _vaultDepositChecks = <String>{};
 
   /// While a Vault deposit is pending, Rust is asked again after this long:
@@ -135,6 +136,7 @@ class _SwapActivityDetailSurfaceState
   @override
   void initState() {
     super.initState();
+    _swapNotifier = ref.read(swapStateProvider.notifier);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _applyInitialIntent();
@@ -144,6 +146,13 @@ class _SwapActivityDetailSurfaceState
   @override
   void dispose() {
     _vaultDepositRecheckTimer?.cancel();
+    // Leaving drops an order nothing was sent to. A disposal cannot write a
+    // provider, so it waits for this one to return.
+    final notifier = _swapNotifier;
+    final intentId = widget.intentId.trim();
+    scheduleMicrotask(
+      () => notifier.clearPendingHardwareSigningIntent(intentId),
+    );
     super.dispose();
   }
 
@@ -193,59 +202,16 @@ class _SwapActivityDetailSurfaceState
       return;
     }
     final swapState = ref.read(swapStateProvider);
-    final persistedIntent = _intentById(swapState.intents, intentId);
-    final pendingIntent = widget.autoSignZecDeposit
-        ? _pendingHardwareSigningIntentById(swapState, intentId)
-        : null;
-    final intent = persistedIntent ?? pendingIntent;
-    if (intent == null) return;
-    if (persistedIntent != null) {
-      ref.read(swapStateProvider.notifier).selectIntent(intentId);
-      unawaited(_recheckOnOpen(persistedIntent));
-    }
-    final needsAutoSign =
-        widget.autoSignZecDeposit &&
-        _isHardwareIntent(intent) &&
-        _depositSignerRefusal(intent) == null &&
-        intent.direction == SwapDirection.zecToExternal &&
-        !(intent.depositTxHash?.trim().isNotEmpty ?? false);
-    final request = needsAutoSign
-        ? _SwapHardwareSigningRequest(
-            intent: intent,
-            intentId: intent.id,
-            accountUuid: intent.accountUuid ?? _activeAccountUuid ?? '',
-            // Ledger provider intents are durable recovery checkpoints. Keep
-            // them visible in Activity when the user closes or rejects the
-            // device request so signing can be resumed before expiry.
-            removeUnsentIntentOnCancel:
-                persistedIntent != null &&
-                _hardwareSignerKindForIntent(intent) !=
-                    HardwareSignerKind.ledger,
-            clearPendingIntentOnCancel: pendingIntent != null,
-          )
-        : null;
-    if (request != null &&
-        _hardwareSignerKindForIntent(intent) == HardwareSignerKind.vault) {
-      setState(() => _initialIntentApplied = true);
-      unawaited(_signVaultDeposit(request));
+    final saved = _intentById(swapState.intents, intentId);
+    final pending = _pendingHardwareSigningIntentById(swapState, intentId);
+    if (saved == null && pending == null) return;
+    setState(() => _initialIntentApplied = true);
+    if (saved != null) {
+      _swapNotifier.selectIntent(intentId);
+      unawaited(_recheckOnOpen(saved));
       return;
     }
-    if (request != null && widget.layout == SwapActivityDetailLayout.mobile) {
-      setState(() => _initialIntentApplied = true);
-      if (_hardwareSignerKindForIntent(intent) == HardwareSignerKind.ledger) {
-        unawaited(_openMobileLedgerSigning(intent, request));
-      } else {
-        unawaited(_openMobileKeystoneSigning(intent, request));
-      }
-      return;
-    }
-
-    setState(() {
-      _initialIntentApplied = true;
-      if (request != null) {
-        _hardwareSigningRequest = request;
-      }
-    });
+    if (widget.autoSignZecDeposit) _signZecDeposit(pending!);
   }
 
   String? get _activeAccountUuid =>
@@ -253,6 +219,15 @@ class _SwapActivityDetailSurfaceState
 
   BuildContext _toastContext(BuildContext fallback) =>
       _toastOverlayContextKey.currentContext ?? fallback;
+
+  /// Shows toasts on this page after an await, for as long as it is there.
+  _PageToast _pageToast() {
+    final toastContext = _toastContext(context);
+    return (message, {iconName = AppIcons.checkCircle}) {
+      if (!toastContext.mounted) return;
+      showAppToast(toastContext, message, iconName: iconName);
+    };
+  }
 
   bool _isHardwareIntent(SwapIntent intent) {
     final accountUuid = intent.accountUuid;
@@ -292,7 +267,7 @@ class _SwapActivityDetailSurfaceState
       setState(() {
         _depositCheckingIntentId = selected.id;
         // Ask Rust again: a pending Vault deposit may have settled.
-        _vaultDepositSignable.remove(selected.id);
+        _vaultDepositUnsent.remove(selected.id);
       });
     }
     await ref.read(swapStateProvider.notifier).refreshSelectedIntentStatus();
@@ -309,10 +284,9 @@ class _SwapActivityDetailSurfaceState
     );
   }
 
-  void _reviewFreshQuote() {
-    final selectedIntent = ref.read(swapStateProvider).selectedIntentOrNull;
-    final retryingPay = selectedIntent?.payMode ?? false;
-    ref.read(swapStateProvider.notifier).prepareRetryFromSelectedIntent();
+  void _reviewFreshQuote(SwapIntent intent) {
+    final retryingPay = intent.payMode;
+    _swapNotifier.prepareRetryFromIntent(intent);
     if (retryingPay) {
       context.go(
         '/pay',
@@ -331,40 +305,43 @@ class _SwapActivityDetailSurfaceState
         )),
       );
 
+  /// Opens the device approval of [intent], an order still in memory. A saved
+  /// order is never signed here, whatever its record says about its deposit:
+  /// that deposit may already be on the network.
   void _signZecDeposit(SwapIntent intent) {
-    final refusal = _depositSignerRefusal(intent);
+    if (_signingIntent != null) return;
+    final pending = _pendingHardwareSigningIntentById(
+      ref.read(swapStateProvider),
+      intent.id,
+    );
+    if (pending == null || swapDepositDeadlinePassed(pending)) return;
+    final refusal = _depositSignerRefusal(pending);
     if (refusal != null) {
       showAppToast(_toastContext(context), refusal.text(context.l10n));
       return;
     }
-    final request = _SwapHardwareSigningRequest(
-      intent: intent,
-      intentId: intent.id,
-      accountUuid: intent.accountUuid ?? _activeAccountUuid ?? '',
-    );
-    if (_hardwareSignerKindForIntent(intent) == HardwareSignerKind.vault) {
-      unawaited(_signVaultDeposit(request));
-      return;
-    }
-    if (widget.layout == SwapActivityDetailLayout.mobile) {
-      if (_hardwareSignerKindForIntent(intent) == HardwareSignerKind.ledger) {
-        unawaited(_openMobileLedgerSigning(intent, request));
-      } else {
-        unawaited(_openMobileKeystoneSigning(intent, request));
-      }
-      return;
-    }
-
+    final mobile = widget.layout == SwapActivityDetailLayout.mobile;
+    final kind = _hardwareSignerKindForIntent(pending);
     setState(() {
-      _hardwareSigningRequest = request;
+      _signingIntent = pending;
+      _signingModalOpen = !mobile && kind != HardwareSignerKind.vault;
     });
+    if (kind == HardwareSignerKind.vault) {
+      unawaited(_signVaultDeposit(pending));
+    } else if (mobile && kind == HardwareSignerKind.ledger) {
+      unawaited(_openMobileLedgerSigning(pending));
+    } else if (mobile) {
+      unawaited(_openMobileKeystoneSigning(pending));
+    }
   }
 
-  void _closeHardwareSigning({bool cleanupCancelledRequest = false}) {
-    final request = _hardwareSigningRequest;
-    setState(() => _hardwareSigningRequest = null);
-    if (!cleanupCancelledRequest || request == null) return;
-    _cleanupCancelledHardwareSigningRequest(request);
+  /// Back to the deposit page, with the order still open.
+  void _closeSigning() {
+    if (!mounted) return;
+    setState(() {
+      _signingIntent = null;
+      _signingModalOpen = false;
+    });
   }
 
   void _showPayRecipientAddress(String address, AddressBookContact? contact) {
@@ -381,50 +358,14 @@ class _SwapActivityDetailSurfaceState
     setState(() => _payRecipientOverlayRequest = null);
   }
 
-  void _cleanupCancelledHardwareSigningRequest(
-    _SwapHardwareSigningRequest request,
-  ) {
-    if (request.clearPendingIntentOnCancel) {
-      ref
-          .read(swapStateProvider.notifier)
-          .clearPendingHardwareSigningIntent(request.intentId);
-      if (mounted) {
-        context.go((widget.returnTarget ?? SwapActivityReturnTarget.swap).path);
-      }
-      return;
-    }
-    if (request.removeUnsentIntentOnCancel) {
-      unawaited(
-        ref
-            .read(swapStateProvider.notifier)
-            .removeUnsentHardwareDepositIntent(request.intentId),
-      );
-    }
-  }
-
-  Future<void> _handleHardwareDepositBroadcast(
-    BuildContext context,
-    SwapHardwareBroadcastResult result,
-  ) async {
-    final request = _hardwareSigningRequest;
-    if (request == null) return;
-    await _submitHardwareDepositBroadcast(context, request, result);
-    if (!mounted) return;
-    _closeHardwareSigning();
-  }
-
-  /// Whether [intent]'s deposit page may offer a signature. A Vault deposit
-  /// may be on the network after an earlier attempt, so only Rust's answer
-  /// opens it; until that answer arrives the page offers nothing. A kept
-  /// deposit offers Sign while Rust holds its attempt: it sends the same
-  /// signatures again.
-  bool _hardwareDepositSignable(SwapIntent intent) {
+  /// Whether the deposit of [intent], a saved order with no deposit hash, is
+  /// known not to have left. Only Rust can say so for a Vault deposit, and may
+  /// answer with the hash the order lost.
+  bool _savedDepositUnsent(SwapIntent intent) {
     if (_hardwareSignerKindForIntent(intent) != HardwareSignerKind.vault) {
       return true;
     }
-    if (_vaultSigningIntentId == intent.id) return false;
-    if (ref.watch(vaultDepositRetryProvider).contains(intent.id)) return true;
-    final known = _vaultDepositSignable[intent.id];
+    final known = _vaultDepositUnsent[intent.id];
     if (known == null &&
         swapActivityShowsHardwareZecDepositPage(
           intent,
@@ -439,14 +380,12 @@ class _SwapActivityDetailSurfaceState
   }
 
   Future<void> _checkVaultDeposit(SwapIntent intent) async {
-    var signable = false;
+    var unsent = false;
     try {
-      signable = await ref
-          .read(swapStateProvider.notifier)
-          .vaultDepositMaySign(
-            intentId: intent.id,
-            accountUuid: intent.accountUuid ?? _activeAccountUuid ?? '',
-          );
+      unsent = await _swapNotifier.vaultDepositMaySign(
+        intentId: intent.id,
+        accountUuid: intent.accountUuid ?? _activeAccountUuid ?? '',
+      );
     } catch (error) {
       log(
         'SwapVaultDeposit: attempt check failed '
@@ -456,57 +395,38 @@ class _SwapActivityDetailSurfaceState
       _vaultDepositChecks.remove(intent.id);
     }
     if (!mounted) return;
-    setState(() => _vaultDepositSignable[intent.id] = signable);
-    if (!signable) {
+    setState(() => _vaultDepositUnsent[intent.id] = unsent);
+    if (!unsent) {
       _vaultDepositRecheckTimer?.cancel();
       _vaultDepositRecheckTimer = Timer(_vaultDepositRecheck, () {
-        if (mounted) setState(() => _vaultDepositSignable.remove(intent.id));
+        if (mounted) setState(() => _vaultDepositUnsent.remove(intent.id));
       });
     }
   }
 
   /// Signs a Vault deposit on both layouts: Vault's own page carries the QR
-  /// round, and this surface keeps the intent and its result.
-  Future<void> _signVaultDeposit(_SwapHardwareSigningRequest request) async {
-    if (_vaultSigningIntentId != null) return;
-    setState(() => _vaultSigningIntentId = request.intentId);
-    // A broadcast deposit is recorded even if this surface goes away.
-    final swapNotifier = ref.read(swapStateProvider.notifier);
-    final toastContext = _toastContext(context);
+  /// round, and this page sends what it signed, even if it goes away.
+  Future<void> _signVaultDeposit(SwapIntent intent) async {
+    final toast = _pageToast();
     final l10n = context.l10n;
-    final returnTarget = widget.returnTarget ?? SwapActivityReturnTarget.swap;
+    final accountUuid = intent.accountUuid ?? _activeAccountUuid ?? '';
     final service = ref.read(swapVaultDepositServiceProvider);
-    final retry = ref.read(vaultDepositRetryProvider.notifier);
-    // Signed earlier and refused until the wallet caught up: Rust holds the
-    // attempt, so the same signatures go again without asking Vault.
-    final kept = retry.take(request.intentId);
-    SwapVaultDeposit? deposit = kept?.deposit;
-    VaultPayment? payment = kept?.payment;
-    SaplingParamsStatus? saplingParams = kept?.saplingParams;
-    var cancelled = false;
-    // Until the broadcast returns, the deposit's proposal is still ours to
-    // release, whether or not Vault signed it.
-    var broadcastReturned = false;
-    // Kept again for another retry: Rust holds the proposal, nothing is
-    // released.
-    var keptForRetry = false;
+    final sender = ref.read(swapSignedDepositSenderProvider);
+    SwapVaultDeposit? deposit;
+    VaultPayment? payment;
+    SaplingParamsStatus? saplingParams;
     String? failure;
-    String? sent;
     try {
-      if (deposit == null || payment == null) {
-        // Only Rust's answer allows another signature: an earlier attempt
-        // may be on the network.
-        final maySign = await swapNotifier.vaultDepositMaySign(
-          intentId: request.intentId,
-          accountUuid: request.accountUuid,
-        );
-        if (!maySign) {
-          failure = l10n.swapNoticeBroadcastUnknown;
-          return;
-        }
+      // Only Rust's answer allows another signature: an earlier attempt may
+      // be on the network.
+      final maySign = await _swapNotifier.vaultDepositMaySign(
+        intentId: intent.id,
+        accountUuid: accountUuid,
+      );
+      if (maySign) {
         deposit = await service.propose(
-          accountUuid: request.accountUuid,
-          intent: request.intent,
+          accountUuid: accountUuid,
+          intent: intent,
         );
         if (deposit.needsSaplingParams && mounted) {
           saplingParams = await confirmSaplingParams(
@@ -514,216 +434,208 @@ class _SwapActivityDetailSurfaceState
             log: (message) => log('SwapVaultDeposit: $message'),
           );
         }
-        if (!mounted || (deposit.needsSaplingParams && saplingParams == null)) {
-          cancelled = true;
-          return;
+        if (mounted && (!deposit.needsSaplingParams || saplingParams != null)) {
+          payment = await ref.read(vaultSignerProvider)(
+            ref,
+            accountUuid: deposit.accountUuid,
+            open: service.opener(deposit, intentId: intent.id),
+          );
         }
-        payment = await ref.read(vaultSignerProvider)(
-          ref,
-          accountUuid: deposit.accountUuid,
-          open: service.opener(deposit, intentId: request.intentId),
-        );
-        if (payment == null) {
-          cancelled = true;
-          return;
-        }
+      } else {
+        failure = l10n.swapNoticeBroadcastUnknown;
       }
-      if (mounted) setState(() => _vaultBroadcasting = true);
-      final result = await service.broadcast(
-        deposit: deposit,
-        payment: payment,
-        intentId: request.intentId,
-        saplingParams: saplingParams,
-        retrying: kept != null,
-      );
-      broadcastReturned = true;
-      // Classified as Ledger deposits are: only a result that may be on the
-      // network is recorded.
-      final recordable =
-          classifyDepositBroadcast(
-            status: result.status,
-            txid: result.txHash,
-          ) ==
-          LedgerDepositBroadcastDisposition.accepted;
-      if (!recordable) {
-        failure =
-            networkUpgradeHoldMessage(l10n, result.message ?? '') ??
-            broadcastResultText(
-              l10n,
-              notices: result.notices,
-              message: result.message,
-            ) ??
-            l10n.swapKeystoneStatusUncertain;
-        return;
-      }
-      await swapNotifier.recordVaultDepositResultForIntent(
-        intentId: request.intentId,
-        accountUuid: request.accountUuid,
-        result: result,
-      );
-      sent = result.isCertain
-          ? l10n.swapPanelDepositSent
-          : l10n.swapPanelDepositChecking;
     } catch (error) {
       log(
         'SwapVaultDeposit: signing failed '
-        'intent=${shortSwapLogValue(request.intentId)}: $error',
+        'intent=${shortSwapLogValue(intent.id)}: $error',
       );
-      if (payment != null &&
-          deposit != null &&
-          error is VaultDepositKeptForRetry) {
-        // Nothing was sent; Rust kept the attempt, its inputs and the owner.
-        retry.keep(
-          request.intentId,
-          KeptVaultDeposit(
-            deposit: deposit,
-            payment: payment,
-            saplingParams: saplingParams,
-          ),
-        );
-        keptForRetry = true;
-        failure = l10n.sendStatusRetryAfterSync;
-        return;
-      }
-      // Before signing nothing can have reached the network.
-      cancelled = payment == null;
-      failure = payment == null
-          ? l10n.swapKeystoneIncomplete
-          : l10n.swapKeystoneBroadcastFailed;
-      if (payment != null) {
-        // Rust says whether the attempt is still open: if so the deposit
-        // may be on the network.
-        try {
-          if (!await swapNotifier.vaultDepositMaySign(
-            intentId: request.intentId,
-            accountUuid: request.accountUuid,
-          )) {
-            failure = l10n.swapNoticeBroadcastUnknown;
-          }
-        } catch (_) {
-          failure = l10n.swapNoticeBroadcastUnknown;
-        }
-      }
-    } finally {
-      if (!broadcastReturned && !keptForRetry && deposit != null) {
-        // The release every signer uses. Idempotent, and safe after the
-        // deposit was checkpointed: Rust keeps those inputs.
+      failure = l10n.swapKeystoneIncomplete;
+    }
+    final proposed = deposit;
+    final signed = payment;
+    if (proposed == null || signed == null) {
+      if (proposed != null) {
         var released = false;
         try {
-          released = await service.release(deposit);
+          released = await service.release(proposed);
         } catch (error) {
           log('SwapVaultDeposit: proposal release failed: $error');
         }
-        if (!released) {
-          // As for Keystone: the cancel did not finish, so the intent stays
-          // where it is and the user is told rather than moved on.
-          cancelled = false;
-          failure = l10n.commonCancelFailedRetry;
-        }
+        if (!released) failure = l10n.commonCancelFailedRetry;
       }
-      if (mounted) {
-        setState(() {
-          _vaultSigningIntentId = null;
-          _vaultBroadcasting = false;
-          _vaultDepositSignable.remove(request.intentId);
-        });
-        if (cancelled) {
-          _cleanupCancelledHardwareSigningRequest(request);
-          // The unsent intent is gone, so its page has nothing to show.
-          if (request.removeUnsentIntentOnCancel && mounted) {
-            context.go(returnTarget.path);
-          }
-        }
-      }
-      if (toastContext.mounted) {
-        if (failure != null) {
-          showAppToast(toastContext, failure, iconName: AppIcons.warning);
-        } else if (sent != null) {
-          showAppToast(toastContext, sent);
-        }
-      }
+      _closeSigning();
+      if (failure != null) toast(failure, iconName: AppIcons.warning);
+      return;
+    }
+    await _sendSignedDeposit(
+      intent,
+      toast,
+      l10n,
+      sender.send(
+        intent: intent,
+        txid: () => service.depositTxid(signed),
+        broadcast: () => service.broadcast(
+          deposit: proposed,
+          payment: signed,
+          intentId: intent.id,
+          saplingParams: saplingParams,
+        ),
+        record: (result) => _swapNotifier.recordVaultDepositResultForIntent(
+          intentId: intent.id,
+          accountUuid: accountUuid,
+          result: result,
+        ),
+        release: () => service.release(proposed, payment: signed),
+      ),
+    );
+  }
+
+  /// Sends the deposit of [intent] once Keystone signed it, even if this page
+  /// went away meanwhile: what that needs is read now.
+  Future<void> Function(SwapSignedKeystoneDeposit signed) _keystoneDepositSend(
+    SwapIntent intent,
+  ) {
+    final toast = _pageToast();
+    final l10n = context.l10n;
+    final service = ref.read(swapHardwareSigningServiceProvider);
+    final sender = ref.read(swapSignedDepositSenderProvider);
+    return (signed) => _sendSignedDeposit(
+      intent,
+      toast,
+      l10n,
+      sender.send(
+        intent: intent,
+        txid: () async => service.depositTxid(signed.pcztWithProofs),
+        broadcast: () async {
+          final params = signed.draft.needsSaplingParams
+              ? signed.saplingParams
+              : null;
+          final sent = await service.broadcastSignedPczt(
+            draft: signed.draft,
+            pcztWithProofsBytes: signed.pcztWithProofs,
+            pcztWithSignaturesBytes: signed.signatures,
+            spendParamsPath: params?.spendPath,
+            outputParamsPath: params?.outputPath,
+          );
+          return SwapHardwareBroadcastResult(
+            txHash: sent.txid,
+            status: sent.status,
+            message: sent.message,
+            notices: sent.notices,
+          );
+        },
+        record: (result) => _swapNotifier.recordHardwareDepositBroadcast(
+          intent: intent,
+          broadcast: result,
+        ),
+        release: () async {
+          await service.discardPcztDraft(draft: signed.draft);
+          return true;
+        },
+      ),
+    );
+  }
+
+  Future<void> _sendSignedDeposit(
+    SwapIntent intent,
+    _PageToast toast,
+    AppLocalizations l10n,
+    Future<SwapSignedDepositOutcome> send,
+  ) async {
+    final outcome = await send;
+    _closeSigning();
+    switch (outcome) {
+      case SwapSignedDepositSent(:final result):
+        _showDepositSent(intent, toast, l10n, result);
+      case SwapSignedDepositNotSent():
+        if (!mounted) return;
+        final message = _notSentMessage(l10n, intent, outcome);
+        if (message != null) toast(message, iconName: AppIcons.warning);
     }
   }
 
-  Future<void> _openMobileKeystoneSigning(
+  /// Why a signed deposit was not sent, or null when the page itself says so.
+  String? _notSentMessage(
+    AppLocalizations l10n,
     SwapIntent intent,
-    _SwapHardwareSigningRequest request,
-  ) async {
-    final result = await context.push<MobileSwapKeystoneSignResult>(
+    SwapSignedDepositNotSent outcome,
+  ) {
+    if (!outcome.released) return l10n.commonCancelFailedRetry;
+    final error = outcome.error;
+    if (error is SwapDepositDeadlinePassed) return null;
+    final refusal = outcome.refusal;
+    final upgradeHold = networkUpgradeHoldMessage(
+      l10n,
+      error ?? refusal?.message ?? '',
+    );
+    if (upgradeHold != null) return upgradeHold;
+    if (refusal != null) {
+      final text = broadcastResultText(
+        l10n,
+        notices: refusal.notices,
+        message: refusal.message,
+      );
+      if (text != null) return text;
+    }
+    if (error != null &&
+        _hardwareSignerKindForIntent(intent) == HardwareSignerKind.keystone) {
+      final text = keystoneBatchSigningFriendlyError(
+        l10n,
+        error,
+        subject: KeystoneBatchSubject.deposit,
+      );
+      if (text != null) return text;
+    }
+    return l10n.swapKeystoneBroadcastFailed;
+  }
+
+  /// This page turns into the swap's progress. A payment on mobile goes on to
+  /// its own submitted page, as a software account's does.
+  void _showDepositSent(
+    SwapIntent intent,
+    _PageToast toast,
+    AppLocalizations l10n,
+    SwapDepositBroadcastResult result,
+  ) {
+    if (mounted &&
+        intent.payMode &&
+        widget.layout == SwapActivityDetailLayout.mobile &&
+        widget.returnTarget == SwapActivityReturnTarget.pay) {
+      context.pushReplacement(
+        '/pay/submitted/${Uri.encodeComponent(intent.id)}',
+      );
+      return;
+    }
+    toast(
+      result.isCertain
+          ? l10n.swapPanelDepositSent
+          : l10n.swapPanelDepositChecking,
+    );
+  }
+
+  Future<void> _openMobileKeystoneSigning(SwapIntent intent) async {
+    final send = _keystoneDepositSend(intent);
+    final signed = await context.push<SwapSignedKeystoneDeposit>(
       '/swap/keystone-sign',
       extra: MobileSwapKeystoneSignArgs(intent: intent),
     );
-    if (!mounted) return;
-    if (result == null) {
-      _cleanupCancelledHardwareSigningRequest(request);
+    if (signed == null) {
+      _closeSigning();
       return;
     }
-    switch (result) {
-      case MobileSwapKeystoneSignSuccess(:final broadcast):
-        await _submitHardwareDepositBroadcast(context, request, broadcast);
-      case MobileSwapKeystoneSignFailure(:final message):
-        showAppToast(
-          _toastContext(context),
-          message,
-          iconName: AppIcons.warning,
-        );
-        _cleanupCancelledHardwareSigningRequest(request);
-    }
+    await send(signed);
   }
 
-  Future<void> _openMobileLedgerSigning(
-    SwapIntent intent,
-    _SwapHardwareSigningRequest request,
-  ) async {
+  Future<void> _openMobileLedgerSigning(SwapIntent intent) async {
     final result = await context.push<MobileSwapLedgerSignSuccess>(
       '/swap/ledger-sign',
       extra: MobileSwapLedgerSignArgs(intent: intent),
     );
     if (!mounted) return;
-    if (result == null) {
-      _cleanupCancelledHardwareSigningRequest(request);
-      return;
+    _closeSigning();
+    if (result != null) {
+      _showDepositSent(intent, _pageToast(), context.l10n, result.broadcast);
     }
-    showAppToast(
-      _toastContext(context),
-      result.broadcast.isCertain
-          ? _toastContext(context).l10n.swapPanelDepositSent
-          : _toastContext(context).l10n.swapPanelDepositChecking,
-    );
-  }
-
-  Future<void> _submitHardwareDepositBroadcast(
-    BuildContext context,
-    _SwapHardwareSigningRequest request,
-    SwapHardwareBroadcastResult result,
-  ) async {
-    final toastContext = _toastContext(context);
-    if (request.clearPendingIntentOnCancel) {
-      await ref
-          .read(swapStateProvider.notifier)
-          .recordHardwareDepositBroadcast(
-            intent: request.intent,
-            broadcast: result,
-          );
-    } else {
-      await ref
-          .read(swapStateProvider.notifier)
-          .submitDepositTransactionForIntent(
-            intentId: request.intentId,
-            accountUuid: request.accountUuid,
-            txHash: result.txHash,
-            broadcastStatus: result.status,
-            broadcastMessage: result.message,
-            broadcastNotices: result.notices,
-          );
-    }
-    if (!toastContext.mounted) return;
-    showAppToast(
-      toastContext,
-      result.isCertain
-          ? toastContext.l10n.swapPanelDepositSent
-          : toastContext.l10n.swapPanelDepositChecking,
-    );
   }
 
   @override
@@ -733,7 +645,8 @@ class _SwapActivityDetailSurfaceState
       (previous, next) {
         if (previous == next || !mounted) return;
         setState(() {
-          _hardwareSigningRequest = null;
+          _signingIntent = null;
+          _signingModalOpen = false;
           _payRecipientOverlayRequest = null;
         });
         context.go('/activity');
@@ -749,119 +662,84 @@ class _SwapActivityDetailSurfaceState
         _applyInitialIntent();
       });
     }
-    final activityDetailIntent =
-        _intentById(state.intents, initialIntentId) ??
-        (widget.autoSignZecDeposit
-            ? _pendingHardwareSigningIntentById(state, initialIntentId)
-            : null);
-    final hardwareSigningRequest = _hardwareSigningRequest;
-    final hardwareSigningIntent =
-        _intentById(state.intents, hardwareSigningRequest?.intentId) ??
-        _pendingHardwareSigningIntentById(
-          state,
-          hardwareSigningRequest?.intentId,
-        ) ??
-        hardwareSigningRequest?.intent;
-    final holdInitialAutoSignContent =
-        !_initialIntentApplied &&
-        widget.autoSignZecDeposit &&
-        activityDetailIntent != null &&
-        _isHardwareIntent(activityDetailIntent) &&
-        activityDetailIntent.direction == SwapDirection.zecToExternal &&
-        !(activityDetailIntent.depositTxHash?.trim().isNotEmpty ?? false);
-    final hideTransientSigningContent =
-        hardwareSigningRequest?.clearPendingIntentOnCancel == true &&
-        activityDetailIntent?.id == hardwareSigningRequest?.intentId;
+    final saved = _intentById(state.intents, initialIntentId);
+    final pending = _pendingHardwareSigningIntentById(state, initialIntentId);
+    final sending = state.sendingHardwareDepositId == initialIntentId;
+    // An order is saved right before its deposit is sent. Its page stays on
+    // the deposit until the result is known.
+    final intent = sending ? pending ?? saved : saved ?? pending;
 
-    final Widget pageContent = activityDetailIntent == null
+    final Widget pageContent = intent == null
         ? const _SwapActivityMissingPanel()
-        : holdInitialAutoSignContent || hideTransientSigningContent
-        ? const SizedBox.shrink()
         : SwapActivityDetailPagePanel(
             state: state,
-            intent: activityDetailIntent,
+            intent: intent,
             layout: widget.layout,
-            depositChecking:
-                _depositCheckingIntentId == activityDetailIntent.id,
+            depositChecking: _depositCheckingIntentId == intent.id,
             depositCheckWarning: null,
             onRefreshStatus: _refreshStatus,
             onMarkDeposited: _markDepositClaimed,
-            onDepositTxHashChanged: ref
-                .read(swapStateProvider.notifier)
-                .updateDepositTxHash,
+            onDepositTxHashChanged: _swapNotifier.updateDepositTxHash,
             onSubmitDepositTransaction: _submitDepositTransaction,
-            onReviewFreshQuote: _reviewFreshQuote,
-            onSignZecDeposit: _signZecDeposit,
-            intentIsHardware: _isHardwareIntent(activityDetailIntent),
-            hardwareDepositSignable: _hardwareDepositSignable(
-              activityDetailIntent,
-            ),
+            onReviewFreshQuote: () => _reviewFreshQuote(intent),
+            onSignZecDeposit: identical(intent, pending) && !sending
+                ? _signZecDeposit
+                : null,
+            onDepositDeadline: () {
+              setState(() {});
+              widget.onDepositDeadline?.call();
+            },
+            depositSending: sending,
+            intentIsHardware: _isHardwareIntent(intent),
+            hardwareDepositUnsent:
+                identical(intent, pending) || _savedDepositUnsent(intent),
             onShowPayRecipientAddress: _showPayRecipientAddress,
-            onShowSupport: () => _showSupport(activityDetailIntent),
+            onShowSupport: () => _showSupport(intent),
             privacyModeEnabled: privacyModeEnabled,
           );
+    final signingIntent = _signingIntent;
 
-    // A Vault deposit in flight records its own result; Back waits for it
-    // rather than leaving a deposit that may already be sent.
+    // Back waits for a signature under way, and for the result of its send.
     return PopScope<Object?>(
-      canPop: _vaultSigningIntentId == null,
+      canPop: signingIntent == null && !sending,
       child: Stack(
         key: const ValueKey('swap_activity_detail_surface'),
         clipBehavior: Clip.none,
         children: [
           Positioned.fill(
             child: _SwapActivityDetailPaneContent(
-              returnTarget: widget.returnTarget,
+              returnTarget: sending ? null : widget.returnTarget,
               layout: widget.layout,
               child: pageContent,
             ),
           ),
-          if (hardwareSigningRequest != null && hardwareSigningIntent != null)
+          if (_signingModalOpen && signingIntent != null)
             Positioned.fill(
               child:
-                  _hardwareSignerKindForIntent(hardwareSigningIntent) ==
+                  _hardwareSignerKindForIntent(signingIntent) ==
                       HardwareSignerKind.ledger
                   ? SwapLedgerSigningOverlay(
-                      intent: hardwareSigningIntent,
-                      onCancel: () =>
-                          _closeHardwareSigning(cleanupCancelledRequest: true),
+                      intent: signingIntent,
+                      onCancel: _closeSigning,
                       onDepositBroadcast: (result) async {
                         if (!mounted) return;
-                        _closeHardwareSigning();
-                        showAppToast(
-                          _toastContext(context),
-                          result.isCertain
-                              ? _toastContext(context).l10n.swapPanelDepositSent
-                              : _toastContext(
-                                  context,
-                                ).l10n.swapPanelDepositChecking,
+                        _closeSigning();
+                        _showDepositSent(
+                          signingIntent,
+                          _pageToast(),
+                          context.l10n,
+                          result,
                         );
                       },
                     )
                   : SwapKeystoneSigningOverlay(
-                      intent: hardwareSigningIntent,
-                      onCancel: () =>
-                          _closeHardwareSigning(cleanupCancelledRequest: true),
-                      onDepositBroadcast: (result) =>
-                          _handleHardwareDepositBroadcast(context, result),
+                      intent: signingIntent,
+                      onCancel: _closeSigning,
+                      onSigned: (signed) {
+                        setState(() => _signingModalOpen = false);
+                        unawaited(_keystoneDepositSend(signingIntent)(signed));
+                      },
                     ),
-            ),
-          if (_vaultBroadcasting)
-            Positioned.fill(
-              child: AbsorbPointer(
-                child: ColoredBox(
-                  key: const ValueKey('swap_vault_broadcasting_surface'),
-                  color: context.colors.background.neutralScrim,
-                  child: Center(
-                    child: Text(
-                      context.l10n.swapKeystoneBroadcastingTitle,
-                      style: AppTypography.bodyLarge.copyWith(
-                        color: context.colors.text.accent,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
             ),
           if (_payRecipientOverlayRequest case final request?)
             AppPaneModalOverlay(
@@ -878,14 +756,16 @@ class _SwapActivityDetailSurfaceState
               ),
             ),
           if (_supportOverlayVisible &&
-              activityDetailIntent != null &&
-              swapNeedsSupportNotice(activityDetailIntent))
+              intent != null &&
+              swapNeedsSupportNotice(intent))
             AppPaneModalOverlay(
               onDismiss: () => setState(() => _supportOverlayVisible = false),
-              child: SwapSupportNotice(intent: activityDetailIntent),
+              child: SwapSupportNotice(intent: intent),
             ),
           if (widget.layout != SwapActivityDetailLayout.mobile)
             Positioned.fill(
+              // Keyed, so closing a modal above keeps the toast it leaves.
+              key: const ValueKey('swap_toast_overlay'),
               child: IgnorePointer(
                 child: AppToastHost(
                   key: const ValueKey('swap_toast_overlay_host'),
@@ -969,8 +849,10 @@ class SwapActivityDetailPagePanel extends StatelessWidget {
     required this.onSubmitDepositTransaction,
     required this.onReviewFreshQuote,
     required this.onSignZecDeposit,
+    this.onDepositDeadline,
+    this.depositSending = false,
     required this.intentIsHardware,
-    required this.hardwareDepositSignable,
+    required this.hardwareDepositUnsent,
     this.onShowPayRecipientAddress,
     this.onShowSupport,
     this.privacyModeEnabled = false,
@@ -988,11 +870,21 @@ class SwapActivityDetailPagePanel extends StatelessWidget {
   final ValueChanged<String> onDepositTxHashChanged;
   final VoidCallback onSubmitDepositTransaction;
   final VoidCallback onReviewFreshQuote;
-  final ValueChanged<SwapIntent> onSignZecDeposit;
+
+  /// Signs an order still in memory. Null for a saved one, whose deposit may
+  /// already be on the network.
+  final ValueChanged<SwapIntent>? onSignZecDeposit;
+
+  /// Called when the hardware deposit page's time runs out.
+  final VoidCallback? onDepositDeadline;
+
+  /// The hardware deposit is signed and being sent.
+  final bool depositSending;
   final bool intentIsHardware;
 
-  /// Whether the hardware deposit page may offer a signature.
-  final bool hardwareDepositSignable;
+  /// Whether a hardware order without a deposit hash is known unsent, so its
+  /// deposit page shows rather than its progress.
+  final bool hardwareDepositUnsent;
   final void Function(String address, AddressBookContact? contact)?
   onShowPayRecipientAddress;
 
@@ -1015,42 +907,71 @@ class SwapActivityDetailPagePanel extends StatelessWidget {
       onSubmitDepositTransaction: onSubmitDepositTransaction,
       onReviewFreshQuote: onReviewFreshQuote,
       onSignZecDeposit: onSignZecDeposit,
+      onDepositDeadline: onDepositDeadline,
+      depositSending: depositSending,
       intentIsHardware: intentIsHardware,
-      hardwareDepositSignable: hardwareDepositSignable,
+      hardwareDepositUnsent: hardwareDepositUnsent,
       onShowPayRecipientAddress: onShowPayRecipientAddress,
       onShowSupport: onShowSupport,
       privacyModeEnabled: privacyModeEnabled,
     );
     final isDepositPage = swapActivityShowsDepositPage(
       intent,
-      intentIsHardware: intentIsHardware && hardwareDepositSignable,
+      intentIsHardware: intentIsHardware && hardwareDepositUnsent,
     );
 
     if (layout == SwapActivityDetailLayout.mobile) {
-      return Container(
+      final zecDepositCard = _showsZecDepositCard(
+        intent,
+        intentIsHardware: intentIsHardware,
+        hardwareDepositUnsent: hardwareDepositUnsent,
+        depositSending: depositSending,
+      );
+      final onSignZecDeposit = this.onSignZecDeposit;
+      return Column(
         key: const ValueKey('swap_activity_detail_page'),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return _ActivityDetailScrollArea(
-              // The side margins sit inside the scroll view, so the cards'
-              // soft lift isn't clipped at their edges.
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: kMobilePageMargin,
-                ),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                  child: Align(
-                    alignment: isDepositPage
-                        ? Alignment.center
-                        : Alignment.topCenter,
-                    child: flowContent,
+        children: [
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return _ActivityDetailScrollArea(
+                  // The side margins sit inside the scroll view, so the cards'
+                  // soft lift isn't clipped at their edges.
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: kMobilePageMargin,
+                    ),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight,
+                      ),
+                      child: Align(
+                        alignment: isDepositPage && !zecDepositCard
+                            ? Alignment.center
+                            : Alignment.topCenter,
+                        child: zecDepositCard
+                            ? Padding(
+                                padding: const EdgeInsets.only(
+                                  top: AppSpacing.s,
+                                  bottom: AppSpacing.md,
+                                ),
+                                child: flowContent,
+                              )
+                            : flowContent,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            );
-          },
-        ),
+                );
+              },
+            ),
+          ),
+          if (zecDepositCard && (depositSending || onSignZecDeposit != null))
+            MobileSwapZecDepositAction(
+              onDepositZec: depositSending
+                  ? null
+                  : () => onSignZecDeposit!(intent),
+            ),
+        ],
       );
     }
 
@@ -1063,6 +984,22 @@ class SwapActivityDetailPagePanel extends StatelessWidget {
     );
   }
 }
+
+/// Whether the page of [intent] is the card of a hardware account's ZEC
+/// deposit: not known to have left, and still in time. Nothing polls an order
+/// that is only in memory, so its deadline is checked here.
+bool _showsZecDepositCard(
+  SwapIntent intent, {
+  required bool intentIsHardware,
+  required bool hardwareDepositUnsent,
+  required bool depositSending,
+}) =>
+    hardwareDepositUnsent &&
+    swapActivityShowsHardwareZecDepositPage(
+      intent,
+      intentIsHardware: intentIsHardware,
+    ) &&
+    (depositSending || !swapDepositDeadlinePassed(intent));
 
 class _SwapActivityFlowContent extends StatelessWidget {
   const _SwapActivityFlowContent({
@@ -1077,8 +1014,10 @@ class _SwapActivityFlowContent extends StatelessWidget {
     required this.onSubmitDepositTransaction,
     required this.onReviewFreshQuote,
     required this.onSignZecDeposit,
+    required this.onDepositDeadline,
+    required this.depositSending,
     required this.intentIsHardware,
-    required this.hardwareDepositSignable,
+    required this.hardwareDepositUnsent,
     this.onShowPayRecipientAddress,
     this.onShowSupport,
     required this.privacyModeEnabled,
@@ -1095,11 +1034,21 @@ class _SwapActivityFlowContent extends StatelessWidget {
   final ValueChanged<String> onDepositTxHashChanged;
   final VoidCallback onSubmitDepositTransaction;
   final VoidCallback onReviewFreshQuote;
-  final ValueChanged<SwapIntent> onSignZecDeposit;
+
+  /// Signs an order still in memory. Null for a saved one, whose deposit may
+  /// already be on the network.
+  final ValueChanged<SwapIntent>? onSignZecDeposit;
+
+  /// Called when the hardware deposit page's time runs out.
+  final VoidCallback? onDepositDeadline;
+
+  /// The hardware deposit is signed and being sent.
+  final bool depositSending;
   final bool intentIsHardware;
 
-  /// Whether the hardware deposit page may offer a signature.
-  final bool hardwareDepositSignable;
+  /// Whether a hardware order without a deposit hash is known unsent, so its
+  /// deposit page shows rather than its progress.
+  final bool hardwareDepositUnsent;
   final void Function(String address, AddressBookContact? contact)?
   onShowPayRecipientAddress;
   final bool privacyModeEnabled;
@@ -1138,14 +1087,31 @@ class _SwapActivityFlowContent extends StatelessWidget {
     final showExternalDepositPage = swapActivityShowsExternalDepositPage(
       intent,
     );
-    final showHardwareDepositPage =
-        hardwareDepositSignable &&
+    final showZecDepositCard = _showsZecDepositCard(
+      intent,
+      intentIsHardware: intentIsHardware,
+      hardwareDepositUnsent: hardwareDepositUnsent,
+      depositSending: depositSending,
+    );
+    final hardwareDepositExpired =
+        !showZecDepositCard &&
+        hardwareDepositUnsent &&
         swapActivityShowsHardwareZecDepositPage(
           intent,
           intentIsHardware: intentIsHardware,
         );
+    final zecDepositCard = _ZecDepositCardForIntent(
+      state: state,
+      intent: intent,
+      sending: depositSending,
+      mobile: layout == SwapActivityDetailLayout.mobile,
+      onDepositDeadline: onDepositDeadline,
+      onShowRecipientAddress: onShowPayRecipientAddress,
+    );
     final primaryContent = switch (intent.status) {
-      SwapIntentStatus.expired =>
+      _
+          when intent.status == SwapIntentStatus.expired ||
+              hardwareDepositExpired =>
         layout == SwapActivityDetailLayout.mobile
             ? MobileSwapTimeoutContent(
                 onRestart: onReviewFreshQuote,
@@ -1175,21 +1141,16 @@ class _SwapActivityFlowContent extends StatelessWidget {
           onDeposited: onMarkDeposited,
           mobile: layout == SwapActivityDetailLayout.mobile,
         ),
-      _ when showHardwareDepositPage && depositInstruction != null =>
-        SwapHardwareZecDepositPageContent(
-          asset: swapActivitySellAsset(intent) ?? SwapAsset.zec,
-          amountText: intent.sellAmount,
-          // Only an in-wallet deposit records the private refund index.
-          depositAddress: intent.privateAddress
-              ? null
-              : depositInstruction.address,
-          expiresInLabel:
-              swapDepositDeadlineLabel(context.l10n, intent) ?? '2hrs',
-          expiresAt: intent.depositDeadline,
-          memo: depositInstruction.memo,
-          onDepositZec: () => onSignZecDeposit(intent),
-          mobile: layout == SwapActivityDetailLayout.mobile,
-        ),
+      // The mobile page docks its button under the scrolling card.
+      _ when showZecDepositCard && layout == SwapActivityDetailLayout.mobile =>
+        zecDepositCard,
+      _ when showZecDepositCard => SwapHardwareZecDepositPageContent(
+        card: zecDepositCard,
+        sending: depositSending,
+        onDepositZec: onSignZecDeposit == null
+            ? null
+            : () => onSignZecDeposit!(intent),
+      ),
       _ => _SwapStatusForIntent(
         intent: intent,
         layout: layout,
@@ -1268,6 +1229,96 @@ class _SwapUpdateRequiredNotice extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.md),
       child: mobile ? panel : SizedBox(width: 400, child: panel),
+    );
+  }
+}
+
+class _ZecDepositCardForIntent extends ConsumerWidget {
+  const _ZecDepositCardForIntent({
+    required this.state,
+    required this.intent,
+    required this.sending,
+    required this.mobile,
+    required this.onDepositDeadline,
+    required this.onShowRecipientAddress,
+  });
+
+  final SwapState state;
+  final SwapIntent intent;
+  final bool sending;
+  final bool mobile;
+  final VoidCallback? onDepositDeadline;
+  final void Function(String address, AddressBookContact? contact)?
+  onShowRecipientAddress;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final contacts =
+        ref.watch(addressBookProvider).value?.contacts ??
+        const <AddressBookContact>[];
+    // The amount to check on the device shows in privacy mode too
+    // (docs/privacy-mode.md).
+    final presentation = swapActivityStatusPresentationForIntent(
+      l10n,
+      state,
+      intent,
+      addressBookContacts: contacts,
+    );
+    final asset = presentation.receiveAsset;
+    final recipient = mobileSwapStatusRecipientFullAddress(intent);
+    final contactId = intent.userExternalContactId;
+    return SwapZecDepositCard(
+      payLabel: presentation.payLabel,
+      payAmountText: presentation.payAmountText,
+      payFiatText: presentation.payFiatText,
+      receiveAsset: asset,
+      receiveLabel: presentation.paymentMode
+          ? l10n.commonRecipientGets
+          : presentation.receiveLabel,
+      receiveAmountText: presentation.receiveAmountText,
+      recipientLine: recipient == null
+          ? null
+          : mobile
+          ? _headerRecipientLine(
+              l10n.swapPanelRecipientTo,
+              recipient,
+              presentation: presentation,
+              contacts: contacts,
+              contactId: contactId,
+            )
+          : presentation.receiveDetailAddress,
+      onShowFullAddress: recipient == null
+          ? null
+          : mobile
+          ? () => showMobileAddressVerifySheet(
+              context,
+              title: l10n.commonAddressForChain(asset.chainLabel),
+              address: recipient,
+              leading: SwapAssetIcon(
+                asset: asset,
+                size: 32,
+                showChainBadge: false,
+              ),
+            )
+          : () => onShowRecipientAddress?.call(
+              recipient,
+              addressBookContactForSwapAsset(
+                contacts: contacts,
+                asset: asset,
+                address: recipient,
+                contactId: contactId,
+              ),
+            ),
+      expiresInLabel:
+          swapDepositDeadlineLabel(l10n, intent) ??
+          l10n.swapDepositHoursMany(2),
+      expiresAt: intent.depositDeadline,
+      openedAt: intent.createdAt,
+      onExpired: onDepositDeadline,
+      oneTimeRefund: presentation.oneTimeAddress == OneTimeAddressRole.refund,
+      sending: sending,
+      mobile: mobile,
     );
   }
 }

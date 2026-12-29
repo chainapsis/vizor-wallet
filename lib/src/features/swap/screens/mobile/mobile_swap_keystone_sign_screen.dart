@@ -13,50 +13,20 @@ import '../../../../core/navigation/external_action_guard_hold.dart';
 import '../../../../core/widgets/app_toast.dart';
 import '../../../../core/widgets/app_icon.dart';
 import '../../../../core/zcash/network_upgrade_hold.dart';
-import '../../../../rust/api/sync.dart' as rust_sync;
 import '../../../keystone/services/keystone_batch_signing.dart';
 import '../../../keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
 import '../../../send/screens/mobile/mobile_send_screen.dart'
     show MobileSaplingParamsSheet;
 import '../../../send/services/sapling_params.dart';
-import '../../models/swap_deposit_broadcast_result.dart';
-import '../../models/swap_activity_navigation.dart';
-import '../../models/swap_hardware_broadcast_result.dart';
 import '../../models/swap_models.dart';
-import '../../providers/swap_state_provider.dart';
 import '../../providers/swap_hardware_signing_service.dart';
 
+/// The deposit page pushes the signing screen with this, and gets the
+/// [SwapSignedKeystoneDeposit] back, or null when signing was cancelled.
 class MobileSwapKeystoneSignArgs {
-  const MobileSwapKeystoneSignArgs({
-    required this.intent,
-    this.startedFromReview = false,
-    this.returnTarget = SwapActivityReturnTarget.activity,
-  });
-
-  const MobileSwapKeystoneSignArgs.fromReview({
-    required this.intent,
-    this.returnTarget = SwapActivityReturnTarget.swap,
-  }) : startedFromReview = true;
+  const MobileSwapKeystoneSignArgs({required this.intent});
 
   final SwapIntent intent;
-  final bool startedFromReview;
-  final SwapActivityReturnTarget returnTarget;
-}
-
-sealed class MobileSwapKeystoneSignResult {
-  const MobileSwapKeystoneSignResult();
-}
-
-class MobileSwapKeystoneSignSuccess extends MobileSwapKeystoneSignResult {
-  const MobileSwapKeystoneSignSuccess(this.broadcast);
-
-  final SwapHardwareBroadcastResult broadcast;
-}
-
-class MobileSwapKeystoneSignFailure extends MobileSwapKeystoneSignResult {
-  const MobileSwapKeystoneSignFailure(this.message);
-
-  final String message;
 }
 
 class MobileSwapKeystoneSignScreen extends ConsumerStatefulWidget {
@@ -110,11 +80,7 @@ class _MobileSwapKeystoneSignScreenState
         });
         try {
           await _discardDraft();
-          if (!mounted) return false;
-          ref
-              .read(swapStateProvider.notifier)
-              .clearPendingHardwareSigningIntent(widget.args.intent.id);
-          return true;
+          return mounted;
         } catch (_) {
           if (mounted) {
             setState(() {
@@ -267,110 +233,18 @@ class _MobileSwapKeystoneSignScreenState
       throw StateError('Keystone signing could not be prepared.');
     }
 
-    late final rust_sync.ExtractAndBroadcastPcztResult result;
-    try {
-      final service = _signingService;
-      if (service == null) {
-        throw StateError('Keystone signing service is unavailable.');
-      }
-      // The service owns proposal-lock cleanup from this point onward. Clear
-      // the UI's reference before awaiting network I/O so dispose cannot
-      // concurrently release a lock whose broadcast result is still unknown.
-      _draft = null;
-      result = await service.broadcastSignedPczt(
+    if (!context.mounted) return;
+    // The deposit page owns the proposal from here, so disposal must not
+    // release it.
+    _draft = null;
+    context.pop(
+      SwapSignedKeystoneDeposit(
         draft: draft,
-        pcztWithProofsBytes: pcztWithProofs,
-        pcztWithSignaturesBytes: signedPczt,
-        spendParamsPath: draft.needsSaplingParams
-            ? saplingParams!.spendPath
-            : null,
-        outputParamsPath: draft.needsSaplingParams
-            ? saplingParams!.outputPath
-            : null,
-      );
-      log(
-        'MobileSwapKeystoneSign: broadcast complete kind=zecDeposit '
-        'tx=${_shortSwapValue(result.txid)} status=${result.status}',
-      );
-    } catch (e, st) {
-      log('MobileSwapKeystoneSign._broadcast: ERROR: $e\n$st');
-      if (!context.mounted) return;
-      await _completeWithFailure(context, _friendlyError(e));
-      return;
-    }
-
-    if (!context.mounted) return;
-    if (!_hasBroadcastTxid(result)) {
-      await _completeWithFailure(
-        context,
-        _friendlyBroadcastFailureMessage(result.message),
-      );
-      return;
-    }
-    if (result.status != SwapDepositBroadcastStatus.broadcasted) {
-      log(
-        'MobileSwapKeystoneSign: broadcast returned ${result.status} '
-        'with tx=${_shortSwapValue(result.txid)}; recording txid for swap tracking',
-      );
-    }
-    if (!context.mounted) return;
-    await _completeWithBroadcast(
-      context,
-      SwapHardwareBroadcastResult(
-        txHash: result.txid,
-        status: result.status,
-        message: result.message,
-        notices: result.notices,
+        pcztWithProofs: pcztWithProofs,
+        signatures: signedPczt,
+        saplingParams: saplingParams,
       ),
     );
-  }
-
-  Future<void> _completeWithBroadcast(
-    BuildContext context,
-    SwapHardwareBroadcastResult broadcast,
-  ) async {
-    if (!widget.args.startedFromReview) {
-      if (!context.mounted) return;
-      context.pop(MobileSwapKeystoneSignSuccess(broadcast));
-      return;
-    }
-
-    await ref
-        .read(swapStateProvider.notifier)
-        .recordHardwareDepositBroadcast(
-          intent: widget.args.intent,
-          broadcast: broadcast,
-        );
-    if (!context.mounted) return;
-    if (context.canPop()) {
-      context.pop(MobileSwapKeystoneSignSuccess(broadcast));
-      return;
-    }
-    // Pay reviews land on the branded submitted screen, matching the
-    // software pay path; swap reviews keep the activity-detail landing.
-    if (widget.args.returnTarget == SwapActivityReturnTarget.pay) {
-      context.go(
-        '/pay/submitted/${Uri.encodeComponent(widget.args.intent.id)}',
-      );
-      return;
-    }
-    context.go(
-      swapActivityDetailUri(
-        intentId: widget.args.intent.id,
-        returnTarget: widget.args.returnTarget,
-      ).toString(),
-    );
-  }
-
-  Future<void> _completeWithFailure(
-    BuildContext context,
-    String message,
-  ) async {
-    if (widget.args.startedFromReview) {
-      throw _MobileSwapKeystoneSignFailureException(message);
-    }
-    if (!context.mounted) return;
-    context.pop(MobileSwapKeystoneSignFailure(message));
   }
 
   var _cancelling = false;
@@ -400,18 +274,7 @@ class _MobileSwapKeystoneSignScreenState
       return;
     }
     if (!mounted) return;
-    if (widget.args.startedFromReview) {
-      ref
-          .read(swapStateProvider.notifier)
-          .clearPendingHardwareSigningIntent(widget.args.intent.id);
-      context.go(widget.args.returnTarget.path);
-      return;
-    }
-    if (context.canPop()) {
-      context.pop();
-      return;
-    }
-    context.go(widget.args.returnTarget.path);
+    context.pop();
   }
 
   Future<void> _discardDraft() =>
@@ -432,28 +295,7 @@ class _MobileSwapKeystoneSignScreenState
     _draft = null;
   }
 
-  bool _hasBroadcastTxid(rust_sync.ExtractAndBroadcastPcztResult result) {
-    return switch (result.status) {
-      SwapDepositBroadcastStatus.broadcasted ||
-      SwapDepositBroadcastStatus.broadcastUnknown ||
-      SwapDepositBroadcastStatus.broadcastedStorageFailed =>
-        result.txid.trim().isNotEmpty,
-      _ => false,
-    };
-  }
-
-  String _friendlyBroadcastFailureMessage(String? message) {
-    final trimmed = message?.trim();
-    if (trimmed == null || trimmed.isEmpty) {
-      return context.l10n.swapKeystoneBroadcastFailed;
-    }
-    return _friendlyError(trimmed);
-  }
-
   String _friendlyError(Object error) {
-    if (error is _MobileSwapKeystoneSignFailureException) {
-      return error.message;
-    }
     final upgradeHold = networkUpgradeHoldMessage(context.l10n, error);
     if (upgradeHold != null) return upgradeHold;
     final lower = error.toString().toLowerCase();
@@ -475,24 +317,6 @@ class _MobileSwapKeystoneSignScreenState
     if (lower.contains('pczt') || lower.contains('signature')) {
       return context.l10n.commonKeystoneSignatureCouldNotBeApplied;
     }
-    if (lower.contains('broadcast') || lower.contains('sendtransaction')) {
-      return context.l10n.swapKeystoneBroadcastFailed;
-    }
     return context.l10n.swapKeystoneIncomplete;
   }
-}
-
-class _MobileSwapKeystoneSignFailureException implements Exception {
-  const _MobileSwapKeystoneSignFailureException(this.message);
-
-  final String message;
-
-  @override
-  String toString() => message;
-}
-
-String _shortSwapValue(String? value) {
-  if (value == null) return 'null';
-  if (value.length <= 16) return value;
-  return '${value.substring(0, 7)}...${value.substring(value.length - 6)}';
 }

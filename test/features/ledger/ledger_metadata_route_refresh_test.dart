@@ -13,7 +13,6 @@ import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/core/storage/linux_keyring_coordinator.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/features/swap/models/swap_models.dart';
-import 'package:zcash_wallet/src/features/swap/models/swap_activity_navigation.dart';
 import 'package:zcash_wallet/src/features/swap/screens/mobile/mobile_swap_ledger_sign_screen.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/wallet_provider.dart';
@@ -103,11 +102,8 @@ void main() {
               : '/swap/ledger-sign';
           final Object payload = flow == 'send'
               ? args
-              : MobileSwapLedgerSignArgs.fromReview(
-                  intent: intent,
-                  returnTarget: flow == 'pay'
-                      ? SwapActivityReturnTarget.pay
-                      : SwapActivityReturnTarget.swap,
+              : MobileSwapLedgerSignArgs(
+                  intent: intent.copyWith(payMode: flow == 'pay'),
                 );
           final route = goRouteDescendants(
             buildMobileRoutes(entryRoutes: []),

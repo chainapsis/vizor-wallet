@@ -24,10 +24,12 @@ import '../../send/screens/mobile/mobile_send_screen.dart'
     show MobileSaplingParamsSheet;
 import '../../send/widgets/sapling_params_prompt.dart';
 import '../models/swap_deposit_broadcast_result.dart';
+import '../models/swap_deposit_deadline.dart';
 import '../models/swap_hardware_broadcast_result.dart';
 import '../models/swap_models.dart';
 import '../providers/swap_hardware_signing_service.dart';
 import '../providers/swap_ledger_completion_service.dart';
+import '../providers/swap_state_provider.dart';
 
 class SwapLedgerSigningOverlay extends ConsumerStatefulWidget {
   const SwapLedgerSigningOverlay({
@@ -81,7 +83,12 @@ class _SwapLedgerSigningOverlayState
   SaplingParamsStatus? _saplingParams;
   String? _operationId;
   bool _operationCheckpointed = false;
+
+  /// The signed deposit this surface saved the order with. The deposit page
+  /// shows its send, so this surface only comes back for a failure.
+  String? _savedDepositTxid;
   LedgerSignedOperationBroadcastResult? _pendingBroadcastResult;
+  late final SwapNotifier _swapNotifier;
   late final LedgerOperationCanceller _cancelLedgerOperation;
   late final SwapLedgerCompletionService _completionService;
   late final LedgerOperationLifecycle _lifecycle;
@@ -102,6 +109,7 @@ class _SwapLedgerSigningOverlayState
     _lifecycle = ref.read(ledgerOperationLifecycleProvider);
     _operations = ref.read(ledgerSignedOperationServiceProvider);
     _claimRegistry = ref.read(ledgerOperationClaimRegistryProvider);
+    _swapNotifier = ref.read(swapStateProvider.notifier);
     _ensureOperationClaim();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_prepareAndSign());
@@ -231,21 +239,31 @@ class _SwapLedgerSigningOverlayState
       );
     } catch (e, st) {
       log('SwapLedgerSigning._prepareAndSign: ERROR: $e\n$st');
-      if (!mounted || _cancelled) {
-        if (!mounted) _releaseOperationClaim();
-        return;
-      }
-      setState(() {
-        _phase = LedgerSigningModalPhase.failed;
-        _setError(_friendlyError(e), networkUpgradeHoldKind(e));
-      });
+      _failed(e);
     }
+  }
+
+  /// Ends a failed attempt, back on this surface. An order whose deposit may
+  /// still be sent stays saved.
+  void _failed(Object error) {
+    _swapNotifier.endHardwareDepositSending(widget.intent.id);
+    if (!mounted || _cancelled) {
+      if (!mounted) _releaseOperationClaim();
+      return;
+    }
+    setState(() {
+      _phase = LedgerSigningModalPhase.failed;
+      _setError(_friendlyError(error), networkUpgradeHoldKind(error));
+    });
+    // The deposit page explains a passed deadline.
+    if (error is SwapDepositDeadlinePassed) unawaited(_cancel());
   }
 
   Future<void> _retry() async {
     if (_phase != LedgerSigningModalPhase.failed || _isBroadcasting) return;
     if (!_ensureOperationClaim()) return;
     if (_operationCheckpointed) {
+      _swapNotifier.beginHardwareDepositSending(widget.intent.id);
       setState(() {
         _phase = LedgerSigningModalPhase.saving;
         _error = null;
@@ -268,14 +286,7 @@ class _SwapLedgerSigningOverlayState
         }
       } catch (e, st) {
         log('SwapLedgerSigning._retryCheckpoint: ERROR: $e\n$st');
-        if (!mounted || _cancelled) {
-          if (!mounted) _releaseOperationClaim();
-          return;
-        }
-        setState(() {
-          _phase = LedgerSigningModalPhase.failed;
-          _setError(_friendlyError(e), networkUpgradeHoldKind(e));
-        });
+        _failed(e);
       }
       return;
     }
@@ -317,14 +328,7 @@ class _SwapLedgerSigningOverlayState
       );
     } catch (e, st) {
       log('SwapLedgerSigning._retry: ERROR: $e\n$st');
-      if (!mounted || _cancelled) {
-        if (!mounted) _releaseOperationClaim();
-        return;
-      }
-      setState(() {
-        _phase = LedgerSigningModalPhase.failed;
-        _setError(_friendlyError(e), networkUpgradeHoldKind(e));
-      });
+      _failed(e);
     }
   }
 
@@ -336,7 +340,16 @@ class _SwapLedgerSigningOverlayState
     required List<int> signatures,
   }) => _lifecycle.run(() async {
     setState(() => _phase = LedgerSigningModalPhase.saving);
+    final txid = _signingService!.depositTxid(proofs);
     try {
+      // Before the outbox row: recovery sends every row it finds, and needs
+      // the saved order to record the result on.
+      await _swapNotifier.saveHardwareDepositBeforeSending(
+        intent: widget.intent,
+        txid: txid,
+      );
+      _savedDepositTxid = txid;
+      if (mounted) setState(() {});
       await _operations.checkpoint(
         operationId: operationId,
         accountUuid: accountUuid,
@@ -346,6 +359,13 @@ class _SwapLedgerSigningOverlayState
         pcztWithSignaturesBytes: signatures,
       );
     } catch (_) {
+      if (_savedDepositTxid != null) {
+        if (await _mayHaveCheckpointed(operationId)) {
+          _operationCheckpointed = true;
+        } else {
+          await _dropSavedOrder();
+        }
+      }
       if (!mounted) await _discardDraft();
       rethrow;
     }
@@ -354,6 +374,31 @@ class _SwapLedgerSigningOverlayState
     // provider persistence and acknowledgement, without a gap after checkpoint.
     await _broadcastCheckpointedWithLease();
   });
+
+  /// Whether a checkpoint that failed may still have written its row.
+  Future<bool> _mayHaveCheckpointed(String operationId) async {
+    try {
+      return await _findExistingOperation(operationId) != null;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Takes back the order this surface saved, once its deposit is proven
+  /// unsent. An operation left by an earlier launch proves nothing, and has no
+  /// [_savedDepositTxid] here.
+  Future<void> _dropSavedOrder() async {
+    final txid = _savedDepositTxid;
+    if (txid == null) {
+      _swapNotifier.endHardwareDepositSending(widget.intent.id);
+      return;
+    }
+    _savedDepositTxid = null;
+    await _swapNotifier.dropUnsentHardwareDeposit(
+      intent: widget.intent,
+      txid: txid,
+    );
+  }
 
   Future<void> _broadcastCheckpointed() =>
       _lifecycle.run(_broadcastCheckpointedWithLease);
@@ -399,6 +444,7 @@ class _SwapLedgerSigningOverlayState
         _operationId = null;
         _pendingBroadcastResult = null;
         _releaseOperationClaim();
+        await _dropSavedOrder();
       }
       rethrow;
     }
@@ -471,6 +517,7 @@ class _SwapLedgerSigningOverlayState
     if (result.requiresAck) {
       await _operations.acknowledge(result.operationId);
     }
+    await _dropSavedOrder();
     _operationCheckpointed = false;
     _operationId = null;
     _pendingBroadcastResult = null;
@@ -720,6 +767,16 @@ class _SwapLedgerSigningOverlayState
 
   @override
   Widget build(BuildContext context) {
+    // The deposit page below shows the send, locked as this is.
+    if (_savedDepositTxid != null && _isBroadcasting) {
+      return const PopScope<Object?>(
+        canPop: false,
+        child: AbsorbPointer(
+          key: ValueKey('swap_ledger_sending_barrier'),
+          child: SizedBox.expand(),
+        ),
+      );
+    }
     final canLeave = !_isBroadcasting;
     final upgradeHold = _errorHold == NetworkUpgradeHold.hold;
     final pendingBroadcastResult = _pendingBroadcastResult;
@@ -802,7 +859,9 @@ class _SwapLedgerSigningOverlayState
             )
           : null,
       onCancel: canLeave ? () => unawaited(_cancel()) : null,
-      cancelLabel: context.l10n.swapLedgerBackToActivity,
+      cancelLabel: _operationCheckpointed
+          ? context.l10n.swapLedgerBackToActivity
+          : context.l10n.commonCancel,
       onFailureAction:
           _phase == LedgerSigningModalPhase.failed &&
               !_operationClaimUnavailable &&

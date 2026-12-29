@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import '../../support/test_l10n.dart';
+import 'dart:async';
 import 'dart:io';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_failure_guidance.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_mobile_ble_service.dart';
@@ -12,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/zcash/network_upgrade_hold.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_operation_recovery.dart';
@@ -22,13 +24,16 @@ import 'package:zcash_wallet/src/features/swap/models/swap_hardware_broadcast_re
 import 'package:zcash_wallet/src/features/swap/models/swap_models.dart';
 import 'package:zcash_wallet/src/features/swap/providers/swap_hardware_signing_service.dart';
 import 'package:zcash_wallet/src/features/swap/providers/swap_ledger_completion_service.dart';
+import 'package:zcash_wallet/src/features/swap/providers/swap_state_provider.dart';
 import 'package:zcash_wallet/src/features/swap/widgets/swap_ledger_signing_overlay.dart';
+import 'package:zcash_wallet/src/features/ledger/widgets/ledger_signing_modal.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
+import '../swap/support/hardware_deposit_order_support.dart';
 import '../../figma_compare/figma_compare_font_loader.dart';
 
 const _captureBoundaryKey = ValueKey('ledger_repro_capture');
@@ -527,7 +532,8 @@ void main() {
     expect(cancelCalls, 0);
     expect(find.text('Paused for network upgrade'), findsOneWidget);
 
-    await tester.tap(find.text('Back to activity'));
+    // Nothing was sent, so this leads back to the deposit page.
+    await tester.tap(find.text('Cancel'));
     await _pumpUntil(tester, () => cancelCalls == 1);
     expect(cancelCalls, 1);
   });
@@ -739,6 +745,175 @@ void main() {
     expect(persistenceCalls, 0);
     expect(completionCalls, 0);
   });
+
+  // What the saved order says once the surface reports a failure or closes.
+  const terminal = rust_sync.ApiWalletError(
+    code: rust_sync.ApiWalletErrorCode.ledgerOperationTerminal,
+    message: 'The signed transaction can no longer be sent',
+  );
+  for (final (reason, operations, savedTxid, checkpoints, sends) in [
+    (
+      'the outbox refuses its row',
+      () => _StatefulOperationService(checkpointError: StateError('disk full')),
+      null,
+      1,
+      0,
+    ),
+    (
+      'the outbox may hold its row',
+      () => _StatefulOperationService(
+        checkpointError: StateError('connection lost'),
+        checkpointWritesBeforeError: true,
+      ),
+      'txid-1',
+      1,
+      0,
+    ),
+    (
+      'the send can never succeed',
+      () => _StatefulOperationService(broadcastError: terminal),
+      null,
+      1,
+      1,
+    ),
+    (
+      'the send may have succeeded',
+      () => _StatefulOperationService(broadcastError: StateError('timed out')),
+      'txid-1',
+      1,
+      1,
+    ),
+  ]) {
+    testWidgets('desktop Ledger ${savedTxid == null ? 'drops' : 'keeps'} the '
+        'saved order when $reason', (tester) async {
+      final service = operations();
+      final store = HardwareDepositActivityStore();
+      final container = await _pumpOverlay(
+        tester,
+        intent: _intent(),
+        operations: service,
+        signing: _HardwareSigningService(),
+        store: store,
+        sign: (_, _) async => const [3],
+        persist: (_, _) async => fail('Nothing was accepted.'),
+        onCompleted: (_) async => fail('Nothing was accepted.'),
+      );
+      await _pumpUntil(
+        tester,
+        () => find.text('Try again').evaluate().isNotEmpty,
+      );
+
+      expect(store.savedTxid('swap-1'), savedTxid);
+      expect(service.checkpointCalls, checkpoints);
+      expect(service.broadcastCalls, sends);
+      // The modal is back for the failure, so the page is unlocked again.
+      expect(container.read(swapStateProvider).sendingHardwareDepositId, null);
+      expect(
+        find.text(savedTxid == null ? 'Cancel' : 'Back to activity'),
+        findsOneWidget,
+      );
+    });
+  }
+
+  testWidgets('desktop Ledger never sends a deposit it could not save', (
+    tester,
+  ) async {
+    final operations = _StatefulOperationService();
+    final store = HardwareDepositActivityStore()..failSaves = true;
+    var signerCalls = 0;
+    var completionCalls = 0;
+    final container = await _pumpOverlay(
+      tester,
+      intent: _intent(),
+      operations: operations,
+      signing: _HardwareSigningService(),
+      store: store,
+      sign: (_, _) async {
+        signerCalls++;
+        return const [3];
+      },
+      persist: (_, _) async {},
+      onCompleted: (_) async => completionCalls++,
+    );
+    await _pumpUntil(
+      tester,
+      () => find.text('Try again').evaluate().isNotEmpty,
+    );
+    expect(operations.checkpointCalls, 0);
+    expect(operations.broadcastCalls, 0);
+    expect(container.read(swapStateProvider).intents, isEmpty);
+    expect(container.read(swapStateProvider).sendingHardwareDepositId, isNull);
+
+    store.failSaves = false;
+    await tester.tap(find.text('Try again'));
+    await _pumpUntil(tester, () => completionCalls == 1);
+    expect(signerCalls, 2);
+    expect(operations.broadcastCalls, 1);
+    expect(store.savedTxid('swap-1'), 'txid-1');
+  });
+
+  testWidgets('desktop Ledger never sends a deposit past its deadline', (
+    tester,
+  ) async {
+    final operations = _StatefulOperationService();
+    final signing = _HardwareSigningService();
+    final store = HardwareDepositActivityStore();
+    var cancelCalls = 0;
+    await _pumpOverlay(
+      tester,
+      intent: _intent().copyWith(
+        depositDeadline: DateTime.now().subtract(const Duration(seconds: 1)),
+      ),
+      operations: operations,
+      signing: signing,
+      store: store,
+      sign: (_, _) async => const [3],
+      persist: (_, _) async => fail('Nothing was sent.'),
+      onCompleted: (_) async => fail('Nothing was sent.'),
+      onCancelled: () => cancelCalls++,
+    );
+    await _pumpUntil(tester, () => cancelCalls == 1);
+    expect(operations.checkpointCalls, 0);
+    expect(store.records, isEmpty);
+    expect(signing.discards, 1);
+  });
+
+  testWidgets('desktop Ledger hides its modal and locks the page while the '
+      'deposit is sent', (tester) async {
+    final operations = _StatefulOperationService();
+    final persistence = Completer<void>();
+    var completionCalls = 0;
+    final container = await _pumpOverlay(
+      tester,
+      intent: _intent(),
+      operations: operations,
+      signing: _HardwareSigningService(),
+      sign: (_, _) async => const [3],
+      persist: (_, _) => persistence.future,
+      onCompleted: (_) async => completionCalls++,
+    );
+    await _pumpUntil(tester, () => operations.broadcastCalls == 1);
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('swap_ledger_sending_barrier')),
+      findsOneWidget,
+    );
+    expect(find.byType(LedgerSigningModal), findsNothing);
+    expect(
+      container.read(swapStateProvider).sendingHardwareDepositId,
+      'swap-1',
+    );
+    expect(
+      container
+          .read(externalActionGuardProvider)
+          .blocks(ExternalAction.navigation),
+      isTrue,
+    );
+
+    persistence.complete();
+    await _pumpUntil(tester, () => completionCalls == 1);
+  });
 }
 
 Future<ProviderContainer> _pumpOverlay(
@@ -750,12 +925,17 @@ Future<ProviderContainer> _pumpOverlay(
   required LedgerDepositResultPersistence persist,
   required Future<void> Function(SwapHardwareBroadcastResult) onCompleted,
   VoidCallback? onCancelled,
+  HardwareDepositActivityStore? store,
 }) async {
   await tester.binding.setSurfaceSize(const Size(1200, 800));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final container = ProviderContainer(
     overrides: [
       appBootstrapProvider.overrideWithValue(_bootstrap),
+      ...hardwareDepositOrderOverrides(
+        store ?? HardwareDepositActivityStore(),
+        order: intent,
+      ),
       ledgerDepositResultPersistenceProvider.overrideWithValue(persist),
       ledgerDepositRecoveryProvider.overrideWithValue(
         ({required operation, required result}) => persist(
@@ -911,7 +1091,14 @@ class _HardwareSigningService implements SwapHardwareSigningService {
   }
 
   @override
-  Future<void> discardPcztDraft({required SwapHardwarePcztDraft draft}) async {}
+  String depositTxid(List<int> pcztWithProofsBytes) => 'txid-1';
+
+  var discards = 0;
+
+  @override
+  Future<void> discardPcztDraft({required SwapHardwarePcztDraft draft}) async {
+    discards++;
+  }
 
   @override
   Future<List<int>> decodeSigningResponse({
@@ -940,7 +1127,18 @@ class _StatefulOperationService implements LedgerSignedOperationService {
     this.acknowledgeFailures = 0,
     this.failBroadcastResponseAfterAccept = false,
     this.message,
+    this.checkpointError,
+    this.checkpointWritesBeforeError = false,
+    this.broadcastError,
   });
+
+  /// Thrown by the checkpoint, after its row was written if
+  /// [checkpointWritesBeforeError].
+  final Object? checkpointError;
+  final bool checkpointWritesBeforeError;
+
+  /// Thrown instead of submitting anything.
+  final Object? broadcastError;
 
   final String status;
   final String? message;
@@ -978,11 +1176,14 @@ class _StatefulOperationService implements LedgerSignedOperationService {
     String? externalRef,
   }) async {
     checkpointCalls++;
+    final error = checkpointError;
+    if (error != null && !checkpointWritesBeforeError) throw error;
     this.operationId = operationId;
     this.accountUuid = accountUuid;
     this.externalRef = externalRef;
     lastCheckpointKind = kind;
     state = 'signed_pending_broadcast';
+    if (error != null) throw error;
   }
 
   @override
@@ -992,6 +1193,8 @@ class _StatefulOperationService implements LedgerSignedOperationService {
     String? outputParamsPath,
   }) async {
     broadcastCalls++;
+    final error = broadcastError;
+    if (error != null) throw error;
     if (state != 'signed_pending_broadcast') {
       throw StateError(
         'Ledger operation $operationId is not pending broadcast on main',

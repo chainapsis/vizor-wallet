@@ -26,15 +26,10 @@ import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
+import '../swap/support/hardware_deposit_order_support.dart';
 
 void main() {
-  for (final scenario in [
-    'fresh',
-    'removed',
-    'cached',
-    'checkpoint',
-    'review',
-  ]) {
+  for (final scenario in ['fresh', 'removed', 'cached', 'checkpoint']) {
     final leaveRoute = scenario == 'removed';
     final cached = scenario == 'cached';
     testWidgets('mobile Ledger persists before ack ($scenario)', (
@@ -72,10 +67,7 @@ void main() {
             builder: (context, _) {
               signingContext = context;
               return MobileSwapLedgerSignScreen(
-                args: MobileSwapLedgerSignArgs(
-                  intent: _intent,
-                  startedFromReview: scenario == 'review',
-                ),
+                args: MobileSwapLedgerSignArgs(intent: _intent),
               );
             },
           ),
@@ -86,6 +78,10 @@ void main() {
         ProviderScope(
           overrides: [
             appBootstrapProvider.overrideWithValue(_bootstrap),
+            ...hardwareDepositOrderOverrides(
+              HardwareDepositActivityStore(),
+              order: _intent,
+            ),
             ledgerDepositResultPersistenceProvider.overrideWithValue(
               (_, _) => persistence.future,
             ),
@@ -121,29 +117,19 @@ void main() {
       }
       await tester.pump();
 
+      // The deposit page below shows a send this screen started.
+      final sendingSurface = cached
+          ? find.text('Finish transaction')
+          : find.byKey(const ValueKey('swap_ledger_sending_barrier'));
       expect(operationService.checkpointCalls, cached ? 0 : 1);
       expect(
         operationService.broadcastCalls,
         cached || checkpointGate != null ? 0 : 1,
       );
-      expect(
-        find.text(
-          checkpointGate == null && !cached
-              ? 'Sending transaction'
-              : 'Finish transaction',
-        ),
-        findsOneWidget,
-      );
+      expect(sendingSurface, findsOneWidget);
       expect(await tester.binding.handlePopRoute(), isTrue);
       await tester.pump();
-      expect(
-        find.text(
-          checkpointGate == null && !cached
-              ? 'Sending transaction'
-              : 'Finish transaction',
-        ),
-        findsOneWidget,
-      );
+      expect(sendingSurface, findsOneWidget);
       expect(cancelCalls, 0);
 
       final lifecycle = ProviderScope.containerOf(
@@ -218,6 +204,10 @@ void main() {
       ProviderScope(
         overrides: [
           appBootstrapProvider.overrideWithValue(_bootstrap),
+          ...hardwareDepositOrderOverrides(
+            HardwareDepositActivityStore(),
+            order: _intent,
+          ),
           ledgerPcztSignerProvider.overrideWithValue(
             (_, _) async => throw StateError(ledgerAppUpdateRequiredError),
           ),
@@ -313,6 +303,9 @@ class _HardwareSigningService implements SwapHardwareSigningService {
     String? spendParamsPath,
     String? outputParamsPath,
   }) async => const [2];
+
+  @override
+  String depositTxid(List<int> pcztWithProofsBytes) => 'txid-1';
 
   @override
   Future<void> discardPcztDraft({required SwapHardwarePcztDraft draft}) async {}

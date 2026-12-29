@@ -12,7 +12,13 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/core/profile_pictures.dart';
+import 'package:zcash_wallet/src/core/layout/mobile/mobile_sticky_bottom_action.dart';
+import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
+import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/core/widgets/app_toast.dart';
+import 'package:zcash_wallet/src/features/activity/screens/mobile/mobile_swap_activity_detail_screen.dart';
 import 'package:zcash_wallet/src/features/address_book/models/address_book_contact.dart';
 import 'package:zcash_wallet/src/features/address_book/providers/address_book_provider.dart';
 import 'package:zcash_wallet/src/features/swap/models/swap_activity_navigation.dart';
@@ -20,6 +26,7 @@ import 'package:zcash_wallet/src/features/swap/models/swap_deposit_broadcast_res
 import 'package:zcash_wallet/src/features/swap/models/swap_models.dart';
 import 'package:zcash_wallet/src/features/swap/models/swap_hardware_broadcast_result.dart';
 import 'package:zcash_wallet/src/features/swap/providers/swap_activity_store.dart';
+import 'package:zcash_wallet/src/features/swap/providers/swap_activity_tracker.dart';
 import 'package:zcash_wallet/src/features/swap/providers/swap_composer_preferences_store.dart';
 import 'package:zcash_wallet/src/features/swap/providers/swap_deposit_sender.dart';
 import 'package:zcash_wallet/src/features/swap/providers/swap_hardware_signing_service.dart';
@@ -36,6 +43,8 @@ import 'package:zcash_wallet/src/services/qr_scanner.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
+import '../../support/test_l10n.dart';
+import 'support/hardware_deposit_order_support.dart';
 
 final _hardwareIntent = SwapIntent(
   id: 'swap-mobile-hardware',
@@ -188,1039 +197,530 @@ void main() {
     expect(state.destinationText, _expiredPayIntent.oneClickRecipient);
   });
 
-  for (final private in [false, true]) {
-    testWidgets(
-      'mobile Pay offers external funding only for public deposits (private=$private)',
-      (tester) async {
-        final intent = _hardwareIntent.copyWith(
-          privateAddress: private,
-          payMode: true,
-        );
-        final router = GoRouter(
-          initialLocation: '/activity/swap/${intent.id}',
-          routes: [
-            GoRoute(
-              path: '/activity/swap/:swapId',
-              builder: (_, state) => SwapActivityDetailSurface(
-                intentId: intent.id,
-                returnTarget: SwapActivityReturnTarget.activity,
-                layout: SwapActivityDetailLayout.mobile,
-              ),
-            ),
-          ],
-        );
-        await tester.pumpWidget(_app(router, activityIntents: [intent]));
-        await tester.pumpAndSettle();
-        expect(find.text('Deposit ZEC'), findsOneWidget);
-        for (final key in [
-          'swap_activity_deposit_qr_panel',
-          'swap_copy_deposit_address',
-          'swap_copy_deposit_amount',
-        ]) {
-          expect(
-            find.byKey(ValueKey(key)),
-            private ? findsNothing : findsOneWidget,
-          );
-        }
-      },
-    );
-  }
-
-  testWidgets('hardware ZEC deposit opens mobile Keystone signing route', (
-    tester,
-  ) async {
-    Object? capturedExtra;
-    final router = GoRouter(
-      initialLocation: '/activity/swap/${_hardwareIntent.id}',
-      routes: [
-        GoRoute(
-          path: '/activity/swap/:swapId',
-          builder: (_, state) => SwapActivityDetailSurface(
-            intentId: state.pathParameters['swapId'] ?? '',
-            returnTarget: SwapActivityReturnTarget.activity,
-            layout: SwapActivityDetailLayout.mobile,
-          ),
-        ),
-        GoRoute(
-          path: '/swap/keystone-sign',
-          builder: (_, state) {
-            capturedExtra = state.extra;
-            return const SizedBox(
-              key: ValueKey('mobile_swap_keystone_sign_route'),
-            );
-          },
-        ),
-      ],
-    );
-
-    await tester.pumpWidget(_app(router));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Deposit ZEC'), findsOneWidget);
-    expect(find.text('Get signature'), findsNothing);
-
-    await tester.tap(find.text('Deposit ZEC'));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('mobile_swap_keystone_sign_route')),
-      findsOneWidget,
-    );
-    expect(capturedExtra, isA<MobileSwapKeystoneSignArgs>());
-    final args = capturedExtra! as MobileSwapKeystoneSignArgs;
-    expect(args.intent.id, _hardwareIntent.id);
-  });
-
-  testWidgets('Ledger ZEC deposit opens its dedicated mobile signing route', (
-    tester,
-  ) async {
-    Object? capturedExtra;
-    final router = GoRouter(
-      initialLocation: '/activity/swap/${_hardwareIntent.id}',
-      routes: [
-        GoRoute(
-          path: '/activity/swap/:swapId',
-          builder: (_, state) => SwapActivityDetailSurface(
-            intentId: state.pathParameters['swapId'] ?? '',
-            returnTarget: SwapActivityReturnTarget.activity,
-            layout: SwapActivityDetailLayout.mobile,
-          ),
-        ),
-        GoRoute(
-          path: '/swap/keystone-sign',
-          builder: (_, _) =>
-              const SizedBox(key: ValueKey('mobile_swap_keystone_sign_route')),
-        ),
-        GoRoute(
-          path: '/swap/ledger-sign',
-          builder: (_, state) {
-            capturedExtra = state.extra;
-            return const SizedBox(
-              key: ValueKey('mobile_swap_ledger_sign_route'),
-            );
-          },
-        ),
-      ],
-    );
-
-    await tester.pumpWidget(_app(router, bootstrap: _ledgerBootstrap));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Deposit ZEC'));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('mobile_swap_ledger_sign_route')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('mobile_swap_keystone_sign_route')),
-      findsNothing,
-    );
-    expect(capturedExtra, isA<MobileSwapLedgerSignArgs>());
-  });
-
-  testWidgets('auto-sign skips the mobile ZEC deposit page', (tester) async {
-    Object? capturedExtra;
-    final router = GoRouter(
-      initialLocation:
-          '/activity/swap/${_hardwareIntent.id}?$swapActivitySignQueryKey=$swapActivitySignZecDepositValue',
-      routes: [
-        GoRoute(
-          path: '/activity/swap/:swapId',
-          builder: (_, state) => SwapActivityDetailSurface(
-            intentId: state.pathParameters['swapId'] ?? '',
-            returnTarget: SwapActivityReturnTarget.activity,
-            autoSignZecDeposit:
-                state.uri.queryParameters[swapActivitySignQueryKey] ==
-                swapActivitySignZecDepositValue,
-            layout: SwapActivityDetailLayout.mobile,
-          ),
-        ),
-        GoRoute(
-          path: '/swap/keystone-sign',
-          builder: (_, state) {
-            capturedExtra = state.extra;
-            return const SizedBox(
-              key: ValueKey('mobile_swap_keystone_sign_route'),
-            );
-          },
-        ),
-      ],
-    );
-
-    await tester.pumpWidget(_app(router));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Deposit ZEC'), findsNothing);
-    expect(
-      find.byKey(const ValueKey('mobile_swap_keystone_sign_route')),
-      findsOneWidget,
-    );
-    expect(capturedExtra, isA<MobileSwapKeystoneSignArgs>());
-    final args = capturedExtra! as MobileSwapKeystoneSignArgs;
-    expect(args.intent.id, _hardwareIntent.id);
-  });
-
-  testWidgets('auto-sign resumes a pending Ledger deposit on Ledger route', (
-    tester,
-  ) async {
-    Object? capturedExtra;
-    final router = GoRouter(
-      initialLocation:
-          '/activity/swap/${_hardwareIntent.id}?$swapActivitySignQueryKey=$swapActivitySignZecDepositValue',
-      routes: [
-        GoRoute(
-          path: '/activity/swap/:swapId',
-          builder: (_, state) => SwapActivityDetailSurface(
-            intentId: state.pathParameters['swapId'] ?? '',
-            returnTarget: SwapActivityReturnTarget.activity,
-            autoSignZecDeposit: true,
-            layout: SwapActivityDetailLayout.mobile,
-          ),
-        ),
-        GoRoute(
-          path: '/swap/ledger-sign',
-          builder: (_, state) {
-            capturedExtra = state.extra;
-            return const SizedBox(
-              key: ValueKey('mobile_swap_ledger_sign_route'),
-            );
-          },
-        ),
-      ],
-    );
-
-    await tester.pumpWidget(_app(router, bootstrap: _ledgerBootstrap));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Deposit ZEC'), findsNothing);
-    expect(
-      find.byKey(const ValueKey('mobile_swap_ledger_sign_route')),
-      findsOneWidget,
-    );
-    expect(capturedExtra, isA<MobileSwapLedgerSignArgs>());
-  });
-
-  testWidgets('review-start Ledger swap never opens Keystone QR route', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(430, 932);
-    Object? capturedExtra;
-    final router = GoRouter(
-      initialLocation: '/swap/review',
-      routes: [
-        GoRoute(
-          path: '/swap/review',
-          builder: (_, _) => const MobileSwapReviewScreen(),
-        ),
-        GoRoute(
-          path: '/swap/ledger-sign',
-          builder: (_, state) {
-            capturedExtra = state.extra;
-            return const SizedBox(
-              key: ValueKey('mobile_swap_ledger_sign_route'),
-            );
-          },
-        ),
-        GoRoute(
-          path: '/swap/keystone-sign',
-          builder: (_, _) =>
-              const SizedBox(key: ValueKey('mobile_swap_keystone_sign_route')),
-        ),
-      ],
-    );
-
-    await tester.pumpWidget(
-      _app(
-        router,
-        bootstrap: _ledgerBootstrap,
-        swapNotifier: () => _ReviewStartSwapNotifier(_hardwareIntent),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Confirm & swap'));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('mobile_swap_ledger_sign_route')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('mobile_swap_keystone_sign_route')),
-      findsNothing,
-    );
-    final args = capturedExtra! as MobileSwapLedgerSignArgs;
-    expect(args.startedFromReview, isTrue);
-    expect(args.returnTarget, SwapActivityReturnTarget.swap);
-  });
-
-  testWidgets('review-start hardware ZEC swap goes directly to signing route', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(430, 932);
-    Object? capturedExtra;
-    final router = GoRouter(
-      initialLocation: '/swap/review',
-      routes: [
-        GoRoute(
-          path: '/swap/review',
-          builder: (_, _) => const MobileSwapReviewScreen(),
-        ),
-        GoRoute(
-          path: '/swap/keystone-sign',
-          builder: (_, state) {
-            capturedExtra = state.extra;
-            return const SizedBox(
-              key: ValueKey('mobile_swap_keystone_sign_route'),
-            );
-          },
-        ),
-        GoRoute(
-          path: '/activity/swap/:swapId',
-          builder: (_, _) => const SizedBox(
-            key: ValueKey('mobile_swap_activity_detail_route'),
-          ),
-        ),
-      ],
-    );
-
-    await tester.pumpWidget(
-      _app(
-        router,
-        swapNotifier: () => _ReviewStartSwapNotifier(_hardwareIntent),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Confirm & swap'), findsOneWidget);
-
-    await tester.tap(find.text('Confirm & swap'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-
-    expect(
-      find.byKey(
-        const ValueKey('mobile_swap_review_inactive_notice'),
-        skipOffstage: false,
-      ),
-      findsNothing,
-    );
-    expect(
-      find.byKey(
-        const ValueKey('mobile_swap_review_content'),
-        skipOffstage: false,
-      ),
-      findsOneWidget,
-    );
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('mobile_swap_keystone_sign_route')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('mobile_swap_activity_detail_route')),
-      findsNothing,
-    );
-    expect(
-      find.byType(MobileSwapReviewScreen, skipOffstage: false),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(
-        const ValueKey('mobile_swap_review_content'),
-        skipOffstage: false,
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(
-        const ValueKey('mobile_swap_review_inactive_notice'),
-        skipOffstage: false,
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(
-        const ValueKey('swap_review_return_to_swap_button'),
-        skipOffstage: false,
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('swap_start_button'), skipOffstage: false),
-      findsNothing,
-    );
-    expect(capturedExtra, isA<MobileSwapKeystoneSignArgs>());
-    final args = capturedExtra! as MobileSwapKeystoneSignArgs;
-    expect(args.intent.id, _hardwareIntent.id);
-    expect(args.startedFromReview, isTrue);
-    expect(args.returnTarget, SwapActivityReturnTarget.swap);
-    expect(router.canPop(), isTrue);
-  });
-
-  testWidgets('review-start signing cancel clears pending intent and returns', (
-    tester,
-  ) async {
-    late _PendingSigningSwapNotifier swapNotifier;
-    final hardwareSigningService = _FakeSwapHardwareSigningService();
-    final router = GoRouter(
-      initialLocation: '/swap/keystone-sign',
-      routes: [
-        GoRoute(
-          path: '/swap/keystone-sign',
-          builder: (_, _) => MobileSwapKeystoneSignScreen(
-            args: MobileSwapKeystoneSignArgs.fromReview(
-              intent: _hardwareIntent,
-            ),
-          ),
-        ),
-        GoRoute(
-          path: '/swap',
-          builder: (_, _) => const SizedBox(key: ValueKey('mobile_swap_route')),
-        ),
-      ],
-    );
-
-    await tester.pumpWidget(
-      _app(
-        router,
-        swapNotifier: () {
-          swapNotifier = _PendingSigningSwapNotifier(_hardwareIntent);
-          return swapNotifier;
-        },
-        hardwareSigningService: hardwareSigningService,
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Cancel'), findsOneWidget);
-
-    final release = Completer<void>();
-    hardwareSigningService.releaseCompleter = release;
-    await tester.tap(find.text('Cancel'));
-    await tester.pump();
-    expect(find.byType(MobileSwapKeystoneSignScreen), findsOneWidget);
-    release.complete();
-    await tester.pumpAndSettle();
-
-    expect(swapNotifier.pendingCleared, isTrue);
-    expect(hardwareSigningService.discardedDrafts, [BigInt.one]);
-    expect(find.byKey(const ValueKey('mobile_swap_route')), findsOneWidget);
-    expect(router.routerDelegate.currentConfiguration.uri.toString(), '/swap');
-  });
-
-  testWidgets('review-start pushed signing back clears pending intent', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(430, 932);
-    late _ReviewStartSwapNotifier swapNotifier;
-    final router = GoRouter(
-      initialLocation: '/swap/review',
-      routes: [
-        GoRoute(
-          path: '/swap/review',
-          builder: (_, _) => const MobileSwapReviewScreen(),
-        ),
-        GoRoute(
-          path: '/swap/keystone-sign',
-          builder: (_, state) => MobileSwapKeystoneSignScreen(
-            args: state.extra! as MobileSwapKeystoneSignArgs,
-          ),
-        ),
-        GoRoute(
-          path: '/swap',
-          builder: (_, _) => const SizedBox(key: ValueKey('mobile_swap_route')),
-        ),
-      ],
-    );
-
-    await tester.pumpWidget(
-      _app(
-        router,
-        swapNotifier: () {
-          swapNotifier = _ReviewStartSwapNotifier(_hardwareIntent);
-          return swapNotifier;
-        },
-        hardwareSigningService: _FakeSwapHardwareSigningService(),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Confirm & swap'));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(MobileSwapKeystoneSignScreen), findsOneWidget);
-    expect(router.canPop(), isTrue);
-
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-
-    expect(swapNotifier.pendingCleared, isTrue);
-    expect(
-      find.byKey(const ValueKey('mobile_swap_review_inactive_notice')),
-      findsNothing,
-    );
-    expect(router.routerDelegate.currentConfiguration.uri.toString(), '/swap');
-
-    expect(find.byKey(const ValueKey('mobile_swap_route')), findsOneWidget);
-    expect(router.routerDelegate.currentConfiguration.uri.toString(), '/swap');
-  });
-
-  testWidgets(
-    'review-start signing success records activity and opens detail',
-    (tester) async {
-      ValueChanged<ScanResult>? completeScan;
-      late _ReviewSuccessSwapNotifier swapNotifier;
-      final router = GoRouter(
-        initialLocation: '/swap/keystone-sign',
-        routes: [
-          GoRoute(
-            path: '/swap/keystone-sign',
-            builder: (_, _) => MobileSwapKeystoneSignScreen(
-              args: MobileSwapKeystoneSignArgs.fromReview(
-                intent: _hardwareIntent,
-              ),
-              scannerBuilder: (_, onComplete, _, _) {
-                completeScan = onComplete;
-                return const SizedBox(
-                  key: ValueKey('fake_mobile_swap_keystone_scanner'),
-                );
-              },
-              forceScannerActiveForTesting: true,
-              signedPcztDecoder: (_) async =>
-                  Uint8List.fromList(const [10, 11]),
-            ),
-          ),
-          GoRoute(
-            path: '/activity/swap/:swapId',
-            builder: (_, state) => SizedBox(
-              key: const ValueKey('mobile_swap_activity_detail_route'),
-              child: Text(state.pathParameters['swapId'] ?? ''),
-            ),
-          ),
-        ],
-      );
-
-      await tester.pumpWidget(
-        _app(
-          router,
-          swapNotifier: () {
-            swapNotifier = _ReviewSuccessSwapNotifier(_hardwareIntent);
-            return swapNotifier;
-          },
-          hardwareSigningService: _FakeSwapHardwareSigningService(),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Next step'));
-      await tester.pump();
-
-      completeScan!(
-        const ScanResult(urType: 'zcash-batch-sig-result', data: [1, 2, 3]),
-      );
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.pumpAndSettle();
-
-      expect(swapNotifier.recordedBroadcast?.txHash, 'hardware-broadcast-txid');
-      expect(swapNotifier.pendingCleared, isTrue);
-      expect(
-        find.byKey(const ValueKey('mobile_swap_activity_detail_route')),
-        findsOneWidget,
-      );
-      expect(find.text(_hardwareIntent.id), findsOneWidget);
-      expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
-        '/activity/swap/${_hardwareIntent.id}?from=swap',
-      );
-    },
-  );
-
-  testWidgets('review-start hardware pay routes signing with pay target', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(430, 932);
-    Object? capturedExtra;
-    final router = GoRouter(
-      initialLocation: '/pay/review',
-      routes: [
-        GoRoute(
-          path: '/pay/review',
-          builder: (_, _) => const MobileSwapReviewScreen(payMode: true),
-        ),
-        GoRoute(
-          path: '/swap/keystone-sign',
-          builder: (_, state) {
-            capturedExtra = state.extra;
-            return const SizedBox(
-              key: ValueKey('mobile_swap_keystone_sign_route'),
-            );
-          },
-        ),
-        GoRoute(
-          path: '/pay/submitted/:intentId',
-          builder: (_, _) =>
-              const SizedBox(key: ValueKey('mobile_pay_submitted_route')),
-        ),
-      ],
-    );
-
-    late _DelayedReviewStartSwapNotifier swapNotifier;
-    await tester.pumpWidget(
-      _app(
-        router,
-        swapNotifier: () {
-          swapNotifier = _DelayedReviewStartSwapNotifier(_hardwareIntent);
-          return swapNotifier;
-        },
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Confirm & pay'), findsOneWidget);
-
-    await tester.tap(find.text('Confirm & pay'));
-    await tester.pump();
-
-    expect(
-      find.byKey(const ValueKey('mobile_swap_keystone_sign_route')),
-      findsNothing,
-    );
-
-    swapNotifier.completeStart();
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('mobile_swap_keystone_sign_route')),
-      findsOneWidget,
-    );
-    expect(capturedExtra, isA<MobileSwapKeystoneSignArgs>());
-    final args = capturedExtra! as MobileSwapKeystoneSignArgs;
-    expect(args.intent.id, _hardwareIntent.id);
-    expect(args.startedFromReview, isTrue);
-    expect(args.returnTarget, SwapActivityReturnTarget.pay);
-    // The pay review underneath went inactive with pay-branded actions, not
-    // the swap fallback.
-    expect(
-      find.byKey(
-        const ValueKey('mobile_pay_review_return_to_pay_button'),
-        skipOffstage: false,
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(
-        const ValueKey('mobile_pay_review_confirm_button'),
-        skipOffstage: false,
-      ),
-      findsNothing,
-    );
-    expect(
-      find.byKey(
-        const ValueKey('mobile_pay_review_cancel_button'),
-        skipOffstage: false,
-      ),
-      findsNothing,
-    );
-  });
-
-  testWidgets('review-start Ledger pay uses Ledger route and pay target', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(430, 932);
-    Object? capturedExtra;
-    final router = GoRouter(
-      initialLocation: '/pay/review',
-      routes: [
-        GoRoute(
-          path: '/pay/review',
-          builder: (_, _) => const MobileSwapReviewScreen(payMode: true),
-        ),
-        GoRoute(
-          path: '/swap/ledger-sign',
-          builder: (_, state) {
-            capturedExtra = state.extra;
-            return const SizedBox(
-              key: ValueKey('mobile_swap_ledger_sign_route'),
-            );
-          },
-        ),
-      ],
-    );
-
-    await tester.pumpWidget(
-      _app(
-        router,
-        bootstrap: _ledgerBootstrap,
-        swapNotifier: () => _ReviewStartSwapNotifier(_hardwareIntent),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Confirm & pay'));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('mobile_swap_ledger_sign_route')),
-      findsOneWidget,
-    );
-    final args = capturedExtra! as MobileSwapLedgerSignArgs;
-    expect(args.startedFromReview, isTrue);
-    expect(args.returnTarget, SwapActivityReturnTarget.pay);
-  });
-
-  for (final systemBack in [false, true]) {
-    testWidgets(
-      'review-start pay signing ${systemBack ? 'back' : 'cancel'} returns to the pay composer',
-      (tester) async {
-        late _PendingSigningSwapNotifier swapNotifier;
-        final router = GoRouter(
-          initialLocation: '/swap/keystone-sign',
-          routes: [
-            GoRoute(
-              path: '/swap/keystone-sign',
-              builder: (_, _) => MobileSwapKeystoneSignScreen(
-                args: MobileSwapKeystoneSignArgs.fromReview(
-                  intent: _hardwareIntent,
-                  returnTarget: SwapActivityReturnTarget.pay,
-                ),
-              ),
-            ),
-            GoRoute(
-              path: '/pay',
-              builder: (_, _) =>
-                  const SizedBox(key: ValueKey('mobile_pay_route')),
-            ),
-          ],
-        );
-
-        await tester.pumpWidget(
-          _app(
-            router,
-            swapNotifier: () {
-              swapNotifier = _PendingSigningSwapNotifier(_hardwareIntent);
-              return swapNotifier;
-            },
-            hardwareSigningService: _FakeSwapHardwareSigningService(),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        expect(find.text('Cancel'), findsOneWidget);
-
-        if (systemBack) {
-          await tester.binding.handlePopRoute();
-        } else {
-          await tester.tap(find.text('Cancel'));
-        }
-        await tester.pumpAndSettle();
-
-        expect(swapNotifier.pendingCleared, isTrue);
-        expect(find.byKey(const ValueKey('mobile_pay_route')), findsOneWidget);
-        expect(
-          router.routerDelegate.currentConfiguration.uri.toString(),
-          '/pay',
-        );
-      },
-    );
-  }
-
-  testWidgets(
-    'review-start pay signing success opens the pay submitted screen',
-    (tester) async {
-      ValueChanged<ScanResult>? completeScan;
-      late _ReviewSuccessSwapNotifier swapNotifier;
-      final router = GoRouter(
-        initialLocation: '/swap/keystone-sign',
-        routes: [
-          GoRoute(
-            path: '/swap/keystone-sign',
-            builder: (_, _) => MobileSwapKeystoneSignScreen(
-              args: MobileSwapKeystoneSignArgs.fromReview(
-                intent: _hardwareIntent,
-                returnTarget: SwapActivityReturnTarget.pay,
-              ),
-              scannerBuilder: (_, onComplete, _, _) {
-                completeScan = onComplete;
-                return const SizedBox(
-                  key: ValueKey('fake_mobile_swap_keystone_scanner'),
-                );
-              },
-              forceScannerActiveForTesting: true,
-              signedPcztDecoder: (_) async =>
-                  Uint8List.fromList(const [10, 11]),
-            ),
-          ),
-          GoRoute(
-            path: '/pay/submitted/:intentId',
-            builder: (_, state) => SizedBox(
-              key: const ValueKey('mobile_pay_submitted_route'),
-              child: Text(state.pathParameters['intentId'] ?? ''),
-            ),
-          ),
-          GoRoute(
-            path: '/activity/swap/:swapId',
-            builder: (_, _) => const SizedBox(
-              key: ValueKey('mobile_swap_activity_detail_route'),
-            ),
-          ),
-        ],
-      );
-
-      await tester.pumpWidget(
-        _app(
-          router,
-          swapNotifier: () {
-            swapNotifier = _ReviewSuccessSwapNotifier(_hardwareIntent);
-            return swapNotifier;
-          },
-          hardwareSigningService: _FakeSwapHardwareSigningService(),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Next step'));
-      await tester.pump();
-
-      completeScan!(
-        const ScanResult(urType: 'zcash-batch-sig-result', data: [1, 2, 3]),
-      );
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.pumpAndSettle();
-
-      expect(swapNotifier.recordedBroadcast?.txHash, 'hardware-broadcast-txid');
-      expect(swapNotifier.pendingCleared, isTrue);
-      expect(
-        find.byKey(const ValueKey('mobile_pay_submitted_route')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('mobile_swap_activity_detail_route')),
-        findsNothing,
-      );
-      expect(find.text(_hardwareIntent.id), findsOneWidget);
-      expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
-        '/pay/submitted/${_hardwareIntent.id}',
-      );
-    },
-  );
-
   for (final payMode in [false, true]) {
-    testWidgets(
-      'pushed review receives saved Keystone result and replaces the flow '
-      '(pay=$payMode)',
-      (tester) async {
+    testWidgets('mobile hardware deposit page shows what is signed, with no '
+        'address to pay (pay=$payMode)', (tester) async {
+      final order = _hardwareIntent.copyWith(payMode: payMode);
+      await tester.pumpWidget(_app(_depositRouter(), order: order));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('swap_zec_deposit_card')),
+        findsOneWidget,
+      );
+      expect(find.text('Deposit ZEC'), findsOneWidget);
+      for (final key in [
+        'swap_activity_deposit_qr_panel',
+        'swap_copy_deposit_address',
+        'swap_copy_deposit_amount',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsNothing);
+      }
+    });
+  }
+
+  for (final ledger in [false, true]) {
+    final device = ledger ? 'Ledger' : 'Keystone';
+    final signRoute = ledger ? _ledgerRouteKey : _keystoneRouteKey;
+
+    testWidgets('$device signing opens over the deposit page and cancelling '
+        'returns to it, unsaved', (tester) async {
+      final store = HardwareDepositActivityStore();
+      final router = _depositRouter(autoSign: true);
+      await tester.pumpWidget(
+        _app(
+          router,
+          order: _hardwareIntent,
+          store: store,
+          bootstrap: ledger ? _ledgerBootstrap : null,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(signRoute), findsOneWidget);
+      final container = _container(tester);
+
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.byKey(signRoute), findsNothing);
+      expect(store.records, isEmpty);
+      expect(
+        container.read(swapStateProvider).pendingHardwareSigningIntent?.id,
+        _hardwareIntent.id,
+      );
+
+      // It signs again only when asked to.
+      await tester.tap(find.text('Deposit ZEC'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(signRoute), findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
+
+      // Leaving the page drops the order.
+      router.go('/swap');
+      await tester.pumpAndSettle();
+      expect(
+        container.read(swapStateProvider).pendingHardwareSigningIntent,
+        isNull,
+      );
+      expect(container.read(swapStateProvider).intents, isEmpty);
+      expect(store.records, isEmpty);
+    });
+
+    for (final payMode in [false, true]) {
+      testWidgets('confirming a $device ${payMode ? 'payment' : 'swap'} opens '
+          'its deposit page in place of the review', (tester) async {
         tester.view.physicalSize = const Size(430, 932);
-        ValueChanged<ScanResult>? completeScan;
-        late _ReviewSuccessSwapNotifier swapNotifier;
         final composerPath = payMode ? '/pay' : '/swap';
-        final router = GoRouter(
-          initialLocation: composerPath,
-          routes: [
-            GoRoute(
-              path: composerPath,
-              builder: (_, _) => const Text('Composer'),
-            ),
-            GoRoute(
-              path: '$composerPath/review',
-              builder: (_, _) => MobileSwapReviewScreen(payMode: payMode),
-            ),
-            GoRoute(
-              path: '/swap/keystone-sign',
-              builder: (_, state) => MobileSwapKeystoneSignScreen(
-                args: state.extra! as MobileSwapKeystoneSignArgs,
-                scannerBuilder: (_, onComplete, _, _) {
-                  completeScan = onComplete;
-                  return const SizedBox();
-                },
-                forceScannerActiveForTesting: true,
-                signedPcztDecoder: (_) async => Uint8List.fromList([10, 11]),
-              ),
-            ),
-            GoRoute(
-              path: payMode
-                  ? '/pay/submitted/:intentId'
-                  : '/activity/swap/:intentId',
-              builder: (_, _) => const Text('Saved receipt'),
-            ),
-          ],
-        );
+        final router = _flowRouter(payMode: payMode);
         addTearDown(router.dispose);
+        final order = _hardwareIntent.copyWith(payMode: payMode);
         await tester.pumpWidget(
           _app(
             router,
-            swapNotifier: () {
-              swapNotifier = _ReviewSuccessSwapNotifier(_hardwareIntent);
-              return swapNotifier;
-            },
-            hardwareSigningService: _FakeSwapHardwareSigningService(),
+            bootstrap: ledger ? _ledgerBootstrap : null,
+            swapNotifier: () => _ReviewStartSwapNotifier(order),
           ),
         );
         await tester.pumpAndSettle();
         unawaited(router.push<void>('$composerPath/review'));
         await tester.pumpAndSettle();
         await tester.tap(
-          find.byKey(
-            ValueKey(
-              payMode
-                  ? 'mobile_pay_review_confirm_button'
-                  : 'swap_start_button',
-            ),
-          ),
+          find.text(payMode ? 'Confirm & pay' : 'Confirm & swap'),
         );
         await tester.pumpAndSettle();
-        expect(find.byType(MobileSwapKeystoneSignScreen), findsOneWidget);
-        await tester.tap(find.text('Next step'));
-        await tester.pump();
-        completeScan!(
-          const ScanResult(urType: 'zcash-batch-sig-result', data: [1, 2, 3]),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          swapNotifier.recordedBroadcast?.txHash,
-          'hardware-broadcast-txid',
-        );
-        expect(swapNotifier.recordCount, 1);
-        expect(swapNotifier.pendingCleared, isTrue);
-        expect(find.text('Saved receipt'), findsOneWidget);
+        expect(find.byKey(signRoute), findsOneWidget);
         expect(
           find.byType(MobileSwapReviewScreen, skipOffstage: false),
           findsNothing,
         );
+
+        router.pop();
+        await tester.pumpAndSettle();
+        expect(find.byType(SwapActivityDetailSurface), findsOneWidget);
+        expect(find.text('Deposit ZEC'), findsOneWidget);
+
+        router.pop();
+        await tester.pumpAndSettle();
+        expect(find.text('Composer'), findsOneWidget);
+        expect(router.canPop(), isFalse);
         expect(
-          find.byType(MobileSwapKeystoneSignScreen, skipOffstage: false),
-          findsNothing,
+          ProviderScope.containerOf(
+            tester.element(find.text('Composer')),
+          ).read(swapStateProvider).pendingHardwareSigningIntent,
+          isNull,
         );
-        expect(router.canPop(), isTrue);
+      });
+
+      testWidgets('a sent $device ${payMode ? 'payment' : 'swap'} leaves only '
+          'its receipt over the composer', (tester) async {
+        final store = HardwareDepositActivityStore();
+        final signing = _FakeSwapHardwareSigningService();
+        final router = _flowRouter(payMode: payMode);
+        addTearDown(router.dispose);
+        final order = _hardwareIntent.copyWith(payMode: payMode);
+        await tester.pumpWidget(
+          _app(
+            router,
+            order: order,
+            store: store,
+            bootstrap: ledger ? _ledgerBootstrap : null,
+            hardwareSigningService: signing,
+          ),
+        );
+        await tester.pumpAndSettle();
+        unawaited(
+          router.push<void>(
+            swapActivityDetailUri(
+              intentId: order.id,
+              returnTarget: payMode
+                  ? SwapActivityReturnTarget.pay
+                  : SwapActivityReturnTarget.swap,
+              autoSignZecDeposit: true,
+            ).toString(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (ledger) {
+          // Ledger's screen saves and sends the deposit itself.
+          final notifier = _container(tester).read(swapStateProvider.notifier);
+          const sent = SwapHardwareBroadcastResult(
+            txHash: 'hardware-broadcast-txid',
+            status: SwapDepositBroadcastStatus.broadcasted,
+          );
+          await notifier.saveHardwareDepositBeforeSending(
+            intent: order,
+            txid: sent.txHash,
+          );
+          await notifier.recordHardwareDepositBroadcast(
+            intent: order,
+            broadcast: sent,
+          );
+          router.pop(const MobileSwapLedgerSignSuccess(sent));
+        } else {
+          router.pop(_signedDeposit);
+        }
+        await tester.pumpAndSettle();
+
+        expect(store.savedTxid(order.id), 'hardware-broadcast-txid');
+        expect(
+          find.text('Pay submitted'),
+          payMode ? findsOneWidget : findsNothing,
+        );
+        expect(find.text('Deposit ZEC'), findsNothing);
+        expect(
+          router.routerDelegate.currentConfiguration.last.matchedLocation,
+          payMode ? '/pay/submitted/${order.id}' : '/activity/swap/${order.id}',
+        );
         router.pop();
         await tester.pumpAndSettle();
         expect(find.text('Composer'), findsOneWidget);
         expect(router.canPop(), isFalse);
         expect(tester.takeException(), isNull);
-      },
-    );
+      });
+    }
   }
 
+  testWidgets('the Keystone screen hands its signatures to the deposit page, '
+      'which saves the order before sending', (tester) async {
+    ValueChanged<ScanResult>? completeScan;
+    final store = HardwareDepositActivityStore();
+    String? savedWhenSending;
+    final signing = _FakeSwapHardwareSigningService(
+      onBroadcast: () => savedWhenSending = store.savedTxid(_hardwareIntent.id),
+    );
+    final router = _depositRouter(
+      autoSign: true,
+      keystone: (state) => MobileSwapKeystoneSignScreen(
+        args: state.extra! as MobileSwapKeystoneSignArgs,
+        scannerBuilder: (_, onComplete, _, _) {
+          completeScan = onComplete;
+          return const SizedBox();
+        },
+        forceScannerActiveForTesting: true,
+        signedPcztDecoder: (_) async => Uint8List.fromList([10, 11]),
+      ),
+    );
+    await tester.pumpWidget(
+      _app(
+        router,
+        order: _hardwareIntent,
+        store: store,
+        hardwareSigningService: signing,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(MobileSwapKeystoneSignScreen), findsOneWidget);
+    await tester.tap(find.text('Next step'));
+    await tester.pump();
+    completeScan!(
+      const ScanResult(urType: 'zcash-batch-sig-result', data: [1, 2, 3]),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MobileSwapKeystoneSignScreen), findsNothing);
+    expect(savedWhenSending, 'hardware-broadcast-txid');
+    expect(signing.signatures, [
+      [10, 11],
+    ]);
+    // The page owns the proposal now, so closing the screen released nothing.
+    expect(signing.discardedDrafts, isEmpty);
+    expect(store.savedTxid(_hardwareIntent.id), 'hardware-broadcast-txid');
+    expect(find.text('Deposit ZEC'), findsNothing);
+  });
+
   for (final payMode in [false, true]) {
-    testWidgets('review replaces itself after Ledger returns its saved result '
-        '(pay=$payMode)', (tester) async {
-      tester.view.physicalSize = const Size(430, 932);
-      final composerPath = payMode ? '/pay' : '/swap';
-      final router = GoRouter(
-        initialLocation: composerPath,
-        routes: [
-          GoRoute(
-            path: composerPath,
-            builder: (_, _) => const Text('Composer'),
-          ),
-          GoRoute(
-            path: '$composerPath/review',
-            builder: (_, _) => MobileSwapReviewScreen(payMode: payMode),
-          ),
-          GoRoute(
-            path: '/swap/ledger-sign',
-            builder: (context, _) => TextButton(
-              onPressed: () => context.pop(
-                const MobileSwapLedgerSignSuccess(
-                  SwapHardwareBroadcastResult(
-                    txHash: 'saved-txid',
-                    status: 'broadcasted',
-                  ),
-                ),
-              ),
-              child: const Text('Return saved result'),
-            ),
-          ),
-          GoRoute(
-            path: payMode
-                ? '/pay/submitted/:intentId'
-                : '/activity/swap/:intentId',
-            builder: (_, _) => const Text('Saved receipt'),
-          ),
-        ],
-      );
-      addTearDown(router.dispose);
+    testWidgets('the mobile deposit page keeps its title and docked button '
+        'until its time is up (pay=$payMode)', (tester) async {
+      const bottomInset = 34.0;
+      tester.view.padding = const FakeViewPadding(bottom: bottomInset);
+      tester.view.viewPadding = const FakeViewPadding(bottom: bottomInset);
+      addTearDown(tester.view.reset);
+      final router = _screenRouter();
       await tester.pumpWidget(
         _app(
           router,
-          bootstrap: _ledgerBootstrap,
-          swapNotifier: () => _ReviewStartSwapNotifier(_hardwareIntent),
-        ),
-      );
-      await tester.pumpAndSettle();
-      unawaited(router.push<void>('$composerPath/review'));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(
-          ValueKey(
-            payMode ? 'mobile_pay_review_confirm_button' : 'swap_start_button',
+          order: _hardwareIntent.copyWith(
+            payMode: payMode,
+            depositDeadline: DateTime.now().add(const Duration(seconds: 2)),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Return saved result'));
-      await tester.pumpAndSettle();
-      expect(find.text('Saved receipt'), findsOneWidget);
+      unawaited(router.push<void>('/activity/swap/${_hardwareIntent.id}'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(_pageTitle(tester), testL10n.swapDepositTitle);
+      final button = find.byKey(const ValueKey('swap_deposit_confirm_button'));
+      final page = tester.getRect(find.byType(MobileSwapActivityDetailScreen));
       expect(
-        find.byType(MobileSwapReviewScreen, skipOffstage: false),
-        findsNothing,
+        tester.getRect(button).bottom,
+        page.bottom - bottomInset - kMobileFooterGap,
       );
-      router.pop();
-      await tester.pumpAndSettle();
-      expect(find.text('Composer'), findsOneWidget);
-      expect(router.canPop(), isFalse);
-      expect(tester.takeException(), isNull);
+      expect(
+        tester.getRect(find.byKey(const ValueKey('swap_zec_deposit_card'))).top,
+        tester.getRect(find.byType(MobileTopNav)).bottom + AppSpacing.s,
+      );
+
+      // The deadline is on the wall clock.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 2100)),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(button, findsNothing);
+      expect(
+        _pageTitle(tester),
+        payMode ? testL10n.commonPaymentFailed : testL10n.commonSwapFailed,
+      );
+      expect(find.text('Restart swap'), findsOneWidget);
     });
   }
 
-  testWidgets('mobile Keystone broadcast failure shows toast without submit', (
+  testWidgets('large text on a small phone scrolls the card, not the button', (
     tester,
   ) async {
-    const failureMessage = 'Keystone signature could not be applied.';
-    final swapProvider = _FakeSwapProvider();
-    final router = GoRouter(
-      initialLocation: '/activity/swap/${_hardwareIntent.id}',
-      routes: [
-        GoRoute(
-          path: '/activity/swap/:swapId',
-          builder: (_, state) => SwapActivityDetailSurface(
-            intentId: state.pathParameters['swapId'] ?? '',
-            returnTarget: SwapActivityReturnTarget.activity,
-            layout: SwapActivityDetailLayout.mobile,
-          ),
-        ),
-        GoRoute(
-          path: '/swap/keystone-sign',
-          builder: (context, _) => Center(
-            child: TextButton(
-              key: const ValueKey('fail_mobile_swap_keystone_signing'),
-              onPressed: () => context.pop(
-                const MobileSwapKeystoneSignFailure(failureMessage),
-              ),
-              child: const Text('Fail signing'),
-            ),
-          ),
-        ),
-      ],
-    );
-
-    await tester.pumpWidget(_app(router, swapProvider: swapProvider));
+    tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final router = _screenRouter();
+    await tester.pumpWidget(_app(router, order: _hardwareIntent));
     await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Deposit ZEC'));
+    unawaited(router.push<void>('/activity/swap/${_hardwareIntent.id}'));
     await tester.pumpAndSettle();
-
-    await tester.tap(
-      find.byKey(const ValueKey('fail_mobile_swap_keystone_signing')),
-    );
-    await tester.pump();
-    await tester.pump();
-
-    expect(find.text(failureMessage), findsOneWidget);
-    expect(swapProvider.submitDepositTransactionCalls, 0);
+    expect(tester.takeException(), isNull);
+    final button = find.byKey(const ValueKey('swap_deposit_confirm_button'));
+    final before = tester.getRect(button);
+    expect(button.hitTestable(), findsOneWidget);
+    final card = find.byKey(const ValueKey('swap_zec_deposit_card'));
+    final top = tester.getRect(card).top;
+    await tester.drag(card, const Offset(0, -120));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(card).top, lessThan(top));
+    expect(tester.getRect(button), before);
   });
+
+  testWidgets(
+    'the deposit page stays locked while its signed deposit is sent',
+    (tester) async {
+      final sent = Completer<void>();
+      final signing = _FakeSwapHardwareSigningService(broadcastGate: sent);
+      final router = _screenRouter(autoSign: true);
+      await tester.pumpWidget(
+        _app(router, order: _hardwareIntent, hardwareSigningService: signing),
+      );
+      await tester.pumpAndSettle();
+      unawaited(router.push<void>('/activity/swap/${_hardwareIntent.id}'));
+      await tester.pumpAndSettle();
+      router.pop(_signedDeposit);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(signing.signatures, hasLength(1));
+      expect(_pageTitle(tester), testL10n.swapDepositTitle);
+      expect(
+        find.byKey(const ValueKey('swap_zec_deposit_sending')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<AppButton>(
+              find.byKey(const ValueKey('swap_deposit_confirm_button')),
+            )
+            .onPressed,
+        isNull,
+      );
+      final container = _container(tester);
+      expect(
+        container
+            .read(externalActionGuardProvider)
+            .blocks(ExternalAction.navigation),
+        isTrue,
+      );
+      expect(
+        tester.widget<MobileTopNav>(find.byType(MobileTopNav)).onBack,
+        isNull,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Composer'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('swap_zec_deposit_card')),
+        findsOneWidget,
+      );
+
+      sent.complete();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('swap_zec_deposit_card')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('swap_deposit_confirm_button')),
+        findsNothing,
+      );
+      expect(_pageTitle(tester), 'Swap in progress...');
+      expect(
+        container
+            .read(externalActionGuardProvider)
+            .blocks(ExternalAction.navigation),
+        isFalse,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Composer'), findsOneWidget);
+    },
+  );
+
+  testWidgets('a Keystone deposit that never left returns to its page with '
+      'nothing saved', (tester) async {
+    final store = HardwareDepositActivityStore();
+    final provider = _FakeSwapProvider();
+    final signing = _FakeSwapHardwareSigningService(
+      broadcastError: StateError('Keystone signature could not be applied.'),
+    );
+    final router = _depositRouter(autoSign: true);
+    await tester.pumpWidget(
+      _app(
+        router,
+        order: _hardwareIntent,
+        store: store,
+        swapProvider: provider,
+        hardwareSigningService: signing,
+      ),
+    );
+    await tester.pumpAndSettle();
+    router.pop(_signedDeposit);
+    await tester.pumpAndSettle();
+
+    expect(find.text(testL10n.swapKeystoneBroadcastFailed), findsOneWidget);
+    expect(find.text('Deposit ZEC'), findsOneWidget);
+    expect(store.records, isEmpty);
+    expect(signing.discardedDrafts, [BigInt.one]);
+    expect(provider.submitDepositTransactionCalls, 0);
+  });
+}
+
+const _keystoneRouteKey = ValueKey('mobile_swap_keystone_sign_route');
+const _ledgerRouteKey = ValueKey('mobile_swap_ledger_sign_route');
+
+/// What the Keystone screen returns once the device signed.
+final _signedDeposit = SwapSignedKeystoneDeposit(
+  draft: SwapHardwarePcztDraft(
+    accountUuid: 'account-1',
+    pcztBytes: const [1, 2, 3],
+    needsSaplingParams: false,
+    feeZatoshi: BigInt.from(10000),
+    proposalId: BigInt.one,
+    sendFlowId: 'test-swap-hardware',
+  ),
+  pcztWithProofs: const [7, 8, 9],
+  signatures: const [10, 11],
+  saplingParams: null,
+);
+
+ProviderContainer _container(WidgetTester tester) => ProviderScope.containerOf(
+  tester.element(find.byType(SwapActivityDetailSurface, skipOffstage: false)),
+);
+
+GoRoute _depositRoute({bool? autoSign}) => GoRoute(
+  path: '/activity/swap/:swapId',
+  builder: (_, state) => Material(
+    child: AppToastHost(
+      child: SwapActivityDetailSurface(
+        intentId: state.pathParameters['swapId'] ?? '',
+        returnTarget: SwapActivityReturnTarget.fromQueryValue(
+          state.uri.queryParameters[swapActivityReturnQueryKey],
+        ),
+        autoSignZecDeposit:
+            autoSign ??
+            state.uri.queryParameters[swapActivitySignQueryKey] ==
+                swapActivitySignZecDepositValue,
+        layout: SwapActivityDetailLayout.mobile,
+      ),
+    ),
+  ),
+);
+
+GoRoute _keystoneRoute([Widget Function(GoRouterState state)? builder]) =>
+    GoRoute(
+      path: '/swap/keystone-sign',
+      builder: (_, state) {
+        final args = state.extra! as MobileSwapKeystoneSignArgs;
+        expect(args.intent.id, _hardwareIntent.id);
+        return builder?.call(state) ?? const SizedBox(key: _keystoneRouteKey);
+      },
+    );
+
+GoRoute _ledgerRoute() => GoRoute(
+  path: '/swap/ledger-sign',
+  builder: (_, state) {
+    final args = state.extra! as MobileSwapLedgerSignArgs;
+    expect(args.intent.id, _hardwareIntent.id);
+    return const SizedBox(key: _ledgerRouteKey);
+  },
+);
+
+String _pageTitle(WidgetTester tester) =>
+    tester.widget<MobileTopNav>(find.byType(MobileTopNav)).title;
+
+/// The production deposit screen over the composer.
+GoRouter _screenRouter({bool autoSign = false}) {
+  final router = GoRouter(
+    initialLocation: '/swap',
+    routes: [
+      GoRoute(path: '/swap', builder: (_, _) => const Text('Composer')),
+      GoRoute(
+        path: '/activity/swap/:swapId',
+        builder: (_, state) => MobileSwapActivityDetailScreen(
+          swapIntentId: state.pathParameters['swapId']!,
+          returnTarget: SwapActivityReturnTarget.swap,
+          autoSignZecDeposit: autoSign,
+        ),
+      ),
+      _keystoneRoute(),
+    ],
+  );
+  addTearDown(router.dispose);
+  return router;
+}
+
+/// Opens on the deposit page of [_hardwareIntent].
+GoRouter _depositRouter({
+  bool autoSign = false,
+  Widget Function(GoRouterState state)? keystone,
+}) {
+  final router = GoRouter(
+    initialLocation: '/activity/swap/${_hardwareIntent.id}',
+    routes: [
+      GoRoute(path: '/swap', builder: (_, _) => const Text('Composer')),
+      _depositRoute(autoSign: autoSign),
+      _keystoneRoute(keystone),
+      _ledgerRoute(),
+    ],
+  );
+  addTearDown(router.dispose);
+  return router;
+}
+
+/// The composer, its review and what follows, as the app stacks them.
+GoRouter _flowRouter({required bool payMode}) {
+  final composerPath = payMode ? '/pay' : '/swap';
+  return GoRouter(
+    initialLocation: composerPath,
+    routes: [
+      GoRoute(path: composerPath, builder: (_, _) => const Text('Composer')),
+      GoRoute(
+        path: '$composerPath/review',
+        builder: (_, _) => MobileSwapReviewScreen(payMode: payMode),
+      ),
+      _depositRoute(),
+      _keystoneRoute(),
+      _ledgerRoute(),
+      GoRoute(
+        path: '/pay/submitted/:intentId',
+        builder: (_, _) => const Text('Pay submitted'),
+      ),
+    ],
+  );
 }
 
 Widget _app(
@@ -1229,10 +729,15 @@ Widget _app(
   SwapNotifier Function()? swapNotifier,
   SwapHardwareSigningService? hardwareSigningService,
   List<SwapIntent>? activityIntents,
+  SwapIntent? order,
+  HardwareDepositActivityStore? store,
   AppBootstrapState? bootstrap,
 }) {
-  final intents = activityIntents ?? [_hardwareIntent];
-  final activityStore = _FakeSwapActivityStore(intents);
+  final intents = activityIntents ?? const <SwapIntent>[];
+  final activityStore = store ?? HardwareDepositActivityStore()
+    ..records = [
+      for (final intent in intents) SwapIntentRecord.fromIntent(intent),
+    ];
   final preferencesStore = _FakeSwapComposerPreferencesStore();
   return ProviderScope(
     overrides: [
@@ -1241,7 +746,18 @@ Widget _app(
       addressBookRepositoryProvider.overrideWithValue(
         _FakeAddressBookRepository(),
       ),
-      if (swapNotifier != null) swapStateProvider.overrideWith(swapNotifier),
+      if (swapNotifier != null)
+        swapStateProvider.overrideWith(swapNotifier)
+      else if (order != null)
+        swapStateProvider.overrideWith(
+          () => HardwareDepositSwapNotifier(order: order),
+        ),
+      swapActivityTrackerProvider.overrideWith(
+        (ref) => SwapActivityTracker(
+          activityStore: activityStore,
+          swapProvider: ref.read(swapIntentProvider),
+        ),
+      ),
       swapInitialIntentsProvider.overrideWithValue(intents),
       swapActivityStoreProvider.overrideWithValue(activityStore),
       swapComposerPreferencesStoreProvider.overrideWithValue(preferencesStore),
@@ -1270,7 +786,11 @@ Widget _app(
     child: MaterialApp.router(
       localizationsDelegates: appLocalizationsDelegates,
       routerConfig: router,
-      builder: (_, child) => AppTheme(data: AppThemeData.light, child: child!),
+      // A swap under way animates forever, and would never settle.
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(disableAnimations: true),
+        child: AppTheme(data: AppThemeData.light, child: child!),
+      ),
     ),
   );
 }
@@ -1308,7 +828,6 @@ class _ReviewStartSwapNotifier extends SwapNotifier {
   _ReviewStartSwapNotifier(this.intent);
 
   final SwapIntent intent;
-  bool pendingCleared = false;
 
   @override
   SwapState build() {
@@ -1338,69 +857,6 @@ class _ReviewStartSwapNotifier extends SwapNotifier {
       clearSelectedIntent: true,
     );
     return SwapStartedHardwareSigning(intent.id);
-  }
-
-  @override
-  void clearPendingHardwareSigningIntent(String intentId) {
-    if (intentId == intent.id) pendingCleared = true;
-    state = state.copyWith(clearPendingHardwareSigningIntent: true);
-  }
-}
-
-class _DelayedReviewStartSwapNotifier extends _ReviewStartSwapNotifier {
-  _DelayedReviewStartSwapNotifier(super.intent);
-
-  final _startCompleter = Completer<void>();
-
-  void completeStart() => _startCompleter.complete();
-
-  @override
-  Future<SwapStartResult?> startIntent() async {
-    await _startCompleter.future;
-    return super.startIntent();
-  }
-}
-
-class _PendingSigningSwapNotifier extends SwapNotifier {
-  _PendingSigningSwapNotifier(this.intent);
-
-  final SwapIntent intent;
-  bool pendingCleared = false;
-
-  @override
-  SwapState build() {
-    return const SwapState(
-      direction: SwapDirection.zecToExternal,
-      amountText: '',
-      receiveAmountText: '',
-      destinationText: '',
-      externalAsset: SwapAsset.usdc,
-      reviewVisible: false,
-      intents: [],
-    ).copyWith(pendingHardwareSigningIntent: intent);
-  }
-
-  @override
-  void clearPendingHardwareSigningIntent(String intentId) {
-    if (intentId == intent.id) pendingCleared = true;
-    state = state.copyWith(clearPendingHardwareSigningIntent: true);
-  }
-}
-
-class _ReviewSuccessSwapNotifier extends _ReviewStartSwapNotifier {
-  _ReviewSuccessSwapNotifier(super.intent);
-
-  SwapDepositBroadcastResult? recordedBroadcast;
-  int recordCount = 0;
-
-  @override
-  Future<void> recordHardwareDepositBroadcast({
-    required SwapIntent intent,
-    required SwapDepositBroadcastResult broadcast,
-  }) async {
-    recordCount++;
-    recordedBroadcast = broadcast;
-    clearPendingHardwareSigningIntent(intent.id);
   }
 }
 
@@ -1530,8 +986,22 @@ class _FakeSwapDepositSender implements SwapDepositSender {
 }
 
 class _FakeSwapHardwareSigningService implements SwapHardwareSigningService {
+  _FakeSwapHardwareSigningService({
+    this.broadcastError,
+    this.broadcastGate,
+    this.onBroadcast,
+  });
+
+  /// Thrown instead of a broadcast result.
+  final Object? broadcastError;
+
+  /// Holds the send open until completed.
+  final Completer<void>? broadcastGate;
+
+  /// Runs as the deposit is handed over to be sent.
+  final VoidCallback? onBroadcast;
   final discardedDrafts = <BigInt>[];
-  Completer<void>? releaseCompleter;
+  final signatures = <List<int>>[];
 
   @override
   Future<SwapHardwarePcztDraft> createZecDepositPczt({
@@ -1573,9 +1043,12 @@ class _FakeSwapHardwareSigningService implements SwapHardwareSigningService {
   }
 
   @override
+  String depositTxid(List<int> pcztWithProofsBytes) =>
+      'hardware-broadcast-txid';
+
+  @override
   Future<void> discardPcztDraft({required SwapHardwarePcztDraft draft}) async {
     discardedDrafts.add(draft.proposalId);
-    await releaseCompleter?.future;
   }
 
   @override
@@ -1594,6 +1067,11 @@ class _FakeSwapHardwareSigningService implements SwapHardwareSigningService {
     String? spendParamsPath,
     String? outputParamsPath,
   }) async {
+    signatures.add(pcztWithSignaturesBytes);
+    onBroadcast?.call();
+    await broadcastGate?.future;
+    final error = broadcastError;
+    if (error != null) throw error;
     return const rust_sync.ExtractAndBroadcastPcztResult(
       notices: [],
       txid: 'hardware-broadcast-txid',
@@ -1611,36 +1089,6 @@ class _FakeAddressBookRepository implements AddressBookRepository {
 
   @override
   Future<void> saveContacts(List<AddressBookContact> contacts) async {}
-}
-
-class _FakeSwapActivityStore implements SwapActivityStore {
-  _FakeSwapActivityStore(List<SwapIntent> initialIntents)
-    : _records = [
-        for (final intent in initialIntents)
-          SwapIntentRecord.fromIntent(intent),
-      ];
-
-  List<SwapIntentRecord> _records;
-
-  @override
-  Future<List<SwapIntentRecord>> loadRecords({
-    required String accountUuid,
-  }) async {
-    return _records;
-  }
-
-  @override
-  Future<void> saveRecords({
-    required String accountUuid,
-    required List<SwapIntentRecord> records,
-  }) async {
-    _records = records;
-  }
-
-  @override
-  Future<void> deleteForAccount({required String accountUuid}) async {
-    _records = [];
-  }
 }
 
 class _FakeSwapComposerPreferencesStore

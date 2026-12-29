@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../main.dart' show log;
 import '../../../core/l10n/untranslated_text_log.dart';
+import '../../../core/navigation/external_action_guard_provider.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../models/swap_amount_input_mapper.dart';
 import '../models/swap_deposit_broadcast_result.dart';
+import '../models/swap_deposit_deadline.dart';
 import '../models/swap_hardware_broadcast_result.dart';
 import '../models/swap_intent_presentation_mapper.dart';
 import '../models/swap_models.dart';
@@ -106,6 +108,10 @@ class SwapNotifier extends Notifier<SwapState> {
       <(String, SwapDirection), Future<SwapZecStagingAddress>>{};
   var _pricingLoadGeneration = 0;
   var _accountScopeGeneration = 0;
+
+  /// Held while a signed hardware deposit is being sent, so no sidebar, link
+  /// or prompt can leave its page before the result.
+  ExternalActionLease? _hardwareDepositLease;
   // The account scope whose saved swaps are on screen. Until the current scope
   // matches, saving the screen list would replace swaps that were never loaded.
   int? _intentsLoadedScope;
@@ -128,14 +134,6 @@ class SwapNotifier extends Notifier<SwapState> {
 
   String? get _activeAccountUuidOrNull =>
       ref.read(accountProvider).value?.activeAccountUuid;
-
-  String? _accountUuidForIntent(SwapIntent intent) {
-    final activeAccountUuid = _activeAccountUuidOrNull;
-    if (activeAccountUuid == null || intent.accountUuid != activeAccountUuid) {
-      return null;
-    }
-    return activeAccountUuid;
-  }
 
   @override
   SwapState build() {
@@ -203,6 +201,7 @@ class SwapNotifier extends Notifier<SwapState> {
       unawaited(refreshOpenIntentStatuses());
     });
     ref.onDispose(pollTimer.cancel);
+    ref.onDispose(_releaseHardwareDepositLease);
     final priceRefreshInterval = ref.watch(swapPriceRefreshIntervalProvider);
     final priceRefreshTimer = Timer.periodic(priceRefreshInterval, (_) {
       // A newer load drops the reply of the one before it, so on a slow
@@ -1288,11 +1287,6 @@ class SwapNotifier extends Notifier<SwapState> {
       HardwareSignerKind.vault => 'Vizor Vault', // l10n-ignore: device name
       _ => 'Keystone', // l10n-ignore: device name
     };
-    // A Vault QR round can outlast the app, so its intent is saved before
-    // signing, as Ledger's is.
-    final persistsBeforeSigning =
-        hardwareSignerKind == HardwareSignerKind.ledger ||
-        hardwareSignerKind == HardwareSignerKind.vault;
     if (quote.direction.sendsZec) {
       final refusal = _depositSignerRefusal(accountUuid);
       if (refusal != null) {
@@ -1384,45 +1378,9 @@ class SwapNotifier extends Notifier<SwapState> {
     }
     _quoteGeneration++;
     if (activeAccountIsHardware && quote.direction.sendsZec) {
-      if (persistsBeforeSigning) {
-        // The provider intent already exists at this point. Persist it before
-        // opening the signing surface so an app exit, device disconnect, or
-        // expired request cannot orphan the swap/pay intent. The deposit PCZT itself is safe to recreate while the
-        // provider intent remains within its deadline.
-        state = state.copyWith(
-          reviewVisible: false,
-          amountText: '',
-          receiveAmountText: '',
-          quoteMode: SwapQuoteMode.exactInput,
-          amountInputMode: SwapAmountInputMode.token,
-          receiveAmountInputMode: SwapAmountInputMode.token,
-          amountFiatText: '',
-          receiveFiatText: '',
-          destinationText: '',
-          clearUserExternalContactId: true,
-          intents: [
-            intent,
-            for (final stored in state.intents)
-              if (stored.id != intent.id) stored,
-          ],
-          selectedIntentId: intent.id,
-          startSubmitting: false,
-          quoteLoading: false,
-          depositTxHashText: '',
-          clearReview: true,
-          clearQuoteError: true,
-          clearStatusError: true,
-          clearPendingHardwareSigningIntent: true,
-        );
-        await (privateQuote
-            ? _saveStartedIntentForAccount(accountUuid, intent)
-            : _persistCurrentIntents());
-        log(
-          'Swap: persisted $hardwareSignerLabel signing checkpoint '
-          'intent=${shortSwapLogValue(intent.id)}',
-        );
-        return SwapStartedHardwareSigning(intent.id);
-      }
+      // Only in memory: leaving the deposit page drops the order, and nothing
+      // was sent to it. [saveHardwareDepositBeforeSending] saves it once its
+      // deposit is signed.
       log(
         'Swap: start pending $hardwareSignerLabel signing '
         'intent=${shortSwapLogValue(intent.id)} '
@@ -1610,19 +1568,143 @@ class SwapNotifier extends Notifier<SwapState> {
     await _persistCurrentIntents();
   }
 
-  Future<void> removeUnsentHardwareDepositIntent(String intentId) async {
-    final intent = state.intents.swapIntentById(intentId);
-    if (intent == null || !_isHardwareIntent(intent)) return;
-    if (intent.direction != SwapDirection.zecToExternal) return;
-    if (intent.depositTxHash?.trim().isNotEmpty ?? false) return;
-
-    await removeIntent(intentId);
-  }
-
+  /// Drops the unsigned order [intentId], as its deposit page closes.
   void clearPendingHardwareSigningIntent(String intentId) {
+    if (!ref.mounted) return;
     final pending = state.pendingHardwareSigningIntent;
     if (pending == null || pending.id != intentId) return;
     state = state.copyWith(clearPendingHardwareSigningIntent: true);
+  }
+
+  /// Saves [intent] with its signed deposit's [txid] right before the deposit
+  /// is sent, so neither a failed save nor an app exit can lose the order of
+  /// ZEC that left. Until the result is known the deposit counts as one that
+  /// may be on the network. Throws, with nothing saved, when the save fails or
+  /// the quote's deadline has passed; the caller must not send then.
+  ///
+  /// The deposit page and every outside navigation stay locked until
+  /// [recordHardwareDepositBroadcast], [dropUnsentHardwareDeposit] or
+  /// [endHardwareDepositSending].
+  Future<void> saveHardwareDepositBeforeSending({
+    required SwapIntent intent,
+    required String txid,
+  }) async {
+    final normalizedTxid = txid.trim();
+    if (normalizedTxid.isEmpty) {
+      throw StateError('The signed deposit has no transaction id.');
+    }
+    if (swapDepositDeadlinePassed(intent)) {
+      throw const SwapDepositDeadlinePassed();
+    }
+    final sending = swapIntentWithDepositCheckpoint(
+      intent,
+      txHash: normalizedTxid,
+      broadcastStatus: SwapDepositBroadcastStatus.broadcastUnknown,
+      clearStatusError: true,
+      clearBroadcastNotice: true,
+    );
+    beginHardwareDepositSending(intent.id);
+    // Listed first: any other save of this account writes the listed swaps.
+    if (_isAccountActive(intent.accountUuid)) {
+      state = state.copyWith(
+        intents: [
+          sending,
+          for (final stored in state.intents)
+            if (stored.id != sending.id) stored,
+        ],
+        selectedIntentId: sending.id,
+        clearStatusError: true,
+      );
+    }
+    try {
+      await ref
+          .read(swapActivityTrackerProvider)
+          .updateIntents(
+            accountUuid: intent.accountUuid,
+            transform: (saved) => [
+              sending,
+              for (final stored in saved)
+                if (stored.id != sending.id) stored,
+            ],
+          );
+    } catch (_) {
+      _unlistHardwareDeposit(intent.id, normalizedTxid);
+      endHardwareDepositSending(intent.id);
+      rethrow;
+    }
+    log(
+      'Swap: hardware deposit saved before sending '
+      'intent=${shortSwapLogValue(intent.id)} '
+      'tx=${shortSwapLogValue(normalizedTxid)}',
+    );
+  }
+
+  /// Removes what [saveHardwareDepositBeforeSending] saved, once it is proven
+  /// that the deposit [txid] never left. The order is back in memory only,
+  /// and may be signed again while its deposit page stays open.
+  Future<void> dropUnsentHardwareDeposit({
+    required SwapIntent intent,
+    required String txid,
+  }) async {
+    final normalizedTxid = txid.trim();
+    _unlistHardwareDeposit(intent.id, normalizedTxid);
+    try {
+      await ref
+          .read(swapActivityTrackerProvider)
+          .updateIntents(
+            accountUuid: intent.accountUuid,
+            transform: (saved) => [
+              for (final stored in saved)
+                if (!_isHardwareDeposit(stored, intent.id, normalizedTxid))
+                  stored,
+            ],
+          );
+    } catch (error) {
+      // It stays saved as a deposit that may have been sent, and expires.
+      log(
+        'Swap: unsent hardware deposit not removed '
+        'intent=${shortSwapLogValue(intent.id)} error=$error',
+      );
+    } finally {
+      endHardwareDepositSending(intent.id);
+    }
+  }
+
+  static bool _isHardwareDeposit(
+    SwapIntent stored,
+    String intentId,
+    String txid,
+  ) => stored.id == intentId && stored.depositTxHash?.trim() == txid;
+
+  void _unlistHardwareDeposit(String intentId, String txid) {
+    state = state.copyWith(
+      intents: [
+        for (final stored in state.intents)
+          if (!_isHardwareDeposit(stored, intentId, txid)) stored,
+      ],
+      clearSelectedIntent: state.selectedIntentId == intentId,
+    );
+  }
+
+  /// Locks the deposit page of [intentId] and every outside navigation until
+  /// its signed deposit's result is known.
+  void beginHardwareDepositSending(String intentId) {
+    _hardwareDepositLease ??= ref
+        .read(externalActionGuardProvider.notifier)
+        .acquire(blocks: ExternalAction.values.toSet());
+    state = state.copyWith(sendingHardwareDepositId: intentId);
+  }
+
+  /// Unlocks the deposit page of [intentId], leaving its order as it is.
+  void endHardwareDepositSending(String intentId) {
+    if (state.sendingHardwareDepositId != intentId) return;
+    _releaseHardwareDepositLease();
+    state = state.copyWith(clearSendingHardwareDeposit: true);
+  }
+
+  void _releaseHardwareDepositLease() {
+    _hardwareDepositLease?.releaseAfterNavigation();
+    _hardwareDepositLease = null;
   }
 
   /// Whether the Vault deposit of swap [intentId] may be signed, as Rust
@@ -1685,6 +1767,8 @@ class SwapNotifier extends Notifier<SwapState> {
         attempt.txid != result.txHash) {
       throw StateError('The Vault deposit attempt was replaced');
     }
+    endHardwareDepositSending(intentId);
+    clearPendingHardwareSigningIntent(intentId);
     await submitDepositTransactionForIntent(
       intentId: intentId,
       accountUuid: accountUuid,
@@ -1706,7 +1790,11 @@ class SwapNotifier extends Notifier<SwapState> {
 
   void prepareRetryFromSelectedIntent() {
     if (state.intents.isEmpty) return;
-    final intent = state.selectedIntent;
+    prepareRetryFromIntent(state.selectedIntent);
+  }
+
+  /// Fills the composer with [intent]'s amounts and recipient again.
+  void prepareRetryFromIntent(SwapIntent intent) {
     final direction = intent.direction;
     final externalAsset = intent.externalAsset;
     if (direction == null || externalAsset == null) return;
@@ -1849,6 +1937,7 @@ class SwapNotifier extends Notifier<SwapState> {
     required SwapDepositBroadcastResult broadcast,
   }) async {
     final normalizedTxHash = broadcast.txHash.trim();
+    endHardwareDepositSending(intent.id);
     if (normalizedTxHash.isEmpty) return;
 
     final existing = state.intents.swapIntentById(intent.id);
@@ -2371,6 +2460,7 @@ class SwapNotifier extends Notifier<SwapState> {
     _payAssetRestoreAccountUuid = null;
     _payAssetRestoreFuture = null;
     _quoteSettings = const SwapQuoteSettingsSessions();
+    _releaseHardwareDepositLease();
     state = state.copyWith(
       amountText: '',
       receiveAmountText: '',
@@ -2395,6 +2485,7 @@ class SwapNotifier extends Notifier<SwapState> {
       clearMaxAmountError: true,
       clearSelectedIntent: true,
       clearPendingHardwareSigningIntent: true,
+      clearSendingHardwareDeposit: true,
       confidential: false,
     );
   }
@@ -3065,12 +3156,6 @@ class SwapNotifier extends Notifier<SwapState> {
           ? SwapNoticeKind.comingToVault
           : SwapNoticeKind.signerUnavailable,
     );
-  }
-
-  bool _isHardwareIntent(SwapIntent intent) {
-    final accountUuid = _accountUuidForIntent(intent);
-    if (accountUuid == null || accountUuid.trim().isEmpty) return false;
-    return ref.read(accountProvider.notifier).isHardwareAccount(accountUuid);
   }
 
   /// Fails over to a healthy lightwalletd endpoint after an uncertain deposit

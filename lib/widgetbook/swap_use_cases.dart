@@ -30,6 +30,8 @@ import '../src/features/swap/widgets/swap_asset_selector_modal.dart';
 import '../src/features/swap/widgets/swap_composer_panel.dart';
 import '../src/features/swap/widgets/swap_quote_error_text.dart';
 import '../src/features/swap/widgets/swap_deposit_tokens_page_content.dart';
+import '../src/core/formatting/address_line.dart';
+import '../src/features/swap/widgets/swap_zec_deposit_card.dart';
 import '../src/features/swap/widgets/swap_near_intents_attribution.dart';
 import '../src/features/swap/widgets/swap_review_page_content.dart';
 import '../src/features/swap/widgets/mobile/mobile_swap_slippage_stepper_modal.dart';
@@ -543,10 +545,20 @@ Widget buildSwapDepositHardwareZecUseCase(BuildContext context) {
   return _SwapFlowPageFrame(
     backLabel: 'Review',
     child: SwapHardwareZecDepositPageContent(
-      asset: SwapAsset.zec,
-      amountText: '0.251 ZEC',
-      depositAddress: 't1figmareviewdepositaddress',
-      expiresInLabel: '2hrs',
+      card: SwapZecDepositCard(
+        payLabel: "You're paying",
+        payAmountText: '0.251 ZEC',
+        payFiatText: r'$110.24',
+        receiveAsset: SwapAsset.usdc,
+        receiveLabel: "You're receiving",
+        receiveAmountText: '110.24 USDC',
+        recipientLine: AddressLine.inTemplate(
+          (address) => 'To: $address',
+          address: truncatedAddress('0x123kjhc4e984ac1832f10aa4x98g20'),
+        ),
+        onShowFullAddress: () {},
+        expiresInLabel: '2hrs',
+      ),
       onDepositZec: () {},
     ),
   );

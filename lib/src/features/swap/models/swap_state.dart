@@ -105,6 +105,7 @@ class SwapState {
     required this.reviewVisible,
     required this.intents,
     this.pendingHardwareSigningIntent,
+    this.sendingHardwareDepositId,
     this.quoteMode = SwapQuoteMode.exactInput,
     this.amountInputMode = SwapAmountInputMode.token,
     this.receiveAmountInputMode = SwapAmountInputMode.token,
@@ -144,7 +145,14 @@ class SwapState {
   final SwapAsset externalAsset;
   final bool reviewVisible;
   final List<SwapIntent> intents;
+
+  /// A hardware ZEC order whose deposit is not signed yet. It lives only here:
+  /// it is saved, and so reaches Activity, right before its deposit is sent.
   final SwapIntent? pendingHardwareSigningIntent;
+
+  /// The order whose signed deposit is being sent. Until the result is known
+  /// its deposit page offers no action and no way out.
+  final String? sendingHardwareDepositId;
   final SwapQuoteMode quoteMode;
   final SwapAmountInputMode amountInputMode;
   final SwapAmountInputMode receiveAmountInputMode;
@@ -410,6 +418,7 @@ class SwapState {
     bool? reviewVisible,
     List<SwapIntent>? intents,
     SwapIntent? pendingHardwareSigningIntent,
+    String? sendingHardwareDepositId,
     SwapQuoteMode? quoteMode,
     SwapAmountInputMode? amountInputMode,
     SwapAmountInputMode? receiveAmountInputMode,
@@ -447,6 +456,7 @@ class SwapState {
     bool clearMaxAmountError = false,
     bool clearSelectedIntent = false,
     bool clearPendingHardwareSigningIntent = false,
+    bool clearSendingHardwareDeposit = false,
     bool clearUserExternalContactId = false,
   }) {
     return SwapState(
@@ -460,6 +470,9 @@ class SwapState {
       pendingHardwareSigningIntent: clearPendingHardwareSigningIntent
           ? null
           : pendingHardwareSigningIntent ?? this.pendingHardwareSigningIntent,
+      sendingHardwareDepositId: clearSendingHardwareDeposit
+          ? null
+          : sendingHardwareDepositId ?? this.sendingHardwareDepositId,
       quoteMode: quoteMode ?? this.quoteMode,
       amountInputMode: amountInputMode ?? this.amountInputMode,
       receiveAmountInputMode:

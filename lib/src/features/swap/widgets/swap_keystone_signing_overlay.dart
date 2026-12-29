@@ -8,37 +8,35 @@ import '../../../core/l10n/l10n.dart';
 import '../../../../main.dart' show log;
 import '../../../core/navigation/external_action_guard_hold.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
-import '../../../rust/api/sync.dart' as rust_sync;
 import '../../keystone/services/keystone_batch_signing.dart';
 import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../../send/services/sapling_params.dart';
 import '../../send/screens/keystone_send_scan_screen.dart';
 import '../../send/widgets/sapling_params_prompt.dart';
-import '../models/swap_deposit_broadcast_result.dart';
-import '../models/swap_hardware_broadcast_result.dart';
 import '../models/swap_models.dart';
 import '../providers/swap_hardware_signing_service.dart';
-import '../../../core/zcash/broadcast_notice_text.dart';
 import '../../../core/zcash/network_upgrade_hold.dart';
 
 class SwapKeystoneSigningOverlay extends ConsumerStatefulWidget {
   const SwapKeystoneSigningOverlay({
     required this.intent,
     required this.onCancel,
-    required this.onDepositBroadcast,
+    required this.onSigned,
     super.key,
   });
 
   final SwapIntent intent;
   final VoidCallback onCancel;
-  final Future<void> Function(SwapHardwareBroadcastResult) onDepositBroadcast;
+
+  /// Takes the signed deposit, and its proposal, to send it.
+  final ValueChanged<SwapSignedKeystoneDeposit> onSigned;
 
   @override
   ConsumerState<SwapKeystoneSigningOverlay> createState() =>
       _SwapKeystoneSigningOverlayState();
 }
 
-enum _SwapKeystonePhase { preparing, ready, broadcasting, failed }
+enum _SwapKeystonePhase { preparing, ready, failed }
 
 // The overlay drives a device approval over an animated PCZT QR while
 // `matchedLocation` stays on the swap pane, so only a busy-surface hold can
@@ -201,14 +199,24 @@ class _SwapKeystoneSigningOverlayState
     if (responseCbor == null || !mounted || _cancelled) return;
     final service = _signingService;
     final draft = _draft;
-    if (service == null || draft == null) return;
+    final pcztWithProofs = _pcztWithProofs;
+    if (service == null || draft == null || pcztWithProofs == null) return;
     try {
       final signatures = await service.decodeSigningResponse(
         draft: draft,
         responseCbor: responseCbor,
       );
       if (!mounted || _cancelled) return;
-      await _broadcast(signatures);
+      // The page owns the proposal from here, so disposal must not release it.
+      _draft = null;
+      widget.onSigned(
+        SwapSignedKeystoneDeposit(
+          draft: draft,
+          pcztWithProofs: pcztWithProofs,
+          signatures: signatures,
+          saplingParams: _saplingParams,
+        ),
+      );
     } catch (e, st) {
       log('SwapKeystoneSigning._getSignature: ERROR: $e\n$st');
       if (!mounted) return;
@@ -218,95 +226,8 @@ class _SwapKeystoneSigningOverlayState
     }
   }
 
-  Future<void> _broadcast(List<int> signatures) async {
-    final draft = _draft;
-    final pcztWithProofs = _pcztWithProofs;
-    final saplingParams = _saplingParams;
-    if (draft == null ||
-        pcztWithProofs == null ||
-        (draft.needsSaplingParams && saplingParams == null)) {
-      return;
-    }
-
-    setState(() {
-      _phase = _SwapKeystonePhase.broadcasting;
-      _error = null;
-    });
-
-    try {
-      final service = _signingService;
-      if (service == null) {
-        throw StateError('Keystone signing service is unavailable.');
-      }
-      // The service owns proposal-lock cleanup from this point onward. Clear
-      // the overlay's reference before awaiting network I/O so dispose cannot
-      // concurrently release a lock whose broadcast result is still unknown.
-      _draft = null;
-      final result = await service.broadcastSignedPczt(
-        draft: draft,
-        pcztWithProofsBytes: pcztWithProofs,
-        pcztWithSignaturesBytes: signatures,
-        spendParamsPath: draft.needsSaplingParams
-            ? saplingParams!.spendPath
-            : null,
-        outputParamsPath: draft.needsSaplingParams
-            ? saplingParams!.outputPath
-            : null,
-      );
-      log(
-        'SwapKeystoneSigning: broadcast complete kind=zecDeposit '
-        'tx=${_shortSwapValue(result.txid)} status=${result.status}',
-      );
-      if (!_hasBroadcastTxid(result)) {
-        if (!mounted) return;
-        setState(() {
-          _phase = _SwapKeystonePhase.failed;
-          _error =
-              networkUpgradeHoldMessage(context.l10n, result.message ?? '') ??
-              broadcastResultText(
-                context.l10n,
-                notices: result.notices,
-                message: result.message,
-              ) ??
-              context.l10n.swapKeystoneStatusUncertain;
-        });
-        return;
-      }
-      if (result.status != SwapDepositBroadcastStatus.broadcasted) {
-        log(
-          'SwapKeystoneSigning: broadcast returned ${result.status} '
-          'with tx=${_shortSwapValue(result.txid)}; recording txid for swap tracking',
-        );
-      }
-      final broadcast = SwapHardwareBroadcastResult(
-        txHash: result.txid,
-        status: result.status,
-        message: result.message,
-        notices: result.notices,
-      );
-      await widget.onDepositBroadcast(broadcast);
-    } catch (e, st) {
-      log('SwapKeystoneSigning._broadcast: ERROR: $e\n$st');
-      if (!mounted) return;
-      setState(() {
-        _phase = _SwapKeystonePhase.failed;
-        _error = _friendlyError(e);
-      });
-    }
-  }
-
-  bool _hasBroadcastTxid(rust_sync.ExtractAndBroadcastPcztResult result) {
-    return switch (result.status) {
-      SwapDepositBroadcastStatus.broadcasted ||
-      SwapDepositBroadcastStatus.broadcastUnknown ||
-      SwapDepositBroadcastStatus.broadcastedStorageFailed =>
-        result.txid.trim().isNotEmpty,
-      _ => false,
-    };
-  }
-
   Future<void> _cancel() async {
-    if (_cancelling || _phase == _SwapKeystonePhase.broadcasting) return;
+    if (_cancelling) return;
     setState(() {
       _cancelling = true;
       _cancelled = true;
@@ -347,11 +268,9 @@ class _SwapKeystoneSigningOverlayState
     final modalPhase = switch (_phase) {
       _SwapKeystonePhase.ready => AirgappedSigningModalPhase.ready,
       _SwapKeystonePhase.failed => AirgappedSigningModalPhase.failed,
-      _SwapKeystonePhase.preparing ||
-      _SwapKeystonePhase.broadcasting => AirgappedSigningModalPhase.preparing,
+      _SwapKeystonePhase.preparing => AirgappedSigningModalPhase.preparing,
     };
     final qrReady = _phase == _SwapKeystonePhase.ready && _urParts.isNotEmpty;
-    final isBroadcasting = _phase == _SwapKeystonePhase.broadcasting;
 
     return Stack(
       key: const ValueKey('swap_keystone_signing_overlay_surface'),
@@ -363,20 +282,12 @@ class _SwapKeystoneSigningOverlayState
             phase: modalPhase,
             urParts: _urParts,
             error: _error,
-            title: isBroadcasting
-                ? context.l10n.swapKeystoneBroadcastingTitle
-                : context.l10n.swapKeystoneSignTitle,
-            subtitle: isBroadcasting
-                ? context.l10n.commonSubmittingTransaction
-                : qrReady
-                ? context.l10n.commonScanToSign
-                : null,
-            instruction: isBroadcasting
-                ? context.l10n.commonKeepVizorOpenWhileTheTransaction
-                : !qrReady
+            title: context.l10n.swapKeystoneSignTitle,
+            subtitle: qrReady ? context.l10n.commonScanToSign : null,
+            instruction: !qrReady
                 ? null
                 : _error ?? context.l10n.commonKeystoneAfterScan,
-            primaryLabel: _phase == _SwapKeystonePhase.failed || isBroadcasting
+            primaryLabel: _phase == _SwapKeystonePhase.failed
                 ? null
                 : qrReady
                 ? context.l10n.commonGetSignature
@@ -389,8 +300,6 @@ class _SwapKeystoneSigningOverlayState
                 : null,
             secondaryLabel: _cancelling
                 ? context.l10n.commonCancelling
-                : isBroadcasting
-                ? null
                 : context.l10n.commonCancel,
             onSecondary: _cancel,
           ),
@@ -425,18 +334,9 @@ class _SwapKeystoneSigningOverlayState
     if (lower.contains('proposal not found')) {
       return context.l10n.commonSigningExpired;
     }
-    if (lower.contains('broadcast') || lower.contains('sendtransaction')) {
-      return context.l10n.swapKeystoneBroadcastFailed;
-    }
     if (lower.contains('pczt') || lower.contains('signature')) {
       return context.l10n.commonKeystoneSignatureCouldNotBeApplied;
     }
     return context.l10n.swapKeystoneIncomplete;
   }
-}
-
-String _shortSwapValue(String? value) {
-  if (value == null) return 'null';
-  if (value.length <= 16) return value;
-  return '${value.substring(0, 7)}...${value.substring(value.length - 6)}';
 }

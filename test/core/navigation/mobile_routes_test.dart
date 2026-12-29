@@ -2756,6 +2756,9 @@ class _FakeSwapHardwareSigningService implements SwapHardwareSigningService {
   }
 
   @override
+  String depositTxid(List<int> pcztWithProofsBytes) => 'route-deposit-txid';
+
+  @override
   Future<void> discardPcztDraft({required SwapHardwarePcztDraft draft}) async {}
 
   @override

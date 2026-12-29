@@ -1,6 +1,5 @@
 import '../../../../core/l10n/l10n.dart';
 import '../../../../core/navigation/mobile_sidebar_exit.dart';
-import '../../../../core/navigation/mobile_destinations.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart' show Scaffold;
@@ -32,10 +31,6 @@ import '../swap_review_screen.dart'
         swapReviewFiatTextForAsset,
         swapReviewQuoteExceedsAvailableZec,
         swapReviewWaitLabel;
-import 'mobile_swap_keystone_sign_screen.dart';
-import 'mobile_swap_ledger_sign_screen.dart';
-
-const _keystoneSigningReviewInactiveDelay = Duration(milliseconds: 500);
 
 /// Mobile swap review — hosts the shared review content (a 400 pt
 /// surface that fits the phone; smaller devices scale down) with the
@@ -61,7 +56,6 @@ class _MobileSwapReviewScreenState
   var _startingIntent = false;
   var _startIntentInFlight = false;
   SwapState? _startingReviewSnapshot;
-  var _keystoneSigningReviewInactive = false;
   int _sidebarExitGeneration = 0;
   Timer? _expiryTimer;
   DateTime? _expiryDeadline;
@@ -176,7 +170,6 @@ class _MobileSwapReviewScreenState
         if (!_startingIntent) {
           _startingIntent = true;
           _startingReviewSnapshot = reviewSnapshot;
-          _keystoneSigningReviewInactive = false;
         }
       });
       SwapStartResult? result;
@@ -192,7 +185,6 @@ class _MobileSwapReviewScreenState
         setState(() {
           _startingIntent = false;
           _startingReviewSnapshot = null;
-          _keystoneSigningReviewInactive = false;
         });
         return;
       }
@@ -203,50 +195,6 @@ class _MobileSwapReviewScreenState
         case SwapStartedActivity(:final intentId):
           _openStartedIntent(intentId);
         case SwapStartedHardwareSigning(:final intentId):
-          final pendingIntent = ref
-              .read(swapStateProvider)
-              .pendingHardwareSigningIntent;
-          if (pendingIntent != null && pendingIntent.id == intentId) {
-            final signerKind = ref
-                .read(accountProvider.notifier)
-                .hardwareSignerKindForAccount(pendingIntent.accountUuid ?? '');
-            if (signerKind == HardwareSignerKind.ledger) {
-              final signingResult = await context
-                  .push<MobileSwapLedgerSignSuccess>(
-                    '/swap/ledger-sign',
-                    extra: MobileSwapLedgerSignArgs.fromReview(
-                      intent: pendingIntent,
-                      returnTarget: returnTarget,
-                    ),
-                  );
-              if (mounted && signingResult != null && _isCurrentReview) {
-                _openStartedIntent(intentId);
-              }
-              return;
-            }
-            final signingRoute = context.push<MobileSwapKeystoneSignResult>(
-              '/swap/keystone-sign',
-              extra: MobileSwapKeystoneSignArgs.fromReview(
-                intent: pendingIntent,
-                returnTarget: returnTarget,
-              ),
-            );
-            _scheduleKeystoneSigningReviewInactive();
-            final signingResult = await signingRoute;
-            if (!mounted) return;
-            if (!_isCurrentReview) return;
-            if (signingResult is MobileSwapKeystoneSignSuccess) {
-              _openStartedIntent(intentId);
-            } else {
-              ref
-                  .read(swapStateProvider.notifier)
-                  .clearPendingHardwareSigningIntent(intentId);
-              setState(() {
-                _keystoneSigningReviewInactive = true;
-              });
-            }
-            return;
-          }
           context.pushReplacement(
             swapActivityDetailUri(
               intentId: intentId,
@@ -258,14 +206,8 @@ class _MobileSwapReviewScreenState
     }());
   }
 
-  bool get _isCurrentReview =>
-      mobileVisiblePath(GoRouter.of(context)) ==
-      (widget.payMode ? '/pay/review' : '/swap/review');
-
   void _openStartedIntent(String intentId) {
     // Replace the completed review, leaving its composer below the receipt.
-    // Signing routes return here after saving the broadcast result so they
-    // cannot leave a completed review between the receipt and the composer.
     context.pushReplacement(
       widget.payMode
           ? '/pay/submitted/${Uri.encodeComponent(intentId)}'
@@ -274,16 +216,6 @@ class _MobileSwapReviewScreenState
               returnTarget: SwapActivityReturnTarget.swap,
             ).toString(),
     );
-  }
-
-  void _scheduleKeystoneSigningReviewInactive() {
-    unawaited(() async {
-      await Future<void>.delayed(_keystoneSigningReviewInactiveDelay);
-      if (!mounted || !_startingIntent || _startingReviewSnapshot == null) {
-        return;
-      }
-      setState(() => _keystoneSigningReviewInactive = true);
-    }());
   }
 
   @override
@@ -300,8 +232,6 @@ class _MobileSwapReviewScreenState
         reviewSnapshot.reviewVisible &&
         reviewSnapshot.reviewQuote != null &&
         reviewSnapshot.reviewAddressPlan != null;
-    final inactiveReview =
-        _keystoneSigningReviewInactive && snapshotHasReview && !liveHasReview;
     final swapState = liveHasReview
         ? liveSwapState
         : snapshotHasReview
@@ -441,8 +371,6 @@ class _MobileSwapReviewScreenState
                             ),
                             swapState.statusError?.text(context.l10n),
                             startBlockedReason,
-                            if (inactiveReview)
-                              context.l10n.swapReviewQuoteInactive,
                           ])
                             if (message != null) ...[
                               const SizedBox(height: AppSpacing.s),
@@ -474,9 +402,6 @@ class _MobileSwapReviewScreenState
                         ),
                         startError: swapState.statusError?.text(context.l10n),
                         startBlockedReason: startBlockedReason,
-                        inactiveMessage: inactiveReview
-                            ? context.l10n.swapReviewQuoteInactive
-                            : null,
                         payFiatTextOverride: swapReviewFiatTextForAsset(
                           swapState,
                           quote: quote,
@@ -506,9 +431,7 @@ class _MobileSwapReviewScreenState
                         waitLabel: reviewWait,
                         expired: paymentQuoteExpired,
                         starting:
-                            !inactiveReview &&
-                            (_startingIntent || liveSwapState.startSubmitting),
-                        inactive: inactiveReview,
+                            _startingIntent || liveSwapState.startSubmitting,
                         startBlockedReason: startBlockedReason,
                         onConfirm: _startIntent,
                         onRefreshQuote: _reviewAgain,
@@ -518,9 +441,7 @@ class _MobileSwapReviewScreenState
                         waitLabel: reviewWait,
                         expired: swapState.quoteExpired,
                         starting:
-                            !inactiveReview &&
-                            (_startingIntent || liveSwapState.startSubmitting),
-                        inactive: inactiveReview,
+                            _startingIntent || liveSwapState.startSubmitting,
                         startBlockedReason: startBlockedReason,
                         sendsZec: quote.direction.sendsZec,
                         onReviewAgain: _reviewAgain,

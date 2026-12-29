@@ -318,11 +318,11 @@ void registerSwapActivityPrivacyChecks({required bool mobile}) {
       hardwareAccount: true,
     );
 
-    expect(find.text('0.0037 ZEC'), findsNWidgets(2));
+    expect(find.text('0.0037 ZEC'), findsOneWidget);
 
     await setPrivacy(tester, privacy, true);
 
-    expect(find.text('0.0037 ZEC'), findsNWidgets(2));
+    expect(find.text('0.0037 ZEC'), findsOneWidget);
     expect(find.textContaining('••••••'), findsNothing);
 
     semantics.dispose();

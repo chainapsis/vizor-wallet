@@ -9346,10 +9346,6 @@
   "@payReviewRefreshTheQuote": {
     "description": "Button on the desktop Pay review step when the quote expired."
   },
-  "payReviewReturnToPay": "Return to pay",
-  "@payReviewReturnToPay": {
-    "description": "Button on the mobile Pay review step when the quote is no longer active."
-  },
   "payReviewUnknownAddress": "Unknown address",
   "@payReviewUnknownAddress": {
     "description": "Caption of the recipient row when the address is not a saved contact."
@@ -15748,13 +15744,13 @@
       }
     }
   },
+  "swapDepositNotSentYet": "Not sent yet",
+  "@swapDepositNotSentYet": {
+    "description": "State on the card of a hardware account's ZEC deposit page, before the device signs or after signing was cancelled. Shares its line with the time left."
+  },
   "swapDepositOneTimeAddress": "One-time address",
   "@swapDepositOneTimeAddress": {
     "description": "[security] Row label for the one-time deposit address; it must not be reused."
-  },
-  "swapDepositPrivateGuidance": "Use this wallet to receive refunds.",
-  "@swapDepositPrivateGuidance": {
-    "description": "[security] One short line under the private Swap or Pay deposit countdown. Tell the user to deposit from this wallet so it can find a refund."
   },
   "swapDepositRecoveryHelp": "What if I deposit incorrectly?",
   "@swapDepositRecoveryHelp": {
@@ -15772,6 +15768,10 @@
   "@swapDepositRecoveryTitle": {
     "description": "[security] Title of the incorrect deposit help dialog or sheet."
   },
+  "swapDepositRefunds": "Refunds",
+  "@swapDepositRefunds": {
+    "description": "Label on the same card, beside the one-time refund address label. Appears only when unused ZEC goes to a one-time address."
+  },
   "swapDepositSendOnly": "Send only {symbol} on {chain}",
   "@swapDepositSendOnly": {
     "description": "[security] Warning under the deposit address telling the user to send only this asset on this chain, otherwise funds may be lost; {symbol} is the ticker and {chain} the chain name.",
@@ -15781,6 +15781,16 @@
       },
       "chain": {
         "type": "String"
+      }
+    }
+  },
+  "swapDepositTimeLeft": "{duration} left",
+  "@swapDepositTimeLeft": {
+    "description": "Time left to deposit, in a small pill on the same card. The duration is already localized (2hrs, 42mins or 08:12).",
+    "placeholders": {
+      "duration": {
+        "type": "String",
+        "example": "42mins"
       }
     }
   },
@@ -15794,7 +15804,7 @@
   },
   "swapDepositTitle": "Deposit tokens",
   "@swapDepositTitle": {
-    "description": "Title of the desktop screen showing the one-time deposit address for a swap."
+    "description": "Title of the desktop deposit page for a swap or payment, and of the mobile page where a hardware account signs its ZEC deposit."
   },
   "swapDepositWithin": "Deposit within",
   "@swapDepositWithin": {
@@ -15937,10 +15947,6 @@
   "swapKeystoneBroadcastFailed": "Transaction could not be broadcast.",
   "@swapKeystoneBroadcastFailed": {
     "description": "[security] Error in swap Keystone signing when broadcasting failed."
-  },
-  "swapKeystoneBroadcastingTitle": "Broadcasting ZEC deposit",
-  "@swapKeystoneBroadcastingTitle": {
-    "description": "[security] Title of the swap Keystone signing overlay while the signed ZEC deposit is being broadcast."
   },
   "swapKeystoneFailedTitle": "Keystone signing failed",
   "@swapKeystoneFailedTitle": {
@@ -16317,14 +16323,6 @@
   "swapReviewQuoteHolds": "Quote holds",
   "@swapReviewQuoteHolds": {
     "description": "Row label for how long the quote stays valid on the pay review summary."
-  },
-  "swapReviewQuoteInactive": "This quote is no longer active.",
-  "@swapReviewQuoteInactive": {
-    "description": "Warning on the mobile swap review screen when the quote has expired or been replaced."
-  },
-  "swapReviewReturnToSwap": "Return to swap",
-  "@swapReviewReturnToSwap": {
-    "description": "Primary button on the mobile swap review when the quote is no longer active."
   },
   "swapReviewReviewAgain": "Review again",
   "@swapReviewReviewAgain": {

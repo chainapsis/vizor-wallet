@@ -6762,9 +6762,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get payReviewRefreshTheQuote => '刷新报价';
 
   @override
-  String get payReviewReturnToPay => '返回支付';
-
-  @override
   String get payReviewUnknownAddress => '未知地址';
 
   @override
@@ -11303,10 +11300,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get swapDepositOneTimeAddress => '一次性地址';
+  String get swapDepositNotSentYet => '尚未发送';
 
   @override
-  String get swapDepositPrivateGuidance => '请从此钱包存入，以便接收退款。';
+  String get swapDepositOneTimeAddress => '一次性地址';
 
   @override
   String get swapDepositRecoveryHelp => '如果入金有误？';
@@ -11322,8 +11319,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get swapDepositRecoveryTitle => '入金有误';
 
   @override
+  String get swapDepositRefunds => '退款';
+
+  @override
   String swapDepositSendOnly(String symbol, String chain) {
     return '仅发送 $chain 上的 $symbol';
+  }
+
+  @override
+  String swapDepositTimeLeft(String duration) {
+    return '剩余 $duration';
   }
 
   @override
@@ -11445,9 +11450,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get swapKeystoneBroadcastFailed => '无法广播交易。';
-
-  @override
-  String get swapKeystoneBroadcastingTitle => '正在广播 ZEC 存入';
 
   @override
   String get swapKeystoneFailedTitle => 'Keystone 签名失败';
@@ -11726,12 +11728,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get swapReviewQuoteHolds => '报价有效期';
-
-  @override
-  String get swapReviewQuoteInactive => '此报价已失效。';
-
-  @override
-  String get swapReviewReturnToSwap => '返回兑换';
 
   @override
   String get swapReviewReviewAgain => '重新查看';
