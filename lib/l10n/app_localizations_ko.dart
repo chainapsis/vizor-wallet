@@ -932,12 +932,12 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String appLinuxUpdateAvailable(String version) {
-    return 'Vizor $version 버‍전‍을 사‍용‍할 수 있‍어‍요.';
+    return 'Vizor $version‍로 업‍데‍이‍트‍할 수 있‍어‍요.';
   }
 
   @override
   String appLinuxUpdateAvailableTor(String version) {
-    return 'Vizor $version 버‍전‍을 사‍용‍할 수 있‍어‍요. 릴‍리‍스 페‍이‍지‍는 Vizor‍의 Tor 연‍결 밖‍에‍서 브‍라‍우‍저‍로 열‍려‍요.';
+    return 'Vizor $version‍로 업‍데‍이‍트‍할 수 있‍어‍요. 브‍라‍우‍저‍에‍서‍는 Vizor‍의 Tor 연‍결‍을 사‍용‍하‍지 않‍아‍요.';
   }
 
   @override

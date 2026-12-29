@@ -956,7 +956,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String appLinuxUpdateAvailableTor(String version) {
-    return 'Vizor $version is available. The release page opens in your browser, outside Vizor’s Tor connection.';
+    return 'Vizor $version is available. Your browser won’t use Vizor’s Tor connection.';
   }
 
   @override

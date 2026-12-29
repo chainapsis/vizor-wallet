@@ -1263,9 +1263,9 @@
       }
     }
   },
-  "appLinuxUpdateAvailableTor": "Vizor {version} is available. The release page opens in your browser, outside Vizor’s Tor connection.",
+  "appLinuxUpdateAvailableTor": "Vizor {version} is available. Your browser won’t use Vizor’s Tor connection.",
   "@appLinuxUpdateAvailableTor": {
-    "description": "Snackbar on Linux announcing a new version when Tor is on; warns that the release page opens in the browser outside Tor.",
+    "description": "Linux update snackbar shown when Tor is on. Warns that the external browser does not use Vizor’s Tor connection.",
     "placeholders": {
       "version": {
         "type": "String"

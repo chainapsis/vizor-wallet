@@ -26,7 +26,7 @@ void main() {
     expect(find.byType(UnlockScreen), findsOneWidget);
     expect(find.text('Vizor 1.2.3 is available.'), findsOneWidget);
     expect(find.text('Open in browser'), findsOneWidget);
-    expect(find.textContaining('outside Vizor’s Tor connection'), findsNothing);
+    expect(find.textContaining('Vizor’s Tor connection'), findsNothing);
   });
 
   testWidgets('slow notes keep the browser action and Tor warning available', (
@@ -52,7 +52,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Open in browser'), findsOneWidget);
     expect(
-      find.textContaining('outside Vizor’s Tor connection'),
+      find.textContaining('Your browser won’t use Vizor’s Tor connection.'),
       findsOneWidget,
     );
   });
@@ -92,8 +92,7 @@ void main() {
 
     expect(
       find.text(
-        'Vizor 1.2.3 is available. The release page opens in your browser, '
-        'outside Vizor’s Tor connection.',
+        'Vizor 1.2.3 is available. Your browser won’t use Vizor’s Tor connection.',
       ),
       findsOneWidget,
     );

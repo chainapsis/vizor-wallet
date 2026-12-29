@@ -1743,10 +1743,10 @@ abstract class AppLocalizations {
   /// **'Vizor {version} is available.'**
   String appLinuxUpdateAvailable(String version);
 
-  /// Snackbar on Linux announcing a new version when Tor is on; warns that the release page opens in the browser outside Tor.
+  /// Linux update snackbar shown when Tor is on. Warns that the external browser does not use Vizor’s Tor connection.
   ///
   /// In en, this message translates to:
-  /// **'Vizor {version} is available. The release page opens in your browser, outside Vizor’s Tor connection.'**
+  /// **'Vizor {version} is available. Your browser won’t use Vizor’s Tor connection.'**
   String appLinuxUpdateAvailableTor(String version);
 
   /// Snackbar action on Linux that opens the release page in the user's browser.

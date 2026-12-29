@@ -276,7 +276,7 @@
   "appBackTransaction": "交易",
   "appExitBackHint": "再次返回即可退出",
   "appLinuxUpdateAvailable": "Vizor {version} 已发布。",
-  "appLinuxUpdateAvailableTor": "Vizor {version} 已发布。发布页面将在浏览器中打开，不经过 Vizor 的 Tor 连接。",
+  "appLinuxUpdateAvailableTor": "Vizor {version} 已发布。浏览器不会使用 Vizor 的 Tor 连接。",
   "appLinuxUpdateOpenInBrowser": "在浏览器中打开",
   "appOpenFailedTitle": "无法打开 Vizor",
   "appPrivacyPolicyTitle": "隐私政策",

@@ -904,7 +904,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String appLinuxUpdateAvailableTor(String version) {
-    return 'Vizor $version 已发布。发布页面将在浏览器中打开，不经过 Vizor 的 Tor 连接。';
+    return 'Vizor $version 已发布。浏览器不会使用 Vizor 的 Tor 连接。';
   }
 
   @override
