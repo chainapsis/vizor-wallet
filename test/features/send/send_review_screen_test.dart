@@ -120,6 +120,38 @@ void main() {
     PathProviderPlatform.instance = _FakePathProviderPlatform(tempDir.path);
   });
 
+  testWidgets(
+    'Vault retries automatic selection before opening a signing request',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      final endpoint = _RecoveringEndpoint();
+      await tester.pumpWidget(
+        _harness(
+          _reviewArgs(addressType: 'unified'),
+          bootstrap: _bootstrap(
+            isHardware: true,
+            hardwareSignerKind: HardwareSignerKind.vault,
+            zip32AccountIndex: 0,
+          ),
+          endpoint: endpoint,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm with Vault'));
+      await _flushRealAsync(tester);
+      expect(rustApi.vaultEndpoints, isEmpty);
+      expect(endpoint.attempts, 1);
+      await tester.tap(find.text('Try again'));
+      await _flushRealAsync(tester);
+      expect(endpoint.attempts, 2);
+      expect(rustApi.vaultEndpoints, [
+        ('main', 'https://fallback.example:443'),
+      ]);
+      // The fake then stops inside Rust with a non-retryable failure.
+      expect(find.text('Try again'), findsNothing);
+    },
+  );
+
   for (final type in ['unified', 'tex']) {
     testWidgets('Vault $type preparation uses active fallback', (tester) async {
       await _setDesktopViewport(tester);
@@ -398,7 +430,10 @@ void main() {
       expect(find.byType(AirgappedSigningModal), findsOneWidget);
 
       await tester.tap(
-        find.descendant(of: find.byType(AirgappedSigningModal), matching: find.text('Cancel')),
+        find.descendant(
+          of: find.byType(AirgappedSigningModal),
+          matching: find.text('Cancel'),
+        ),
       );
       await _flushRealAsync(tester);
       await tester.pumpAndSettle();
@@ -4447,6 +4482,18 @@ class _PendingVaultPayment extends Fake implements VaultPayment {
 
   @override
   Future<void> cancel() async => cancels++;
+}
+
+class _RecoveringEndpoint extends _FallbackRoute {
+  int attempts = 0;
+
+  @override
+  Future<RpcEndpointConfig> ensureReady() async {
+    if (++attempts == 1) {
+      throw StateError('No healthy automatic endpoint is available.');
+    }
+    return state.current;
+  }
 }
 
 class _WaitingEndpoint extends _FallbackRoute {

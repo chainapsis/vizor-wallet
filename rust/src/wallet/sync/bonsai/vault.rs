@@ -299,13 +299,82 @@ pub(crate) struct V7Round {
     response: Option<zeroize::Zeroizing<Vec<u8>>>,
 }
 
+fn request_error(failure: WalletFailure) -> String {
+    match failure.code {
+        Some(FailureCode::RetryAfterRecovery) => "vault_request_network_unavailable".into(),
+        Some(FailureCode::PaymentBranchChanged) => "vault_request_branch_changed".into(),
+        Some(FailureCode::PaymentExpired) => super::super::vault_send::EXPIRED_RESPONSE.into(),
+        _ => failure.message,
+    }
+}
+
 impl V7Round {
-    pub(crate) fn prepare(
+    pub(crate) async fn prepare_for_signing(
+        path: &str,
+        url: &str,
+        handle: u64,
+        flow: &str,
+        network: &str,
+        account: &str,
+    ) -> Result<Option<Self>, String> {
+        proposal_locks::require_active_session()?;
+        // Leave the proposal ready across the RPC. An unavailable server
+        // must neither consume the review nor hold a lock during retry.
+        let wallet_network = {
+            let requests = REQUESTS.lock().map_err(error)?;
+            let Some(r) = requests.get(&handle) else {
+                return Ok(None);
+            };
+            Self::require_ready(r, path, flow, network, account)?;
+            r.network
+        };
+        let payment = signing_payment_target(url, wallet_network)
+            .await
+            .map_err(request_error)?;
+        // Recheck ownership after the await, including cancellation or
+        // another signing session having taken the proposal.
+        Self::claim(path, handle, flow, network, account, Some(&payment))?
+            .map(Some)
+            .ok_or_else(|| "Proposal not found".into())
+    }
+
+    fn require_ready(
+        r: &Request,
+        path: &str,
+        flow: &str,
+        network: &str,
+        account: &str,
+    ) -> Result<(), String> {
+        if r.path != path
+            || r.flow != flow
+            || r.state != RequestState::Ready
+            || r.network != keys::parse_network(network)?
+            || r.account != keys::parse_account_uuid(account)?
+            || r.vault.is_none()
+        {
+            return Err("Proposal owner or state mismatch".into());
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn prepare(
         path: &str,
         handle: u64,
         flow: &str,
         network: &str,
         account: &str,
+    ) -> Result<Option<Self>, String> {
+        Self::claim(path, handle, flow, network, account, None)
+    }
+
+    fn claim(
+        path: &str,
+        handle: u64,
+        flow: &str,
+        network: &str,
+        account: &str,
+        payment: Option<&zcash_client_backend::proto::PaymentTarget>,
     ) -> Result<Option<Self>, String> {
         proposal_locks::require_active_session()?;
         let request = {
@@ -313,15 +382,7 @@ impl V7Round {
             let Some(r) = requests.get_mut(&handle) else {
                 return Ok(None);
             };
-            if r.path != path
-                || r.flow != flow
-                || r.state != RequestState::Ready
-                || r.network != keys::parse_network(network)?
-                || r.account != keys::parse_account_uuid(account)?
-                || r.vault.is_none()
-            {
-                return Err("Proposal owner or state mismatch".into());
-            }
+            Self::require_ready(r, path, flow, network, account)?;
             r.state = RequestState::VaultSigning;
             r.clone()
         };
@@ -330,14 +391,18 @@ impl V7Round {
             request,
             response: None,
         };
-        if let Err(e) = round.check(None) {
+        if let Err(e) = round.check(None, payment) {
             discard(handle, flow)?;
             return Err(e);
         }
         Ok(Some(round))
     }
 
-    fn check(&self, reply: Option<&[u8]>) -> Result<&SigningRoundRequest, String> {
+    fn check(
+        &self,
+        reply: Option<&[u8]>,
+        payment: Option<&zcash_client_backend::proto::PaymentTarget>,
+    ) -> Result<&SigningRoundRequest, String> {
         proposal_locks::require_active_session()?;
         let r = &self.request;
         let lock = stored_proposal_lock(self.handle, &r.flow)?;
@@ -375,6 +440,9 @@ impl V7Round {
                 format!("Invalid proposal: {e:?}")
             }
         })?;
+        if let Some(payment) = payment {
+            check_reviewed_payment(&pczt, payment).map_err(request_error)?;
+        }
         signing_checks::inputs(&r.path, r, &pczt)?;
         let request = checked_request(r)?;
         if let Some(reply) = reply {
@@ -411,14 +479,14 @@ impl V7Round {
         if self.response.is_some() {
             return Err("Vault payment already signed".into());
         }
-        self.check(None)?.encode().map_err(error)
+        self.check(None, None)?.encode().map_err(error)
     }
 
     pub(crate) fn accept(&mut self, body: &[u8]) -> Result<(), String> {
         if self.response.is_some() {
             return Err("Vault payment already signed".into());
         }
-        self.check(Some(body))?;
+        self.check(Some(body), None)?;
         self.response = Some(zeroize::Zeroizing::new(body.to_vec()));
         Ok(())
     }
@@ -435,7 +503,7 @@ impl V7Round {
             .response
             .as_ref()
             .ok_or("Vault payment is not fully signed")?;
-        self.check(None)?;
+        self.check(None, None)?;
         let mut claim = claim_in_state(
             &self.request.path,
             self.handle,

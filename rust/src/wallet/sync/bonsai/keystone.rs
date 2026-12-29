@@ -443,16 +443,7 @@ pub(crate) async fn sign_request(
         ready(r)?;
         r.network
     };
-    // The QR leaves the wallet before finish can check the signed reply.
-    let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(url)
-        .await
-        .map_err(|e| WalletFailure::coded(FailureCode::RetryAfterRecovery, error(e)))?;
-    let payment = crate::wallet::sync_engine::fresh_payment_target(&mut client, wallet_network)
-        .await
-        .map_err(|e| WalletFailure::coded(FailureCode::RetryAfterRecovery, error(e)))?;
-    payment
-        .require_device_support()
-        .map_err(|e| WalletFailure::coded(FailureCode::PaymentBranchChanged, error(e)))?;
+    let payment = signing_payment_target(url, wallet_network).await?;
     // Cancellation or another signing session may have consumed the proposal during RPC.
     let r = REQUESTS
         .lock()

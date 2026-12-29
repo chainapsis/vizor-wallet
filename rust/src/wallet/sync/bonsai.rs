@@ -2325,6 +2325,23 @@ fn mark_submitted(conn: &rusqlite::Connection, proposal: Uuid) -> Result<(), Str
     Ok(())
 }
 
+async fn signing_payment_target(
+    url: &str,
+    wallet_network: WalletNetwork,
+) -> Result<zcash_client_backend::proto::PaymentTarget, WalletFailure> {
+    // The QR leaves the wallet before finish can check the signed reply.
+    let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(url)
+        .await
+        .map_err(|e| WalletFailure::coded(FailureCode::RetryAfterRecovery, error(e)))?;
+    let payment = crate::wallet::sync_engine::fresh_payment_target(&mut client, wallet_network)
+        .await
+        .map_err(|e| WalletFailure::coded(FailureCode::RetryAfterRecovery, error(e)))?;
+    payment
+        .require_device_support()
+        .map_err(|e| WalletFailure::coded(FailureCode::PaymentBranchChanged, error(e)))?;
+    Ok(payment)
+}
+
 // A reviewed envelope cannot be rewritten if the live branch or expiry window changed.
 fn check_reviewed_payment(
     reviewed: &Pczt,

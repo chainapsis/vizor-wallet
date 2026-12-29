@@ -56,7 +56,11 @@ Future<SendReviewArgs?> prepareSendStatus(
     open: (profile) async {
       final dbPath = await getWalletDbPath();
       // Automatic stores a placeholder URL. Only the active route can prepare a payment.
-      final ready = await failover.ensureReady();
+      // Automatic discovery can fail before Rust sees the proposal. It is
+      // safe to try selection again because no owner was created.
+      final ready = await failover.ensureReady().onError<Object>(
+        (_, _) => throw _requestNetworkUnavailable,
+      );
       if (ready.networkName != network) {
         throw StateError('Vault account changed');
       }
@@ -76,8 +80,10 @@ Future<SendReviewArgs?> prepareSendStatus(
       : VaultSignedReview(args, network, payment: payment);
 }
 
+const _requestNetworkUnavailable = 'vault_request_network_unavailable';
+
 /// Opens the Vault owner for one signing round at the QR profile the page
-/// picked. It runs once per round; a throw ends the round.
+/// picked. A transient preflight failure leaves the proposal ready to reopen.
 typedef VaultPaymentOpener =
     Future<VaultPayment> Function(VaultRequestQrProfile profile);
 
@@ -141,8 +147,14 @@ Future<VaultPayment?> signWithVault(
   Future<VaultPayment>? pending;
   VaultPayment? payment;
   Future<VaultRoundPlan> prepare(VaultRequestQrProfile profile) async {
-    final owner = payment = await (pending ??= start(profile));
-    return owner.request();
+    try {
+      payment = await (pending ??= start(profile));
+    } catch (error) {
+      // Only a failed preflight, before Rust handed us an owner, can reopen.
+      if (error == _requestNetworkUnavailable) pending = null;
+      rethrow;
+    }
+    return payment!.request();
   }
 
   VaultPayment? signed;
@@ -264,6 +276,8 @@ class _VaultSigningPageState extends State<VaultSigningPage>
   bool _requestTooLarge = false;
   bool _updateRequired = false;
   bool _expired = false;
+  bool _retryableRequest = false;
+  bool _branchChanged = false;
   bool _retryableResponse = false;
   Future<bool>? _retiring;
 
@@ -319,6 +333,9 @@ class _VaultSigningPageState extends State<VaultSigningPage>
           error == VaultRoundTransportError.requestTooLarge;
       _updateRequired = _isUnsupportedVaultRequest(error);
       _expired = error == 'vault_response_expired';
+      _branchChanged = error == 'vault_request_branch_changed';
+      _retryableRequest =
+          _transport == null && error == _requestNetworkUnavailable;
       _retryableResponse = false;
       _fail();
     }
@@ -442,6 +459,15 @@ class _VaultSigningPageState extends State<VaultSigningPage>
       _retryableResponse = true;
       _fail();
     }
+  }
+
+  Future<void> _retryRequest() async {
+    if (!_failed || !_retryableRequest || _closed || !widget.valid()) return;
+    setState(() {
+      _failed = false;
+      _retryableRequest = false;
+    });
+    await _prepare();
   }
 
   Future<void> _retryScan() async {
@@ -622,7 +648,10 @@ class _VaultSigningPageState extends State<VaultSigningPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!isVaultSigningOwnerRetained(state)) {
-      setState(() => _retryableResponse = false);
+      setState(() {
+        _retryableRequest = false;
+        _retryableResponse = false;
+      });
       _fail();
       return;
     }
@@ -683,8 +712,14 @@ class _VaultSigningPageState extends State<VaultSigningPage>
 
     final error = _cleanupFailed
         ? l.vaultCameraCleanupFailedCloseAndReopenVizor
+        : _retryableRequest
+        ? l.sendErrorNetwork
+        : _branchChanged
+        ? l.sendLedgerExpiredMessage
         : _expired
-        ? l.vaultResponseExpired
+        ? _scanning
+              ? l.vaultResponseExpired
+              : l.commonSigningExpired
         : _requestTooLarge
         ? l.vaultPaymentRequestTooLarge
         : _updateRequired
@@ -697,12 +732,13 @@ class _VaultSigningPageState extends State<VaultSigningPage>
         : l.vaultCameraPermissionHint;
     final Widget content;
     if (_failed) {
-      // Keep Back to review in the footer for camera failures. Only a
-      // retryable QR response uses the desktop footer for Try again.
-      final footerRetry = !mobile && failure == null && _retryableResponse;
-      final retryAction = _retryableResponse
+      // Camera failures keep Back to review in the footer.
+      final canRetry = _retryableRequest || _retryableResponse;
+      final footerRetry = !mobile && failure == null && canRetry;
+      final retryAction = canRetry
           ? AppButton(
-              onPressed: () => unawaited(_retryScan()),
+              onPressed: () =>
+                  unawaited(_retryableRequest ? _retryRequest() : _retryScan()),
               variant: footerRetry
                   ? AppButtonVariant.primary
                   : AppButtonVariant.secondary,
@@ -725,7 +761,7 @@ class _VaultSigningPageState extends State<VaultSigningPage>
             : _requestTooLarge
             ? l.vaultPaymentRequestTooLargeTitle
             : failure?.title(l) ??
-                  (footerRetry
+                  (footerRetry && !_retryableRequest
                       ? l.vaultDesktopResponseTitle
                       : _scanning
                       ? l.vaultScanTheSignedResponse
