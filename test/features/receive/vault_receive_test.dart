@@ -489,6 +489,12 @@ void main() {
         await _settle(tester);
         expect(shared.last, address);
       } else {
+        expect(
+          find.text(
+            pq ? 'About post-quantum vault' : 'About Transparent address',
+          ),
+          findsOneWidget,
+        );
         await tester.tap(
           find.byKey(const ValueKey('receive_share_address_button')),
         );

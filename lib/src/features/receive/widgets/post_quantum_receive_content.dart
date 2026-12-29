@@ -284,7 +284,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
                 : quantumSafe
                 ? l.poolQuantumSafe
                 : l.poolTransparent,
-            quantumSafe: quantumSafe,
+            quantumSafe: pq,
             onShare: onShare,
             onRequest: onRequest!,
             onAbout: onAbout,

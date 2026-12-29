@@ -748,7 +748,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                         ? null
                         : _shareSelectedAddress,
                     onRequest: _openRequest,
-                    onAbout: () => quantumSafe
+                    onAbout: () => !isShielded && quantumSafe
                         ? unawaited(context.push(kQuantumSafeHowItWorksRoute))
                         : _showAddressInfo(_selectedType),
                   ),

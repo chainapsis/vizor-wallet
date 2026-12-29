@@ -1499,6 +1499,36 @@ void main() {
     });
   }
 
+  testWidgets('About follows the Shielded tab when Post-quantum is available', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1512, 982));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _receiveHarness(
+        extraOverrides: [
+          postQuantumActiveProvider.overrideWithValue(true),
+          quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    // The hidden Post-quantum card keeps loading, so nothing here can settle.
+    await tester.tap(find.byKey(const ValueKey('receive_options')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text(testL10n.receiveAboutPostQuantumVault), findsNothing);
+    await tester.tap(find.text('About Shielded address'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.byKey(const ValueKey('receive_shielded_info_modal')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('opens the request modal on the selected pool address', (
     tester,
   ) async {
