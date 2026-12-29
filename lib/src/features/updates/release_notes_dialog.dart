@@ -94,7 +94,6 @@ class ReleaseNotesDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final l10n = context.l10n;
-    void close() => Navigator.of(context).pop();
     return Dialog(
       backgroundColor: colors.background.ground,
       shape: appModalShape(BorderRadius.circular(AppRadii.large)),
@@ -140,15 +139,6 @@ class ReleaseNotesDialog extends StatelessWidget {
                       ],
                     ),
                   ),
-                  IconButton(
-                    tooltip: l10n.commonClose,
-                    onPressed: close,
-                    style: IconButton.styleFrom(
-                      backgroundColor: colors.background.neutralSubtleOpacity,
-                      minimumSize: const Size.square(32),
-                    ),
-                    icon: AppIcon(AppIcons.cross, color: colors.icon.regular),
-                  ),
                 ],
               ),
             ),
@@ -178,7 +168,7 @@ class ReleaseNotesDialog extends StatelessWidget {
               child: Align(
                 alignment: Alignment.centerRight,
                 child: AppButton(
-                  onPressed: close,
+                  onPressed: () => Navigator.of(context).pop(),
                   minWidth: 100,
                   size: AppButtonSize.mediumLarge,
                   child: Text(l10n.commonClose),

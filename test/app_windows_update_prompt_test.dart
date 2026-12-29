@@ -192,7 +192,8 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('What’s new'), findsNothing);
-        await tester.tap(find.byTooltip('Close'));
+        expect(find.byTooltip('Close'), findsNothing);
+        await tester.tap(find.widgetWithText(AppButton, 'Close'));
         await tester.pumpAndSettle();
         expect(find.byType(ReleaseNotesDialog), findsNothing);
         expect(find.text('What’s new'), findsOneWidget);
