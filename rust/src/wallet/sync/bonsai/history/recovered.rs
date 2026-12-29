@@ -1,7 +1,7 @@
 //! Restore the public recipient of an Ironwood-funded payment without querying
 //! an address service. Unknown or mixed-account effects remain ordinary history.
 use super::*;
-use zcash_primitives::transaction::v7::PqTxOut;
+use zcash_primitives::transaction::v7::{Envelope, PqTxOut};
 
 pub(super) struct Payment {
     pub txid: String,
@@ -104,19 +104,18 @@ pub(super) fn payments(
 }
 
 /// The withdrawals that moved the account's Sapling notes to its own Quantum-Safe address, the
-/// only way out of that pool from NU9 on.
+/// only way out of that pool from NU9 on. Nothing else can fund one.
 fn sapling_moves(
     conn: &rusqlite::Connection,
     account: AccountUuid,
 ) -> Result<Vec<Payment>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT t.txid,t.raw,COALESCE(t.mined_height,0),SUM(n.value) FROM transactions t
+            "SELECT DISTINCT t.txid,t.raw,COALESCE(t.mined_height,0) FROM transactions t
              JOIN sapling_received_note_spends s ON s.transaction_id=t.id_tx
              JOIN sapling_received_notes n ON n.id=s.sapling_received_note_id
              JOIN accounts a ON a.id=n.account_id
-             WHERE a.uuid=?1 AND substr(t.raw,1,4)=X'07000080'
-             GROUP BY t.id_tx",
+             WHERE a.uuid=?1 AND substr(t.raw,1,4)=X'07000080'",
         )
         .map_err(error)?;
     let mut rows = stmt.query([account.expose_uuid()]).map_err(error)?;
@@ -124,33 +123,27 @@ fn sapling_moves(
     while let Some(row) = rows.next().map_err(error)? {
         let (txid, raw): (Vec<u8>, Vec<u8>) =
             (row.get(0).map_err(error)?, row.get(1).map_err(error)?);
-        let spent: u64 = row.get(3).map_err(error)?;
-        let Ok(tx) = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu9)
+        // `Transaction::read` refuses withdrawals.
+        let Ok(tx) = Envelope::read(raw.as_slice())
+            .map_err(error)
+            .and_then(|tx| Transaction::from_v7_envelope_with_pq_shielded(tx).map_err(error))
         else {
             continue;
         };
-        // Before NU9 a Sapling note leaves in an ordinary Sapling bundle. Other funds would
-        // make the fee unknown.
-        let (None, None, Some(pq)) = (
-            tx.sapling_bundle(),
-            tx.transparent_bundle(),
-            tx.pq_parts().filter(|pq| pq.inputs().is_empty()),
-        ) else {
+        let (Some(withdrawal), Some(pq)) = (tx.sapling_withdrawal(), tx.pq_parts()) else {
             continue;
         };
         let (amount, owned_amount, outputs) = paid(conn, account, pq.outputs())?;
-        let Some(fee) = spent.checked_sub(amount) else {
-            continue;
-        };
-        if amount == 0 || owned_amount != amount {
+        if owned_amount != amount {
             continue;
         }
+        let spent = u64::try_from(withdrawal.statement().balance).map_err(error)?;
         result.push(Payment {
             txid: hex::encode(txid),
             height: row.get(2).map_err(error)?,
             expiry: u64::from(u32::from(tx.expiry_height())),
             amount,
-            fee,
+            fee: spent.checked_sub(amount).ok_or("Sapling move overflow")?,
             owned: true,
             source: "sapling".into(),
             outputs,

@@ -624,10 +624,7 @@ mod source_tests {
     /// even before its first PQ scan. A payment to anyone else isn't.
     #[test]
     fn sapling_notes_paid_to_the_own_vault_are_a_deposit() {
-        use zcash_primitives::transaction::{
-            v7::{PqParts, PqTxOut, V7Fields},
-            Authorized, TransactionData,
-        };
+        use zcash_primitives::transaction::v7::{sapling_withdrawal::Effects, Header, PqTxOut};
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE accounts(id INTEGER,uuid BLOB);
@@ -645,26 +642,25 @@ mod source_tests {
         let id = keys::parse_account_uuid(&Uuid::new_v4().to_string()).unwrap();
         conn.execute("INSERT INTO accounts VALUES(1,?1)", [id.expose_uuid()])
             .unwrap();
-        let tx = TransactionData::<Authorized>::from_parts_v7_with_pq(
-            zcash_protocol::consensus::BranchId::Nu8,
-            0,
-            0.into(),
-            None,
-            None,
-            None,
-            None,
-            V7Fields::default(),
-            Some(PqParts::from_parts(
-                vec![],
-                vec![PqTxOut::new(
-                    Zatoshis::const_from_u64(62_944_000),
-                    transparent::pq::ParameterSet::Bonsai,
-                    [5; 32],
-                )],
-            )),
+        let tx = Effects::new(
+            Header {
+                consensus_branch_id: zcash_protocol::consensus::BranchId::Nu9.into(),
+                expiry_height: 0,
+            },
+            orchard::ClosedPoolStatement {
+                root: [1; 32],
+                nullifiers: [[2; 32], [3; 32]],
+                balance: 63_000_000,
+            },
+            PqTxOut::new(
+                Zatoshis::const_from_u64(62_944_000),
+                transparent::pq::ParameterSet::Bonsai,
+                [5; 32],
+            ),
+            Zatoshis::const_from_u64(56_000),
         )
         .unwrap()
-        .freeze()
+        .authorize(vec![1])
         .unwrap();
         let mut raw = Vec::new();
         tx.write(&mut raw).unwrap();
