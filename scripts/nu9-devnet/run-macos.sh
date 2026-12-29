@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
-# Builds Vizor for the shared NU9 test network, a private fork of Testnet, and opens it with
-# storage of its own.
+# Builds Vizor for the shared NU9 test network, a private fork of Testnet, as an unsigned macOS
+# debug app, and opens it with storage of its own.
 # NU9_TEST_WALLETS, the network's wallets.json, adds its funded wallets to the import screen.
-# NU9_QR_BRIDGE, a folder, carries QR codes to and from the stand-in Keystone of keystone.sh.
+# NU9_QR_BRIDGE, a folder, carries QR codes to and from the Keystone simulator.
 # Arguments go to the Flutter build.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 BUNDLE_ID="${NU9_BUNDLE_ID:-dev.adamtucker.vizor.nu9}"
+SYMROOT="$PWD/build/nu9_devnet"
+APP="$SYMROOT/Debug/Vizor.app"
+
+free_gib=$(df -g /System/Volumes/Data | awk 'NR == 2 { print $4 }')
+if [ "$free_gib" -lt 30 ]; then
+  echo "Only ${free_gib} GiB free on /System/Volumes/Data; the build needs about 30." >&2
+  exit 1
+fi
 
 if [ -n "${NU9_TEST_WALLETS:-}" ]; then
   support="$HOME/Library/Application Support/$BUNDLE_ID"
@@ -26,6 +34,36 @@ if [ -n "${NU9_QR_BRIDGE:-}" ]; then
   set -- --dart-define=VIZOR_E2E_QR_BRIDGE_DIR="$NU9_QR_BRIDGE" "$@"
 fi
 
-exec scripts/run-unsigned-macos.sh lib/main.dart "$BUNDLE_ID" nu9_devnet \
+fvm flutter build macos --debug --config-only -t lib/main.dart \
   --dart-define=ZCASH_DEFAULT_NETWORK=test \
   --dart-define=ZCASH_TESTNET_NU9_ACTIVATION_HEIGHT=4795153 "$@"
+
+xcodebuild \
+  -workspace macos/Runner.xcworkspace \
+  -scheme Runner \
+  -configuration Debug \
+  -destination 'platform=macOS' \
+  SYMROOT="$SYMROOT" \
+  ONLY_ACTIVE_ARCH=YES \
+  CODE_SIGNING_ALLOWED=NO \
+  PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
+  build
+
+# A Mac with no camera of its own, like a Mac Studio, can scan a device's
+# replies with an iPhone as its Continuity Camera. macOS shows that camera only
+# to apps that ask for it.
+plutil -replace NSCameraUseContinuityCameraDeviceType -bool YES "$APP/Contents/Info.plist"
+
+pkill -f "$APP/Contents/MacOS/Vizor" || true
+sleep 1
+if [ -n "${SSH_CONNECTION:-}" ]; then
+  # Over SSH, `open` starts the app outside the desktop session. Terminal
+  # runs the open inside it instead.
+  launcher="$SYMROOT/open.command"
+  printf '#!/bin/sh\nopen -F -n "%s"\n' "$APP" > "$launcher"
+  chmod +x "$launcher"
+  open -a Terminal "$launcher"
+else
+  open -F -n "$APP"
+fi
+echo "Opened $APP ($BUNDLE_ID)"

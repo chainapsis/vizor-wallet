@@ -9,13 +9,7 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 # files with rustdoc on every `cargo test`.
 doctest = false
 
-# The key switch and its demo share this manifest's [patch.crates-io] pins and lockfile.
-[workspace]
-members = ["hw_demo", "key_switch"]
-exclude = ["examples"]
-
 [dependencies]
-hw_demo = { path = "hw_demo", optional = true }
 vizor-vault-core = { git = "https://github.com/chainapsis/vizor-vault.git", rev = "e97868ad17393bc47cd06e9432d05b66a5a9beb6" }
 vizor-vault-protocol = { git = "https://github.com/chainapsis/vizor-vault.git", rev = "e97868ad17393bc47cd06e9432d05b66a5a9beb6" }
 postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
@@ -341,8 +335,6 @@ debug = "line-tables-only"
 
 [features]
 default = ["bonsai-hardware"]
-# The hardware-wallet key switch demo (rust/hw_demo). Off in every shipped build.
-hw-demo = ["dep:hw_demo"]
 bonsai-hardware = ["bonsai-regtest", "dep:blake2s_simd"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3", "dep:postcard"]
 # Opt-in gate for `#[ignore]`d live-chain regtest integration binaries so normal
