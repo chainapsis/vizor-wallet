@@ -35,6 +35,7 @@ void registerSwapActivityPrivacyChecks({required bool mobile}) {
     WidgetTester tester,
     SwapIntent intent, {
     bool hardwareAccount = false,
+    bool saved = true,
   }) async {
     tester.view
       ..physicalSize = size
@@ -45,7 +46,9 @@ void registerSwapActivityPrivacyChecks({required bool mobile}) {
       ProviderScope(
         overrides: [
           privacyModeProvider.overrideWith(() => privacy),
-          swapStateProvider.overrideWith(() => _StaticSwapNotifier(intent)),
+          swapStateProvider.overrideWith(
+            () => _StaticSwapNotifier(intent, saved: saved),
+          ),
           accountProvider.overrideWith(
             () => _Accounts(hardware: hardwareAccount),
           ),
@@ -297,25 +300,48 @@ void registerSwapActivityPrivacyChecks({required bool mobile}) {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  final hardwareDeposit = SwapIntent(
+    id: 'privacy-hardware-deposit',
+    pair: 'ZEC -> USDC',
+    sellAmount: '0.0037 ZEC',
+    receiveEstimate: '0.26 USDC',
+    provider: 'NEAR Intents',
+    status: SwapIntentStatus.awaitingDeposit,
+    nextAction: 'Sign the ZEC deposit',
+    direction: SwapDirection.zecToExternal,
+    externalAsset: SwapAsset.usdc,
+    depositAddress: 't1hardwaredeposit',
+    depositDeadline: _deadline,
+    accountUuid: 'account-1',
+  );
+
+  testWidgets(
+    'a saved hardware order that cannot be signed masks its amounts',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final privacy = await pump(
+        tester,
+        hardwareDeposit,
+        hardwareAccount: true,
+      );
+      _expectShown(['0.0037', '0.26']);
+
+      await setPrivacy(tester, privacy, true);
+
+      _expectHidden(['0.0037', '0.26']);
+      _expectNoDenominationMix();
+      semantics.dispose();
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('hardware ZEC deposit page shows the ZEC amount', (tester) async {
     final semantics = tester.ensureSemantics();
     final privacy = await pump(
       tester,
-      SwapIntent(
-        id: 'privacy-hardware-deposit',
-        pair: 'ZEC -> USDC',
-        sellAmount: '0.0037 ZEC',
-        receiveEstimate: '0.26 USDC',
-        provider: 'NEAR Intents',
-        status: SwapIntentStatus.awaitingDeposit,
-        nextAction: 'Sign the ZEC deposit',
-        direction: SwapDirection.zecToExternal,
-        externalAsset: SwapAsset.usdc,
-        depositAddress: 't1hardwaredeposit',
-        depositDeadline: _deadline,
-        accountUuid: 'account-1',
-      ),
+      hardwareDeposit,
       hardwareAccount: true,
+      saved: false,
     );
 
     expect(find.text('0.0037 ZEC'), findsOneWidget);
@@ -451,9 +477,12 @@ class _Privacy extends PrivacyModeNotifier {
 }
 
 class _StaticSwapNotifier extends SwapNotifier {
-  _StaticSwapNotifier(this.intent);
+  _StaticSwapNotifier(this.intent, {required this.saved});
 
   final SwapIntent intent;
+
+  /// Whether Activity holds the order, or only memory until it is signed.
+  final bool saved;
 
   @override
   SwapState build() => SwapState(
@@ -463,7 +492,8 @@ class _StaticSwapNotifier extends SwapNotifier {
     destinationText: '',
     externalAsset: SwapAsset.usdc,
     reviewVisible: false,
-    intents: [intent],
+    intents: [if (saved) intent],
+    pendingHardwareSigningIntent: saved ? null : intent,
     payMode: intent.payMode,
   );
 }

@@ -1107,6 +1107,10 @@ class _SwapActivityFlowContent extends StatelessWidget {
       mobile: layout == SwapActivityDetailLayout.mobile,
       onDepositDeadline: onDepositDeadline,
       onShowRecipientAddress: onShowPayRecipientAddress,
+      // The amount to check on the device shows in privacy mode too. A saved
+      // order can't be signed, so it is a record (docs/privacy-mode.md).
+      privacyModeEnabled:
+          privacyModeEnabled && onSignZecDeposit == null && !depositSending,
     );
     final primaryContent = switch (intent.status) {
       _
@@ -1241,6 +1245,7 @@ class _ZecDepositCardForIntent extends ConsumerWidget {
     required this.mobile,
     required this.onDepositDeadline,
     required this.onShowRecipientAddress,
+    required this.privacyModeEnabled,
   });
 
   final SwapState state;
@@ -1250,6 +1255,7 @@ class _ZecDepositCardForIntent extends ConsumerWidget {
   final VoidCallback? onDepositDeadline;
   final void Function(String address, AddressBookContact? contact)?
   onShowRecipientAddress;
+  final bool privacyModeEnabled;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1257,13 +1263,12 @@ class _ZecDepositCardForIntent extends ConsumerWidget {
     final contacts =
         ref.watch(addressBookProvider).value?.contacts ??
         const <AddressBookContact>[];
-    // The amount to check on the device shows in privacy mode too
-    // (docs/privacy-mode.md).
     final presentation = swapActivityStatusPresentationForIntent(
       l10n,
       state,
       intent,
       addressBookContacts: contacts,
+      privacyModeEnabled: privacyModeEnabled,
     );
     final asset = presentation.receiveAsset;
     final recipient = mobileSwapStatusRecipientFullAddress(intent);
