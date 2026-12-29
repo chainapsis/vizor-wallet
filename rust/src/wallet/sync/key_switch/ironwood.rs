@@ -6,6 +6,7 @@ use zcash_client_backend::{
     proto::recovery::{block::Selector, recovery_client::RecoveryClient, Block},
     recovery::zakura_recovery_tree::{Pool, RecoveryFrontier, TreeState},
 };
+use zcash_client_sqlite::error::SqliteClientError;
 
 use super::WalletDatabase;
 use crate::wallet::{
@@ -78,40 +79,42 @@ pub(super) async fn output_anchor(
     db: &WalletDatabase,
     channel: Channel,
     network: &str,
-) -> Result<TreeState, String> {
+) -> Result<TreeState, TreeError<SqliteClientError>> {
     let tip = || {
         db.get_max_height_hash()
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| "No scanned block".to_string())
+            .map_err(TreeError::Wallet)?
+            .ok_or(TreeError::Behind)
     };
     let (height, hash) = tip()?;
     let response = RecoveryClient::new(channel)
         .get_recovery_tree_state(Block {
             selector: Some(Selector::Hash(hash.0.to_vec())),
         })
-        .await
-        .map_err(|e| format!("Read Ironwood root: {}", e.code()))?
+        .await?
         .into_inner();
     if response.network != network
         || response.height != u32::from(height)
         || response.hash != hash.0
-        || tip()? != (height, hash)
     {
-        return Err("Ironwood root does not match the scanned tip".into());
+        return Err(TreeError::Invalid);
     }
-    let state = response.ironwood.ok_or("Missing Ironwood tree")?;
-    let frontier = RecoveryFrontier::from_bytes(Pool::Ironwood, &state.frontier)
-        .ok_or("Invalid Ironwood frontier")?;
-    let root = frontier.root().ok_or("Empty Ironwood tree")?;
+    // Another wallet connection may have scanned a block during the request.
+    if tip()? != (height, hash) {
+        return Err(TreeError::Behind);
+    }
+    let state = response.ironwood.ok_or(TreeError::Behind)?;
+    let frontier =
+        RecoveryFrontier::from_bytes(Pool::Ironwood, &state.frontier).ok_or(TreeError::Invalid)?;
+    let root = frontier.root().ok_or(TreeError::Invalid)?;
     let size = db
         .block_metadata(height)
-        .map_err(|e| e.to_string())?
+        .map_err(TreeError::Wallet)?
         .and_then(|block| block.ironwood_tree_size());
     if frontier.notes() != state.notes
         || state.root.as_deref() != Some(root.as_slice())
         || size.is_some_and(|s| u64::from(s) != state.notes)
     {
-        return Err("Ironwood tree failed verification".into());
+        return Err(TreeError::Invalid);
     }
     Ok(TreeState {
         height: height.into(),

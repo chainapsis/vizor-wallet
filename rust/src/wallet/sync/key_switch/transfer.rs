@@ -1,6 +1,7 @@
 //! One reserved key switch or payment, from its notes to a stored transaction.
 
 use std::{
+    cell::Cell,
     future::{poll_fn, Future},
     pin::pin,
     sync::Arc,
@@ -54,8 +55,9 @@ use ::key_switch::{
 };
 
 use super::super::{
-    finish_stored_proposal, open_wallet_db, open_wallet_db_for_read, proposal_locks,
-    reserve_proposal_inputs,
+    finish_stored_proposal,
+    hardware_authority::CATCH_UP_WAIT,
+    open_wallet_db, open_wallet_db_for_read, proposal_locks, reserve_proposal_inputs,
     send::{
         broadcast_created_transactions, ensure_send_outside_upgrade_edge, live_context,
         send_proposal_lock_expiry, ExecuteProposalResult,
@@ -77,8 +79,8 @@ use crate::wallet::{
     sync_engine::{enhancement::RecoveryTransport, open_lwd_transport},
 };
 
-/// How often an update of a note tree starts again when the server and the wallet don't
-/// have the same newest block yet.
+/// How often work on a note tree runs when a new block or another writer gets in its way.
+/// A server that is behind the wallet, or ahead of it, has [`CATCH_UP_WAIT`] instead.
 pub(super) const TREE_ATTEMPTS: u32 = 5;
 
 /// The longest that a tree update waits for other writers before one of its own writes.
@@ -388,6 +390,8 @@ pub(super) struct Trees<'a> {
     recovery: ironwood::Recovery,
     server: Ztreamer<'a>,
     channel: Channel,
+    /// Since when the server and the wallet don't have the same newest block.
+    apart_since: Cell<Option<tokio::time::Instant>>,
 }
 
 impl Trees<'_> {
@@ -404,7 +408,21 @@ impl Trees<'_> {
             recovery: ironwood::recovery(network, selected_server_base()),
             server: Ztreamer::new(channel.clone(), name, RootTrust::TrustedEndpoint),
             channel,
+            apart_since: Cell::new(None),
         }
+    }
+
+    /// Waits a second for the server and the wallet to have the same newest block, or returns
+    /// false if they have been apart for [`CATCH_UP_WAIT`]. Right after a block, the servers
+    /// take some seconds to publish its trees, and the wallet to scan it.
+    async fn wait_for_block(&self) -> bool {
+        let since = (self.apart_since.get()).unwrap_or_else(tokio::time::Instant::now);
+        self.apart_since.set(Some(since));
+        let waits = since.elapsed() < CATCH_UP_WAIT;
+        if waits {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        waits
     }
 
     /// The newest anchor of `pool`'s tree, and the path of each of `notes` to it.
@@ -445,11 +463,18 @@ impl Trees<'_> {
     /// Sapling and Orchard trees stopped growing at NU9. Runs on a thread that may block.
     pub(super) fn newest(&self, db: &mut WalletDatabase, pool: Pool) -> Result<TreeState, String> {
         if pool == Pool::Ironwood && self.recovery != ironwood::Recovery::Compact {
-            return Handle::current().block_on(ironwood::output_anchor(
-                db,
-                self.channel.clone(),
-                self.name,
-            ));
+            return Handle::current().block_on(async {
+                loop {
+                    match ironwood::output_anchor(db, self.channel.clone(), self.name).await {
+                        Ok(anchor) => {
+                            self.apart_since.set(None);
+                            return Ok(anchor);
+                        }
+                        Err(TreeError::Behind) if self.wait_for_block().await => {}
+                        Err(error) => return Err(format!("Read Ironwood root: {error}")),
+                    }
+                }
+            });
         }
         Handle::current()
             .block_on(self.update(db, pool, None))
@@ -484,6 +509,7 @@ impl Trees<'_> {
                 proposal_locks::require_active_session()?;
                 recovery = &ironwood::Recovery::Compact;
                 attempt = 1;
+                self.apart_since.set(None);
             }
             let updated = write_between_waits(async {
                 match (pool, recovery) {
@@ -508,11 +534,16 @@ impl Trees<'_> {
             .await;
             match updated {
                 Ok(tree) => {
+                    self.apart_since.set(None);
                     return Ok((
                         tree.ok_or("The note tree is empty")?,
                         matches!(recovery, ironwood::Recovery::Private(_)),
-                    ))
+                    ));
                 }
+                // The private server is also unavailable while it publishes a new block.
+                Err(error)
+                    if (matches!(error, TreeError::Behind) || ironwood::unavailable(&error))
+                        && self.wait_for_block().await => {}
                 Err(error)
                     if matches!(recovery, ironwood::Recovery::Private(_))
                         && ironwood::unavailable(&error)
@@ -520,9 +551,7 @@ impl Trees<'_> {
                 {
                     recovery = &ironwood::Recovery::Unavailable;
                 }
-                Err(TreeError::Behind | TreeError::Wallet(_) | TreeError::Compact(_))
-                    if attempt < TREE_ATTEMPTS =>
-                {
+                Err(TreeError::Wallet(_) | TreeError::Compact(_)) if attempt < TREE_ATTEMPTS => {
                     attempt += 1;
                     tokio::time::sleep(Duration::from_secs(1)).await;
                 }
@@ -863,6 +892,17 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_new_block_has_the_whole_catch_up_time_once() {
+        let server = tonic::transport::Endpoint::from_static("http://127.0.0.1:1").connect_lazy();
+        let trees = Trees::new(WalletNetwork::Regtest, server);
+        let start = tokio::time::Instant::now();
+        while trees.wait_for_block().await {}
+        assert_eq!(start.elapsed(), CATCH_UP_WAIT);
+        // A caller that starts the whole transaction again doesn't get the time again.
+        assert!(!trees.wait_for_block().await);
     }
 
     #[tokio::test]
