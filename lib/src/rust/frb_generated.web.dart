@@ -622,6 +622,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   VaultAccountExport dco_decode_box_autoadd_vault_account_export(dynamic raw);
 
   @protected
+  VaultAccountMatch dco_decode_box_autoadd_vault_account_match(dynamic raw);
+
+  @protected
   VaultHomeBalance dco_decode_box_autoadd_vault_home_balance(dynamic raw);
 
   @protected
@@ -1433,6 +1436,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  VaultAccountMatch? dco_decode_opt_box_autoadd_vault_account_match(
+    dynamic raw,
+  );
+
+  @protected
   VaultHomeBalance? dco_decode_opt_box_autoadd_vault_home_balance(dynamic raw);
 
   @protected
@@ -1750,6 +1758,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VaultAccountExport dco_decode_vault_account_export(dynamic raw);
+
+  @protected
+  VaultAccountMatch dco_decode_vault_account_match(dynamic raw);
 
   @protected
   VaultAccountScanResult dco_decode_vault_account_scan_result(dynamic raw);
@@ -2521,6 +2532,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VaultAccountExport sse_decode_box_autoadd_vault_account_export(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultAccountMatch sse_decode_box_autoadd_vault_account_match(
     SseDeserializer deserializer,
   );
 
@@ -3560,6 +3576,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  VaultAccountMatch? sse_decode_opt_box_autoadd_vault_account_match(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   VaultHomeBalance? sse_decode_opt_box_autoadd_vault_home_balance(
     SseDeserializer deserializer,
   );
@@ -3965,6 +3986,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VaultAccountExport sse_decode_vault_account_export(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultAccountMatch sse_decode_vault_account_match(
     SseDeserializer deserializer,
   );
 
@@ -4925,6 +4951,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_vault_account_export(
     VaultAccountExport self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_vault_account_match(
+    VaultAccountMatch self,
     SseSerializer serializer,
   );
 
@@ -6180,6 +6212,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_vault_account_match(
+    VaultAccountMatch? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_vault_home_balance(
     VaultHomeBalance? self,
     SseSerializer serializer,
@@ -6683,6 +6721,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_vault_account_export(
     VaultAccountExport self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_vault_account_match(
+    VaultAccountMatch self,
     SseSerializer serializer,
   );
 

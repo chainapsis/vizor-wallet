@@ -25,25 +25,6 @@ final linuxUpdateSupportedProvider = Provider<bool>(
       defaultTargetPlatform == TargetPlatform.linux,
 );
 
-/// Whether the process-wide route already matches the user's privacy setting.
-///
-/// A check started while Tor is bootstrapping or failed cannot reach the feed
-/// and must not fall back to clearnet, so it is skipped until the route
-/// settles. The native-updater availability flag is deliberately not part of
-/// this gate: Linux has no native updater to pause, and the release feed is a
-/// plain request over whichever route is active.
-final linuxUpdateRouteReadyProvider = Provider<bool>((ref) {
-  return ref.watch(
-    networkPrivacyProvider.select(
-      (state) => switch (state.status) {
-        NetworkPrivacyConnectionStatus.off => !state.torEnabled,
-        NetworkPrivacyConnectionStatus.connected => state.torEnabled,
-        _ => false,
-      },
-    ),
-  );
-});
-
 /// Seam for the feed request so the route gating can be exercised without a
 /// network stack.
 final linuxUpdateCheckProvider = Provider<LinuxUpdateCheck>(
@@ -61,7 +42,9 @@ final linuxUpdateProvider = FutureProvider<LinuxUpdateInfo?>((ref) async {
   if (!ref.watch(linuxUpdateSupportedProvider)) return null;
   // Watched, not read: the one-shot check would otherwise be lost for the rest
   // of the session when it lands while the route is unusable.
-  if (!ref.watch(linuxUpdateRouteReadyProvider)) return null;
+  if (!ref.watch(networkPrivacyProvider.select((s) => s.hasSettledRoute))) {
+    return null;
+  }
 
   return ref.read(linuxUpdateCheckProvider)();
 });

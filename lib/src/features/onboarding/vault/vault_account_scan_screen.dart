@@ -17,6 +17,7 @@ import 'vault_desktop_widgets.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/sync_provider.dart';
+import '../../../rust/api/vault.dart' show VaultAccountMatch;
 import '../../../services/camera_permission_settings.dart';
 import '../../hardware_wallet/services/vault_signing_lifecycle.dart';
 import '../../address_scan/widgets/address_qr_scan_modal.dart'
@@ -48,7 +49,7 @@ final vaultCameraRetirementsProvider = Provider<VaultAccountScanRetirements>(
 final _cameraRetirements = VaultAccountScanRetirements.cameras;
 
 final vaultExistingAccountLookupProvider =
-    Provider<Future<String?> Function(VaultAccountDraft)>(
+    Provider<Future<VaultAccountMatch?> Function(VaultAccountDraft)>(
       (ref) =>
           (draft) => ref
               .read(accountProvider.notifier)
@@ -265,6 +266,7 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
   bool _resumeOnStay = false;
   String? _noticedNetwork;
   String? _error;
+  String? _errorDetail;
 
   /// The camera never ran after initialization, which the scanner reports
   /// for denied (and otherwise unavailable) camera access.
@@ -343,6 +345,7 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
       _busy = true;
       _checkingAccount = false;
       _error = null;
+      _errorDetail = null;
       _cameraFailure = null;
       _existingAccount = null;
     });
@@ -446,11 +449,13 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
     String message, {
     VaultCameraFailure? cameraFailure,
     String? existingAccount,
+    String? detail,
   }) {
     if (!mounted) return;
     setState(() {
       _busy = false;
       _error = message;
+      _errorDetail = detail;
       _cameraFailure = cameraFailure;
       _existingAccount = existingAccount;
     });
@@ -492,6 +497,7 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
       setState(() {
         _busy = true;
         _error = message;
+        _errorDetail = null;
         _cameraFailure = cameraFailure;
         _existingAccount = null;
       });
@@ -529,7 +535,7 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
         _showError(l10n.vaultTheNetworkChangedScanTheAccountQR);
         return;
       }
-      final String? existing;
+      final VaultAccountMatch? existing;
       try {
         existing = await ref.read(vaultExistingAccountLookupProvider)(draft);
       } catch (_) {
@@ -543,12 +549,32 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
         _showError(l10n.vaultTheNetworkChangedScanTheAccountQR);
         return;
       }
-      if (_fromReceive && (existing == null || existing != _upgradeAccount)) {
+      if (_fromReceive &&
+          (existing == null || existing.accountUuid != _upgradeAccount)) {
         _showError(l10n.vaultQuantumSafeAccountMismatch);
         return;
       }
       String? addQuantumSafeTo;
       if (existing != null) {
+        // Matching viewing keys do not imply that Vault signs for this account.
+        final signer = HardwareSignerKind.fromJson(existing.hardwareSignerKind);
+        if (signer != HardwareSignerKind.vault) {
+          _showError(
+            l10n.vaultThisAccountIsAlreadyInVizor,
+            existingAccount: existing.accountUuid,
+            detail: switch (signer) {
+              null => l10n.vaultExistingSoftwareAccount,
+              HardwareSignerKind.keystone => l10n.vaultExistingHardwareAccount(
+                'Keystone', // l10n-ignore: product name
+              ),
+              HardwareSignerKind.ledger => l10n.vaultExistingHardwareAccount(
+                'Ledger', // l10n-ignore: product name
+              ),
+              _ => null,
+            },
+          );
+          return;
+        }
         // A rescan may add the Quantum-Safe keys the account lacks; it never
         // replaces keys Vizor already has.
         var status = 'none';
@@ -568,11 +594,11 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
             status == 'different'
                 ? l10n.vaultQuantumSafeKeysDiffer
                 : l10n.vaultThisAccountIsAlreadyInVizor,
-            existingAccount: existing,
+            existingAccount: existing.accountUuid,
           );
           return;
         }
-        addQuantumSafeTo = existing;
+        addQuantumSafeTo = existing.accountUuid;
       }
       if (!mounted) return;
       _leaving = true;
@@ -794,7 +820,7 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
         child: MobileScanErrorCard(
           key: const ValueKey('vault_scan_error_card'),
           title: error,
-          body: _cameraFailure?.message(context.l10n),
+          body: _errorDetail ?? _cameraFailure?.message(context.l10n),
           height: cameraHeight,
           retryKey: const ValueKey('vault_scan_retry'),
           retryVariant: AppButtonVariant.primary,
@@ -869,7 +895,7 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
               child: MobileScanErrorCard(
                 height: null,
                 title: _error!,
-                body: _cameraFailure?.message(context.l10n),
+                body: _errorDetail ?? _cameraFailure?.message(context.l10n),
                 retryKey: const ValueKey('vault_scan_retry'),
                 retryVariant: AppButtonVariant.primary,
                 retryLabel: _errorActionLabel,

@@ -1365,6 +1365,8 @@ struct HistorySortKey {
 pub(crate) mod history_pages;
 #[path = "transactions/recent_history.rs"]
 mod recent_history;
+mod unsettled_expiry;
+pub(crate) use unsettled_expiry::unsettled_public_statuses;
 
 pub(crate) fn get_transaction_history(
     db_path: &str,
@@ -2165,6 +2167,7 @@ fn read_history_bases(
     mark_sapling_spends(conn, account, &mut bases)?;
     mark_key_switches(conn, account, &mut bases)?;
     mark_shielded_coins(conn, network, account, &mut bases)?;
+    unsettled_expiry::hold_unsettled_expiry(conn, db_path, network, &mut bases)?;
     Ok(bases)
 }
 

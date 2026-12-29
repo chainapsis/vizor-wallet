@@ -901,14 +901,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String appLinuxUpdateAvailableTor(String version) {
-    return 'Vizor $version 已发布。发布页面将在浏览器中打开，不经过 Vizor 的 Tor 连接。';
+    return 'Vizor $version 已发布。浏览器不会使用 Vizor 的 Tor 连接。';
   }
 
   @override
   String get appLinuxUpdateOpenInBrowser => '在浏览器中打开';
-
-  @override
-  String get appLinuxUpdateViewRelease => '查看发布页面';
 
   @override
   String get appOpenFailedTitle => '无法打开 Vizor';
@@ -949,6 +946,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appUpdateLater => '稍后';
+
+  @override
+  String get appUpdateNotes => '更新内容';
+
+  @override
+  String get appUpdateNotesTitle => '更新日志';
+
+  @override
+  String appUpdateNotesVersion(String version) {
+    return 'Vizor v$version';
+  }
 
   @override
   String get appUpdateReadyMessage => '准备好后请重启。';
@@ -8682,6 +8690,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveShareFailed => '无法分享此地址。请改为复制。';
 
   @override
+  String receiveSharePoolAddress(String pool) {
+    return '分享$pool地址';
+  }
+
+  @override
   String get receiveSharePostQuantumAddress => '分享后量子地址';
 
   @override
@@ -8692,11 +8705,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get receiveShieldedAddressLoadFailed => '无法加载你的隐私地址。请稍后重试。';
-
-  @override
-  String receiveShowPoolAddress(String pool) {
-    return '显示$pool地址';
-  }
 
   @override
   String get receiveSyncingAddress => '正在同步地址…';
@@ -8787,6 +8795,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendAvailableReceivedRow => '刚刚收到';
+
+  @override
+  String get sendAvailableReservedDetail => '处理中的交易';
+
+  @override
+  String get sendAvailableReservedFootnote => '如果交易未完成，预留资金将自动重新可用。';
+
+  @override
+  String get sendAvailableReservedRow => '已预留资金';
 
   @override
   String get sendAvailableTitle => '现在可用';
@@ -9854,6 +9871,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String sendWaitingMoreInUnderMinute(String amount) {
     return '+$amount，1 分钟内';
+  }
+
+  @override
+  String sendWaitingReserved(String amount) {
+    return '$amount 已预留';
   }
 
   @override
@@ -12210,6 +12232,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get vaultDesktopResponseTitle => '扫描已签名的二维码';
+
+  @override
+  String vaultExistingHardwareAccount(String device) {
+    return '此账户已通过 $device 连接，无法再通过 Vizor Vault 连接。';
+  }
+
+  @override
+  String get vaultExistingSoftwareAccount =>
+      '此账户已添加为软件账户，无法再通过 Vizor Vault 连接。';
 
   @override
   String get vaultFoundSeeBody => '余额、活动记录和留言';

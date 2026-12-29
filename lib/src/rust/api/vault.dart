@@ -50,7 +50,7 @@ Future<AccountCreationResult> importVaultAccount({
 
 /// Returns the existing record that native import would reject as a collision.
 /// Canonical/network validation precedes lookup; no signer metadata is changed.
-Future<String?> findExistingVaultAccount({
+Future<VaultAccountMatch?> findExistingVaultAccount({
   required String dbPath,
   required String walletNetwork,
   required List<int> canonicalBytes,
@@ -146,6 +146,25 @@ class VaultAccountExport {
           accountCommitment == other.accountCommitment &&
           displayName == other.displayName &&
           quantumSafeKeys == other.quantumSafeKeys;
+}
+
+/// A match can belong to any signer. A software account has no hardware signer.
+class VaultAccountMatch {
+  final String accountUuid;
+  final String? hardwareSignerKind;
+
+  const VaultAccountMatch({required this.accountUuid, this.hardwareSignerKind});
+
+  @override
+  int get hashCode => accountUuid.hashCode ^ hardwareSignerKind.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VaultAccountMatch &&
+          runtimeType == other.runtimeType &&
+          accountUuid == other.accountUuid &&
+          hardwareSignerKind == other.hardwareSignerKind;
 }
 
 class VaultAccountScanResult {

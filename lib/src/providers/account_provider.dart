@@ -2619,7 +2619,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
 
   /// Read-only connection preflight. Native identity, not display metadata,
   /// finds any account that import would reject by UFVK. Import still checks races.
-  Future<String?> findExistingVaultAccount({
+  Future<rust_vault.VaultAccountMatch?> findExistingVaultAccount({
     required Uint8List canonicalBytes,
     required String walletNetwork,
   }) async {

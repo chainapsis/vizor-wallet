@@ -1712,6 +1712,8 @@ Future<void> bonsaiKeystoneProvision({
 ///
 /// A key switch or a payment from new keys returns its own payload, built on the newest block
 /// of `lightwalletd_url`.
+///
+/// Checks the selected server's branch and expiry window before releasing the QR payload.
 Future<Uint8List?> bonsaiKeystoneSignRequest({
   required String dbPath,
   required String lightwalletdUrl,
@@ -2377,6 +2379,12 @@ enum ApiWalletErrorCode {
   /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
   /// many fit and how much the account can send now.
   quantumSafeSignerLimit,
+
+  /// The reviewed payment uses a different network branch.
+  paymentBranchChanged,
+
+  /// The reviewed payment is outside the relay window.
+  paymentExpired,
 }
 
 class BlockMetaInfo {

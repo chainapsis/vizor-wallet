@@ -8633,6 +8633,46 @@ type BroadcastClient =
         tonic::transport::Channel,
     >;
 
+/// Resubmission needs the target as well as the branch ID. Use one live
+/// observation for both, retaining the SDK's local transaction checks.
+async fn check_resubmission(
+    client: &mut BroadcastClient,
+    network: WalletNetwork,
+    raw: &[u8],
+    wallet_tip: u32,
+) -> Result<(), sync_engine::BroadcastCheckError> {
+    use sync_engine::BroadcastCheckError::{BranchChanged, Other};
+    let tx =
+        zcash_client_backend::data_api::read_history_transaction(raw, consensus::BranchId::Sprout)
+            .map_err(|e| Other(format!("Invalid transaction: {e}")))?;
+    match tx.version() {
+        TxVersion::V5 | TxVersion::V6 | TxVersion::V7 => {}
+        // Legacy encodings have no signed branch ID. Keep their SDK policy.
+        _ => return sync_engine::check_broadcast_branch(client, network, raw).await,
+    }
+    let branch = tx.transaction_branch();
+    if !tx.version().valid_in_branch(branch.rules()) || tx.check_v7_transaction_rules().is_err() {
+        return Err(Other("Invalid transaction for its signed branch".into()));
+    }
+    let payment = sync_engine::fresh_payment_target(client, network)
+        .await
+        .map_err(|e| Other(e.to_string()))?;
+    if branch != payment.branch() {
+        return Err(BranchChanged("Payment branch changed".into()));
+    }
+    let target = payment
+        .target_height()
+        .max(wallet_tip.saturating_add(1).into());
+    let expiry = payment
+        .selection()
+        .checked_expiry(target, tx.expiry_height())
+        .map_err(|e| Other(e.to_string()))?;
+    if expiry != tx.expiry_height() {
+        return Err(Other("Signed expiry exceeds the payment branch".into()));
+    }
+    Ok(())
+}
+
 /// Keep the checked bytes and the connection that checked them together.
 /// The caller can still cancel or record a durable attempt before sending.
 struct CheckedBroadcast<'a> {
@@ -8645,14 +8685,14 @@ impl<'a> CheckedBroadcast<'a> {
         url: &str,
         network: WalletNetwork,
         raw_tx: &'a [u8],
-        direct: Option<&BroadcastClient>,
+        resubmission: Option<(&BroadcastClient, u32)>,
     ) -> Result<Self, sync_engine::BroadcastCheckError> {
         // Reject before any RPC, including on migration and isolated routes.
         validate_raw_tx_bytes_for_broadcast(raw_tx)
             .map_err(sync_engine::BroadcastCheckError::Other)?;
         // Never share a Tor circuit across independent payments, including retries.
-        let mut client = match direct {
-            Some(client) if !crate::network_privacy::is_tor_desired() => client.clone(),
+        let mut client = match resubmission {
+            Some((client, _)) if !crate::network_privacy::is_tor_desired() => client.clone(),
             _ => sync_engine::open_isolated_lwd_channel(url)
                 .await
                 .map_err(|e| {
@@ -8661,9 +8701,11 @@ impl<'a> CheckedBroadcast<'a> {
                     ))
                 })?,
         };
-        sync_engine::check_broadcast_branch(&mut client, network, raw_tx)
-            .await
-            .map_err(|e| e.context("Check branch before broadcast"))?;
+        match resubmission {
+            Some((_, tip)) => check_resubmission(&mut client, network, raw_tx, tip).await,
+            None => sync_engine::check_broadcast_branch(&mut client, network, raw_tx).await,
+        }
+        .map_err(|e| e.context("Check transaction before broadcast"))?;
         Ok(Self { client, raw_tx })
     }
 
@@ -8902,9 +8944,13 @@ where
             continue;
         }
         let submit = async || {
-            let checked =
-                CheckedBroadcast::prepare(lightwalletd_url, network, &tx.raw_tx, Some(client))
-                    .await;
+            let checked = CheckedBroadcast::prepare(
+                lightwalletd_url,
+                network,
+                &tx.raw_tx,
+                Some((client, current_height)),
+            )
+            .await;
             if should_exit() {
                 return None;
             }

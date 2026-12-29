@@ -1540,7 +1540,7 @@ class _FakeLedgerSignedOperationService
   final acknowledged = <String>[];
 
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -1555,6 +1555,7 @@ class _FakeLedgerSignedOperationService
         signatures: [...pcztWithSignaturesBytes],
       ),
     );
+    return null;
   }
 
   @override

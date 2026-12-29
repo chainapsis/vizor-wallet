@@ -31,8 +31,12 @@ class QuantumSafeVaultKey extends StatelessWidget {
       hint: context.l10n.receiveVaultKeyScan,
       child: AppButton(
         key: const ValueKey('receive_quantum_safe_vault_key_scan'),
+        size: mobile ? AppButtonSize.large : AppButtonSize.mediumLarge,
         height: mobile ? 44 : 36,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        iconGap: mobile ? null : 0,
+        contentPadding: mobile
+            ? const EdgeInsets.symmetric(horizontal: 8)
+            : null,
         constrainContent: true,
         growWithContent: true,
         leading: const AppIcon(AppIcons.qr, size: 16),

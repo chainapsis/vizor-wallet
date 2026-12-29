@@ -37,13 +37,21 @@ class AppContextMenu extends StatefulWidget {
   const AppContextMenu({
     required this.children,
     this.width = 160,
+    this.raised = false,
     this.anchorSpan = _defaultAnchorSpan,
     this.edgeMargin = AppSpacing.xs,
     super.key,
   });
 
   final List<Widget> children;
-  final double width;
+
+  /// Fixed menu width. Null fits the widest item, so translated labels neither
+  /// truncate nor leave a wide empty edge.
+  final double? width;
+
+  /// Draws the roomier Receive menu from Figma on the raised surface instead of
+  /// the inverse one. Items and dividers inside follow it.
+  final bool raised;
 
   /// Vertical distance, in logical pixels, from the trigger button's top edge
   /// down to this menu's natural top edge. Used when flipping the menu upward
@@ -154,35 +162,63 @@ class _AppContextMenuState extends State<AppContextMenu> {
   Widget build(BuildContext context) {
     final colors = context.colors;
 
-    final surface = DefaultTextStyle.merge(
-      style: const TextStyle(decoration: TextDecoration.none),
-      child: SizedBox(
-        width: widget.width,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: colors.background.inverse,
-            borderRadius: BorderRadius.circular(AppRadii.small),
-            border: Border.all(color: colors.border.subtleOpacity),
-            boxShadow: appContextMenuShadow,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.xxs,
-              vertical: AppSpacing.xs,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: widget.children,
-            ),
-          ),
+    final menu = DecoratedBox(
+      decoration: BoxDecoration(
+        color: widget.raised
+            ? colors.background.raised
+            : colors.background.inverse,
+        borderRadius: BorderRadius.circular(
+          widget.raised ? AppRadii.medium : AppRadii.small,
+        ),
+        border: widget.raised
+            ? null
+            : Border.all(color: colors.border.subtleOpacity),
+        boxShadow: appContextMenuShadow,
+      ),
+      child: Padding(
+        padding: widget.raised
+            ? const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xs,
+                vertical: AppSpacing.sm,
+              )
+            : const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xxs,
+                vertical: AppSpacing.xs,
+              ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: widget.children,
         ),
       ),
+    );
+    final width = widget.width;
+    final surface = DefaultTextStyle.merge(
+      style: const TextStyle(decoration: TextDecoration.none),
+      child: width == null
+          ? IntrinsicWidth(child: menu)
+          : SizedBox(width: width, child: menu),
     );
 
     // Offset.zero is a no-op transform: identical layout/hit-test/getTopLeft to
     // the un-flipped menu, so the "has room" path stays byte-identical.
-    return Transform.translate(offset: _correction, child: surface);
+    return Transform.translate(
+      offset: _correction,
+      child: _RaisedMenu(raised: widget.raised, child: surface),
+    );
   }
+}
+
+class _RaisedMenu extends InheritedWidget {
+  const _RaisedMenu({required this.raised, required super.child});
+
+  final bool raised;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_RaisedMenu>()?.raised ??
+      false;
+
+  @override
+  bool updateShouldNotify(_RaisedMenu oldWidget) => raised != oldWidget.raised;
 }
 
 class AppContextMenuItem extends StatefulWidget {
@@ -212,11 +248,16 @@ class _AppContextMenuItemState extends State<AppContextMenuItem> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final raised = _RaisedMenu.of(context);
     final itemColor = widget.destructive
         ? colors.text.destructiveLight
+        : raised
+        ? colors.text.accent
         : colors.text.inverse;
     final iconColor = widget.destructive
         ? colors.icon.destructiveLight
+        : raised
+        ? colors.icon.regular
         : colors.icon.inverse;
 
     return FocusableActionDetector(
@@ -255,9 +296,13 @@ class _AppContextMenuItemState extends State<AppContextMenuItem> {
                 // tint (a dark alpha in light mode) is invisible here; the
                 // inverse-opacity tint flips with the surface in both themes.
                 color: (_isHovered || _isFocused)
-                    ? colors.border.inverseOpacity
+                    ? (raised
+                          ? colors.border.subtleOpacity
+                          : colors.border.inverseOpacity)
                     : null,
-                borderRadius: BorderRadius.circular(AppSpacing.xxs),
+                borderRadius: BorderRadius.circular(
+                  raised ? AppRadii.xSmall : AppSpacing.xxs,
+                ),
               ),
               child: Row(
                 children: [
@@ -266,16 +311,21 @@ class _AppContextMenuItemState extends State<AppContextMenuItem> {
                     size: AppIconSize.medium,
                     color: iconColor,
                   ),
-                  const SizedBox(width: AppSpacing.xxs),
+                  SizedBox(width: raised ? AppSpacing.xs : AppSpacing.xxs),
                   Expanded(
                     child: Text(
                       widget.label,
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTypography.labelMedium.copyWith(
-                        color: itemColor,
-                      ),
+                      style: raised
+                          ? AppTypography.labelLarge.copyWith(
+                              color: itemColor,
+                              fontWeight: FontWeight.w400,
+                            )
+                          : AppTypography.labelMedium.copyWith(
+                              color: itemColor,
+                            ),
                     ),
                   ),
                 ],
@@ -299,14 +349,19 @@ class AppContextMenuDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final raised = _RaisedMenu.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs / 2),
+      padding: raised
+          ? const EdgeInsets.all(AppSpacing.xxs)
+          : const EdgeInsets.symmetric(vertical: AppSpacing.xxs / 2),
       child: SizedBox(
         height: 1,
         width: double.infinity,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: context.colors.border.inverseOpacity,
+            color: raised
+                ? context.colors.border.regular
+                : context.colors.border.inverseOpacity,
           ),
         ),
       ),

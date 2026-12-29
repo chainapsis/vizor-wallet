@@ -638,7 +638,7 @@ class _FakeLedgerSignedOperationService
   }
 
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,

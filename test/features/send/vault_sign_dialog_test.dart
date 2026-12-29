@@ -1284,6 +1284,51 @@ void main() {
       findsNothing,
     );
   });
+  for (final (error, message, retry) in [
+    ('vault_request_network_unavailable', testL10n.sendErrorNetwork, true),
+    ('vault_request_branch_changed', testL10n.sendLedgerExpiredMessage, false),
+    ('vault_response_expired', testL10n.commonSigningExpired, false),
+  ]) {
+    testWidgets('Vault preflight handles $error before showing a QR', (
+      tester,
+    ) async {
+      final transport = _Transport();
+      var attempts = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          builder: (_, child) =>
+              AppTheme(data: AppThemeData.light, child: child!),
+          home: Scaffold(
+            body: VaultSigningPage(
+              valid: () => true,
+              camera: _Camera.new,
+              prepare: (_) async {
+                if (++attempts == 1) throw error;
+                return _plan(transport);
+              },
+              accept: (_, _) => throw StateError('Unexpected response'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(message), findsOneWidget);
+      expect(transport.reads, isEmpty);
+      final action = find.text(testL10n.commonTryAgain);
+      expect(action, retry ? findsOneWidget : findsNothing);
+      if (retry) {
+        await tester.tap(action);
+        await tester.pump();
+        await tester.pump();
+        expect(attempts, 2);
+        expect(transport.reads, isNotEmpty);
+        expect(find.text(message), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
+  }
+
   testWidgets('preparation failure keeps the ordinary cancel action', (
     tester,
   ) async {

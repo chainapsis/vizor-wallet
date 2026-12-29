@@ -1006,7 +1006,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     // button does.
     final sendDisabled = ref.watch(migrationSendGateProvider);
     final shieldedBalance = migrationRequired
-        ? sync.displayOrchardBalance + sync.displayOrchardPendingBalance
+        ? sync.displayOrchardHoldingsBalance
         : homeDisplayedBalance(sync, ironwoodOnly: false);
     final transparentBalance = TransparentBalanceDisplay.of(sync);
     final hasBalance =

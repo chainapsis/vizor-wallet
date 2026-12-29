@@ -873,7 +873,7 @@ void main() {
     await _openAddressOptions(tester);
     expect(find.text('Share shielded address'), findsOneWidget);
     expect(find.text('Request Shielded ZEC'), findsOneWidget);
-    expect(find.text('About Shielded addresses'), findsOneWidget);
+    expect(find.text('About Shielded address'), findsOneWidget);
   });
 
   testWidgets('the selected address stays visible while the cards slide', (

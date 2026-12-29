@@ -680,23 +680,31 @@ async fn hardware_authority_waits_out_a_busy_wallet() {
     );
     locker.join().unwrap();
 
-    // The reservation for the send waits the lock out the same way.
-    let locker = lock_wallet_for(&path, Duration::from_secs(3));
+    // Once the tip is known the caller must repeat its lookup after
+    // contention. No request can leave on the old observation.
+    let writer = rusqlite::Connection::open(&path).unwrap();
+    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
     let sent = std::sync::atomic::AtomicUsize::new(0);
-    crate::wallet::sync::hardware_authority::dispatch(
-        &path,
-        NETWORK,
-        &tx,
-        &[],
-        TIP.into(),
-        |_| async {
-            sent.fetch_add(1, Ordering::SeqCst);
-        },
-    )
-    .await
-    .unwrap();
+    let dispatch = || {
+        crate::wallet::sync::hardware_authority::dispatch(
+            &path,
+            NETWORK,
+            &tx,
+            &[],
+            TIP.into(),
+            |_| async {
+                sent.fetch_add(1, Ordering::SeqCst);
+            },
+        )
+    };
+    assert!(matches!(
+        dispatch().await,
+        Err(DispatchRefusal::Unavailable(_))
+    ));
+    assert_eq!(sent.load(Ordering::SeqCst), 0);
+    writer.execute_batch("ROLLBACK").unwrap();
+    dispatch().await.unwrap();
     assert_eq!(sent.load(Ordering::SeqCst), 1);
-    locker.join().unwrap();
 }
 
 /// A private recovery settlement of many commits steps aside between them for

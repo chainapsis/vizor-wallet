@@ -874,12 +874,10 @@ class _ReceiveCopyAddressButtonState extends State<ReceiveCopyAddressButton> {
   @override
   Widget build(BuildContext context) {
     if (widget.compact) {
+      // The Receive action slot sets the width.
       return AppButton(
-        // Paint the whole action slot even when the translated label is short.
-        expand: true,
-        variant: AppButtonVariant.primary,
-        height: 36,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        size: AppButtonSize.mediumLarge,
+        iconGap: 0,
         constrainContent: true,
         growWithContent: true,
         onPressed: widget.enabled ? widget.onTap : null,
@@ -891,7 +889,7 @@ class _ReceiveCopyAddressButtonState extends State<ReceiveCopyAddressButton> {
               : AppIcons.transparentBalance,
           size: 16,
         ),
-        child: Text(widget.label),
+        child: Text(widget.label, textAlign: TextAlign.center),
       );
     }
     final colors = context.colors;

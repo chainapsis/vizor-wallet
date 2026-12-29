@@ -2219,7 +2219,7 @@ fn wire__crate__api__sync__bonsai_keystone_sign_request_impl(
             let api_signed_pczt = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::sync::ApiWalletError>((move || {
                     let output_ok = crate::api::sync::bonsai_keystone_sign_request(
                         api_db_path,
                         api_lightwalletd_url,
@@ -16449,6 +16449,8 @@ impl SseDecode for crate::api::sync::ApiWalletErrorCode {
             21 => crate::api::sync::ApiWalletErrorCode::ShieldingAfterNu9,
             22 => crate::api::sync::ApiWalletErrorCode::HardwareShieldingAfterNu9,
             23 => crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit,
+            24 => crate::api::sync::ApiWalletErrorCode::PaymentBranchChanged,
+            25 => crate::api::sync::ApiWalletErrorCode::PaymentExpired,
             _ => unreachable!("Invalid variant for ApiWalletErrorCode: {}", inner),
         };
     }
@@ -19766,6 +19768,19 @@ impl SseDecode for Option<crate::api::vault::VaultAccountExport> {
     }
 }
 
+impl SseDecode for Option<crate::api::vault::VaultAccountMatch> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::vault::VaultAccountMatch>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::sync::VaultHomeBalance> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -21441,6 +21456,18 @@ impl SseDecode for crate::api::vault::VaultAccountExport {
             account_commitment: var_accountCommitment,
             display_name: var_displayName,
             quantum_safe_keys: var_quantumSafeKeys,
+        };
+    }
+}
+
+impl SseDecode for crate::api::vault::VaultAccountMatch {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_accountUuid = <String>::sse_decode(deserializer);
+        let mut var_hardwareSignerKind = <Option<String>>::sse_decode(deserializer);
+        return crate::api::vault::VaultAccountMatch {
+            account_uuid: var_accountUuid,
+            hardware_signer_kind: var_hardwareSignerKind,
         };
     }
 }
@@ -23724,6 +23751,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::ApiWalletErrorCode {
             Self::ShieldingAfterNu9 => 21.into_dart(),
             Self::HardwareShieldingAfterNu9 => 22.into_dart(),
             Self::QuantumSafeSignerLimit => 23.into_dart(),
+            Self::PaymentBranchChanged => 24.into_dart(),
+            Self::PaymentExpired => 25.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -28102,6 +28131,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::vault::VaultAccountExport>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::vault::VaultAccountMatch {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.account_uuid.into_into_dart().into_dart(),
+            self.hardware_signer_kind.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::vault::VaultAccountMatch
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::vault::VaultAccountMatch>
+    for crate::api::vault::VaultAccountMatch
+{
+    fn into_into_dart(self) -> crate::api::vault::VaultAccountMatch {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::vault::VaultAccountScanResult {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -29587,6 +29637,8 @@ impl SseEncode for crate::api::sync::ApiWalletErrorCode {
                 crate::api::sync::ApiWalletErrorCode::ShieldingAfterNu9 => 21,
                 crate::api::sync::ApiWalletErrorCode::HardwareShieldingAfterNu9 => 22,
                 crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit => 23,
+                crate::api::sync::ApiWalletErrorCode::PaymentBranchChanged => 24,
+                crate::api::sync::ApiWalletErrorCode::PaymentExpired => 25,
                 _ => {
                     unimplemented!("");
                 }
@@ -32071,6 +32123,16 @@ impl SseEncode for Option<crate::api::vault::VaultAccountExport> {
     }
 }
 
+impl SseEncode for Option<crate::api::vault::VaultAccountMatch> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::vault::VaultAccountMatch>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::sync::VaultHomeBalance> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -33344,6 +33406,14 @@ impl SseEncode for crate::api::vault::VaultAccountExport {
         <Vec<u8>>::sse_encode(self.account_commitment, serializer);
         <Option<String>>::sse_encode(self.display_name, serializer);
         <u32>::sse_encode(self.quantum_safe_keys, serializer);
+    }
+}
+
+impl SseEncode for crate::api::vault::VaultAccountMatch {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.account_uuid, serializer);
+        <Option<String>>::sse_encode(self.hardware_signer_kind, serializer);
     }
 }
 
