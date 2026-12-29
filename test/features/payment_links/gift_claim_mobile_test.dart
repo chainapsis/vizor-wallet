@@ -57,6 +57,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
 import '../../figma_compare/figma_compare_font_loader.dart';
+import '../../support/no_wallet_pir_config.dart';
 import '../../support/payment_link_navigation_support.dart';
 import '../../support/test_l10n.dart';
 import '../../support/payment_links_screen_support.dart'
@@ -99,6 +100,7 @@ void main() {
       ProviderScope(
         key: UniqueKey(),
         overrides: [
+          noWalletPirConfig,
           if (testPrivacyLock) ...[
             syncKeepAwakeActiveProvider.overrideWithValue(true),
             syncKeepAwakePrivacyLockModeProvider.overrideWith(
@@ -237,6 +239,7 @@ void main() {
       ProviderScope(
         key: UniqueKey(),
         overrides: [
+          noWalletPirConfig,
           appBootstrapProvider.overrideWithValue(_noWalletBootstrap()),
           accountProvider.overrideWith(
             () => _NoAccounts(importedAccountCount: count),

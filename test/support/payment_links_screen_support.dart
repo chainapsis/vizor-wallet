@@ -44,6 +44,7 @@ import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 import '../fakes/fake_gift_link_rust_api.dart';
 import 'app_test_fonts.dart';
+import 'no_wallet_pir_config.dart';
 import 'widget_test_viewport.dart';
 import '../fakes/fake_sync_notifier.dart';
 import '../fakes/fake_zec_market_data_cache.dart';
@@ -113,6 +114,7 @@ Future<void> pumpPaymentLinksScreen(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        noWalletPirConfig,
         if (fundingBirthday != null)
           giftCardFundingBirthdayGetterProvider.overrideWithValue(
             () async => GiftCardFundingBirthday(

@@ -4,6 +4,7 @@
 @Tags(['mobile'])
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -804,6 +805,13 @@ class _FakeLedgerTransport extends Fake implements LedgerBonsaiTransport {
 }
 
 class _ProposalRustApi extends Fake implements RustLibApi {
+  @override
+  Future<void> crateApiPoolMigrationSetIronwoodRecoveryPrompt({
+    required BigInt proposalId,
+    required String sendFlowId,
+    required FutureOr<bool> Function() confirmPublic,
+  }) async {}
+
   String status = 'broadcasted';
 
   String txids = 'aa' * 32;
