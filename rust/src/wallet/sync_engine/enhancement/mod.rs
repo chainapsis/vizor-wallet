@@ -263,24 +263,26 @@ impl EnhancementSession {
             } else {
                 self.dormant_statuses(db, &attempted_statuses)?
             };
-            match status::run_requests(
-                &mut status_reader,
-                db,
-                &dormant,
-                &gate,
-                &mut attempted_statuses,
-                &mut self.private_status_failed,
-                &self.db_path,
-                &mut self.ready_resubmission,
-                should_exit,
-            )
-            .await
-            {
-                Err(SyncError::Network(error)) => {
-                    log::warn!("sync: status of an expired transaction deferred: {error}");
-                }
-                result => {
-                    result?;
+            if !dormant.is_empty() {
+                match status::run_requests(
+                    &mut status_reader,
+                    db,
+                    &dormant,
+                    &gate,
+                    &mut attempted_statuses,
+                    &mut self.private_status_failed,
+                    &self.db_path,
+                    &mut self.ready_resubmission,
+                    should_exit,
+                )
+                .await
+                {
+                    Err(SyncError::Network(error)) => {
+                        log::warn!("sync: status of an expired transaction deferred: {error}");
+                    }
+                    result => {
+                        result?;
+                    }
                 }
             }
             if should_exit() {
