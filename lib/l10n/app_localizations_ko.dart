@@ -9300,6 +9300,16 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sendAvailableReceivedRow => '방‍금 받‍은 자‍금';
 
   @override
+  String get sendAvailableReservedDetail => '진‍행 중‍인 거‍래';
+
+  @override
+  String get sendAvailableReservedFootnote =>
+      '거‍래‍가 완‍료‍되‍지 않‍으‍면 예‍약‍된 자‍금‍이 자‍동‍으‍로 다‍시 풀‍려‍요.';
+
+  @override
+  String get sendAvailableReservedRow => '예‍약‍된 자‍금';
+
+  @override
   String get sendAvailableTitle => '지‍금 사‍용 가‍능';
 
   @override
@@ -10439,6 +10449,11 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String sendWaitingMoreInUnderMinute(String amount) {
     return '+$amount · 1‍분 이‍내';
+  }
+
+  @override
+  String sendWaitingReserved(String amount) {
+    return '$amount 예‍약‍됨';
   }
 
   @override

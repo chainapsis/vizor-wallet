@@ -9431,6 +9431,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendAvailableReceivedRow => 'Just received';
 
   @override
+  String get sendAvailableReservedDetail => 'Pending transaction';
+
+  @override
+  String get sendAvailableReservedFootnote =>
+      'Reserved funds unlock automatically if the transaction does not go through.';
+
+  @override
+  String get sendAvailableReservedRow => 'Reserved';
+
+  @override
   String get sendAvailableTitle => 'Available now';
 
   @override
@@ -10712,6 +10722,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String sendWaitingMoreInUnderMinute(String amount) {
     return '+$amount in under 1 min';
+  }
+
+  @override
+  String sendWaitingReserved(String amount) {
+    return '$amount reserved';
   }
 
   @override

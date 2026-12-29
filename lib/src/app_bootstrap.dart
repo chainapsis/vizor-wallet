@@ -161,6 +161,7 @@ class AppSyncSnapshot {
     required this.orchardBalance,
     required this.ironwoodBalance,
     required this.orchardLockedBalance,
+    this.ironwoodLockedBalance,
     required this.transparentPendingBalance,
     this.transparentLockedBalance,
     this.transparentAuthority = rust_sync.TransparentBalanceAuthority.current,
@@ -198,6 +199,9 @@ class AppSyncSnapshot {
   final BigInt orchardBalance;
   final BigInt ironwoodBalance;
   final BigInt orchardLockedBalance;
+
+  /// See `SyncState.ironwoodLockedBalance`; `null` is none.
+  final BigInt? ironwoodLockedBalance;
   final BigInt transparentPendingBalance;
 
   /// See `SyncState.transparentLockedBalance`; `null` is none.
