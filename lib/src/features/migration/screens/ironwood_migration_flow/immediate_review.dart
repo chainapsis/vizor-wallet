@@ -91,7 +91,7 @@ class _ImmediateReviewLayout extends StatelessWidget {
                         ),
                         const SizedBox(height: 8),
                         _ImmediateReviewRow(
-                          label: context.l10n.migrationReviewCompleteIn,
+                          label: context.l10n.migrationImmediateTransactionTime,
                           value: completion,
                         ),
                       ],

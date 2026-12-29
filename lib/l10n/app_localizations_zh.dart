@@ -3084,8 +3084,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '请更新 Ledger 的 Zcash 应用以签署非英文备注';
 
   @override
-  String get ledgerFailureMsgMigrationTooLarge =>
-      '此迁移步骤过大，Ledger 无法签名。Vizor 暂时无法拆分。';
+  String get ledgerFailureMsgMigrationTooLarge => '这笔迁移交易过大，Ledger 无法签名。';
 
   @override
   String get ledgerFailureMsgOpenZcash => '请在 Ledger 上打开 Zcash 应用。';
@@ -4097,7 +4096,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationHowDelayedTitle => '延迟且随机的迁移';
 
   @override
-  String get migrationHowFrozenBody => '要使用现有的隐私余额，需要先迁移到 Ironwood（只需迁移一次）。';
+  String get migrationHowFrozenBody => '要使用现有的隐私余额，需要先迁移到 Ironwood。';
 
   @override
   String get migrationHowFrozenTitle => 'Orchard（旧版隐私）余额已冻结';
@@ -4155,7 +4154,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String migrationImmediateTradeoffBody(String amount, String highlight) {
-    return '将在一个链上可见的步骤中完成，你的 $amount 和时间点会$highlight。';
+    return '这笔交易的金额（$amount）和时间会公开，因此$highlight。';
   }
 
   @override
@@ -4169,6 +4168,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationImmediateTradeoffTitle => '隐私权衡';
+
+  @override
+  String get migrationImmediateTransactionTime => '本次交易预计用时';
 
   @override
   String get migrationImmediateUnavailable => '不可用';
@@ -4742,7 +4744,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String migrationMobileOptionImmediateBody(String estimate) {
-    return '一次性迁移你的全部余额。速度快（$estimate），但隐私性较低。';
+    return '速度快（每笔交易$estimate），但隐私性较低。可能需要逐笔批准多笔交易。';
   }
 
   @override
@@ -4774,6 +4776,15 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String migrationMobileOptionsSubtitleLedgerRest(String amount) {
     return '$amount ZEC 仍在 Orchard 中。Ledger 账户不支持私密迁移。请选择“即时”以继续。';
+  }
+
+  @override
+  String get migrationMobileOptionsSubtitleVault =>
+      'Vizor Vault 账户不支持私密迁移。请选择“即时”以继续。';
+
+  @override
+  String migrationMobileOptionsSubtitleVaultRest(String amount) {
+    return '$amount ZEC 仍在 Orchard 中。Vizor Vault 账户不支持私密迁移。请选择“即时”以继续。';
   }
 
   @override
@@ -5094,7 +5105,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationOptionImmediate => '即时';
 
   @override
-  String get migrationOptionImmediateBody => '一次性迁移全部余额。速度快，但隐私性较低。';
+  String get migrationOptionImmediateBody => '速度快，但隐私性较低。可能需要逐笔批准多笔交易。';
 
   @override
   String get migrationOptionPrivate => '私密';
@@ -5104,6 +5115,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationOptionPrivateLedger => 'Ledger 账户不可用。';
+
+  @override
+  String get migrationOptionPrivateVault => 'Vizor Vault 账户不可用。';
 
   @override
   String get migrationOptionRecommended => '推荐';
@@ -6896,6 +6910,14 @@ class AppLocalizationsZh extends AppLocalizations {
       '此卡片组无法通过一笔交易完成充值。请减少卡片数量或降低每张卡片的金额。';
 
   @override
+  String get paymentLinkBatchRejectedVaultSapling =>
+      '此卡片组需要花费较早的 Sapling 资金，而 Vizor Vault 无法以卡片组形式签署。请减少卡片数量或降低每张卡片的金额。';
+
+  @override
+  String get paymentLinkBatchRejectedVaultTooLarge =>
+      '此卡片组过大，Vizor Vault 无法一次签署。请减少卡片数量或降低每张卡片的金额。';
+
+  @override
   String get paymentLinkBatchRemoveCard => '减少一张卡片';
 
   @override
@@ -8499,6 +8521,34 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveTransparentAddressLoadFailed => '无法加载你的公开地址。请稍后重试。';
 
   @override
+  String get receiveVaultInstructions =>
+      '在 Vizor Vault 中点按 Connect Vizor Wallet，选择 Shielded + Quantum-Safe keys，然后点按 Show QR。';
+
+  @override
+  String get receiveVaultKeyBody => 'Vizor 需要 Vizor Vault 的公钥才能显示你的金库地址。';
+
+  @override
+  String get receiveVaultKeyScan => '扫描账户二维码';
+
+  @override
+  String get receiveVaultKeyTitle => '设置地址';
+
+  @override
+  String get receiveVaultOpenCamera => '打开相机';
+
+  @override
+  String get receiveVaultRequestTitle => '共享公钥';
+
+  @override
+  String get receiveVaultScanWithVizor => '使用 Vizor 扫描';
+
+  @override
+  String get receiveVaultShareKeys => '共享公钥';
+
+  @override
+  String get receiveVaultShowQr => '在 Vizor Vault 中显示二维码';
+
+  @override
   String saplingMigrationBody(String amount) {
     return '你的 $amount 目前在 Sapling 中。该资金池已不再接收新资金，转出也可能很快暂停，因此未计入你的余额。资金转移前，你会先查看迁移计划。';
   }
@@ -9817,8 +9867,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsNearSwapPrivacyCheckingPastSwaps => '正在检查过往兑换';
 
   @override
-  String get settingsNearSwapPrivacyHardware =>
-      '硬件钱包账户不支持此功能。其兑换使用普通 Zcash 地址。';
+  String get settingsNearSwapPrivacyHardware => '此账户不支持此功能。兑换时使用普通 Zcash 地址。';
 
   @override
   String get settingsNearSwapPrivacyInfoChangesBody =>
@@ -9833,7 +9882,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsNearSwapPrivacyInfoLimitsBody =>
-      '它能防止这些地址与你的钱包关联，但不会改变资金的安全保护方式。你自行输入的地址（例如重复使用的 Ethereum 地址）仍可能将你的兑换关联起来。硬件钱包账户使用普通地址。';
+      '它能防止这些地址与你的钱包关联，但不会改变资金的安全保护方式。你自行输入的地址（例如重复使用的 Ethereum 地址）仍可能将你的兑换关联起来。Keystone 和 Ledger 账户使用普通地址。';
 
   @override
   String get settingsNearSwapPrivacyInfoLimitsTitle => '不涵盖的内容';
@@ -9872,6 +9921,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsNearSwapPrivacyUnknown => 'Vizor 无法读取你保存的选择。请重新设置后再兑换。';
+
+  @override
+  String get settingsNearSwapPrivacyVault =>
+      '兑换使用一次性 Zcash 地址。要使用兑换收到或退回的 ZEC，请在 Vizor Vault 的 Settings > Experimental 中开启 One-time address signing。';
 
   @override
   String get settingsNewBadge => '新';
@@ -9918,6 +9971,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPfpViking => '维京人';
 
   @override
+  String get settingsPirActive => '当前服务器';
+
+  @override
+  String get settingsPirAutoDetail => '选择响应最快的兼容服务器';
+
+  @override
   String get settingsPirCheckingUpdates => '正在检查更新…';
 
   @override
@@ -9928,6 +9987,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsPirCustomInvalid => '已保存的自定义服务器无效。请编辑它或选择其他服务器。';
+
+  @override
+  String get settingsPirCustomOnly => '仅使用此服务器。如果无法连接，隐私查询将等待。';
 
   @override
   String get settingsPirCustomServer => '自定义服务器';
@@ -9942,6 +10004,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirEditCustomServer => '编辑自定义服务器…';
 
   @override
+  String get settingsPirEnable => '开启隐私查询';
+
+  @override
+  String get settingsPirEnableHint => '开启隐私查询后即可检查服务器并更改 PIR 节点。';
+
+  @override
+  String get settingsPirEndpoint => 'PIR 节点';
+
+  @override
+  String get settingsPirFallback => '正在使用备用服务器';
+
+  @override
+  String get settingsPirIncompatible => '版本不兼容';
+
+  @override
   String get settingsPirListLoadFailed => '无法加载服务器列表。请重试或输入自定义服务器。';
 
   @override
@@ -9954,7 +10031,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirLoadingServers => '正在加载服务器列表…';
 
   @override
+  String get settingsPirNoCompatible => '没有可用的兼容服务器。正在重试…';
+
+  @override
   String get settingsPirNoServers => '暂无可用服务器。你可以输入自定义服务器。';
+
+  @override
+  String get settingsPirOpenOnGithub => '在 GitHub 上打开';
+
+  @override
+  String get settingsPirOperators => '服务器运营者专区';
+
+  @override
+  String get settingsPirOutdated => '数据已过期';
+
+  @override
+  String get settingsPirRestored => '已切换回你选择的隐私查询服务器。';
 
   @override
   String get settingsPirServerChangeFailed => '无法更换服务器。请重试。';
@@ -9972,10 +10064,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirServerTitle => '隐私查询服务器';
 
   @override
+  String get settingsPirServers => 'PIR 服务器';
+
+  @override
   String get settingsPirSettingsReadFailed => '无法读取隐私查询服务器设置。';
 
   @override
   String get settingsPirShareServer => '分享你的服务器';
+
+  @override
+  String get settingsPirSuggestServer => '推荐 PIR 服务器';
+
+  @override
+  String get settingsPirSwitched => '已切换到备用隐私查询服务器。';
 
   @override
   String get settingsPirUnavailable => '此网络不支持隐私查询。';
@@ -10562,6 +10663,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sidebarShowBalance => '显示余额';
 
   @override
+  String get signerComingToVault => 'Vizor Vault 即将支持此功能。';
+
+  @override
   String get swapActionAddRecipientAddress => '添加收款地址';
 
   @override
@@ -11060,6 +11164,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get swapDepositOneTimeAddress => '一次性地址';
 
   @override
+  String get swapDepositPrivateGuidance => '请从此钱包存入，以便接收退款。';
+
+  @override
   String get swapDepositRecoveryHelp => '如果入金有误？';
 
   @override
@@ -11116,6 +11223,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get swapFailureNoQuote => '此路径或金额暂无可用报价。\n请调整金额、滑点或资产后重试。';
+
+  @override
+  String get swapFailurePricesUnavailable => '无法加载价格。\n请检查网络或 VPN。';
 
   @override
   String get swapFailureQuoteTimeout => '报价请求超时。\n请检查网络连接后重试。';
@@ -11508,6 +11618,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get swapSignZecDeposit => '签署 ZEC 存入';
 
   @override
+  String get swapSignerUnavailable => '此账户的签名器不可用。';
+
+  @override
   String get swapSlippageCustom => '自定义';
 
   @override
@@ -11788,6 +11901,277 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateRestart => '重启';
 
   @override
+  String get vaultAddQuantumSafe => '添加 Quantum-Safe';
+
+  @override
+  String get vaultAddQuantumSafeHint =>
+      '添加后，Vizor 可以显示此账户的 Quantum-Safe 地址，并找到发往该地址的付款。';
+
+  @override
+  String get vaultAddingSection => '将添加';
+
+  @override
+  String get vaultAllowCameraAccessInSettingsThenTry => '请在设置中允许使用相机，然后重试。';
+
+  @override
+  String get vaultAnimatedVaultSigningRequestQR => '动态 Vizor Vault 签名请求二维码';
+
+  @override
+  String get vaultBackToReview => '返回核对页面';
+
+  @override
+  String get vaultBetaEnabled => '已启用 Vizor Vault 测试版。';
+
+  @override
+  String get vaultCameraAccessIsOff => '相机访问已关闭';
+
+  @override
+  String get vaultCameraCleanupFailedCloseAndReopenVizor =>
+      '相机清理失败。请关闭并重新打开 Vizor。';
+
+  @override
+  String get vaultCameraPermissionHint => '如有提示，请允许 Vizor 使用相机，以便扫描已签名的二维码。';
+
+  @override
+  String get vaultCheckScreenTimeOrDeviceManagementSettings =>
+      '请检查屏幕使用时间或设备管理设置。';
+
+  @override
+  String get vaultCheckThatACameraIsConnectedAnd => '请确认相机已连接且未被占用，然后重试。';
+
+  @override
+  String get vaultCheckWhatVizorCanSee => '查看 Vizor 可见的信息';
+
+  @override
+  String get vaultChooseANameAndPictureForThis => '选择在此 Vizor 设备上使用的名称和图片。';
+
+  @override
+  String get vaultCloseOtherAppsUsingTheCameraThen => '请关闭其他正在使用相机的应用，然后重试。';
+
+  @override
+  String get vaultConfirmWithVizorVault => '在 Vizor Vault 上确认';
+
+  @override
+  String get vaultConnectVizorVault => '连接 Vizor Vault';
+
+  @override
+  String get vaultConnectedSection => '将连接';
+
+  @override
+  String get vaultConnectingAccount => '正在连接账户...';
+
+  @override
+  String get vaultCouldNotCheckThisAccountStartA => '未能检查此账户。请重新扫描。';
+
+  @override
+  String get vaultCouldNotConnectThisAccountTryAgain => '未能连接此账户。请重试。';
+
+  @override
+  String get vaultCouldNotFinishThePreviousScanTry => '未能结束上一次扫描。请重试以关闭。';
+
+  @override
+  String get vaultCouldNotOpenTheAccountTryAgain => '无法打开账户。请重试。';
+
+  @override
+  String get vaultCouldNotReadThisAccountQRStart => '无法读取此账户二维码。请重新扫描。';
+
+  @override
+  String get vaultCouldNotReadThisResponseTryAgain => '无法读取此响应。请重试以开始新的扫描。';
+
+  @override
+  String get vaultCouldNotScanThisAccountTryAgain => '无法扫描此账户。请重试。';
+
+  @override
+  String get vaultCouldNotShowTheSigningRequestGo => '无法显示签名请求。请返回并重试。';
+
+  @override
+  String get vaultCouldNotStartScanningTryAgain => '无法开始扫描。请重试。';
+
+  @override
+  String get vaultCouldNotStartTheScannerTryAgain => '无法启动扫描器。请重试。';
+
+  @override
+  String get vaultDesktopRequestHint => '用 Vizor Vault 扫描此二维码，在手机上核对详情后再签名。';
+
+  @override
+  String get vaultDesktopRequestTitle => '在手机上签名';
+
+  @override
+  String get vaultDesktopResponseAction => '扫描已签名的二维码';
+
+  @override
+  String get vaultDesktopResponseHint => '将手机屏幕对准这台电脑的相机，直到扫描完成。';
+
+  @override
+  String get vaultDesktopResponseTitle => '扫描已签名的二维码';
+
+  @override
+  String get vaultFoundSeeBody => '余额、活动记录和留言';
+
+  @override
+  String get vaultFoundSeeTitle => 'Vizor 可见的信息';
+
+  @override
+  String get vaultFoundSendBody => '每次发送都需在 Vizor Vault 中批准';
+
+  @override
+  String get vaultFoundSendTitle => '仅 Vizor Vault 可以发送';
+
+  @override
+  String get vaultFoundTitle => '已找到 Vault';
+
+  @override
+  String get vaultIntroQuantumSafeStep =>
+      '保留默认选项 Shielded + Quantum-Safe keys 或选择 Shielded only，然后点按 Show QR。';
+
+  @override
+  String get vaultKeysStayOnAnotherPhone => '密钥保留在另一部手机上。';
+
+  @override
+  String get vaultNameInVizor => 'Vizor 中的名称';
+
+  @override
+  String get vaultNameThisAccountInVizor => '在 Vizor 中命名此账户';
+
+  @override
+  String get vaultOnVizorVault => '在 Vizor Vault 上';
+
+  @override
+  String get vaultOnVizorVaultOpenConnectAWallet =>
+      '在 Vizor Vault 上打开 Connect wallet，然后扫描该二维码。';
+
+  @override
+  String get vaultOpenAccount => '打开账户';
+
+  @override
+  String get vaultPaymentRequestTooLarge => '这笔付款超出单次二维码请求的上限。请返回并尝试较小的金额。';
+
+  @override
+  String get vaultPaymentRequestTooLargeTitle => '二维码请求过大';
+
+  @override
+  String get vaultPrepareYourVizorVault => '准备您的 Vizor Vault';
+
+  @override
+  String get vaultPreparingCamera => '正在准备相机…';
+
+  @override
+  String get vaultQrLowDensity => '低密度';
+
+  @override
+  String get vaultQrNextFrame => '下一帧';
+
+  @override
+  String get vaultQrPause => '暂停播放';
+
+  @override
+  String get vaultQrPlay => '继续播放';
+
+  @override
+  String get vaultQrPreviousFrame => '上一帧';
+
+  @override
+  String get vaultQuantumSafeAccountMismatch => '此二维码属于其他账户。请扫描此 Vault 账户的二维码。';
+
+  @override
+  String get vaultQuantumSafeAdded => '已添加 Quantum-Safe';
+
+  @override
+  String get vaultQuantumSafeKeysDiffer =>
+      '此二维码中的 Quantum-Safe 密钥与 Vizor 中的此账户不一致。';
+
+  @override
+  String get vaultQuantumSafeLabel => 'Quantum-Safe';
+
+  @override
+  String get vaultQuantumSafeLaterHint => '之后可以在“接收”中添加 Quantum-Safe。';
+
+  @override
+  String get vaultQuantumSafePublic => '发往 Quantum-Safe 地址的付款在链上公开。';
+
+  @override
+  String get vaultResponseExpired =>
+      '这笔付款已过期，签名响应已丢弃。使用同一笔资金重新签名可能会暴露两笔交易之间的关联。';
+
+  @override
+  String get vaultScanAccountQR => '扫描账户二维码';
+
+  @override
+  String get vaultScanTheAccountQR => '扫描账户二维码';
+
+  @override
+  String get vaultScanTheAccountQROnVizorVault => '扫描 Vizor Vault 上的账户二维码。';
+
+  @override
+  String get vaultScanTheQROnVizorVault => '将此设备的相机对准 Vizor Vault 显示的已签名二维码。';
+
+  @override
+  String get vaultScanTheSignedResponse => '扫描签名响应';
+
+  @override
+  String get vaultScanTheVizorVaultAccountQR => '扫描 Vizor Vault 账户二维码';
+
+  @override
+  String get vaultScanWithVizorVault => '使用 Vizor Vault 扫描';
+
+  @override
+  String get vaultScanningPausedStartANewScan => '扫描已暂停。请重新扫描。';
+
+  @override
+  String get vaultScanningStoppedStartANewScan => '扫描已停止。请重新扫描。';
+
+  @override
+  String get vaultSelectCamera => '选择相机';
+
+  @override
+  String get vaultSignerTransactionSigningIsNotAvailable =>
+      'Vizor Vault 无法签署此交易。';
+
+  @override
+  String get vaultStartNewScan => '开始新扫描';
+
+  @override
+  String get vaultTapConnectAWalletApp => '点击 Connect wallet。';
+
+  @override
+  String get vaultTheNetworkChangedScanTheAccountQR =>
+      '网络已更改。请重新扫描 Vizor Vault 上的账户二维码。';
+
+  @override
+  String get vaultThisAccountIsAlreadyInVizor => '此账户已在 Vizor 中。';
+
+  @override
+  String get vaultThisAccountSSignerIsUnavailable => '此账户的签名器不可用。';
+
+  @override
+  String get vaultThisQRExceedsTheAccountScanLimit => '此二维码超出账户扫描上限。请重新扫描。';
+
+  @override
+  String get vaultThisWalletNetworkDoesNotSupportVizor =>
+      '此钱包网络不支持 Vizor Vault。';
+
+  @override
+  String get vaultUpdateVizorToReadThisQR => '请更新 Vizor 以读取此二维码。';
+
+  @override
+  String get vaultUseTheSameNetworkInVizorAnd =>
+      '请在 Vizor 和 Vizor Vault 中使用相同网络，然后重新扫描。';
+
+  @override
+  String get vaultVizorGetsViewingAccessToThisAccount =>
+      'Vizor 可以查看此账户的活动、金额和备注。签名密钥保留在 Vizor Vault 中。';
+
+  @override
+  String get vaultVizorVaultWillShowTheSameTransaction =>
+      '用 Vizor Vault 扫描此二维码，核对付款详情后再签名。';
+
+  @override
+  String get vaultWaitingForTheAccountQR => '正在等待账户二维码';
+
+  @override
+  String get vaultZcashTestnet => 'Zcash 测试网';
+
+  @override
   String get votingActionRetryEligibility => '重新检查资格';
 
   @override
@@ -11815,10 +12199,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get votingBallotCasting => '正在投票';
 
   @override
+  String get votingBallotConfirmed => '你的投票已确认';
+
+  @override
+  String get votingBallotDelivered => '投票已送达。你可以放心关闭 Vizor';
+
+  @override
   String get votingBallotDelivering => '正在发送你的答案';
 
   @override
+  String get votingBallotEndedUnconfirmed => '投票已结束，部分答案尚未确认';
+
+  @override
   String get votingBallotPreparing => '正在准备你的选票';
+
+  @override
+  String get votingBallotReplicating => '服务器已收到你的投票。请保持 Vizor 开启，直到发送完成';
 
   @override
   String get votingBallotWaitingChain => '正在等待链上确认';
@@ -12698,6 +13094,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get votingStepSigningLedger => '正在使用 Ledger 签名';
 
   @override
+  String get votingStepSigningVault => '正在使用 Vizor Vault 签名';
+
+  @override
   String get votingSubmissionInProgress => '投票仍在提交中。请等待提交完成后再移除账户或重置钱包。';
 
   @override
@@ -12747,6 +13146,24 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get votingUseSignedBundles => '跳过其余票据包，仅使用已签名票据包';
+
+  @override
+  String get votingVaultClosed => 'Vizor Vault 签名已关闭。请重试以从已保存的签名继续。';
+
+  @override
+  String get votingVaultConflict => '此签名与已保存的投票数据冲突。请返回投票并检查轮次。';
+
+  @override
+  String get votingVaultInstructions => '签名前，请在 Vizor Vault 中核对投票轮次和投票权。';
+
+  @override
+  String get votingVaultRoundName => 'Vizor Vault 无法显示本轮投票的名称。请选择其他轮次。';
+
+  @override
+  String get votingVaultSaveFailed => '无法保存投票签名。请重试以检查哪些捆绑包仍需签名。';
+
+  @override
+  String get votingVaultSaved => '你可以仅使用已从 Vizor Vault 保存的签名提交。';
 
   @override
   String get votingViewLess => '收起';
@@ -12970,4 +13387,27 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get windowsUpdateTorRouteUnavailable =>
       '软件更新程序未连接到 Tor。请在设置中重试更新，或关闭 Tor 后重试。';
+
+  @override
+  String get zecReceiveVaultConnect => 'Connect Vizor Wallet';
+
+  @override
+  String get zecReceiveVaultKeys => 'Shielded + Quantum-Safe keys';
+
+  @override
+  String zecReceiveVaultScanMobile(String action) {
+    return '点按“$action”，然后扫描 Vizor Vault 中的账户二维码。';
+  }
+
+  @override
+  String get zecReceiveVaultShowQr => 'Show QR';
+
+  @override
+  String zecReceiveVaultShowQrMobile(
+    String connect,
+    String keys,
+    String showQr,
+  ) {
+    return '点按“$connect”，选择“$keys”，然后点按“$showQr”。';
+  }
 }

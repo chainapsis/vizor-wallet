@@ -2159,8 +2159,8 @@ void main() {
     );
     expect(
       find.text(
-        'Migrates your entire balance in one batch. '
-        'Fast (~4 mins) but less private.',
+        'Fast (~4 mins per transaction) but less private. '
+        'You may need to approve several transactions.',
       ),
       findsOneWidget,
     );
@@ -2183,8 +2183,8 @@ void main() {
       tester
           .widget<Text>(
             find.text(
-              'Migrates your entire balance in one batch. '
-              'Fast (~4 mins) but less private.',
+              'Fast (~4 mins per transaction) but less private. '
+              'You may need to approve several transactions.',
             ),
           )
           .style

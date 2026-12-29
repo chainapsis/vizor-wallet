@@ -7638,12 +7638,7 @@ fn migration_status_treats_sub_minimum_plan_value_as_complete() {
     assert_eq!(status.phase, PHASE_COMPLETE);
 }
 
-#[test]
-fn migration_status_keeps_completed_run_complete_with_residual_orchard() {
-    let temp_dir = tempfile::tempdir().unwrap();
-    let db_path = temp_dir.path().join("wallet.db");
-    let db_path = db_path.to_string_lossy().to_string();
-    init_fee_status_fixture(&db_path);
+fn record_completed_private_migration(db_path: &str, account_uuid: &str) {
     let plan = DenominationPlan {
         migration_outputs: vec![ZATOSHIS_PER_ZEC],
         orchard_change: Some(MIGRATION_STATUS_FEE_ESTIMATE_ZATOSHI),
@@ -7653,8 +7648,8 @@ fn migration_status_keeps_completed_run_complete_with_residual_orchard() {
         total_migratable_zatoshi: ZATOSHIS_PER_ZEC,
     };
     let run_id = create_run_with_staged_denominations_and_signed_children(
-        &db_path,
-        "account-1",
+        db_path,
+        account_uuid,
         WalletNetwork::Test,
         &plan,
         &[],
@@ -7666,7 +7661,47 @@ fn migration_status_keeps_completed_run_complete_with_residual_orchard() {
         TEST_SALT_BASE64,
     )
     .unwrap();
-    mark_run_phase(&db_path, &run_id, PHASE_COMPLETE, None).unwrap();
+    mark_run_phase(db_path, &run_id, PHASE_COMPLETE, None).unwrap();
+}
+
+#[test]
+fn migration_status_prioritizes_an_immediate_remainder_over_a_completed_private_run() {
+    use super::super::super::{send, vault_send::tests::fund_orchard_account};
+
+    let network = WalletNetwork::Test;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().to_str().unwrap();
+    let remainder = 500_000;
+    let uuid = fund_orchard_account(path, None, &[remainder]);
+    record_completed_private_migration(path, &uuid);
+
+    let target = send::fee_policy_target(path, network).unwrap();
+    assert!(
+        !balance_can_start_run(PoolCrossing::OrchardToIronwood, remainder, network, target)
+            .unwrap()
+    );
+    assert!(!super::super::one_step::get_pool_migration_plan(
+        path,
+        network,
+        &uuid,
+        PoolCrossing::OrchardToIronwood
+    )
+    .unwrap()
+    .is_empty());
+
+    let status = migration_status(path, network, &uuid, remainder, 0, ZATOSHIS_PER_ZEC, 0).unwrap();
+    assert_eq!(status.phase, PHASE_READY_IMMEDIATE);
+    assert_eq!(status.active_run_id, None);
+    assert!(status.target_values_zatoshi.is_empty());
+}
+
+#[test]
+fn migration_status_keeps_completed_run_complete_with_residual_orchard() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("wallet.db");
+    let db_path = db_path.to_string_lossy().to_string();
+    init_fee_status_fixture(&db_path);
+    record_completed_private_migration(&db_path, "account-1");
 
     let status = migration_status_with_projection_height(
         &db_path,

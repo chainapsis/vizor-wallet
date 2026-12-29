@@ -14,6 +14,7 @@ import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_screen
     show MobileSaplingParamsSheet;
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
+import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 import '../../support/app_test_fonts.dart';
@@ -21,6 +22,8 @@ import '../../support/pool_migration_harness.dart';
 import '../../support/widget_test_viewport.dart';
 
 const _crossing = poolMigrationTestCrossing;
+
+class _Payment extends Fake implements VaultPayment {}
 
 void main() {
   final rust = PoolMigrationRustApi();
@@ -51,6 +54,30 @@ void main() {
 
   final next = find.byKey(const ValueKey('pool_migration_continue'));
   final confirm = find.byKey(const ValueKey('pool_migration_confirm'));
+
+  testWidgets('canceling the second Vault round keeps the first transfer', (
+    tester,
+  ) async {
+    harness.installParams();
+    var rounds = 0;
+    harness
+      ..plan = poolMigrationTestPlan([200004000, 50004000])
+      ..vaultSigner =
+          (ref, {required accountUuid, required open, valid, guidance}) async {
+            if (++rounds == 1) return _Payment();
+            harness.plan = poolMigrationTestPlan([50004000]);
+            return null;
+          }
+      ..outcomes = [PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded)];
+    await pump(tester, location: _crossing.reviewRoute);
+    await tester.tap(confirm);
+    await harness.settleVault(tester, () => rounds == 2);
+    expect(rounds, 2);
+    expect(harness.broadcasts.single, isA<VaultSignedReview>());
+    expect(harness.discarded, [BigInt.two]);
+    expect(harness.location, _crossing.reviewRoute);
+    expect(find.textContaining('0.50 ZEC'), findsWidgets);
+  });
 
   testWidgets('leads from Home to a sent move and back', (tester) async {
     harness
@@ -333,7 +360,10 @@ void main() {
       await pump(tester, location: orchard.reviewRoute);
       expect(find.text('•••••• ZEC'), findsOneWidget);
       expect(find.text('0.00004 ZEC'), findsOneWidget);
-      expect(find.textContaining('your •••••• ZEC and timing'), findsOneWidget);
+      expect(
+        find.textContaining('The amount (•••••• ZEC) and timing'),
+        findsOneWidget,
+      );
       expect(find.textContaining('142.2'), findsNothing);
     });
 
@@ -351,7 +381,60 @@ void main() {
       expect(harness.location, orchard.optionsRoute);
     });
 
-    for (final signer in HardwareSignerKind.values) {
+    testWidgets('a final Orchard batch returns home without offering Private', (
+      tester,
+    ) async {
+      harness.immediateOnly = true;
+      await pump(tester, location: orchard.reviewRoute);
+      expect(
+        find.textContaining('Consider choosing a Private Migration option.'),
+        findsNothing,
+      );
+      expect(find.text('Consider another option'), findsNothing);
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
+      expect(harness.location, '/home');
+    });
+
+    testWidgets('Vault signs each Orchard batch without a Sapling download', (
+      tester,
+    ) async {
+      final payments = <VaultPayment>[];
+      harness
+        ..plan = poolMigrationTestPlan([
+          300004000,
+          100004000,
+        ], crossing: orchard)
+        ..vaultSigner =
+            (
+              ref, {
+              required accountUuid,
+              required open,
+              valid,
+              guidance,
+            }) async {
+              payments.add(_Payment());
+              return payments.last;
+            }
+        ..outcomes = List.filled(
+          2,
+          PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+        );
+      await pump(tester, location: orchard.reviewRoute);
+      expect(find.text('Consider another option'), findsNothing);
+      await tester.tap(confirm);
+      await harness.settleVault(tester, () => harness.broadcasts.length == 2);
+      expect(payments, hasLength(2));
+      expect(
+        harness.broadcasts.cast<VaultSignedReview>().map((a) => a.payment),
+        payments,
+      );
+    });
+
+    for (final signer in [
+      HardwareSignerKind.keystone,
+      HardwareSignerKind.ledger,
+    ]) {
       final args = SendReviewArgs(
         proposalId: BigInt.one,
         sendFlowId: 'flow',
@@ -372,6 +455,8 @@ void main() {
           reviewArgs: args,
           operationId: 'operation',
         ),
+        HardwareSignerKind.vault ||
+        HardwareSignerKind.unavailable => throw StateError('Unexpected signer'),
       };
 
       testWidgets('has a ${signer.name} sign each transaction', (tester) async {

@@ -47,6 +47,8 @@ import '../../support/full_text_expectations.dart';
 import '../../support/leading_decimal_input.dart';
 import '../../support/test_l10n.dart';
 import '../../support/widget_test_viewport.dart';
+import 'support/static_near_intents_swap_provider.dart';
+import 'support/test_swap_rates.dart';
 
 const _accountState = AccountState(
   accounts: [
@@ -97,8 +99,9 @@ Widget _app({
     addressBookRepositoryProvider.overrideWithValue(
       _FakeAddressBookRepository(addressBookContacts),
     ),
-    if (swapProvider != null)
-      swapIntentProvider.overrideWithValue(swapProvider),
+    swapIntentProvider.overrideWithValue(
+      swapProvider ?? const StaticNearIntentsSwapProvider(),
+    ),
     if (seededState != null)
       swapStateProvider.overrideWith(() => _SeededSwapNotifier(seededState)),
     if (composerPreferencesStore != null)
@@ -580,6 +583,38 @@ void main() {
       expect(feedback, ['HapticFeedbackType.selectionClick']);
     },
   );
+
+  testWidgets('a failed price load turns the main button into Retry', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        seededState: const SwapState(
+          direction: SwapDirection.zecToExternal,
+          amountText: '0.5',
+          receiveAmountText: '',
+          destinationText: '0x52908400098527886e0f7030069857d2e4169ee7',
+          externalAsset: SwapAsset.usdt,
+          reviewVisible: false,
+          intents: [],
+          pricingLoadFailed: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Swap').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('--'), findsOneWidget);
+    expect(find.text(r'$--'), findsNWidgets(2));
+    expect(find.textContaining('Prices could not be loaded'), findsOneWidget);
+    final button = find.byKey(const ValueKey('mobile_swap_review_button'));
+    expect(
+      find.descendant(of: button, matching: find.text('Retry')),
+      findsOneWidget,
+    );
+    expect(tester.widget<AppButton>(button).onPressed, isNotNull);
+  });
 
   testWidgets('a missing standard quote offers the confidential route', (
     tester,
@@ -1276,6 +1311,7 @@ class _MobileDelayedQuoteSwapProvider implements SwapProvider {
     return SwapQuote.estimate(
       direction: request.direction,
       externalAsset: request.externalAsset,
+      externalPerZec: testSwapRate(request.externalAsset),
       mode: request.mode,
       amount: request.amount,
       providerLabel: providerLabel,
@@ -1296,6 +1332,7 @@ class _MobileDelayedQuoteSwapProvider implements SwapProvider {
     final quote = SwapQuote.estimate(
       direction: SwapDirection.zecToExternal,
       externalAsset: SwapAsset.usdc,
+      externalPerZec: testSwapRate(SwapAsset.usdc),
       sellAmount: 1,
       providerLabel: providerLabel,
     );
@@ -1312,6 +1349,7 @@ class _MobileDelayedQuoteSwapProvider implements SwapProvider {
     final quote = SwapQuote.estimate(
       direction: SwapDirection.zecToExternal,
       externalAsset: SwapAsset.usdc,
+      externalPerZec: testSwapRate(SwapAsset.usdc),
       sellAmount: 1,
       providerLabel: providerLabel,
     );

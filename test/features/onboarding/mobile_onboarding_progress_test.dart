@@ -29,6 +29,14 @@ void main() {
       OnboardingStage.customiseAccount,
       OnboardingStage.passcode,
     ],
+    OnboardingFlow.vault: [
+      OnboardingStage.deviceIntro,
+      OnboardingStage.deviceScan,
+      OnboardingStage.accountSelection,
+      OnboardingStage.birthday,
+      OnboardingStage.customiseAccount,
+      OnboardingStage.passcode,
+    ],
     OnboardingFlow.ledger: [
       OnboardingStage.deviceConnect,
       OnboardingStage.birthday,

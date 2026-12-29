@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zcash_wallet/src/features/keystone/services/keystone_qr_encoder.dart';
+import 'package:zcash_wallet/src/features/airgapped_signing/services/airgapped_qr_encoder.dart';
 import 'package:zcash_wallet/src/features/keystone/services/keystone_qr_sizing.dart';
 
 import '../../support/keystone_qr_fixtures.dart';
@@ -27,7 +27,7 @@ void main() {
     'current transport fixtures use the independently checked QR version',
     () {
       for (final part in votingQrFrames) {
-        expect(encodeKeystoneQrImage(part).moduleCount, votingQrModuleCount);
+        expect(encodeAirgappedQrImage(part).moduleCount, votingQrModuleCount);
       }
     },
   );
@@ -46,14 +46,14 @@ void main() {
         for (final target in [360.0, 426.0]) {
           final size = sizing.sizeForPattern(target, ratio);
           for (final part in parts) {
-            final count = encodeKeystoneQrImage(part).moduleCount;
+            final count = encodeAirgappedQrImage(part).moduleCount;
             final pitch = (size * ratio / (count + 8) + 1e-9).floor();
             expect(count * pitch / ratio, greaterThanOrEqualTo(target));
           }
         }
         final minimum = sizing.minimumSize(ratio, pixelsPerModule: 3);
         final largest = parts
-            .map((part) => encodeKeystoneQrImage(part).moduleCount)
+            .map((part) => encodeAirgappedQrImage(part).moduleCount)
             .reduce(math.max);
         expect(minimum, (largest + 8) * 3 / ratio);
       }

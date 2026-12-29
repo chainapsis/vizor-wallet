@@ -10,6 +10,7 @@ String _mobilePrivateMigrationStartErrorMessage(
   AppLocalizations l10n,
   Object error,
 ) {
+  if (error is SignerCapabilityException) return error.text(l10n);
   final upgradeHold = networkUpgradeHoldMessage(l10n, error);
   if (upgradeHold != null) return upgradeHold;
   final message = error.toString().toLowerCase();
@@ -147,7 +148,7 @@ class _MobileImmediateReviewLayout extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   _ReviewRow(
-                    label: l10n.migrationReviewCompleteIn,
+                    label: l10n.migrationImmediateTransactionTime,
                     value: completion,
                     height: 32,
                   ),

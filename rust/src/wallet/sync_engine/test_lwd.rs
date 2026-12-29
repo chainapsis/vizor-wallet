@@ -40,6 +40,8 @@ pub(crate) struct CapturingLwd {
     pub(crate) channel: Channel,
     pub(crate) url: String,
     requests: Arc<Mutex<Vec<(String, std::net::SocketAddr)>>>,
+    /// The raw transaction of every `SendTransaction`, in arrival order.
+    sent: Arc<Mutex<Vec<Vec<u8>>>>,
     utxos: Arc<Mutex<zcash_client_backend::proto::service::GetAddressUtxosReplyList>>,
     response_gates: Arc<Mutex<std::collections::HashMap<&'static str, Arc<tokio::sync::Notify>>>>,
     server: tokio::task::JoinHandle<()>,
@@ -171,9 +173,16 @@ impl CapturingLwd {
     pub(crate) async fn start_for_held_broadcast(
         tip_height: u64,
     ) -> (Self, Arc<tokio::sync::Notify>) {
+        Self::start_for_held_broadcast_on(WalletNetwork::Main, tip_height).await
+    }
+
+    pub(crate) async fn start_for_held_broadcast_on(
+        network: WalletNetwork,
+        tip_height: u64,
+    ) -> (Self, Arc<tokio::sync::Notify>) {
         let gate = Arc::new(tokio::sync::Notify::new());
         let lwd = Self::start_inner(
-            WalletNetwork::Main,
+            network,
             Vec::new(),
             tip_height,
             |_| {},
@@ -249,8 +258,16 @@ impl CapturingLwd {
     }
 
     pub(crate) async fn start_for_bonsai_at_tip(tip_height: u64, tip_hash: [u8; 32]) -> Self {
+        Self::start_for_bonsai_on(WalletNetwork::Regtest, tip_height, tip_hash).await
+    }
+
+    pub(crate) async fn start_for_bonsai_on(
+        network: WalletNetwork,
+        tip_height: u64,
+        tip_hash: [u8; 32],
+    ) -> Self {
         Self::start_inner_config(
-            WalletNetwork::Regtest,
+            network,
             Vec::new(),
             tip_height,
             |_| {},
@@ -365,6 +382,8 @@ impl CapturingLwd {
         >::new()));
         let server_gates = response_gates.clone();
         let recorded = requests.clone();
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let server_sent = sent.clone();
         let accept_broadcast = Arc::new(accept_broadcast);
         let on_request: OnRequest = Arc::new(on_request);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -373,6 +392,7 @@ impl CapturingLwd {
             loop {
                 let (stream, peer) = listener.accept().await.unwrap();
                 let recorded = recorded.clone();
+                let sent = server_sent.clone();
                 let accept_broadcast = accept_broadcast.clone();
                 let utxos = served_utxos.clone();
                 let response_gates = server_gates.clone();
@@ -399,6 +419,7 @@ impl CapturingLwd {
                             let send_gate = send_gate.clone();
                             let served = served.clone();
                             let tip_hash = tip_hash.clone();
+                            let sent = sent.clone();
                             async move {
                                 if let Some(gate) = response_gate {
                                     gate.notified().await;
@@ -427,11 +448,42 @@ impl CapturingLwd {
                                     };
                                     return Ok::<_, std::convert::Infallible>(response.unwrap());
                                 }
-                                if path.ends_with("/SendTransaction") {
+                                // The SDK checks the genesis parent of Testnet block one
+                                // before accepting a PQ index advertised as "test".
+                                if pq
+                                    && network == WalletNetwork::Test
+                                    && path.ends_with("/GetBlock")
+                                {
+                                    let block =
+                                        request.into_body().collect().await.ok().and_then(|body| {
+                                            BlockId::decode(body.to_bytes().get(5..)?).ok()
+                                        });
+                                    if block.is_some_and(|id| id.height == 1) {
+                                        let first = CompactBlock {
+                                            height: 1,
+                                            prev_hash: vec![
+                                                56, 44, 74, 51, 38, 97, 199, 237, 6, 113, 243, 42,
+                                                52, 215, 36, 97, 159, 8, 108, 97, 135, 59, 206,
+                                                124, 153, 133, 157, 217, 146, 10, 166, 5,
+                                            ],
+                                            ..Default::default()
+                                        };
+                                        return Ok(hyper::Response::builder()
+                                            .header("content-type", "application/grpc")
+                                            .header("grpc-status", "0")
+                                            .body(Full::new(grpc_frame(&first)))
+                                            .unwrap());
+                                    }
+                                } else if path.ends_with("/SendTransaction") {
+                                    let body = request.into_body().collect().await;
+                                    if let Some(raw) = body.ok().and_then(|body| {
+                                        RawTransaction::decode(body.to_bytes().get(5..)?).ok()
+                                    }) {
+                                        sent.lock().unwrap().push(raw.data);
+                                    }
                                     if let Some(gate) = send_gate {
                                         // Hold the response only after the
                                         // whole request has arrived.
-                                        let _ = request.into_body().collect().await;
                                         gate.notified().await;
                                     }
                                 }
@@ -557,6 +609,7 @@ impl CapturingLwd {
             channel,
             url,
             requests,
+            sent,
             utxos,
             response_gates,
             server,
@@ -568,6 +621,11 @@ impl CapturingLwd {
         replies: Vec<zcash_client_backend::proto::service::GetAddressUtxosReply>,
     ) {
         self.utxos.lock().unwrap().address_utxos = replies;
+    }
+
+    /// The raw transactions `SendTransaction` received, in arrival order.
+    pub(crate) fn sent_transactions(&self) -> Vec<Vec<u8>> {
+        self.sent.lock().unwrap().clone()
     }
 
     pub(crate) fn requests(&self) -> Vec<String> {

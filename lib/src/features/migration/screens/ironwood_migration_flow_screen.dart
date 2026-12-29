@@ -51,14 +51,15 @@ import '../../../providers/block_spacing_provider.dart';
 import '../../../providers/network_upgrade_window_provider.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../../providers/sync_provider.dart';
+import '../../../providers/signer_capabilities.dart';
 import '../../../rust/api/keystone.dart' as rust_keystone;
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../../services/qr_scanner.dart';
 import '../../keystone/services/keystone_batch_signing.dart';
 import '../../keystone/widgets/keystone_pczt_qr_stage.dart';
 import '../../keystone/widgets/keystone_qr_scanner_card.dart';
-import '../../keystone/widgets/keystone_signing_focus.dart';
-import '../../keystone/widgets/keystone_signing_qr.dart';
+import '../../airgapped_signing/widgets/airgapped_signing_focus.dart';
+import '../../airgapped_signing/widgets/airgapped_signing_qr.dart';
 import '../../keystone/widgets/keystone_scan_help.dart';
 import '../../send/screens/send_review_screen.dart' show SendReviewScreen;
 import '../../send/services/send_flow.dart'

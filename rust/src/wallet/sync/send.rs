@@ -51,6 +51,8 @@ use shardtree::{
     store::ShardStore,
 };
 use transparent::{address::TransparentAddress, bundle::OutPoint, keys::TransparentKeyScope};
+use vizor_vault_core as vault_core;
+use vizor_vault_protocol as vault_protocol;
 #[cfg(test)]
 use zcash_client_backend::data_api::wallet::create_proposed_transactions;
 use zcash_client_backend::data_api::wallet::input_selection::{
@@ -118,6 +120,8 @@ use crate::wallet::sync_engine::enhancement::private_queries_active;
 use crate::wallet::{confirmations_policy, payment_link_claim_confirmations_policy};
 
 mod gift_card_input;
+mod owned_sapling_padding;
+
 use super::broadcast_notice::BroadcastNotice;
 use super::hardware_authority::{CATCH_UP_POLL, CATCH_UP_WAIT};
 use super::pool_migration::scheduled;
@@ -130,6 +134,7 @@ use super::{
     open_wallet_db_for_read, stored_proposal_lock, wallet_target_height, StoredOvkPolicy,
     StoredProposal, WalletDatabase, PROPOSAL_STORE,
 };
+use owned_sapling_padding::OwnedSaplingPadding;
 use scheduled::MIN_IRONWOOD_MIGRATION_OUTPUT_ZATOSHI;
 
 /// Selects the confirmation and outgoing viewing key policies for a send.
@@ -256,6 +261,51 @@ pub(super) async fn live_send_context(
         network: resolved.network,
         expiry_height,
     })
+}
+
+/// Whether a stored proposal is a one-step transparent shield, as
+/// [`propose_vault_shield`] stores it.
+pub(super) fn is_shielding_proposal<NoteRef>(proposal: &Proposal<WalletFeeRule, NoteRef>) -> bool {
+    proposal.steps().len() == 1 && proposal.steps().head.is_shielding()
+}
+
+/// The live context for a stored shield: the same shielding expiry policy and
+/// upgrade hold as [`create_shield_transparent_pczt`] gives Keystone and Ledger,
+/// in place of the ordinary send policy.
+pub(super) async fn live_shielding_context(
+    db_path: &str,
+    lightwalletd_url: &str,
+    network: WalletNetwork,
+    proposal: &Proposal<WalletFeeRule, ReceivedNoteId>,
+) -> Result<LiveSendContext, WalletFailure> {
+    let resolved = resolve_internal_transfer_network(db_path, lightwalletd_url, network)
+        .await
+        .map_err(|e| format!("Read live chain tip before shielding PCZT: {e}"))?;
+    resolved
+        .payment
+        .require_device_support()
+        .map_err(|e| e.to_string())?;
+    let expiry_height =
+        checked_internal_transfer_expiry(resolved, BlockHeight::from(proposal.min_target_height()))?;
+    Ok(LiveSendContext {
+        payment: resolved.payment,
+        network: resolved.network,
+        expiry_height,
+    })
+}
+
+/// Checks a stored shield's PCZT the way the hardware shielding path does:
+/// from NU6.3 it must shield into Ironwood.
+pub(super) fn ensure_stored_shielding_pczt_pool(
+    network: WalletNetwork,
+    proposal: &Proposal<WalletFeeRule, ReceivedNoteId>,
+    pczt_bytes: &[u8],
+) -> Result<(), String> {
+    let ironwood_active_at_target = network.is_nu_active(
+        consensus::NetworkUpgrade::Nu6_3,
+        BlockHeight::from(proposal.min_target_height()),
+    );
+    ensure_transparent_shielding_pczt_targets_expected_pool(pczt_bytes, ironwood_active_at_target)
 }
 
 /// ZIP 219: from NU8, a transaction may not add value to the Sapling pool.
@@ -1268,6 +1318,9 @@ fn propose_request(
         }
     }
     let proposed_tx_version = proposed_tx_version_for_wallet_db(db, network, context)?;
+    if matches!(request, SendRequest::SwapFunding { .. }) {
+        crate::wallet::one_time_ivk::require_private_swap_account(db, account_id)?;
+    }
     let transaction_request = request.build()?;
     let change_memo = match request {
         SendRequest::SwapFunding {
@@ -1312,18 +1365,32 @@ fn propose_request(
         }
         Ok(proposal)
     };
-    let pass1_proposal = propose(transaction_request.clone(), proposed_tx_version)?;
+    let pass1_proposal =
+        propose(transaction_request.clone(), proposed_tx_version).map_err(|error: String| {
+            // The selector can hit the platform limit before a batch exists
+            // for the Vault budget check. Keep the same split-group advice.
+            if matches!(request, SendRequest::PaymentLinkBatch(_))
+                && limits.hardware_signer == Some(crate::wallet::keys::HardwareSignerKind::Vault)
+                && error.starts_with(super::tx_limits::TX_LIMIT_EXCEEDED_PREFIX)
+            {
+                vault_batch_too_large()
+            } else {
+                WalletFailure::from(error)
+            }
+        })?;
     let (proposal, tx_version) =
         propose_with_note_version_downgrade(pass1_proposal, proposed_tx_version, |tx_version| {
             propose(transaction_request, tx_version)
         });
 
+    let signer = db
+        .get_account(account_id)
+        .map_err(|e| e.to_string())?
+        .and_then(|account| crate::wallet::keys::hardware_signer_kind(account.source()));
     if let SendRequest::PaymentLinkBatch(_) = request {
-        let signer = db
-            .get_account(account_id)
-            .map_err(|e| e.to_string())?
-            .and_then(|account| crate::wallet::keys::hardware_signer_kind(account.source()));
         validate_payment_link_batch_proposal(&proposal, network, signer)?;
+    } else if signer == Some(crate::wallet::keys::HardwareSignerKind::Vault) {
+        validate_vault_ordinary_send(network, &proposal, db, account_id)?;
     }
 
     let _step_byte_estimates =
@@ -1698,6 +1765,100 @@ pub(crate) async fn await_shieldable_coins(
     {
         tokio::time::sleep(CATCH_UP_POLL).await;
     }
+}
+
+/// Store a one-step shield under the same reservation as ordinary Vault sends.
+pub(crate) async fn propose_vault_shield(
+    db_path: &str,
+    network: WalletNetwork,
+    uuid: &str,
+    flow: &str,
+) -> Result<u64, WalletFailure> {
+    use crate::wallet::{
+        keys,
+        signer_capability::{self, SignerCapability},
+    };
+    await_shieldable_coins(db_path, network, uuid).await;
+    with_wallet_db_write_lock("send.propose_vault_shield", || {
+        super::proposal_locks::require_active_session()?;
+        if flow.trim().is_empty()
+            || keys::get_verified_vault_signing_account(db_path, network, uuid)?.is_none()
+        {
+            return Err("Expected a Vault account and signing flow".into());
+        }
+        signer_capability::require(
+            Some(keys::HardwareSignerKind::Vault),
+            SignerCapability::TransparentShielding,
+        )?;
+        let mut db = open_wallet_db(db_path, network)?;
+        let account_id = parse_account_uuid(uuid)?;
+        let (shield, _) = build_shielding_proposal(
+            &mut db,
+            db_path,
+            network,
+            account_id,
+            shielding_threshold()?,
+        )?;
+        let step = &shield.steps().head;
+        if shield.steps().len() != 1
+            || !step.is_shielding()
+            || step.shielded_inputs().is_some()
+            || !(1..=vault_protocol::MAX_ACTION_SIGNATURES)
+                .contains(&step.transparent_inputs().len())
+        {
+            return Err("Unsupported Vault shielding input count".into());
+        }
+        let target = shield.min_target_height();
+        let height = BlockHeight::from(target);
+        ensure_send_outside_upgrade_edge(&network, height)?;
+        // Shield proposals use Infallible for note IDs. Keep their (possibly
+        // absent) anchor while converting to the store's ReceivedNoteId.
+        let step = zcash_client_backend::proposal::Step::from_parts(
+            &[],
+            step.transaction_request().clone(),
+            step.payment_pools().clone(),
+            step.transparent_inputs().to_vec(),
+            None,
+            step.anchor_height(),
+            vec![],
+            step.balance().clone(),
+            true,
+            network.is_nu_active(consensus::NetworkUpgrade::Nu6_3, height),
+        )
+        .map_err(|e| format!("Vault shield step: {e}"))?;
+        let proposal = Proposal::multi_step(
+            shield.fee_rule().clone(),
+            target,
+            shield.confirmations_policy(),
+            nonempty::NonEmpty::singleton(step),
+        )
+        .map_err(|e| format!("Vault shield proposal: {e}"))?;
+        let (id, _) = super::reserve_proposal_inputs(
+            &mut db,
+            db_path,
+            network,
+            proposal_input_refs(&proposal),
+            send_proposal_lock_expiry(&network, height),
+            flow,
+        )?;
+        PROPOSAL_STORE
+            .lock()
+            .map_err(|e| format!("Lock proposal store: {e}"))?
+            .proposals
+            .insert(
+                id,
+                StoredProposal {
+                    proposal_id: id,
+                    proposal,
+                    proposed_tx_version: proposed_tx_version_for_send(network, target),
+                    network,
+                    account_id,
+                    send_flow_id: flow.to_string(),
+                    ovk_policy: StoredOvkPolicy::Sender,
+                },
+            );
+        Ok(id)
+    })
 }
 
 /// Create a height-appropriate transparent-shielding PCZT for hardware accounts.
@@ -2886,6 +3047,23 @@ impl MigrationStopChain for LightwalletdStopChain<'_> {
     }
 }
 
+/// The hash the chain lightwalletd serves now has at `height`, read the way
+/// migration stop reads it for its same-fork check: a match with a scanned
+/// block's hash puts the wallet's scan through `height` on the current chain.
+/// The request names only that height.
+pub(crate) async fn current_chain_block_hash(
+    lightwalletd_url: &str,
+    network: WalletNetwork,
+    height: u32,
+) -> Result<BlockHash, String> {
+    let mut chain = LightwalletdStopChain {
+        url: lightwalletd_url,
+        network,
+        client: None,
+    };
+    chain.block_hash(height).await
+}
+
 /// What local wallet state proves about an attempted migration transaction
 /// when the user stops its run.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2929,7 +3107,7 @@ fn classify_migration_stop_candidate(
 
 /// The last block of the contiguous scanned range that starts at the wallet
 /// birthday, or `None` when no such range exists.
-fn wallet_fully_scanned_block(
+pub(crate) fn wallet_fully_scanned_block(
     db_path: &str,
     network: WalletNetwork,
 ) -> Result<Option<(u32, BlockHash)>, String> {
@@ -3654,15 +3832,28 @@ fn shielding_proposal_from_admitted(
         .get_account(account_id)
         .map_err(|e| e.to_string())?
         .ok_or("Account not found")?;
-    if crate::wallet::keys::hardware_signer_kind(account.source())
-        == Some(crate::wallet::keys::HardwareSignerKind::Ledger)
-    {
-        return Ok(build_ledger_shielding_round(
+    // A hardware signer approves a bounded number of transparent inputs. Each
+    // Shield action takes one round of the largest UTXOs; the rest stay
+    // spendable for the next one.
+    // Ledger also keeps its single-change split.
+    let round_limit = match crate::wallet::keys::hardware_signer_kind(account.source()) {
+        Some(crate::wallet::keys::HardwareSignerKind::Ledger) => {
+            Some((crate::wallet::ledger::limits::MAX_TRANSPARENT_INPUTS, true))
+        }
+        Some(crate::wallet::keys::HardwareSignerKind::Vault) => {
+            Some((vault_protocol::MAX_ACTION_SIGNATURES, false))
+        }
+        _ => None,
+    };
+    if let Some((max_inputs, is_ledger)) = round_limit {
+        return Ok(build_bounded_shielding_round(
             db,
             network,
             account_id,
             shielding_threshold,
             &from_addrs,
+            max_inputs,
+            is_ledger,
         )?);
     }
 
@@ -3738,14 +3929,17 @@ fn ledger_shielding_outputs(
     Ok(outputs)
 }
 
-/// Bound each Ledger approval to the serializer's supported input count. Remaining
-/// UTXOs stay spendable for the next Shield action; signed-operation recovery is unchanged.
-fn build_ledger_shielding_round(
+/// Bound each hardware approval to the signer's supported input count (Ledger's
+/// serializer, Vault's per-round signatures). Remaining UTXOs stay spendable for
+/// the next Shield action; signed-operation recovery is unchanged.
+fn build_bounded_shielding_round(
     db: &WalletDatabase,
     network: WalletNetwork,
     account: AccountUuid,
     threshold: Zatoshis,
     addresses: &[TransparentAddress],
+    max_inputs: usize,
+    is_ledger: bool,
 ) -> Result<(Proposal<WalletFeeRule, Infallible>, Zatoshis), String> {
     let confirmations = ConfirmationsPolicy::MIN;
     let (target, anchor) = db
@@ -3753,11 +3947,11 @@ fn build_ledger_shielding_round(
         .map_err(|e| e.to_string())?
         .ok_or("Wallet must sync before shielding")?;
     let mut outputs = ledger_shielding_outputs(db, addresses)?;
-    outputs.truncate(crate::wallet::ledger::limits::MAX_TRANSPARENT_INPUTS);
+    outputs.truncate(max_inputs);
     let selected = outputs
         .iter()
         .try_fold(Zatoshis::ZERO, |sum, o| sum + o.txout().value())
-        .ok_or("Ledger shielding value overflow")?;
+        .ok_or("Shielding value overflow")?;
     let allowed = outputs
         .into_iter()
         .map(|o| o.outpoint().clone())
@@ -3771,7 +3965,7 @@ fn build_ledger_shielding_round(
     let (change_strategy, selector) = zip317_helper::<ReservedInputSource<'_, WalletDatabase>>(
         ConservativeZip317FeeRule::for_target(&network, BlockHeight::from(target)),
         None,
-        true,
+        is_ledger,
     );
     let proposal = selector
         .propose_shielding(
@@ -3786,7 +3980,7 @@ fn build_ledger_shielding_round(
             confirmations,
             CoinbaseFilter::AllTransparentOutputs,
         )
-        .map_err(|e| format!("Ledger shield proposal failed: {e}"))?;
+        .map_err(|e| format!("Shield proposal failed: {e}"))?;
     Ok((proposal, selected))
 }
 
@@ -3834,11 +4028,18 @@ fn payment_link_batch_rejection(
     )
 }
 
+/// The most cards one Gift Card group funds, with every signer: one
+/// transaction, and for Vizor Vault one signing request. Dart's
+/// `kPaymentLinkBatchMaxCount` matches it.
+pub(crate) const PAYMENT_LINK_BATCH_MAX_CARDS: usize = 50;
+
 fn build_payment_link_batch_request(
     payments: &[(String, u64)],
 ) -> Result<TransactionRequest, String> {
-    if !(2..=50).contains(&payments.len()) {
-        return Err("Gift Card batch must contain 2 to 50 cards".to_string());
+    if !(2..=PAYMENT_LINK_BATCH_MAX_CARDS).contains(&payments.len()) {
+        return Err(format!(
+            "Gift Card batch must contain 2 to {PAYMENT_LINK_BATCH_MAX_CARDS} cards"
+        ));
     }
     let mut seen = HashSet::with_capacity(payments.len());
     let mut outputs = Vec::with_capacity(payments.len());
@@ -3883,9 +4084,18 @@ fn validate_payment_link_batch_proposal<NoteRef>(
             format_args!("can’t be funded in one transaction."),
         ));
     }
+    crate::wallet::signer_capability::require(
+        signer,
+        crate::wallet::signer_capability::SignerCapability::GiftCardBatch,
+    )?;
     let Some(signer) = signer else { return Ok(()) };
     let step = proposal.steps().first();
     match signer {
+        // A signer the table admits still needs its own limits here.
+        HardwareSignerKind::Unavailable => {
+            return Err("This signer has no Gift Card batch limits".into());
+        }
+        HardwareSignerKind::Vault => validate_vault_payment_link_batch(step, network, proposal)?,
         HardwareSignerKind::Keystone => {
             if step.input_count_in_pool(PoolType::SAPLING) > 0 {
                 return Err(payment_link_batch_rejection(
@@ -3939,8 +4149,7 @@ fn validate_payment_link_batch_proposal<NoteRef>(
                 if spends + outputs == 0 {
                     continue;
                 }
-                let actions =
-                    payment_link_ledger_action_count(branch, value_pool, spends, outputs)?;
+                let actions = payment_link_action_count(branch, value_pool, spends, outputs)?;
                 let max = crate::wallet::ledger::limits::MAX_SHIELDED_ACTIONS_PER_POOL;
                 if actions > max {
                     return Err(payment_link_batch_rejection(
@@ -3954,19 +4163,393 @@ fn validate_payment_link_batch_proposal<NoteRef>(
     Ok(())
 }
 
-fn payment_link_ledger_action_count(
+/// Refuses a Vault payment that Vault itself would refuse while it is still a
+/// draft, so a refusal never waits for the signing request. Gift Card groups
+/// and ordinary sends both count each transaction as Vault will count its PCZT
+/// ([`vault_core::spend::SpendShape`] and
+/// [`vault_core::spend::CompactSignerView`]) and leave every limit to the SDK:
+/// its spend policy, then the request's signature and byte budgets.
+///
+/// Sapling spends are refused for Gift Card groups as for the other hardware
+/// signers, so a group never depends on Vault's Sapling padding. Only immediate
+/// migration spends Sapling notes.
+fn validate_vault_payment_link_batch<NoteRef>(
+    step: &zcash_client_backend::proposal::Step<NoteRef>,
+    network: WalletNetwork,
+    proposal: &Proposal<WalletFeeRule, NoteRef>,
+) -> Result<(), WalletFailure> {
+    if step.input_count_in_pool(PoolType::SAPLING) > 0 {
+        return Err(payment_link_batch_rejection(
+            FailureCode::PaymentLinkBatchVaultSapling,
+            format_args!(
+                "would spend older Sapling funds, which Vizor Vault can’t sign in a group."
+            ),
+        ));
+    }
+    let (protocol_network, vault_branch, branch) =
+        vault_payment_limit(network, proposal.min_target_height().into())?;
+    let (shape, view) = vault_payment_link_batch_counts(proposal, branch)?;
+    if !crate::wallet::vault::signing::policy::admits_one_payment(
+        protocol_network,
+        vault_branch,
+        shape,
+        view,
+    ) {
+        return Err(vault_batch_too_large());
+    }
+    Ok(())
+}
+
+fn vault_batch_too_large() -> WalletFailure {
+    payment_link_batch_rejection(
+        FailureCode::PaymentLinkBatchVaultTooLarge,
+        "is too large for Vizor Vault to sign at once.",
+    )
+}
+
+/// The SDK's policy for the target branch, plus the branch for counting actions.
+fn vault_payment_limit(
+    network: WalletNetwork,
+    target_height: BlockHeight,
+) -> Result<
+    (
+        vault_protocol::NetworkId,
+        vault_core::SupportedConsensusBranch,
+        consensus::BranchId,
+    ),
+    String,
+> {
+    let protocol_network = match network {
+        WalletNetwork::Main => vault_protocol::NetworkId::Mainnet,
+        WalletNetwork::Test => vault_protocol::NetworkId::Testnet,
+        WalletNetwork::Regtest => return Err("Vizor Vault does not sign on regtest".into()),
+    };
+    let branch = consensus::BranchId::for_height(&network, target_height);
+    let vault_branch = vault_core::SupportedConsensusBranch::try_from(u32::from(branch))
+        .map_err(|_| format!("Vizor Vault cannot sign for consensus branch {branch:?}"))?;
+    Ok((protocol_network, vault_branch, branch))
+}
+
+/// Refuses an ordinary Vault send that Vault itself would refuse, while it is
+/// still a draft. Each transaction is one member of a request; a two-step TEX
+/// pair whose members fit separately can be split into two requests.
+pub(super) fn validate_vault_ordinary_send<NoteRef>(
+    network: WalletNetwork,
+    proposal: &Proposal<WalletFeeRule, NoteRef>,
+    db: &WalletDatabase,
+    account_id: AccountUuid,
+) -> Result<(), WalletFailure> {
+    let (protocol_network, vault_branch, branch) =
+        vault_payment_limit(network, proposal.min_target_height().into())?;
+    for step_index in 0..proposal.steps().len() {
+        let (shape, view) = vault_payment_counts(proposal, step_index, branch, &mut |address| {
+            crate::wallet::sync::vault_send::transparent_keys::own_key(
+                db, network, account_id, address,
+            )
+            .map(|key| key.is_some())
+        })?;
+        if !crate::wallet::vault::signing::policy::admits_one_payment(
+            protocol_network,
+            vault_branch,
+            shape,
+            view,
+        ) {
+            return Err(WalletFailure::from(
+                "This payment is too large for one Vizor Vault request. Try a smaller amount.",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The one-step Gift Card group as Vault will count its PCZT.
+pub(super) fn vault_payment_link_batch_counts<NoteRef>(
+    proposal: &Proposal<WalletFeeRule, NoteRef>,
+    branch: consensus::BranchId,
+) -> Result<
+    (
+        vault_core::spend::SpendShape,
+        vault_core::spend::CompactSignerView,
+    ),
+    String,
+> {
+    vault_payment_counts(proposal, 0, branch, &mut |_| Ok(false))
+}
+
+/// One transaction of a proposal as Vault will count its PCZT: the actions,
+/// spends and outputs its spend policy bounds, and the compact signer view
+/// its byte budgets bound. Orchard, Ironwood and Sapling actions include the
+/// builder's padding. Transparent outputs are classified the way Wallet
+/// describes them before Vault sees the original.
+fn vault_payment_counts<NoteRef>(
+    proposal: &Proposal<WalletFeeRule, NoteRef>,
+    step_index: usize,
+    branch: consensus::BranchId,
+    is_own_transparent: &mut dyn FnMut(&TransparentAddress) -> Result<bool, String>,
+) -> Result<
+    (
+        vault_core::spend::SpendShape,
+        vault_core::spend::CompactSignerView,
+    ),
+    String,
+> {
+    use orchard::ValuePool;
+
+    let steps = proposal.steps();
+    let step = steps
+        .iter()
+        .nth(step_index)
+        .ok_or("Vault proposal step is missing")?;
+    let step_count = steps.len();
+    let mut shape = vault_core::spend::SpendShape::default();
+    let mut view = vault_core::spend::CompactSignerView {
+        // `payment_signer_view` removes them.
+        spend_key_paths_cleared: true,
+        ..Default::default()
+    };
+    let notes = || step.shielded_inputs().into_iter().flat_map(|i| i.notes());
+    for (pool, value_pool) in [
+        (PoolType::ORCHARD, ValuePool::Orchard),
+        (PoolType::IRONWOOD, ValuePool::Ironwood),
+    ] {
+        let spends = step.input_count_in_pool(pool);
+        let outputs = step.output_count_in_pool(pool) + step.change_count_in_pool(pool);
+        if spends + outputs == 0 {
+            continue;
+        }
+        let actions = payment_link_action_count(branch, value_pool, spends, outputs)?;
+        match value_pool {
+            ValuePool::Orchard => shape.orchard_actions = actions,
+            ValuePool::Ironwood => shape.ironwood_actions = actions,
+        }
+        // A bundle without cross-address transfers pairs each output with a
+        // zero-value spend that the account signs too, and each spend with a
+        // zero-value output, sealed beside an external-scope note.
+        let (signed, sealed) =
+            if payment_link_bundle_flags(branch, value_pool)?.cross_address_enabled() {
+                (spends, 0)
+            } else {
+                let external = notes()
+                    .filter(|note| PoolType::Shielded(note.note().pool()) == pool)
+                    .filter(|note| note.spending_key_scope() == zip32::Scope::External)
+                    .count();
+                (spends + outputs, external)
+            };
+        shape.required_signatures += signed;
+        view.actions += actions;
+        view.recoverable_outputs += actions - sealed;
+        view.signed_spends += signed;
+    }
+
+    let sapling_spends = sapling_crypto::builder::BundleType::DEFAULT
+        .num_spends(step.input_count_in_pool(PoolType::SAPLING))
+        .map_err(|e| format!("Count Sapling spends for Vault payment: {e:?}"))?;
+    let requested_sapling_outputs =
+        step.output_count_in_pool(PoolType::SAPLING) + step.change_count_in_pool(PoolType::SAPLING);
+    let sapling_outputs = sapling_crypto::builder::BundleType::DEFAULT
+        .num_outputs(sapling_spends, requested_sapling_outputs)
+        .map_err(|e| format!("Count Sapling outputs for Vault payment: {e:?}"))?;
+    shape.sapling_spends = sapling_spends;
+    shape.sapling_outputs = sapling_outputs;
+    shape.required_signatures += sapling_spends;
+    view.sapling_spends = sapling_spends;
+    view.sapling_outputs = sapling_outputs;
+    view.signed_spends += sapling_spends;
+
+    let payments = step.transaction_request().payments();
+    let step_payments: Vec<_> = step
+        .payment_pools()
+        .iter()
+        .filter_map(|(index, pool)| payments.get(index).map(|payment| (*pool, payment)))
+        .collect();
+    let mut transparent_input_values = Vec::new();
+    let mut coin_output_indices = Vec::new();
+    for input in step.transparent_inputs() {
+        transparent_input_values.push(u64::from(input.value()));
+        coin_output_indices.push(u64::from(input.outpoint().n()));
+    }
+    for input in step.prior_step_inputs() {
+        let (value, index) = prior_transparent_input(proposal, step_index, input)?;
+        transparent_input_values.push(value);
+        coin_output_indices.push(index);
+    }
+    let transparent_inputs = transparent_input_values.len();
+    let transparent_outputs = step.output_count_in_pool(PoolType::Transparent)
+        + step.change_count_in_pool(PoolType::Transparent);
+    shape.transparent_inputs = transparent_inputs;
+    shape.transparent_outputs = transparent_outputs;
+    shape.transparent_actions = transparent_inputs.max(transparent_outputs);
+    view.transparent_inputs = transparent_inputs;
+    view.transparent_outputs = transparent_outputs;
+
+    // Only a one-step proposal runs `describe_payment`, which gives every own
+    // transparent output its key derivation. A TEX pair's build gives only the
+    // ephemeral outputs one; every other transparent output is external.
+    let mut external_outputs = 0;
+    if step_count == 1 {
+        for (pool, payment) in &step_payments {
+            if *pool == PoolType::Transparent {
+                let own = match transparent_payment_address(payment.recipient_address())? {
+                    Some(address) => is_own_transparent(&address)?,
+                    None => false,
+                };
+                if !own {
+                    external_outputs += 1;
+                }
+            }
+        }
+    } else {
+        external_outputs += step_payments
+            .iter()
+            .filter(|(pool, _)| *pool == PoolType::Transparent)
+            .count();
+        external_outputs += step
+            .balance()
+            .proposed_change()
+            .iter()
+            .filter(|change| {
+                change.output_pool() == PoolType::Transparent && !change.is_ephemeral()
+            })
+            .count();
+    }
+    if external_outputs > transparent_outputs {
+        return Err("Vault transparent output count is inconsistent".into());
+    }
+    view.external_outputs = external_outputs;
+    view.coin_output_indices = vault_core::spend::VarintBytes::of(coin_output_indices);
+
+    view.user_address_bytes = step_payments
+        .iter()
+        .map(|(_, payment)| payment.recipient_address().to_string().len())
+        .sum();
+    let change = step.balance().proposed_change();
+    view.memo_bytes = step_payments
+        .iter()
+        .filter(|(pool, _)| {
+            matches!(
+                pool,
+                PoolType::Shielded(ShieldedPool::Orchard | ShieldedPool::Ironwood)
+            )
+        })
+        .filter_map(|(_, payment)| payment.memo())
+        .chain(change.iter().filter_map(|change| {
+            matches!(
+                change.output_pool(),
+                PoolType::Shielded(ShieldedPool::Orchard | ShieldedPool::Ironwood)
+            )
+            .then(|| change.memo())
+            .flatten()
+        }))
+        .filter(|memo| **memo != MemoBytes::empty())
+        .map(|memo| memo.as_slice().len())
+        .sum();
+
+    // Dummy spends and outputs, and padding, have no value. Each amount field
+    // gets the value the step actually carries, then zeros for the rest.
+    let amount_fields = 2 * view.actions
+        + view.sapling_spends
+        + view.sapling_outputs
+        + view.transparent_inputs
+        + view.transparent_outputs;
+    let mut amounts = Vec::with_capacity(amount_fields);
+    amounts.extend(notes().map(|note| u64::from(note.note().value())));
+    amounts.extend(
+        step_payments
+            .iter()
+            .filter_map(|(_, payment)| payment.amount())
+            .map(u64::from),
+    );
+    amounts.extend(change.iter().map(|change| u64::from(change.value())));
+    amounts.extend(transparent_input_values);
+    if amounts.len() > amount_fields {
+        return Err("Vault payment amount count exceeds its shape".into());
+    }
+    amounts.extend(std::iter::repeat_n(0, amount_fields - amounts.len()));
+    view.amounts = vault_core::spend::VarintBytes::of(amounts);
+    Ok((shape, view))
+}
+
+/// The value and output index of a prior-step transparent input, as the TEX
+/// builder adds it to the second transaction.
+fn prior_transparent_input<NoteRef>(
+    proposal: &Proposal<WalletFeeRule, NoteRef>,
+    step_index: usize,
+    input: &zcash_client_backend::proposal::StepOutput,
+) -> Result<(u64, u64), String> {
+    use zcash_client_backend::proposal::StepOutputIndex;
+    if input.step_index() >= step_index {
+        return Err("Vault prior step input order is invalid".into());
+    }
+    let prior = proposal
+        .steps()
+        .iter()
+        .nth(input.step_index())
+        .ok_or("Vault prior step is missing")?;
+    match input.output_index() {
+        StepOutputIndex::Change(index) => {
+            let change = prior
+                .balance()
+                .proposed_change()
+                .get(index)
+                .ok_or("Vault prior change output is missing")?;
+            let ephemeral_before = prior
+                .balance()
+                .proposed_change()
+                .iter()
+                .take(index)
+                .filter(|change| {
+                    change.is_ephemeral() && change.output_pool() == PoolType::Transparent
+                })
+                .count();
+            let output_index = prior.output_count_in_pool(PoolType::Transparent) + ephemeral_before;
+            Ok((
+                u64::from(change.value()),
+                u64::try_from(output_index)
+                    .map_err(|_| "Vault transparent output index is too large")?,
+            ))
+        }
+        StepOutputIndex::Payment(_) => {
+            Err("Vault TEX input spends an unsupported prior payment".into())
+        }
+    }
+}
+
+/// The transparent address a payment produces, when it has one.
+fn transparent_payment_address(
+    address: &zcash_address::ZcashAddress,
+) -> Result<Option<TransparentAddress>, String> {
+    let parsed: Address = address
+        .clone()
+        .convert()
+        .map_err(|e| format!("Bad payment address: {e}"))?;
+    Ok(match parsed {
+        Address::Transparent(address) => Some(address),
+        Address::Tex(data) => Some(TransparentAddress::PublicKeyHash(data)),
+        Address::Unified(address) => address.transparent().copied(),
+        Address::Sapling(_) => None,
+    })
+}
+
+fn payment_link_bundle_flags(
+    branch: consensus::BranchId,
+    pool: orchard::ValuePool,
+) -> Result<orchard::bundle::Flags, String> {
+    use zcash_primitives::transaction::components::orchard::bundle_version_for_branch;
+
+    bundle_version_for_branch(branch, pool)
+        .map(|version| version.default_flags())
+        .ok_or_else(|| format!("Vault payment has no {pool:?} bundle at this height"))
+}
+
+fn payment_link_action_count(
     branch: consensus::BranchId,
     pool: orchard::ValuePool,
     spends: usize,
     outputs: usize,
 ) -> Result<usize, String> {
-    use zcash_primitives::transaction::components::orchard::bundle_version_for_branch;
-
-    let version = bundle_version_for_branch(branch, pool)
-        .ok_or_else(|| format!("Gift Card batch has no {pool:?} bundle at this height"))?;
     ::orchard::builder::BundleType::DEFAULT
-        .num_actions(version.default_flags(), spends, outputs)
-        .map_err(|e| format!("Count {pool:?} actions for Gift Card batch: {e}"))
+        .num_actions(payment_link_bundle_flags(branch, pool)?, spends, outputs)
+        .map_err(|e| format!("Count {pool:?} actions for Vault payment: {e}"))
 }
 
 fn propose_send_with_reserved_notes(
@@ -6996,12 +7579,19 @@ fn order_resubmittable_transactions(
 /// Change goes to Orchard, or with a swap's `refund_memo`, to Ironwood with the memo on
 /// each change output, split as an ordinary send's change is so a deposit doesn't merge
 /// the account's notes.
+///
+/// Every account's strategy pads a Sapling bundle that spends Sapling notes with
+/// zero-value change to the account rather than random-address dummies (see
+/// [`OwnedSaplingPadding`]). Ledger accounts never spend Sapling, and
+/// Keystone's batch signing refuses Sapling spends, so software and Vault
+/// sends are the ones it changes. Keystone's full-PCZT TEX path does not
+/// refuse Sapling inputs; a step there gets the same owned padding.
 fn zip317_helper<DbT: InputSource>(
     fee_rule: WalletFeeRule,
     refund_memo: Option<MemoBytes>,
     is_ledger: bool,
 ) -> (
-    MultiOutputChangeStrategy<WalletFeeRule, DbT>,
+    OwnedSaplingPadding<MultiOutputChangeStrategy<WalletFeeRule, DbT>>,
     GreedyInputSelector<DbT>,
 ) {
     let pool = match refund_memo {
@@ -7015,13 +7605,15 @@ fn zip317_helper<DbT: InputSource>(
         DustOutputPolicy::default(),
         change_split_policy(is_ledger),
     );
-    (change_strategy, GreedyInputSelector::new())
+    (
+        OwnedSaplingPadding(change_strategy),
+        GreedyInputSelector::new(),
+    )
 }
 
 /// The change split of every send. A Ledger account gets one change output. Other
 /// accounts get up to four outputs of at least 0.1 ZEC each, so the account keeps
-/// about four spendable notes. Swap funding shares this, and only software accounts
-/// fund swaps.
+/// about four spendable notes. Private swap funding shares this policy.
 fn change_split_policy(is_ledger: bool) -> SplitPolicy {
     if is_ledger {
         // The Ledger app rejects a second shielded change output during PCZT validation.

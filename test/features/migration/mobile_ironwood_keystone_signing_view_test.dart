@@ -256,7 +256,7 @@ void main() {
     );
     expect(
       find.byKey(const ValueKey('mobile_ironwood_keystone_signing_flashlight')),
-      findsOneWidget,
+      findsNothing,
     );
     expect(
       find.byKey(const ValueKey('mobile_ironwood_keystone_signing_qr_action')),
@@ -393,6 +393,7 @@ void main() {
       _app(
         state: MobileIronwoodKeystoneSigningViewState.scanner,
         camera: const ColoredBox(color: Colors.black),
+        onToggleFlashlight: () {},
         onShowRequestQr: () {},
       ),
     );

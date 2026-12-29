@@ -15,6 +15,7 @@ import '../../../../core/widgets/pool_badge.dart';
 import '../../../swap/models/swap_models.dart';
 import '../../../swap/widgets/swap_asset_icon.dart';
 import '../../../swap/widgets/swap_quote_error_text.dart';
+import '../../../swap/widgets/swap_skeleton_bar.dart';
 import '../../../swap/widgets/swap_confidential_ui.dart';
 import '../../../../core/widgets/mobile/mobile_amount_card.dart';
 import '../../models/pay_amount_input.dart';
@@ -45,6 +46,7 @@ class MobilePayAmountStep extends StatelessWidget {
     required this.confidentialReveal,
     required this.onOpenSlippage,
     required this.onContinue,
+    required this.onRetryPricing,
     super.key,
   });
 
@@ -68,6 +70,7 @@ class MobilePayAmountStep extends StatelessWidget {
   final int confidentialReveal;
   final VoidCallback onOpenSlippage;
   final VoidCallback onContinue;
+  final VoidCallback onRetryPricing;
 
   @override
   Widget build(BuildContext context) {
@@ -180,20 +183,30 @@ class MobilePayAmountStep extends StatelessWidget {
                   ),
                 ),
               );
+              final proceedLabel = state.priceUnavailable
+                  ? context.l10n.commonRetry
+                  : waitLabel ?? context.l10n.commonContinue;
               final proceed = AppButton(
                 key: const ValueKey('mobile_pay_amount_continue_button'),
                 growWithContent: true,
                 expand: true,
                 constrainContent: true,
-                onPressed: canContinue ? onContinue : null,
-                child: Text(waitLabel ?? context.l10n.commonContinue),
+                onPressed: state.priceUnavailable
+                    ? (state.pricingLoading ? null : onRetryPricing)
+                    : canContinue
+                    ? onContinue
+                    : null,
+                leading: state.priceUnavailable && state.pricingLoading
+                    ? const AppIcon(AppIcons.loader)
+                    : null,
+                child: Text(proceedLabel),
               );
               final neededWidth =
                   slippageWidth +
                   AppSpacing.s +
                   _scaledTextWidth(
                     context,
-                    waitLabel ?? context.l10n.commonContinue,
+                    proceedLabel,
                     AppTypography.labelLarge,
                   ) +
                   AppSpacing.lg;
@@ -553,7 +566,8 @@ class _MobilePayAmountModeToggle extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: AppSpacing.xxs),
-              const _MobilePaySkeletonBar(
+              const SwapSkeletonBar(
+                width: 48,
                 key: ValueKey('mobile_pay_amount_counterpart_skeleton'),
               ),
             ] else
@@ -596,7 +610,8 @@ class _EstimatedZecRow extends StatelessWidget {
           Text(context.l10n.payAmountEstimated, style: labelStyle),
           const SizedBox(width: AppSpacing.xs),
           if (estimateLoading)
-            const _MobilePaySkeletonBar(
+            const SwapSkeletonBar(
+              width: 48,
               key: ValueKey('mobile_pay_estimated_skeleton'),
             )
           else
@@ -626,28 +641,6 @@ String _payAmountInputText(SwapState state) {
           ? state.receiveFiatText
           : state.receiveAmountText)
       .trim();
-}
-
-class _MobilePaySkeletonBar extends StatelessWidget {
-  const _MobilePaySkeletonBar({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Container(
-      width: 48,
-      height: 12,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            colors.background.neutralSubtleOpacity,
-            colors.background.overlay,
-          ],
-        ),
-        borderRadius: BorderRadius.circular(AppRadii.full),
-      ),
-    );
-  }
 }
 
 // Measure the actual scaled font, including locale fallback, for layout choices.

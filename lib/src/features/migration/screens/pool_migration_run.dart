@@ -9,10 +9,14 @@ import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/block_spacing_provider.dart';
+import '../../../providers/signer_capabilities.dart';
 import '../../../providers/sync_provider.dart';
+import '../../send/services/sapling_params.dart';
 import '../../send/services/send_flow.dart';
+import '../../send/widgets/vault_sign_dialog.dart';
 import '../models/ironwood_migration_presentation.dart';
 import '../models/pool_crossing.dart';
+import '../providers/ironwood_migration_announcement_provider.dart';
 import '../providers/pool_migration_provider.dart';
 import '../services/pool_migration_service.dart';
 import '../widgets/pool_migration_text.dart';
@@ -68,6 +72,7 @@ class PoolMigrationReview {
     required this.tradeoffTitle,
     required this.tradeoff,
     required this.privateWay,
+    required this.immediateOnly,
     required this.message,
     required this.step,
     required this.action,
@@ -82,6 +87,9 @@ class PoolMigrationReview {
   final String tradeoffTitle;
   final String tradeoff;
   final PoolMigrationPrivateWay privateWay;
+
+  /// The Orchard remainder is too small to start another Private run.
+  final bool immediateOnly;
 
   /// Why the move cannot go on, or null.
   final String? message;
@@ -154,12 +162,28 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     final amount = plan == null || empty
         ? placeholder
         : poolMigrationAmountText(ref, plan.receivedZatoshi);
-    final isLedger = ref.watch(
-      accountProvider.select(
-        (state) => state.value?.activeAccount?.isLedger ?? false,
-      ),
+    final account = ref.watch(
+      accountProvider.select((state) => state.value?.activeAccount),
     );
     final hasPrivateWay = crossing.hasPrivateWay;
+    final immediateOnly =
+        hasPrivateWay &&
+        ref.watch(
+          ironwoodHomeMigrationPresentationProvider.select(
+            (cta) => cta.immediateOnly,
+          ),
+        );
+    final privateAllowed =
+        hasPrivateWay &&
+        !immediateOnly &&
+        account != null &&
+        ref.watch(
+              signerRefusalProvider((
+                account.uuid,
+                SignerCapability.ironwoodMigrationPrivate,
+              )),
+            ) ==
+            null;
     return PoolMigrationReview(
       amount: amount,
       fee: plan == null || empty
@@ -180,11 +204,14 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
               l10n.migrationImmediateTradeoffHighlight,
             )
           : l10n.poolMigrationPublicBody(amount),
-      privateWay: !hasPrivateWay
+      immediateOnly: immediateOnly,
+      privateWay: !hasPrivateWay || immediateOnly
           ? PoolMigrationPrivateWay.none
-          : isLedger
+          : privateAllowed
+          ? PoolMigrationPrivateWay.offered
+          : account?.isLedger == true
           ? PoolMigrationPrivateWay.unsupported
-          : PoolMigrationPrivateWay.offered,
+          : PoolMigrationPrivateWay.none,
       message: switch (phase) {
         PoolMigrationPhase.queued => l10n.poolMigrationQueued,
         PoolMigrationPhase.paused => l10n.poolMigrationRefused(crossing.from),
@@ -217,9 +244,6 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     final service = ref.read(poolMigrationServiceProvider);
     final sync = ref.read(syncProvider.notifier);
     final l10n = context.l10n;
-    final signer = ref
-        .read(accountProvider.notifier)
-        .hardwareSignerKindForAccount(plan.accountUuid);
     for (final batch in plan.batches) {
       final SendReviewArgs args;
       try {
@@ -229,34 +253,89 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         _end(PoolMigrationPhase.failed, poolMigrationErrorText(l10n, error));
         return;
       }
-      Future<void> release() => discardSendProposal(
+      Object? deviceResult;
+      VaultSignedReview? signed;
+      Future<bool> release() => discardSendProposal(
+        payment: signed?.payment,
         proposalId: args.proposalId,
         sendFlowId: args.sendFlowId,
         logContext: 'PoolMigration',
         syncNotifier: sync,
         accountUuid: args.proposalAccountUuid,
       );
-      if (!mounted) return release();
-      Object? signed;
-      if (signer != null) {
-        signed = await signOnDevice(signer, args);
-        // Closed with this page, the signer released the notes itself, or kept
-        // them for a Ledger transaction it was saving.
-        if (!mounted) return;
-        if (signed == null) {
+      bool current() =>
+          mounted &&
+          ref.read(accountProvider).value?.activeAccountUuid ==
+              args.proposalAccountUuid;
+      if (!current()) {
+        await release();
+        _end(PoolMigrationPhase.failed);
+        return;
+      }
+      final account = ref.read(accountProvider).value?.activeAccount;
+      final signer = account?.hardwareSignerKind;
+      if (account == null ||
+          signer == HardwareSignerKind.unavailable ||
+          (account.isHardware &&
+              !account.isVaultSigner &&
+              crossing == PoolCrossing.saplingToIronwood)) {
+        await release();
+        _end(PoolMigrationPhase.failed);
+        return;
+      }
+      if (account.isVaultSigner) {
+        // Resolve the download before the user approves this batch on Vault.
+        if (args.needsSaplingParams) {
+          final error = await _prepareVaultParams(l10n, current);
+          if (error != null || !current()) {
+            await release();
+            _end(PoolMigrationPhase.failed, error);
+            return;
+          }
+        }
+        try {
+          final result = await prepareSendStatus(
+            ref,
+            args,
+            account.hardwareSignerKind,
+          );
+          if (result is VaultSignedReview) signed = result;
+        } catch (_) {
           await release();
-          _end(PoolMigrationPhase.review);
+          _end(PoolMigrationPhase.failed);
+          return;
+        }
+        if (signed == null || !current()) {
+          final released = await release();
+          if (!mounted) return;
+          if (!released || !current()) {
+            _end(PoolMigrationPhase.failed);
+          } else {
+            _end(PoolMigrationPhase.review);
+          }
+          return;
+        }
+      } else if (signer != null) {
+        deviceResult = await signOnDevice(signer, args);
+        if (!mounted) return;
+        if (deviceResult == null) {
+          final released = await release();
+          _end(
+            released && current()
+                ? PoolMigrationPhase.review
+                : PoolMigrationPhase.failed,
+          );
           return;
         }
       }
       final outcome = await broadcast(
         ref: ref,
         l10n: l10n,
-        args: args,
-        keystone: signed is KeystoneBroadcastArgs ? signed : null,
-        ledger: signed is LedgerBroadcastArgs ? signed : null,
+        args: signed ?? args,
+        keystone: deviceResult is KeystoneBroadcastArgs ? deviceResult : null,
+        ledger: deviceResult is LedgerBroadcastArgs ? deviceResult : null,
         confirmSaplingParamsDownload: confirmSaplingParamsDownload,
-        shouldAbort: () async => !mounted,
+        shouldAbort: () async => !current(),
       );
       if (!outcome.proposalConsumed) await release();
       if (!mounted) return;
@@ -280,10 +359,33 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           _end(PoolMigrationPhase.failed, outcome.error);
           return;
         case SendBroadcastPhase.aborted:
+          _end(PoolMigrationPhase.failed);
           return;
       }
     }
     _end(PoolMigrationPhase.sent);
+  }
+
+  Future<String?> _prepareVaultParams(
+    AppLocalizations l10n,
+    bool Function() current,
+  ) async {
+    try {
+      final params = await loadSaplingParamsStatus();
+      if (params.complete || !current()) return null;
+      if (!await confirmSaplingParamsDownload()) {
+        return l10n.sendBroadcastCancelledBeforeParams;
+      }
+      if (!current()) return null;
+      await downloadMissingSaplingParams(
+        params,
+        log: (message) => log('PoolMigration: $message'),
+      );
+      if ((await loadSaplingParamsStatus()).complete) return null;
+    } catch (error) {
+      log('PoolMigration: preparing proving parameters failed: $error');
+    }
+    return l10n.commonProvingParamsFailed;
   }
 
   void _end(PoolMigrationPhase phase, [String? reason]) {

@@ -151,7 +151,6 @@ class _KeystoneSendScanScreenState extends ConsumerState<KeystoneSendScanScreen>
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
     return AppDesktopShell(
       sidebar: AppMainSidebar(
         suppressActiveSelection: widget.args.suppressSidebarSelection,
@@ -163,64 +162,82 @@ class _KeystoneSendScanScreenState extends ConsumerState<KeystoneSendScanScreen>
           AppSpacing.md,
           AppSpacing.md,
         ),
-        child: Column(
-          children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: AppBackLink(
-                label: context.l10n.commonBack,
-                onTap: _goBack,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        context.l10n.commonScanQrCode,
-                        style: AppTypography.displaySmall.copyWith(
-                          color: colors.text.accent,
-                        ),
-                        textAlign: TextAlign.center,
+        child: SigningScanPane(
+          onBack: _goBack,
+          instruction: _scanHint(context.l10n),
+          scanner: KeystoneQrScannerCard(
+            expectedUrType: widget.args.expectedUrType,
+            decoding: _decoding,
+            error: _error,
+            onProgress: (progress) {
+              if (!mounted) return;
+              setState(() {
+                if (progress > 0) _error = null;
+              });
+            },
+            onDecodeError: _handleDecodeError,
+            onComplete: (result) => unawaited(_handleScanComplete(result)),
+            decodingLabel: context.l10n.commonReadingSignature,
+            unavailableMessage: context.l10n.sendKeystoneScanCameraOnly,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class SigningScanPane extends StatelessWidget {
+  const SigningScanPane({
+    required this.onBack,
+    required this.instruction,
+    required this.scanner,
+    super.key,
+  });
+  final VoidCallback onBack;
+  final String instruction;
+  final Widget scanner;
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Column(
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: AppBackLink(label: context.l10n.commonBack, onTap: onBack),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
+            child: Center(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      context.l10n.commonScanQrCode,
+                      style: AppTypography.displaySmall.copyWith(
+                        color: colors.text.accent,
                       ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        _scanHint(context.l10n),
-                        style: AppTypography.bodyMediumStrong.copyWith(
-                          color: colors.text.accent,
-                        ),
-                        textAlign: TextAlign.center,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      instruction,
+                      style: AppTypography.bodyMediumStrong.copyWith(
+                        color: colors.text.accent,
                       ),
-                      const SizedBox(height: AppSpacing.base),
-                      KeystoneQrScannerCard(
-                        expectedUrType: widget.args.expectedUrType,
-                        decoding: _decoding,
-                        error: _error,
-                        onProgress: (progress) {
-                          if (!mounted) return;
-                          setState(() {
-                            if (progress > 0) _error = null;
-                          });
-                        },
-                        onDecodeError: _handleDecodeError,
-                        onComplete: (result) =>
-                            unawaited(_handleScanComplete(result)),
-                        decodingLabel: context.l10n.commonReadingSignature,
-                        unavailableMessage:
-                            context.l10n.sendKeystoneScanCameraOnly,
-                      ),
-                    ],
-                  ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: AppSpacing.base),
+                    scanner,
+                  ],
                 ),
               ),
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

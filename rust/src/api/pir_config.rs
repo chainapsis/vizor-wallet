@@ -1,8 +1,8 @@
 //! Wallet PIR server config for Dart: a thin adapter over the shared
 //! `zakura-pir-config` profile, plus applying the chosen server.
 //!
-//! Dart owns transport and persistence. It fetches the static document from
-//! the config source and the dynamic document from its mirrors over the app's
+//! Dart owns transport and persistence. It loads the bundled mainnet static
+//! document and fetches the dynamic document from its mirrors over the app's
 //! routed HTTP client, stores the opaque snapshot and selection strings these
 //! functions return, and passes them back on every load. Every check runs in
 //! the shared profile; nothing here performs network I/O.
@@ -36,6 +36,126 @@ pub fn wallet_pir_server_ping_url(base_url: String) -> Result<String, String> {
     base.endpoint()
         .product_url(zakura_pir_protocol::endpoint::PirProduct::Enhance, "/init")
         .map_err(|error| error.to_string())
+}
+
+/// One public metadata request with the body cap used by its query client.
+pub struct ApiPirProbe {
+    pub url: String,
+    pub max_body_bytes: u32,
+}
+
+/// The four public documents in inspection argument order.
+#[flutter_rust_bridge::frb(sync)]
+pub fn wallet_pir_probes(base_url: String) -> Result<Vec<ApiPirProbe>, String> {
+    use crate::wallet::sync_engine::transparent_ledger::pir::MAX_RESPONSE_BYTES;
+    use zakura_pir_client::{enhance, receiver, status};
+    use zakura_pir_protocol::endpoint::PirProduct::*;
+
+    let base = ServerBase::parse(&base_url).map_err(|error| error.to_string())?;
+    [
+        (Transparent, "/shards/init", MAX_RESPONSE_BYTES),
+        (Enhance, "/init", enhance::transport::MAX_MANIFEST_BYTES),
+        (Status, "/init", status::transport::MAX_MANIFEST_BYTES),
+        (
+            Receiver,
+            "/inventory",
+            receiver::session::MAX_MANIFEST_BYTES,
+        ),
+    ]
+    .into_iter()
+    .map(|(product, path, limit)| {
+        Ok(ApiPirProbe {
+            url: base
+                .endpoint()
+                .product_url(product, path)
+                .map_err(|e| e.to_string())?,
+            max_body_bytes: u32::try_from(limit).map_err(|e| e.to_string())?,
+        })
+    })
+    .collect()
+}
+
+pub enum ApiPirCompatibility {
+    Compatible,
+    Incompatible,
+    Stale,
+    Invalid,
+}
+
+pub struct ApiPirInspection {
+    pub compatibility: ApiPirCompatibility,
+    pub enhance_height: u32,
+    pub status_height: u32,
+    pub receiver_height: u32,
+    pub transparent_height: u32,
+}
+
+/// Validate with the same pinned Rust libraries that will make the queries.
+pub fn inspect_wallet_pir_server(
+    transparent: Vec<u8>,
+    enhance: Vec<u8>,
+    status: Vec<u8>,
+    receiver: Vec<u8>,
+) -> ApiPirInspection {
+    use crate::wallet::pir_config::health::{inspect, Rejection};
+    use ApiPirCompatibility::*;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    let (compatibility, (enhance_height, status_height, receiver_height, transparent_height)) =
+        match inspect(&transparent, &enhance, &status, &receiver, now) {
+            Ok(heights) => (Compatible, heights),
+            Err(Rejection::Incompatible) => (Incompatible, (0, 0, 0, 0)),
+            Err(Rejection::Stale) => (Stale, (0, 0, 0, 0)),
+            Err(Rejection::Invalid) => (Invalid, (0, 0, 0, 0)),
+        };
+    ApiPirInspection {
+        compatibility,
+        enhance_height,
+        status_height,
+        receiver_height,
+        transparent_height,
+    }
+}
+
+/// Coalesced product bits: Enhance 1, Status 2, Receiver 4, Transparent 8.
+/// A zero receipt means there is nothing to acknowledge.
+pub struct ApiPirHealth {
+    pub receipt: u32,
+    pub outage: bool,
+    pub incompatible: bool,
+    pub refused: u8,
+    pub succeeded: u8,
+    pub behind: u8,
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn peek_wallet_pir_health(base_url: String) -> ApiPirHealth {
+    let h = crate::wallet::pir_config::health::peek(&base_url);
+    ApiPirHealth {
+        receipt: h.receipt,
+        outage: h.outage,
+        incompatible: h.incompatible,
+        refused: h.refused,
+        succeeded: h.succeeded,
+        behind: h.behind,
+    }
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn acknowledge_wallet_pir_health(base_url: String, receipt: u32) {
+    crate::wallet::pir_config::health::acknowledge(&base_url, receipt);
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn allow_wallet_pir_fallback(base_url: String, allowed: bool) {
+    crate::wallet::pir_config::health::allow_fallback(&base_url, allowed);
+}
+
+/// Called after clearing the old base, before persisting a Custom choice.
+pub async fn drain_wallet_pir_requests() {
+    crate::wallet::pir_config::health::drain().await;
 }
 
 /// A static document the profile accepted.
@@ -322,6 +442,29 @@ mod tests {
             Ok("https://server.example/wallet/enhance/v1/init".into())
         );
         assert!(wallet_pir_server_ping_url("http://server.example".into()).is_err());
+    }
+
+    #[test]
+    fn probes_use_each_clients_body_cap_in_inspection_order() {
+        use crate::wallet::sync_engine::transparent_ledger::pir::MAX_RESPONSE_BYTES;
+        use zakura_pir_client::{enhance, receiver, status};
+        let base = "https://server.example/wallet";
+        let probes = wallet_pir_probes(format!("{base}/")).unwrap();
+        let expected = [
+            ("/transparent/v1/shards/init", MAX_RESPONSE_BYTES),
+            ("/enhance/v1/init", enhance::transport::MAX_MANIFEST_BYTES),
+            ("/status/v1/init", status::transport::MAX_MANIFEST_BYTES),
+            (
+                "/receiver/v1/inventory",
+                receiver::session::MAX_MANIFEST_BYTES,
+            ),
+        ];
+        assert_eq!(probes.len(), expected.len());
+        for (probe, (path, limit)) in probes.iter().zip(expected) {
+            assert_eq!(probe.url, format!("{base}{path}"));
+            assert_eq!(probe.max_body_bytes as usize, limit);
+        }
+        assert!(wallet_pir_probes("http://server.example".into()).is_err());
     }
 
     const MIRROR_A: &str = "https://valargroup.github.io/wallet-pir-config/prod/dynamic.json";

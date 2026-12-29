@@ -265,7 +265,7 @@ class _MobilePayRecipientStepState extends State<MobilePayRecipientStep> {
                 AppButton(
                   key: const ValueKey('mobile_pay_recipient_continue_button'),
                   expand: true,
-                  trailing: widget.busy ? const AppIcon(AppIcons.loader) : null,
+                  leading: widget.busy ? const AppIcon(AppIcons.loader) : null,
                   iconGap: AppSpacing.xxs,
                   onPressed:
                       widget.busy || !widget.enabled || widget.waitLabel != null

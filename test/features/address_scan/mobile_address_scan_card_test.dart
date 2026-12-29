@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_sheet.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/features/address_scan/widgets/address_qr_scan_modal.dart'
+    show AddressQrCameraStatus;
 import 'package:zcash_wallet/src/features/address_scan/widgets/mobile_address_scan_card.dart';
 import 'package:zcash_wallet/src/features/address_scan/widgets/mobile_address_scan_view.dart'
     show MobileScanOutcome;
@@ -118,6 +120,42 @@ void main() {
       null,
     );
   });
+  testWidgets('progress resumes at the visible value and resets for a new QR', (
+    tester,
+  ) async {
+    Future<void> show(int parts, int percent, {bool reduced = false}) =>
+        tester.pumpWidget(
+          _host(
+            MediaQuery(
+              data: MediaQueryData(
+                size: const Size(393, 852),
+                disableAnimations: reduced,
+              ),
+              child: MobileAddressScanCardContent(
+                status: AddressQrCameraStatus.active,
+                onTorch: null,
+                onClose: () {},
+                onRetry: () {},
+                progressKey: ValueKey(parts),
+                progressPercent: percent,
+              ),
+            ),
+          ),
+        );
+
+    await show(4, 50, reduced: true);
+    expect(find.text('Scanning... 50%'), findsOneWidget);
+    await show(4, 50);
+    expect(find.text('Scanning... 50%'), findsOneWidget);
+    await show(4, 75);
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(find.text('Scanning... 75%'), findsOneWidget);
+    await show(5, 20);
+    expect(find.text('Scanning... 0%'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(find.text('Scanning... 20%'), findsOneWidget);
+  });
+
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     for (final (bottomInset, keyboardInset) in [
       (34.0, 0.0),

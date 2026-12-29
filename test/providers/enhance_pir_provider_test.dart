@@ -69,7 +69,7 @@ class _Api extends RustLibApi {
 
   /// Accepts the receiver-round cancellation the sync notifier sends.
   @override
-  void crateApiOneTimeIvkCancelSwapRecovery() {}
+  void crateApiOneTimeIvkCancelSwapRecovery({required bool accountSwitch}) {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

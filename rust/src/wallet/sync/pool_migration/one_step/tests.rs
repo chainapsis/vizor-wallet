@@ -346,8 +346,8 @@ fn batch(input_zatoshi: u64, note_count: u32) -> PoolMigrationBatch {
 #[test]
 fn batches_take_the_largest_notes_and_leave_what_is_not_worth_its_fee() {
     let plan = |values: &[u64], per_batch| {
-        plan_batches(values, per_batch, 1_000, |values| {
-            Ok(batch(values.iter().sum(), values.len() as u32))
+        plan_batches(values, per_batch, 1_000, |_, values| {
+            Ok(Some(batch(values.iter().sum(), values.len() as u32)))
         })
         .unwrap()
     };
@@ -561,7 +561,14 @@ fn payments_and_swap_deposits_leave_sapling_out() {
         let deposit = |amount| {
             estimate_fee_with_swap_refund(db_path, NET, account, &transparent_address(), amount)
         };
-        assert!(deposit(MOVED / 2).is_ok());
+        if keystone {
+            assert_eq!(
+                deposit(MOVED / 2).unwrap_err(),
+                "This account cannot use private swap addresses"
+            );
+            continue;
+        }
+        deposit(MOVED / 2).unwrap();
         let short = deposit(MOVED).unwrap_err();
         assert!(short.contains("needs Ironwood funds"), "{short}");
     }

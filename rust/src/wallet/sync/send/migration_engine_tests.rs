@@ -234,6 +234,8 @@ fn wallet(funds: Funds<'_>) -> Wallet {
                 Some(match signer {
                     HardwareSignerKind::Keystone => crate::wallet::keys::KEY_SOURCE_KEYSTONE,
                     HardwareSignerKind::Ledger => crate::wallet::keys::KEY_SOURCE_LEDGER,
+                    HardwareSignerKind::Vault => crate::wallet::keys::KEY_SOURCE_VAULT,
+                    HardwareSignerKind::Unavailable => panic!("unsupported test account"),
                 }),
             );
             zcash_client_backend::data_api::Account::id(&account.unwrap())
@@ -1040,7 +1042,7 @@ const RUN_PARTS: [u64; 6] = [
     200_000_000,
 ];
 
-fn assert_run_moved_everything(wallet: &Wallet, parts: &[Vec<u8>]) {
+fn assert_run_moved_scheduled_parts(wallet: &Wallet, parts: &[Vec<u8>]) {
     let mut moved = parts
         .iter()
         .map(|raw_tx| {
@@ -1067,7 +1069,12 @@ fn assert_run_moved_everything(wallet: &Wallet, parts: &[Vec<u8>]) {
     let balance = super::super::get_wallet_balance(&wallet.db_path, NET, &wallet.account).unwrap();
     assert_eq!(balance.orchard, 845_000);
     assert_eq!(balance.ironwood, 329_000_000);
-    assert_eq!(wallet.status().phase, scheduled::PHASE_COMPLETE);
+    // finish_run checked that the run itself completed. Its receipt must
+    // not hide spendable change that only an immediate move can take.
+    let status = wallet.status();
+    assert_eq!(status.phase, scheduled::PHASE_READY_IMMEDIATE);
+    assert_eq!(status.active_run_id, None);
+    assert_eq!(wallet.one_step_plan()[0].input_zatoshi, balance.orchard);
 }
 
 #[test]
@@ -1081,7 +1088,7 @@ fn an_orchard_run_goes_from_its_split_to_completion() {
     let locked = |wallet: &Wallet| wallet.locks(ShieldedPool::Orchard).len();
     assert_eq!(locked(&wallet), 2);
     let parts = wallet.finish_run(&run_id);
-    assert_run_moved_everything(&wallet, &parts);
+    assert_run_moved_scheduled_parts(&wallet, &parts);
 }
 
 #[test]
@@ -1106,7 +1113,7 @@ fn a_run_an_older_build_started_goes_to_completion() {
     assert_eq!(wallet.locks(ShieldedPool::Orchard), locks);
 
     let parts = wallet.finish_run(&run_id);
-    assert_run_moved_everything(&wallet, &parts);
+    assert_run_moved_scheduled_parts(&wallet, &parts);
     assert_eq!(
         scheduled::run_crossing(&wallet.db_path, &run_id),
         Ok(PoolCrossing::OrchardToIronwood)

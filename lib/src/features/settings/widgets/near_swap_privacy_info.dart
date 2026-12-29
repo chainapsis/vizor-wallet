@@ -12,6 +12,8 @@ import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_modal_shape.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/enhance_pir_provider.dart';
+import '../../../providers/rpc_endpoint_provider.dart';
+import '../../../providers/signer_capabilities.dart';
 import '../../../providers/swap_past_swaps_check_provider.dart';
 import 'swap_history_check_control.dart';
 
@@ -20,20 +22,23 @@ enum NearSwapPrivacyDescription {
   /// The setting is on.
   on,
 
+  /// Vault must also allow signing for one-time addresses.
+  vault,
+
   /// The setting is off and could be turned on. Swaps then use a fresh address
-  /// of the wallet, as hardware accounts always do.
+  /// of the wallet.
   off,
 
   /// The saved choice couldn't be read.
   unknown,
 
-  /// A hardware wallet account is active, and only software accounts get
-  /// one-time swap addresses.
+  /// The current signer cannot spend one-time swap notes.
   hardware;
 
   /// The subtitle in the display language.
   String text(AppLocalizations l10n) => switch (this) {
     NearSwapPrivacyDescription.on => l10n.settingsNearSwapPrivacyOn,
+    NearSwapPrivacyDescription.vault => l10n.settingsNearSwapPrivacyVault,
     NearSwapPrivacyDescription.off => l10n.settingsNearSwapPrivacyOff,
     NearSwapPrivacyDescription.unknown => l10n.settingsNearSwapPrivacyUnknown,
     NearSwapPrivacyDescription.hardware => l10n.settingsNearSwapPrivacyHardware,
@@ -41,7 +46,7 @@ enum NearSwapPrivacyDescription {
 }
 
 /// What Settings shows for NEAR swap privacy on desktop and mobile.
-/// [available] is false for a hardware wallet account, which shows "Not
+/// [available] is false for an unsupported signer, which shows "Not
 /// available" instead of a switch. [checkingPastSwaps] shows
 /// [NearSwapPrivacyCheckingPastSwaps].
 typedef NearSwapPrivacySetting = ({
@@ -57,23 +62,30 @@ typedef NearSwapPrivacySetting = ({
 final nearSwapPrivacySettingProvider = Provider<NearSwapPrivacySetting?>((ref) {
   if (!ref.watch(nearSwapPrivacySettingAvailableProvider)) return null;
   final enabled = ref.watch(nearSwapPrivacyProvider);
-  final hardwareAccount =
-      ref.watch(accountProvider).value?.activeAccount?.isHardware ?? false;
+  final account = ref.watch(accountProvider).value?.activeAccount;
+  final signer = account == null
+      ? null
+      : SignerCapabilities.of(
+          account,
+          network: ref.watch(rpcEndpointProvider).networkName,
+        );
+  final available =
+      signer != null && signer.allows(SignerCapability.privateSwap);
   return (
     enabled: enabled ?? false,
-    available: !hardwareAccount,
-    description: enabled == null
-        ? NearSwapPrivacyDescription.unknown
-        : hardwareAccount
+    available: available,
+    description: !available
         ? NearSwapPrivacyDescription.hardware
-        : enabled
-        ? NearSwapPrivacyDescription.on
-        : NearSwapPrivacyDescription.off,
+        : enabled == null
+        ? NearSwapPrivacyDescription.unknown
+        : !enabled
+        ? NearSwapPrivacyDescription.off
+        : signer.isUsableVault
+        ? NearSwapPrivacyDescription.vault
+        : NearSwapPrivacyDescription.on,
     transition: ref.watch(nearSwapPrivacyTransitionProvider),
     checkingPastSwaps:
-        enabled == true &&
-        !hardwareAccount &&
-        ref.watch(swapPastSwapsCheckProvider),
+        enabled == true && available && ref.watch(swapPastSwapsCheckProvider),
   );
 });
 
@@ -264,16 +276,22 @@ class NearSwapPrivacyInfoSheet extends ConsumerWidget {
 }
 
 /// Whether the explanation offers the swap history check: Settings offers
-/// NEAR swap privacy and the wallet has a software account, whatever the
-/// setting says.
-bool _showsHistoryCheck(WidgetRef ref) =>
-    ref.watch(nearSwapPrivacySettingAvailableProvider) &&
-    (ref
-            .watch(accountProvider)
-            .value
-            ?.accounts
-            .any((account) => !account.isHardware) ??
-        false);
+/// NEAR swap privacy and at least one account can use it, even when off.
+bool _showsHistoryCheck(WidgetRef ref) {
+  if (!ref.watch(nearSwapPrivacySettingAvailableProvider)) return false;
+  final network = ref.watch(rpcEndpointProvider).networkName;
+  return ref
+          .watch(accountProvider)
+          .value
+          ?.accounts
+          .any(
+            (account) => SignerCapabilities.of(
+              account,
+              network: network,
+            ).allows(SignerCapability.privateSwap),
+          ) ??
+      false;
+}
 
 /// The desktop dialog's scrolling body. It has no scrollbar; instead an edge
 /// with more of the body past it fades into the surface, as the endpoint list

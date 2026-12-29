@@ -28,10 +28,13 @@ import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/one_time_ivk.dart' as api;
+import '../support/test_swap_rates.dart';
 
 const _first = 'account-1';
 const _second = 'account-2';
 const _hardware = 'keystone-1';
+const _vault = 'vault-1';
+const _unknownSigner = 'unknown-signer-1';
 const _recipient = '0x52908400098527886e0f7030069857d2e4169ee7';
 
 void main() {
@@ -340,34 +343,76 @@ void main() {
     expect(h.state.reviewAddressPlan?.oneClickRecipient, 'u1$_first-2');
   });
 
-  /// A hardware account never gets a private address, whatever the setting
-  /// and however often it changes, while a software account in the same
-  /// wallet does whenever it is on.
+  /// An account whose signer cannot sign a deposit at all stops the ZEC quote
+  /// with a coded notice, so the composer shows it in the display language
+  /// instead of the capability check's English diagnostic.
   test(
-    'a hardware account quotes ordinary addresses through every toggle',
+    'a signer that cannot sign the deposit is refused in every language',
     () async {
       final h = await _Harness.create();
-      await h.switchTo(_hardware);
-      for (final on in [true, false, true]) {
-        await h.privacy(on);
-        await h.review('25');
-        expect(
-          h.state.reviewAddressPlan?.oneClickRecipient,
-          'u1ordinary-$_hardware',
-          reason: 'on $on',
-        );
-      }
+      await h.switchTo(_unknownSigner);
+      await h.review('1', sell: true);
+      final message = h.state.quoteError;
+      expect(message, const SwapNotice(SwapNoticeKind.signerUnavailable));
       expect(h.reservations, 0);
-      expect(
-        h.ordinary,
-        List.filled(3, _hardware),
-        reason: 'every hardware quote used the ordinary service',
-      );
-      await h.switchTo(_first);
-      await h.review('26');
-      expect(h.state.reviewAddressPlan?.oneClickRecipient, 'u1$_first-1');
+      expect(h.ordinary, isEmpty, reason: 'no address is prepared for it');
+      final english = message!.text(lookupAppLocalizations(const Locale('en')));
+      expect(english, 'This account’s signer is unavailable.');
+      for (final locale in const [Locale('ko'), Locale('zh')]) {
+        expect(message.text(lookupAppLocalizations(locale)), isNot(english));
+      }
     },
   );
+
+  test(
+    'Vault reserves for both directions and stops on an unreadable preference',
+    () async {
+      final h = await _Harness.create();
+      await h.switchTo(_vault);
+      expect(h.container.read(swapUsesOneTimeAddressProvider), isTrue);
+      await h.review('25');
+      expect(h.state.reviewAddressPlan?.oneClickRecipient, 'u1$_vault-1');
+      await h.review('0.5', sell: true);
+      expect(h.state.reviewAddressPlan?.oneClickRefundTo, 'u1$_vault-2');
+      expect(h.state.reviewQuote?.swapRefundIndex, BigInt.two);
+      await h.privacy(null);
+      await h.review('26');
+      expect(
+        h.state.quoteError,
+        const SwapNotice(SwapNoticeKind.nearSwapPrivacyUnknown),
+      );
+      expect(h.ordinary, isEmpty);
+      await h.privacy(false);
+      await h.review('27');
+      expect(
+        h.state.reviewAddressPlan?.oneClickRecipient,
+        'u1ordinary-$_vault',
+      );
+    },
+  );
+
+  test('Keystone quotes ordinary addresses through every toggle', () async {
+    final h = await _Harness.create();
+    await h.switchTo(_hardware);
+    for (final on in [true, false, true]) {
+      await h.privacy(on);
+      await h.review('25');
+      expect(
+        h.state.reviewAddressPlan?.oneClickRecipient,
+        'u1ordinary-$_hardware',
+        reason: 'on $on',
+      );
+    }
+    expect(h.reservations, 0);
+    expect(
+      h.ordinary,
+      List.filled(3, _hardware),
+      reason: 'every hardware quote used the ordinary service',
+    );
+    await h.switchTo(_first);
+    await h.review('26');
+    expect(h.state.reviewAddressPlan?.oneClickRecipient, 'u1$_first-1');
+  });
 }
 
 /// A started USDC-to-ZEC swap quoted with a reserved receive address, never
@@ -393,7 +438,7 @@ SwapIntent _privateIncomingSwap(String id, {required DateTime deadline}) =>
       privateAddress: true,
     );
 
-/// A swap notifier over fakes: two software accounts and a hardware one, with
+/// A swap notifier over fakes: software and hardware accounts, with
 /// NEAR swap privacy on until [privacy] turns it off (every reservation goes
 /// through `reserve`), an in-memory activity store, and the production
 /// activity tracker, whose statuses reach the fake wallet's `observe`.
@@ -516,7 +561,7 @@ class _Harness {
 
   /// Turns NEAR swap privacy on or off, as the settings toggle does once its
   /// change is applied.
-  Future<void> privacy(bool on) async {
+  Future<void> privacy(bool? on) async {
     (container.read(nearSwapPrivacyProvider.notifier) as _Privacy).turn(on);
     await pumpEventQueue();
   }
@@ -550,13 +595,28 @@ const _accounts = AccountState(
     AccountInfo(uuid: _first, name: 'Primary', order: 0),
     AccountInfo(uuid: _second, name: 'Trading', order: 1),
     AccountInfo(uuid: _hardware, name: 'Keystone', order: 2, isHardware: true),
+    AccountInfo(
+      uuid: _unknownSigner,
+      name: 'Unknown signer',
+      order: 3,
+      isHardware: true,
+      hardwareSignerKind: HardwareSignerKind.unavailable,
+    ),
+    AccountInfo(
+      uuid: _vault,
+      name: 'Vault',
+      order: 4,
+      isHardware: true,
+      hardwareSignerKind: HardwareSignerKind.vault,
+      zip32AccountIndex: 0,
+    ),
   ],
   activeAccountUuid: _first,
   activeAddress: 'u1active',
 );
 
 class _Accounts extends AccountNotifier {
-  /// Two software accounts and a hardware one, the first active.
+  /// Software and hardware accounts, the first active.
   @override
   FutureOr<AccountState> build() => _accounts;
 
@@ -573,7 +633,7 @@ class _Privacy extends NearSwapPrivacyNotifier {
   bool build() => true;
 
   /// Changes the setting without the settings store or native calls.
-  void turn(bool on) => state = on;
+  void turn(bool? on) => state = on;
 }
 
 class _DirectRoute extends NetworkPrivacyNotifier {
@@ -739,6 +799,7 @@ class _Provider extends Fake implements SwapProvider {
     final estimate = SwapQuote.estimate(
       direction: request.direction,
       externalAsset: request.externalAsset,
+      externalPerZec: testSwapRate(request.externalAsset),
       mode: request.mode,
       amount: request.amount,
       slippageBps: request.slippageBps ?? 50,

@@ -1,3 +1,24 @@
+/// Private migration signs later parts long after it starts; a Vault
+/// account cannot. Refuses before anything is stored, and fails closed when
+/// the account cannot be read.
+fn require_private_migration_signer(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+) -> Result<(), String> {
+    use zcash_client_backend::data_api::{Account as _, WalletRead as _};
+    let id = parse_account_uuid(account_uuid)?;
+    let db = open_wallet_db_for_read(db_path, network)?;
+    let account = db
+        .get_account(id)
+        .map_err(|e| format!("Read the migration account: {e}"))?
+        .ok_or("Account not found")?;
+    crate::wallet::signer_capability::require(
+        crate::wallet::keys::hardware_signer_kind(account.source()),
+        crate::wallet::signer_capability::SignerCapability::IronwoodMigrationPrivate,
+    )
+}
+
 pub(crate) fn create_or_resume_private_migration_draft(
     db_path: &str,
     network: WalletNetwork,
@@ -6,6 +27,7 @@ pub(crate) fn create_or_resume_private_migration_draft(
     preparation_timing_policy: scheduled::PreparationTimingPolicy,
 ) -> Result<String, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
+    require_private_migration_signer(db_path, network, account_uuid)?;
     let active_run = scheduled::active_migration_run_over(
         db_path,
         account_uuid,
@@ -46,6 +68,7 @@ pub(crate) fn prepare_orchard_migration_denominations_pczt(
     preparation_timing_policy: scheduled::PreparationTimingPolicy,
 ) -> Result<KeystoneMigrationSigningRequest, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
+    require_private_migration_signer(db_path, network, account_uuid)?;
     let draft_run = scheduled::active_migration_run_over(
         db_path,
         account_uuid,
@@ -375,6 +398,7 @@ pub(crate) fn prepare_orchard_migration_single_qr_pczt(
     preparation_timing_policy: scheduled::PreparationTimingPolicy,
 ) -> Result<KeystoneMigrationSigningRequest, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
+    require_private_migration_signer(db_path, network, account_uuid)?;
     if scheduled::migration_reserves_orchard_inputs(db_path, account_uuid, network)? {
         return Err("Migration already has an active run.".to_string());
     }
@@ -733,6 +757,7 @@ pub(crate) fn prepare_orchard_migration_batch_pczt(
     account_uuid: &str,
 ) -> Result<KeystoneMigrationSigningRequest, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
+    require_private_migration_signer(db_path, network, account_uuid)?;
     let run = scheduled::active_migration_run_over(
         db_path,
         account_uuid,

@@ -156,6 +156,8 @@ class _MobilePoolMigrationReviewScreenState
   ) => context.push<Object?>(switch (signer) {
     HardwareSignerKind.keystone => '/send/keystone-sign',
     HardwareSignerKind.ledger => '/send/ledger-sign',
+    HardwareSignerKind.vault || HardwareSignerKind.unavailable =>
+      throw StateError('No signing page for this account'),
   }, extra: args);
 
   @override
@@ -176,7 +178,9 @@ class _MobilePoolMigrationReviewScreenState
         ? goHome
         : () => _backToStep(
             context,
-            crossing.hasPrivateWay
+            review.immediateOnly
+                ? '/home'
+                : crossing.hasPrivateWay
                 ? crossing.optionsRoute
                 : crossing.introRoute,
           );

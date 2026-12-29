@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import '../../support/vault_ui_capture.dart';
 import 'dart:ui' show SemanticsAction, Tristate;
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/providers/app_language_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
@@ -20,6 +22,8 @@ import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_import_screen
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_hardware_selection_screen.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_keystone_screens.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_method_selection_screen.dart';
+import 'package:zcash_wallet/src/features/onboarding/vault/vault_account_scan_screen.dart';
+import 'package:zcash_wallet/src/features/onboarding/vault/vault_intro_screen.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_wallet_link_screens.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_welcome_backdrop.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_welcome_screen.dart';
@@ -39,6 +43,7 @@ Widget _app({
   TargetPlatform platform = TargetPlatform.iOS,
   EdgeInsets padding = EdgeInsets.zero,
   EdgeInsets viewInsets = EdgeInsets.zero,
+  double textScale = 1,
   List<Override> extraOverrides = const [],
 }) {
   final router = GoRouter(
@@ -73,6 +78,7 @@ Widget _app({
       ...extraOverrides,
     ],
     child: MaterialApp.router(
+      debugShowCheckedModeBanner: false,
       localizationsDelegates: appLocalizationsDelegates,
       routerConfig: router,
       builder: (context, child) => MediaQuery(
@@ -81,6 +87,7 @@ Widget _app({
           padding: padding,
           viewPadding: padding,
           viewInsets: viewInsets,
+          textScaler: TextScaler.linear(textScale),
         ),
         child: AppTheme(data: theme, child: child!),
       ),
@@ -102,6 +109,7 @@ double _stepsProgress(WidgetTester tester) {
 }
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   setUpAll(loadFigmaCompareFonts);
   setUp(() {
     final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -187,13 +195,82 @@ void main() {
     expect(find.text('Create Wallet'), findsNothing);
   });
 
-  testWidgets('Import wallet opens the three import methods and '
+  for (final existing in [false, true]) {
+    testWidgets('tagline enables Vault import (existing=$existing)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _app(
+          existingWallet: existing,
+          initialLocation: existing ? '/add-account' : '/welcome',
+        ),
+      );
+      await tester.pumpAndSettle();
+      final tagline = find.text('Shielded\nby default');
+      for (var i = 0; i < 7; i++) {
+        await tester.tap(tagline);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Vizor Vault beta enabled.'), findsOneWidget);
+      await _openMethodSelection(tester);
+      expect(find.byKey(const ValueKey('mobile_import_vault')), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+  }
+
+  testWidgets('Vault and Keystone cards each announce one button label', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'vizor_vault_beta': true});
+    await tester.pumpWidget(_app());
+    await tester.pumpAndSettle();
+    await _openMethodSelection(tester);
+
+    void expectButton(String key, String label) {
+      final node = tester.getSemantics(find.byKey(ValueKey(key)));
+      expect(node.flagsCollection.isButton, isTrue);
+      expect(node.getSemanticsData().label, label);
+      expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    }
+
+    expectButton(
+      'mobile_import_vault',
+      'Connect Vizor Vault. Keys stay on another phone.',
+    );
+    await tester.tap(find.byKey(const ValueKey('mobile_import_hardware')));
+    await tester.pumpAndSettle();
+    expectButton(
+      'mobile_welcome_keystone',
+      'Connect Keystone. Import from Keystone wallet',
+    );
+  });
+
+  testWidgets('Vault import picker layout', (tester) async {
+    SharedPreferences.setMockInitialValues({'vizor_vault_beta': true});
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const boundary = ValueKey('mobile-picker');
+    await tester.pumpWidget(RepaintBoundary(key: boundary, child: _app()));
+    await tester.pumpAndSettle();
+    await _openMethodSelection(tester);
+    expect(find.text('Import secret passphrase'), findsOneWidget);
+    await saveVaultUiCapture(tester, find.byKey(boundary), 'mobile-picker');
+    await tester.tap(find.byKey(const ValueKey('mobile_import_hardware')));
+    await tester.pumpAndSettle();
+    expect(find.text('Connect Keystone'), findsOneWidget);
+    await saveVaultUiCapture(tester, find.byKey(boundary), 'mobile-hardware');
+  });
+
+  testWidgets('Import wallet opens the supported import methods and '
       'no legal footer', (tester) async {
     await tester.pumpWidget(_app());
     await tester.pumpAndSettle();
     await _openMethodSelection(tester);
 
     expect(find.byType(MobileMethodSelectionScreen), findsOneWidget);
+    expect(find.byKey(const ValueKey('mobile_import_vault')), findsNothing);
     expect(find.text('Import secret passphrase'), findsOneWidget);
     expect(find.text('Import Account\nto Vizor'), findsOneWidget);
     expect(find.text('Link Vizor Desktop'), findsOneWidget);
@@ -228,7 +305,14 @@ void main() {
       greaterThan(screenHeight),
     );
 
-    await tester.drag(scrollable, const Offset(0, -160));
+    await tester.scrollUntilVisible(
+      find.byKey(hardwareKey),
+      160,
+      scrollable: find.descendant(
+        of: scrollable,
+        matching: find.byType(Scrollable),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
@@ -237,6 +321,86 @@ void main() {
       lessThanOrEqualTo(screenHeight),
     );
   });
+
+  testWidgets('regtest import skips Vault and keeps desktop linking', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'vizor_vault_beta': true});
+    await tester.pumpWidget(
+      _app(network: 'regtest', initialLocation: '/onboarding/method'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mobile_import_vault')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('mobile_welcome_link_desktop')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('testnet import offers a direct Vizor Vault route', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'vizor_vault_beta': true});
+    await tester.pumpWidget(
+      _app(network: 'test', initialLocation: '/onboarding/method'),
+    );
+    await tester.pumpAndSettle();
+
+    final vault = find.byKey(const ValueKey('mobile_import_vault'));
+    expect(vault, findsOneWidget);
+    expect(find.text('Connect Vizor Vault'), findsOneWidget);
+    final passphrase = find.byKey(const ValueKey('mobile_import_passphrase'));
+    final desktop = find.byKey(const ValueKey('mobile_welcome_link_desktop'));
+    final hardware = find.byKey(const ValueKey('mobile_import_hardware'));
+    expect(
+      tester.getBottomLeft(passphrase).dy,
+      lessThan(tester.getTopLeft(vault).dy),
+    );
+    expect(
+      tester.getBottomLeft(vault).dy,
+      lessThan(tester.getTopLeft(desktop).dy),
+    );
+    expect(
+      tester.getBottomLeft(desktop).dy,
+      lessThan(tester.getTopLeft(hardware).dy),
+    );
+    await tester.ensureVisible(vault);
+    await tester.pumpAndSettle();
+    await tester.tap(vault);
+    await tester.pumpAndSettle();
+    expect(find.byType(VaultIntroScreen), findsOneWidget);
+    expect(find.byType(VaultAccountScanScreen), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('vault_intro_continue')));
+    await tester.pumpAndSettle();
+    expect(find.byType(VaultAccountScanScreen), findsOneWidget);
+  });
+
+  testWidgets(
+    'direct Vizor Vault card wraps and stays reachable at 200% text',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({'vizor_vault_beta': true});
+      final binding = TestWidgetsFlutterBinding.ensureInitialized();
+      binding.platformDispatcher.views.first.physicalSize = const Size(
+        320,
+        568,
+      );
+      await tester.pumpWidget(
+        _app(
+          network: 'test',
+          initialLocation: '/onboarding/method',
+          textScale: 2,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final vault = find.byKey(const ValueKey('mobile_import_vault'));
+      await tester.ensureVisible(vault);
+      await tester.pumpAndSettle();
+      expect(vault.hitTestable(), findsOneWidget);
+      expect(tester.getSize(vault).height, greaterThan(80));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('import pushes the import entry step', (tester) async {
     await tester.pumpWidget(_app());

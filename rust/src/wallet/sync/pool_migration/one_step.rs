@@ -37,8 +37,11 @@ use zcash_protocol::{
 };
 
 use crate::wallet::{
-    confirmations_policy, db::with_wallet_db_write_lock, keys::parse_account_uuid,
+    confirmations_policy,
+    db::with_wallet_db_write_lock,
+    keys::{parse_account_uuid, HardwareSignerKind},
     network::WalletNetwork,
+    signer_capability::{require, SignerCapability},
 };
 
 use super::super::{
@@ -61,15 +64,6 @@ pub(crate) const PLAN_CHANGED: &str =
 const SCHEDULED_RUN_ACTIVE: &str = "A scheduled migration from this pool is already in progress";
 
 impl PoolCrossing {
-    /// Whether a hardware account can sign a spend from the source pool. No
-    /// supported device signs a Sapling one.
-    fn hardware_can_sign(self) -> bool {
-        match self {
-            Self::OrchardToIronwood => true,
-            Self::SaplingToIronwood => false,
-        }
-    }
-
     /// The most notes to prove in one transaction, where that is fewer than
     /// fit in it. Proving holds the wallet write lock, so sync waits for it.
     /// Sapling makes a proof for each note; Orchard makes one for them all.
@@ -167,7 +161,7 @@ pub(crate) fn get_pool_migration_plan(
     let Some(source) = select_source_notes(&db, network, account_id, crossing)? else {
         return Ok(vec![]);
     };
-    plan_move(network, crossing, limits, &source)
+    plan_move(network, crossing, limits, &source, &db, account_id)
 }
 
 /// Locks and stores the first batch of the current plan for the send code to
@@ -196,7 +190,7 @@ pub(crate) fn propose_pool_migration_batch(
         }
         let source =
             select_source_notes(&db, network, account_id, crossing)?.ok_or(PLAN_CHANGED)?;
-        let plan = plan_move(network, crossing, limits, &source)?;
+        let plan = plan_move(network, crossing, limits, &source, &db, account_id)?;
         let batch = plan
             .first()
             .filter(|batch| {
@@ -205,7 +199,12 @@ pub(crate) fn propose_pool_migration_batch(
             })
             .ok_or(PLAN_CHANGED)?;
 
-        let proposal = build_batch_proposal(network, crossing, &source, batch)?;
+        let vault = limits.hardware_signer == Some(HardwareSignerKind::Vault);
+        let proposal = build_batch_proposal(network, crossing, &source, batch, 0, vault)?;
+        if vault {
+            super::super::send::validate_vault_ordinary_send(network, &proposal, &db, account_id)
+                .map_err(|error| error.to_string())?;
+        }
         validate_proposal_limits(&proposal, network, limits)?;
         let tx_version = proposed_tx_version_for_send(network, source.target_height);
         let proposal_id = lock_and_store_proposal(
@@ -235,7 +234,15 @@ fn refusal(
     crossing: PoolCrossing,
     limits: TxLimits,
 ) -> Result<Option<&'static str>, String> {
-    if limits.hardware_signer.is_some() && !crossing.hardware_can_sign() {
+    if crossing == PoolCrossing::OrchardToIronwood {
+        require(
+            limits.hardware_signer,
+            SignerCapability::IronwoodMigrationImmediate,
+        )?;
+    } else if !matches!(
+        limits.hardware_signer,
+        None | Some(HardwareSignerKind::Vault)
+    ) {
         return Ok(Some("This account's device cannot sign this move"));
     }
     let reserved =
@@ -249,6 +256,8 @@ fn plan_move(
     crossing: PoolCrossing,
     limits: TxLimits,
     source: &SourceNotes,
+    db: &WalletDatabase,
+    account_id: AccountUuid,
 ) -> Result<Vec<PoolMigrationBatch>, String> {
     let values: Vec<u64> = source
         .notes
@@ -257,32 +266,28 @@ fn plan_move(
         .collect();
     let target = BlockHeight::from(source.target_height);
     let marginal_fee = crate::wallet::fees::marginal_fee(&network, target);
-    let batch_of = |values: &[u64]| batch_of(network, crossing, target, values);
-
-    // As many notes as one transaction takes, from the limits a send has.
-    // What it takes depends on their number only, so the largest notes speak
-    // for all of them.
-    let most = worth_moving(&values, marginal_fee)
-        .len()
-        .min(limits.backend.total_shielded_actions_count_max() as usize)
+    let vault = limits.hardware_signer == Some(HardwareSignerKind::Vault);
+    let most = (limits.backend.total_shielded_actions_count_max() as usize)
         .min(crossing.proving_cap().unwrap_or(usize::MAX));
-    let mut notes_per_batch = None;
-    for count in (1..=most).rev() {
-        let batch = batch_of(&values[..count])?;
-        // Fewer notes would be worth even less.
+    plan_batches(&values, most, marginal_fee, |offset, values| {
+        let batch = batch_of(network, crossing, target, values)?;
         if batch.received_zatoshi() <= marginal_fee {
-            break;
+            return Ok(Some(batch));
         }
-        let proposal = build_batch_proposal(network, crossing, source, &batch)?;
-        if validate_proposal_limits(&proposal, network, limits).is_ok() {
-            notes_per_batch = Some(count);
-            break;
+        let proposal = build_batch_proposal(network, crossing, source, &batch, offset, vault)?;
+        // External Orchard notes take more space in a Vault request than
+        // change notes. Check the actual inputs of each reviewed batch.
+        if validate_proposal_limits(&proposal, network, limits).is_err()
+            || (vault
+                && super::super::send::validate_vault_ordinary_send(
+                    network, &proposal, db, account_id,
+                )
+                .is_err())
+        {
+            return Ok(None);
         }
-    }
-    match notes_per_batch {
-        Some(notes_per_batch) => plan_batches(&values, notes_per_batch, marginal_fee, batch_of),
-        None => Ok(vec![]),
-    }
+        Ok(Some(batch))
+    })
 }
 
 /// Without the notes worth no more than the fee they would add.
@@ -312,16 +317,25 @@ fn plan_batches(
     values: &[u64],
     notes_per_batch: usize,
     marginal_fee: u64,
-    batch_of: impl Fn(&[u64]) -> Result<PoolMigrationBatch, String>,
+    fitting_batch: impl Fn(usize, &[u64]) -> Result<Option<PoolMigrationBatch>, String>,
 ) -> Result<Vec<PoolMigrationBatch>, String> {
     let mut batches = Vec::new();
-    for values in worth_moving(values, marginal_fee).chunks(notes_per_batch) {
-        let batch = batch_of(values)?;
-        // The new note must itself be worth spending. Later batches hold
-        // smaller notes, so none of them can do better.
+    let mut offset = 0;
+    let values = worth_moving(values, marginal_fee);
+    while offset < values.len() {
+        let remaining = &values[offset..];
+        let mut next = None;
+        for count in (1..=notes_per_batch.min(remaining.len())).rev() {
+            if let Some(batch) = fitting_batch(offset, &remaining[..count])? {
+                next = Some(batch);
+                break;
+            }
+        }
+        let Some(batch) = next else { break };
         if batch.received_zatoshi() <= marginal_fee {
             break;
         }
+        offset += batch.note_count as usize;
         batches.push(batch);
     }
     Ok(batches)
@@ -372,29 +386,42 @@ fn select_source_notes(
     }))
 }
 
-/// The first batch: `batch.note_count` source notes in, one internal output
+/// One batch: `batch.note_count` source notes in, one internal output
 /// in the destination pool.
 fn build_batch_proposal(
     network: WalletNetwork,
     crossing: PoolCrossing,
     source: &SourceNotes,
     batch: &PoolMigrationBatch,
+    offset: usize,
+    vault: bool,
 ) -> Result<Proposal<WalletFeeRule, ReceivedNoteId>, String> {
-    let notes = source.notes[..batch.note_count as usize].to_vec();
+    let notes = source.notes[offset..offset + batch.note_count as usize].to_vec();
     let inputs = nonempty::NonEmpty::from_vec(notes)
         .map(ShieldedInputs::from_parts)
         .ok_or("No notes selected for pool migration")?;
     let zatoshis =
         |value| Zatoshis::from_u64(value).map_err(|_| "Pool migration amount out of range");
-    let balance = TransactionBalance::new(
-        vec![ChangeValue::shielded(
-            crossing.destination(),
-            zatoshis(batch.received_zatoshi())?,
-            None,
-        )],
-        zatoshis(batch.fee_zatoshi)?,
-    )
-    .map_err(|e| format!("Build pool migration balance: {e}"))?;
+    let mut change = vec![ChangeValue::shielded(
+        crossing.destination(),
+        zatoshis(batch.received_zatoshi())?,
+        None,
+    )];
+    if vault {
+        // Vault checks ownership even for padding outputs.
+        change.push(ChangeValue::ironwood(Zatoshis::ZERO, None));
+        if crossing.source() == ShieldedPool::Sapling {
+            let outputs = sapling_crypto::builder::BundleType::DEFAULT
+                .num_outputs(batch.note_count as usize, 0)
+                .map_err(|e| format!("Count Sapling outputs: {e}"))?;
+            change.extend(std::iter::repeat_n(
+                ChangeValue::sapling(Zatoshis::ZERO, None),
+                outputs,
+            ));
+        }
+    }
+    let balance = TransactionBalance::new(change, zatoshis(batch.fee_zatoshi)?)
+        .map_err(|e| format!("Build pool migration balance: {e}"))?;
 
     Proposal::single_step(
         TransactionRequest::empty(),

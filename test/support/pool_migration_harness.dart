@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,18 +11,22 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
+import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/migration/screens/pool_migration_run.dart';
 import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
 import 'package:zcash_wallet/src/features/migration/widgets/mobile/mobile_ironwood_migration_attention.dart';
 import 'package:zcash_wallet/src/features/migration/widgets/pool_migration_home_cta.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
+import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
+import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 import '../fakes/fake_sync_notifier.dart';
+import 'wallet_path_read_blocker.dart';
 
 const poolMigrationTestCrossing = PoolCrossing.saplingToIronwood;
 
@@ -64,6 +69,7 @@ class PoolMigrationHarness {
 
   /// What the phone's signing page answers, in order. One past the end stays.
   List<Object?> signatures = [];
+  bool immediateOnly = false;
   bool paused = false;
   bool offered = true;
   BigInt? unmovable;
@@ -91,6 +97,8 @@ class PoolMigrationHarness {
   final signed = <SendReviewArgs>[];
   final payloads = <Object?>[];
   var reviews = 0;
+  VaultSigner? vaultSigner;
+  final broadcasts = <SendReviewArgs>[];
   var sent = 0;
   final paramsAnswer = <bool>[];
   late final sync = FakeSyncNotifier(
@@ -129,6 +137,18 @@ class PoolMigrationHarness {
     required Future<bool> Function() confirmSaplingParamsDownload,
     Future<bool> Function()? shouldAbort,
   }) async {
+    if (args is VaultSignedReview) {
+      requireSendSigner(
+        account: ref.read(accountProvider).value?.activeAccount,
+        accountUuid: args.proposalAccountUuid,
+        network: args.network,
+        flowKind: args.flowKind,
+        fundingPool: args.fundingPool,
+        addressType: args.addressType,
+        requiresTransparentInputs: args.requiresTransparentInputs,
+      );
+    }
+    broadcasts.add(args);
     payloads.add(keystone ?? ledger);
     if (askForParams) paramsAnswer.add(await confirmSaplingParamsDownload());
     if (sent == outcomes.length) return Completer<Never>().future;
@@ -136,6 +156,34 @@ class PoolMigrationHarness {
   }
 
   bool askForParams = false;
+
+  /// Give the real parameter check an isolated wallet directory.
+  void installParams({bool missing = false, bool blockDownload = false}) {
+    final root = Directory.systemTemp.createTempSync('pool_migration_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    WalletPathReadBlocker().complete(root.path);
+    if (blockDownload) {
+      // Force directory creation to fail before any network access.
+      File('${root.path}/sapling_params').createSync();
+      return;
+    }
+    if (missing) return;
+    final dir = Directory('${root.path}/sapling_params')..createSync();
+    for (final name in ['spend', 'output']) {
+      File('${dir.path}/sapling-$name.params').createSync();
+    }
+  }
+
+  /// Let the support directory IO finish for each batch.
+  Future<void> settleVault(WidgetTester tester, bool Function() done) async {
+    for (var i = 0; i < 100 && !done(); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 25));
+    }
+    await tester.pumpAndSettle();
+  }
 
   Future<void> pump(WidgetTester tester, {String? location}) async {
     router = GoRouter(
@@ -185,9 +233,23 @@ class PoolMigrationHarness {
       ProviderScope(
         overrides: [
           appBootstrapProvider.overrideWithValue(
-            _bootstrap(privacyMode, signer),
+            _bootstrap(
+              privacyMode,
+              vaultSigner == null ? signer : HardwareSignerKind.vault,
+            ),
           ),
+          if (vaultSigner != null)
+            vaultSignerProvider.overrideWithValue(vaultSigner!),
           syncProvider.overrideWith(() => sync),
+          ironwoodHomeMigrationPresentationProvider.overrideWithValue(
+            immediateOnly
+                ? IronwoodHomeMigrationCtaState.start(
+                    network: 'main',
+                    accountUuid: 'account',
+                    status: _ImmediateOnlyStatus(),
+                  )
+                : const IronwoodHomeMigrationCtaState.hidden(),
+          ),
           poolMigrationServiceProvider.overrideWithValue(_Service(this)),
           poolMigrationOfferProvider(poolMigrationTestCrossing).overrideWith(
             (_) => offered ? PoolMigrationOffer.of(plan, paused: paused) : null,
@@ -216,6 +278,11 @@ class PoolMigrationHarness {
   }
 
   String get location => router.state.uri.path;
+}
+
+class _ImmediateOnlyStatus extends Fake implements rust_sync.MigrationStatus {
+  @override
+  String get phase => kIronwoodMigrationReadyImmediatePhase;
 }
 
 /// Stands in for the phone's signing pages.
@@ -324,6 +391,7 @@ AppBootstrapState _bootstrap(bool privacyMode, HardwareSignerKind? signer) =>
             order: 0,
             isHardware: signer != null,
             hardwareSignerKind: signer,
+            zip32AccountIndex: 0,
           ),
         ],
         activeAccountUuid: 'account',

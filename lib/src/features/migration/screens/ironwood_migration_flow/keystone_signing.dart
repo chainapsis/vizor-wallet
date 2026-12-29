@@ -1313,6 +1313,7 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
           ? null
           : _scanProgress / 100,
       scannerMessageIsError: _error != null,
+      torchState: scannerControls?.scannerState,
       onToggleFlashlight:
           completing || waitingForProofs || scannerControls == null
           ? null
@@ -1518,7 +1519,7 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
   }
 
   Widget _buildQrContent(BuildContext context) =>
-      KeystoneSigningFocus(child: _buildQrBody(context));
+      AirgappedSigningFocus(child: _buildQrBody(context));
 
   Widget _buildQrBody(BuildContext context) {
     final colors = context.colors;
@@ -1561,7 +1562,7 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
           const SizedBox(height: AppSpacing.lg),
           SizedBox(
             width: 520,
-            child: KeystoneSigningQr(
+            child: AirgappedSigningQr(
               phase: KeystonePcztQrStagePhase.ready,
               urParts: _urParts,
               error: _error,

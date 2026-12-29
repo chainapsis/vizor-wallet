@@ -49,10 +49,22 @@ class _MobileIronwoodMigrationContent extends ConsumerWidget {
         ? null
         : ref.watch(accountProvider).value?.activeAccount;
     final ledgerAccount = activeAccount?.isLedger ?? false;
+    final vaultAccount = activeAccount?.isVaultSigner ?? false;
+    // The capability table decides who is offered Private migration; the
+    // signer only picks which explanation a refused account sees.
+    final privateRefused =
+        activeAccount != null &&
+        ref.watch(
+              signerRefusalProvider((
+                activeAccount.uuid,
+                SignerCapability.ironwoodMigrationPrivate,
+              )),
+            ) !=
+            null;
     // Previews run without an app bootstrap, like the account read above.
     final privacyModeEnabled = !previewMode && ref.watch(privacyModeProvider);
     final privateMigrationEnabled =
-        !ledgerAccount &&
+        !privateRefused &&
         (privateMigrationSupported ??
             (previewMode || supportsPrivateMobileIronwoodMigration()));
     if (!privateMigrationEnabled &&
@@ -76,6 +88,7 @@ class _MobileIronwoodMigrationContent extends ConsumerWidget {
         privateEnabled: privateMigrationEnabled,
         privacyModeEnabled: privacyModeEnabled,
         privateUnavailableForLedger: ledgerAccount,
+        privateUnavailableForVault: vaultAccount,
         // A stopped run's remainder starts here; say so and lead back.
         movingRest:
             !previewMode &&
@@ -181,7 +194,14 @@ class MobileIronwoodMigrationPrivateStatusScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final activeAccount = ref.watch(accountProvider).value?.activeAccount;
-    if (activeAccount?.isLedger ?? false) {
+    if (activeAccount != null &&
+        ref.watch(
+              signerRefusalProvider((
+                activeAccount.uuid,
+                SignerCapability.ironwoodMigrationPrivate,
+              )),
+            ) !=
+            null) {
       return const _MobileMigrationRedirectHome();
     }
     final ctaAsync = ref.watch(ironwoodMigrationRouteCtaProvider);

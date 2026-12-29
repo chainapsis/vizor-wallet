@@ -323,20 +323,24 @@ class _QuantumVaultMoveInViewState extends State<QuantumVaultMoveInView> {
       destinationIcon: AppIcons.postQuantum,
       destinationAddress: widget.vaultAddress,
       destinationBalance: widget.vaultBalance,
-      onChooseSource: () async {
-        FocusScope.of(context).unfocus();
-        final source = await choosePostQuantumSource(
-          context,
-          selected: widget.source,
-          watchBalances:
-              widget.watchBalances ??
-              (_) => (
-                shielded: widget.shieldedText,
-                transparent: widget.transparentText,
-              ),
-        );
-        if (mounted && source != null) widget.onSourceChanged?.call(source);
-      },
+      onChooseSource: widget.onSourceChanged == null
+          ? null
+          : () async {
+              FocusScope.of(context).unfocus();
+              final source = await choosePostQuantumSource(
+                context,
+                selected: widget.source,
+                watchBalances:
+                    widget.watchBalances ??
+                    (_) => (
+                      shielded: widget.shieldedText,
+                      transparent: widget.transparentText,
+                    ),
+              );
+              if (mounted && source != null) {
+                widget.onSourceChanged?.call(source);
+              }
+            },
       wait: widget.wait,
       waitLabel: widget.waitLabel,
       onMax: widget.onMax,

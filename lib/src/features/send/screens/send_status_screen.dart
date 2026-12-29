@@ -16,6 +16,7 @@ import '../../../core/layout/app_desktop_shell.dart';
 import '../../../core/layout/app_pane_scroll_scaffold.dart';
 import '../../../core/layout/app_layout.dart';
 import '../../../core/layout/app_main_sidebar.dart';
+import '../../../core/navigation/external_action_guard_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_copy_feedback.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
@@ -91,8 +92,12 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
   /// The running broadcast; a receipt left while still `sending` hands its
   /// completion to the terminal flag instead of a release of its own.
   Future<SendBroadcastOutcome>? _broadcast;
+  ExternalActionLease? _vaultBroadcastLease;
   bool _canRetryBroadcast = false;
   KeystoneBroadcastArgs? _keystoneRecovery;
+  VaultSignedReview? get _vault => widget.args is VaultSignedReview
+      ? widget.args as VaultSignedReview
+      : null;
   String? _error;
   String? _statusMessage;
   String? _txid;
@@ -127,6 +132,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
 
   @override
   void dispose() {
+    _vaultBroadcastLease?.releaseAfterNavigation();
     final promptCompleter = _saplingParamsPromptCompleter;
     _saplingParamsPromptCompleter = null;
     if (promptCompleter != null && !promptCompleter.isCompleted) {
@@ -147,6 +153,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
           : _proposalRelease,
       // Idempotent in Rust, so no gate on the (optimistic) consumed flag.
       retryRelease: () => discardSendProposal(
+        payment: _vault?.payment,
         syncNotifier: _syncNotifier,
         accountUuid: widget.args.proposalAccountUuid,
         proposalId: widget.args.proposalId,
@@ -166,6 +173,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
   Future<bool> _discardProposalIfNeeded(String logContext) {
     if (_proposalConsumed) return Future<bool>.value(true);
     return _proposalRelease ??= discardSendProposal(
+      payment: _vault?.payment,
       syncNotifier: _syncNotifier,
       accountUuid: widget.args.proposalAccountUuid,
       proposalId: widget.args.proposalId,
@@ -211,6 +219,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
 
   Future<void> _exitStatus() async {
     if (!mounted || _ledgerPayment.owns(widget.args)) return;
+    if (_vault != null && _phase == _SendStatusPhase.sending) return;
     if (widget.args.flowKind == SendFlowKind.consolidation &&
         context.canPop()) {
       if (_phase == _SendStatusPhase.sending) return;
@@ -267,8 +276,9 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
         (_phase == _SendStatusPhase.sending && _broadcast != null)) {
       return;
     }
-    if (_canRetryBroadcast) {
-      _keystoneRecovery = widget.keystone!.forRecoveryRetry();
+    final retry = _canRetryBroadcast;
+    if (retry) {
+      _keystoneRecovery = widget.keystone?.forRecoveryRetry();
     }
     setState(() {
       _phase = _SendStatusPhase.sending;
@@ -279,9 +289,16 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     _sendStatusTerminal.reset();
     final runner = widget.broadcastRunner ?? runSendBroadcast;
     final reattaching = _ledgerPayment.owns(widget.args);
+    // Keep the signed payment on screen from endpoint selection through
+    // submission. A queued receipt can be left while sync watches it.
+    if (_vault != null) {
+      _vaultBroadcastLease = ref
+          .read(externalActionGuardProvider.notifier)
+          .acquire(blocks: ExternalAction.values.toSet());
+    }
     final broadcast = runner(
       ref: ref,
-      args: widget.args,
+      args: retry ? _vault?.forRecoveryRetry() ?? widget.args : widget.args,
       keystone: _keystoneRecovery ?? widget.keystone,
       ledger: widget.ledger,
       l10n: context.l10n,
@@ -289,7 +306,13 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
       shouldAbort: () async => !mounted,
     );
     _broadcast = broadcast;
-    final outcome = await broadcast;
+    final SendBroadcastOutcome outcome;
+    try {
+      outcome = await broadcast;
+    } finally {
+      _vaultBroadcastLease?.release();
+      _vaultBroadcastLease = null;
+    }
     _proposalConsumed = outcome.proposalConsumed;
     if (mounted &&
         outcome.reviewReturn != null &&

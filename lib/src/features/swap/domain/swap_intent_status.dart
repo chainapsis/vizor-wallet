@@ -34,7 +34,8 @@ enum SwapNextAction {
   startFreshQuote,
   failed,
   signLedgerDeposit,
-  signKeystoneDeposit;
+  signKeystoneDeposit,
+  signVaultDeposit;
 
   /// The value to keep for a stored `nextAction`: a name, or the English an
   /// earlier build wrote, becomes the name; other text stays as stored.

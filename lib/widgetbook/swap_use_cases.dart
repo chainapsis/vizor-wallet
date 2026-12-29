@@ -28,6 +28,7 @@ import '../src/features/address_scan/widgets/mobile_address_scan_card.dart';
 import '../src/features/swap/widgets/swap_address_edit_modal.dart';
 import '../src/features/swap/widgets/swap_asset_selector_modal.dart';
 import '../src/features/swap/widgets/swap_composer_panel.dart';
+import '../src/features/swap/widgets/swap_quote_error_text.dart';
 import '../src/features/swap/widgets/swap_deposit_tokens_page_content.dart';
 import '../src/features/swap/widgets/swap_near_intents_attribution.dart';
 import '../src/features/swap/widgets/swap_review_page_content.dart';
@@ -97,6 +98,94 @@ Widget buildSwapPageUnsupportedFiatUseCase(BuildContext context) {
     child: _SwapComposerPreview(
       initialState: _unsupportedFiatState,
       actionLabel: 'Add refund address',
+    ),
+  );
+}
+
+Widget buildSwapPagePriceUnavailableUseCase(BuildContext context) {
+  return _SwapPageFrame(
+    child: _SwapComposerPreview(
+      initialState: _priceUnavailableState,
+      actionLabel: context.l10n.commonRetry,
+    ),
+  );
+}
+
+/// Mirrors MobileSwapScreen: top nav, ticket, action row, then the error.
+Widget buildMobileSwapPriceUnavailableUseCase(BuildContext context) {
+  return AppMobileShell(
+    tabBar: AppMobileTabBar(
+      items: const [
+        AppMobileTabItem(iconName: AppIcons.home, label: 'Home'),
+        AppMobileTabItem(iconName: AppIcons.swapArrows, label: 'Swap'),
+        AppMobileTabItem(iconName: AppIcons.history, label: 'Activity'),
+        AppMobileTabItem(iconName: AppIcons.cog, label: 'Settings'),
+      ],
+      currentIndex: 1,
+      onSelect: (_) {},
+    ),
+    body: SafeArea(
+      bottom: false,
+      child: Column(
+        children: [
+          MobileTopNav.back(
+            title: 'Swap',
+            titleStyle: AppTypography.headlineLarge,
+            trailing: const SwapNearIntentsAttribution(alignEnd: true),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              kMobilePageMargin,
+              AppSpacing.s,
+              kMobilePageMargin,
+              0,
+            ),
+            child: Column(
+              children: [
+                MobileSwapComposerTicket(
+                  state: _priceUnavailableState,
+                  onAmountChanged: (_) {},
+                  onAmountFiatChanged: (_) {},
+                  onReceiveAmountChanged: (_) {},
+                  onReceiveAmountFiatChanged: (_) {},
+                  onToggleFiatInputMode: (_) {},
+                  onToggleDirection: _noop,
+                  onOpenExternalAssetPicker: _noop,
+                  onOpenDestinationAddress: _noop,
+                  onUseMaxZecAmount: _noop,
+                  zecAvailableText: '12.3456 ZEC',
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Row(
+                  children: [
+                    const AppButton(
+                      variant: AppButtonVariant.secondary,
+                      onPressed: _noop,
+                      leading: SwapConfidentialIcon(on: false),
+                      trailing: AppIcon(AppIcons.cog),
+                      child: Text('2%'),
+                    ),
+                    const SizedBox(width: AppSpacing.s),
+                    Expanded(
+                      child: AppButton(
+                        expand: true,
+                        onPressed: _noop,
+                        child: Text(context.l10n.commonRetry),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.s),
+                SwapQuoteErrorText(
+                  message: context.l10n.swapFailurePricesUnavailable,
+                  textKey: const ValueKey('swap_quote_error_message'),
+                  style: AppTypography.bodyMedium,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -985,6 +1074,17 @@ final _unsupportedFiatState = SwapState(
   reviewVisible: false,
   intents: [],
   slippageBps: 50,
+);
+
+const _priceUnavailableState = SwapState(
+  direction: SwapDirection.zecToExternal,
+  amountText: '1',
+  receiveAmountText: '',
+  destinationText: '',
+  externalAsset: SwapAsset.usdt,
+  reviewVisible: false,
+  intents: [],
+  pricingLoadFailed: true,
 );
 
 final _torBlockedState = SwapState(

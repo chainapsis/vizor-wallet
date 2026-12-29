@@ -28,6 +28,7 @@ import '../widgets/payment_link_confetti.dart';
 import '../widgets/payment_link_desktop_views.dart';
 import '../widgets/payment_link_gift_card.dart';
 import '../widgets/payment_link_ledger_signing_overlay.dart';
+import '../widgets/payment_link_vault_signing_overlay.dart';
 import '../widgets/payment_link_privacy_button.dart';
 import 'payment_links_local_page.dart';
 import '../../../core/l10n/l10n.dart';
@@ -692,7 +693,10 @@ class _PaymentLinksMobileNavigatorState
                     ),
                   ),
                 ),
-              if (signing is PaymentLinkLedgerSigningOverlay)
+              // Vault's own page carries its QR round above this one.
+              if (signing != null &&
+                  (signing is PaymentLinkLedgerSigningOverlay ||
+                      signing is PaymentLinkVaultSigningOverlay))
                 CustomTransitionPage<Object?>(
                   key: _signingKey,
                   opaque: false,

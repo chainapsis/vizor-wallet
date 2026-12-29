@@ -5,17 +5,22 @@ import '../../../providers/receive_address_provider.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/enhance_pir_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
+import '../../../providers/rpc_endpoint_provider.dart';
+import '../../../providers/signer_capabilities.dart';
 import '../domain/swap_address_plan.dart';
 import '../domain/swap_contract.dart';
 import 'swap_receive_reservation_service.dart';
 
 /// Whether swaps on the active account use one-time Zcash addresses: NEAR
-/// swap privacy is on and the account is not a hardware wallet, the same
+/// swap privacy is on and the signer supports private swaps, the same
 /// check [SwapZecStagingAddressService.usesSwapAddress] makes per quote.
 final swapUsesOneTimeAddressProvider = Provider<bool>((ref) {
   final account = ref.watch(accountProvider).value?.activeAccount;
   return account != null &&
-      !account.isHardware &&
+      SignerCapabilities.of(
+        account,
+        network: ref.watch(rpcEndpointProvider).networkName,
+      ).allows(SignerCapability.privateSwap) &&
       ref.watch(nearSwapPrivacyProvider) == true;
 });
 
@@ -25,7 +30,13 @@ final swapZecStagingAddressServiceProvider =
       return SwapZecStagingAddressService(
         usesSwapAddress: (accountUuid) =>
             ref.read(nearSwapPrivacyProvider) == true &&
-            !ref.read(accountProvider.notifier).isHardwareAccount(accountUuid),
+            ref.read(
+                  signerRefusalProvider((
+                    accountUuid,
+                    SignerCapability.privateSwap,
+                  )),
+                ) ==
+                null,
         reserveSwapAddress: ({required accountUuid, required direction}) async {
           final liveTip = await ref
               .read(rpcEndpointFailoverProvider.notifier)
@@ -118,7 +129,7 @@ class SwapZecStagingAddressUnavailableException implements Exception {
   String toString() => 'SwapZecStagingAddressUnavailableException: $cause'; // l10n-ignore: log text
 }
 
-/// A quote on a software account while the NEAR swap privacy setting couldn't
+/// A quote on an eligible account while the NEAR swap privacy setting couldn't
 /// be read, so whether it gets a one-time address is unknown (see
 /// [NearSwapPrivacyNotifier]).
 class NearSwapPrivacyUnknownException implements Exception {
@@ -189,8 +200,8 @@ class SwapZecStagingAddressService {
   }) async {
     var privateAddress = true;
     try {
-      // With NEAR swap privacy on, a software account fails closed on reservation
-      // errors. Hardware accounts get no swap address and use an ordinary one.
+      // With NEAR swap privacy on, an eligible account fails closed on reservation
+      // errors. Unsupported signers use an ordinary address.
       final swapAddress = usesSwapAddress(accountUuid)
           ? await _reserveSwapAddress?.call(
               accountUuid: accountUuid,

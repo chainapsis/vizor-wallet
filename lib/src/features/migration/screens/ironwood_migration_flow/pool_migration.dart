@@ -177,8 +177,9 @@ class _PoolMigrationReviewScreenState
     final l10n = context.l10n;
     final review = watchReview(l10n);
     final privateWay = review.privateWay;
+    final backToHome = stuck || review.immediateOnly;
     void leave() => context.go(
-      stuck
+      backToHome
           ? '/home'
           : crossing.hasPrivateWay
           ? crossing.optionsRoute
@@ -187,7 +188,7 @@ class _PoolMigrationReviewScreenState
     final page = _IronwoodMigrationFrame(
       toolbar: AppPaneToolbar(
         leading: AppBackLink(
-          label: stuck
+          label: backToHome
               ? l10n.navHome
               : crossing.hasPrivateWay
               ? l10n.migrationBackOptions

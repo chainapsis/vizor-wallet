@@ -1,5 +1,12 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/config/rpc_endpoint_config.dart';
 import '../../../rust/api/network_privacy.dart' as rust_network_privacy;
+
+// Shared metadata boundary; tests can hold the real screens at a pending tip.
+final importBirthdayMetadataLoaderProvider = Provider(
+  (ref) => ImportBirthdayEstimator.loadMetadata,
+);
 
 const _importBirthdaySafetyMargin = Duration(days: 7);
 

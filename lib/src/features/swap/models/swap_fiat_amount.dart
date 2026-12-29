@@ -75,6 +75,54 @@ String swapTokenAmountDisplayText({required String tokenAmountText}) {
   return groupSwapAmountText(amount);
 }
 
+/// Whether [side] should be worked out from the amount typed on the other side
+/// but no live price has loaded to do it.
+bool swapAmountEstimateMissing(SwapState state, SwapAmountInputSide side) {
+  if (state.reviewQuote != null || state.indicativeRate != null) return false;
+  final typedSide = state.quoteMode.usesInputAmount
+      ? SwapAmountInputSide.pay
+      : SwapAmountInputSide.receive;
+  if (side == typedSide) return false;
+  return _isPositiveAmount(state.quoteAmountText) ||
+      _isPositiveAmount(
+        typedSide == SwapAmountInputSide.pay
+            ? state.amountFiatText
+            : state.receiveFiatText,
+      );
+}
+
+/// The line under [side]'s amount: its value in the unit not being typed, or
+/// `--` when that takes a price that has not loaded.
+String swapAmountMetaText(SwapState state, SwapAmountInputSide side) {
+  final (asset, tokenText, fiatText, mode) = switch (side) {
+    SwapAmountInputSide.pay => (
+      state.direction.fromAsset(state.externalAsset),
+      state.amountText,
+      state.amountFiatText,
+      state.amountInputMode,
+    ),
+    SwapAmountInputSide.receive => (
+      state.direction.toAsset(state.externalAsset),
+      state.receiveAmountText,
+      state.receiveFiatText,
+      state.receiveAmountInputMode,
+    ),
+  };
+  final unknown =
+      tokenText.trim().isEmpty &&
+      (swapAmountEstimateMissing(state, side) || _isPositiveAmount(fiatText));
+  if (mode == SwapAmountInputMode.fiat) {
+    return unknown
+        ? '--' // l10n-ignore: placeholder glyph
+        : swapTokenAmountDisplayText(tokenAmountText: tokenText);
+  }
+  return unknown
+      ? r'$--'
+      : swapFiatDisplayText(state, asset: asset, tokenAmountText: tokenText);
+}
+
+bool _isPositiveAmount(String text) => (double.tryParse(text.trim()) ?? 0) > 0;
+
 double? _usableUnitPrice(double? value) {
   return value != null && value.isFinite && value > 0 ? value : null;
 }

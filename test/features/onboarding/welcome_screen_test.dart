@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/storage/enhance_pir_preference_store.dart';
 import 'package:zcash_wallet/src/providers/app_language_provider.dart';
@@ -33,6 +34,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import '../../fakes/fake_app_language_notifier.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   final api = _PrivacyApi();
   setUpAll(() async {
     await _loadAppFonts();
@@ -40,6 +42,32 @@ void main() {
   });
   tearDownAll(RustLib.dispose);
   setUp(() => api.enabled.clear());
+
+  testWidgets('only seven consecutive tagline taps unlock Vault', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(_welcomeScreen());
+    final tagline = find.text('Shielded\nby default');
+    final toast = find.text('Vizor Vault beta enabled.');
+    for (var i = 0; i < 6; i++) {
+      await tester.tap(tagline);
+    }
+    await tester.pump(const Duration(seconds: 2));
+    await tester.tap(tagline);
+    await tester.pump();
+    expect(toast, findsNothing);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('vizor_vault_beta'), isFalse);
+    for (var i = 0; i < 6; i++) {
+      await tester.tap(tagline);
+    }
+    await tester.pumpAndSettle();
+    expect(toast, findsOneWidget);
+    expect(prefs.getBool('vizor_vault_beta'), isTrue);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('hides Back on first wallet creation entry', (tester) async {
     await _setDesktopViewport(tester);
@@ -528,9 +556,10 @@ class _PrivacyApi extends RustLibApi {
   bool crateApiSyncIsSyncRunning() => false;
   @override
   bool crateApiSyncIsMempoolObserverRunning() => false;
+
   /// Accepts the receiver-round cancellation the sync notifier sends.
   @override
-  void crateApiOneTimeIvkCancelSwapRecovery() {}
+  void crateApiOneTimeIvkCancelSwapRecovery({required bool accountSwitch}) {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

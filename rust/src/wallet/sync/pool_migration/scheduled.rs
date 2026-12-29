@@ -104,6 +104,7 @@ pub(crate) const PHASE_NO_ORCHARD_FUNDS: &str = "no_orchard_funds";
 pub(crate) const PHASE_WAITING_FOR_SPENDABLE_ORCHARD: &str = "waiting_for_spendable_orchard";
 pub(crate) const PHASE_WAITING_FOR_IRONWOOD_SPENDABILITY: &str =
     "waiting_for_ironwood_spendability";
+pub(crate) const PHASE_READY_IMMEDIATE: &str = "ready_immediate";
 pub(crate) const PHASE_READY_TO_PREPARE: &str = "ready_to_prepare";
 pub(crate) const PHASE_AWAITING_PREPARATION: &str = "awaiting_preparation";
 // Never written. This phase is only ever read: it widens draft matching and
@@ -574,13 +575,13 @@ fn migration_status_over(
         return status_for_run(&conn, run, current_scanned_height);
     }
 
-    let source_migratable = source_spendable > 0
-        && balance_can_start_run(
-            crossing,
-            source_spendable,
-            network,
-            super::super::send::fee_policy_target(db_path, network)?,
-        )?;
+    let target = (source_spendable > 0)
+        .then(|| super::super::send::fee_policy_target(db_path, network))
+        .transpose()?;
+    let source_migratable = match target {
+        Some(height) => balance_can_start_run(crossing, source_spendable, network, height)?,
+        None => false,
+    };
     if source_pending > 0 || source_migratable {
         if let Some(run) = latest_run(&conn, account_uuid, network, crossing)?
             .filter(|run| run.phase == PHASE_STOPPED_BY_UPGRADE)
@@ -600,28 +601,26 @@ fn migration_status_over(
             return Ok(status);
         }
     }
-    if source_pending == 0 && !source_migratable {
-        if let Some(run) = latest_completed_run(&conn, account_uuid, network, crossing)? {
-            let current_scanned_height = projection_scanned_height
-                .map(Ok)
-                .unwrap_or_else(|| migration_projection_scanned_height(db_path, network))?;
-            let mut status = status_for_run(&conn, run, current_scanned_height)?;
-            // Completed runs are receipts, not resumable work. Preserve their
-            // target values for completion UI without exposing an active run.
-            status.active_run_id = None;
-            return Ok(status);
-        }
-    }
-    let schedule_delays = schedule_delays_in_blocks(
-        network,
-        configured_timing_policy(network),
-        0,
-        wallet_next_height(&conn)?,
-    );
     let phase = if source_pending > 0 {
         PHASE_WAITING_FOR_SPENDABLE_ORCHARD
     } else if source_migratable {
         PHASE_READY_TO_PREPARE
+    } else if target
+        .is_some_and(|height| network.is_nu_active(NetworkUpgrade::Nu6_3, height.into()))
+        && !super::one_step::get_pool_migration_plan(db_path, network, account_uuid, crossing)?
+            .is_empty()
+    {
+        // Immediate pays its fee from Orchard alone. Earlier Ironwood
+        // outputs may still be pending or may already have been spent.
+        PHASE_READY_IMMEDIATE
+    } else if let Some(run) = latest_completed_run(&conn, account_uuid, network, crossing)? {
+        // Show a Private receipt only when no Orchard migration is available.
+        let current_scanned_height = projection_scanned_height
+            .map(Ok)
+            .unwrap_or_else(|| migration_projection_scanned_height(db_path, network))?;
+        let mut status = status_for_run(&conn, run, current_scanned_height)?;
+        status.active_run_id = None;
+        return Ok(status);
     } else if ironwood_spendable > 0 {
         PHASE_COMPLETE
     } else if ironwood_pending > 0 {
@@ -629,6 +628,13 @@ fn migration_status_over(
     } else {
         PHASE_NO_ORCHARD_FUNDS
     };
+
+    let schedule_delays = schedule_delays_in_blocks(
+        network,
+        configured_timing_policy(network),
+        0,
+        wallet_next_height(&conn)?,
+    );
 
     Ok(MigrationStatus {
         phase: phase.to_string(),

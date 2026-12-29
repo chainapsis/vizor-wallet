@@ -218,7 +218,7 @@ class SwapQuote {
     String? expiryLabel = '07:12',
     DateTime? quoteExpiresAt,
     DateTime? depositDeadline,
-    double? externalPerZec,
+    required double externalPerZec,
     int slippageBps = 50,
   }) {
     assert(externalAsset.name != 'zec');
@@ -228,7 +228,7 @@ class SwapQuote {
     }
     final sellAsset = direction.fromAsset(externalAsset);
     final receiveAsset = direction.toAsset(externalAsset);
-    final rate = externalPerZec ?? externalAsset.fallbackExternalPerZec;
+    final rate = externalPerZec;
     final estimatedSellAmount = switch (mode) {
       SwapQuoteMode.exactInput || SwapQuoteMode.flexInput => quoteAmount,
       SwapQuoteMode.exactOutput =>
@@ -388,6 +388,12 @@ class SwapQuote {
     if (override != null) {
       return override;
     }
-    return swapZecRateText(externalAsset, externalAsset.fallbackExternalPerZec);
+    if (sellAmount <= 0 || receiveAmount <= 0) return kSwapRatePendingToken;
+    return swapZecRateText(
+      externalAsset,
+      direction.sendsZec
+          ? receiveAmount / sellAmount
+          : sellAmount / receiveAmount,
+    );
   }
 }
