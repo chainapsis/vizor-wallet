@@ -14402,6 +14402,24 @@ abstract class AppLocalizations {
   /// **'Not confirmed yet. Vizor will keep trying.'**
   String get poolMigrationQueued;
 
+  /// Migration review status while rebuilding note paths. The count is the number of compact blocks processed in this attempt.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing funds. Processed {count} blocks.'**
+  String poolMigrationRecoveryBlocks(int count);
+
+  /// Migration review status before the recovery server has returned any blocks.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking recovery data…'**
+  String get poolMigrationRecoveryChecking;
+
+  /// Migration review error when the recovery server or the wallet could not provide verified paths.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t verify recovery data. Try again or choose another server.'**
+  String get poolMigrationRecoveryUnavailable;
+
   /// [security] Message on the migration review after a server refused the transaction because the pool is paused. It is likely, not certain. {from} is the pool name.
   ///
   /// In en, this message translates to:

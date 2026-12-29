@@ -18,7 +18,7 @@ use secrecy::{ExposeSecret, SecretVec};
 use tokio::runtime::Handle;
 use tonic::transport::Channel;
 use zakura_pir_client::recovery_witness::{
-    ztreamer::{Error as TreeError, RootTrust, Ztreamer},
+    ztreamer::{compact_preparation, Error as TreeError, Preparation, RootTrust, Ztreamer},
     TreeState,
 };
 use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, SeedPqSigner};
@@ -64,7 +64,10 @@ use super::super::{
 };
 use super::{ironwood, keystone, sapling::Withdrawal, Note};
 use crate::wallet::{
-    db::{with_wallet_db_write_lock, writers_waiting},
+    db::{
+        open_existing_wallet_db_with_timeout, open_wallet_db_readonly_with_timeout,
+        with_wallet_db_write_lock, writers_waiting, READ_DB_BUSY_TIMEOUT, WALLET_DB_BUSY_TIMEOUT,
+    },
     failure::WalletFailure,
     keys,
     network::WalletNetwork,
@@ -284,6 +287,84 @@ impl Transfer {
             .map_err(|e| format!("Store the transaction: {e}"))?;
         Ok(transaction.txid())
     }
+}
+
+// A new tip does not extend a frozen pool. Remember only the public closure
+// hash, never which notes were seen. A newly discovered note without its
+// leaf, or a different closure block after a rewind, needs another pass.
+// This is a scheduling hint only. Spending never consults it.
+static PREPARED_ORCHARD: std::sync::Mutex<Option<[u8; 32]>> = std::sync::Mutex::new(None);
+static PREPARED_SAPLING: std::sync::Mutex<Option<[u8; 32]>> = std::sync::Mutex::new(None);
+
+/// Prepare paths without opening a proposal or loading signing material. The
+/// actual spend still authenticates the frozen tree against its current tip.
+pub(crate) async fn prepare_note_recovery(
+    db_path: &str,
+    network: WalletNetwork,
+    lightwalletd_url: &str,
+    crossing: &str,
+    report: impl Fn(u32) + Sync,
+) -> Result<(), String> {
+    let (pool, prepared) = if crossing == super::MIGRATION {
+        (Pool::Orchard, &PREPARED_ORCHARD)
+    } else {
+        super::super::pool_migration::PoolCrossing::parse(crossing)?;
+        (Pool::Sapling, &PREPARED_SAPLING)
+    };
+    proposal_locks::require_active_session()?;
+    let db = open_wallet_db_readonly_with_timeout(db_path, network, READ_DB_BUSY_TIMEOUT)?;
+    let Some(target) = compact_preparation(&network, &db, pool).map_err(|e| e.to_string())? else {
+        return Ok(());
+    };
+    let cached = *prepared.lock().unwrap_or_else(|e| e.into_inner());
+    if let (Preparation::Frozen(last), Some(hash)) = (target, cached) {
+        let closure = db.get_block_hash(last.into()).map_err(|e| e.to_string())?;
+        if closure.is_some_and(|block| block.0 == hash)
+            && db
+                .recovery_notes(pool)
+                .map_err(|e| e.to_string())?
+                .iter()
+                .all(|note| note.leaf.is_some())
+        {
+            return Ok(());
+        }
+    }
+    drop(db);
+    let channel = open_lwd_transport(lightwalletd_url)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut db = with_wallet_db_write_lock("key_switch.recovery", || {
+        open_existing_wallet_db_with_timeout(db_path, network, WALLET_DB_BUSY_TIMEOUT)
+    })?;
+    let trees = Trees::new(network, channel);
+    // Count work across ranges. A single range can end before other sections
+    // have even started, so a percentage of that range would be misleading.
+    let count = std::sync::atomic::AtomicU32::new(0);
+    let progress = |p: zcash_client_backend::recovery::RecoveryProgress| {
+        let n = count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        if n % 100 == 0 || p.height == p.end {
+            report(n);
+        }
+    };
+    let server = trees.server.with_progress(&progress);
+    let tree = write_between_waits(async {
+        match target {
+            Preparation::ScannedTip => server.update_compact(&network, &mut db, pool).await,
+            Preparation::Frozen(last) => {
+                server
+                    .update_compact_frozen(&network, &mut db, pool, last)
+                    .await
+            }
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let tree = tree.ok_or("The note tree is empty")?;
+    *prepared.lock().unwrap_or_else(|e| e.into_inner()) = match target {
+        Preparation::Frozen(_) => Some(tree.block_hash),
+        Preparation::ScannedTip => None,
+    };
+    Ok(())
 }
 
 /// The rehashed note trees, whose roots NU9 proofs refer to, as the server has them.
@@ -748,6 +829,18 @@ fn quantum_safe_receiver(
 mod tests {
     use super::*;
     use crate::wallet::db::with_wallet_db_write_lock_until;
+
+    #[test]
+    fn only_key_switches_with_orchard_inputs_wait_for_compact_paths() {
+        use super::super::{plan, PoolMigrationBatch};
+        for (orchard, expected) in [(vec![], false), (vec![1_000_000], true)] {
+            let batch = plan::key_switches(&[1_000_000], &orchard)[0];
+            assert_eq!(
+                PoolMigrationBatch::from(batch).needs_note_recovery,
+                expected
+            );
+        }
+    }
 
     #[tokio::test]
     async fn a_tree_update_holds_the_write_lock_except_while_it_waits() {

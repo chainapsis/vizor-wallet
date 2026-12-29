@@ -36,6 +36,7 @@ PoolMigrationPlan _plan(
         feeZatoshi: BigInt.from(6000),
         noteCount: 4,
         // Orchard notes give their amount away in a key switch, Ironwood's don't.
+        needsNoteRecovery: false,
         publicZatoshi: crossing == _crossing
             ? BigInt.from(zatoshi - 6000)
             : BigInt.zero,
