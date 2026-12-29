@@ -512,6 +512,35 @@ void main() {
     }
   }
 
+  testWidgets('Copy keeps its minimum width for a short translation', (
+    tester,
+  ) async {
+    await loadAppTestFonts();
+    Future<Size> sizeFor(String label) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: AppTheme(
+            data: AppThemeData.light,
+            child: Center(
+              child: ReceiveCopyAddressButton(
+                label: label,
+                type: ReceiveAddressType.shielded,
+                enabled: true,
+                compact: true,
+                onTap: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      return tester.getSize(find.byType(ReceiveCopyAddressButton));
+    }
+
+    expect(await sizeFor('Copy'), const Size(140, 36));
+    expect((await sizeFor('Copy this long address')).width, greaterThan(140));
+  });
+
   testWidgets('Keystone centers Share and Copy alike across address tabs', (
     tester,
   ) async {

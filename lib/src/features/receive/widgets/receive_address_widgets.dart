@@ -874,10 +874,12 @@ class _ReceiveCopyAddressButtonState extends State<ReceiveCopyAddressButton> {
   @override
   Widget build(BuildContext context) {
     if (widget.compact) {
-      // Hug the label; constrainContent alone would fill the row.
+      // Hug the label; constrainContent alone would fill the row. The minimum is
+      // the English width, so shorter translations keep the same button.
       return IntrinsicWidth(
         child: AppButton(
           size: AppButtonSize.mediumLarge,
+          minWidth: 140,
           iconGap: 0,
           constrainContent: true,
           growWithContent: true,
