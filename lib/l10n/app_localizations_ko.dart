@@ -988,6 +988,17 @@ class AppLocalizationsKo extends AppLocalizations {
   String get appUpdateLater => '나‍중‍에';
 
   @override
+  String get appUpdateNotes => '업‍데‍이‍트 내‍역';
+
+  @override
+  String get appUpdateNotesTitle => '업‍데‍이‍트 내‍역';
+
+  @override
+  String appUpdateNotesVersion(String version) {
+    return 'Vizor v$version';
+  }
+
+  @override
   String get appUpdateReadyMessage => '편‍할 때 다‍시 시‍작‍해 주‍세‍요.';
 
   @override

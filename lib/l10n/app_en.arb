@@ -1338,6 +1338,23 @@
   "@appUpdateLater": {
     "description": "Button on the in-app update prompt that postpones the update."
   },
+  "appUpdateNotes": "What’s new",
+  "@appUpdateNotes": {
+    "description": "Short button on the desktop update prompt and in Windows update settings that opens the release notes for the displayed version."
+  },
+  "appUpdateNotesTitle": "Release notes",
+  "@appUpdateNotesTitle": {
+    "description": "Heading of the desktop release notes dialog above the version number."
+  },
+  "appUpdateNotesVersion": "Vizor v{version}",
+  "@appUpdateNotesVersion": {
+    "description": "Product and release version in the release notes dialog.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
   "appUpdateReadyMessage": "Restart when you are ready.",
   "@appUpdateReadyMessage": {
     "description": "Message of the in-app update prompt when the update is ready to install."

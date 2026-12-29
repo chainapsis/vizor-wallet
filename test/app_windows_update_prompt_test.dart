@@ -12,6 +12,8 @@ import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/features/onboarding/unlock_screen.dart';
 import 'package:zcash_wallet/src/features/settings/screens/settings_seed_phrase_screen.dart';
+import 'package:zcash_wallet/src/features/updates/release_notes.dart';
+import 'package:zcash_wallet/src/features/updates/release_notes_dialog.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
@@ -113,6 +115,47 @@ void main() {
     expect(find.text('Update 9.9.9 available'), findsOneWidget);
     expect(find.text('Download now or keep working.'), findsOneWidget);
   });
+
+  for (final status in [
+    WindowsUpdateStatus.available,
+    WindowsUpdateStatus.downloading,
+    WindowsUpdateStatus.ready,
+  ]) {
+    testWidgets(
+      'notes for ${status.name} hide the global prompt until closed',
+      (tester) async {
+        await tester.pumpWidget(
+          _appHarness(
+            windowsUpdateOverride: windowsUpdateProvider.overrideWith(
+              () => _AvailableWindowsUpdateNotifier(status: status),
+            ),
+            extraOverrides: [
+              releaseNotesProvider.overrideWith(
+                (ref, version) async => ReleaseNotes.parse(
+                  version,
+                  '# Vizor Wallet v9.9.9\n\nRead **this** first.',
+                ),
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('What’s new'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ReleaseNotesDialog), findsOneWidget);
+        expect(find.text('Vizor v9.9.9'), findsOneWidget);
+        expect(
+          find.text('Read this first.', findRichText: true),
+          findsOneWidget,
+        );
+        expect(find.text('What’s new'), findsNothing);
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ReleaseNotesDialog), findsNothing);
+        expect(find.text('What’s new'), findsOneWidget);
+      },
+    );
+  }
 
   testWidgets('setup rejects a restart captured on an eligible route', (
     tester,

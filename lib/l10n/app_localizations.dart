@@ -1833,6 +1833,24 @@ abstract class AppLocalizations {
   /// **'Later'**
   String get appUpdateLater;
 
+  /// Short button on the desktop update prompt and in Windows update settings that opens the release notes for the displayed version.
+  ///
+  /// In en, this message translates to:
+  /// **'What’s new'**
+  String get appUpdateNotes;
+
+  /// Heading of the desktop release notes dialog above the version number.
+  ///
+  /// In en, this message translates to:
+  /// **'Release notes'**
+  String get appUpdateNotesTitle;
+
+  /// Product and release version in the release notes dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor v{version}'**
+  String appUpdateNotesVersion(String version);
+
   /// Message of the in-app update prompt when the update is ready to install.
   ///
   /// In en, this message translates to:

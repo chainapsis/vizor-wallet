@@ -5,6 +5,8 @@ import 'package:zcash_wallet/app.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/features/onboarding/unlock_screen.dart';
+import 'package:zcash_wallet/src/features/updates/release_notes.dart';
+import 'package:zcash_wallet/src/features/updates/release_notes_dialog.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/providers/linux_update_provider.dart';
 import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
@@ -22,6 +24,43 @@ void main() {
     expect(find.text('Vizor 1.2.3 is available.'), findsOneWidget);
     expect(find.text('View release'), findsOneWidget);
     expect(find.textContaining('outside Vizor’s Tor connection'), findsNothing);
+  });
+
+  testWidgets(
+    'opens matching notes inside Vizor and preserves the Tor warning',
+    (tester) async {
+      await _pumpUpdateNotice(tester, torEnabled: true, hasNotes: true);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('What’s new'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ReleaseNotesDialog), findsOneWidget);
+      expect(find.text('Vizor v1.2.3'), findsOneWidget);
+      expect(
+        find.text('Change for Linux.', findRichText: true),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(find.text('Open in browser'), findsOneWidget);
+      expect(
+        find.textContaining('outside Vizor’s Tor connection'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('never offers notes from an inconsistent release tag', (
+    tester,
+  ) async {
+    await _pumpUpdateNotice(
+      tester,
+      torEnabled: false,
+      hasNotes: true,
+      tag: 'release/v1.2.4',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('What’s new'), findsNothing);
+    expect(find.text('View release'), findsOneWidget);
   });
 
   testWidgets('warns about the external browser while Tor is on', (
@@ -43,6 +82,8 @@ void main() {
 Future<void> _pumpUpdateNotice(
   WidgetTester tester, {
   required bool torEnabled,
+  bool hasNotes = false,
+  String tag = 'release/v1.2.3',
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -52,12 +93,20 @@ Future<void> _pumpUpdateNotice(
         networkPrivacyProvider.overrideWith(
           () => _TestNetworkPrivacyNotifier(torEnabled),
         ),
+        releaseNotesProvider.overrideWith(
+          (ref, version) async => hasNotes
+              ? ReleaseNotes.parse(
+                  version,
+                  '# Vizor Wallet v1.2.3\n\nChange for Linux.',
+                )
+              : null,
+        ),
         linuxUpdateProvider.overrideWith(
-          (ref) async => const LinuxUpdateInfo(
+          (ref) async => LinuxUpdateInfo(
             version: '1.2.3',
             assetVersion: '1.2.3',
             buildNumber: 123,
-            releaseTag: 'release/v1.2.3',
+            releaseTag: tag,
             releaseUrl:
                 'https://github.com/chainapsis/vizor-wallet/releases/tag/release/v1.2.3',
             appImageUrl: 'https://updates.example/Vizor.AppImage',

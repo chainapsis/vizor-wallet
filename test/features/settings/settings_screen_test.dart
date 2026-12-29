@@ -26,6 +26,8 @@ import 'package:zcash_wallet/src/features/settings/widgets/network_privacy_contr
 import 'package:zcash_wallet/src/features/settings/widgets/private_queries_turn_off.dart';
 import 'package:zcash_wallet/src/features/settings/settings_focus.dart';
 import 'package:zcash_wallet/src/features/payment_links/providers/payment_link_cards_provider.dart';
+import 'package:zcash_wallet/src/features/updates/release_notes.dart';
+import 'package:zcash_wallet/src/features/updates/release_notes_dialog.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/providers/hide_balance_on_unlock_provider.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
@@ -450,6 +452,45 @@ void main() {
 
       expect(find.text('Danger zone'), findsNothing);
       expect(find.text('Uninstall Vizor'), findsNothing);
+    } finally {
+      _resetPlatformOverride();
+    }
+  });
+
+  testWidgets('Settings opens the target release without starting a download', (
+    tester,
+  ) async {
+    _overridePlatform(TargetPlatform.windows);
+    final downloads = <String>[];
+    try {
+      await tester.pumpWidget(
+        _settingsHarness(
+          extraOverrides: [
+            windowsUpdateProvider.overrideWith(
+              () => _RecordingWindowsUpdateNotifier(downloads),
+            ),
+            releaseNotesProvider.overrideWith(
+              (ref, version) async => ReleaseNotes.parse(
+                version,
+                '# Vizor Wallet v9.9.9\n\nChanges.',
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Updates'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Updates'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('What’s new'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ReleaseNotesDialog), findsOneWidget);
+      expect(find.text('Vizor v9.9.9'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(find.text('Download update'), findsOneWidget);
+      expect(downloads, isEmpty);
     } finally {
       _resetPlatformOverride();
     }

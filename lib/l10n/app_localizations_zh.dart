@@ -954,6 +954,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appUpdateLater => '稍后';
 
   @override
+  String get appUpdateNotes => '更新内容';
+
+  @override
+  String get appUpdateNotesTitle => '更新日志';
+
+  @override
+  String appUpdateNotesVersion(String version) {
+    return 'Vizor v$version';
+  }
+
+  @override
   String get appUpdateReadyMessage => '准备好后请重启。';
 
   @override

@@ -145,6 +145,8 @@ import 'src/features/settings/screens/settings_uninstall_screen.dart';
 import 'src/features/settings/screens/settings_viewing_key_screen.dart';
 import 'src/features/settings/settings_platform.dart';
 import 'src/features/settings/widgets/windows_update_download_flow.dart';
+import 'src/features/updates/release_notes.dart';
+import 'src/features/updates/release_notes_dialog.dart';
 import 'src/features/wallet_link/screens/wallet_link_desktop_screen.dart';
 import 'src/features/swap/models/swap_activity_navigation.dart';
 import 'src/features/swap/screens/swap_review_screen.dart';
@@ -3074,14 +3076,11 @@ class _WindowsUpdatePromptHostState
     });
   }
 
+  BuildContext? _dialogContext() =>
+      widget.router.routerDelegate.navigatorKey.currentState?.overlay?.context;
+
   Future<void> _handleDownload() async {
-    final dialogContext = widget
-        .router
-        .routerDelegate
-        .navigatorKey
-        .currentState
-        ?.overlay
-        ?.context;
+    final dialogContext = _dialogContext();
     if (dialogContext == null) return;
     await startWindowsUpdateDownload(context: dialogContext, ref: ref);
   }
@@ -3094,6 +3093,10 @@ class _WindowsUpdatePromptHostState
         !ref
             .watch(externalActionGuardProvider)
             .blocks(ExternalAction.updatePrompt);
+
+    final notes = showPrompt && state.canReadReleaseNotes
+        ? ref.watch(releaseNotesProvider(state.availableVersion)).asData?.value
+        : null;
 
     return Stack(
       fit: StackFit.expand,
@@ -3127,6 +3130,8 @@ class _WindowsUpdatePromptHostState
                 child: showPrompt
                     ? _WindowsUpdatePrompt(
                         key: ValueKey(_promptKey(state)),
+                        notes: notes,
+                        navigatorContext: _dialogContext,
                         state: state,
                         onDownload: () {
                           unawaited(_handleDownload());
@@ -3167,6 +3172,8 @@ class _WindowsUpdatePromptHostState
 
 class _WindowsUpdatePrompt extends StatelessWidget {
   const _WindowsUpdatePrompt({
+    required this.notes,
+    required this.navigatorContext,
     required this.state,
     required this.onDownload,
     required this.onRestart,
@@ -3175,6 +3182,8 @@ class _WindowsUpdatePrompt extends StatelessWidget {
     super.key,
   });
 
+  final ReleaseNotes? notes;
+  final BuildContext? Function() navigatorContext;
   final WindowsUpdateState state;
   final VoidCallback onDownload;
   final VoidCallback onRestart;
@@ -3257,6 +3266,16 @@ class _WindowsUpdatePrompt extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
+                    if (notes case final document?)
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: ReleaseNotesButton(
+                            notes: document,
+                            navigatorContext: navigatorContext,
+                          ),
+                        ),
+                      ),
                     if (_canDismiss()) ...[
                       AppButton(
                         onPressed: onLater,
@@ -3435,10 +3454,29 @@ class _LinuxUpdateNoticeListener extends ConsumerWidget {
         messenger.hideCurrentSnackBar();
         messenger.showSnackBar(
           SnackBar(
-            content: Text(
-              torEnabled
-                  ? l10n.appLinuxUpdateAvailableTor(update.assetVersion)
-                  : l10n.appLinuxUpdateAvailable(update.assetVersion),
+            content: Consumer(
+              builder: (context, ref, _) {
+                final message = Text(
+                  torEnabled
+                      ? l10n.appLinuxUpdateAvailableTor(update.assetVersion)
+                      : l10n.appLinuxUpdateAvailable(update.assetVersion),
+                );
+                if (update.releaseTag != 'release/v${update.assetVersion}' ||
+                    update.assetVersion != update.version) {
+                  return message;
+                }
+                final notes = ref
+                    .watch(releaseNotesProvider(update.assetVersion))
+                    .asData
+                    ?.value;
+                if (notes == null) return message;
+                return Row(
+                  children: [
+                    Expanded(child: message),
+                    ReleaseNotesButton(notes: notes, inSnackBar: true),
+                  ],
+                );
+              },
             ),
             duration: const Duration(seconds: 8),
             action: SnackBarAction(

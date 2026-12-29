@@ -1006,6 +1006,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appUpdateLater => 'Later';
 
   @override
+  String get appUpdateNotes => 'What’s new';
+
+  @override
+  String get appUpdateNotesTitle => 'Release notes';
+
+  @override
+  String appUpdateNotesVersion(String version) {
+    return 'Vizor v$version';
+  }
+
+  @override
   String get appUpdateReadyMessage => 'Restart when you are ready.';
 
   @override
