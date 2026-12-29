@@ -1199,7 +1199,7 @@ fn statements(circuits: &Circuits) -> Vec<Value> {
         (
             Statement::Orchard,
             "Key switch of ten old Orchard notes (every wallet)",
-            "digest not pinned yet",
+            PINNED,
         ),
         (
             Statement::Two,

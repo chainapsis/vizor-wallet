@@ -197,7 +197,7 @@ cd rust && HW_DEMO_NODE=127.0.0.1:18232 cargo test -p hw_demo --test flow key_sw
 | --- | --- | --- |
 | Key switch authorization ZKP | Real | `KeySwitchAuthKey` from zakura-core/common at its pinned digest. A key switch has one, however many notes it moves. A ForgeBox proves it itself from its own `sk`, with the same circuit code and Hinoki's low-memory prover |
 | Key switch validity ZKP | Real | `KeySwitchValidityKey` from there at its pinned digest: an IronwoodJoinSplit of ten inputs and two outputs with the viewing key in place of `sk`, opening the public `C` |
-| Old Orchard notes ZKP | Real | `KeySwitchOrchardKey` from there: up to ten notes of the closed Orchard pool, spent with the viewing key, opening the same public `C`. Its digest isn't pinned yet, because the spec hasn't settled its tree or its number of inputs |
+| Old Orchard notes ZKP | Real | `KeySwitchOrchardKey` from there at its pinned digest: up to ten notes of the closed Orchard pool, spent with the viewing key, opening the same public `C`. |
 | Payment JoinSplit ZKP | Real | `BonsaiJoinSplitKey` from there at its pinned digests, for every wallet. It takes a Bonsai signature over SigHash and the range of inputs it covers, from the key that the spent notes' addresses commit to |
 | Hinoki prover and verifier | Real | `zakura-hinoki` and its Halo 2 gadgets from zakura-core/common, with the Keystone's low-memory prover |
 | Bonsai signature | Real | The Bonsai Lite profile, regular mode, from the 0.1.0-alpha.1 release of `zpq-blake2-144` |

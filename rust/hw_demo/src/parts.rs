@@ -63,7 +63,7 @@ const PARTS: &[Part] = &[
     Part {
         name: "Old Orchard notes ZKP",
         real: true,
-        detail: "KeySwitchOrchardKey from zakura-core/common: a proof that spends up to ten notes of the closed Orchard pool with the viewing key, opening the same public C. The key switch's one authorization proof covers it too. Its digest isn't pinned yet, because the spec hasn't settled its tree or its number of inputs.",
+        detail: "KeySwitchOrchardKey from zakura-core/common at its pinned digest: a proof that spends up to ten notes of the closed Orchard pool with the viewing key, opening the same public C. The key switch's one authorization proof covers it too.",
     },
     Part {
         name: "Payment JoinSplit ZKP",
