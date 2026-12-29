@@ -1263,9 +1263,9 @@
       }
     }
   },
-  "appLinuxUpdateAvailableTor": "Vizor {version} is available. The release page opens in your browser, outside Vizor’s Tor connection.",
+  "appLinuxUpdateAvailableTor": "Vizor {version} is available. Your browser won’t use Vizor’s Tor connection.",
   "@appLinuxUpdateAvailableTor": {
-    "description": "Snackbar on Linux announcing a new version when Tor is on; warns that the release page opens in the browser outside Tor.",
+    "description": "Linux update snackbar shown when Tor is on. Warns that the external browser does not use Vizor’s Tor connection.",
     "placeholders": {
       "version": {
         "type": "String"
@@ -1274,11 +1274,7 @@
   },
   "appLinuxUpdateOpenInBrowser": "Open in browser",
   "@appLinuxUpdateOpenInBrowser": {
-    "description": "Snackbar action on Linux that opens the release page in the browser (shown when Tor is on)."
-  },
-  "appLinuxUpdateViewRelease": "View release",
-  "@appLinuxUpdateViewRelease": {
-    "description": "Snackbar action on Linux that opens the release page."
+    "description": "Snackbar action on Linux that opens the release page in the user's browser."
   },
   "appOpenFailedTitle": "Unable to open Vizor",
   "@appOpenFailedTitle": {
@@ -1337,6 +1333,23 @@
   "appUpdateLater": "Later",
   "@appUpdateLater": {
     "description": "Button on the in-app update prompt that postpones the update."
+  },
+  "appUpdateNotes": "What’s new",
+  "@appUpdateNotes": {
+    "description": "Short button on the desktop update prompt and in Windows update settings that opens the release notes for the displayed version."
+  },
+  "appUpdateNotesTitle": "Release notes",
+  "@appUpdateNotesTitle": {
+    "description": "Heading of the desktop release notes dialog above the version number."
+  },
+  "appUpdateNotesVersion": "Vizor v{version}",
+  "@appUpdateNotesVersion": {
+    "description": "Product and release version in the release notes dialog.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
   },
   "appUpdateReadyMessage": "Restart when you are ready.",
   "@appUpdateReadyMessage": {

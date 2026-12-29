@@ -932,19 +932,16 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String appLinuxUpdateAvailable(String version) {
-    return 'Vizor $version 버‍전‍을 사‍용‍할 수 있‍어‍요.';
+    return 'Vizor $version‍로 업‍데‍이‍트‍할 수 있‍어‍요.';
   }
 
   @override
   String appLinuxUpdateAvailableTor(String version) {
-    return 'Vizor $version 버‍전‍을 사‍용‍할 수 있‍어‍요. 릴‍리‍스 페‍이‍지‍는 Vizor‍의 Tor 연‍결 밖‍에‍서 브‍라‍우‍저‍로 열‍려‍요.';
+    return 'Vizor $version‍로 업‍데‍이‍트‍할 수 있‍어‍요. 브‍라‍우‍저‍에‍서‍는 Vizor‍의 Tor 연‍결‍을 사‍용‍하‍지 않‍아‍요.';
   }
 
   @override
   String get appLinuxUpdateOpenInBrowser => '브‍라‍우‍저‍에‍서 열‍기';
-
-  @override
-  String get appLinuxUpdateViewRelease => '릴‍리‍스 보‍기';
 
   @override
   String get appOpenFailedTitle => 'Vizor‍를 열 수 없‍어‍요';
@@ -986,6 +983,17 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get appUpdateLater => '나‍중‍에';
+
+  @override
+  String get appUpdateNotes => '업‍데‍이‍트 내‍역';
+
+  @override
+  String get appUpdateNotesTitle => '업‍데‍이‍트 내‍역';
+
+  @override
+  String appUpdateNotesVersion(String version) {
+    return 'Vizor v$version';
+  }
 
   @override
   String get appUpdateReadyMessage => '편‍할 때 다‍시 시‍작‍해 주‍세‍요.';

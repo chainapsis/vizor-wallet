@@ -904,14 +904,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String appLinuxUpdateAvailableTor(String version) {
-    return 'Vizor $version 已发布。发布页面将在浏览器中打开，不经过 Vizor 的 Tor 连接。';
+    return 'Vizor $version 已发布。浏览器不会使用 Vizor 的 Tor 连接。';
   }
 
   @override
   String get appLinuxUpdateOpenInBrowser => '在浏览器中打开';
-
-  @override
-  String get appLinuxUpdateViewRelease => '查看发布页面';
 
   @override
   String get appOpenFailedTitle => '无法打开 Vizor';
@@ -952,6 +949,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appUpdateLater => '稍后';
+
+  @override
+  String get appUpdateNotes => '更新内容';
+
+  @override
+  String get appUpdateNotesTitle => '更新日志';
+
+  @override
+  String appUpdateNotesVersion(String version) {
+    return 'Vizor v$version';
+  }
 
   @override
   String get appUpdateReadyMessage => '准备好后请重启。';

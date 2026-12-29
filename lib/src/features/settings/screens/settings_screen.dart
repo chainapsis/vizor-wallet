@@ -49,6 +49,7 @@ import '../widgets/settings_new_badge.dart';
 import '../widgets/settings_sub_option.dart';
 import '../widgets/settings_option_card.dart';
 import '../widgets/windows_update_download_flow.dart';
+import '../../updates/release_notes_dialog.dart';
 
 const _settingsRowActivationShortcuts = <ShortcutActivator, Intent>{
   SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
@@ -913,6 +914,9 @@ class _WindowsUpdateModal extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(windowsUpdateProvider);
     final primary = _primaryAction(context, ref, state);
+    final notesButton = state.canReadReleaseNotes
+        ? ReleaseNotesButton.watch(ref, state.availableVersion)
+        : null;
 
     return AccountModalCard(
       child: Column(
@@ -951,6 +955,10 @@ class _WindowsUpdateModal extends ConsumerWidget {
                   : context.colors.text.secondary,
             ),
           ),
+          if (notesButton != null) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Center(child: notesButton),
+          ],
           if (state.status == WindowsUpdateStatus.failed)
             ...untranslatedDetailsButton(state.failureDetails),
           if (state.status == WindowsUpdateStatus.downloading) ...[

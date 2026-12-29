@@ -956,14 +956,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String appLinuxUpdateAvailableTor(String version) {
-    return 'Vizor $version is available. The release page opens in your browser, outside Vizor’s Tor connection.';
+    return 'Vizor $version is available. Your browser won’t use Vizor’s Tor connection.';
   }
 
   @override
   String get appLinuxUpdateOpenInBrowser => 'Open in browser';
-
-  @override
-  String get appLinuxUpdateViewRelease => 'View release';
 
   @override
   String get appOpenFailedTitle => 'Unable to open Vizor';
@@ -1004,6 +1001,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appUpdateLater => 'Later';
+
+  @override
+  String get appUpdateNotes => 'What’s new';
+
+  @override
+  String get appUpdateNotesTitle => 'Release notes';
+
+  @override
+  String appUpdateNotesVersion(String version) {
+    return 'Vizor v$version';
+  }
 
   @override
   String get appUpdateReadyMessage => 'Restart when you are ready.';

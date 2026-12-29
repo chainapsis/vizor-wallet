@@ -166,6 +166,13 @@ class WindowsUpdateState {
     _ => false,
   };
 
+  bool get canReadReleaseNotes =>
+      supported &&
+      availableVersion.isNotEmpty &&
+      (status == WindowsUpdateStatus.available ||
+          status == WindowsUpdateStatus.downloading ||
+          status == WindowsUpdateStatus.ready);
+
   bool get canCheck => supported && !isBusy;
 
   bool get canDownload =>

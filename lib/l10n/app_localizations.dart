@@ -1743,23 +1743,17 @@ abstract class AppLocalizations {
   /// **'Vizor {version} is available.'**
   String appLinuxUpdateAvailable(String version);
 
-  /// Snackbar on Linux announcing a new version when Tor is on; warns that the release page opens in the browser outside Tor.
+  /// Linux update snackbar shown when Tor is on. Warns that the external browser does not use Vizor’s Tor connection.
   ///
   /// In en, this message translates to:
-  /// **'Vizor {version} is available. The release page opens in your browser, outside Vizor’s Tor connection.'**
+  /// **'Vizor {version} is available. Your browser won’t use Vizor’s Tor connection.'**
   String appLinuxUpdateAvailableTor(String version);
 
-  /// Snackbar action on Linux that opens the release page in the browser (shown when Tor is on).
+  /// Snackbar action on Linux that opens the release page in the user's browser.
   ///
   /// In en, this message translates to:
   /// **'Open in browser'**
   String get appLinuxUpdateOpenInBrowser;
-
-  /// Snackbar action on Linux that opens the release page.
-  ///
-  /// In en, this message translates to:
-  /// **'View release'**
-  String get appLinuxUpdateViewRelease;
 
   /// Title when Vizor cannot start because storage is unavailable.
   ///
@@ -1832,6 +1826,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Later'**
   String get appUpdateLater;
+
+  /// Short button on the desktop update prompt and in Windows update settings that opens the release notes for the displayed version.
+  ///
+  /// In en, this message translates to:
+  /// **'What’s new'**
+  String get appUpdateNotes;
+
+  /// Heading of the desktop release notes dialog above the version number.
+  ///
+  /// In en, this message translates to:
+  /// **'Release notes'**
+  String get appUpdateNotesTitle;
+
+  /// Product and release version in the release notes dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor v{version}'**
+  String appUpdateNotesVersion(String version);
 
   /// Message of the in-app update prompt when the update is ready to install.
   ///
