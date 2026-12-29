@@ -911,9 +911,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appLinuxUpdateOpenInBrowser => '在浏览器中打开';
 
   @override
-  String get appLinuxUpdateViewRelease => '查看发布页面';
-
-  @override
   String get appOpenFailedTitle => '无法打开 Vizor';
 
   @override

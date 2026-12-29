@@ -1274,11 +1274,7 @@
   },
   "appLinuxUpdateOpenInBrowser": "Open in browser",
   "@appLinuxUpdateOpenInBrowser": {
-    "description": "Snackbar action on Linux that opens the release page in the browser (shown when Tor is on)."
-  },
-  "appLinuxUpdateViewRelease": "View release",
-  "@appLinuxUpdateViewRelease": {
-    "description": "Snackbar action on Linux that opens the release page."
+    "description": "Snackbar action on Linux that opens the release page in the user's browser."
   },
   "appOpenFailedTitle": "Unable to open Vizor",
   "@appOpenFailedTitle": {

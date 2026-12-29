@@ -278,7 +278,6 @@
   "appLinuxUpdateAvailable": "Vizor {version} 버‍전‍을 사‍용‍할 수 있‍어‍요.",
   "appLinuxUpdateAvailableTor": "Vizor {version} 버‍전‍을 사‍용‍할 수 있‍어‍요. 릴‍리‍스 페‍이‍지‍는 Vizor‍의 Tor 연‍결 밖‍에‍서 브‍라‍우‍저‍로 열‍려‍요.",
   "appLinuxUpdateOpenInBrowser": "브‍라‍우‍저‍에‍서 열‍기",
-  "appLinuxUpdateViewRelease": "릴‍리‍스 보‍기",
   "appOpenFailedTitle": "Vizor‍를 열 수 없‍어‍요",
   "appPrivacyPolicyTitle": "개‍인‍정‍보 처‍리‍방‍침",
   "appTermsOfUseTitle": "이‍용 약‍관",

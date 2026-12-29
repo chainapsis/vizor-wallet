@@ -963,9 +963,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appLinuxUpdateOpenInBrowser => 'Open in browser';
 
   @override
-  String get appLinuxUpdateViewRelease => 'View release';
-
-  @override
   String get appOpenFailedTitle => 'Unable to open Vizor';
 
   @override

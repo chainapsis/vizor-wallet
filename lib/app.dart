@@ -3481,9 +3481,7 @@ class _LinuxUpdateNoticeListener extends ConsumerWidget {
             ),
             duration: const Duration(seconds: 8),
             action: SnackBarAction(
-              label: torEnabled
-                  ? l10n.appLinuxUpdateOpenInBrowser
-                  : l10n.appLinuxUpdateViewRelease,
+              label: l10n.appLinuxUpdateOpenInBrowser,
               onPressed: () => unawaited(_openLinuxUpdateRelease(update)),
             ),
           ),

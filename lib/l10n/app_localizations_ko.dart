@@ -944,9 +944,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get appLinuxUpdateOpenInBrowser => '브‍라‍우‍저‍에‍서 열‍기';
 
   @override
-  String get appLinuxUpdateViewRelease => '릴‍리‍스 보‍기';
-
-  @override
   String get appOpenFailedTitle => 'Vizor‍를 열 수 없‍어‍요';
 
   @override

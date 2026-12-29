@@ -1749,17 +1749,11 @@ abstract class AppLocalizations {
   /// **'Vizor {version} is available. The release page opens in your browser, outside Vizor’s Tor connection.'**
   String appLinuxUpdateAvailableTor(String version);
 
-  /// Snackbar action on Linux that opens the release page in the browser (shown when Tor is on).
+  /// Snackbar action on Linux that opens the release page in the user's browser.
   ///
   /// In en, this message translates to:
   /// **'Open in browser'**
   String get appLinuxUpdateOpenInBrowser;
-
-  /// Snackbar action on Linux that opens the release page.
-  ///
-  /// In en, this message translates to:
-  /// **'View release'**
-  String get appLinuxUpdateViewRelease;
 
   /// Title when Vizor cannot start because storage is unavailable.
   ///

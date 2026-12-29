@@ -25,7 +25,7 @@ void main() {
 
     expect(find.byType(UnlockScreen), findsOneWidget);
     expect(find.text('Vizor 1.2.3 is available.'), findsOneWidget);
-    expect(find.text('View release'), findsOneWidget);
+    expect(find.text('Open in browser'), findsOneWidget);
     expect(find.textContaining('outside Vizor’s Tor connection'), findsNothing);
   });
 
@@ -68,7 +68,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AppLoadingIcon), findsNothing);
     expect(find.text('What’s new'), findsNothing);
-    expect(find.text('View release').hitTestable(), findsOneWidget);
+    expect(find.text('Open in browser').hitTestable(), findsOneWidget);
   });
 
   testWidgets('never offers notes from an inconsistent release tag', (
@@ -82,7 +82,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('What’s new'), findsNothing);
-    expect(find.text('View release'), findsOneWidget);
+    expect(find.text('Open in browser'), findsOneWidget);
   });
 
   testWidgets('warns about the external browser while Tor is on', (
