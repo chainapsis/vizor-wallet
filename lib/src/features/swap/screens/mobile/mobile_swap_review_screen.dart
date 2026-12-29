@@ -1,4 +1,5 @@
 import '../../../../core/l10n/l10n.dart';
+import '../../../../core/navigation/external_action_guard_provider.dart';
 import '../../../../core/navigation/mobile_sidebar_exit.dart';
 import 'dart:async';
 
@@ -163,45 +164,52 @@ class _MobileSwapReviewScreenState
 
   void _startIntent() {
     if (_startIntentInFlight) return;
+    // No link or prompt may leave a start under way, as on desktop.
+    final lease = ref.read(externalActionGuardProvider.notifier).tryProtect();
+    if (lease == null) return;
     unawaited(() async {
-      final reviewSnapshot = ref.read(swapStateProvider);
-      setState(() {
-        _startIntentInFlight = true;
-        if (!_startingIntent) {
-          _startingIntent = true;
-          _startingReviewSnapshot = reviewSnapshot;
-        }
-      });
-      SwapStartResult? result;
       try {
-        result = await ref.read(swapStateProvider.notifier).startIntent();
-      } finally {
-        if (mounted) {
-          setState(() => _startIntentInFlight = false);
-        }
-      }
-      if (!mounted) return;
-      if (result == null) {
+        final reviewSnapshot = ref.read(swapStateProvider);
         setState(() {
-          _startingIntent = false;
-          _startingReviewSnapshot = null;
+          _startIntentInFlight = true;
+          if (!_startingIntent) {
+            _startingIntent = true;
+            _startingReviewSnapshot = reviewSnapshot;
+          }
         });
-        return;
-      }
-      final returnTarget = widget.payMode
-          ? SwapActivityReturnTarget.pay
-          : SwapActivityReturnTarget.swap;
-      switch (result) {
-        case SwapStartedActivity(:final intentId):
-          _openStartedIntent(intentId);
-        case SwapStartedHardwareSigning(:final intentId):
-          context.pushReplacement(
-            swapActivityDetailUri(
-              intentId: intentId,
-              returnTarget: returnTarget,
-              autoSignZecDeposit: true,
-            ).toString(),
-          );
+        SwapStartResult? result;
+        try {
+          result = await ref.read(swapStateProvider.notifier).startIntent();
+        } finally {
+          if (mounted) {
+            setState(() => _startIntentInFlight = false);
+          }
+        }
+        if (!mounted) return;
+        if (result == null) {
+          setState(() {
+            _startingIntent = false;
+            _startingReviewSnapshot = null;
+          });
+          return;
+        }
+        final returnTarget = widget.payMode
+            ? SwapActivityReturnTarget.pay
+            : SwapActivityReturnTarget.swap;
+        switch (result) {
+          case SwapStartedActivity(:final intentId):
+            _openStartedIntent(intentId);
+          case SwapStartedHardwareSigning(:final intentId):
+            context.pushReplacement(
+              swapActivityDetailUri(
+                intentId: intentId,
+                returnTarget: returnTarget,
+                autoSignZecDeposit: true,
+              ).toString(),
+            );
+        }
+      } finally {
+        lease.releaseAfterNavigation();
       }
     }());
   }

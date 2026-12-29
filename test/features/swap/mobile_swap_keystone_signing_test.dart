@@ -380,6 +380,41 @@ void main() {
     }
   }
 
+  for (final payMode in [false, true]) {
+    testWidgets('a starting ${payMode ? 'payment' : 'swap'} holds links and '
+        'prompts until it ends', (tester) async {
+      tester.view.physicalSize = const Size(430, 932);
+      final router = _flowRouter(payMode: payMode);
+      addTearDown(router.dispose);
+      final notifier = _ReviewStartSwapNotifier(
+        _hardwareIntent.copyWith(payMode: payMode),
+      );
+      await tester.pumpWidget(_app(router, swapNotifier: () => notifier));
+      await tester.pumpAndSettle();
+      unawaited(router.push<void>('${payMode ? '/pay' : '/swap'}/review'));
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MobileSwapReviewScreen)),
+      );
+      Set<ExternalAction> blocked() =>
+          container.read(externalActionGuardProvider).blockedActions;
+
+      for (final succeeds in [false, true]) {
+        expect(blocked(), isEmpty);
+        final gate = notifier.gate = Completer<bool>();
+        await tester.tap(
+          find.text(payMode ? 'Confirm & pay' : 'Confirm & swap'),
+        );
+        await tester.pump();
+        expect(blocked(), ExternalAction.values.toSet());
+        gate.complete(succeeds);
+        await tester.pumpAndSettle();
+      }
+      expect(find.byKey(_keystoneRouteKey), findsOneWidget);
+      expect(blocked(), isEmpty);
+    });
+  }
+
   testWidgets('the Keystone screen hands its signatures to the deposit page, '
       'which saves the order before sending', (tester) async {
     ValueChanged<ScanResult>? completeScan;
@@ -829,6 +864,9 @@ class _ReviewStartSwapNotifier extends SwapNotifier {
 
   final SwapIntent intent;
 
+  /// Holds the start until completed with whether it succeeds.
+  Completer<bool>? gate;
+
   @override
   SwapState build() {
     return const SwapState(
@@ -848,6 +886,7 @@ class _ReviewStartSwapNotifier extends SwapNotifier {
 
   @override
   Future<SwapStartResult?> startIntent() async {
+    if (gate case final gate? when !await gate.future) return null;
     state = state.copyWith(
       reviewVisible: false,
       pendingHardwareSigningIntent: intent,
