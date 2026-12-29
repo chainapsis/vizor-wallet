@@ -1772,8 +1772,9 @@ pub(crate) fn validate_signed_pczts(
     signatures: &[Vec<u8>],
     spend_params_path: Option<&str>,
     output_params_path: Option<&str>,
-) -> Result<(), String> {
-    prepare_signed_pczts(proofs, signatures, spend_params_path, output_params_path).map(|_| ())
+) -> Result<Vec<TxId>, String> {
+    prepare_signed_pczts(proofs, signatures, spend_params_path, output_params_path)
+        .map(|batch| batch.into_iter().map(|item| item.extracted.txid).collect())
 }
 
 /// Legacy full-PCZT completion for transparent-input transactions. It

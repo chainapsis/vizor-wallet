@@ -1870,6 +1870,69 @@ async fn ambiguous_tex_funding_keeps_the_signed_payment_for_sync() {
 }
 
 #[tokio::test]
+async fn ledger_send_reports_pending_and_recovers_the_signed_tex_pair() {
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    let wallet = Wallet::funded(true);
+    wallet.checkpoint("tex-send", "send");
+    let conn = rusqlite::Connection::open(&wallet.path).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER refuse_storage BEFORE INSERT ON transactions
+        BEGIN SELECT RAISE(ABORT, 'forced wallet storage failure'); END;",
+    )
+    .unwrap();
+    let (url, service, handle) = server(205, 18).await;
+    let send = || {
+        broadcast(
+            &wallet.path,
+            &url,
+            WalletNetwork::Regtest,
+            "tex-send",
+            None,
+            None,
+        )
+    };
+    let rows = || list(&wallet.path, WalletNetwork::Regtest, None).unwrap();
+    let txids = format!(
+        "{},{}",
+        wallet.signed[0].tx.txid(),
+        wallet.signed[1].tx.txid()
+    );
+    let assert_pending = || {
+        let queued = rows();
+        assert_eq!(queued[0].state, STATE_SIGNED_PENDING_BROADCAST);
+        assert_eq!(queued[0].txid.as_deref(), Some(txids.as_str()));
+        assert!(acknowledge(&wallet.path, WalletNetwork::Regtest, "tex-send").is_err());
+    };
+    // The checkpoint owns retries even if route selection fails before
+    // either leg reaches the network.
+    assert_pending();
+    *service.tip_unavailable.lock().unwrap() = true;
+    assert!(send().await.unwrap_err().message.contains("chain tip"));
+    assert_pending();
+    assert!(service.submitted.lock().unwrap().is_empty());
+    *service.tip_unavailable.lock().unwrap() = false;
+    assert_eq!(
+        send().await.unwrap_err().code,
+        Some(FailureCode::RetryAfterRecovery)
+    );
+    assert_pending();
+
+    conn.execute_batch("DROP TRIGGER refuse_storage").unwrap();
+    wallet.store(0, Some(&wallet.signed[0].raw), Some(205));
+    *service.responses.lock().unwrap() = vec![0];
+    let recovered = send().await.unwrap();
+    assert_eq!(recovered.status, "broadcasted");
+    assert_eq!(recovered.txid, txids);
+    assert!(rows().is_empty());
+    assert_eq!(
+        *service.submitted.lock().unwrap(),
+        [wallet.signed[0].raw.clone(), wallet.signed[1].raw.clone()]
+    );
+    handle.abort();
+}
+
+#[tokio::test]
 async fn keystone_keeps_the_signed_tex_pair_when_both_storage_paths_fail() {
     let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
     crate::network_privacy::disable_tor();
