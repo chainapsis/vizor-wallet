@@ -19,6 +19,7 @@ use crate::network_privacy::test_route_policy::lock_route_policy;
 use crate::wallet::network::in_pq_network;
 use crate::wallet::pir_config::health;
 use crate::wallet::sync::bonsai::{self, refresh_at};
+use crate::wallet::sync::PendingSpendableRead;
 use crate::wallet::sync_engine::enhancement::RequestObserver;
 use crate::wallet::sync_engine::test_lwd::CapturingLwd;
 
@@ -264,6 +265,50 @@ async fn a_vault_account_is_read_privately_with_the_keys_from_its_qr() {
     assert_eq!(lwd.requests(), Vec::<String>::new());
 }
 
+/// Private discovery stores no raw transaction, only whether it is a coinbase.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_private_receipt_says_when_it_can_be_spent() {
+    let _route = lock_route_policy();
+    for coinbase in [false, true] {
+        let wallet = PqWallet::new();
+        wallet.provision();
+        let (key, mut event) = wallet.receive(TOP, 1);
+        if let TransparentEvent::Receive(receive) = &mut event {
+            receive.coinbase = coinbase;
+        }
+        let service = service(TOP, vec![(key, event)]);
+        let _seam = test_transport::set(&wallet.path, service.observer());
+        let found = wallet.discover(Duration::from_secs(30)).await;
+        assert_eq!(found, Ok(Found::Complete));
+        let _network = crate::wallet::network::enter_pq_network(MAIN);
+        let mut pending = PendingSpendableRead::default();
+        pending.tip_height = TOP;
+        let balance =
+            bonsai::balance_with_pending(&wallet.path, &wallet.uuid, &mut pending).unwrap();
+        assert_eq!(balance, Some((VALUE, 0)));
+        // A coinbase waits on maturity, which the hint does not count.
+        let waits: Vec<_> = pending
+            .entries
+            .iter()
+            .map(|entry| {
+                (
+                    entry.value,
+                    entry.confirmations,
+                    entry.blocks_until_spendable,
+                )
+            })
+            .collect();
+        assert_eq!(
+            waits,
+            if coinbase {
+                vec![]
+            } else {
+                vec![(VALUE, 1, 1)]
+            }
+        );
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lagging_service_keeps_discovery_pending_and_is_resumed() {
     let _route = lock_route_policy();
@@ -351,6 +396,49 @@ async fn a_failing_service_is_named_and_the_index_is_never_asked() {
     let _seam = test_transport::set_unserved(&unserved.path, RequestObserver::recording());
     let limit = Duration::from_secs(30);
     assert_eq!(unserved.discover(limit).await, Err(Stop::Unavailable));
+}
+
+/// Transparent recovery asks the same service, so both count towards
+/// replacing a server that stays busy.
+#[test]
+fn a_busy_service_counts_against_the_selected_server() {
+    if crate::wallet::db::isolated_test(
+        module_path!(),
+        "a_busy_service_counts_against_the_selected_server",
+    ) {
+        return;
+    }
+    let origin = super::super::pir::TEST_ORIGIN;
+    let selection = crate::wallet::pir_config::process_selection();
+    let switch = selection.begin_switch(Some(origin)).unwrap().unwrap();
+    selection.finish_switch(switch);
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let wallet = PqWallet::new();
+        wallet.provision();
+        let service = service(TOP, vec![wallet.receive(NU8 + 20, 1)]);
+        let busy = service.observer_with(|request, parts, body| {
+            if request.method == http::Method::POST {
+                parts.status = http::StatusCode::SERVICE_UNAVAILABLE;
+                let now = http::HeaderValue::from_static("0");
+                parts.headers.insert(http::header::RETRY_AFTER, now);
+                body.clear();
+            }
+        });
+        let seam = test_transport::set(&wallet.path, busy);
+        let limit = Duration::from_secs(50);
+        assert_eq!(wallet.discover(limit).await, Err(Stop::Pending));
+        let transparent = 8;
+        let refused = health::peek(origin);
+        assert_eq!((refused.refused, refused.succeeded), (transparent, 0));
+        health::acknowledge(origin, refused.receipt);
+        drop(seam);
+
+        let _seam = test_transport::set(&wallet.path, service.observer());
+        assert_eq!(wallet.discover(limit).await, Ok(Found::Complete));
+        let answered = health::peek(origin);
+        assert_eq!((answered.refused, answered.succeeded), (0, transparent));
+    });
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -665,11 +753,11 @@ async fn deleting_stores_waits_for_an_abandoned_pass() {
     }
 }
 
-/// Sharing keys ends once the Keystone has nothing left to provide, though the
-/// service has not reached the wallet's tip.
+/// Sharing keys ends once the Keystone has nothing left to provide, whatever
+/// keeps the service from answering.
 #[cfg(feature = "bonsai-hardware")]
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lagging_service_does_not_fail_keystone_key_sharing() {
+async fn a_service_without_an_answer_does_not_fail_keystone_key_sharing() {
     let _route = lock_route_policy();
     let _ = rustls::crypto::ring::default_provider().install_default();
     let dir = tempfile::tempdir().unwrap();
@@ -712,6 +800,28 @@ async fn a_lagging_service_does_not_fail_keystone_key_sharing() {
     }
     assert_eq!(request().await, Ok(None));
     assert!(!observer.requests().is_empty());
+
+    // Nor does a server that fails or is too old. Receive explains that one.
+    let floor = [ShardSpec::first(
+        NU8.into(),
+        TOP.into(),
+        false,
+        noise(NU8.into(), TOP.into(), 7),
+    )];
+    let failing = |status: u16| {
+        RequestObserver::answering(move |_| {
+            http::Response::builder()
+                .status(status)
+                .body(http_body_util::Full::new(bytes::Bytes::new()))
+                .unwrap()
+        })
+    };
+    let v12 = ShardService::publish_v12(&floor);
+    for observer in [v12.observer(), failing(503), failing(404)] {
+        let _seam = test_transport::set(&path, observer.clone());
+        assert_eq!(request().await, Ok(None));
+        assert!(!observer.requests().is_empty());
+    }
 }
 
 #[test]

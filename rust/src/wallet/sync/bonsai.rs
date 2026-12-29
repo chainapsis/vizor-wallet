@@ -251,7 +251,8 @@ fn waiting_receipts(
         .prepare(
             "SELECT r.txid, t.mined_height, t.raw, SUM(r.value_zat),
                 EXISTS (SELECT 1 FROM pq_transparent_receipts input
-                        WHERE input.account_id=r.account_id AND input.spent_by=r.txid)
+                        WHERE input.account_id=r.account_id AND input.spent_by=r.txid),
+                t.is_coinbase
          FROM pq_transparent_receipts r
          JOIN accounts a ON a.id=r.account_id
          JOIN pq_transparent_transactions t ON t.txid=r.txid
@@ -276,9 +277,15 @@ fn waiting_receipts(
     while let Some(row) = rows.next().map_err(error)? {
         let txid: Vec<u8> = row.get(0).map_err(error)?;
         let raw: Vec<u8> = row.get(2).map_err(error)?;
-        let tx =
-            Transaction::read(&raw[..], zcash_protocol::consensus::BranchId::Nu8).map_err(error)?;
-        if tx.is_coinbase() || tx.txid().as_ref().as_slice() != txid {
+        // Private discovery stores no transaction, only whether it is a coinbase.
+        let excluded = if raw.is_empty() {
+            row.get(5).map_err(error)?
+        } else {
+            let tx = Transaction::read(&raw[..], zcash_protocol::consensus::BranchId::Nu8)
+                .map_err(error)?;
+            tx.is_coinbase() || tx.txid().as_ref().as_slice() != txid
+        };
+        if excluded {
             return Ok(Vec::new());
         }
         let mined_height: u32 = row.get(1).map_err(error)?;

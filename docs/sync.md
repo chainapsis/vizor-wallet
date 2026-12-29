@@ -323,15 +323,21 @@ would learn every PQ address.
   10 s and Receive, which keeps loading, after 5 s for about three minutes.
 - Receive asks a failing service three times, then offers another try and the
   server list. A service older than v13 has no PQ data, so that shows at once.
+  Sharing Keystone keys ends once the keys are stored, even when the service
+  has no answer; Receive then explains the server.
+- A service that stays busy counts as a refusal of the transparent product, the
+  one transparent recovery reports to, so either lookup can lead to a
+  replacement server.
 - Account deletion, a reset and turning Private queries off stop a running
   discovery (`pausePrivatePostQuantumDiscovery`, held by
   `QuantumSafeOperationLifecycle` while it drains) instead of waiting it out.
   Turning the setting off also needs that because Windows won't delete a store
   a discovery holds open.
 - PQ payments stay off. The SDK broadcasts one only in public mode, so
-  `refusePostQuantumPaymentProvider` refuses it before it is prepared, and the
-  vault explains that. A payment signed earlier waits until Private queries is
-  off.
+  `refusePostQuantumPaymentProvider` refuses it before it is prepared. The
+  vault explains that, and Send and payment requests say so at the recipient
+  (`SendFunding.recipientIssue`). A payment signed earlier waits until Private
+  queries is off.
 
 ## When a balance can still change
 

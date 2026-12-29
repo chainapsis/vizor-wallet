@@ -302,7 +302,13 @@ fn interpret(outcome: PqPirSyncOutcome, scope: Option<health::Scope>) -> Result<
             PqPirIncompleteReason::QueryBudget
             | PqPirIncompleteReason::ByteBudget
             | PqPirIncompleteReason::PendingLimit => ("budget reached", Ok(Passed::Again)),
-            PqPirIncompleteReason::Overloaded { .. } => ("overloaded", Err(Stop::Pending)),
+            PqPirIncompleteReason::Overloaded { .. } => {
+                // As transparent recovery, which asks the same service, does.
+                if let Some(scope) = scope {
+                    scope.report(health::Outcome::Refused);
+                }
+                ("overloaded", Err(Stop::Pending))
+            }
             PqPirIncompleteReason::StaleRevision { .. } => ("stale revision", Err(Stop::Pending)),
             PqPirIncompleteReason::ContentFailed { .. } => ("failed entries", Err(Stop::Pending)),
         },

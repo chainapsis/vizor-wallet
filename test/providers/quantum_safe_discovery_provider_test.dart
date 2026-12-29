@@ -22,6 +22,7 @@ import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dar
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/features/send/services/quantum_safe_operation_lifecycle.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/features/keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
@@ -725,6 +726,25 @@ void main() {
     },
   );
 
+  for (final private in [false, true]) {
+    test(
+      'Keystone key sharing waits for a scan as Receive does (private=$private)',
+      () async {
+        c.dispose();
+        final sync = _CatchUp();
+        c = containerFor('test', privateQueries: private, sync: sync);
+        await c.read(accountProvider.future);
+        (c.read(accountProvider.notifier) as _Accounts).hardware(
+          HardwareSignerKind.keystone,
+        );
+        api.failures.add('wallet scan changed during discovery');
+        expect(await c.read(keystoneBonsaiKeyRequestProvider)(c, 'a'), isNull);
+        expect(api.keyRequests, 2);
+        expect(sync.followupsAllowed, [private]);
+      },
+    );
+  }
+
   for (final (kind, missing) in [
     (HardwareSignerKind.keystone, isA<KeystoneBonsaiKeysNeeded>()),
     (HardwareSignerKind.vault, isA<VaultQuantumSafeKeyRequired>()),
@@ -933,6 +953,20 @@ void main() {
   );
 }
 
+class _CatchUp extends FakeSyncNotifier {
+  _CatchUp() : super(SyncState(accountUuid: 'a'));
+
+  final followupsAllowed = <bool>[];
+
+  @override
+  Future<void> waitForAuthoritativeSpendable({
+    required String accountUuid,
+    Duration timeout = const Duration(seconds: 30),
+    bool requireScanComplete = false,
+    bool allowFollowup = false,
+  }) async => followupsAllowed.add(allowFollowup);
+}
+
 class _PendingScan extends FakeSyncNotifier {
   _PendingScan() : super(SyncState(accountUuid: 'a', isSyncing: true));
 
@@ -1032,6 +1066,20 @@ class _Api implements RustLibApi {
 
   /// Errors the next discoveries end with, before any succeeds.
   final failures = <String>[];
+  int keyRequests = 0;
+
+  @override
+  Future<Uint8List?> crateApiSyncBonsaiKeystoneKeyRequest({
+    required String dbPath,
+    required String network,
+    required String lightwalletdUrl,
+    required String accountUuid,
+  }) async {
+    keyRequests++;
+    if (failures.isNotEmpty) throw StateError(failures.removeAt(0));
+    return null;
+  }
+
   bool storedKey = false;
   String? cachedAddress;
   int cachedReads = 0;
@@ -1051,6 +1099,7 @@ class _Api implements RustLibApi {
     storedKey = false;
     networks.clear();
     failures.clear();
+    keyRequests = 0;
     pauses.clear();
     cachedAddress = null;
     cachedReads = 0;
