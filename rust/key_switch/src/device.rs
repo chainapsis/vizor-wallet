@@ -17,6 +17,7 @@ use orchard::{
 };
 use serde::Serialize;
 use std::ops::Range;
+use zcash_address::unified::{self, Container, Encoding};
 use zpq_blake2_144::{KeyMode, SigningKey, PUBLIC_KEY_BYTES};
 
 use crate::{
@@ -254,13 +255,13 @@ impl Profile {
     }
 
     /// Parses the unsigned transaction, a key switch that spends the `orchard` notes or a
-    /// payment if that's `None`. Rebuilds each JoinSplit and each spend of Orchard notes from
-    /// the full notes, refusing one that differs, a note spent twice and a fee that the two
-    /// pools don't release. A key switch spends notes of the old addresses and a payment notes
-    /// of the new ones. Refuses a memo that [`shown_memo`] does, and any in a key switch or on
-    /// change. Lists what comes from the Orchard pool, what leaves the wallet, each memo, the
-    /// change, the fee, the expiry and the SigHash it signs. Only a new address counts as this
-    /// wallet's.
+    /// payment if that's `None`. Rebuilds each JoinSplit and each spend of Orchard notes from the
+    /// full notes, refusing one that differs, a note spent twice and a fee that the two pools don't
+    /// release. A key switch spends notes of the old addresses and a payment notes of the new ones.
+    /// Refuses a memo that [`shown_memo`] does, an address that [`entered_address`] does, and any
+    /// of them in a key switch or on change. Lists what comes from the Orchard pool, what leaves
+    /// the wallet, each memo, the change, the fee, the expiry and the SigHash it signs. Only a new
+    /// address counts as this wallet's.
     fn transaction(
         &self,
         bytes: &[u8],
@@ -299,19 +300,23 @@ impl Profile {
                 return Err("a JoinSplit isn't the one its notes make".into());
             }
             add_new(&mut nullifiers, &rebuilt.nullifiers)?;
-            for (note, (.., memo)) in notes.iter().zip(&draft.outputs) {
+            for (note, (.., memo, entered)) in notes.iter().zip(&draft.outputs) {
                 let value = note.value().inner();
                 let scope = self.new.scope_for_address(&note.recipient());
-                if (key_switch || scope == Some(Scope::Internal)) && *memo != EMPTY_MEMO {
-                    return Err("a key switch and change can't carry a memo".into());
+                if (key_switch || scope == Some(Scope::Internal))
+                    && (*memo != EMPTY_MEMO || !entered.is_empty())
+                {
+                    return Err("a key switch and change can't carry a memo or an address".into());
                 }
                 let memo = shown_memo(memo)?;
-                if value == 0 && memo.is_none() {
+                if value == 0 && memo.is_none() && entered.is_empty() {
                     continue;
                 }
+                let receiver = note.recipient().to_raw_address_bytes();
                 let (label, to) = match scope {
+                    _ if !entered.is_empty() => ("Send", entered_address(entered, receiver)?),
                     Some(_) => ("Change", "this wallet".to_string()),
-                    None => ("Send", short(&note.recipient().to_raw_address_bytes())),
+                    None => ("Send", short(&receiver)),
                 };
                 rows.push(Row {
                     label: label.into(),
@@ -353,6 +358,16 @@ pub fn shown_memo(memo: &Memo) -> Result<Option<String>, String> {
     Ok(Some(text.into()))
 }
 
+/// The address that the user `entered`, if it has this Orchard `receiver`. A real Keystone also
+/// refuses one of another network.
+fn entered_address(entered: &str, receiver: [u8; 43]) -> Result<String, String> {
+    let receiver = unified::Uitem::Data(unified::Receiver::Orchard(receiver));
+    match unified::Address::decode(entered) {
+        Ok((.., address)) if address.items_as_parsed().contains(&receiver) => Ok(entered.into()),
+        _ => Err("an output doesn't pay the address that the user entered".into()),
+    }
+}
+
 /// Adds `nullifiers` to the ones `seen` in their pool, refusing any that's already there.
 fn add_new(seen: &mut Vec<H32>, nullifiers: &[H32]) -> Result<(), String> {
     for nullifier in nullifiers {
@@ -378,13 +393,14 @@ fn rebuild<const N: usize, const M: usize>(
     let outputs: Vec<_> = draft
         .outputs
         .iter()
-        .map(|&(address, value, rseed, _)| (address, NoteValue::from_raw(value), rseed))
+        .map(|&(address, value, rseed, ..)| (address, NoteValue::from_raw(value), rseed))
         .collect();
     let outputs = outputs.try_into().map_err(|_| "wrong size")?;
     let notes = JoinSplitNotes::<N, M>::new(fvk, inputs, outputs)?;
     let made = notes.outputs().iter().zip(&draft.outputs).zip(payloads);
-    let made = made
-        .map(|((note, (.., memo)), payload)| Output::rebuild(&ovk(new, note), note, memo, payload));
+    let made = made.map(|((note, (.., memo, _)), payload)| {
+        Output::rebuild(&ovk(new, note), note, memo, payload)
+    });
     let made = made.collect::<Result<_, _>>()?;
     let joinsplit = JoinSplit::new(&notes.nullifiers(), notes.value_balance(), made);
     Ok((joinsplit, notes.outputs().to_vec()))
@@ -490,8 +506,9 @@ mod tests {
         bundle::opaque_payloads::OpaquePayload,
         keys::Scope,
         note::{RandomSeed, Rho},
-        NoteVersion,
+        Address, NoteVersion,
     };
+    use zcash_protocol::consensus::NetworkType;
 
     /// A note of `value` and `version` to `fvk`'s first address, with `rho` and `rseed` from
     /// `salt`.
@@ -548,7 +565,9 @@ mod tests {
                 .collect(),
             outputs: (3..)
                 .zip(outputs)
-                .map(|(salt, (address, value))| (address, value, [salt; 32], EMPTY_MEMO))
+                .map(|(salt, (address, value))| {
+                    (address, value, [salt; 32], EMPTY_MEMO, String::new())
+                })
                 .collect(),
         };
         let (joinsplit, _) = profile.rebuild(&draft, payloads).unwrap();
@@ -595,6 +614,16 @@ mod tests {
             proofs: Vec::new(),
         });
         (tx, draft, notes)
+    }
+
+    /// The Mainnet unified address with `recipient` and a transparent receiver.
+    fn entered(recipient: &Address) -> String {
+        let shielded = unified::Receiver::Orchard(recipient.to_raw_address_bytes());
+        let receivers = [shielded, unified::Receiver::P2pkh([5; 20])];
+        let receivers = receivers.map(unified::Uitem::Data).to_vec();
+        unified::Address::try_from_items(unified::Revision::R0, receivers)
+            .unwrap()
+            .encode(&NetworkType::Main)
     }
 
     /// The transaction and notes of [`sample`] with a memo on some outputs, each given as the
@@ -645,7 +674,7 @@ mod tests {
         };
         let (tx, draft, notes) = orchard_sample(profile);
         let with_orchard = (request(&tx, &draft, &[notes]), tx);
-        let (tx, draft) = with_memos(
+        let (tx, mut draft) = with_memos(
             profile,
             5,
             &[
@@ -654,31 +683,32 @@ mod tests {
                 (4, b"No value, only a memo"),
             ],
         );
+        draft.outputs[0].4 = entered(&draft.outputs[0].0);
         let with_memos = (request(&tx, &draft, &[]), tx);
         for ((request, tx), encoded, sighash) in [
             (
                 of_size(2),
-                "2f05b0aff406b22e9befb0d80c41a0dc4777ef5828a3cc84821c9cd4cca976ca",
+                "21580fd4e10cee8bbc1c4e488bd43a9a54fe4a9db2da3099110bd2a9f99d7b33",
                 "c9a13292c202b287e7ec4ee973c8b3d09605d956497644a9949f7a650d24fdbf",
             ),
             (
                 of_size(5),
-                "bfbf3c5fce691dd2ad2d581785267576b1750a2d959d5b0ea6b178a0a3029770",
+                "6360e8b2582ee94c05b866e60a325455f9595b830767ed1e4ef132294fb1c696",
                 "c61f84bf295dc422432c2e238edf4eed1591ebc1797e47350b764140019e6229",
             ),
             (
                 of_size(KEY_SWITCH_INPUTS),
-                "9c4b4501c51daeafd91cb523c6dfe22e76b041ba87fe423624a14490b708b917",
+                "112f10b605bd39eb7f43e06e4a43bd38bf0d838e269e68d98377dff01902c1f2",
                 "0d427007b8b5e919996d5b4d154437e1e0cd84a618b38545696c32bb50c1fc86",
             ),
             (
                 with_orchard,
-                "4928638150078e7dc524688960fa4333f05e6684135d19b7b309d4362a15830b",
+                "9dc91dd3021df8bfed979bffaa5a85132b36c7df507da53b6fe531e5fcb5bd67",
                 "57554bc303befa39c0ce95f4767fd2addd983bc557d261711486b260fc9380e5",
             ),
             (
                 with_memos,
-                "efe8da41437a3cb550d5540eb6734fb78ad1dde1f304ac0dd20dee91036565c2",
+                "1c353ca7788baaa342a0234bc4f324dd70ecdb6e0760abfb852b5371779b7d99",
                 "a63e8c9668887784ceca7204bcbb502fa7015ba234ba0eeb791d8ef8fd136670",
             ),
         ] {
@@ -701,7 +731,7 @@ mod tests {
         let device = Device::from_seed(&[7; 32]).unwrap();
         let profile = device.profile();
         let unshown = "an output has a memo that the screen can't show";
-        let misplaced = "a key switch and change can't carry a memo";
+        let misplaced = "a key switch and change can't carry a memo or an address";
         for (size, output, memo, why) in [
             (2, 0, &b"caf\xc3\xa9"[..], unshown),
             (2, 0, b"pay\0Bob", unshown),
@@ -715,6 +745,27 @@ mod tests {
             let refused = profile.check(&request(&tx, &draft, &[]));
             assert_eq!(refused.err().as_deref(), Some(why));
         }
+    }
+
+    /// The device shows the address that the user entered, and refuses one that the output
+    /// doesn't pay, and any on change or in a key switch.
+    #[test]
+    fn checks_the_entered_address() {
+        let device = Device::from_seed(&[7; 32]).unwrap();
+        let profile = device.profile();
+        let check = |size, output: usize, pays: usize| {
+            let (tx, mut draft) = sample(profile, size, payload_hashes());
+            let entered = entered(&draft.outputs[pays].0);
+            draft.outputs[output].4 = entered.clone();
+            let rows = profile.check(&request(&tx, &draft, &[]))?.rows;
+            Ok::<_, String>(rows.iter().any(|row| row.value.ends_with(&entered)))
+        };
+        let other = "an output doesn't pay the address that the user entered";
+        let misplaced = "a key switch and change can't carry a memo or an address";
+        assert_eq!(check(5, 0, 0), Ok(true));
+        assert_eq!(check(5, 0, 2), Err(other.into()));
+        assert_eq!(check(5, 3, 3), Err(misplaced.into()));
+        assert_eq!(check(KEY_SWITCH_INPUTS, 0, 0), Err(misplaced.into()));
     }
 
     /// The device signs the SigHash of the transaction with the whole payloads, from a
@@ -763,7 +814,7 @@ mod tests {
             // addresses, and the other outputs with the external one.
             for (index, output) in tx.outputs().enumerate() {
                 let rho = Rho::from_bytes(&tx.joinsplits[0].nullifiers[index].0).unwrap();
-                let (address, value, ..) = draft.outputs[index];
+                let (address, value, ..) = draft.outputs[index].clone();
                 let change = profile.new.scope_for_address(&address) == Some(Scope::Internal);
                 for (scope, own) in [(Scope::Internal, change), (Scope::External, !change)] {
                     let recovered = (output.parse().unwrap())

@@ -2502,9 +2502,11 @@ dependencies = [
  "hex",
  "rand 0.10.3",
  "serde",
+ "zakura-address 8.0.0-alpha.10",
  "zakura-note-encryption 8.0.0-alpha.10",
  "zakura-orchard 8.0.0-alpha.10",
  "zakura-primitives 8.0.0-alpha.10",
+ "zakura-protocol 8.0.0-alpha.10",
  "zip32 0.2.1",
  "zpq-blake2-144",
 ]

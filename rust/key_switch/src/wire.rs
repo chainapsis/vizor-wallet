@@ -17,7 +17,7 @@ use crate::tx::{Memo, Size};
 /// Every payload starts with these bytes and a version. A Keystone routes the
 /// requests by them.
 pub const MAGIC: &[u8; 4] = b"HWKS";
-const VERSION: u8 = 13;
+const VERSION: u8 = 14;
 
 const EXPORT_REQUEST: u8 = 1;
 const EXPORT_RESPONSE: u8 = 2;
@@ -28,7 +28,8 @@ const PAYMENT_RESPONSE: u8 = 6;
 const REJECTED: u8 = 7;
 
 /// A JoinSplit's notes for the device to check it against: full input notes, so it
-/// can recompute their nullifiers, and each output's recipient, value, `rseed` and memo.
+/// can recompute their nullifiers, and each output's recipient, value, `rseed`, memo and the
+/// text of the address that the user entered, empty if they entered none.
 /// Output `i` takes the nullifier of input `i` as its `rho`, so there are at most as
 /// many outputs as inputs.
 #[derive(Clone, Debug)]
@@ -36,7 +37,7 @@ pub struct Draft {
     /// The notes it spends.
     pub inputs: Vec<Note>,
     /// The notes it makes, before their `rho` is set.
-    pub outputs: Vec<(Address, u64, [u8; 32], Memo)>,
+    pub outputs: Vec<(Address, u64, [u8; 32], Memo, String)>,
 }
 
 /// The old Orchard notes that one proof spends, zero-value ones in its unused slots.
@@ -241,7 +242,7 @@ fn put_drafts(out: &mut Vec<u8>, drafts: &[Draft]) {
         for note in &draft.inputs {
             out.extend_from_slice(&note_bytes(note));
         }
-        for (address, value, rseed, memo) in &draft.outputs {
+        for (address, value, rseed, memo, entered) in &draft.outputs {
             out.extend_from_slice(&address.to_raw_address_bytes());
             out.extend_from_slice(&value.to_le_bytes());
             out.extend_from_slice(rseed);
@@ -251,6 +252,7 @@ fn put_drafts(out: &mut Vec<u8>, drafts: &[Draft]) {
                 .rposition(|&byte| byte != 0)
                 .map_or(0, |at| at + 1);
             put_bytes(out, &memo[..len]);
+            put_bytes(out, entered.as_bytes());
         }
     }
 }
@@ -382,6 +384,8 @@ impl<'a> Reader<'a> {
                             u64::from_le_bytes(self.array()?),
                             self.array()?,
                             self.memo()?,
+                            String::from_utf8(self.bytes()?)
+                                .map_err(|_| "an address isn't text")?,
                         ))
                     })
                     .collect::<Result<_, String>>()?;

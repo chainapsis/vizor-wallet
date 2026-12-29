@@ -3,7 +3,7 @@ name = "key_switch"
 version = "0.0.0"
 edition = "2021"
 publish = false
-description = "The hardware wallet key switch and payments after it, for the app and the demo."
+description = "The hardware wallet key switch and payments after it, for the demo and Vizor's tests."
 
 # The circuit pins live in the root manifest's [patch.crates-io]; see
 # rust/hw_demo/README.md before bumping them.
@@ -12,8 +12,12 @@ orchard = { package = "zakura-orchard", version = "=8.0.0-alpha.10", features = 
 zpq-blake2-144 = { version = "=0.1.0-alpha.1", features = ["sign"] }
 blake2b_simd = "1"
 zcash_note_encryption = { package = "zakura-note-encryption", version = "=8.0.0-alpha.10", features = ["alloc"] }
+zcash_address = { package = "zakura-address", version = "=8.0.0-alpha.10" }
 zcash_primitives = { package = "zakura-primitives", version = "=8.0.0-alpha.10", default-features = false, features = ["pq-shielded-verification", "std"] }
 zip32 = "0.2"
 hex = { version = "0.4", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 rand = { version = "0.10", default-features = false, features = ["thread_rng"] }
+
+[dev-dependencies]
+zcash_protocol = { package = "zakura-protocol", version = "=8.0.0-alpha.10" }

@@ -108,6 +108,8 @@ impl Prepared {
                 note.value().inner(),
                 *note.rseed().as_bytes(),
                 *memo,
+                // The demo pays a receiver, not an address that someone entered.
+                String::new(),
             )
         };
         let joinsplits = self.built.iter().map(|built| Draft {
