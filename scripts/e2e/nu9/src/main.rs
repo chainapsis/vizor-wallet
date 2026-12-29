@@ -4,6 +4,7 @@ mod coins;
 mod inputs;
 mod operations;
 mod scan;
+mod switched;
 mod verify;
 use anyhow::{Context, Result, bail, ensure};
 use bip0039::{English, Mnemonic};
@@ -45,7 +46,8 @@ struct Request {
     words: String,
     flow: String,
     withdrawal: Option<String>,
-    shield: Option<String>,
+    parent: Option<Signed>,
+    initial_tip: Option<u32>,
     verify: Option<Signed>,
     #[serde(default)]
     broadcast: bool,
@@ -92,6 +94,12 @@ async fn mined(client: &mut Client, id: &str) -> Result<RawTransaction> {
     Ok(raw)
 }
 
+fn invariant(name: &str, passed: bool) -> Result<()> {
+    print_record(json!({"invariant":name,"passed":passed}))?;
+    ensure!(passed, "Invariant failed: {name}");
+    Ok(())
+}
+
 fn print_record(record: serde_json::Value) -> Result<()> {
     println!("{record}");
     std::io::stdout().flush()?;
@@ -113,7 +121,7 @@ async fn run(request: Request) -> Result<()> {
             &mut client,
             &seed,
             &signed,
-            request.shield.as_deref(),
+            request.parent.as_ref(),
             request.withdrawal.as_deref(),
         )
         .await;
@@ -121,17 +129,22 @@ async fn run(request: Request) -> Result<()> {
     let scan = Scan::read(&mut client).await?;
 
     if request.flow == "check" {
-        let source = scan.restore(&seed, SOURCE, scan.tip())?;
-        for (_, pool) in POOLS {
+        let initial = request.initial_tip.unwrap_or(scan.tip());
+        ensure!(
+            initial >= ACTIVATION && initial <= scan.tip(),
+            "Invalid initial scan height"
+        );
+        let source = scan.restore(&seed, SOURCE, initial)?;
+        for (name, pool) in POOLS {
             let quote = operations::proposal(&seed, &source, pool)?;
-            ensure!(
-                quote.terms().inputs().len() == 2 && quote.terms().value() == FUNDS,
-                "Expected two funded notes per pool"
-            );
+            invariant(&format!("{name}_pair"), quote.terms().inputs().len() == 2)?;
             let expected = inputs::Inputs::load(&source, &scan.blocks, pool)?;
-            ensure!(expected.value() == FUNDS, "Wrong fixture");
+            invariant(
+                &format!("{name}_funds"),
+                expected.value() == FUNDS && quote.terms().value() == FUNDS,
+            )?;
         }
-        return print_record(json!({"ready":true,"tip":scan.tip()}));
+        return print_record(json!({"ready":true,"tip":initial}));
     }
     ensure!(
         request.broadcast,
@@ -154,6 +167,12 @@ async fn run(request: Request) -> Result<()> {
                 terms.fee(),
                 terms.outputs().to_vec(),
             )
+        } else if let Some((_, receiver)) = switched::route(&request.flow) {
+            let parent = switched::source(&request.flow, request.parent.as_ref())?;
+            let mut wallet = scan.restore(&seed, RECIPIENT, scan.tip())?;
+            let (id, input, fee, outputs) =
+                switched::pay(&seed, channel, &mut wallet, parent, receiver).await?;
+            (id, wallet, input, fee, outputs)
         } else {
             let step = match request.flow.as_str() {
                 "Shield" => Step::Shield,
@@ -175,10 +194,11 @@ async fn run(request: Request) -> Result<()> {
             let input = match step {
                 Step::Shield => withdrawal_value(&seed, &funding)?,
                 Step::Unshield => {
-                    let shield = request
-                        .shield
-                        .as_deref()
-                        .context("Missing shielding transaction")?;
+                    let shield = &request
+                        .parent
+                        .as_ref()
+                        .context("Missing shielding transaction")?
+                        .id;
                     let notes = wallet.received(shield)?;
                     ensure!(
                         notes.len() == 2
@@ -186,7 +206,7 @@ async fn run(request: Request) -> Result<()> {
                             && terms
                                 .inputs()
                                 .iter()
-                                .all(|(note, _)| note.txid().to_string() == shield),
+                                .all(|(note, _)| note.txid().to_string() == *shield),
                         "Shielded notes changed"
                     );
                     terms.value()
@@ -254,7 +274,7 @@ async fn run(request: Request) -> Result<()> {
         &mut client,
         &seed,
         &signed,
-        request.shield.as_deref(),
+        request.parent.as_ref(),
         request.withdrawal.as_deref(),
     )
     .await

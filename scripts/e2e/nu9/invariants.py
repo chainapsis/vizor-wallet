@@ -1,0 +1,110 @@
+"""The expected evidence for each flow, including checks that have yet to run."""
+
+PARENTS = {
+    "SpendOrchard": "Orchard",
+    "SpendIronwood": "Ironwood",
+    "Unshield": "Shield",
+    "Shield": "Sapling",
+}
+FLOWS = {
+    "Sapling": "Sapling withdrawal",
+    "Orchard": "Orchard key switch",
+    "Ironwood": "Ironwood key switch",
+    "Shield": "Shield the withdrawal coin",
+    "Unshield": "Unshield to a new PQ transparent receiver",
+    "SpendOrchard": "Spend the Orchard switch outputs",
+    "SpendIronwood": "Spend the Ironwood switch outputs",
+}
+NETWORK = {
+    "network": "The requested generation is synced on the NU9 Testnet fork.",
+}
+CHAIN = {
+    "node": "The node observed the mined block hash at this height.",
+    "confirmed": "ZecBlock shows a confirmed transaction.",
+    "txid": "ZecBlock shows the exact signed transaction ID.",
+    "tx_height": "The transaction page shows the mined height.",
+    "canonical": "ZecBlock identifies the block as canonical.",
+    "block_height": "The block page shows the mined height.",
+    "block_hash": "The canonical block hash matches the node and Ztreamer.",
+}
+
+
+def expected(flow):
+    checks = NETWORK.copy()
+    if flow == "check":
+        for pool in ("Sapling", "Orchard", "Ironwood"):
+            checks[f"{pool}_pair"] = f"{pool} has two funded inputs."
+            checks[f"{pool}_funds"] = (
+                f"{pool} holds 150,000,000 zatoshis in the restored wallet."
+            )
+        return checks
+    operations = {
+        "Sapling": "The transaction is a Sapling withdrawal.",
+        "Orchard": "The key switch includes Orchard spends.",
+        "Ironwood": "The key switch uses Ironwood without Orchard spends.",
+        "Shield": "The payment uses PQ transparent funding without legacy transparent inputs or outputs.",
+        "Unshield": "The payment uses PQ transparent outputs without legacy transparent inputs or outputs.",
+    }
+    checks.update(
+        {
+            "identity": "The decoded transaction ID matches the signed ID.",
+            "operation": operations.get(
+                flow, "The switched account made an ordinary Ironwood payment."
+            ),
+            "fee": "The quoted fee equals the minimum computed from the transaction.",
+            "balance": "All outputs plus the fee equal the input, with the expected split.",
+            "bytes": "Ztreamer returned the exact signed transaction bytes.",
+            "inclusion": "The compact block contains the transaction exactly once.",
+        }
+    )
+    if flow in ("Sapling", "Orchard", "Ironwood"):
+        checks["source_value"] = f"The original {flow} notes match the input value."
+        checks["original_notes"] = (
+            f"Both distinct {flow} spend identifiers appear in the mined transaction."
+        )
+        if flow == "Sapling":
+            checks["destination"] = (
+                "The PQ transparent receiver matches the withdrawal key."
+            )
+            checks["withdrawal_amount"] = (
+                "The withdrawal spends 150,000,000 zatoshis and pays the quoted output."
+            )
+        else:
+            checks["switch_input"] = "The switch spends 150,000,000 zatoshis."
+    if flow == "Shield":
+        checks["withdrawal_coin"] = (
+            "The sole public input spends output zero of the Sapling withdrawal."
+        )
+        checks["coin_amount"] = "The withdrawal coin covers the exact shielding input."
+        checks["no_public_output"] = "There is no PQ transparent output."
+    if flow == "Unshield":
+        checks["no_public_input"] = "There are no public inputs."
+        checks["one_public_output"] = (
+            "The transaction has exactly one PQ transparent output."
+        )
+        checks["destination"] = (
+            "The output is addressed to the second PQ transparent receiver."
+        )
+        checks["public_amount"] = "The public output pays exactly 100,000 zatoshis."
+    if flow in ("SpendOrchard", "SpendIronwood"):
+        checks["private_only"] = "The Ironwood payment has no public inputs or outputs."
+    if flow in ("Unshield", "SpendOrchard", "SpendIronwood"):
+        checks.update(
+            {
+                "parent_pair": "Both notes from the linked transfer were unspent before this block.",
+                "parent_value": "Their combined value funds this payment exactly.",
+                "payment_inputs": "Both notes’ distinct spend identifiers appear in this payment.",
+                "consumed": "Neither input note remains unspent after mining.",
+                "unrelated": "All unrelated Ironwood notes in the sender account remain unspent.",
+            }
+        )
+    if flow != "Sapling":
+        checks["two_outputs"] = (
+            "A fresh wallet scan finds two Ironwood notes under the intended key."
+        )
+        checks["restored"] = "Both recovered amounts match the expected outputs."
+    return {**checks, **CHAIN}
+
+
+def complete(flow, row):
+    return all(row.get("checks", {}).get(key) is True for key in expected(flow))
