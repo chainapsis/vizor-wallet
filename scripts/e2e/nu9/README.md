@@ -30,14 +30,20 @@ python3 suite.py "$run" --generation "$generation" --broadcast
 The run spends the six original notes, shields the withdrawal coin, and spends
 both resulting notes to send 100,000 zatoshis to a second PQ transparent
 receiver with Ironwood change. It waits for the network's own blocks. The
-test account uses index zero for the original notes, one for the switch
-destinations and PQ transparent receivers, and two for shielding.
+test account uses index zero for the original notes and both key switches, one
+for the PQ transparent receivers and the unshielding change, and two for
+shielding.
 
-The two new payments use the switched account (index one). The runner locks
-unrelated notes only in its temporary wallet before choosing inputs. It spends
-both notes from each switch to fresh accounts (three for Orchard, four for
-Ironwood). A separate scan checks the spend identifiers, spent and untouched
-notes, and the exact amounts delivered after fees.
+A key switch pays the account that made it, so the two new payments also use
+index zero. The runner locks unrelated notes only in its temporary wallet before
+choosing inputs. Each payment spends both notes from one switch, sends half to a
+fresh account (three for Orchard, four for Ironwood) and returns the rest as
+change. Separate scans check the spend identifiers, spent and untouched notes,
+and the exact amounts that the recipient and the sender hold afterwards.
+
+A node only accepts proofs made with the circuits it runs. When the devnet moves
+to a Common revision that changes them, move the Common and wallet-libraries pins
+in `Cargo.toml` too. An older pin fails at the first send.
 
 Open `report.html` in the output directory. Keep `results.json` with it.
 The journal contains test transaction IDs, amounts and block hashes. Keep it

@@ -7,8 +7,8 @@ from pathlib import Path
 from invariants import FLOWS, FUNDS, PARENTS, complete, expected
 
 RULES = {
-    "SpendOrchard": "Spend both Ironwood notes received from the Orchard key switch and recover the proceeds in a fresh account.",
-    "SpendIronwood": "Spend both notes received from the Ironwood key switch and recover the proceeds in a different fresh account.",
+    "SpendOrchard": "Spend both Ironwood notes received from the Orchard key switch. Recover the payment in a fresh account and the change in the sender.",
+    "SpendIronwood": "Spend both notes received from the Ironwood key switch. Recover the payment in a different fresh account and the change in the sender.",
     "Sapling": "Both original Sapling notes pay the expected PQ transparent receiver, less the fee.",
     "Orchard": "Both original Orchard notes move to two restored Ironwood notes under the new key.",
     "Ironwood": "Both legacy Ironwood notes move to two restored notes under the new key.",

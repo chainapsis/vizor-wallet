@@ -105,6 +105,11 @@ def expected(flow):
             "A fresh wallet scan finds two Ironwood notes under the intended key."
         )
         checks["restored"] = "Both recovered amounts match the expected outputs."
+    if flow in ("SpendOrchard", "SpendIronwood"):
+        checks["paid"] = "The recipient received exactly one note."
+        checks["two_outputs"] = (
+            "Fresh wallet scans find the payment under the recipient's key and the change under the sender's."
+        )
     return {**checks, **CHAIN}
 
 

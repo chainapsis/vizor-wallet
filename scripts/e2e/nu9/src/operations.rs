@@ -7,7 +7,8 @@ use zakura_pir_client::recovery_witness::ztreamer::{RootTrust, Ztreamer};
 use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, SeedPqSigner};
 use zakura_recovery_tree::Pool;
 use zcash_client_backend::{
-    pq_shielded::{self, IronwoodReceiver, Proposal, Request, ReviewedTerms, propose},
+    data_api::wallet::ConfirmationsPolicy,
+    pq_shielded::{self, Proposal, Request, ReviewedTerms, propose},
     pq_transparent::{PqTransparentReceiver, export_pq_receivers},
 };
 use zcash_client_sqlite::AccountUuid;
@@ -39,15 +40,18 @@ pub fn transparent_key(
 }
 
 pub fn proposal(seed: &Seed, wallet: &Wallet, pool: Pool) -> Result<Proposal<AccountUuid>> {
-    let receiver = || {
-        IronwoodReceiver::from_keys(&keys(seed, RECIPIENT)?, 0).context("Invalid payment address")
-    };
     let request = match pool {
         Pool::Sapling => Request::SaplingWithdrawal(transparent_receiver(seed)?),
-        Pool::Orchard => Request::OrchardKeySwitch(receiver()?),
-        Pool::Ironwood => Request::IronwoodKeySwitch(receiver()?),
+        Pool::Orchard => Request::OrchardKeySwitch,
+        Pool::Ironwood => Request::IronwoodKeySwitch,
     };
-    Ok(propose(&wallet.db, &Fork, wallet.account, request)?)
+    Ok(propose(
+        &wallet.db,
+        &Fork,
+        wallet.account,
+        request,
+        ConfirmationsPolicy::MIN,
+    )?)
 }
 
 pub async fn create(
@@ -57,7 +61,13 @@ pub async fn create(
     reviewed: &ReviewedTerms,
 ) -> Result<TxId> {
     let pool = reviewed.pool();
-    let live = propose(&wallet.db, &Fork, wallet.account, reviewed.request())?;
+    let live = propose(
+        &wallet.db,
+        &Fork,
+        wallet.account,
+        reviewed.request().clone(),
+        ConfirmationsPolicy::MIN,
+    )?;
     let current = live.terms();
     ensure!(
         current.inputs() == reviewed.inputs()

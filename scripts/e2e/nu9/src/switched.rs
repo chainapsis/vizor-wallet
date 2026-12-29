@@ -1,12 +1,16 @@
-//! Pay from one switch at a time. Both switches and unshielding change belong
-//! to the same account, so an ordinary wallet proposal can mix their notes.
+//! Pay from one switch at a time. The notes of both switches belong to the source
+//! account, so an ordinary wallet proposal can mix them.
 use super::*;
 use zcash_client_backend::{
-    data_api::OutputLockStore,
-    pq_shielded::{self, IronwoodReceiver},
+    data_api::{OutputLockStore, wallet::ConfirmationsPolicy},
+    pq_shielded::{self, IronwoodReceiver, Payment},
     wallet::{LockOwner, OutputRef},
 };
-use zcash_protocol::{PoolType, ShieldedPool};
+use zcash_keys::address::UnifiedAddress;
+use zcash_protocol::{PoolType, ShieldedPool, consensus::NetworkType, value::Zatoshis};
+
+/// What a payment that spends two notes costs. The proposal's own fee is checked on chain.
+const PAYMENT_FEE: u64 = 64_000;
 
 pub fn route(flow: &str) -> Option<(&'static str, u32)> {
     match flow {
@@ -30,9 +34,7 @@ pub async fn pay(
     parent: &Signed,
     receiver: u32,
 ) -> Result<(zcash_protocol::TxId, u64, u64, Vec<u64>)> {
-    let notes = wallet
-        .db
-        .get_unspent_ironwood_notes_at_historical_height(wallet.account, wallet.tip)?;
+    let notes = wallet.switched_notes()?;
     // Only this freshly restored, in-memory wallet is affected by these locks.
     let other: Vec<_> = notes
         .iter()
@@ -53,14 +55,28 @@ pub async fn pay(
     }
     let recipient = IronwoodReceiver::from_keys(&keys(seed, receiver)?, 0)
         .context("Missing payment address")?;
+    let address = UnifiedAddress::from_receivers(Some(recipient.address()), None, None, None, None)
+        .context("Invalid payment address")?
+        .to_zcash_address(NetworkType::Test);
+    // Half of what the fee leaves is more than either note can pay alone, so it takes both.
+    let source = wallet.received(&parent.id)?;
+    let amount = source
+        .iter()
+        .sum::<u64>()
+        .checked_sub(PAYMENT_FEE)
+        .context("The switched notes do not cover the fee")?
+        / 2;
     let proposal = pq_shielded::propose(
         &wallet.db,
         &Fork,
         wallet.account,
-        pq_shielded::Request::IronwoodPayment(recipient),
+        pq_shielded::Request::IronwoodPayment(Payment::without_memo(
+            address,
+            Zatoshis::from_u64(amount)?,
+        )),
+        ConfirmationsPolicy::MIN,
     )?;
     let terms = proposal.terms();
-    let source = wallet.received(&parent.id)?;
     ensure!(
         source.len() == 2
             && source == parent.outputs
@@ -76,7 +92,7 @@ pub async fn pay(
     let id = pq_shielded::create(
         &mut wallet.db,
         &Fork,
-        &keys(seed, RECIPIENT)?,
+        &keys(seed, SOURCE)?,
         &proposal,
         Some(&tree),
         None,

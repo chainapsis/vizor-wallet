@@ -170,7 +170,7 @@ async fn run(request: Request) -> Result<()> {
             )
         } else if let Some((_, receiver)) = switched::route(&request.flow) {
             let parent = switched::source(&request.flow, request.parent.as_ref())?;
-            let mut wallet = scan.restore(&seed, RECIPIENT, scan.tip())?;
+            let mut wallet = scan.restore(&seed, SOURCE, scan.tip())?;
             let (id, input, fee, outputs) =
                 switched::pay(&seed, channel, &mut wallet, parent, receiver).await?;
             (id, wallet, input, fee, outputs)

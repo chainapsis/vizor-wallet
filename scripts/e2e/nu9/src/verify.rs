@@ -169,10 +169,15 @@ pub async fn receipt(
         let account = match switched::route(&signed.flow) {
             Some((_, destination)) => destination,
             None if signed.flow == "Shield" => SHIELDED,
-            _ => RECIPIENT,
+            None if signed.flow == "Unshield" => RECIPIENT,
+            _ => SOURCE,
         };
-        let recipient = scan.restore(seed, account, height)?;
-        let received = recipient.received(&signed.id)?;
+        let mut received = scan.restore(seed, account, height)?.received(&signed.id)?;
+        if switched::route(&signed.flow).is_some() {
+            // The recipient gets the first output and the sender keeps the second as change.
+            invariant("paid", received.len() == 1)?;
+            received.extend(scan.restore(seed, SOURCE, height)?.received(&signed.id)?);
+        }
         invariant("two_outputs", received.len() == 2)?;
         invariant("restored", received == signed.outputs)?;
     }
@@ -192,7 +197,7 @@ pub async fn receipt(
                     .context("Missing shield receipt")?,
             )
         } else {
-            (RECIPIENT, switched::source(&signed.flow, parent)?)
+            (SOURCE, switched::source(&signed.flow, parent)?)
         };
         let Some(Operation::Payment { ironwood, .. }) = tx.pq_shielded() else {
             bail!("Missing payment")
@@ -204,9 +209,7 @@ pub async fn receipt(
         let key = keys(seed, sender)?
             .payment_viewing_key()
             .context("Missing sender viewing key")?;
-        let unspent = before
-            .db
-            .get_unspent_ironwood_notes_at_historical_height(before.account, before.tip)?;
+        let unspent = before.switched_notes()?;
         let expected: Vec<_> = unspent
             .iter()
             .filter(|n| n.txid().to_string() == parent.id)
@@ -222,9 +225,7 @@ pub async fn receipt(
         )?;
         let after = scan.restore(seed, sender, height)?;
         invariant("consumed", after.received(&parent.id)?.is_empty())?;
-        let remaining = after
-            .db
-            .get_unspent_ironwood_notes_at_historical_height(after.account, after.tip)?;
+        let remaining = after.switched_notes()?;
         invariant(
             "unrelated",
             unspent
