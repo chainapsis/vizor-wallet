@@ -145,7 +145,6 @@ import 'src/features/settings/screens/settings_uninstall_screen.dart';
 import 'src/features/settings/screens/settings_viewing_key_screen.dart';
 import 'src/features/settings/settings_platform.dart';
 import 'src/features/settings/widgets/windows_update_download_flow.dart';
-import 'src/features/updates/release_notes.dart';
 import 'src/features/updates/release_notes_dialog.dart';
 import 'src/features/wallet_link/screens/wallet_link_desktop_screen.dart';
 import 'src/features/swap/models/swap_activity_navigation.dart';
@@ -3094,8 +3093,12 @@ class _WindowsUpdatePromptHostState
             .watch(externalActionGuardProvider)
             .blocks(ExternalAction.updatePrompt);
 
-    final notes = showPrompt && state.canReadReleaseNotes
-        ? ref.watch(releaseNotesProvider(state.availableVersion)).asData?.value
+    final notesButton = showPrompt && state.canReadReleaseNotes
+        ? ReleaseNotesButton.watch(
+            ref,
+            state.availableVersion,
+            navigatorContext: _dialogContext,
+          )
         : null;
 
     return Stack(
@@ -3130,8 +3133,7 @@ class _WindowsUpdatePromptHostState
                 child: showPrompt
                     ? _WindowsUpdatePrompt(
                         key: ValueKey(_promptKey(state)),
-                        notes: notes,
-                        navigatorContext: _dialogContext,
+                        notesButton: notesButton,
                         state: state,
                         onDownload: () {
                           unawaited(_handleDownload());
@@ -3172,8 +3174,7 @@ class _WindowsUpdatePromptHostState
 
 class _WindowsUpdatePrompt extends StatelessWidget {
   const _WindowsUpdatePrompt({
-    required this.notes,
-    required this.navigatorContext,
+    required this.notesButton,
     required this.state,
     required this.onDownload,
     required this.onRestart,
@@ -3182,8 +3183,7 @@ class _WindowsUpdatePrompt extends StatelessWidget {
     super.key,
   });
 
-  final ReleaseNotes? notes;
-  final BuildContext? Function() navigatorContext;
+  final ReleaseNotesButton? notesButton;
   final WindowsUpdateState state;
   final VoidCallback onDownload;
   final VoidCallback onRestart;
@@ -3266,14 +3266,11 @@ class _WindowsUpdatePrompt extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    if (notes case final document?)
+                    if (notesButton case final button?)
                       Expanded(
                         child: Align(
                           alignment: Alignment.centerLeft,
-                          child: ReleaseNotesButton(
-                            notes: document,
-                            navigatorContext: navigatorContext,
-                          ),
+                          child: button,
                         ),
                       ),
                     if (_canDismiss()) ...[
@@ -3465,15 +3462,16 @@ class _LinuxUpdateNoticeListener extends ConsumerWidget {
                     update.assetVersion != update.version) {
                   return message;
                 }
-                final notes = ref
-                    .watch(releaseNotesProvider(update.assetVersion))
-                    .asData
-                    ?.value;
-                if (notes == null) return message;
+                final notesButton = ReleaseNotesButton.watch(
+                  ref,
+                  update.assetVersion,
+                  inSnackBar: true,
+                );
+                if (notesButton == null) return message;
                 return Row(
                   children: [
                     Expanded(child: message),
-                    ReleaseNotesButton(notes: notes, inSnackBar: true),
+                    notesButton,
                   ],
                 );
               },

@@ -78,15 +78,21 @@ void main() {
         '1.2.3/extra',
       ]) {
         expect(
+          container.read(releaseNotesProvider(version)).isLoading,
+          isFalse,
+        );
+        expect(
           await container.read(releaseNotesProvider(version).future),
           isNull,
         );
       }
       final provider = releaseNotesProvider('1.2.3');
       container.listen(provider, (_, _) {});
+      expect(container.read(provider).isLoading, isFalse);
       expect(await container.read(provider.future), isNull);
       expect(bridge.requests, isEmpty);
       privacy.connect();
+      expect(container.read(provider).isLoading, isTrue);
       final result = await container.read(provider.future);
       expect(result?.version, '1.2.3');
       expect(bridge.requests.map((u) => u.toString()), [

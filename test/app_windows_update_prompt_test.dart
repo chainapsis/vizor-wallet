@@ -10,6 +10,7 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/core/widgets/app_loading_icon.dart';
 import 'package:zcash_wallet/src/features/onboarding/unlock_screen.dart';
 import 'package:zcash_wallet/src/features/settings/screens/settings_seed_phrase_screen.dart';
 import 'package:zcash_wallet/src/features/updates/release_notes.dart';
@@ -54,6 +55,30 @@ void main() {
       expect(updates.restarts, 1);
     },
   );
+
+  testWidgets('missing notes disable only their button and then disappear', (
+    tester,
+  ) async {
+    final response = Completer<ReleaseNotes?>();
+    await tester.pumpWidget(
+      _appHarness(
+        extraOverrides: [
+          releaseNotesProvider.overrideWith((ref, version) => response.future),
+        ],
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    final notes = find.widgetWithText(AppButton, 'What’s new');
+    final download = find.widgetWithText(AppButton, 'Download');
+    expect(tester.widget<AppButton>(notes).onPressed, isNull);
+    expect(find.byType(AppLoadingIcon), findsOneWidget);
+    expect(tester.widget<AppButton>(download).onPressed, isNotNull);
+    response.complete(null);
+    await tester.pumpAndSettle();
+    expect(notes, findsNothing);
+    expect(find.byType(AppLoadingIcon), findsNothing);
+    expect(tester.widget<AppButton>(download).onPressed, isNotNull);
+  });
 
   for (final status in [
     WindowsUpdateStatus.available,

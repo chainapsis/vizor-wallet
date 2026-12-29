@@ -14,6 +14,7 @@ import 'package:zcash_wallet/src/core/storage/linux_keyring_coordinator.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
+import 'package:zcash_wallet/src/core/widgets/app_loading_icon.dart';
 import 'package:zcash_wallet/src/features/accounts/widgets/account_edit_modal.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/features/settings/screens/settings_screen.dart';
@@ -462,6 +463,7 @@ void main() {
   ) async {
     _overridePlatform(TargetPlatform.windows);
     final downloads = <String>[];
+    final response = Completer<ReleaseNotes?>();
     try {
       await tester.pumpWidget(
         _settingsHarness(
@@ -470,10 +472,7 @@ void main() {
               () => _RecordingWindowsUpdateNotifier(downloads),
             ),
             releaseNotesProvider.overrideWith(
-              (ref, version) async => ReleaseNotes.parse(
-                version,
-                '# Vizor Wallet v9.9.9\n\nChanges.',
-              ),
+              (ref, version) => response.future,
             ),
           ],
         ),
@@ -482,7 +481,18 @@ void main() {
       await tester.ensureVisible(find.text('Updates'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Updates'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final notes = find.widgetWithText(AppButton, 'What’s new');
+      expect(tester.widget<AppButton>(notes).onPressed, isNull);
+      expect(find.byType(AppLoadingIcon), findsOneWidget);
+      final download = find.widgetWithText(AppButton, 'Download update');
+      expect(tester.widget<AppButton>(download).onPressed, isNotNull);
+      response.complete(
+        ReleaseNotes.parse('9.9.9', '# Vizor Wallet v9.9.9\n\nChanges.'),
+      );
       await tester.pumpAndSettle();
+      expect(find.byType(AppLoadingIcon), findsNothing);
       await tester.tap(find.text('What’s new'));
       await tester.pumpAndSettle();
       expect(find.byType(ReleaseNotesDialog), findsOneWidget);

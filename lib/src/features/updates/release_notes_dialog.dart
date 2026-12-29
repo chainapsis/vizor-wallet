@@ -11,21 +11,37 @@ import '../../core/widgets/app_modal_shape.dart';
 import 'release_notes.dart';
 
 class ReleaseNotesButton extends ConsumerWidget {
-  const ReleaseNotesButton({
-    super.key,
+  const ReleaseNotesButton._({
     required this.notes,
-    this.inSnackBar = false,
+    required this.inSnackBar,
     this.navigatorContext,
   });
 
-  final ReleaseNotes notes;
+  /// Omit the button and its layout space when the request yielded no notes.
+  static ReleaseNotesButton? watch(
+    WidgetRef ref,
+    String version, {
+    bool inSnackBar = false,
+    BuildContext? Function()? navigatorContext,
+  }) {
+    final result = ref.watch(releaseNotesProvider(version));
+    final notes = result.isLoading ? null : result.asData?.value;
+    if (!result.isLoading && notes == null) return null;
+    return ReleaseNotesButton._(
+      notes: notes,
+      inSnackBar: inSnackBar,
+      navigatorContext: navigatorContext,
+    );
+  }
+
+  final ReleaseNotes? notes;
   final bool inSnackBar;
   // The global update card lives above the Navigator.
   final BuildContext? Function()? navigatorContext;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    Future<void> open() async {
+    Future<void> open(ReleaseNotes document) async {
       final target = navigatorContext == null ? context : navigatorContext!();
       if (target == null || !target.mounted) return;
       final lease = ref
@@ -34,27 +50,36 @@ class ReleaseNotesButton extends ConsumerWidget {
       try {
         await showDialog<void>(
           context: target,
-          builder: (_) => ReleaseNotesDialog(notes: notes),
+          builder: (_) => ReleaseNotesDialog(notes: document),
         );
       } finally {
         lease.release();
       }
     }
 
+    final document = notes;
+    final onPressed = document == null ? null : () => open(document);
+    final loader = document == null
+        ? AppIcon(AppIcons.loader, semanticLabel: context.l10n.commonLoading)
+        : null;
     final label = Text(context.l10n.appUpdateNotes);
     if (inSnackBar) {
-      return TextButton(
+      final foreground = DefaultTextStyle.of(context).style.color;
+      return TextButton.icon(
         style: TextButton.styleFrom(
-          foregroundColor: DefaultTextStyle.of(context).style.color,
+          foregroundColor: foreground,
+          disabledForegroundColor: foreground?.withValues(alpha: 0.65),
         ),
-        onPressed: open,
-        child: label,
+        onPressed: onPressed,
+        icon: loader,
+        label: label,
       );
     }
     return AppButton(
       variant: AppButtonVariant.ghost,
       size: AppButtonSize.small,
-      onPressed: open,
+      onPressed: onPressed,
+      leading: loader,
       child: label,
     );
   }
