@@ -256,7 +256,10 @@ fn plan(
     {
         return Ok(vec![]);
     }
-    plan_key_switches(db, account, confirmations_policy()).map_err(message)
+    match plan_key_switches(db, &network, account, confirmations_policy()) {
+        Err(Error::NothingToMove | Error::NotesWaiting) => Ok(vec![]),
+        plan => plan.map_err(message),
+    }
 }
 
 /// The height of the next block, if NU9 is active there.
