@@ -2365,6 +2365,10 @@ enum ApiWalletErrorCode {
   /// receiver. The recipient needs another address.
   newKeysNeedShieldedRecipient,
 
+  /// A payment from vault or transparent funds to a shielded address after
+  /// NU9. Retrying cannot help.
+  shieldingAfterNu9,
+
   /// A Quantum-Safe payment needing more coins than the account's hardware
   /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
   /// many fit and how much the account can send now.

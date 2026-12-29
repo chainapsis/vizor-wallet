@@ -31,9 +31,9 @@ use zcash_client_sqlite::wallet::pq_transparent::{
     IssuedReceiver, PqTransparentSync as BonsaiSync,
 };
 use zcash_keys::keys::UnifiedSpendingKey;
-use zcash_primitives::transaction::{fees::zip317::FeeRule, Transaction};
+use zcash_primitives::transaction::{fees::zip317::FeeRule, Transaction, TransactionBranch};
 use zcash_protocol::{
-    consensus::{BlockHeight, NetworkConstants, Parameters},
+    consensus::{BlockHeight, BranchId, NetworkConstants, NetworkUpgrade, Parameters},
     value::Zatoshis,
     PoolType,
 };
@@ -915,7 +915,11 @@ async fn rebroadcast_pending(
             continue;
         }
         let raw = match db
-            .pq_transparent_payment_for_broadcast(proposal, channel)
+            .pq_transparent_payment_for_broadcast_on_branch(
+                proposal,
+                next_block_branch(&live),
+                channel,
+            )
             .await
         {
             Ok(raw) => raw,
@@ -1402,6 +1406,23 @@ enum MaxScope {
     Vault,
 }
 
+/// Refuses a payment to a shielded address from NU9 on, when nodes no longer take the
+/// Ironwood actions that this module builds.
+fn refuse_shielding_after_nu9(
+    recipient: &Destination,
+    height: BlockHeight,
+) -> Result<(), WalletFailure> {
+    if matches!(recipient, Destination::Ironwood { .. })
+        && bonsai_network().is_nu_active(NetworkUpgrade::Nu9, height)
+    {
+        return Err(WalletFailure::coded(
+            FailureCode::ShieldingAfterNu9,
+            "From NU9 on these funds can't move to a shielded address yet",
+        ));
+    }
+    Ok(())
+}
+
 fn plan(
     path: &str,
     uuid: &str,
@@ -1443,6 +1464,7 @@ fn plan(
         },
         None => shielded::destination(&db, id, to, height)?,
     };
+    refuse_shielding_after_nu9(&recipient, height)?;
     let funding = if vault_account.is_some() {
         let capability = if tex.is_some() {
             SignerCapability::QuantumSafeToTex
@@ -2071,6 +2093,12 @@ pub(crate) fn discard(handle: u64, flow: &str) -> Result<(), String> {
 /// landed during its broadcast check, before it is left for rebroadcast.
 const BROADCAST_CHECK_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// The consensus branch of the block after `tip`, which a payment sent now has to match.
+fn next_block_branch(tip: &zcash_client_backend::proto::service::BlockId) -> TransactionBranch {
+    let next = BlockHeight::from_u32(tip.height as u32) + 1;
+    BranchId::for_height(&bonsai_network(), next).into()
+}
+
 /// Returns a signed payment's bytes once its broadcast check passes. That check
 /// needs the address index at the live tip, so a block that lands during it fails
 /// it. Then this waits for the app's own sync to index the new tip and checks
@@ -2087,7 +2115,11 @@ async fn checked_for_broadcast(
             .await
             .map_err(error)?;
         let failure = match open_wallet_db_for_read(path, bonsai_network())?
-            .pq_transparent_payment_for_broadcast(proposal, client)
+            .pq_transparent_payment_for_broadcast_on_branch(
+                proposal,
+                next_block_branch(&before),
+                client,
+            )
             .await
         {
             Ok(raw) => {
@@ -2400,6 +2432,7 @@ async fn execute_in_context(
         {
             return Err("Payment branch changed. Review a new payment.".into());
         }
+        let branch = payment.branch();
         let (signed_pczt, payment) = sign(path, r, &db, index, height)?;
         with_wallet_db_write_lock("bonsai.store_signed", || {
             proposal_locks::require_active_session()?;
@@ -2429,8 +2462,13 @@ async fn execute_in_context(
             } else {
                 None
             };
-            db.store_signed_pq_transparent_payment(r.durable_id, &signed_pczt, &r.funding)
-                .map_err(error)?;
+            db.store_signed_pq_transparent_payment_on_branch(
+                r.durable_id,
+                branch,
+                &signed_pczt,
+                &r.funding,
+            )
+            .map_err(error)?;
             // Extraction creates a binding signature. Always use the first bytes
             // committed by the SDK, including on this initial network attempt.
             let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;

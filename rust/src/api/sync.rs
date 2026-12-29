@@ -142,6 +142,9 @@ pub enum ApiWalletErrorCode {
     /// A payment from an account's new keys to an address without a shielded
     /// receiver. The recipient needs another address.
     NewKeysNeedShieldedRecipient,
+    /// A payment from vault or transparent funds to a shielded address after
+    /// NU9. Retrying cannot help.
+    ShieldingAfterNu9,
     /// A Quantum-Safe payment needing more coins than the account's hardware
     /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
     /// many fit and how much the account can send now.
@@ -230,6 +233,7 @@ impl From<WalletFailure> for ApiWalletError {
                 Some(FailureCode::NewKeysNeedShieldedRecipient) => {
                     ApiWalletErrorCode::NewKeysNeedShieldedRecipient
                 }
+                Some(FailureCode::ShieldingAfterNu9) => ApiWalletErrorCode::ShieldingAfterNu9,
             },
             message: failure.message,
             signer_limit: match failure.code {

@@ -16327,7 +16327,8 @@ impl SseDecode for crate::api::sync::ApiWalletErrorCode {
             18 => crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchVaultTooLarge,
             19 => crate::api::sync::ApiWalletErrorCode::SaplingDepositAfterNu8,
             20 => crate::api::sync::ApiWalletErrorCode::NewKeysNeedShieldedRecipient,
-            21 => crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit,
+            21 => crate::api::sync::ApiWalletErrorCode::ShieldingAfterNu9,
+            22 => crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit,
             _ => unreachable!("Invalid variant for ApiWalletErrorCode: {}", inner),
         };
     }
@@ -23589,7 +23590,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::ApiWalletErrorCode {
             Self::PaymentLinkBatchVaultTooLarge => 18.into_dart(),
             Self::SaplingDepositAfterNu8 => 19.into_dart(),
             Self::NewKeysNeedShieldedRecipient => 20.into_dart(),
-            Self::QuantumSafeSignerLimit => 21.into_dart(),
+            Self::ShieldingAfterNu9 => 21.into_dart(),
+            Self::QuantumSafeSignerLimit => 22.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -29442,7 +29444,8 @@ impl SseEncode for crate::api::sync::ApiWalletErrorCode {
                 crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchVaultTooLarge => 18,
                 crate::api::sync::ApiWalletErrorCode::SaplingDepositAfterNu8 => 19,
                 crate::api::sync::ApiWalletErrorCode::NewKeysNeedShieldedRecipient => 20,
-                crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit => 21,
+                crate::api::sync::ApiWalletErrorCode::ShieldingAfterNu9 => 21,
+                crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit => 22,
                 _ => {
                     unimplemented!("");
                 }

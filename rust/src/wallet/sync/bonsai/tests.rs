@@ -22,6 +22,45 @@ fn only_external_zip333_paths_select_a_wallet_key() {
     assert_eq!(key(999, vec![coin, 2, 0, 7]), None);
 }
 
+/// Vault payments are signed and checked under the branch of the block they target, and from NU9
+/// on they no longer go to a shielded address.
+#[test]
+fn vault_payments_follow_the_network_into_nu9() {
+    use crate::wallet::network::{configure_testnet_nu9_activation_height, enter_pq_network};
+    use zcash_client_backend::proto::service::BlockId;
+
+    let nu9 = 4_795_153;
+    let _network = enter_pq_network(WalletNetwork::Test);
+    configure_testnet_nu9_activation_height(nu9).unwrap();
+    let branch_after = |height: u32| {
+        let tip = BlockId {
+            height: height.into(),
+            ..Default::default()
+        };
+        next_block_branch(&tip).rules()
+    };
+    assert_eq!(branch_after(nu9 - 2), BranchId::Nu8);
+    assert_eq!(branch_after(nu9 - 1), BranchId::Nu9);
+
+    let network = WalletNetwork::Test.network_type();
+    let key = orchard::keys::SpendingKey::from_bytes([7; 32]).unwrap();
+    let shielded = Destination::Ironwood {
+        network,
+        address: orchard::keys::FullViewingKey::from(&key)
+            .address_at(0u32, orchard::keys::Scope::External),
+        ovk: None,
+        user_address: None,
+    };
+    let transparent = Destination::Legacy {
+        network,
+        address: transparent::address::TransparentAddress::PublicKeyHash([1; 20]),
+    };
+    refuse_shielding_after_nu9(&shielded, (nu9 - 1).into()).unwrap();
+    refuse_shielding_after_nu9(&transparent, nu9.into()).unwrap();
+    let refusal = refuse_shielding_after_nu9(&shielded, nu9.into()).unwrap_err();
+    assert_eq!(refusal.code, Some(FailureCode::ShieldingAfterNu9));
+}
+
 pub(super) struct Fixture {
     file: tempfile::NamedTempFile,
     pub(super) uuid: String,
