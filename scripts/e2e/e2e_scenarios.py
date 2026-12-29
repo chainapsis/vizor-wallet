@@ -35,7 +35,26 @@ FIRST_ACCOUNT_UA = (
 FIRST_ACCOUNT_TADDR = "tmL2r9VUGJgdCmUig5XRf8ADwGDyq1twkpq"
 SECOND_ACCOUNT_TEX = "texregtest1q906juazxn7clrs5ruy8z6s8ct2fs49zzdkdug"
 
+# The public Vault protocol has no Regtest network. These run once per
+# invocation, with a captured Testnet broadcast, independently of node count.
+VAULT_CASES = (
+    "vault.connect",
+    "vault.orchard",
+    "vault.ironwood",
+    "vault.bonsai",
+    "vault.tex",
+    "vault.gift-card",
+    "vault.recovery",
+)
+
 SCENARIOS: dict[str, ScenarioSpec] = {
+    "flutter.macos.vault-network": ScenarioSpec(
+        name="flutter.macos.vault-network",
+        legacy_test_file="integration_test/regtest_vault_network_test.dart",
+        payments=(),
+        success_markers=("Vault rejected on Regtest", "All tests passed"),
+        uses_driver=True,
+    ),
     "flutter.macos.multi-account-send": ScenarioSpec(
         name="flutter.macos.multi-account-send",
         legacy_test_file="integration_test/regtest_multi_account_send_test.dart",

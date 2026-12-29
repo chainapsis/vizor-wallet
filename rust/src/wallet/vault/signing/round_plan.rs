@@ -745,3 +745,12 @@ mod simulator {
         simulator::dynamic_payments().await
     }
 }
+
+// This process only funds the disposable Flutter DB and checks the broadcast.
+// Keep it out of both standalone external-peer test filters.
+#[cfg(test)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "private Flutter fixture pipes: scripts/vault-e2e/run.sh --vault-mode cli"]
+async fn flutter_vault_fixture() {
+    external_peer::flutter_fixture().await
+}

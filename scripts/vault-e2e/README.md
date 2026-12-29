@@ -49,6 +49,55 @@ to Vault's workspace members. Other differences must match
 [`vault-lock-drift.json`](../vault-lock-drift.json) exactly, with reasons.
 Review any changes to this list and the lockfile before committing.
 
+## Simulator modes
+
+Run these from Wallet's root with FVM, Cargo and Python 3.11+. Set `VAULT` to
+the root of a trusted local Vizor Vault checkout. This can be a worktree of
+[Vault PR 932](https://github.com/chainapsis/vizor-vault/pull/932).
+
+```sh
+scripts/vault-e2e/run.sh --vault-mode cli
+scripts/vault-e2e/run.sh --vault-mode cli --local-vault "$VAULT"
+scripts/vault-e2e/run.sh --vault-mode gui --local-vault "$VAULT"
+scripts/vault-e2e/run.sh --vault-mode gui --local-vault "$VAULT" -- vault.connect vault.recovery
+```
+
+The dedicated command delegates these cases to the [shared E2E runner](../e2e/README.md#vizor-vault).
+`--local-vault DIR` uses that tree directly. Without it, the runner requires
+the clean commit in `vault-simulator.pin`. `VIZOR_VAULT_CHECKOUT` only chooses
+the clone used to resolve this pin. The current pin predates the GUI, so
+provide a GUI-capable checkout for that mode.
+
+- **CLI** runs the Rust simulator over private stdio on Linux or macOS. It
+  passes individual binary QR frames and checks the mobile review binding.
+- **GUI** requires macOS 14+, Xcode and the Flutter SDK in Vault's
+  `app/.fvmrc`. The runner uses `scripts/vault-gui.py` to stage a temporary
+  `Vizor Vault Simulator.app` with the real mobile widgets and Rust device.
+  A separate background-only bundle drives local gestures, the approval
+  slider and the fixture PIN. The offscreen preview draws the input PNG in
+  Flutter to avoid a crash in native texture rendering. Vision decodes the
+  same pixels through the camera bridge and reads account, address and
+  response QRs from the rendered Vault view. This needs no global input,
+  screen recording or camera.
+  A missing GUI or failed decode fails the run.
+
+Both modes run `authority.py`. Only the external simulator signs. Wallet's
+production dependency graph stays free of `vizor-vault-store` and
+`test-authorization`. The host test uses real Wallet Flutter bindings,
+a disposable imported account and synthetic Testnet funds. The private Rust
+fixture checks the reassembled request, captures loopback submissions and
+verifies the resulting transactions. Keep all data synthetic. The reports
+contain case names, stages and timings. QR frames stay in private pipes.
+
+| Scenario | What the test verifies |
+| --- | --- |
+| `vault.connect` | Account QR import, identity and receive address ownership. Vault rotates its display address, so both receivers must match the imported external viewing key. |
+| `vault.orchard`, `vault.ironwood` | Shielded spend, review, signature acceptance and captured transaction for each funding pool. |
+| `vault.bonsai` | Bonsai v7 spend with the full entered multi-receiver address preserved in review. |
+| `vault.tex` | One reviewed round for the linked v7 parent and v5 TEX child, including the parent outpoint. |
+| `vault.gift-card` | Fresh bearer account generation, address validation and funding signature. The signing request must omit the account FVK and UFVK. Gift link publishing and redemption are outside this fixture. |
+| `vault.recovery` | Wrong-network account QR, partial scan cancellation, review rejection, altered signature refusal and successful rescan. The CLI also checks a terminal network mismatch at the signer. |
+
 ## Running the peer tests
 
 Use a trusted Vault checkout containing the v2 simulator with network selection,
@@ -77,7 +126,7 @@ Wallet's production whole-pixel encoder and painter and Vault's matrix painter.
 via a temporary loopback vault-sim serve process. It checks transport completion.
 The parity lane separately checks signature acceptance and mock broadcast.
 
-Local runs print MODE=LOCAL_DEV. The simulator cache uses HEAD, the combined
+Local runs print MODE=LOCAL_DEV. The CLI simulator cache uses HEAD, the combined
 tracked diff and non-ignored untracked content. Each source key gets its
 own Cargo target outside the checkout. Same-key callers share an install lock.
 A missing or mismatched vault-sim.sha256 triggers a rebuild. Symlinked entries

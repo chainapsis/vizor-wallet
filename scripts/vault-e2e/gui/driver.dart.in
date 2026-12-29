@@ -1,0 +1,288 @@
+// These imports and the launcher-supplied offscreen helpers belong to the
+// staged Vault package. Never load this driver into a production app.
+import 'dart:convert';
+
+import 'package:flutter/services.dart' show MethodChannel;
+import 'package:vizor_vault/core/review/spend_review.dart';
+import 'package:vizor_vault/desktop/wallet_preview.dart';
+import 'package:vizor_vault/features/account/screens/receive_address_screen.dart';
+import 'package:vizor_vault/features/scanning/screens/unified_scan_screen.dart';
+import 'package:vizor_vault/features/signing/native/signing_round_client.dart';
+import 'package:vizor_vault/features/signing/screens/shared_request_screen.dart';
+
+// OFFSCREEN_HELPERS
+
+const _optical = MethodChannel('vault.wallet/optical');
+late Device _device;
+late bool _pq;
+String _stage = 'launch';
+
+Future<void> _tap(String id) async {
+  _stage = id;
+  await _touch((await _button(id)).center);
+  await _pump(550);
+}
+
+Future<void> _credential() async {
+  _stage = 'credential';
+  await _find((w) => w is Text && w.data == '0');
+  await _pump(650);
+  await _pin();
+}
+
+Future<void> _home() async {
+  _stage = 'home';
+  await _button(VaultSemanticIds.actionScanRequest);
+  await _pump(850);
+}
+
+Future<T> _visible<T extends Widget>([bool Function(T)? ready]) async {
+  T? found;
+  await _find((widget) {
+    if (widget is! T || !(ready?.call(widget) ?? true)) return false;
+    found = widget;
+    return true;
+  });
+  return found!;
+}
+
+Future<T?> _readPixels<T>(String method) async {
+  final boundary =
+      _screen.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  final image = await boundary.toImage(pixelRatio: 2);
+  try {
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    return await _optical.invokeMethod<T>(method, Uint8List.sublistView(data!));
+  } finally {
+    image.dispose();
+  }
+}
+
+Future<List<String>> _readDisplay({required bool account}) async {
+  _stage = account ? 'account-display' : 'response-display';
+  await _visible<CustomPaint>((w) => w.painter is QrMatrixPainter);
+  final count = account
+      ? (await _visible<QrFramePlayer>()).frames.length
+      : (await _visible<SharedRequestScreen>()).controller.response!.frameCount;
+  await _pump(550);
+  final seen = <String>{};
+  // Read a full primary cycle back from the rendered mobile screen. Never
+  // substitute bytes from the controller or inspect the native QR matrices.
+  final clock = Stopwatch()..start();
+  while (seen.length < count && clock.elapsed < const Duration(seconds: 50)) {
+    await _pump(75);
+    final bytes = await _readPixels<Uint8List>('capture');
+    if (bytes != null) seen.add(base64Encode(bytes));
+  }
+  if (seen.length != count || count < 1) throw StateError('Incomplete display');
+  await _tap(
+    account
+        ? VaultSemanticIds.accountExportHide
+        : VaultSemanticIds.responseDone,
+  );
+  await _home();
+  return seen.toList();
+}
+
+Future<void> _scan(List<dynamic> images) async {
+  await _tap(VaultSemanticIds.actionScanRequest);
+  _stage = 'key';
+  final key = await _button(VaultSemanticIds.homeUnlock);
+  await _pump(1000);
+  await _touch(
+    key.center + const Offset(0, 220),
+    key.center - const Offset(0, 170),
+  );
+  _stage = 'camera';
+  await _visible<UnifiedScanScreen>();
+  final clock = Stopwatch()..start();
+  while (await _optical.invokeMethod<bool>('ready') != true) {
+    if (clock.elapsed > const Duration(seconds: 10)) {
+      throw StateError('Camera did not start');
+    }
+    await _pump(50);
+  }
+  _stage = 'wallet-pixels';
+  var received = 0;
+  try {
+    for (final (index, image) in images.indexed) {
+      final pixels = base64Decode(image as String);
+      WalletPreview.frame.value = pixels;
+      if (await _optical.invokeMethod<bool>('present', pixels) != true) {
+        throw StateError('Undecodable Wallet frame');
+      }
+      await _pump(180);
+      // CameraBridge accepts only one outstanding observation. Wait for
+      // real scan progress before presenting a different QR.
+      if (index + 1 < images.length) {
+        if (index == 0) await _visible<WalletPreview>();
+        final scan = await _visible<UnifiedScanScreen>(
+          (w) => (w.selectedController?.uniqueFragments ?? 0) > received,
+        );
+        received = scan.selectedController!.uniqueFragments;
+      }
+    }
+  } finally {
+    WalletPreview.frame.value = null;
+  }
+}
+
+Future<SharedRoundReviewReady> _review() async {
+  _stage = 'review';
+  await _visible<SlideToApprove>((w) => w.enabled);
+  final controller = (await _visible<SharedRequestScreen>()).controller;
+  final ready = controller.review;
+  if (!controller.canApprove ||
+      controller.response != null ||
+      ready is! SharedRoundReviewReady ||
+      !ready.review.isPayment ||
+      ready.network != SpendNetwork.testnet) {
+    throw StateError('Missing mobile review');
+  }
+  return ready;
+}
+
+Future<Map<String, dynamic>> _command(Map<String, dynamic> input) async {
+  switch (input['op']) {
+    case 'open':
+      if (input['network'] != 'testnet' || input['account'] != 'base') {
+        throw StateError('Unsupported account');
+      }
+      _pq = input['pq_keys'] as bool;
+      await _credential();
+      await _home();
+      return {
+        'event': 'ready',
+        'network': 'testnet',
+        'account_commitment': _device.commitment,
+      };
+    case 'address':
+      await _tap(VaultSemanticIds.homeShowMyAddress);
+      final screen = await _visible<ReceiveAddressScreen>(
+        (w) => w.controller.accountDisplay?.receiveAddress != null,
+      );
+      await _visible<CustomPaint>((w) => w.painter is QrMatrixPainter);
+      _stage = 'address-display';
+      await _pump(550);
+      final address = await _readPixels<String>('address');
+      if (address == null ||
+          address != screen.controller.accountDisplay!.receiveAddress) {
+        throw StateError('Receive address QR mismatch');
+      }
+      await _tap(VaultSemanticIds.actionClose);
+      await _home();
+      return {'event': 'address', 'address': address};
+    case 'account_qr':
+      await _tap(VaultSemanticIds.homeConnectWallet);
+      await _tap(
+        _pq
+            ? VaultSemanticIds.accountExportPostQuantum
+            : VaultSemanticIds.accountExportShieldedOnly,
+      );
+      await _tap(VaultSemanticIds.accountExportApprove);
+      await _credential();
+      return {
+        'event': 'account_ready',
+        'frames': await _readDisplay(account: true),
+      };
+    case 'cancel':
+      await _scan(input['images'] as List);
+      await _visible<UnifiedScanScreen>(
+        (w) => (w.selectedController?.uniqueFragments ?? 0) > 0,
+      );
+      await _tap(VaultSemanticIds.requestCancel);
+      await _home();
+      return {'event': 'cancelled'};
+    case 'review':
+      await _scan(input['images'] as List);
+      final review = (await _review()).review;
+      return {
+        'event': 'reviewed',
+        'network': review.network.name,
+        'purpose': review.purpose.name,
+        'account_commitment': review.accountCommitmentHex,
+        'request_digest': review.requestDigest,
+        'review_binding': review.reviewBinding,
+        'content': {
+          'verified_intermediates': [
+            for (final link in review.intermediates) link.parentOrdinal,
+          ],
+          'members': [
+            for (final member in review.members)
+              {
+                'review': {
+                  'outputs': [
+                    for (final output in member.review.review.outputs)
+                      if (output.role == SpendOutputRole.externalPayment)
+                        {
+                          'role': 'external_payment',
+                          'address': output.address,
+                          'amount_zat': output.amountZat,
+                        },
+                  ],
+                },
+              },
+          ],
+        },
+      };
+    case 'reject':
+      await _review();
+      await _tap(VaultSemanticIds.requestCancel);
+      await _home();
+      return {'event': 'rejected'};
+    case 'approve':
+      final review = (await _review()).review;
+      if (review.reviewBinding != input['binding']) {
+        throw StateError('Changed review');
+      }
+      _stage = 'slide';
+      final track = await _find((w) => w is SlideToApprove && w.enabled);
+      await _touch(
+        track.centerLeft + const Offset(29, 0),
+        track.centerRight - const Offset(15, 0),
+      );
+      await _credential();
+      return {
+        'event': 'response_ready',
+        'frames': await _readDisplay(account: false),
+      };
+    case 'close':
+      await _device.close();
+      return {'event': 'closed'};
+    default:
+      throw StateError('Unexpected control');
+  }
+}
+
+Future<void> main() async {
+  _OffscreenBinding().handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  FlutterError.onError = (_) => exit(3);
+  runApp(
+    RepaintBoundary(
+      key: _screen,
+      child: Simulator(prepare: () async => _device = await Device.prepare()),
+    ),
+  );
+  var sequence = 0;
+  try {
+    await for (final line
+        in stdin.transform(utf8.decoder).transform(const LineSplitter())) {
+      final input = jsonDecode(line) as Map<String, dynamic>;
+      if (input['v'] != 2 || input['seq'] != ++sequence) {
+        throw StateError('Bad sequence');
+      }
+      final reply = await _command(input);
+      stdout.writeln(
+        'VAULT_GUI ${jsonEncode({'v': 2, 'seq': sequence, ...reply})}',
+      );
+      await stdout.flush();
+      if (reply['event'] == 'closed') exit(0);
+    }
+  } catch (_) {
+    stdout.writeln(
+      'VAULT_GUI ${jsonEncode({'v': 2, 'seq': sequence, 'event': 'failed', 'stage': _stage})}',
+    );
+    await stdout.flush();
+  }
+  exit(2);
+}

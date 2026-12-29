@@ -10,6 +10,8 @@ Design:
     kernel directly. iOS Simulator uses Flutter drive.
   - Preserves `--mode=legacy` (`fvm flutter test`) for apples-to-apples profiling.
   - Excludes preset/fallback endpoint scenarios from the pooled proxy path.
+  - Runs Vault signer cases once against a private Testnet fixture. The
+    Regtest network guard still runs against each selected node.
 """
 
 from __future__ import annotations
@@ -39,7 +41,7 @@ from e2e_build_cache import (
 from e2e_desktop import run_desktop
 from e2e_report import SuiteReport, write_report
 from e2e_scenarios import (
-    EXACT_PAYMENT_CASES, PhaseStep, RUST_CASES, SAPLING_CASES, SCENARIOS, ScenarioSpec,
+    EXACT_PAYMENT_CASES, PhaseStep, RUST_CASES, SAPLING_CASES, SCENARIOS, VAULT_CASES, ScenarioSpec,
     validate_legacy_eligibility, validate_proxy_eligibility,
 )
 from e2e_lane_proxy import DynamicTcpForwarder, LanePorts, LaneProxy, funding_server
@@ -478,10 +480,13 @@ class SuiteRun(SuiteReport):
         )
         self.continue_on_error = continue_on_error
 
-    def run_case(self, backend: str, scenario: str, action, **metadata) -> None:
+    def run_case(self, backend: str, scenario: str, action, *, with_chain=True, **metadata) -> None:
         attempts = len(self.cases)
         try:
-            with self.case(backend, scenario, **metadata) as (directory, entry):
+            with self.case(backend, scenario, with_chain=with_chain, **metadata) as (directory, entry):
+                if not with_chain:
+                    action(directory, None, entry)
+                    return
                 fixture = BACKENDS[backend]
                 if scenario in SAPLING_CASES:
                     fixture = SaplingZebra.from_env(frozen=SAPLING_CASES[scenario])
@@ -845,6 +850,48 @@ def run_rust_suite(suite: SuiteRun, *, quiet: bool) -> None:
         suite.run_case(backend_name, case_name, _run_rust_case)
 
 
+def run_vault_suite(suite: SuiteRun, *, quiet: bool, vault_mode: str, local_vault: Path | None) -> None:
+    """Run the same Wallet FFI flow against either external signer."""
+    suite.report["vault_mode"] = vault_mode
+    suite.stage("flutter_pub")
+    suite.report["pub_s"] = ensure_pub_ready(quiet=quiet)
+    env = _base_env(quiet)
+    for key in ("RUST_LOG", "RUST_BACKTRACE", "VIZOR_VAULT_GUI", "VIZOR_VAULT_QR_PEER",
+                "VIZOR_VAULT_SIM", "VIZOR_VAULT_E2E_OPTICAL", "VAULT_FLUTTER_SOCKET",
+                "VAULT_DEVICE_TEST_BINARY", "WALLET_TEST_BIN", "VIZOR_WALLET_FFI", "VIZOR_VAULT_CASE"):
+        env.pop(key, None)
+    env["VIZOR_VAULT_MODE"] = vault_mode
+    with tempfile.TemporaryDirectory(dir=suite.directory) as temp:
+        stage = Path(temp)
+        suite.stage("vault_build")
+        cmd = [*_quiet_prefix(quiet), "scripts/vault-e2e/build-host.sh", str(stage), vault_mode]
+        if local_vault:
+            cmd.append(str(local_vault.resolve()))
+        suite.report["build_s"], _ = run_logged_command(
+            cmd, suite.directory / "build.log", env=env, timeout=2400,
+            success_markers=("authority: peer signs",),
+        )
+        host = json.loads((stage / "host.json").read_text())
+        peer = "VIZOR_VAULT_GUI" if vault_mode == "gui" else "VIZOR_VAULT_SIM"
+        for key in ("WALLET_TEST_BIN", "VIZOR_WALLET_FFI", peer):
+            env[key] = host[key]
+
+        def exchange(directory, _endpoints, entry):
+            name = entry["scenario"]
+            suite.stage("vault_exchange", log="wallet.log")
+            elapsed, _ = run_logged_command(
+                [*_quiet_prefix(quiet), "fvm", "flutter", "test", "--no-pub",
+                 "--reporter", "expanded", "test/features/send/vault_e2e_test.dart"],
+                directory / "wallet.log", env={**env, "VIZOR_VAULT_CASE": name},
+                success_markers=(f"[{vault_mode}] {name} verified", "All tests passed"),
+            )
+            entry["timings"]["test_run_s"] = elapsed
+
+        for case in list(suite.pending):
+            suite.run_case(case["backend"], case["scenario"], exchange,
+                           with_chain=False, vault_mode=vault_mode)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -883,17 +930,24 @@ def main(argv: list[str] | None = None) -> int:
         "GIFT_CARD_E2E_AMOUNT_MODE=" + mode for mode in ("zec", "usd", "usd-max")
     ])
     parser.add_argument("--report-json", type=Path)
+    parser.add_argument("--vault-mode", choices=("cli", "gui"),
+                        help="Vault peer for vault.* cases: CLI (default) or offscreen macOS GUI.")
+    parser.add_argument("--local-vault", type=Path, help="Use a trusted local Vault tree instead of the pin.")
     parser.add_argument("--list", action="store_true")
     parser.add_argument(
         "scenarios",
         nargs="*",
-        default=["flutter.macos.multi-account-send"],
+        help="Scenario or group (vault, flutter.macos.vault, rust, flutter.macos, flutter.ios, all).",
     )
     args = parser.parse_args(argv)
 
     if args.list:
-        print(*RUST_CASES.keys(), *SCENARIOS.keys(), sep="\n")
+        print(*RUST_CASES.keys(), *SCENARIOS.keys(), *VAULT_CASES, sep="\n")
         return 0
+
+    vault_options = args.vault_mode or args.local_vault
+    if not args.scenarios:
+        args.scenarios = ["vault" if vault_options else "flutter.macos.multi-account-send"]
 
     backends = list(dict.fromkeys(b.strip() for b in args.backends.split(",") if b.strip()))
     if not backends:
@@ -913,11 +967,19 @@ def main(argv: list[str] | None = None) -> int:
             expanded.extend(k for k in RUST_CASES if k.startswith("rust.multi-account."))
         elif name == "flutter.macos":
             expanded.extend(k for k in SCENARIOS if k.startswith("flutter.macos."))
+            if vault_options:
+                expanded.extend(VAULT_CASES)
         elif name == "flutter.ios":
             expanded.extend(k for k in SCENARIOS if k.startswith("flutter.ios."))
+        elif name == "vault":
+            expanded.extend(VAULT_CASES)
+        elif name == "flutter.macos.vault":
+            expanded.append("flutter.macos.vault-network")
+            expanded.extend(VAULT_CASES)
         elif name == "all":
             expanded.extend(RUST_CASES.keys())
             expanded.extend(SCENARIOS.keys())
+            expanded.extend(VAULT_CASES)
         else:
             expanded.append(name)
 
@@ -926,13 +988,14 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("Sapling migration requires --backends zebra")
     expanded = list(dict.fromkeys(expanded))
     rust_selected = [n for n in expanded if n in RUST_CASES]
+    vault_selected = [n for n in expanded if n in VAULT_CASES]
     flutter_selected: list[ScenarioSpec] = []
     for name in expanded:
-        if name in RUST_CASES:
+        if name in RUST_CASES or name in VAULT_CASES:
             continue
         if name not in SCENARIOS:
             raise SystemExit(
-                f"unknown scenario: {name} (expected one of {', '.join([*RUST_CASES, *SCENARIOS])})"
+                f"unknown scenario: {name} (expected one of {', '.join([*RUST_CASES, *SCENARIOS, *VAULT_CASES])})"
             )
         spec = SCENARIOS[name]
         if args.mode == "legacy":
@@ -944,8 +1007,20 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.gift_amount and args.mode != "prebuilt":
         parser.error("Gift amount modes require --mode prebuilt")
+    if not vault_selected and vault_options:
+        parser.error("--vault-mode and --local-vault require a Vault simulator scenario")
+    if vault_selected and args.mode == "legacy":
+        parser.error("Vault simulation does not support --mode legacy")
+    if args.vault_mode == "gui" and sys.platform != "darwin":
+        parser.error("Vault GUI requires macOS 14 or later")
+    if args.local_vault and not (args.local_vault / "crates/vizor-vault-simulator/Cargo.toml").is_file():
+        parser.error("--local-vault must name a Vault checkout with vizor-vault-simulator")
+    if args.vault_mode == "gui" and args.local_vault and not all(
+        (args.local_vault / path).is_file() for path in ("simulator/lib/main.dart", "scripts/vault-gui.py")
+    ):
+        parser.error("Vault GUI requires simulator/ and scripts/vault-gui.py in --local-vault")
 
-    # Plan both sections up front so an early Rust failure cannot hide Flutter omissions.
+    # Plan every section up front so an early failure cannot hide omissions.
     suites = []
     if rust_selected:
         suites.append((SuiteRun("rust", backends, rust_selected, continue_on_error=args.continue_on_error),
@@ -958,6 +1033,12 @@ def main(argv: list[str] | None = None) -> int:
             options.update(lane=args.lane, force_build=args.force_build, skip_build=args.skip_build,
                            keep_override=args.keep_override, ios_udid=args.ios_udid, gift_amount=args.gift_amount)
         suites.append((suite, run_prebuilt_suite if args.mode == "prebuilt" else run_legacy_suite, options))
+    if vault_selected:
+        suite = SuiteRun("vault", ["testnet-fixture"], vault_selected,
+                         continue_on_error=args.continue_on_error)
+        suites.append((suite, run_vault_suite, {
+            "vault_mode": args.vault_mode or "cli", "local_vault": args.local_vault,
+        }))
 
     sections = [s.report for s, _, _ in suites]
     exit_code = 0

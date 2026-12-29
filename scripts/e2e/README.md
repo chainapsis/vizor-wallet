@@ -2,12 +2,13 @@
 
 ## Dual-backend regtest runner (`e2e_runner.py`)
 
-`scripts/e2e/e2e_runner.py` runs 19 Rust, 22 macOS Flutter and 9 iOS Simulator
+`scripts/e2e/e2e_runner.py` runs 19 Rust, 23 macOS Flutter and 9 iOS Simulator
 scenarios on both **Zakura** and **Zebra**. Zebra also runs two Sapling
-migration scenarios. The runner requires Python 3.11+ and reuses prebuilt apps.
+migration scenarios. Seven Vault scenarios run once per invocation against a
+private Testnet fixture. The runner requires Python 3.11+ and reuses prebuilt apps.
 
 ```bash
-# List all registered scenarios (52 total: 21 Rust + 22 macOS + 9 iOS)
+# List all 60 scenarios (21 Rust + 23 macOS + 9 iOS + 7 Vault)
 python3 scripts/e2e/e2e_runner.py --list
 
 # Run a single group or specific scenarios against both backends
@@ -18,7 +19,7 @@ python3 scripts/e2e/e2e_runner.py --backends zakura,zebra flutter.ios
 # Run only the two Sapling migrations on Zebra 8
 python3 scripts/e2e/e2e_runner.py --quiet --backends zebra rust.sapling
 
-# Run all 102 core cases quietly (nice -n 10, CARGO_BUILD_JOBS=2, one chain at a time)
+# Run 104 node cases and 7 Vault cases quietly, one at a time
 python3 scripts/e2e/e2e_runner.py --quiet --backends zakura,zebra all
 
 # Legacy mode only supports single-stage macOS cases using the default profile
@@ -30,7 +31,7 @@ The catalog shell commands and both `*-full.sh` wrappers forward arguments
 to the fast runner. They default to Zakura. Set `E2E_BACKENDS=zebra` or
 `E2E_BACKENDS=zakura,zebra` to change the selection. `./run-regtest-rust-tests.sh`
 runs the Rust group. Choose individual Rust tests by scenario name via the
-Python entrypoint. Each case owns a disposable Compose project and writes
+Python entrypoint. Each node case owns a disposable Compose project and writes
 logs to `.regtest-logs/suite-*/`. Cleanup runs even on failure. The former
 shared-stack settings `RESET_REGTEST` and `--keep` no longer apply. For Rust
 tests that require Sapling parameters, provide the files under `~/.zcash-params`
@@ -39,6 +40,33 @@ or set `SAPLING_PARAMS_DIR` when using the root wrapper.
 The full wrappers run the macOS or iOS group from the catalog. The separate
 Ironwood migration, background restart, voting and Gift onboarding runners
 have their own fixtures and are invoked separately.
+
+### Vizor Vault
+
+```bash
+# Fast Wallet FFI and external CLI signer, no Docker
+scripts/e2e/run-suite.sh vault
+
+# Use a trusted checkout for pre-merge CLI or GUI testing
+scripts/e2e/run-suite.sh --vault-mode cli --local-vault "$VAULT" vault.bonsai vault.tex
+scripts/e2e/run-suite.sh --vault-mode gui --local-vault "$VAULT" vault
+
+# Run the desktop network guard on each node and all seven signer cases once
+scripts/e2e/run-suite.sh --quiet --backends zakura,zebra --vault-mode gui \
+  --local-vault "$VAULT" flutter.macos.vault
+```
+
+Vault supports Testnet and Mainnet. On Regtest, `flutter.macos.vault-network`
+mines a block, checks the connected tip and verifies that even a beta-enabled
+Wallet hides Vault import and rejects native scan creation. This case belongs
+to `flutter.macos`. Add `--vault-mode cli` or `--vault-mode gui` to that group to
+include the signing cases. The `all` group includes them by default.
+
+`vault` selects just the signing cases. The separate `vault` report records the
+mode and labels those cases `testnet-fixture`. Wallet uses synthetic notes and
+submits signed transactions to a capturing loopback lightwalletd. No public
+network is contacted for signing or broadcast. See the [Vault host guide](../vault-e2e/README.md#simulator-modes)
+for coverage, local checkout selection and the offscreen macOS app.
 
 ### Sapling migration on Zebra 8
 
@@ -128,7 +156,7 @@ separately from app builds and per-case timings. The kernel is deleted on exit.
 See `desktop-driver-build.log` for compilation errors and each phase's wallet
 log for app and driver output. The launcher redacts URLs in those streams.
 
-Linux has no registered Flutter scenarios or build target in this runner.
+Linux can run the host-side Vault CLI suite. The prebuilt app scenarios require macOS.
 
 ### iOS Simulator prebuilds
 

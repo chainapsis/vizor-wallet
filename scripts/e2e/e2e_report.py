@@ -99,13 +99,14 @@ class SuiteReport:
             self.save()
 
     @contextmanager
-    def case(self, backend, scenario, **metadata):
+    def case(self, backend, scenario, *, with_chain=True, **metadata):
         if not self.pending or self.pending[0] != {"backend": backend, "scenario": scenario}:
             raise RuntimeError(f"Unexpected or repeated case: {backend} {scenario}")
         directory = self.directory / f"{backend}-{scenario.replace('.', '_')}"
-        project = f"vizor-{self.run_id}-{len(self.cases) + 1}"
         entry = self.pending.pop(0)
-        entry.update(log_dir=str(directory), compose_project=project, timings={},
+        if with_chain:
+            entry["compose_project"] = f"vizor-{self.run_id}-{len(self.cases) + 1}"
+        entry.update(log_dir=str(directory), timings={},
                      status="running", started_at=_now(), **metadata)
         self.cases.append(entry)
         self.report.pop("stage", None)
@@ -113,7 +114,7 @@ class SuiteReport:
         started = time.monotonic()
         try:
             print(f"[{self.mode}] running {scenario} on {backend} ({directory})", flush=True)
-            self.stage("chain_setup")
+            self.stage("chain_setup" if with_chain else "case_setup")
             directory.mkdir(mode=0o700)
             yield directory, entry
         except BaseException as exc:

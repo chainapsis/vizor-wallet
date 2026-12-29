@@ -1461,3 +1461,5 @@ async fn mobile_v7_capacity_and_expiry() {
     capacity(MAIN, false).await;
     capacity(TEST, true).await;
 }
+
+pub(super) mod fixture;

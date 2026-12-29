@@ -27,6 +27,7 @@ import 'regtest_shield_transparent_test.dart';
 import 'regtest_slow_height_fallback_test.dart';
 import 'regtest_sync_startup_stall_recovery_test.dart';
 import 'regtest_tex_send_test.dart';
+import 'regtest_vault_network_test.dart';
 import 'support/desktop_regtest_flow.dart';
 import 'support/e2e_runtime_config.dart';
 import 'support/gift_card_outcomes_flow.dart';
@@ -90,6 +91,8 @@ void main() {
       addTearDown(fallbackProxy.stop);
     }
     switch (config.scenario) {
+      case 'flutter.macos.vault-network':
+        await runRegtestVaultNetworkTest(tester, config);
       case 'flutter.macos.payment-link-recovery.prepare':
         await runRegtestPaymentLinkFailurePrepareTest(tester);
       case 'flutter.macos.payment-link-recovery.resume':

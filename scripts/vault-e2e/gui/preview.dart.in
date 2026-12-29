@@ -1,0 +1,22 @@
+// Preview the exact same pixels the virtual camera receives. Only Vision's
+// decoded bytes travel through the simulator's scan channel to the device.
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+
+class WalletPreview extends StatelessWidget {
+  const WalletPreview({super.key});
+  static final frame = ValueNotifier<Uint8List?>(null);
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<Uint8List?>(
+    valueListenable: frame,
+    builder: (_, png, _) => png == null
+        ? const SizedBox.expand()
+        : Image.memory(
+            png,
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.none,
+          ),
+  );
+}

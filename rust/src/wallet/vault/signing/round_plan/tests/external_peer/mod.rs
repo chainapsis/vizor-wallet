@@ -541,3 +541,5 @@ fn external_stale() {
 mod dynamic;
 mod parity;
 mod verify;
+
+pub(super) use parity::fixture::serve as flutter_fixture;

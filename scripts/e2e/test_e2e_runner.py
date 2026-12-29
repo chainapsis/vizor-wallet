@@ -32,6 +32,7 @@ from e2e_runner import (
     compute_build_key,
     compute_source_fingerprint,
     flavor_override_guard,
+    run_logged_command,
     should_skip_prebuilt_build,
     sync_flavor_override,
     validate_proxy_eligibility,
@@ -278,7 +279,7 @@ class RunnerHelpersTest(unittest.TestCase):
         macos = [k for k in SCENARIOS if k.startswith("flutter.macos.")]
         ios = [k for k in SCENARIOS if k.startswith("flutter.ios.")]
         self.assertEqual(len(RUST_CASES), 21)
-        self.assertEqual(len(macos), 22)
+        self.assertEqual(len(macos), 23)
         self.assertEqual(len(ios), 9)
         for name, spec in SCENARIOS.items():
             expected_platform = "ios" if name.startswith("flutter.ios.") else "macos"
@@ -468,6 +469,32 @@ class BackendContractTest(unittest.TestCase):
             env["E2E_BACKENDS"] = "zebra,zakura"
             rust = subprocess.check_output([runner.ROOT / "run-regtest-rust-tests.sh"], env=env, text=True)
             self.assertEqual(rust.splitlines()[-2:], ["zebra,zakura", "rust"])
+
+    def test_vault_wrapper_forwards_only_the_requested_mode_and_cases(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            interpreter = Path(tmp) / "python3"
+            interpreter.write_text('#!/bin/bash\nprintf "%s\\n" "$@"\n')
+            interpreter.chmod(0o755)
+            env = dict(os.environ, PATH=f"{tmp}:{os.environ['PATH']}", E2E_BACKENDS="zebra")
+            script = runner.ROOT / "scripts/vault-e2e/run.sh"
+            base = ["scripts/e2e/e2e_runner.py", "--backends", "zebra", "--vault-mode"]
+            cli = subprocess.check_output([script, "--vault-mode", "cli"], env=env, text=True)
+            self.assertEqual(cli.splitlines(), [*base, "cli", "vault"])
+            tree = Path(tmp) / "Vault checkout"
+            tree.mkdir()
+            gui = subprocess.check_output([
+                script, "--local-vault", tree, "--vault-mode", "gui", "--", "vault.tex", "vault.bonsai"
+            ], env=env, text=True)
+            self.assertEqual(gui.splitlines(), [
+                *base, "gui", "--local-vault", str(tree.resolve()), "vault.tex", "vault.bonsai"
+            ])
+
+    def test_vault_wrapper_rejects_ambiguous_lanes(self):
+        script = runner.ROOT / "scripts/vault-e2e/run.sh"
+        for options in (["--legacy"], ["--ffi"], ["--flutter"], ["--png"], ["--", "rust"]):
+            with self.subTest(options=options):
+                result = subprocess.run([script, "--vault-mode", "gui", *options], capture_output=True)
+                self.assertEqual(result.returncode, 2)
 
     def test_screenshot_tools_fund_private_chain_and_pass_mobile_defines(self):
         entry = runpy.run_path(str(runner.ROOT / "scripts/e2e/screenshot-driver.py"))["main"]
@@ -685,6 +712,177 @@ class SuiteResultTest(unittest.TestCase):
     def invoke(self, *args):
         code = runner.main(["--report-json", str(self.report), *args])
         return code, json.loads(self.report.read_text())
+
+    def vault_command(self, command, log_path, **kwargs):
+        host = "scripts/vault-e2e/build-host.sh"
+        if host in command:
+            index = command.index(host)
+            stage = Path(command[index + 1])
+            mode = command[index + 2]
+            peer = "VIZOR_VAULT_GUI" if mode == "gui" else "VIZOR_VAULT_SIM"
+            (stage / "host.json").write_text(json.dumps({
+                peer: "test-peer", "WALLET_TEST_BIN": "fixture", "VIZOR_WALLET_FFI": "library",
+            }))
+        return 0.1, "ok"
+
+    def test_vault_list_includes_every_case_once(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(runner.main(["--list"]), 0)
+        names = output.getvalue().splitlines()
+        self.assertEqual(len(names), len(set(names)))
+        self.assertIn("flutter.macos.vault-network", names)
+        self.assertEqual([n for n in names if n.startswith("vault.")], [
+            "vault.connect", "vault.orchard", "vault.ironwood", "vault.bonsai",
+            "vault.tex", "vault.gift-card", "vault.recovery",
+        ])
+        self.command.assert_not_called()
+
+    def test_vault_cli_default_uses_pin_without_chain_or_inherited_peer(self):
+        self.command.side_effect = self.vault_command
+        with patch.dict(os.environ, VIZOR_VAULT_GUI="other", VIZOR_VAULT_SIM="other",
+                        VIZOR_VAULT_QR_PEER="legacy", RUST_LOG="trace", VIZOR_VAULT_CHECKOUT="source"):
+            code, report = self.invoke("--quiet", "vault.connect")
+        self.assertEqual((code, report["vault_mode"], report["planned_count"]), (0, "cli", 1))
+        self.chain.assert_not_called()
+        self.build_app.assert_not_called()
+        build, test = self.command.call_args_list
+        cmd = build.args[0]
+        self.assertEqual(cmd[:4], ["nice", "-n", "10", "scripts/vault-e2e/build-host.sh"])
+        self.assertEqual(cmd[5:], ["cli"])
+        self.assertFalse(Path(cmd[4]).exists())
+        self.assertEqual(build.kwargs["success_markers"], ("authority: peer signs",))
+        env = test.kwargs["env"]
+        self.assertEqual(env["VIZOR_VAULT_SIM"], "test-peer")
+        self.assertEqual(env["VIZOR_VAULT_CHECKOUT"], "source")
+        for key in ("VIZOR_VAULT_GUI", "VIZOR_VAULT_QR_PEER", "RUST_LOG"):
+            self.assertNotIn(key, env)
+        self.assertEqual(test.kwargs["success_markers"], ("[cli] vault.connect verified", "All tests passed"))
+        case, = report["cases"]
+        self.assertNotIn("compose_project", case)
+        self.assertEqual(case["stage"]["name"], "vault_exchange")
+
+    @patch.object(sys, "platform", "darwin")
+    def test_vault_gui_passes_local_tree_without_cli_fallback(self):
+        self.command.side_effect = self.vault_command
+        tree = self.report.parent / "trusted checkout"
+        for file in ("scripts/vault-gui.py", "simulator/lib/main.dart", "crates/vizor-vault-simulator/Cargo.toml"):
+            (tree / file).parent.mkdir(parents=True)
+            (tree / file).touch()
+        with patch.dict(os.environ, VIZOR_VAULT_SIM="unused", VAULT_DEVICE_TEST_BINARY="override"):
+            code, report = self.invoke("--local-vault", str(tree), "--vault-mode", "gui", "vault.tex")
+        self.assertEqual((code, report["vault_mode"]), (0, "gui"))
+        build, test = self.command.call_args_list
+        self.assertEqual(build.args[0][-2:], ["gui", str(tree.resolve())])
+        env = test.kwargs["env"]
+        self.assertEqual(env["VIZOR_VAULT_GUI"], "test-peer")
+        self.assertNotIn("VIZOR_VAULT_SIM", env)
+        self.assertNotIn("VAULT_DEVICE_TEST_BINARY", env)
+        self.assertEqual(test.kwargs["success_markers"], ("[gui] vault.tex verified", "All tests passed"))
+
+    def test_vault_mode_alone_selects_all_simulator_cases(self):
+        self.command.side_effect = self.vault_command
+        code, report = self.invoke("--vault-mode", "cli")
+        self.assertEqual(code, 0)
+        self.assertEqual([c["scenario"] for c in report["cases"]], list(runner.VAULT_CASES))
+        self.chain.assert_not_called()
+
+    def test_vault_combined_group_runs_guard_on_both_nodes_and_one_signing_matrix(self):
+        self.command.side_effect = self.vault_command
+        code, report = self.invoke("--backends", "zakura,zebra", "vault.tex", "flutter.macos.vault",
+                                   "vault", "flutter.macos.vault-network")
+        self.assertEqual(code, 0)
+        nodes, signer = report["suites"]
+        self.assertEqual([(c["backend"], c["scenario"]) for c in nodes["cases"]], [
+            ("zakura", "flutter.macos.vault-network"), ("zebra", "flutter.macos.vault-network"),
+        ])
+        self.assertEqual(self.chain.call_count, 2)
+        self.assertEqual(signer["planned_count"], 7)
+        self.assertEqual(signer["cases"][0]["scenario"], "vault.tex")
+        self.assertEqual({c["backend"] for c in signer["cases"]}, {"testnet-fixture"})
+        self.assertEqual({c["scenario"] for c in signer["cases"]}, set(runner.VAULT_CASES))
+        self.assertEqual(self.command.call_count, 2 + 1 + 7)
+
+    def test_all_plans_vault_even_after_early_failure(self):
+        self.build_rust.side_effect = RuntimeError("build failure")
+        code, report = self.invoke("--backends", "zakura,zebra", "all")
+        self.assertEqual(code, 1)
+        rust, flutter, vault = report["suites"]
+        self.assertEqual([s["planned_count"] for s in (rust, flutter, vault)], [40, 64, 7])
+        self.assertEqual(vault["status"], "not_run")
+        self.assertEqual(len(vault["not_run"]), 7)
+        self.command.assert_not_called()
+
+    def test_vault_invalid_options_fail_before_any_build(self):
+        for args in (("--vault-mode", "other", "vault"), ("--mode", "legacy", "vault"),
+                     ("--vault-mode", "cli", "rust"), ("--local-vault", "missing", "vault")):
+            with self.subTest(args=args), self.assertRaises(SystemExit):
+                self.invoke(*args)
+        self.build_rust.assert_not_called()
+        self.command.assert_not_called()
+
+    @patch.object(sys, "platform", "linux")
+    def test_vault_gui_requires_macos_but_cli_can_run_on_linux(self):
+        with self.assertRaises(SystemExit):
+            self.invoke("--vault-mode", "gui", "flutter.macos.vault")
+        self.build_app.assert_not_called()
+        self.command.assert_not_called()
+        self.command.side_effect = self.vault_command
+        self.assertEqual(self.invoke("--vault-mode", "cli", "vault.orchard")[0], 0)
+
+    @patch.object(sys, "platform", "darwin")
+    def test_vault_gui_rejects_cli_only_checkout_before_node_setup(self):
+        tree = self.report.parent
+        crate = tree / "crates/vizor-vault-simulator/Cargo.toml"
+        crate.parent.mkdir(parents=True)
+        crate.touch()
+        with self.assertRaises(SystemExit):
+            self.invoke("--vault-mode", "gui", "--local-vault", str(tree), "flutter.macos.vault")
+        self.chain.assert_not_called()
+        self.command.assert_not_called()
+
+    def test_vault_authority_failure_aborts_before_flutter(self):
+        # A successful build that skipped the authority check is not usable.
+        def unchecked(cmd, log, **kwargs):
+            return run_logged_command([sys.executable, "-c", "print('built')"], log, **kwargs)
+
+        self.command.side_effect = unchecked
+        code, report = self.invoke("--continue-on-error", "vault")
+        self.assertEqual((code, self.command.call_count), (1, 1))
+        self.assertEqual(report["first_failure"]["stage"]["name"], "vault_build")
+        self.assertIn("authority: peer signs", report["first_failure"]["error"])
+        self.assertEqual(len(report["not_run"]), 7)
+        self.assertFalse(Path(self.command.call_args.args[0][1]).exists())
+
+    @patch.object(sys, "platform", "darwin")
+    def test_vault_gui_rejects_skipped_or_cli_only_success(self):
+        for output in ("All tests passed!", "[cli] vault.connect verified\nAll tests passed!"):
+            with self.subTest(output=output):
+                def run(cmd, log, **kwargs):
+                    if "VIZOR_VAULT_CASE" not in kwargs["env"]:
+                        return self.vault_command(cmd, log, **kwargs)
+                    return run_logged_command([sys.executable, "-c", f"print({output!r})"], log, **kwargs)
+
+                self.command.side_effect = run
+                code, report = self.invoke("--vault-mode", "gui", "vault.connect", "vault.bonsai")
+                self.assertEqual(code, 1)
+                self.assertEqual(report["first_failure"]["stage"]["name"], "vault_exchange")
+                self.assertIn("[gui] vault.connect verified", report["first_failure"]["error"])
+                self.assertEqual([c["scenario"] for c in report["not_run"]], ["vault.bonsai"])
+
+    def test_vault_continue_records_first_timeout_and_runs_next_case(self):
+        def run(cmd, log, **kwargs):
+            if kwargs["env"].get("VIZOR_VAULT_CASE") == "vault.connect":
+                raise subprocess.TimeoutExpired(["sensitive-input"], 20)
+            return self.vault_command(cmd, log, **kwargs)
+
+        self.command.side_effect = run
+        code, report = self.invoke("--continue-on-error", "vault.connect", "vault.bonsai")
+        self.assertEqual(code, 1)
+        self.assertEqual([c["status"] for c in report["cases"]], ["timed_out", "passed"])
+        self.assertEqual(report["first_failure"]["scenario"], "vault.connect")
+        self.assertNotIn("sensitive-input", json.dumps(report))
+        self.assertFalse(Path(self.command.call_args_list[0].args[0][1]).exists())
 
     def test_sapling_runs_only_on_zebra_and_uses_published_ports(self):
         params = self.report.parent.parent
