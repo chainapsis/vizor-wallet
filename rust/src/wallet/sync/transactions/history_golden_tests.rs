@@ -950,6 +950,59 @@ fn golden_unrecorded_funding_step_is_hidden_under_private_queries() {
     }
 }
 
+/// Scanning never shows the payment round of a TEX send, so passing its expiry
+/// height does not prove that it failed. It stays pending while the wallet
+/// still has to ask for its status, in every read. Private queries ask no
+/// public status, so there the private ledger decides (see
+/// `a_tex_payment_past_expiry_is_pending_until_the_private_ledger_covers_it`).
+#[test]
+fn tex_payment_past_expiry_is_pending_until_its_status_is_answered() {
+    use zcash_client_backend::data_api::transparent_ledger::TransparentLedgerMode;
+
+    let mut w = wallet();
+    tex_pair(&mut w, 0xa2, 0xa1, 0, 10_010_000, (40_000, 10_000));
+    w.set(
+        0xa2,
+        "mined_height = 140, tx_index = 1, min_observed_height = 140",
+    );
+    w.set(0xa1, &format!("expiry_height = {PASSED_EXPIRY}"));
+    let expired = |w: &W| {
+        w.history(w.a, None)
+            .iter()
+            .find(|row| tag(&row.txid_hex) == "a1")
+            .unwrap()
+            .expired_unmined
+    };
+    assert!(expired(&w), "no lookup is owed");
+
+    w.conn
+        .execute(
+            "INSERT INTO tx_retrieval_queue (txid, query_type) VALUES (?1, 0)",
+            [txid(0xa1)],
+        )
+        .unwrap();
+    assert!(!expired(&w), "never asked");
+    let answered_at = |height: u32| format!("confirmed_unmined_at_height = {height}");
+    w.set(0xa1, &answered_at(PASSED_EXPIRY - 1));
+    assert!(!expired(&w), "answered before it expired");
+
+    w.conn
+        .execute("UPDATE tpir_meta SET applied_mode = 2", [])
+        .unwrap();
+    let private = crate::wallet::sync_engine::enhancement::test_mode::set(
+        &w.path,
+        TransparentLedgerMode::PrivateRequired,
+    );
+    assert!(!expired(&w), "no private ledger covers it");
+    drop(private);
+    w.conn
+        .execute("UPDATE tpir_meta SET applied_mode = 0", [])
+        .unwrap();
+
+    w.set(0xa1, &answered_at(PASSED_EXPIRY));
+    assert!(expired(&w), "answered from its expiry height on");
+}
+
 /// Another transaction spending an ephemeral output later, with its own
 /// expiry, is not that output's payment round.
 #[test]
