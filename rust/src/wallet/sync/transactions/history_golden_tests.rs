@@ -953,7 +953,8 @@ fn golden_unrecorded_funding_step_is_hidden_under_private_queries() {
 /// Scanning never shows the payment round of a TEX send, so passing its expiry
 /// height does not prove that it failed. It stays pending while the wallet
 /// still has to ask for its status, in every read. Private queries ask no
-/// public status, so there expiry alone decides.
+/// public status, so there the private ledger decides (see
+/// `a_tex_payment_past_expiry_is_pending_until_the_private_ledger_covers_it`).
 #[test]
 fn tex_payment_past_expiry_is_pending_until_its_status_is_answered() {
     use zcash_client_backend::data_api::transparent_ledger::TransparentLedgerMode;
@@ -992,7 +993,7 @@ fn tex_payment_past_expiry_is_pending_until_its_status_is_answered() {
         &w.path,
         TransparentLedgerMode::PrivateRequired,
     );
-    assert!(expired(&w), "no public lookup will answer");
+    assert!(!expired(&w), "no private ledger covers it");
     drop(private);
     w.conn
         .execute("UPDATE tpir_meta SET applied_mode = 0", [])
