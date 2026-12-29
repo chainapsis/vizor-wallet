@@ -14750,6 +14750,12 @@ abstract class AppLocalizations {
   /// **'Couldn’t prepare the move.'**
   String get quantumSafeMoveInFailed;
 
+  /// Amount page of a deposit into the post-quantum vault. Shown from NU9 on, when a shielded balance can't pay the vault. Retrying cannot help.
+  ///
+  /// In en, this message translates to:
+  /// **'Shielded funds can’t move into the vault yet.'**
+  String get quantumSafeMoveInShieldedClosed;
+
   /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status while the wallet is syncing; Continue is disabled.
   ///
   /// In en, this message translates to:

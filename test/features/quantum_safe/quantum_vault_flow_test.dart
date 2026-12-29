@@ -20,6 +20,8 @@ import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
 import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart'
+    show ApiWalletError, ApiWalletErrorCode;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
@@ -722,6 +724,30 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(draft?.accountUuid, 'b');
     expect(draft?.address, 'receiver-b');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Move in says that shielded funds cannot reach the vault', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      kQuantumSafeMoveInRoute,
+      receiver: (_, _, {prepareForSend = false}) => throw const ApiWalletError(
+        code: ApiWalletErrorCode.newKeysNeedShieldedRecipient,
+        message: 'refused',
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '0.25');
+    await tester.pump();
+    tester
+        .widget<QuantumVaultMoveInView>(find.byType(QuantumVaultMoveInView))
+        .onContinue!();
+    await tester.pump();
+    expect(
+      find.text('Shielded funds can’t move into the vault yet.'),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

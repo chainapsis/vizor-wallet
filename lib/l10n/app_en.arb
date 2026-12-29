@@ -11526,6 +11526,10 @@
   "@quantumSafeMoveInFailed": {
     "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status when the move could not be quoted for another reason."
   },
+  "quantumSafeMoveInShieldedClosed": "Shielded funds can’t move into the vault yet.",
+  "@quantumSafeMoveInShieldedClosed": {
+    "description": "Amount page of a deposit into the post-quantum vault. Shown from NU9 on, when a shielded balance can't pay the vault. Retrying cannot help."
+  },
   "quantumSafeMoveInSyncing": "Finishing sync… You can move funds when it's done.",
   "@quantumSafeMoveInSyncing": {
     "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status while the wallet is syncing; Continue is disabled."

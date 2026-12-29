@@ -352,6 +352,9 @@ VaultAmountNotice? _amountNotice(
   if (isPrivateRetrievalRequired(error)) return null;
   final upgradeHold = networkUpgradeHoldMessage(l, error);
   if (upgradeHold != null) return VaultAmountNotice(upgradeHold);
+  if (newKeysRecipientMessage(l, error) != null) {
+    return VaultAmountNotice(l.quantumSafeMoveInShieldedClosed);
+  }
   // A cached receiver can precede the PQ index. Continue runs the
   // authoritative discovery needed to bring it up to date.
   if (retry != null &&

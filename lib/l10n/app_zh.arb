@@ -2433,6 +2433,7 @@
   "quantumSafeBeforeTitle": "存入前须知",
   "quantumSafeBeforeUnderstand": "我了解我的资金将对所有人公开，且从后量子金库提取资产的费用更高。",
   "quantumSafeMoveInFailed": "无法准备转移。",
+  "quantumSafeMoveInShieldedClosed": "隐私资金目前还无法转入金库。",
   "quantumSafeMoveInSyncing": "正在完成同步… 完成后即可移动资金。",
   "quantumSafeMoveInTitle": "存入后量子金库",
   "quantumSafeStorageHowItWorks": "如何运作？",

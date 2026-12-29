@@ -9011,6 +9011,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get quantumSafeMoveInFailed => 'Couldn’t prepare the move.';
 
   @override
+  String get quantumSafeMoveInShieldedClosed =>
+      'Shielded funds can’t move into the vault yet.';
+
+  @override
   String get quantumSafeMoveInSyncing =>
       'Finishing sync… You can move funds when it\'s done.';
 

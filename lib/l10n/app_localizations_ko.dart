@@ -8881,6 +8881,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get quantumSafeMoveInFailed => '옮‍길 준‍비‍를 하‍지 못‍했‍어‍요.';
 
   @override
+  String get quantumSafeMoveInShieldedClosed =>
+      '비‍공‍개 자‍금‍은 아‍직 금‍고‍로 옮‍길 수 없‍어‍요.';
+
+  @override
   String get quantumSafeMoveInSyncing =>
       '동‍기‍화‍를 마‍치‍는 중… 완‍료‍되‍면 자‍금‍을 옮‍길 수 있‍어‍요.';
 

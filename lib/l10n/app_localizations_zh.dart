@@ -8340,6 +8340,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get quantumSafeMoveInFailed => '无法准备转移。';
 
   @override
+  String get quantumSafeMoveInShieldedClosed => '隐私资金目前还无法转入金库。';
+
+  @override
   String get quantumSafeMoveInSyncing => '正在完成同步… 完成后即可移动资金。';
 
   @override
