@@ -184,7 +184,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
         ),
       ),
     );
-    const hardwareActionWidth = mobile ? 192.0 : 172.0;
+    const mobileHardwareActionWidth = 192.0;
     final split = mobile && box.maxWidth >= 560;
     final dock = hardware && !split && box.maxHeight < (mobile ? 720 : 650);
     final needsVaultKey = pq && onScanVaultAccount != null;
@@ -242,13 +242,19 @@ class PostQuantumReceiveContent extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Flexible(
-          child: SizedBox(
-            // Desktop Copy hugs its label; setup actions keep a fixed slot.
-            width: hardware && (mobile || prompt != null || needsVaultKey)
-                ? hardwareActionWidth
-                : null,
-            child: primary,
-          ),
+          child: mobile
+              ? SizedBox(
+                  width: hardware ? mobileHardwareActionWidth : null,
+                  child: primary,
+                )
+              // Copy and the hardware setup actions hug their labels, but
+              // never shrink below the English Copy button.
+              : IntrinsicWidth(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 140),
+                    child: primary,
+                  ),
+                ),
         ),
         const SizedBox(width: AppSpacing.xs),
         if (prompt != null && !needsVaultKey)

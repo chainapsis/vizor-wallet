@@ -437,7 +437,8 @@ void main() {
     final prepare = find.byKey(
       const ValueKey('receive_prepare_ledger_address'),
     );
-    expect(tester.getSize(prepare), const Size(172, 36));
+    expect(tester.getSize(prepare).height, 36);
+    expect(tester.getSize(prepare).width, inInclusiveRange(140, 172));
     expect(tester.widget<AppButton>(prepare).leading, isNull);
     expect(
       find.byWidgetPredicate(
@@ -512,35 +513,6 @@ void main() {
     }
   }
 
-  testWidgets('Copy keeps its minimum width for a short translation', (
-    tester,
-  ) async {
-    await loadAppTestFonts();
-    Future<Size> sizeFor(String label) async {
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: AppTheme(
-            data: AppThemeData.light,
-            child: Center(
-              child: ReceiveCopyAddressButton(
-                label: label,
-                type: ReceiveAddressType.shielded,
-                enabled: true,
-                compact: true,
-                onTap: () {},
-              ),
-            ),
-          ),
-        ),
-      );
-      return tester.getSize(find.byType(ReceiveCopyAddressButton));
-    }
-
-    expect(await sizeFor('Copy'), const Size(140, 36));
-    expect((await sizeFor('Copy this long address')).width, greaterThan(140));
-  });
-
   testWidgets('Keystone centers Share and Copy alike across address tabs', (
     tester,
   ) async {
@@ -570,6 +542,9 @@ void main() {
       ),
       bounds,
     );
+    final copyLabelWidth = tester
+        .getSize(find.text(testL10n.commonCopyAddress))
+        .width;
     await tester.tap(find.text('Transparent'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
@@ -577,9 +552,13 @@ void main() {
     final button = find.ancestor(of: label, matching: find.byType(AppButton));
     expect(label.hitTestable(), findsOneWidget);
 
-    // Share keeps its fixed slot; Copy hugs its label at the same center.
-    expect(tester.getSize(button), const Size(172, 36));
-    expect(bounds.width, lessThan(172));
+    // Both hug their labels at the same center, with the same metrics.
+    expect(tester.getSize(button).height, 36);
+    expect(tester.getSize(button).width, greaterThan(bounds.width));
+    expect(
+      tester.getSize(button).width - tester.getSize(label).width,
+      moreOrLessEquals(bounds.width - copyLabelWidth, epsilon: 0.2),
+    );
     expect(
       tester.getCenter(button),
       offsetMoreOrLessEquals(bounds.center, epsilon: 0.1),

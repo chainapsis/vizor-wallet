@@ -225,7 +225,7 @@ void main() {
     expect(find.byType(ReceiveAddressLine), findsNothing);
   }
 
-  // Desktop Copy hugs its label at the slot's center; mobile fills the slot.
+  // Desktop actions hug their labels at one center; mobile fills the slot.
   void expectCopyInSlot(WidgetTester tester, Rect slot) {
     final rect = tester.getRect(copy);
     if (mobile) {
@@ -316,6 +316,30 @@ void main() {
       expect(accountLabel('Account b'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+  }
+
+  if (!mobile) {
+    for (final language in ['ko', 'zh']) {
+      testWidgets('$language Share and Copy share the minimum width', (
+        tester,
+      ) async {
+        await _pumpReceive(tester, language: language);
+        final scan = find.byKey(
+          const ValueKey('receive_quantum_safe_vault_key_scan'),
+        );
+        final share = tester.getRect(scan);
+        expect(share.size, const Size(140, 36));
+        final container = ProviderScope.containerOf(
+          tester.element(scan),
+          listen: false,
+        );
+        (container.read(bonsaiReceiveAddressProvider('a').notifier) as _Address)
+            .ready();
+        await _settle(tester);
+        expect(tester.getRect(copy), share);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
   }
 
   for (final language in ['en', 'ko', 'zh']) {
@@ -527,10 +551,7 @@ void main() {
         const ValueKey('receive_hardware_placeholder'),
       );
       expect(
-        find.ancestor(
-          of: placeholder,
-          matching: find.byType(ReceiveQrCard),
-        ),
+        find.ancestor(of: placeholder, matching: find.byType(ReceiveQrCard)),
         findsOneWidget,
       );
       expect(find.byType(ReceiveAddressLine), findsNothing);
