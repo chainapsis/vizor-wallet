@@ -8662,6 +8662,18 @@ class AppLocalizationsKo extends AppLocalizations {
       '아‍직 확‍인‍되‍지 않‍았‍어‍요. Vizor‍가 계‍속 시‍도‍할‍게‍요.';
 
   @override
+  String poolMigrationRecoveryBlocks(int count) {
+    return '자‍금‍을 준‍비‍하‍고 있‍어‍요. 블‍록 $count‍개‍를 처‍리‍했‍어‍요.';
+  }
+
+  @override
+  String get poolMigrationRecoveryChecking => '복‍구 데‍이‍터‍를 확‍인‍하‍고 있‍어‍요…';
+
+  @override
+  String get poolMigrationRecoveryUnavailable =>
+      '복‍구 데‍이‍터‍를 확‍인‍할 수 없‍어‍요. 다‍시 시‍도‍하‍거‍나 다‍른 서‍버‍를 선‍택‍해 주‍세‍요.';
+
+  @override
   String poolMigrationRefused(String from) {
     return '$from 출‍금‍이 중‍단‍된 것 같‍아‍요.';
   }

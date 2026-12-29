@@ -4,7 +4,10 @@
 //! A proposed batch is an ordinary proposal: run it with `execute_proposal`,
 //! or release it with `discard_proposal`.
 
-use flutter_rust_bridge::DartFnFuture;
+use crate::frb_generated::StreamSink;
+use flutter_rust_bridge::{frb, DartFnFuture};
+use std::sync::LazyLock;
+use tokio::sync::watch;
 
 use crate::wallet::sync::{
     key_switch,
@@ -12,6 +15,57 @@ use crate::wallet::sync::{
 };
 
 use super::{sync::parse_network_and_migrate, wallet::catch};
+
+// Invalidate queued bridge calls as well as active downloads on wallet or route changes.
+static RECOVERY_GENERATION: LazyLock<watch::Sender<u32>> = LazyLock::new(|| watch::channel(0).0);
+
+#[frb(sync)]
+pub fn note_recovery_generation() -> u32 {
+    *RECOVERY_GENERATION.borrow()
+}
+
+#[frb(sync)]
+pub fn cancel_note_recovery() {
+    RECOVERY_GENERATION.send_modify(|generation| *generation = generation.wrapping_add(1));
+}
+
+/// Stream compact block counts. Keep long downloads off the bridge's worker pool.
+pub fn prepare_note_recovery(
+    db_path: String,
+    network: String,
+    lightwalletd_url: String,
+    crossing: String,
+    generation: u32,
+    sink: StreamSink<u32>,
+) {
+    std::thread::spawn(move || {
+        let result = catch(std::panic::AssertUnwindSafe(|| {
+            let mut cancelled = RECOVERY_GENERATION.subscribe();
+            let stopped = || "Note recovery interrupted".to_owned();
+            if *cancelled.borrow() != generation {
+                return Err(stopped());
+            }
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| e.to_string())?;
+            let network = crate::wallet::keys::parse_network(&network)?;
+            runtime.block_on(async {
+                tokio::select! {
+                    biased;
+                    _ = cancelled.changed() => Err(stopped()),
+                    result = key_switch::prepare_note_recovery(
+                        &db_path, network, &lightwalletd_url, &crossing,
+                        |count| { let _ = sink.add(count); },
+                    ) => result,
+                }
+            })
+        }));
+        if let Err(error) = result {
+            let _ = sink.add_error(error);
+        }
+    });
+}
 
 /// Ask for permission to use public recovery only if this spend cannot use PIR.
 pub fn set_ironwood_recovery_prompt(
@@ -34,6 +88,8 @@ pub struct PoolMigrationBatch {
     pub note_count: u32,
     /// The amount that anyone can read off the blockchain, or zero.
     pub public_zatoshi: u64,
+    /// Only Orchard spends and post-NU9 Sapling withdrawals require these paths.
+    pub needs_note_recovery: bool,
 }
 
 pub struct PoolMigrationBatchProposal {
@@ -51,6 +107,7 @@ impl From<pool_migration::PoolMigrationBatch> for PoolMigrationBatch {
             fee_zatoshi: batch.fee_zatoshi,
             note_count: batch.note_count,
             public_zatoshi: batch.public_zatoshi,
+            needs_note_recovery: batch.needs_note_recovery,
         }
     }
 }

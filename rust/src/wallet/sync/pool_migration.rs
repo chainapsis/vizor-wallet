@@ -101,6 +101,7 @@ pub(crate) struct PoolMigrationBatch {
     pub note_count: u32,
     /// What the pools' value balances give away.
     pub public_zatoshi: u64,
+    pub needs_note_recovery: bool,
 }
 
 pub(crate) struct PoolMigrationBatchProposal {
@@ -271,6 +272,7 @@ fn plan_batches(
             fee_zatoshi,
             note_count: batch.len() as u32,
             public_zatoshi: input_zatoshi - fee_zatoshi,
+            needs_note_recovery: false,
         });
     }
     Ok(batches)

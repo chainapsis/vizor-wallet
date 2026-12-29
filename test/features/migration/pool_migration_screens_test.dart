@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/features/migration/providers/note_recovery_provider.dart';
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/features/send/widgets/sapling_params_prompt.dart';
@@ -17,21 +19,36 @@ import '../../support/widget_test_viewport.dart';
 
 const _crossing = poolMigrationTestCrossing;
 
+class _Download extends NoteRecovery {
+  final counts = StreamController<int>();
+
+  @override
+  Future<String> walletPath() async => 'test';
+
+  @override
+  Stream<int> download(PoolCrossing crossing, String path) => counts.stream;
+
+  @override
+  void cancelDownloads() => unawaited(counts.close());
+}
+
 class _Payment extends Fake implements VaultPayment {}
 
 /// A move of 3.50 ZEC, of which [public] zatoshis leave another pool.
-PoolMigrationPlan _planLeaving(int public) => PoolMigrationPlan(
-  crossing: _crossing,
-  accountUuid: 'account',
-  batches: [
-    rust_pool.PoolMigrationBatch(
-      inputZatoshi: BigInt.from(350000000),
-      feeZatoshi: BigInt.from(188000),
-      noteCount: 2,
-      publicZatoshi: BigInt.from(public),
-    ),
-  ],
-);
+PoolMigrationPlan _planLeaving(int public, {bool recover = false}) =>
+    PoolMigrationPlan(
+      crossing: _crossing,
+      accountUuid: 'account',
+      batches: [
+        rust_pool.PoolMigrationBatch(
+          inputZatoshi: BigInt.from(350000000),
+          feeZatoshi: BigInt.from(188000),
+          noteCount: 2,
+          needsNoteRecovery: recover,
+          publicZatoshi: BigInt.from(public),
+        ),
+      ],
+    );
 
 void main() {
   final rust = PoolMigrationRustApi();
@@ -59,6 +76,26 @@ void main() {
   }
 
   final confirm = find.byKey(const ValueKey('pool_migration_confirm'));
+
+  testWidgets('waiting for paths refreshes review without proposing a spend', (
+    tester,
+  ) async {
+    final job = _Download();
+    harness.recovery = job;
+    harness.plan = _planLeaving(100, recover: true);
+    await pump(tester, location: _crossing.reviewRoute);
+    job.counts.add(400);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Processed 400 blocks'), findsOneWidget);
+    expect(harness.proposed, isEmpty);
+    harness.plan = poolMigrationTestPlan([300004000]);
+    await job.counts.close();
+    await tester.pumpAndSettle();
+    expect(harness.reviews, 2);
+    expect(find.textContaining('Processed 400 blocks'), findsNothing);
+    expect(harness.proposed, isEmpty);
+    expect(harness.broadcasts, isEmpty);
+  });
 
   for (final download in [false, true]) {
     testWidgets(

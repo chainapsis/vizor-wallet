@@ -35,7 +35,7 @@ use zcash_protocol::{
 
 pub(crate) use keystone::{keys_request, store_keys};
 pub(super) use transfer::{claim, Transfer};
-pub(crate) use transfer::{finish, set_recovery_prompt, sign_request};
+pub(crate) use transfer::{finish, prepare_note_recovery, set_recovery_prompt, sign_request};
 
 use super::{
     open_readonly_conn, open_wallet_db, open_wallet_db_for_read,
@@ -302,6 +302,7 @@ impl From<plan::Batch> for PoolMigrationBatch {
             fee_zatoshi: batch.fee,
             note_count: (batch.ironwood + batch.orchard) as u32,
             public_zatoshi: batch.released,
+            needs_note_recovery: batch.orchard > 0,
         }
     }
 }

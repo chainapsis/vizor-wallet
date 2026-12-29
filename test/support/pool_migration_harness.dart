@@ -24,6 +24,8 @@ import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
 import 'package:zcash_wallet/src/rust/api/sync.dart' show OldKeysBalance;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
+import 'package:zcash_wallet/src/features/migration/providers/note_recovery_provider.dart';
+
 import '../fakes/fake_sync_notifier.dart';
 import 'wallet_path_read_blocker.dart';
 
@@ -39,6 +41,7 @@ PoolMigrationPlan poolMigrationTestPlan(List<int> zatoshi) => PoolMigrationPlan(
         inputZatoshi: BigInt.from(value),
         feeZatoshi: BigInt.from(4000),
         noteCount: 1,
+        needsNoteRecovery: false,
         publicZatoshi: BigInt.from(value - 4000),
       ),
   ],
@@ -53,6 +56,7 @@ class PoolMigrationHarness {
   final Widget Function(PoolMigrationBroadcast broadcast) review;
 
   PoolMigrationPlan plan = poolMigrationTestPlan([300004000]);
+  NoteRecovery? recovery;
   bool paused = false;
   bool offered = true;
   BigInt? unmovable;
@@ -217,6 +221,8 @@ class PoolMigrationHarness {
           if (vaultSigner != null)
             vaultSignerProvider.overrideWithValue(vaultSigner!),
           syncProvider.overrideWith(() => sync),
+          if (recovery != null)
+            noteRecoveryProvider.overrideWith(() => recovery!),
           poolMigrationServiceProvider.overrideWithValue(_Service(this)),
           poolMigrationOfferProvider(poolMigrationTestCrossing).overrideWith(
             (_) => offered ? PoolMigrationOffer.of(plan, paused: paused) : null,

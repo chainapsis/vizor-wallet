@@ -8790,6 +8790,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'Not confirmed yet. Vizor will keep trying.';
 
   @override
+  String poolMigrationRecoveryBlocks(int count) {
+    return 'Preparing funds. Processed $count blocks.';
+  }
+
+  @override
+  String get poolMigrationRecoveryChecking => 'Checking recovery data…';
+
+  @override
+  String get poolMigrationRecoveryUnavailable =>
+      'Couldn’t verify recovery data. Try again or choose another server.';
+
+  @override
   String poolMigrationRefused(String from) {
     return '$from withdrawals look paused.';
   }

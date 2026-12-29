@@ -38,6 +38,7 @@ impl From<&Withdrawal> for PoolMigrationBatch {
             fee_zatoshi: FEE,
             note_count: withdrawal.inputs.len() as u32,
             public_zatoshi: withdrawal.input - FEE,
+            needs_note_recovery: true,
         }
     }
 }

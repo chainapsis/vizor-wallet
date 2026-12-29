@@ -8131,6 +8131,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get poolMigrationQueued => '尚未确认，Vizor 会继续尝试。';
 
   @override
+  String poolMigrationRecoveryBlocks(int count) {
+    return '正在准备资金，已处理 $count 个区块。';
+  }
+
+  @override
+  String get poolMigrationRecoveryChecking => '正在检查恢复数据…';
+
+  @override
+  String get poolMigrationRecoveryUnavailable => '无法验证恢复数据。请重试或选择其他服务器。';
+
+  @override
   String poolMigrationRefused(String from) {
     return '$from 似乎已暂停转出。';
   }
