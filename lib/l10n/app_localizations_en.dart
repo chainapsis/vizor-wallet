@@ -13271,6 +13271,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultDesktopResponseTitle => 'Scan the signed QR';
 
   @override
+  String vaultExistingHardwareAccount(String device) {
+    return 'This account is connected through $device. You can’t also connect it through Vizor Vault.';
+  }
+
+  @override
+  String get vaultExistingSoftwareAccount =>
+      'This is a software account. You can’t also connect it through Vizor Vault.';
+
+  @override
   String get vaultFoundSeeBody => 'Balance, activity and messages';
 
   @override

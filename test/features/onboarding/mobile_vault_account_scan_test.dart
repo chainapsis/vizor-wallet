@@ -12,6 +12,7 @@ import 'package:zcash_wallet/src/features/address_scan/widgets/mobile_address_sc
 import 'package:zcash_wallet/src/features/address_scan/widgets/mobile_address_scan_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/rust/api/vault.dart' as native;
+import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/onboarding/vault/vault_scan_camera.dart';
 import '../../support/vault_onboarding_test_support.dart';
@@ -19,11 +20,46 @@ import '../../support/vault_test_async.dart';
 import '../../figma_compare/figma_compare_font_loader.dart';
 import '../../support/vault_ui_capture.dart';
 
-import 'vault_account_scan_screen_test.dart' show registerReceiveRescanTests;
+import 'vault_account_scan_screen_test.dart' show registerAccountRescanTests;
 
 void main() {
-  registerReceiveRescanTests();
+  registerAccountRescanTests();
   setUpAll(loadFigmaCompareFonts);
+  for (final locale in [const Locale('ko'), const Locale('zh')]) {
+    testWidgets(
+      'duplicate account action remains reachable at 200% in $locale',
+      (tester) async {
+        final l10n = lookupAppLocalizations(locale);
+        final api = ScanApi()..response = Completer();
+        final h = await mount(
+          tester,
+          locale: locale,
+          size: const Size(320, 568),
+          textScale: 2,
+          api: api,
+          existingAccountLookup: (_) async => const native.VaultAccountMatch(
+            accountUuid: 'matched',
+            hardwareSignerKind: 'keystone',
+          ),
+        );
+        h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));
+        api.response!.complete(complete(quantumSafeKeys: 1));
+        h.cameras.first.stopped.complete(true);
+        await settle(tester);
+        expect(
+          find.text(l10n.vaultExistingHardwareAccount('Keystone')),
+          findsOneWidget,
+        );
+        final open = find.text(l10n.vaultOpenAccount);
+        await tester.ensureVisible(open);
+        await settle(tester);
+        await tester.tap(open);
+        await settle(tester);
+        expect(find.text('Home route'), findsOneWidget);
+      },
+    );
+  }
+
   for (final viewport in [
     (size: const Size(375, 812), scale: 1.0),
     (size: const Size(411, 914), scale: 1.0),

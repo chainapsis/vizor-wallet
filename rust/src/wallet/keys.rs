@@ -1049,7 +1049,7 @@ pub(crate) fn existing_account_for_vault_import(
     db_path: &str,
     network: WalletNetwork,
     account: &crate::wallet::vault::AdmittedAccountExport,
-) -> Result<Option<String>, String> {
+) -> Result<Option<(String, Option<HardwareSignerKind>)>, String> {
     let ufvk = UnifiedFullViewingKey::decode(
         &network,
         account
@@ -1069,7 +1069,14 @@ pub(crate) fn existing_account_for_vault_import(
         },
     )?;
     db.get_account_for_ufvk(&ufvk)
-        .map(|existing| existing.map(|value| value.id().expose_uuid().to_string()))
+        .map(|existing| {
+            existing.map(|value| {
+                (
+                    value.id().expose_uuid().to_string(),
+                    hardware_signer_kind(value.source()),
+                )
+            })
+        })
         .map_err(|error| {
             log::warn!("vault duplicate preflight: account lookup failed: {error}");
             EXISTING_ACCOUNT_CHECK_FAILED_MESSAGE.to_string()
@@ -1090,7 +1097,7 @@ pub(crate) fn vault_account_quantum_safe_keys(
     let Some(keys) = vault_quantum_safe_keys(account.account(), network) else {
         return Ok(None);
     };
-    let Some(uuid) = existing_account_for_vault_import(db_path, network, account)? else {
+    let Some((uuid, _)) = existing_account_for_vault_import(db_path, network, account)? else {
         return Ok(None);
     };
     // QR admission verified the key signature against the scanned UFVK. Match

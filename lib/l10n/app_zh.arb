@@ -3559,6 +3559,8 @@
   "vaultDesktopResponseAction": "扫描已签名的二维码",
   "vaultDesktopResponseHint": "将手机屏幕对准这台电脑的相机，直到扫描完成。",
   "vaultDesktopResponseTitle": "扫描已签名的二维码",
+  "vaultExistingHardwareAccount": "此账户已通过 {device} 连接，无法再通过 Vizor Vault 连接。",
+  "vaultExistingSoftwareAccount": "此账户已添加为软件账户，无法再通过 Vizor Vault 连接。",
   "vaultFoundSeeBody": "余额、活动记录和留言",
   "vaultFoundSeeTitle": "Vizor 可见的信息",
   "vaultFoundSendBody": "每次发送都需在 Vizor Vault 中批准",

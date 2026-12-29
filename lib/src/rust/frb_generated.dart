@@ -811,7 +811,7 @@ abstract class RustLibApi extends BaseApi {
 
   void crateApiNetworkPrivacyFailNetworkPrivacyEnable();
 
-  Future<String?> crateApiVaultFindExistingVaultAccount({
+  Future<VaultAccountMatch?> crateApiVaultFindExistingVaultAccount({
     required String dbPath,
     required String walletNetwork,
     required List<int> canonicalBytes,
@@ -7221,7 +7221,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<String?> crateApiVaultFindExistingVaultAccount({
+  Future<VaultAccountMatch?> crateApiVaultFindExistingVaultAccount({
     required String dbPath,
     required String walletNetwork,
     required List<int> canonicalBytes,
@@ -7241,7 +7241,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_opt_String,
+          decodeSuccessData: sse_decode_opt_box_autoadd_vault_account_match,
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiVaultFindExistingVaultAccountConstMeta,
@@ -18526,6 +18526,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  VaultAccountMatch dco_decode_box_autoadd_vault_account_match(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_vault_account_match(raw);
+  }
+
+  @protected
   VaultHomeBalance dco_decode_box_autoadd_vault_home_balance(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_vault_home_balance(raw);
@@ -20772,6 +20778,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  VaultAccountMatch? dco_decode_opt_box_autoadd_vault_account_match(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_vault_account_match(raw);
+  }
+
+  @protected
   VaultHomeBalance? dco_decode_opt_box_autoadd_vault_home_balance(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_vault_home_balance(raw);
@@ -22018,6 +22032,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       accountCommitment: dco_decode_list_prim_u_8_strict(arr[4]),
       displayName: dco_decode_opt_String(arr[5]),
       quantumSafeKeys: dco_decode_u_32(arr[6]),
+    );
+  }
+
+  @protected
+  VaultAccountMatch dco_decode_vault_account_match(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return VaultAccountMatch(
+      accountUuid: dco_decode_String(arr[0]),
+      hardwareSignerKind: dco_decode_opt_String(arr[1]),
     );
   }
 
@@ -24037,6 +24063,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_vault_account_export(deserializer));
+  }
+
+  @protected
+  VaultAccountMatch sse_decode_box_autoadd_vault_account_match(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_vault_account_match(deserializer));
   }
 
   @protected
@@ -27243,6 +27277,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  VaultAccountMatch? sse_decode_opt_box_autoadd_vault_account_match(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_vault_account_match(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   VaultHomeBalance? sse_decode_opt_box_autoadd_vault_home_balance(
     SseDeserializer deserializer,
   ) {
@@ -28812,6 +28859,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       accountCommitment: var_accountCommitment,
       displayName: var_displayName,
       quantumSafeKeys: var_quantumSafeKeys,
+    );
+  }
+
+  @protected
+  VaultAccountMatch sse_decode_vault_account_match(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_accountUuid = sse_decode_String(deserializer);
+    var var_hardwareSignerKind = sse_decode_opt_String(deserializer);
+    return VaultAccountMatch(
+      accountUuid: var_accountUuid,
+      hardwareSignerKind: var_hardwareSignerKind,
     );
   }
 
@@ -30839,6 +30899,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_vault_account_export(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_vault_account_match(
+    VaultAccountMatch self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_vault_account_match(self, serializer);
   }
 
   @protected
@@ -33473,6 +33542,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_vault_account_match(
+    VaultAccountMatch? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_vault_account_match(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_vault_home_balance(
     VaultHomeBalance? self,
     SseSerializer serializer,
@@ -34654,6 +34736,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_prim_u_8_strict(self.accountCommitment, serializer);
     sse_encode_opt_String(self.displayName, serializer);
     sse_encode_u_32(self.quantumSafeKeys, serializer);
+  }
+
+  @protected
+  void sse_encode_vault_account_match(
+    VaultAccountMatch self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.accountUuid, serializer);
+    sse_encode_opt_String(self.hardwareSignerKind, serializer);
   }
 
   @protected

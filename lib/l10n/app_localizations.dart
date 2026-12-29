@@ -21536,6 +21536,18 @@ abstract class AppLocalizations {
   /// **'Scan the signed QR'**
   String get vaultDesktopResponseTitle;
 
+  /// [security] Explanation below the duplicate account notice on the Vizor Vault QR scanner when this account is already connected with a different hardware signer.
+  ///
+  /// In en, this message translates to:
+  /// **'This account is connected through {device}. You can’t also connect it through Vizor Vault.'**
+  String vaultExistingHardwareAccount(String device);
+
+  /// [security] Explanation below the duplicate account notice on the Vizor Vault QR scanner when this account is already a software account.
+  ///
+  /// In en, this message translates to:
+  /// **'This is a software account. You can’t also connect it through Vizor Vault.'**
+  String get vaultExistingSoftwareAccount;
+
   /// [security] On the screen after a Vizor Vault's account QR is scanned, what Vizor can see once the vault is connected. Under vaultFoundSeeTitle.
   ///
   /// In en, this message translates to:

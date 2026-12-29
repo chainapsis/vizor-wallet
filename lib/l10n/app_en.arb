@@ -16907,6 +16907,20 @@
   "@vaultDesktopResponseTitle": {
     "description": "[security] Desktop Vizor Vault signing dialog. Title above the camera preview for the signed QR from Vizor Vault."
   },
+  "vaultExistingHardwareAccount": "This account is connected through {device}. You can’t also connect it through Vizor Vault.",
+  "@vaultExistingHardwareAccount": {
+    "description": "[security] Explanation below the duplicate account notice on the Vizor Vault QR scanner when this account is already connected with a different hardware signer.",
+    "placeholders": {
+      "device": {
+        "type": "String",
+        "example": "Keystone"
+      }
+    }
+  },
+  "vaultExistingSoftwareAccount": "This is a software account. You can’t also connect it through Vizor Vault.",
+  "@vaultExistingSoftwareAccount": {
+    "description": "[security] Explanation below the duplicate account notice on the Vizor Vault QR scanner when this account is already a software account."
+  },
   "vaultFoundSeeBody": "Balance, activity and messages",
   "@vaultFoundSeeBody": {
     "description": "[security] On the screen after a Vizor Vault's account QR is scanned, what Vizor can see once the vault is connected. Under vaultFoundSeeTitle."

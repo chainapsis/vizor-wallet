@@ -12148,6 +12148,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get vaultDesktopResponseTitle => '扫描已签名的二维码';
 
   @override
+  String vaultExistingHardwareAccount(String device) {
+    return '此账户已通过 $device 连接，无法再通过 Vizor Vault 连接。';
+  }
+
+  @override
+  String get vaultExistingSoftwareAccount =>
+      '此账户已添加为软件账户，无法再通过 Vizor Vault 连接。';
+
+  @override
   String get vaultFoundSeeBody => '余额、活动记录和留言';
 
   @override

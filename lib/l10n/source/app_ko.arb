@@ -3559,6 +3559,8 @@
   "vaultDesktopResponseAction": "서명된 QR 스캔",
   "vaultDesktopResponseHint": "스캔이 끝날 때까지 휴대폰 화면을 이 컴퓨터의 카메라에 비춰 주세요.",
   "vaultDesktopResponseTitle": "서명된 QR 스캔",
+  "vaultExistingHardwareAccount": "이미 {device} 기기로 연결한 계정이라 Vizor Vault로 다시 연결할 수 없어요.",
+  "vaultExistingSoftwareAccount": "이미 소프트웨어 계정으로 등록되어 있어 Vizor Vault로 다시 연결할 수 없어요.",
   "vaultFoundSeeBody": "잔액, 활동, 메시지",
   "vaultFoundSeeTitle": "Vizor에 보이는 정보",
   "vaultFoundSendBody": "보낼 때마다 Vizor Vault에서 승인해요",
