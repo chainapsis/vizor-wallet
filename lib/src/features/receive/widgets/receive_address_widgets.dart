@@ -874,24 +874,24 @@ class _ReceiveCopyAddressButtonState extends State<ReceiveCopyAddressButton> {
   @override
   Widget build(BuildContext context) {
     if (widget.compact) {
-      return AppButton(
-        // Paint the whole action slot even when the translated label is short.
-        expand: true,
-        variant: AppButtonVariant.primary,
-        height: 36,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-        constrainContent: true,
-        growWithContent: true,
-        onPressed: widget.enabled ? widget.onTap : null,
-        leading: AppIcon(
-          widget.type == ReceiveAddressType.shielded
-              ? AppIcons.shieldKeyhole
-              : widget.quantumSafe
-              ? AppIcons.postQuantum
-              : AppIcons.transparentBalance,
-          size: 16,
+      // Hug the label; constrainContent alone would fill the row.
+      return IntrinsicWidth(
+        child: AppButton(
+          size: AppButtonSize.mediumLarge,
+          iconGap: 0,
+          constrainContent: true,
+          growWithContent: true,
+          onPressed: widget.enabled ? widget.onTap : null,
+          leading: AppIcon(
+            widget.type == ReceiveAddressType.shielded
+                ? AppIcons.shieldKeyhole
+                : widget.quantumSafe
+                ? AppIcons.postQuantum
+                : AppIcons.transparentBalance,
+            size: 16,
+          ),
+          child: Text(widget.label, textAlign: TextAlign.center),
         ),
-        child: Text(widget.label),
       );
     }
     final colors = context.colors;

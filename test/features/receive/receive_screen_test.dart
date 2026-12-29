@@ -455,7 +455,63 @@ void main() {
     expect(copy, findsNothing);
   });
 
-  testWidgets('Keystone aligns Share with Copy across address tabs', (
+  for (final (name, bootstrap) in [
+    ('software', null),
+    ('Ledger', _ledgerBootstrap),
+    ('Keystone', _hardwareBootstrap),
+  ]) {
+    for (final quantumSafe in [false, true]) {
+      testWidgets('Copy hugs its label for $name, quantumSafe=$quantumSafe', (
+        tester,
+      ) async {
+        await loadAppTestFonts();
+        await tester.binding.setSurfaceSize(const Size(1080, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          _receiveHarness(
+            bootstrap: bootstrap,
+            extraOverrides: [
+              postQuantumActiveProvider.overrideWithValue(quantumSafe),
+              quantumSafeReceiveAvailableProvider.overrideWithValue(
+                quantumSafe,
+              ),
+            ],
+          ),
+        );
+        await tester.pump();
+        // The border animates in as the loaded address enables the button.
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final copy = find.byKey(const ValueKey('receive_copy_address_button'));
+        final icon = tester.getRect(
+          find.descendant(of: copy, matching: find.byType(AppIcon)),
+        );
+        final label = tester.getRect(
+          find.descendant(
+            of: copy,
+            matching: find.text(testL10n.commonCopyAddress),
+          ),
+        );
+        final pill = tester.getRect(copy);
+        // Figma: 12px side padding, a 16px icon and 4px around the label. The
+        // button also lays out its 1.5px border.
+        const side = AppSpacing.s + 1.5;
+        expect(pill.height, 36);
+        expect(icon.width, 16);
+        expect(icon.left - pill.left, moreOrLessEquals(side, epsilon: 0.1));
+        expect(
+          label.left - icon.right,
+          moreOrLessEquals(AppSpacing.xxs, epsilon: 0.1),
+        );
+        expect(
+          pill.right - label.right,
+          moreOrLessEquals(side + AppSpacing.xxs, epsilon: 0.1),
+        );
+      });
+    }
+  }
+
+  testWidgets('Keystone centers Share and Copy alike across address tabs', (
     tester,
   ) async {
     await loadAppTestFonts();
@@ -472,6 +528,8 @@ void main() {
       ),
     );
     await tester.pump();
+    // The border animates in as the loaded address enables the button.
+    await tester.pump(const Duration(milliseconds: 200));
     final copy = find.byKey(const ValueKey('receive_copy_address_button'));
     final bounds = tester.getRect(copy);
     expect(
@@ -489,8 +547,13 @@ void main() {
     final button = find.ancestor(of: label, matching: find.byType(AppButton));
     expect(label.hitTestable(), findsOneWidget);
 
-    expect(tester.getSize(button), bounds.size);
-    expect(tester.getRect(button), bounds);
+    // Share keeps its fixed slot; Copy hugs its label at the same center.
+    expect(tester.getSize(button), const Size(172, 36));
+    expect(bounds.width, lessThan(172));
+    expect(
+      tester.getCenter(button),
+      offsetMoreOrLessEquals(bounds.center, epsilon: 0.1),
+    );
     expect(
       find.byKey(const ValueKey('receive_key_help')).hitTestable(),
       findsOneWidget,

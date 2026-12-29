@@ -225,6 +225,18 @@ void main() {
     expect(find.byType(ReceiveAddressLine), findsNothing);
   }
 
+  // Desktop Copy hugs its label at the slot's center; mobile fills the slot.
+  void expectCopyInSlot(WidgetTester tester, Rect slot) {
+    final rect = tester.getRect(copy);
+    if (mobile) {
+      expect(rect, slot);
+      return;
+    }
+    expect(rect.center, offsetMoreOrLessEquals(slot.center, epsilon: 0.1));
+    expect(rect.height, slot.height);
+    expect(rect.width, lessThan(slot.width));
+  }
+
   Future<void> openCamera(WidgetTester tester) async {
     await tester.ensureVisible(open);
     await _settle(tester);
@@ -233,7 +245,7 @@ void main() {
   }
 
   for (final compact in [false, true]) {
-    testWidgets('Share becomes Copy in the same slot, compact=$compact', (
+    testWidgets('Share becomes Copy in the same place, compact=$compact', (
       tester,
     ) async {
       final boundary = await _pumpReceive(tester, compact: compact);
@@ -271,7 +283,7 @@ void main() {
       await _settle(tester);
       expect(scan, findsNothing);
       expect(copy.hitTestable(), findsOneWidget);
-      expect(tester.getRect(copy), slot);
+      expectCopyInSlot(tester, slot);
       expect(tester.widget<AppButton>(options).onPressed, isNotNull);
       expect(
         tester
@@ -570,7 +582,7 @@ void main() {
       await tester.tap(find.text('Legacy'));
       await _settle(tester);
       expect(scan, findsNothing);
-      expect(tester.getRect(copy), slot);
+      expectCopyInSlot(tester, slot);
       expect(
         tester
             .widget<ReceiveAddressLine>(find.byType(ReceiveAddressLine))

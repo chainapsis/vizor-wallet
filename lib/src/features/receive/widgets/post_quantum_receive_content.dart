@@ -241,7 +241,10 @@ class PostQuantumReceiveContent extends StatelessWidget {
       children: [
         Flexible(
           child: SizedBox(
-            width: hardware ? hardwareActionWidth : null,
+            // Desktop Copy hugs its label; setup actions keep a fixed slot.
+            width: hardware && (mobile || prompt != null || needsVaultKey)
+                ? hardwareActionWidth
+                : null,
             child: primary,
           ),
         ),
