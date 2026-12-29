@@ -9194,7 +9194,7 @@ mod tip_request_scope_tests {
             .await
             .unwrap();
         assert!(
-            matches!(failed, MigrationSubmission::BranchChanged(ref e) if e.contains("Check branch"))
+            matches!(failed, MigrationSubmission::BranchChanged(ref e) if e.contains("Check transaction before broadcast"))
         );
         let valid = v5_payment(consensus::BranchId::Nu8.into());
         let blocked = submit(&valid, || Err("cannot record attempt".into())).await;
