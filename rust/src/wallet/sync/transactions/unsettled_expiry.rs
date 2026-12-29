@@ -60,23 +60,25 @@ pub(crate) fn unsettled_public_statuses(
 
 /// The transactions whose expiry the private ledger cannot settle yet: they
 /// spend a transparent output of the wallet, and the ledger does not cover its
-/// address from their creation through their expiry height. Only that address
-/// counts, so one derived later does not reopen a settled transaction.
+/// address from the block that funded it through their expiry height. Recovery
+/// starts at the account's birthday, so nothing earlier is required. Only that
+/// address counts, so one derived later does not reopen a settled transaction.
 fn uncovered_private_spends(conn: &rusqlite::Connection) -> Result<HashSet<TxId>, String> {
     let read = || -> rusqlite::Result<HashSet<TxId>> {
         // Only an active ledger, not suspended, records its spends in history.
         let mut inputs = conn.prepare_cached(
-            "SELECT t.txid, MIN(IFNULL(t.target_height, t.min_observed_height),
-                                t.min_observed_height),
+            "SELECT t.txid, MAX(a.birthday_height, IFNULL(f.mined_height, 0)),
                     t.expiry_height, o.account_id, o.script,
-                    EXISTS (SELECT 1 FROM tpir_active_accounts a
-                            WHERE a.account_id = o.account_id)
-                    AND NOT EXISTS (SELECT 1 FROM tpir_quarantined_accounts a
-                                    WHERE a.account_id = o.account_id)
+                    EXISTS (SELECT 1 FROM tpir_active_accounts l
+                            WHERE l.account_id = o.account_id)
+                    AND NOT EXISTS (SELECT 1 FROM tpir_quarantined_accounts l
+                                    WHERE l.account_id = o.account_id)
              FROM tx_retrieval_queue q
              JOIN transactions t ON t.txid = q.txid
              JOIN transparent_received_output_spends s ON s.transaction_id = t.id_tx
              JOIN transparent_received_outputs o ON o.id = s.transparent_received_output_id
+             JOIN transactions f ON f.id_tx = o.transaction_id
+             JOIN accounts a ON a.id = o.account_id
              WHERE q.query_type = 0 AND t.mined_height IS NULL AND t.expiry_height > 0",
         )?;
         let mut coverage = conn.prepare_cached(

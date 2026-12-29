@@ -1048,7 +1048,9 @@ fn a_lookup_a_reply_queued_stays_held_on_new_handles_until_the_tip_changes() {
 fn a_tex_payment_past_expiry_is_pending_until_the_private_ledger_covers_it() {
     const FUNDING: u8 = 0xa2;
     const PAYMENT: u8 = 0xa1;
-    for mined in [true, false] {
+    // An upgrade sets the observation height of older local transactions to 0,
+    // which no coverage reaches.
+    for (mined, upgraded) in [(true, false), (false, false), (true, true), (false, true)] {
         let (mut st, account) = private_wallet();
         let sent_at = watch(&st, account).target.unwrap().height;
         let ephemeral = last_derived(&st, account, TransparentKeyScope::EPHEMERAL);
@@ -1070,8 +1072,13 @@ fn a_tex_payment_past_expiry_is_pending_until_the_private_ledger_covers_it() {
         conn.execute(
             "INSERT INTO transactions
                  (txid, created, expiry_height, target_height, min_observed_height, fee)
-             VALUES (?1, '2026-12-29 00:00:00', ?2, ?3, ?3, 10000)",
-            rusqlite::params![[PAYMENT; 32], u32::from(expiry), u32::from(sent_at) + 1],
+             VALUES (?1, '2026-12-29 00:00:00', ?2, ?3, ?4, 10000)",
+            rusqlite::params![
+                [PAYMENT; 32],
+                u32::from(expiry),
+                u32::from(sent_at) + 1,
+                if upgraded { 0 } else { u32::from(sent_at) + 1 },
+            ],
         )
         .unwrap();
         let payment = conn.last_insert_rowid();
@@ -1133,7 +1140,7 @@ fn a_tex_payment_past_expiry_is_pending_until_the_private_ledger_covers_it() {
         } else {
             (0, true)
         };
-        assert_eq!(shown(&st), settled);
+        assert_eq!(shown(&st), settled, "mined {mined}, upgraded {upgraded}");
 
         unsettle_with(&mut st, account, 0x62);
         assert_eq!(shown(&st), settled, "further addresses do not reopen it");
