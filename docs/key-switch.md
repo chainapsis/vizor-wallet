@@ -127,9 +127,10 @@ server see the requested block ranges for this transaction. **Cancel** stops
 the spend. The next transaction tries PIR again. Failed verification stops
 the spend without offering public recovery.
 
-A Sapling withdrawal or Orchard-only key switch only needs the Ironwood
-destination root. A combined switch uses both the frozen Orchard paths
-and the verified Ironwood paths in the same transaction.
+An Orchard-only key switch only needs the Ironwood destination root. A Sapling
+withdrawal needs neither, because it pays a transparent address. A combined
+switch uses both the frozen Orchard paths and the verified Ironwood paths in the
+same transaction.
 
 On Mainnet, Vizor uses the active **PIR endpoint** in Settings. It can check
 server availability even when **Private queries** is off. Public Testnet has

@@ -72,8 +72,8 @@ fn devnet_origin() -> &'static str {
     DEVNET
 }
 
-/// Sapling withdrawals and Orchard-only switches create Ironwood notes but
-/// spend none. They need just the destination root at the scanned tip.
+/// Orchard-only switches create Ironwood notes but spend none. They need just
+/// the destination root at the scanned tip.
 pub(super) async fn output_anchor(
     db: &WalletDatabase,
     channel: Channel,

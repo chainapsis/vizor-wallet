@@ -95,19 +95,26 @@ notes.
 
 ## After NU9
 
-From NU9 on, Sapling funds leave with another kind of transaction, a recovery.
-Its proof shows that the notes come from the wallet's seed, which a quantum
-computer cannot forge. The screens and the banner stay the same. What differs:
+From NU9 on, Sapling funds leave with another kind of transaction, a
+withdrawal. Its proof shows that the notes come from the wallet's seed, which a
+quantum computer cannot forge. The screens and the banner stay the same. What
+differs:
 
-- It pays the account's [new keys](key-switch.md), so these funds need no key
-  switch afterwards.
-- It takes one or two notes and costs 0.00128 ZEC. The two oldest go first, or
+- It can only pay a transparent address, so it pays the account's own
+  Quantum-Safe address. The funds then count in the Post-quantum vault balance,
+  and reach Ironwood with an ordinary withdrawal from the vault. Vizor doesn't
+  make that second move by itself yet.
+- Vault funds are not found while Private queries is on, so moved funds only
+  show once it is off.
+- The activity list shows it as a vault deposit from Sapling, with the source
+  pool `sapling`.
+- It takes one or two notes and costs 0.00056 ZEC. The two oldest go first, or
   the two largest if the oldest two don't cover the fee. Ten notes take five
   transactions.
 - It needs no Sapling parameters, so nothing is downloaded.
 - It is built on the wallet's newest block, and the wallet must be synced to it.
   If a block arrives first, Vizor starts again. Proving holds the wallet write
-  lock. On a Mac the whole move took 9 to 13 seconds.
+  lock. On a Mac Studio the whole move took under 2 seconds.
 - It expires after 20 blocks.
 - Only a software account can make it, because the proof needs the seed. A Vizor
   Vault account can't move Sapling funds from then on, and Home names the amount

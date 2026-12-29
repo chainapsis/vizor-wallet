@@ -25,7 +25,7 @@ const ON_A_NODE: &[Part] = &[
     Part {
         name: "Node",
         real: true,
-        detail: "A Zakura node with the draft key switch rules, on a new Regtest chain. It verifies and mines every transaction, refuses the attacks, and keeps the rehashed note trees, whose root the wallet compares with its own after each block.",
+        detail: "A Zakura node on a new Regtest chain. It verifies and mines every transaction, refuses the attacks, and keeps the rehashed note trees, whose root the wallet compares with its own after each block.",
     },
     Part {
         name: "Starting funds",
@@ -68,7 +68,7 @@ const PARTS: &[Part] = &[
     Part {
         name: "Payment JoinSplit ZKP",
         real: true,
-        detail: "BonsaiJoinSplitKey from zakura-core/common at its pinned digests. Every wallet uses it. It takes a Bonsai signature over SigHash from the key that the spent notes' addresses commit to.",
+        detail: "BonsaiJoinSplitKey from zakura-core/common at its pinned digests. Every wallet uses it. It takes a Bonsai signature over SigHash and the range of inputs it covers, from the key that the spent notes' addresses commit to.",
     },
     Part {
         name: "Hinoki prover and verifier",
@@ -93,7 +93,7 @@ const PARTS: &[Part] = &[
     Part {
         name: "Transaction format and SigHash",
         real: true,
-        detail: "v7 transactions (ZIP 248) with a fee bundle, a JoinSplit bundle and, for old Orchard notes, a bundle for those, their txid and the variant 0 SigHash, which the device computes itself. They are what the draft Zakura node reads: NU9's branch id, and the fee it asks for. No spec defines the last two bundles yet, so their types and variants (4, 4) and (3, 4), encodings, digests and flags byte are working values.",
+        detail: "v7 transactions (ZIP 248) with a fee bundle, a JoinSplit bundle and, for old Orchard notes, a bundle for those, their txid and the variant 0 SigHash, which the device computes itself. They are what Zakura's main branch reads: NU9's branch id, and the fee it asks for. No spec defines the last two bundles yet, so their types and variants (4, 1) and (3, 1), encodings, digests and flags byte are working values.",
     },
     Part {
         name: "Note encryption",
