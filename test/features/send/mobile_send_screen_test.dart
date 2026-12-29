@@ -375,6 +375,18 @@ class _FundingSyncNotifier extends _FakeSyncNotifier {
     );
   }
 
+  void setOldKeys(int zatoshi) {
+    state = AsyncData(
+      state.requireValue.copyWith(
+        oldKeys: OldKeysBalance(
+          spendable: BigInt.from(zatoshi),
+          pending: BigInt.zero,
+          switched: true,
+        ),
+      ),
+    );
+  }
+
   void setPqBalance(BigInt value) {
     state = AsyncData(
       state.requireValue.copyWith(
@@ -5894,6 +5906,25 @@ void main() {
       ),
       edit,
     );
+  });
+
+  testWidgets('funds at old keys ask for the migration, not for more ZEC', (
+    tester,
+  ) async {
+    final sync = _FundingSyncNotifier();
+    await tester.pumpWidget(_app(syncNotifier: () => sync));
+    await tester.pumpAndSettle();
+    sync.setOldKeys(2324600000);
+    await _toAmountStep(tester, _shieldedAddress);
+
+    // 9 ZEC > the 5 ZEC spendable fixture.
+    await _enterAmount(tester, '9');
+    expect(find.text(testL10n.sendMigrateOldKeysFirst), findsOneWidget);
+    expect(find.text('Not enough ZEC'), findsNothing);
+
+    await _enterAmount(tester, '1.5');
+    expect(find.text(testL10n.sendMigrateOldKeysFirst), findsNothing);
+    expect(find.text('Review & finish'), findsOneWidget);
   });
 
   testWidgets('the amount step enforces the spendable balance', (tester) async {

@@ -133,9 +133,18 @@ pub(super) const HAS_SWITCHED: &str = "SELECT EXISTS(
     WHERE accounts.uuid = ?1 AND rn.switched_recipient IS NOT NULL
 )";
 
-/// Whether the account has received funds at its new addresses. Its payments then spend
-/// only those, and what is left at old addresses needs a key switch.
-pub(super) fn has_switched(
+/// Whether payments spend only funds at new addresses. From NU9 on nodes refuse any other
+/// payment, so what is left at old addresses needs a key switch first.
+pub(super) fn pays_from_new_keys(db_path: &str, network: WalletNetwork) -> Result<bool, String> {
+    if network.activation_height(NetworkUpgrade::Nu9).is_none() {
+        return Ok(false);
+    }
+    let db = open_wallet_db_for_read(db_path, network)?;
+    Ok(target_height(&db, network)?.is_some())
+}
+
+/// Whether the account has received funds at its new addresses.
+fn has_switched(
     db_path: &str,
     network: WalletNetwork,
     account: AccountUuid,
@@ -374,12 +383,15 @@ fn recipient(network: WalletNetwork, address: &str) -> Result<orchard::Address, 
         Address::Unified(address) => address.orchard().copied(),
         _ => None,
     };
-    receiver.ok_or_else(|| {
-        WalletFailure::coded(
-            FailureCode::NewKeysNeedShieldedRecipient,
-            "New keys can only pay an address with an Ironwood receiver",
-        )
-    })
+    receiver.ok_or_else(shielded_recipient_only)
+}
+
+/// Why an address without an Ironwood receiver can't be paid from new keys.
+pub(super) fn shielded_recipient_only() -> WalletFailure {
+    WalletFailure::coded(
+        FailureCode::NewKeysNeedShieldedRecipient,
+        "New keys can only pay an address with an Ironwood receiver",
+    )
 }
 
 /// Reserves notes at new addresses that pay `amount_zatoshi`, for `execute_proposal`.

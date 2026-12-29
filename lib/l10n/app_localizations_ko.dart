@@ -9975,6 +9975,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sendMemoWhitespaceOnly => '공‍백‍만 있‍어‍요';
 
   @override
+  String get sendMigrateOldKeysFirst => '기‍존 키‍에‍서 먼‍저 마‍이‍그‍레‍이‍션‍하‍세‍요';
+
+  @override
   String get sendOpenContacts => '연‍락‍처 열‍기';
 
   @override

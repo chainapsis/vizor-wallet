@@ -2725,6 +2725,7 @@
   "sendMemoSheetAdd": "添加备注",
   "sendMemoShieldedOnly": "仅隐私地址支持留言",
   "sendMemoWhitespaceOnly": "仅含空白字符",
+  "sendMigrateOldKeysFirst": "请先从旧密钥迁移",
   "sendOpenContacts": "打开联系人",
   "sendPasteAction": "粘贴",
   "sendPaymentRequestAmountNotSpecified": "未指定金额",

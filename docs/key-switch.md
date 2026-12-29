@@ -17,7 +17,8 @@ This is a draft. NU9 runs on test networks only, and its formats still change.
 3. **Activity** shows one row for it, and the balance drops by the fee.
 4. **Receive** shows a new address once nothing is left at the old ones. The
    old address keeps working.
-5. **Send** works as before. It spends the new keys' funds.
+5. **Send** spends the new keys' funds only. An amount that needs funds at the
+   old ones asks the user to migrate those first.
 6. **A late payment to an old address** raises the balance and brings the
    banner back with that amount.
 
@@ -58,13 +59,13 @@ it did before.
 | Transaction | Spends |
 | --- | --- |
 | Key switch | Notes at old addresses: Ironwood, and Orchard from before that pool closed |
-| Send from an account that has switched | Notes at new addresses, at most 15 |
-| Send from an account that has not switched | Ironwood notes at old addresses, until the cutover |
+| Send | Notes at new addresses, at most 15. Before NU9, Ironwood notes at old addresses |
 | Sapling move after NU9 | Sapling notes, see [Sapling migration](sapling-migration.md#after-nu9) |
 
-An account has switched once it received something at a new address. Funds at
-old addresses then count in the balance and not in what it can spend. The
-banner names them. New keys can pay only addresses with an Ironwood receiver.
+From NU9 on, funds at old addresses count in the balance and not in what the
+account can spend. The banner names them. New keys can pay only addresses with
+an Ironwood receiver, so shielded funds can't go to the vault either. A Gift
+Card holds its funds at an old address, so it can't be redeemed from NU9 on yet.
 
 A key switch takes up to three groups of ten notes, one or two of them Ironwood
 and the rest Orchard. A payment takes up to 15 notes. Both stay under the

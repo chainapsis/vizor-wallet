@@ -1447,7 +1447,7 @@ enum SendRequest<'a> {
 
 impl<'a> SendRequest<'a> {
     /// The payment to make from the account's new keys: the account, recipient, amount and
-    /// memo. `None` if the account has not switched to them.
+    /// memo. `None` before NU9.
     fn from_new_keys(
         self,
         db_path: &str,
@@ -1455,7 +1455,7 @@ impl<'a> SendRequest<'a> {
         account_uuid: &str,
     ) -> Result<Option<(AccountUuid, &'a str, u64, Option<&'a str>)>, String> {
         let account = parse_account_uuid(account_uuid)?;
-        if !super::key_switch::has_switched(db_path, network, account)? {
+        if !super::key_switch::pays_from_new_keys(db_path, network)? {
             return Ok(None);
         }
         match self {
@@ -1655,7 +1655,7 @@ pub(crate) fn estimate_send_max_for_purpose(
     purpose: SendPurpose,
 ) -> Result<SendMaxEstimateResult, WalletFailure> {
     let account_id = parse_account_uuid(account_uuid)?;
-    if super::key_switch::has_switched(db_path, network, account_id)? {
+    if super::key_switch::pays_from_new_keys(db_path, network)? {
         return super::key_switch::estimate_largest_payment(
             db_path, network, account_id, to_address,
         );

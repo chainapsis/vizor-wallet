@@ -210,10 +210,12 @@ enum PoolCrossing {
 
   /// Whether [sync]'s account holds funds in a closing pool. Its shown balance
   /// can be zero then, but it is not a wallet waiting for its first ZEC.
-  static bool holdsFunds(SyncState sync) => values.any(
-    (crossing) =>
-        crossing.spendable(sync) + crossing.pending(sync) > BigInt.zero,
-  );
+  static bool holdsFunds(SyncState sync) =>
+      values.any((crossing) => crossing.holdsFundsIn(sync));
+
+  /// Whether [sync]'s account holds funds that this crossing moves.
+  bool holdsFundsIn(SyncState sync) =>
+      spendable(sync) + pending(sync) > BigInt.zero;
 
   /// Whether [transaction] is one of this crossing's moves. From NU9 on, a move out of
   /// Sapling is a vault deposit.

@@ -16523,6 +16523,12 @@ abstract class AppLocalizations {
   /// **'Whitespace only'**
   String get sendMemoWhitespaceOnly;
 
+  /// Shown on Send in place of a shortfall after the NU9 network upgrade, when the account's old keys still hold funds, which can't be sent from there. Home has the migration. On mobile this is a button label, so keep it short. Uses the words of poolMigrationBannerTitle and keySwitchFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'Migrate from old keys first'**
+  String get sendMigrateOldKeysFirst;
+
   /// Accessibility label of the control that opens the contact picker.
   ///
   /// In en, this message translates to:

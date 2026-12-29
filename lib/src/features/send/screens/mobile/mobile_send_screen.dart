@@ -60,6 +60,7 @@ import '../../../address_book/providers/address_book_provider.dart';
 import '../../../address_book/widgets/contact_name_inline.dart';
 import '../../../address_book/widgets/mobile_recipient_list.dart';
 import '../../../../providers/payment_request_flow_provider.dart';
+import '../../../migration/models/pool_crossing.dart';
 import '../../../migration/providers/ironwood_migration_announcement_provider.dart';
 import '../../../donation/donation_config.dart';
 import '../../../donation/widgets/donation_views.dart';
@@ -113,6 +114,7 @@ final _mobileSendSpendableStateProvider = Provider.autoDispose
         BigInt balance,
         SpendableBalanceFreshness freshness,
         (BigInt, BigInt?)? pools,
+        bool holdsOldKeyFunds,
       }),
       String?
     >((ref, accountUuid) {
@@ -131,6 +133,7 @@ final _mobileSendSpendableStateProvider = Provider.autoDispose
         pools: ref.watch(postQuantumActiveProvider)
             ? (sync.displayIronwoodBalance, sync.displayQuantumSafeBalance)
             : null,
+        holdsOldKeyFunds: PoolCrossing.oldKeysToNewKeys.holdsFundsIn(sync),
       );
     });
 
@@ -877,7 +880,17 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
 
   String get _notEnoughZecText => _fromVault
       ? context.l10n.sendQuantumSafeInsufficient
+      : _needsKeySwitch
+      ? context.l10n.sendMigrateOldKeysFirst
       : context.l10n.commonNotEnoughZec;
+
+  /// Whether some of the balance needs a key switch before it can be sent.
+  bool get _needsKeySwitch =>
+      !_transparentDeposit &&
+      _funding == SendFunding.shielded &&
+      ref
+          .read(_mobileSendSpendableStateProvider(_activeAccountUuid))
+          .holdsOldKeyFunds;
 
   HardwareSignerKind? get _activeHardwareSignerKind {
     final uuid = ref.read(accountProvider).value?.activeAccountUuid;

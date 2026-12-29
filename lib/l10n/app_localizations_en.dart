@@ -10226,6 +10226,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendMemoWhitespaceOnly => 'Whitespace only';
 
   @override
+  String get sendMigrateOldKeysFirst => 'Migrate from old keys first';
+
+  @override
   String get sendOpenContacts => 'Open contacts';
 
   @override

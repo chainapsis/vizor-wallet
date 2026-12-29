@@ -169,6 +169,15 @@ pub(super) fn quote_vault_max(
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
 
+/// Refuses to pay a Quantum-Safe address from shielded funds from NU9 on, when nodes no longer
+/// take the Ironwood actions that this module builds. Funds at new keys can't pay one yet either.
+fn refuse_after_nu9(height: BlockHeight) -> Result<(), WalletFailure> {
+    if bonsai_network().is_nu_active(NetworkUpgrade::Nu9, height) {
+        return Err(super::super::key_switch::shielded_recipient_only());
+    }
+    Ok(())
+}
+
 /// Returns the number of notes and the best payment they fund, largest notes first.
 fn quote_payment(
     path: &str,
@@ -188,6 +197,7 @@ fn quote_payment(
     if !matches!(recipient, Destination::PqTransparent(_)) {
         return Err("Ironwood funding requires a Quantum-Safe recipient".into());
     }
+    refuse_after_nu9(height)?;
     // Only Ironwood notes fund this quote. Proposals still require a current
     // PQ index before checking ownership and reserving any inputs.
     if keys::get_verified_vault_signing_account(path, bonsai_network(), uuid)?.is_none() {
@@ -273,6 +283,7 @@ pub(crate) fn propose(
             account(&db, id)?;
         }
         let height = target(&db)?;
+        refuse_after_nu9(height)?;
         require_index(path, id, height)?;
         let recipient = destination(&db, id, to, height)?;
         let owned = owned(path, &db, id, &recipient)?;

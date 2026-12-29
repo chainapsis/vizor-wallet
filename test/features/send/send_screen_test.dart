@@ -95,6 +95,37 @@ void main() {
     expect(sync.discoveryRequests, isNot(contains(true)));
   });
 
+  testWidgets('Funds at old keys ask for the migration, not for more ZEC', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    final sync = _FakeSyncNotifier(
+      spendableBalance: BigInt.from(5000000),
+      displaySpendableBalance: BigInt.from(5000000),
+      ironwoodBalance: BigInt.from(2329600000),
+      displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+      transparentBalance: BigInt.zero,
+    );
+    await tester.pumpWidget(_sendHarness(syncNotifier: sync));
+    await tester.pumpAndSettle();
+    sync.setOldKeys(2324600000);
+    await tester.enterText(_editableIn('send_address_field'), _shieldedAddress);
+    await tester.enterText(_editableIn('send_amount_field'), '1');
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.sendMigrateOldKeysFirst), findsOneWidget);
+    expect(find.text('Insufficient shielded balance'), findsNothing);
+
+    // What the new keys hold can still be sent.
+    await tester.enterText(_editableIn('send_amount_field'), '0.01');
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.sendMigrateOldKeysFirst), findsNothing);
+
+    sync.setOldKeys(0);
+    await tester.enterText(_editableIn('send_amount_field'), '1');
+    await tester.pumpAndSettle();
+    expect(find.text('Insufficient shielded balance'), findsOneWidget);
+  });
+
   for (final ledger in [false, true]) {
     testWidgets(
       'Vault Send uses PQ only for direct, opted-in and native TEX payments (Ledger=$ledger)',
@@ -2910,6 +2941,18 @@ class _FakeSyncNotifier extends SyncNotifier {
         displayIronwoodBalance: notes,
         spendableBalance: notes,
         displaySpendableBalance: notes,
+      ),
+    );
+  }
+
+  void setOldKeys(int zatoshi) {
+    state = AsyncData(
+      state.requireValue.copyWith(
+        oldKeys: OldKeysBalance(
+          spendable: BigInt.from(zatoshi),
+          pending: BigInt.zero,
+          switched: true,
+        ),
       ),
     );
   }

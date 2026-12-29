@@ -9355,6 +9355,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendMemoWhitespaceOnly => '仅含空白字符';
 
   @override
+  String get sendMigrateOldKeysFirst => '请先从旧密钥迁移';
+
+  @override
   String get sendOpenContacts => '打开联系人';
 
   @override

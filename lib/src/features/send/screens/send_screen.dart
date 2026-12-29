@@ -48,6 +48,7 @@ import '../../quantum_safe/post_quantum_native.dart' as rust_sync;
 import '../../address_book/models/address_book_contact.dart';
 import '../../address_book/providers/address_book_provider.dart';
 import '../../address_book/widgets/address_book_contact_picker_modal.dart';
+import '../../migration/models/pool_crossing.dart';
 import '../../migration/providers/ironwood_migration_announcement_provider.dart';
 import '../models/send_prefill_args.dart';
 import '../models/send_scan_result.dart';
@@ -133,6 +134,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
           ? (sync.displayIronwoodBalance, sync.displayQuantumSafeBalance)
           : null,
       hasDisplayBalance: sync.hasDisplayBalance,
+      holdsOldKeyFunds: PoolCrossing.oldKeysToNewKeys.holdsFundsIn(sync),
       isUsingCompletedSpendableSnapshot: isUsingCompletedSpendableSnapshot,
       prefill: prefill,
     );
@@ -148,6 +150,7 @@ class _SendComposeBody extends ConsumerStatefulWidget {
     required this.displaySpendableBalance,
     required this.poolBalances,
     required this.hasDisplayBalance,
+    required this.holdsOldKeyFunds,
     required this.isUsingCompletedSpendableSnapshot,
     this.prefill,
   });
@@ -160,6 +163,9 @@ class _SendComposeBody extends ConsumerStatefulWidget {
 
   /// Whether a balance has been read; an unread one is not shown as zero.
   final bool hasDisplayBalance;
+
+  /// Whether some of the balance needs a key switch before it can be sent.
+  final bool holdsOldKeyFunds;
   final bool isUsingCompletedSpendableSnapshot;
   final SendPrefillArgs? prefill;
 
@@ -852,31 +858,44 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     SendFunding.vault => widget.poolBalances?.$2 ?? BigInt.zero,
   };
 
+  bool get _needsKeySwitch =>
+      _funding == SendFunding.shielded && widget.holdsOldKeyFunds;
+
   String get _insufficientBalanceText =>
       _fromVault && widget.poolBalances?.$2 == null
       ? context.l10n.sendFinishingSync
       : _fromVault
       ? context.l10n.sendQuantumSafeInsufficient
+      : _needsKeySwitch
+      ? context.l10n.sendMigrateOldKeysFirst
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceTex
       : context.l10n.sendInsufficientBalanceShielded;
   String get _insufficientBalanceToCoverFeeText => _fromVault
       ? context.l10n.sendQuantumSafeInsufficient
+      : _needsKeySwitch
+      ? context.l10n.sendMigrateOldKeysFirst
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceToCoverFeeTex
       : context.l10n.sendInsufficientBalanceToCoverFeeShielded;
   String get _insufficientBalanceIncludingFeeText => _fromVault
       ? context.l10n.sendQuantumSafeInsufficient
+      : _needsKeySwitch
+      ? context.l10n.sendMigrateOldKeysFirst
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceIncludingFeeTex
       : context.l10n.sendInsufficientBalanceIncludingFeeShielded;
   String _insufficientBalanceWithFeeText(String feeText) => _fromVault
       ? context.l10n.sendQuantumSafeInsufficient
+      : _needsKeySwitch
+      ? context.l10n.sendMigrateOldKeysFirst
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceWithFeeTex(feeText)
       : context.l10n.sendInsufficientBalanceWithFeeShielded(feeText);
   String get _insufficientBalanceSentenceText => _fromVault
       ? context.l10n.sendQuantumSafeInsufficient
+      : _needsKeySwitch
+      ? context.l10n.sendMigrateOldKeysFirst
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceSentenceTex
       : context.l10n.sendInsufficientBalanceSentenceShielded;

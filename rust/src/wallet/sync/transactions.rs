@@ -494,9 +494,8 @@ fn read_wallet_balances_with_pending(
                         [target_id.expose_uuid()],
                         |row| row.get(0),
                     )?;
-                    let spends = if switched { new_ironwood } else { old_ironwood };
                     let old = orchard.plus(old_ironwood);
-                    balance.spendable = spends.spendable;
+                    balance.spendable = new_ironwood.spendable;
                     balance.old_keys = Some(OldKeysBalance {
                         spendable: old.spendable,
                         pending: old.change + old.pending,

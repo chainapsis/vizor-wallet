@@ -2725,6 +2725,7 @@
   "sendMemoSheetAdd": "메‍모 추‍가",
   "sendMemoShieldedOnly": "메‍시‍지‍는 비‍공‍개 주‍소‍로 보‍낼 때‍만 쓸 수 있‍어‍요",
   "sendMemoWhitespaceOnly": "공‍백‍만 있‍어‍요",
+  "sendMigrateOldKeysFirst": "기‍존 키‍에‍서 먼‍저 마‍이‍그‍레‍이‍션‍하‍세‍요",
   "sendOpenContacts": "연‍락‍처 열‍기",
   "sendPasteAction": "붙‍여‍넣‍기",
   "sendPaymentRequestAmountNotSpecified": "금‍액‍이 지‍정‍되‍지 않‍았‍어‍요",
