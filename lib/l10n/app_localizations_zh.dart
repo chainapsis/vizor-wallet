@@ -8729,6 +8729,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendAvailableReceivedRow => '刚刚收到';
 
   @override
+  String get sendAvailableReservedDetail => '用于处理中的交易';
+
+  @override
+  String get sendAvailableReservedFootnote => '如果交易取消或过期，预留资金将重新可用。';
+
+  @override
+  String get sendAvailableReservedRow => '已预留资金';
+
+  @override
   String get sendAvailableTitle => '现在可用';
 
   @override
@@ -9785,6 +9794,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String sendWaitingMoreInUnderMinute(String amount) {
     return '+$amount，1 分钟内';
+  }
+
+  @override
+  String sendWaitingReserved(String amount) {
+    return '$amount 已预留';
   }
 
   @override

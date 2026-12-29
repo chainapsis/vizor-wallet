@@ -59,8 +59,9 @@ String availableInLabel(AppLocalizations l10n, AvailableIn wait) =>
         wait.maxMinutes.toString(),
       );
 
-/// Funds from the selected source the account holds that wait only on confirmations, split
-/// by cause. A cause has a wait exactly when it has an amount.
+/// Funds from the selected source the account holds that cannot be spent yet:
+/// confirming outputs (split by cause) and notes reserved by pending proposals.
+/// A confirming cause has a wait exactly when it has an amount.
 class SpendableWait {
   SpendableWait({
     required this.availableNow,
@@ -68,9 +69,11 @@ class SpendableWait {
     required this.receivedWaiting,
     this.changeWait,
     this.receivedWait,
+    BigInt? reserved,
     List<SpendableArrival>? arrivals,
   }) : assert(changeWaiting > BigInt.zero == (changeWait != null)),
        assert(receivedWaiting > BigInt.zero == (receivedWait != null)),
+       reserved = reserved ?? BigInt.zero,
        arrivals =
            arrivals ??
            [
@@ -91,6 +94,9 @@ class SpendableWait {
   /// Funds received from others, short of their confirmations.
   final BigInt receivedWaiting;
 
+  /// Notes locked by an active proposal or unconfirmed broadcast hold.
+  final BigInt reserved;
+
   /// When all of [changeWaiting] is spendable.
   final AvailableIn? changeWait;
 
@@ -102,9 +108,10 @@ class SpendableWait {
   final List<SpendableArrival> arrivals;
 
   BigInt get waiting => changeWaiting + receivedWaiting;
-  BigInt get total => availableNow + waiting;
+  BigInt get total => availableNow + waiting + reserved;
 
-  bool get hasWait => waiting > BigInt.zero;
+  bool get hasReserved => reserved > BigInt.zero;
+  bool get hasWait => waiting > BigInt.zero || hasReserved;
 
   /// When all of [waiting] is spendable.
   AvailableIn? get wait {
@@ -119,7 +126,7 @@ class SpendableWait {
   /// [kSpendableWaitFeeReserve] is then held back for it.
   AvailableIn? waitFor(BigInt amount, {bool includesFee = true}) {
     final needed = includesFee ? amount : amount + kSpendableWaitFeeReserve;
-    if (needed <= availableNow || needed > total) return null;
+    if (needed <= availableNow || needed > availableNow + waiting) return null;
     final ordered = [...arrivals]..sort((a, b) => a.wait.compareTo(b.wait));
     var covered = availableNow;
     for (final (:wait, :value) in ordered) {
@@ -135,6 +142,7 @@ class SpendableWait {
       other.availableNow == availableNow &&
       other.changeWaiting == changeWaiting &&
       other.receivedWaiting == receivedWaiting &&
+      other.reserved == reserved &&
       other.changeWait == changeWait &&
       other.receivedWait == receivedWait &&
       listEquals(other.arrivals, arrivals);
@@ -144,6 +152,7 @@ class SpendableWait {
     availableNow,
     changeWaiting,
     receivedWaiting,
+    reserved,
     changeWait,
     receivedWait,
     Object.hashAll(arrivals),
@@ -206,6 +215,7 @@ SpendableWait spendableWaitOf({
   required PendingSpendable pending,
   required int scannedHeight,
   required BlockSpacing spacing,
+  BigInt? reserved,
 }) {
   final height = math.max(scannedHeight, pending.tipHeight);
   var changeWaiting = BigInt.zero;
@@ -230,6 +240,7 @@ SpendableWait spendableWaitOf({
     availableNow: availableNow,
     changeWaiting: changeWaiting,
     receivedWaiting: receivedWaiting,
+    reserved: reserved,
     changeWait: changeWaiting == BigInt.zero
         ? null
         : _waitForBlocks(changeBlocks, height, spacing),

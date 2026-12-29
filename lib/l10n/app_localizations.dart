@@ -15452,6 +15452,24 @@ abstract class AppLocalizations {
   /// **'Just received'**
   String get sendAvailableReceivedRow;
 
+  /// Subtitle under the Reserved row in the Available now sheet (mobile) and popover (desktop) on Send: explains why reserved notes cannot be spent right now.
+  ///
+  /// In en, this message translates to:
+  /// **'Held for a pending transaction'**
+  String get sendAvailableReservedDetail;
+
+  /// Footnote of the Available now sheet (mobile) and popover (desktop) on Send when only reserved funds are held and none are waiting on confirmations.
+  ///
+  /// In en, this message translates to:
+  /// **'Reserved funds unlock if the transaction is cancelled or expires.'**
+  String get sendAvailableReservedFootnote;
+
+  /// Row label in the Available now sheet (mobile) and popover (desktop) on Send: notes locked by an active proposal or unconfirmed broadcast hold.
+  ///
+  /// In en, this message translates to:
+  /// **'Reserved'**
+  String get sendAvailableReservedRow;
+
   /// Heading above the spendable amount in the sheet (mobile) and popover (desktop) that Send opens to show which funds cannot be spent yet.
   ///
   /// In en, this message translates to:
@@ -17302,6 +17320,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'+{amount} in under 1 min'**
   String sendWaitingMoreInUnderMinute(String amount);
+
+  /// Line under the spendable balance on the mobile send amount step when funds are reserved by a pending transaction and none are waiting on confirmations. Opens the Available now sheet. Keep it short; it shares a row with the Max button.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} reserved'**
+  String sendWaitingReserved(String amount);
 
   /// [security] Error shown when the selected account changed while a passcode-protected secret screen was open.
   ///
