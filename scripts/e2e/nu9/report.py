@@ -4,14 +4,11 @@ import re
 from html import escape
 from pathlib import Path
 
-FLOWS = {
-    "Sapling": "Sapling withdrawal",
-    "Orchard": "Orchard key switch",
-    "Ironwood": "Ironwood key switch",
-    "Shield": "Shield the withdrawal coin",
-    "Unshield": "Unshield to a new PQ transparent receiver",
-}
+from invariants import FLOWS, PARENTS, complete, expected
+
 RULES = {
+    "SpendOrchard": "Spend both Ironwood notes received from the Orchard key switch and recover the proceeds in a fresh account.",
+    "SpendIronwood": "Spend both notes received from the Ironwood key switch and recover the proceeds in a different fresh account.",
     "Sapling": "Both original Sapling notes pay the expected PQ transparent receiver, less the fee.",
     "Orchard": "Both original Orchard notes move to two restored Ironwood notes under the new key.",
     "Ironwood": "Both legacy Ironwood notes move to two restored notes under the new key.",
@@ -43,9 +40,15 @@ def evidence(row):
 
 
 def verdict(row):
-    if row.get("error"):
+    if row.get("error") or False in row.get("checks", {}).values():
         return "failed"
-    if row.get("passed") and all(evidence(row)):
+    flow = row.get("signed", {}).get("flow")
+    if (
+        flow in FLOWS
+        and row.get("passed")
+        and all(evidence(row))
+        and complete(flow, row)
+    ):
         return "passed"
     return "pending" if row else "untested"
 
@@ -54,6 +57,22 @@ def transaction_link(txid):
     if not re.fullmatch("[0-9a-f]{64}", txid):
         raise ValueError("Invalid transaction ID")
     return f'<a href="{LAB}/tx/{txid}">{txid[:9]}…{txid[-7:]} ↗</a>'
+
+
+def checklist(flow, row):
+    checks = row.get("checks", {})
+    items = []
+    for key, label in expected(flow).items():
+        result = checks.get(key)
+        state = (
+            "passed" if result is True else "failed" if result is False else "untested"
+        )
+        name = "Not run" if state == "untested" else state
+        items.append(
+            f'<li><span>{escape(label)}</span><span class="pill {state}">{name}</span></li>'
+        )
+    n = sum(checks.get(k) is True for k in expected(flow))
+    return f'<div class="checks"><h3>Invariants · {n} of {len(items)} passed</h3><ul>{"".join(items)}</ul></div>'
 
 
 def flow_row(index, flow, row):
@@ -80,6 +99,9 @@ def flow_row(index, flow, row):
             f"<dt>Outputs</dt><dd>{outputs}</dd></dl>"
         )
         details = f"<p>Transaction {transaction_link(signed['id'])}</p>"
+    if flow in PARENTS:
+        parent = PARENTS[flow]
+        details += f'<p>Spends <a href="#{parent}">{FLOWS[parent]}</a></p>'
     if mined:
         height = int(mined["height"])
         details += (
@@ -98,13 +120,18 @@ def flow_row(index, flow, row):
         (
             f'<article id="{flow}"><div><small>FLOW {index:02}</small>'
             f"<h3>{FLOWS[flow]}</h3><p>{RULES[flow]}</p>{amounts}</div>"
-            f"<div>{badge(status)}{details}</div></article>"
+            f"<div>{badge(status)}{details}</div>{checklist(flow, row)}</article>"
         ),
     )
 
 
 def render(run):
     rows = run["rows"]
+    observations = [
+        rows.get(flow, {}).get("checks", {}).get(key)
+        for flow in ("check", *FLOWS)
+        for key in expected(flow)
+    ]
     results = [verdict(rows.get(flow, {})) for flow in FLOWS]
     count = results.count("passed")
     check = rows.get("check", {})
@@ -118,12 +145,16 @@ def render(run):
     state = (
         "failed"
         if "failed" in results or check.get("error")
-        else ("passed" if count == len(FLOWS) and check.get("passed") else "pending")
+        else (
+            "passed"
+            if count == len(FLOWS) and complete("check", check) and check.get("passed")
+            else "pending"
+        )
     )
     wallet = (
         f"Six notes restored at block {number(check['tip'])}. "
         "Each pool held 150,000,000 zatoshis."
-        if check.get("passed")
+        if complete("check", check) and check.get("passed")
         else escape(check.get("error", "Waiting for the wallet scan."))
     )
     fees = sum(
@@ -139,11 +170,13 @@ def render(run):
 <span>{escape(run["started"][:19].replace("T", " "))} UTC</span></header>
 <section><div><h1>NU9 transaction report</h1>
 <p>Testnet fork · {escape(run["generation"])} · Started at {number(run["height"])}</p>
-<p>{wallet}</p></div><aside><strong>{count} / 5</strong>{badge(state)}</aside></section>
+<p>{wallet}</p>
+<p class="totals">{observations.count(True)} of {len(observations)} invariant checks passed · {observations.count(False)} failed · {observations.count(None)} not run</p></div><aside><strong>{count} / {len(FLOWS)}</strong>{badge(state)}</aside></section>
 <h2>Property checks</h2><div class="scroll"><table><thead><tr><th>Wallet flow</th>
 {"".join(f"<th>{label}</th>" for label in STAGES)}<th>Result</th></tr></thead>
 <tbody>{"".join(matrix)}</tbody></table></div>
-<p>✓ Verified &nbsp; · &nbsp; × Failed &nbsp; · &nbsp; An empty check has no evidence yet.</p>
+<p>✓ Verified &nbsp; · &nbsp; × Failed &nbsp; · &nbsp; Select a flow to see each invariant and its result.</p>
+<h2>Starting wallet</h2><div class="initial">{checklist("check", check)}</div>
 <h2>Transaction evidence</h2><p>Verified fees total {number(fees)} zatoshis. All amounts below are in zatoshis.</p>
 {"".join(cards)}
 <h2>What was checked</h2>
@@ -153,6 +186,8 @@ or restores the recipient notes from a fresh database. The node check compares t
 same block hash at the mined height with the devnet status feed. ZecBlock must display
 the exact confirmed transaction, height and canonical block hash.</p>
 <p>This run covers software wallet operations. It does not exercise Flutter screens or a hardware device.
-The links can change after a shared devnet reset. The block hashes above identify this run.</p>
+The two post-switch payments each spend the two notes from a single key switch.
+This run does not exercise rejected spends, reorganizations, private PIR recovery, global pool balances
+or explorer fee and size decoding. The links can change after a shared devnet reset. The block hashes above identify this run.</p>
 <h2>Deployed revisions at start</h2><ul>{builds}</ul>
 <footer>Vizor · NU9 &nbsp; / &nbsp; Test funds only</footer></main></body></html>"""

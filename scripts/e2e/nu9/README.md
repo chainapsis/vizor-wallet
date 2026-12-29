@@ -1,7 +1,7 @@
 # NU9 shared devnet transactions
 
 This opt-in suite runs the five wallet flows from [Vizor #1573](https://github.com/chainapsis/vizor-wallet/pull/1573)
-on the team's Testnet fork. It uses the Rust wallet libraries with temporary
+on the team's Testnet fork, then makes an Ironwood payment from each key switch. It uses the Rust wallet libraries with temporary
 SQLite databases. The Flutter UI, hardware signers and private recovery service
 are outside this check. The runner trusts the devnet Ztreamer for recovery roots
 and downloads compact data. It cannot mine or reset the fork.
@@ -33,9 +33,18 @@ receiver with Ironwood change. It waits for the network's own blocks. The
 test account uses index zero for the original notes, one for the switch
 destinations and PQ transparent receivers, and two for shielding.
 
+The two new payments use the switched account (index one). The runner locks
+unrelated notes only in its temporary wallet before choosing inputs. It spends
+both notes from each switch to fresh accounts (three for Orchard, four for
+Ironwood). A separate scan checks the spend identifiers, spent and untouched
+notes, and the exact amounts delivered after fees.
+
 Open `report.html` in the output directory. Keep `results.json` with it.
 The journal contains test transaction IDs, amounts and block hashes. Keep it
-local. Neither file needs a seed to read.
+local. Neither file needs a seed to read. Each expected invariant has a result.
+A failed check stops the flow. Unreached checks stay marked “Not run”.
+A recheck restores the initial wallet at the original scan height and repeats
+the receipt checks without spending those funds again.
 
 ## Interrupted runs
 

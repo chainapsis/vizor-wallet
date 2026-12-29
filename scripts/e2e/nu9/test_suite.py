@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from report import FLOWS, render, verdict
+from invariants import FLOWS, expected
+from report import render, verdict
 from suite import check_explorer, execute, network, node_block, request_for
 
 TXID = "a" * 64
@@ -27,9 +28,11 @@ def run_data():
     }
 
 
-def receipt_row():
+def receipt_row(flow="Sapling"):
     return {
+        "checks": {key: True for key in expected(flow)},
         "signed": {
+            "flow": flow,
             "id": TXID,
             "input": 150000000,
             "fee": 56000,
@@ -119,20 +122,28 @@ class DevnetTests(unittest.TestCase):
                 self.assertNotIn("test-phrase", (Path(directory) / name).read_text())
             page = render(run)
             self.assertNotIn("<script>", page)
-            self.assertIn("0 / 5", page)
+            self.assertIn("0 / 7", page)
             for name in FLOWS.values():
                 self.assertIn(name, page)
 
     def test_verify_only_cannot_start_an_unattempted_flow(self):
         run = run_data()
         run["rows"]["check"] = {"ready": True, "tip": 4795999, "passed": "ok"}
+
+        def scan(directory, data, flow, words):
+            self.assertEqual(flow, "check")
+            data["rows"]["check"]["checks"].update(
+                {key: True for key in expected("check")}
+            )
+
         with (
             tempfile.TemporaryDirectory() as directory,
             patch("suite.network"),
-            patch("suite.drive") as driver,
+            patch("suite.drive", side_effect=scan) as driver,
         ):
             self.assertFalse(execute(Path(directory), run, "fixture", verify_only=True))
-            driver.assert_not_called()
+            self.assertEqual(driver.call_count, 1)
+            self.assertEqual(driver.call_args.args[2], "check")
 
     def test_recheck_rejects_a_changed_node_observation(self):
         run = run_data()
@@ -141,7 +152,9 @@ class DevnetTests(unittest.TestCase):
         row["node"] = "f" * 64
 
         def verify(directory, data, flow, words):
-            data["rows"][flow]["verified"] = RECEIPT
+            if flow != "check":
+                data["rows"][flow]["verified"] = RECEIPT
+            data["rows"][flow]["checks"].update({key: True for key in expected(flow)})
 
         with (
             tempfile.TemporaryDirectory() as directory,
@@ -150,3 +163,61 @@ class DevnetTests(unittest.TestCase):
         ):
             self.assertFalse(execute(Path(directory), run, "fixture", verify_only=True))
             self.assertEqual(verdict(row), "failed")
+        self.assertFalse(row["checks"]["node"])
+
+    def test_switch_spends_reference_their_own_source_and_are_never_resent(self):
+        run = run_data()
+        for pool in ("Orchard", "Ironwood"):
+            source = receipt_row(pool)
+            source["signed"]["id"] = pool
+            run["rows"][pool] = source
+        for pool in ("Orchard", "Ironwood"):
+            flow = "Spend" + pool
+            request = request_for(run, flow, "fixture")
+            self.assertEqual(request["parent"]["id"], pool)
+            self.assertTrue(request["broadcast"])
+            run["rows"][flow] = {"signed": receipt_row(flow)["signed"]}
+            self.assertFalse(request_for(run, flow, "fixture")["broadcast"])
+
+    def test_only_payments_from_ironwood_notes_check_their_parent_pair(self):
+        self.assertEqual(
+            {flow for flow in FLOWS if "parent_pair" in expected(flow)},
+            {"Unshield", "SpendOrchard", "SpendIronwood"},
+        )
+
+    def test_every_required_invariant_gates_its_flow(self):
+        for flow in FLOWS:
+            for key in expected(flow):
+                with self.subTest(flow=flow, key=key):
+                    row = receipt_row(flow)
+                    self.assertEqual(verdict(row), "passed")
+                    del row["checks"][key]
+                    self.assertEqual(verdict(row), "pending")
+                    row["checks"][key] = False
+                    self.assertEqual(verdict(row), "failed")
+
+    def test_report_distinguishes_passed_failed_and_unreached_checks(self):
+        run = run_data()
+        row = receipt_row("SpendOrchard")
+        run["rows"]["SpendOrchard"] = row
+        row["checks"]["payment_inputs"] = False
+        del row["checks"]["unrelated"]
+        html = render(run)
+        self.assertIn(
+            'Both notes’ distinct spend identifiers appear in this payment.</span><span class="pill failed">failed',
+            html,
+        )
+        self.assertIn(
+            'All unrelated Ironwood notes in the sender account remain unspent.</span><span class="pill untested">Not run',
+            html,
+        )
+        self.assertIn(
+            'Their combined value funds this payment exactly.</span><span class="pill passed">passed',
+            html,
+        )
+
+    def test_wrong_explorer_hash_fails_only_the_hash_comparison(self):
+        results = {}
+        with self.assertRaises(RuntimeError):
+            check_explorer(TX, BLOCK.replace(HASH, TXID), RECEIPT, results)
+        self.assertEqual([k for k, v in results.items() if not v], ["block_hash"])
