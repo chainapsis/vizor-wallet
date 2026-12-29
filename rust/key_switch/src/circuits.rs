@@ -187,23 +187,29 @@ impl Circuits {
     }
 
     /// Proves the JoinSplit of a payment that `authorization` signs, from a software or
-    /// a hardware wallet.
+    /// a hardware wallet. Its first input has position `first_input` among the inputs of the
+    /// payment's JoinSplits.
     pub fn prove_payment(
         &self,
         witness: &Witness,
         authorization: &BonsaiAuthorization,
         sighash: [u8; 32],
+        first_input: u16,
     ) -> Result<Timed, String> {
         match witness {
             Witness::Two(witness) => self.timed(
                 Statement::Two,
                 BonsaiJoinSplitKey::new,
-                |key: &BonsaiJoinSplitKey<2>| key.prove(authorization, witness, sighash),
+                |key: &BonsaiJoinSplitKey<2>| {
+                    key.prove(authorization, witness, sighash, first_input)
+                },
             ),
             Witness::Five(witness) => self.timed(
                 Statement::Five,
                 BonsaiJoinSplitKey::new,
-                |key: &BonsaiJoinSplitKey<5>| key.prove(authorization, witness, sighash),
+                |key: &BonsaiJoinSplitKey<5>| {
+                    key.prove(authorization, witness, sighash, first_input)
+                },
             ),
             Witness::KeySwitch(_) => Err("not a payment".into()),
         }

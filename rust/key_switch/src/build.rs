@@ -15,7 +15,7 @@ use orchard::{
     value::NoteValue,
     Address, Note,
 };
-use zcash_primitives::transaction::v7::bonsai_joinsplit::minimum_fee;
+use zcash_primitives::transaction::v7::pq_shielded::FeeInputs;
 
 use crate::{
     circuits::{Circuits, Timed, Witness},
@@ -154,7 +154,7 @@ impl Prepared {
     pub fn prove(&self, response: Response, circuits: &Circuits) -> Result<Proven, String> {
         match response {
             Response::KeySwitch { auth_proof } => self.prove_key_switch(auth_proof, circuits),
-            other => self.prove_payment(&authorization(other)?, circuits),
+            other => self.prove_payment(&self.authorization(other)?, circuits),
         }
     }
 
@@ -172,7 +172,7 @@ impl Prepared {
         };
         let orchard = self.prove_orchard(circuits)?;
         let (extra, trapdoor) = self.opening.as_ref().ok_or("not a key switch")?;
-        let mut proven = self.finish(kind, |witness| {
+        let mut proven = self.finish(kind, |witness, _| {
             circuits.prove_validity(witness, extra, trapdoor, self.sighash)
         })?;
         proven.compile_millis += orchard
@@ -195,23 +195,42 @@ impl Prepared {
             .collect()
     }
 
+    /// The signature in the `response` to this payment. It covers all of its inputs.
+    pub fn authorization(&self, response: Response) -> Result<BonsaiAuthorization, String> {
+        let Response::Payment {
+            public_key,
+            signature,
+        } = response
+        else {
+            return Err("unexpected response".into());
+        };
+        Ok(BonsaiAuthorization {
+            public_key,
+            signature: signature
+                .try_into()
+                .map_err(|_| "the Bonsai signature has the wrong length")?,
+            inputs: self.tx.inputs(),
+        })
+    }
+
     /// The payment with a proof for each JoinSplit, which `authorization` signs.
     pub fn prove_payment(
         &self,
         authorization: &BonsaiAuthorization,
         circuits: &Circuits,
     ) -> Result<Proven, String> {
-        self.finish(self.tx.kind.clone(), |witness| {
-            circuits.prove_payment(witness, authorization, self.sighash)
+        self.finish(self.tx.kind.clone(), |witness, first_input| {
+            circuits.prove_payment(witness, authorization, self.sighash, first_input)
         })
     }
 
-    /// The transaction with `kind` and each JoinSplit's proof from `prove`. It makes them
-    /// one after another, so a phone never holds more than one proof's memory.
+    /// The transaction with `kind` and each JoinSplit's proof from `prove`, which takes its
+    /// witness and the position of its first input. It makes them one after another, so a
+    /// phone never holds more than one proof's memory.
     fn finish(
         &self,
         kind: Kind,
-        prove: impl Fn(&Witness) -> Result<Timed, String>,
+        prove: impl Fn(&Witness, u16) -> Result<Timed, String>,
     ) -> Result<Proven, String> {
         let mut proven = Proven {
             tx: self.tx.clone(),
@@ -220,31 +239,16 @@ impl Prepared {
             compile_millis: 0,
         };
         proven.tx.kind = kind;
+        let mut first_input = 0;
         for built in &self.built {
-            let timed = prove(&built.witness)?;
+            let timed = prove(&built.witness, first_input)?;
+            first_input += built.inputs.len() as u16;
             proven.tx.proofs.push(timed.proof);
             proven.millis.push(timed.millis);
             proven.compile_millis += timed.compile_millis;
         }
         Ok(proven)
     }
-}
-
-/// The signature in the `response` to a payment.
-pub fn authorization(response: Response) -> Result<BonsaiAuthorization, String> {
-    let Response::Payment {
-        public_key,
-        signature,
-    } = response
-    else {
-        return Err("unexpected response".into());
-    };
-    Ok(BonsaiAuthorization {
-        public_key,
-        signature: signature
-            .try_into()
-            .map_err(|_| "the Bonsai signature has the wrong length")?,
-    })
 }
 
 /// A transaction with its proofs, and how long they took.
@@ -429,23 +433,26 @@ impl KeySwitchBatch {
 
     /// Its fee.
     pub fn fee(&self) -> u64 {
-        fee(&vec![KEY_SWITCH_INPUTS; self.joinsplits], self.orchard)
+        minimum_fee(FeeInputs::KeySwitch {
+            joinsplits: self.joinsplits,
+            orchard_spends: self.orchard,
+        })
     }
 }
 
 /// The fee of a payment that spends `notes` notes.
 pub fn payment_fee(notes: usize) -> u64 {
-    let full = notes / LARGEST;
     let rest = notes % LARGEST;
-    let mut sizes = vec![LARGEST; full];
-    sizes.extend((rest > 0).then(|| payment_size(rest)));
-    fee(&sizes, 0)
+    let two = usize::from(rest > 0 && payment_size(rest) == 2);
+    minimum_fee(FeeInputs::Payment {
+        two,
+        five: notes.div_ceil(LARGEST) - two,
+    })
 }
 
-/// The fee of a transaction with a JoinSplit for each of `joinsplits`, its number of inputs,
-/// and `orchard` proofs of old Orchard notes: the least that nodes relay.
-fn fee(joinsplits: &[usize], orchard: usize) -> u64 {
-    minimum_fee(joinsplits, orchard)
+/// The fee of a transaction with these proofs: the least that nodes relay.
+fn minimum_fee(proofs: FeeInputs) -> u64 {
+    (proofs.minimum_fee())
         .expect("nodes relay every size the wallet builds")
         .into_u64()
 }

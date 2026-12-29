@@ -5,7 +5,7 @@
 //! No spec defines these bundles yet. The JoinSplit bundle follows the Ironwood bundle's
 //! shape, and the values `config` marks provisional are working choices.
 
-use std::fmt;
+use std::{fmt, ops::Range};
 
 use orchard::{
     bundle::{
@@ -539,6 +539,13 @@ impl Transaction {
             output.payload = Payload::Hash(output.payload.hash());
         }
         tx
+    }
+
+    /// The positions of its JoinSplits' inputs, zero-value ones included. A payment's
+    /// signature covers all of them, since one wallet makes every JoinSplit.
+    pub fn inputs(&self) -> Range<u16> {
+        let count: usize = self.joinsplits.iter().map(|js| js.nullifiers.len()).sum();
+        0..u16::try_from(count).expect("a transaction has room for far fewer inputs")
     }
 
     /// Every output, in order.

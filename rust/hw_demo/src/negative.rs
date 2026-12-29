@@ -5,7 +5,7 @@
 use std::time::Instant;
 
 use key_switch::{
-    build::{authorization, Prepared},
+    build::Prepared,
     circuits::Statement,
     config::{BONSAI_PROFILE, COIN_TYPE, ZATOSHIS},
     tx::{short, zec, Kind, EMPTY_MEMO},
@@ -16,7 +16,7 @@ use orchard::{
         ironwood_joinsplit::BonsaiAuthorization, KeyCommitment, KeyCommitmentExtra,
         KeySwitchAuthKey, KeySwitchAuthProof,
     },
-    hardware_wallet::DeviceSecrets,
+    hardware_wallet::{payment_message, DeviceSecrets},
     keys::{FullViewingKey, SpendingKey},
     note::Nullifier,
 };
@@ -129,6 +129,7 @@ fn without_signature(demo: &mut Demo, step: &str) -> Result<(), String> {
     let unsigned = BonsaiAuthorization {
         public_key: demo.phone.keys()?.public_key,
         signature: [0; BONSAI_PROFILE.signature_bytes],
+        inputs: prepared.tx.inputs(),
     };
     demo.note(
         step,
@@ -164,11 +165,14 @@ fn phone_made_key(demo: &mut Demo, step: &str) -> Result<(), String> {
         .phone
         .payment(&demo.chain, bob(), ZATOSHIS, EMPTY_MEMO)?;
     let signer = phone_made_signer();
+    let inputs = prepared.tx.inputs();
+    let message = payment_message(&prepared.sighash, &inputs);
     let authorization = BonsaiAuthorization {
         public_key: signer.public_key(),
         signature: signer
-            .sign(&prepared.sighash, BONSAI_PROFILE.context)
+            .sign(&message, BONSAI_PROFILE.context)
             .map_err(|error| format!("Bonsai signing: {error:?}"))?,
+        inputs,
     };
     demo.note(
         step,
@@ -380,7 +384,7 @@ pub(crate) fn tampered(
     prepared: Prepared,
     response: Response,
 ) -> Result<(), String> {
-    let authorization = authorization(response)?;
+    let authorization = prepared.authorization(response)?;
     let proven = prepared.prove_payment(&authorization, demo.circuits)?;
     demo.log_proven(step, "Attacker", &proven);
     let amount = prepared.built[0].outputs[0].value().inner();

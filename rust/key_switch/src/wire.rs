@@ -17,7 +17,7 @@ use crate::tx::{Memo, Size};
 /// Every payload starts with these bytes and a version. A Keystone routes the
 /// requests by them.
 pub const MAGIC: &[u8; 4] = b"HWKS";
-const VERSION: u8 = 12;
+const VERSION: u8 = 13;
 
 const EXPORT_REQUEST: u8 = 1;
 const EXPORT_RESPONSE: u8 = 2;
@@ -83,7 +83,7 @@ pub enum Response {
         /// The proof bytes.
         auth_proof: Vec<u8>,
     },
-    /// The Bonsai public key and its signature over SigHash.
+    /// The Bonsai public key and its signature over the SigHash and the range of every input.
     Payment {
         /// The Bonsai public key.
         public_key: [u8; PUBLIC_KEY_BYTES],

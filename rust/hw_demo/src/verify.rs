@@ -71,7 +71,8 @@ pub fn key_switch(
         .is_ok_and(|(verifies, _)| verifies)
 }
 
-/// Whether `proof` proves the payment `joinsplit`. A real node's smaller key, a
+/// Whether `proof` proves the payment `joinsplit`, whose first input has position
+/// `first_input` among those of the payment's JoinSplits. A real node's smaller key, a
 /// `BonsaiJoinSplitVerifier`, is faster, but building one here would add to the wallet's
 /// memory.
 pub fn payment(
@@ -79,6 +80,7 @@ pub fn payment(
     joinsplit: &JoinSplit,
     anchor: [u8; 32],
     sighash: [u8; 32],
+    first_input: u16,
     proof: &[u8],
 ) -> bool {
     let proof = Proof::new(proof.to_vec());
@@ -88,7 +90,7 @@ pub fn payment(
             BonsaiJoinSplitKey::new,
             |key: &BonsaiJoinSplitKey<2>| {
                 instance(joinsplit, anchor, sighash)
-                    .is_some_and(|instance| key.verify(&instance, &proof))
+                    .is_some_and(|instance| key.verify(&instance, first_input, &proof))
             },
         ),
         5 => circuits.with_key(
@@ -96,7 +98,7 @@ pub fn payment(
             BonsaiJoinSplitKey::new,
             |key: &BonsaiJoinSplitKey<5>| {
                 instance(joinsplit, anchor, sighash)
-                    .is_some_and(|instance| key.verify(&instance, &proof))
+                    .is_some_and(|instance| key.verify(&instance, first_input, &proof))
             },
         ),
         _ => return false,

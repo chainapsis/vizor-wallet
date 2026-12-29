@@ -26,11 +26,11 @@ pub const ZATOSHIS: u64 = 100_000_000;
 
 /// NU9's consensus branch id, a placeholder that only test networks run.
 pub const CONSENSUS_BRANCH_ID: u32 = 0x3d9f_4c21;
-/// The JoinSplit bundle's v7 type and variant, as Common's `bonsai_joinsplit` has them.
-/// Provisional: an Ironwood (type 4) variant after the one the spending key authorizes.
-pub const JOINSPLIT_BUNDLE: (u64, u64) = (4, 4);
+/// The JoinSplit bundle's v7 type and variant, as Common's `ironwood_joinsplit` has them.
+/// Provisional: an Ironwood (type 4) variant.
+pub const JOINSPLIT_BUNDLE: (u64, u64) = (4, 1);
 /// The v7 type and variant of the bundle that spends old Orchard notes in a key switch.
 /// Provisional: an Orchard (type 3) variant.
-pub const ORCHARD_BUNDLE: (u64, u64) = (3, 4);
+pub const ORCHARD_BUNDLE: (u64, u64) = (3, 1);
 /// ZIP 248's fee bundle.
 pub const FEE_BUNDLE: (u64, u64) = (5, 0);

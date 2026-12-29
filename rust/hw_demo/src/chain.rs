@@ -491,11 +491,23 @@ impl Chain {
                 })
             }
             Kind::Payment => {
+                let mut first_input = 0;
                 for (i, (joinsplit, proof)) in tx.joinsplits.iter().zip(&tx.proofs).enumerate() {
                     check(
                         format!("JoinSplit {i}: payment proof verifies"),
-                        &mut || verify::payment(circuits, joinsplit, tx.anchor.0, sighash, proof),
+                        &mut || {
+                            let anchor = tx.anchor.0;
+                            verify::payment(
+                                circuits,
+                                joinsplit,
+                                anchor,
+                                sighash,
+                                first_input,
+                                proof,
+                            )
+                        },
                     );
+                    first_input += joinsplit.nullifiers.len() as u16;
                 }
             }
         }

@@ -1,15 +1,14 @@
-//! Moves Sapling funds after NU9. The wallet library's recovery transaction proves that the
-//! notes come from the seed, which a quantum computer cannot forge, and pays the account's
-//! new keys. So these funds need no key switch afterwards.
+//! Moves Sapling funds after NU9. The wallet library's withdrawal proves that the notes come
+//! from the seed, which a quantum computer cannot forge. NU9 lets it pay only a Quantum-Safe
+//! transparent address, so it pays the account's own.
 
 use std::{cmp::Reverse, thread::sleep, time::Duration};
 
 use zcash_client_backend::{
-    data_api::{wallet::decrypt_and_store_transaction, OutputLockStore},
-    recovery::{
-        transaction::{create_proposed_recovery, propose_recovery, RecoveryKeys},
-        zakura_recovery_tree::Pool,
-    },
+    data_api::OutputLockStore,
+    pq_shielded::{create, propose as propose_withdrawal, Request, SpendingKeys},
+    pq_transparent::PqTransparentReceiver,
+    recovery::zakura_recovery_tree::Pool,
     wallet::OutputRef,
 };
 use zcash_protocol::{PoolType, TxId};
@@ -18,10 +17,12 @@ use super::{
     transfer::{Trees, TREE_ATTEMPTS},
     *,
 };
-use crate::wallet::{sync::send::send_proposal_lock_expiry, sync_engine::open_lwd_transport};
+use crate::wallet::{
+    confirmations_policy, sync::send::send_proposal_lock_expiry, sync_engine::open_lwd_transport,
+};
 
 /// What one withdrawal pays, for one note or two.
-const FEE: u64 = 128_000;
+const FEE: u64 = 56_000;
 
 /// The Sapling notes that one transaction moves.
 #[derive(Clone)]
@@ -56,10 +57,12 @@ fn withdrawals(
         return Ok(Some((target, Vec::new())));
     }
     let notes = db
-        .select_unspent_notes(
+        .select_spendable_notes(
             account,
+            TargetValue::AllFunds(MaxSpendMode::MaxSpendable),
             &[ShieldedPool::Sapling],
             target.into(),
+            confirmations_policy(),
             &[],
             LockFilter::Policy(&LockedInputPolicy::Exclude),
         )
@@ -77,11 +80,11 @@ fn withdrawals(
 }
 
 /// The notes that each withdrawal takes from notes with these values, oldest first. This is
-/// how `propose_recovery` picks them: the two oldest, or the two largest if those don't
+/// how the library picks them: the two oldest, or the two largest if those don't
 /// cover the fee.
 fn pairs(values: &[u64]) -> Vec<Vec<usize>> {
     let mut left: Vec<usize> = (0..values.len()).collect();
-    let covers_fee = |notes: &[usize]| notes.iter().map(|&i| values[i]).sum::<u64>() >= FEE + 2;
+    let covers_fee = |notes: &[usize]| notes.iter().map(|&i| values[i]).sum::<u64>() > FEE;
     let mut pairs = Vec::new();
     while !left.is_empty() {
         let mut pair = left[..left.len().min(2)].to_vec();
@@ -136,7 +139,7 @@ pub(in super::super) fn propose(
 }
 
 impl Transfer {
-    /// Makes the reserved `withdrawal` with the account's `keys`, which pays its `new` ones,
+    /// Makes the reserved `withdrawal` with the account's `keys`, which pays its `receiver`,
     /// and stores it. The library builds only on the wallet's newest block, so this starts
     /// again if another one arrives before it proves.
     pub(super) async fn withdraw(
@@ -145,8 +148,8 @@ impl Transfer {
         lightwalletd_url: &str,
         id: u64,
         withdrawal: &Withdrawal,
-        keys: RecoveryKeys,
-        new: FullViewingKey,
+        keys: SpendingKeys,
+        receiver: PqTransparentReceiver,
     ) -> Result<TxId, String> {
         let channel = open_lwd_transport(lightwalletd_url)
             .await
@@ -158,8 +161,15 @@ impl Transfer {
             let trees = Trees::new(transfer.network, channel);
             let mut attempt = 1;
             loop {
-                let made =
-                    transfer.withdraw_now(&mut db, &db_path, id, &withdrawal, &trees, &keys, &new);
+                let made = transfer.withdraw_now(
+                    &mut db,
+                    &db_path,
+                    id,
+                    &withdrawal,
+                    &trees,
+                    &keys,
+                    receiver,
+                );
                 let changed = (made.as_ref()).is_err_and(|e| e.starts_with(PLAN_CHANGED));
                 if made.is_ok() || changed || attempt == TREE_ATTEMPTS {
                     return made;
@@ -181,11 +191,10 @@ impl Transfer {
         id: u64,
         withdrawal: &Withdrawal,
         trees: &Trees<'_>,
-        keys: &RecoveryKeys,
-        new: &FullViewingKey,
+        keys: &SpendingKeys,
+        receiver: PqTransparentReceiver,
     ) -> Result<TxId, String> {
         let network = self.network;
-        let ironwood = trees.newest(db, Pool::Ironwood)?;
         let sapling = trees.newest(db, Pool::Sapling)?;
         with_wallet_db_write_lock("key_switch.withdraw", || {
             let expiry = send_proposal_lock_expiry(&network, self.target_height);
@@ -194,39 +203,24 @@ impl Transfer {
                 db.unlock_output(input, owner)
                     .map_err(|e| format!("Free the Sapling notes: {e}"))?;
             }
-            let recipient = new.address_at(0u32, Scope::Internal);
-            let made = propose_recovery(&*db, &network, self.account, Pool::Sapling, recipient)
-                .and_then(|proposal| {
-                    let terms = proposal.payment();
+            let request = Request::SaplingWithdrawal(receiver);
+            let policy = confirmations_policy();
+            let made = propose_withdrawal(&*db, &network, self.account, request, policy).and_then(
+                |proposal| {
+                    let terms = proposal.terms();
                     if (terms.value(), terms.fee()) != (withdrawal.input, FEE) {
                         return Ok(None);
                     }
-                    create_proposed_recovery(
-                        db,
-                        &network,
-                        keys,
-                        &proposal,
-                        &ironwood,
-                        Some(&sapling),
-                    )
-                    .map(Some)
-                });
-            let txid = match made {
-                Ok(Some(txid)) => txid,
+                    create(db, &network, keys, &proposal, None, Some(&sapling)).map(Some)
+                },
+            );
+            match made {
+                Ok(Some(txid)) => Ok(txid),
                 failed => {
                     self.keep_reserved(db, db_path, id, Some(owner), expiry)?;
-                    return Err(failed.err().map_or(PLAN_CHANGED.into(), |e| e.to_string()));
+                    Err(failed.err().map_or(PLAN_CHANGED.into(), |e| e.to_string()))
                 }
-            };
-            // The library stores a payment. This adds the notes that the account gets from it.
-            // New keys may queue a rescan, after which it could not have made the payment.
-            db.set_switched_ironwood_key(self.account, new)
-                .map_err(|e| format!("Store the account's new keys: {e}"))?;
-            let transaction = db.get_transaction(txid).map_err(|e| e.to_string())?;
-            let transaction = transaction.ok_or("The withdrawal was not stored")?;
-            decrypt_and_store_transaction(&network, db, &transaction, None)
-                .map_err(|e| format!("Store the withdrawn funds: {e}"))?;
-            Ok(txid)
+            }
         })
     }
 }
@@ -241,6 +235,6 @@ mod tests {
         assert_eq!(pairs(&[zec; 3]), [vec![0, 1], vec![2]]);
         assert_eq!(pairs(&[1, 2, zec, 3, zec]), [vec![2, 4]]);
         assert_eq!(pairs(&[1, zec, zec, 3]), [vec![0, 1], vec![2, 3]]);
-        assert_eq!(pairs(&[FEE + 1]), Vec::<Vec<usize>>::new());
+        assert_eq!(pairs(&[FEE]), Vec::<Vec<usize>>::new());
     }
 }

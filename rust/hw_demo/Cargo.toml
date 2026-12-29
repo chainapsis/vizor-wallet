@@ -9,13 +9,13 @@ description = "Demo of the hardware-wallet key switch: a virtual Keystone, a pho
 # rust/hw_demo/README.md before bumping them.
 [dependencies]
 key_switch = { path = "../key_switch" }
-orchard = { package = "zakura-orchard", version = "=8.0.0-alpha.9", features = ["hardware-wallet", "mlkem1024", "recovery-proofs", "wallet", "zip32-addresses"] }
+orchard = { package = "zakura-orchard", version = "=8.0.0-alpha.10", features = ["hardware-wallet", "mlkem1024", "pq-shielded-proofs", "wallet", "zip32-addresses"] }
 blake2b_simd = "1"
 zpq-blake2-144 = { version = "=0.1.0-alpha.1", features = ["sign"] }
-zcash_note_encryption = { package = "zakura-note-encryption", version = "=8.0.0-alpha.9", features = ["alloc"] }
+zcash_note_encryption = { package = "zakura-note-encryption", version = "=8.0.0-alpha.10", features = ["alloc"] }
 # Reads what a node mined.
-zcash_primitives = { package = "zakura-primitives", version = "=8.0.0-alpha.9", default-features = false, features = ["recovery-verification", "std"] }
-zcash_protocol = { package = "zakura-protocol", version = "=8.0.0-alpha.9", default-features = false, features = ["std"] }
+zcash_primitives = { package = "zakura-primitives", version = "=8.0.0-alpha.10", default-features = false, features = ["pq-shielded-verification", "std"] }
+zcash_protocol = { package = "zakura-protocol", version = "=8.0.0-alpha.10", default-features = false, features = ["std"] }
 zip32 = "0.2"
 hex = { version = "0.4", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }

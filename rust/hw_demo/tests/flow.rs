@@ -228,14 +228,18 @@ fn request(frames: &Value) -> Vec<u8> {
 }
 
 /// Pairing, a key switch of 20 Ironwood and five Orchard notes and a payment of everything
-/// they held, over QR frames, with a virtual Keystone scanning the phone's frames and showing
-/// its own.
+/// they held and five notes from Alice, over QR frames, with a virtual Keystone scanning the
+/// phone's frames and showing its own.
 #[test]
 fn qr_keystone_spends_twenty_notes() {
     let circuits = key_switch::circuits::circuits();
     let mut keystone = VirtualKeystone::from_seed("Keystone", &[7; 64]).unwrap();
     let mut demo = Demo::open(None, Signer::Qr).unwrap();
     for action in ["pairing", "key_switch", "pay_all"] {
+        if action == "pay_all" {
+            let log = run(&mut demo, "small_notes:5");
+            assert_eq!(outcomes(&log, "Node"), ["ok"; 3]);
+        }
         if action != "pairing" {
             run(&mut demo, action);
         }
@@ -260,8 +264,9 @@ fn qr_keystone_spends_twenty_notes() {
     );
     assert_eq!(wallet["switched"], true);
     assert_eq!(wallet["balance"], "0.00 ZEC");
-    // Two 10x2 JoinSplits, then one 2x2. Only the first of each transaction shows a value
-    // balance: the fee, less the Orchard notes' value in the key switch.
+    // Two 10x2 JoinSplits, Alice's three transactions, and then a 5x5 and a 2x2 that one
+    // signature authorizes. Only the first of each transaction shows a value balance: the fee,
+    // less the Orchard notes' value in the key switch.
     let blocks = &demo.snapshot()["chain"]["blocks"];
     let joinsplits: Vec<_> = (blocks.as_array().unwrap().iter())
         .filter_map(|block| block["on_chain"].as_array())
@@ -277,7 +282,11 @@ fn qr_keystone_spends_twenty_notes() {
         [
             ("10x2", "-4.9974 ZEC"),
             ("10x2", "0.00 ZEC"),
-            ("2x2", "0.00064 ZEC")
+            ("10x2", "0.0012 ZEC"),
+            ("2x2", "0.00064 ZEC"),
+            ("5x5", "0.0008 ZEC"),
+            ("5x5", "0.00144 ZEC"),
+            ("2x2", "0.00 ZEC")
         ]
     );
 }

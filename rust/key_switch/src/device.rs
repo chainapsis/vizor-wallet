@@ -6,9 +6,9 @@
 use orchard::circuit::KeySwitchAuthKey;
 use orchard::{
     hardware_wallet::{
-        bonsai_viewing_key, DeviceSecrets, JoinSplitNotes, KeyCommitment, KeyCommitmentExtra,
-        KeyCommitmentTrapdoor, OrchardRecoveryNotes, TrapdoorSecret, KEY_SWITCH_INPUTS,
-        KEY_SWITCH_OUTPUTS,
+        bonsai_viewing_key, payment_message, DeviceSecrets, JoinSplitNotes, KeyCommitment,
+        KeyCommitmentExtra, KeyCommitmentTrapdoor, OrchardRecoveryNotes, TrapdoorSecret,
+        KEY_SWITCH_INPUTS, KEY_SWITCH_OUTPUTS,
     },
     keys::{FullViewingKey, Scope, SpendingKey},
     note::Nullifier,
@@ -16,6 +16,7 @@ use orchard::{
     Note,
 };
 use serde::Serialize;
+use std::ops::Range;
 use zpq_blake2_144::{KeyMode, SigningKey, PUBLIC_KEY_BYTES};
 
 use crate::{
@@ -46,6 +47,7 @@ enum Task {
     },
     Payment {
         sighash: [u8; 32],
+        inputs: Range<u16>,
     },
 }
 
@@ -227,6 +229,7 @@ impl Profile {
                 Ok(checked(
                     Task::Payment {
                         sighash: tx.sighash(),
+                        inputs: tx.inputs(),
                     },
                     "Confirm transaction",
                     rows,
@@ -453,15 +456,15 @@ impl Device {
                     len,
                 )
             }
-            Task::Payment { sighash } => {
+            Task::Payment { sighash, inputs } => {
                 let signature = self
                     .bonsai
-                    .sign(&sighash, BONSAI_PROFILE.context)
+                    .sign(&payment_message(&sighash, &inputs), BONSAI_PROFILE.context)
                     .map_err(|error| format!("Bonsai signing: {error:?}"))?
                     .to_vec();
                 let len = signature.len();
                 (
-                    "Bonsai signature over SigHash",
+                    "Bonsai signature over SigHash and the inputs",
                     Response::Payment {
                         public_key: profile.public_key,
                         signature,
@@ -655,28 +658,28 @@ mod tests {
         for ((request, tx), encoded, sighash) in [
             (
                 of_size(2),
-                "02f5636df465bcceff67ec38ebf6cca30eb9a75873484b03922357a38b15bf44",
-                "d0f8dd1b9f502bd83277b7dee01a6e66b040d6d5aa391cc82b2c00c50a007097",
+                "2f05b0aff406b22e9befb0d80c41a0dc4777ef5828a3cc84821c9cd4cca976ca",
+                "c9a13292c202b287e7ec4ee973c8b3d09605d956497644a9949f7a650d24fdbf",
             ),
             (
                 of_size(5),
-                "992457bda7082f664b335815a3d5239d49ef2ea7a471313cdcaa95addf746cef",
-                "d3ac85c0b80ef9cb4f0e7e784565344c77492c687f27c287b0e0bf8222278c7c",
+                "bfbf3c5fce691dd2ad2d581785267576b1750a2d959d5b0ea6b178a0a3029770",
+                "c61f84bf295dc422432c2e238edf4eed1591ebc1797e47350b764140019e6229",
             ),
             (
                 of_size(KEY_SWITCH_INPUTS),
-                "739cd66a61d4ed7cb4e122315a073f9f6622552dfb800386f166010577665686",
-                "dfcaa50da45301aea6d64a80851c5e0bc48958deaf9d7f5e060538fb50e58ce2",
+                "9c4b4501c51daeafd91cb523c6dfe22e76b041ba87fe423624a14490b708b917",
+                "0d427007b8b5e919996d5b4d154437e1e0cd84a618b38545696c32bb50c1fc86",
             ),
             (
                 with_orchard,
-                "88fa8c354a425b168be7b66ef49b5bf850f1eff8e2ebfa3eb2d3c9fd53725e81",
-                "b04171722e23f10f147abdcf5f2cb4619bb62ac28d1bc6fc80597aab540a0a44",
+                "4928638150078e7dc524688960fa4333f05e6684135d19b7b309d4362a15830b",
+                "57554bc303befa39c0ce95f4767fd2addd983bc557d261711486b260fc9380e5",
             ),
             (
                 with_memos,
-                "e94c6382c90dbe2328f0e20044fa80244e91f6507f1b56dfab5e624b10d3e60c",
-                "e82475d0a3836e3b4d0ae28698a570917becd3a2e8ab7a8ac25b4768d5bba623",
+                "efe8da41437a3cb550d5540eb6734fb78ad1dde1f304ac0dd20dee91036565c2",
+                "a63e8c9668887784ceca7204bcbb502fa7015ba234ba0eeb791d8ef8fd136670",
             ),
         ] {
             profile.check(&request).unwrap();
@@ -722,7 +725,7 @@ mod tests {
         let profile = device.profile();
         let sighash = |tx: &Transaction, draft: &Draft| {
             Ok::<_, String>(match profile.check(&request(tx, draft, &[]))?.task {
-                Task::Payment { sighash } | Task::KeySwitch { sighash, .. } => sighash,
+                Task::Payment { sighash, .. } | Task::KeySwitch { sighash, .. } => sighash,
                 Task::Export => unreachable!("a request with a transaction"),
             })
         };

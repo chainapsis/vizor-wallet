@@ -21,14 +21,16 @@ use zakura_pir_client::recovery_witness::{
     ztreamer::{Error as TreeError, RootTrust, Ztreamer},
     TreeState,
 };
+use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, SeedPqSigner};
 use zcash_address::ZcashAddress;
 use zcash_client_backend::{
     data_api::{
         read_transaction, Account as _, OutputLockStore, SentTransaction, SentTransactionOutput,
         WalletRead, WalletWrite,
     },
+    pq_shielded::SpendingKeys,
+    pq_transparent::{export_pq_receivers, PqTransparentReceiver},
     recovery::{
-        transaction::RecoveryKeys,
         zakura_recovery_tree::{Pool, SectionLevel},
         RecoveryHeadRead, RecoveryPath as WalletPath, RecoveryTreeRead,
     },
@@ -588,10 +590,10 @@ impl Transfer {
             let seed = load_seed(self.network, self.account)?;
             let (device, index) = device(db_path, self.network, self.account, &seed)?;
             if let Some(withdrawal) = &self.sapling {
-                let keys = RecoveryKeys::from_seed(&self.network, seed.expose_secret(), index)
-                    .ok_or("The seed has no recovery keys")?;
-                let new = device.profile().new_fvk().clone();
-                return (self.withdraw(db_path, lightwalletd_url, id, withdrawal, keys, new)).await;
+                let keys = SpendingKeys::from_seed(&self.network, seed.expose_secret(), index)
+                    .ok_or("The seed has no spending keys")?;
+                let to = quantum_safe_receiver(self.network, &seed, index, self.target_height)?;
+                return (self.withdraw(db_path, lightwalletd_url, id, withdrawal, keys, to)).await;
             }
             let profile = device.profile().clone();
             let unsigned = self.build(db_path, lightwalletd_url, id, profile).await?;
@@ -722,6 +724,24 @@ pub(super) fn device(
         return Err("The seed does not belong to this account".into());
     }
     Ok((device, index))
+}
+
+/// The account's fixed Quantum-Safe receiver, the one that Receive shows. Discovery of the
+/// account's Quantum-Safe funds always covers it.
+fn quantum_safe_receiver(
+    network: WalletNetwork,
+    seed: &SecretVec<u8>,
+    account: zip32::AccountId,
+    target: BlockHeight,
+) -> Result<PqTransparentReceiver, String> {
+    let mut signer = SeedPqSigner::new(seed, &network, target).map_err(|e| e.to_string())?;
+    let first = PqKeyIndex::ZERO..PqKeyIndex::new(1).ok_or("Bad key index")?;
+    let policy = PqKeyPolicy::first_slice();
+    export_pq_receivers(&mut signer, &network, account, policy, first, target)
+        .map_err(|e| format!("Derive the Quantum-Safe address: {e}"))?
+        .first()
+        .map(|exported| exported.receiver)
+        .ok_or("The seed has no Quantum-Safe address".into())
 }
 
 #[cfg(test)]

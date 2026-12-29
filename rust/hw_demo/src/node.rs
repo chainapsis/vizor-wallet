@@ -26,7 +26,7 @@ use sapling_crypto::prover::mock::{MockOutputProver, MockSpendProver};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use zcash_primitives::transaction::{
-    v7::{bonsai_joinsplit::BonsaiJoinSplits, Envelope},
+    v7::{ironwood_joinsplit::IronwoodJoinSplits, Envelope},
     Transaction,
 };
 use zcash_protocol::consensus::BranchId;
@@ -261,19 +261,20 @@ pub struct Mined {
 impl Mined {
     /// Reads the transaction `bytes`, with JoinSplits or of an older kind.
     fn read(bytes: &[u8]) -> Result<Self, String> {
-        let recovery = Envelope::read(bytes).and_then(Transaction::from_v7_envelope_with_recovery);
+        let shielded =
+            Envelope::read(bytes).and_then(Transaction::from_v7_envelope_with_pq_shielded);
         // Only transactions before v5 need the branch, and this chain has none but the genesis
         // block's, which is the same on every branch.
-        let tx = recovery.or_else(|_| Transaction::read(bytes, BranchId::Nu9));
+        let tx = shielded.or_else(|_| Transaction::read(bytes, BranchId::Nu9));
         let tx = tx.map_err(|error| format!("reading a mined transaction: {error}"))?;
-        Ok(match tx.bonsai_joinsplits() {
+        Ok(match tx.ironwood_joinsplits() {
             Some(bundle) => Self::joinsplits(&tx, bundle),
             None => Self::actions(&tx),
         })
     }
 
     /// What a key switch or a payment after it changes, whose JoinSplits are in `bundle`.
-    fn joinsplits(tx: &Transaction, bundle: &BonsaiJoinSplits) -> Self {
+    fn joinsplits(tx: &Transaction, bundle: &IronwoodJoinSplits) -> Self {
         let mut mined = Self {
             txid: H32(*tx.txid().as_ref()),
             ..Self::default()
