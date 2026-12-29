@@ -275,7 +275,10 @@ impl Profile {
     ) -> Result<Prepared, String> {
         let mut witnesses = Vec::new();
         if let Some((anchor, paths)) = orchard {
-            for paths in paths.chunks(KEY_SWITCH_ORCHARD_INPUTS) {
+            // Each proof makes the total of its notes public. Split them evenly, so that a
+            // note left over from ten doesn't show its exact value.
+            let proofs = paths.len().div_ceil(KEY_SWITCH_ORCHARD_INPUTS);
+            for paths in paths.chunks(paths.len().div_ceil(proofs)) {
                 let (old, rng) = (self.old.clone(), rand::rng());
                 witnesses.push(KeySwitchOrchardWitness::new(old, anchor, paths, rng)?);
             }

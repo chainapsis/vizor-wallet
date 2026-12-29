@@ -68,8 +68,9 @@ an Ironwood receiver, so shielded funds can't go to the vault either. A Gift
 Card holds its funds at an old address, so it can't be redeemed from NU9 on yet.
 
 A key switch takes up to three groups of ten notes, one or two of them Ironwood
-and the rest Orchard. A payment takes up to 15 notes. Both stay under the
-320,000 bytes that nodes relay. The largest seen on the test network were
+and the rest Orchard. The total of each Orchard group is public, so two groups
+share the Orchard notes evenly. A payment takes up to 15 notes. Both stay under
+the 320,000 bytes that nodes relay. The largest seen on the test network were
 304,676 and 257,018 bytes.
 
 ## A Keystone account

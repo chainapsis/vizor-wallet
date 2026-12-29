@@ -1354,8 +1354,8 @@ mod tests {
         assert_eq!(phone::total(&spent), largest);
     }
 
-    /// Eleven old Orchard notes and no Ironwood ones take two proofs, the first with ten of
-    /// them, and one JoinSplit of zero-value inputs, which the node accepts and still relays.
+    /// Eleven old Orchard notes and no Ironwood ones take two proofs, which share them evenly,
+    /// and one JoinSplit of zero-value inputs, which the node accepts and still relays.
     #[test]
     fn a_wallet_with_only_orchard_notes_switches() {
         let mut wallet = Phone::default();
@@ -1376,7 +1376,7 @@ mod tests {
             let notes = proof.notes().into_iter();
             notes.filter(|note| note.value().inner() > 0).count()
         });
-        assert_eq!(spent.collect::<Vec<_>>(), [10, 1]);
+        assert_eq!(spent.collect::<Vec<_>>(), [6, 5]);
         assert_eq!(prepared.tx.joinsplits.len(), 1);
         let answer = alice().answer(&prepared.request(), circuits()).unwrap();
         let response = Response::decode(&answer.response).unwrap();
