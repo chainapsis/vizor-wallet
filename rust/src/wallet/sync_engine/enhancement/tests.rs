@@ -1923,6 +1923,13 @@ mod tests {
                 )
                 .await
                 .unwrap();
+            // The rest of this sync does not ask again; the next one does.
+            session
+                .run_checkpoint(&mut db, &mut lwd.client, None, &|| false)
+                .await
+                .unwrap();
+            assert_eq!(lwd.count("/GetTransaction"), 0, "deferred to the next sync");
+            let mut session = super::EnhancementSession::new(WalletNetwork::Regtest, path);
             for _ in 0..2 {
                 session
                     .run_checkpoint(&mut db, &mut lwd.client, None, &|| false)

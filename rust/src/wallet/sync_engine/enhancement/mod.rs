@@ -77,6 +77,10 @@ pub(super) struct EnhancementSession {
     /// Set by the first failed private status lookup; later checkpoints in this
     /// session leave private status work pending instead of retrying the service.
     private_status_failed: bool,
+    /// Set once a dormant public status lookup stays unanswered; later
+    /// checkpoints in this session leave those lookups to the next sync, so a
+    /// server that never answers one delays a sync once, not at every checkpoint.
+    dormant_status_unanswered: bool,
     /// Public payloads that failed in this session, held back until their
     /// retry time instead of failing the sync.
     public_payload_retries: PublicPayloadRetries,
@@ -103,6 +107,7 @@ impl EnhancementSession {
             network,
             db_path: db_path.into(),
             private_status_failed: false,
+            dormant_status_unanswered: false,
             public_payload_retries: PublicPayloadRetries::default(),
             ready_resubmission: HashSet::new(),
             status_due: true,
@@ -252,8 +257,12 @@ impl EnhancementSession {
                 return Ok(true);
             }
             // These have no end but an answer, so a server that keeps failing
-            // on one must not fail every sync. It is asked again next time.
-            let dormant = self.dormant_statuses(db, &attempted_statuses)?;
+            // on one must not fail every sync. It is asked again next sync.
+            let dormant = if self.dormant_status_unanswered {
+                Vec::new()
+            } else {
+                self.dormant_statuses(db, &attempted_statuses)?
+            };
             match status::run_requests(
                 &mut status_reader,
                 db,
@@ -277,6 +286,9 @@ impl EnhancementSession {
             if should_exit() {
                 return Ok(true);
             }
+            // A timeout ends the pass without an error.
+            self.dormant_status_unanswered |=
+                !dormant.is_empty() && !self.dormant_statuses(db, &HashSet::new())?.is_empty();
         }
         history
             .run_requests(
