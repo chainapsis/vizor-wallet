@@ -2365,9 +2365,13 @@ enum ApiWalletErrorCode {
   /// receiver. The recipient needs another address.
   newKeysNeedShieldedRecipient,
 
-  /// A payment from vault or transparent funds to a shielded address after
-  /// NU9. Retrying cannot help.
+  /// A payment from vault or transparent funds to someone else's shielded
+  /// address after NU9. The funds can move to the account's own first.
   shieldingAfterNu9,
+
+  /// A move of a hardware account's vault or transparent funds to a shielded
+  /// address after NU9. Retrying cannot help.
+  hardwareShieldingAfterNu9,
 
   /// A Quantum-Safe payment needing more coins than the account's hardware
   /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
@@ -4109,6 +4113,8 @@ class ShieldTransparentResult {
 }
 
 class ShieldTransparentStatus {
+  /// Whether to offer Shield. A hardware account keeps the offer after NU9,
+  /// so that trying says why it can't.
   final bool canShield;
   final BigInt feeZatoshi;
   final BigInt shieldedZatoshi;

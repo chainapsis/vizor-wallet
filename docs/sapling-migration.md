@@ -103,14 +103,12 @@ differs:
 - It can only pay a transparent address, so it pays the account's own
   Quantum-Safe address, and the move ends in the post-quantum vault. Few wallets
   still hold Sapling funds, so Vizor offers no second step to Ironwood.
-- Moved funds can go on to another vault or a transparent address, but not to a
-  shielded one yet. From NU9 on, nodes take that only as a Bonsai payment that
-  spends the vault's coins. The wallet library can build one and Vizor doesn't
-  use it, so it refuses the withdrawal before anything is signed
-  (`FailureCode::ShieldingAfterNu9`).
+- Moved funds can go on to another vault, a transparent address or the account's
+  own shielded balance. See
+  [Shielding coins after NU9](#shielding-coins-after-nu9).
 - The introduction and the sent page name the vault instead of Ironwood
   (`PoolCrossing.endsInVault`). The introduction also says that the vault is
-  public and that funds can't go back to the shielded balance yet.
+  public and that funds can move on to the shielded balance.
 - Vault funds are not found while Private queries is on, so moved funds only
   show once it is off. The introduction says so.
 - The activity list shows it as a vault deposit from Sapling, with the source
@@ -129,6 +127,26 @@ differs:
 
 The code is `sapling.rs` in `rust/src/wallet/sync/key_switch`, and the wallet
 library picks the notes and makes the proof. NU9 runs on test networks only.
+
+### Shielding coins after NU9
+
+From NU9 on, nodes take coins into Ironwood only as part of a Bonsai payment, a
+JoinSplit. Both a withdrawal from the vault and Shield become one. The user sees
+the same steps, and before NU9 nothing changes.
+
+- It pays only the account's own shielded address, at the keys that the key
+  switch gave it. The wallet library can't build one for anyone else, so Vizor
+  refuses a vault payment to someone else's shielded address
+  (`FailureCode::ShieldingAfterNu9`).
+- It costs about 0.0007 ZEC, more if it spends many coins.
+- A withdrawal leaves its change in the vault. Shield takes every transparent
+  coin and leaves no change. Change too small for nodes to relay is shielded
+  too, so the shielded amount can be a few zatoshi above the typed one.
+- Only a software account can make it. No device can approve one yet, so a
+  hardware account is refused before anything is signed
+  (`FailureCode::HardwareShieldingAfterNu9`).
+
+The code is `shield.rs` in the same folder.
 
 ## When the pool is frozen
 

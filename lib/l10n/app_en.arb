@@ -3186,6 +3186,10 @@
   "@homeShieldErrorGeneric": {
     "description": "Generic error on the desktop Keystone shield dialog."
   },
+  "homeShieldErrorHardware": "Hardware wallets can't shield funds yet.",
+  "@homeShieldErrorHardware": {
+    "description": "Error when a hardware wallet account tries to move transparent or vault funds to its shielded balance after the NU9 network upgrade. Retrying cannot help. One line in the vault's amount card at the mobile width; keep it short."
+  },
   "homeShieldErrorNotFinalized": "Shield transaction could not be finalized.",
   "@homeShieldErrorNotFinalized": {
     "description": "Error on the mobile Keystone shield screen when the signed transaction could not be extracted."
@@ -12110,7 +12114,7 @@
   "@saplingMigrationTitle": {
     "description": "Heading of the introduction to moving funds out of the Sapling pool."
   },
-  "saplingMigrationVaultBody": "Your {amount} is currently in Sapling. It can now move only to your post-quantum vault, where amounts and payments are visible to anyone. It won't show there while Private queries is on, and you can't move it to your shielded balance yet.",
+  "saplingMigrationVaultBody": "Your {amount} is currently in Sapling. It can now move only to your post-quantum vault, where amounts and payments are visible to anyone. It won't show there while Private queries is on. From the vault, you can move it to your shielded balance.",
   "@saplingMigrationVaultBody": {
     "description": "[security] Replaces saplingMigrationBody from the NU9 network upgrade on, when Sapling funds can leave only to the account's post-quantum vault. The vault is public, unlike the pool. Private queries is a Vizor setting, and the vault can't find new funds while it is on. {amount} includes the ticker.",
     "placeholders": {
@@ -12730,9 +12734,9 @@
   "@sendErrorSendFailed": {
     "description": "Generic error when a send could not be completed."
   },
-  "sendErrorShieldingAfterNu9": "These funds can't move to a shielded address yet.",
+  "sendErrorShieldingAfterNu9": "These funds can only move to your own shielded address.",
   "@sendErrorShieldingAfterNu9": {
-    "description": "Error when vault or transparent funds are sent to a shielded address after the NU9 network upgrade, which Vizor doesn't support yet. Retrying cannot help. One line in the vault's amount card at the mobile width; keep it short."
+    "description": "Error when vault or transparent funds are sent to someone else's shielded address after the NU9 network upgrade. The user can first move them to their own shielded balance."
   },
   "sendErrorSyncFinishing": "Finishing wallet sync. Try again shortly.",
   "@sendErrorSyncFinishing": {

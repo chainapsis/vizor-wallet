@@ -407,7 +407,7 @@ fn prepare_fixture_wallet(
         network.to_owned(),
         account.account_uuid.clone(),
     )
-    .map_err(|error| format!("Validate fixture Ledger shielding readiness: {error}"))?;
+    .map_err(|error| format!("Validate fixture Ledger shielding readiness: {}", error.message))?;
     if shielding.input_count != 1 || shielding.below_threshold {
         return Err("Ledger fixture must have one shieldable transparent input".into());
     }

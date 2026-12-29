@@ -4820,6 +4820,7 @@ async fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
     assert!(get_ledger_shielding_progress(path, network, &uuid)
         .await
         .unwrap_err()
+        .message
         .contains("incomplete"));
     let progress = ledger_shielding_progress(&mut db, path, network, id).unwrap();
     assert_eq!(progress.input_limit, 32);

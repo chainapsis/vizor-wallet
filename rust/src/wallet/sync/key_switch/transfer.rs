@@ -62,6 +62,8 @@ use super::super::{
     },
     stored_proposal_lock, WalletDatabase, PROPOSAL_STORE,
 };
+#[cfg(feature = "bonsai-regtest")]
+use super::shield::{Keys, Reviewed};
 use super::{ironwood, keystone, sapling::Withdrawal, Note};
 use crate::wallet::{
     db::{
@@ -82,8 +84,8 @@ pub(super) const TREE_ATTEMPTS: u32 = 5;
 /// The longest that a tree update waits for other writers before one of its own writes.
 const STEP_ASIDE_MAX: Duration = Duration::from_millis(250);
 
-/// A reserved transaction: the notes it spends, and the payment if it isn't a key switch or a
-/// withdrawal from Sapling.
+/// A reserved transaction: the notes or coins it spends, and the payment if it isn't a key
+/// switch, a withdrawal from Sapling, or a move of coins to the shielded balance.
 #[derive(Clone)]
 pub(in super::super) struct Transfer {
     pub(super) account: AccountUuid,
@@ -93,6 +95,8 @@ pub(in super::super) struct Transfer {
     pub(super) ironwood: Vec<Note>,
     pub(super) orchard: Vec<Note>,
     pub(super) sapling: Option<Withdrawal>,
+    #[cfg(feature = "bonsai-regtest")]
+    pub(super) shielding: Option<Reviewed>,
     pub(super) payment: Option<Payment>,
     /// Built for a Keystone, whose reply finishes it.
     pub(super) unsigned: Option<Arc<Unsigned>>,
@@ -134,6 +138,8 @@ impl Transfer {
             ironwood: Vec::new(),
             orchard: Vec::new(),
             sapling: None,
+            #[cfg(feature = "bonsai-regtest")]
+            shielding: None,
             payment: None,
             unsigned: None,
             confirm_public: None,
@@ -143,6 +149,10 @@ impl Transfer {
     pub(super) fn inputs(&self) -> Vec<OutputRef> {
         if let Some(withdrawal) = &self.sapling {
             return withdrawal.inputs.clone();
+        }
+        #[cfg(feature = "bonsai-regtest")]
+        if let Some(reviewed) = &self.shielding {
+            return reviewed.shielding.coins.locks.clone();
         }
         let pools = [
             (PoolType::IRONWOOD, &self.ironwood),
@@ -183,9 +193,13 @@ impl Transfer {
         if lock.db_path != db_path || owner.is_some_and(|owner| owner != lock.owner) {
             return Err("The reserved notes changed. Start again.".into());
         }
-        db.lock_outputs(&self.inputs(), lock.owner, expiry)
-            .map_err(|e| format!("Keep the notes reserved: {e:?}"))?;
-        proposal_locks::update_expiry(db_path, lock.owner, expiry)?;
+        let inputs = self.inputs();
+        // Quantum-Safe coins have no locks.
+        if !inputs.is_empty() {
+            db.lock_outputs(&inputs, lock.owner, expiry)
+                .map_err(|e| format!("Keep the notes reserved: {e:?}"))?;
+            proposal_locks::update_expiry(db_path, lock.owner, expiry)?;
+        }
         Ok(lock.owner)
     }
 
@@ -675,6 +689,15 @@ impl Transfer {
                     .ok_or("The seed has no spending keys")?;
                 let to = quantum_safe_receiver(self.network, &seed, index, self.target_height)?;
                 return (self.withdraw(db_path, lightwalletd_url, id, withdrawal, keys, to)).await;
+            }
+            #[cfg(feature = "bonsai-regtest")]
+            if let Some(reviewed) = &self.shielding {
+                let keys = Keys {
+                    network: self.network,
+                    seed,
+                    index,
+                };
+                return (self.shield(db_path, lightwalletd_url, id, reviewed, keys)).await;
             }
             let profile = device.profile().clone();
             let unsigned = self.build(db_path, lightwalletd_url, id, profile).await?;

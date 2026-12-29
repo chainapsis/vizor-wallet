@@ -32,8 +32,13 @@ NetworkUpgradeHold? networkUpgradeHoldKind(Object error) {
 }
 
 /// User copy for Rust's network upgrade refusals, or null for other errors.
+/// Retrying cannot help a hardware wallet that can't shield after NU9, so that
+/// refusal is no [NetworkUpgradeHold].
 String? networkUpgradeHoldMessage(AppLocalizations l10n, Object error) =>
-    networkUpgradeHoldKind(error)?.message(l10n);
+    walletErrorCode(error) ==
+        rust_sync.ApiWalletErrorCode.hardwareShieldingAfterNu9
+    ? l10n.homeShieldErrorHardware
+    : networkUpgradeHoldKind(error)?.message(l10n);
 
 /// User copy for the hold before an upgrade.
 String networkUpgradeHoldText(AppLocalizations l10n) =>

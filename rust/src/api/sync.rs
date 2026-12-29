@@ -142,9 +142,12 @@ pub enum ApiWalletErrorCode {
     /// A payment from an account's new keys to an address without a shielded
     /// receiver. The recipient needs another address.
     NewKeysNeedShieldedRecipient,
-    /// A payment from vault or transparent funds to a shielded address after
-    /// NU9. Retrying cannot help.
+    /// A payment from vault or transparent funds to someone else's shielded
+    /// address after NU9. The funds can move to the account's own first.
     ShieldingAfterNu9,
+    /// A move of a hardware account's vault or transparent funds to a shielded
+    /// address after NU9. Retrying cannot help.
+    HardwareShieldingAfterNu9,
     /// A Quantum-Safe payment needing more coins than the account's hardware
     /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
     /// many fit and how much the account can send now.
@@ -234,6 +237,9 @@ impl From<WalletFailure> for ApiWalletError {
                     ApiWalletErrorCode::NewKeysNeedShieldedRecipient
                 }
                 Some(FailureCode::ShieldingAfterNu9) => ApiWalletErrorCode::ShieldingAfterNu9,
+                Some(FailureCode::HardwareShieldingAfterNu9) => {
+                    ApiWalletErrorCode::HardwareShieldingAfterNu9
+                }
             },
             message: failure.message,
             signer_limit: match failure.code {
@@ -1873,6 +1879,8 @@ pub struct ShieldTransparentResult {
 }
 
 pub struct ShieldTransparentStatus {
+    /// Whether to offer Shield. A hardware account keeps the offer after NU9,
+    /// so that trying says why it can't.
     pub can_shield: bool,
     pub fee_zatoshi: u64,
     pub shielded_zatoshi: u64,
@@ -3845,7 +3853,7 @@ pub fn get_ledger_shielding_progress(
     db_path: String,
     network: String,
     account_uuid: String,
-) -> Result<LedgerShieldingProgress, String> {
+) -> Result<LedgerShieldingProgress, ApiWalletError> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
         let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;

@@ -13,11 +13,16 @@ use ::pczt::v3::Pczt;
 use rusqlite::{params, OptionalExtension};
 use secrecy::{ExposeSecret, SecretVec};
 use std::{collections::HashMap, sync::LazyLock};
-use transparent::keys::{NonHardenedChildIndex, TransparentKeyScope};
+use transparent::{
+    address::TransparentAddress,
+    bundle::OutPoint,
+    keys::{NonHardenedChildIndex, TransparentKeyScope},
+};
 use uuid::Uuid;
 use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, PqSignRequest, PqSigner, SeedPqSigner};
 use zcash_client_backend::{
     data_api::{
+        read_history_transaction,
         wallet::input_selection::{LockFilter, LockedInputPolicy},
         Account, CoinbaseFilter, InputSource, WalletRead,
     },
@@ -25,7 +30,7 @@ use zcash_client_backend::{
         payment::{self, Change, Destination, PaymentAmount, QuotedPayment, SelectedCoin},
         PqTransparentReceiver as BonsaiReceiver,
     },
-    wallet::OutputRef,
+    wallet::{OutputRef, TransparentAddressMetadata, WalletTransparentOutput},
 };
 use zcash_client_sqlite::wallet::pq_transparent::{
     IssuedReceiver, PqTransparentSync as BonsaiSync,
@@ -37,6 +42,8 @@ use zcash_protocol::{
     value::Zatoshis,
     PoolType,
 };
+
+use super::key_switch::shield::{self, Sources};
 
 pub(crate) mod conversion;
 pub(crate) mod history;
@@ -275,8 +282,7 @@ fn waiting_receipts(
     while let Some(row) = rows.next().map_err(error)? {
         let txid: Vec<u8> = row.get(0).map_err(error)?;
         let raw: Vec<u8> = row.get(2).map_err(error)?;
-        let tx =
-            Transaction::read(&raw[..], zcash_protocol::consensus::BranchId::Nu8).map_err(error)?;
+        let tx = read_history_transaction(&raw, BranchId::Nu8).map_err(error)?;
         if tx.is_coinbase() || tx.txid().as_ref().as_slice() != txid {
             return Ok(Vec::new());
         }
@@ -563,7 +569,7 @@ fn software_account(db: &WalletDatabase, id: AccountUuid) -> Result<zip32::Accou
     Ok(index)
 }
 
-fn target(db: &WalletDatabase) -> Result<BlockHeight, String> {
+pub(super) fn target(db: &WalletDatabase) -> Result<BlockHeight, String> {
     let height = db
         .chain_height()
         .map_err(error)?
@@ -982,12 +988,14 @@ fn pq_value(coin: &SelectedCoin) -> u64 {
     }
 }
 
-struct Inputs {
-    selected: Vec<SelectedCoin>,
-    funding: Vec<Transaction>,
-    legacy: Vec<(TransparentKeyScope, NonHardenedChildIndex)>,
-    pq_keys: Vec<zakura_pq_keys::PqPublicKeyRecord>,
-    locks: Vec<OutputRef>,
+/// The coins of a payment, Quantum-Safe ones first, with what proves and signs them.
+#[derive(Clone, Default)]
+pub(super) struct Inputs {
+    pub(super) selected: Vec<SelectedCoin>,
+    pub(super) funding: Vec<Transaction>,
+    pub(super) legacy: Vec<(TransparentKeyScope, NonHardenedChildIndex)>,
+    pub(super) pq_keys: Vec<zakura_pq_keys::PqPublicKeyRecord>,
+    pub(super) locks: Vec<OutputRef>,
 }
 
 impl Inputs {
@@ -1005,6 +1013,34 @@ impl Inputs {
             self.funding.push(funding);
             self.pq_keys.push(key);
         }
+    }
+
+    /// Keeps only the coins at `indices`, in that order. Quantum-Safe ones must come first.
+    pub(super) fn take_only(&mut self, indices: &[usize]) {
+        let first_legacy = self.pq_keys.len();
+        let pq = indices.iter().filter(|&&index| index < first_legacy);
+        self.pq_keys = pq.map(|&index| self.pq_keys[index]).collect();
+        let legacy = indices.iter().filter_map(|i| i.checked_sub(first_legacy));
+        (self.legacy, self.locks) = legacy
+            .map(|index| (self.legacy[index], self.locks[index]))
+            .unzip();
+        (self.selected, self.funding) = (indices.iter())
+            .map(|&index| (self.selected[index].clone(), self.funding[index].clone()))
+            .unzip();
+    }
+
+    /// Whether `others` has all these coins.
+    pub(super) fn are_in(&self, others: &Self) -> bool {
+        let outpoints = |coins: &[SelectedCoin]| -> Vec<OutPoint> {
+            let coins = coins.iter().filter_map(|coin| match coin {
+                SelectedCoin::Legacy { outpoint, .. }
+                | SelectedCoin::PqTransparent { outpoint, .. } => Some(outpoint.clone()),
+                _ => None,
+            });
+            coins.collect()
+        };
+        let others = outpoints(&others.selected);
+        (outpoints(&self.selected).iter()).all(|coin| others.contains(coin))
     }
 
     /// Keeps only the coin at `index` in a single-pool selection.
@@ -1255,13 +1291,7 @@ fn inputs_with_source(
     include_legacy: bool,
     include_coinbase: bool,
 ) -> Result<Inputs, String> {
-    let mut result = Inputs {
-        selected: vec![],
-        funding: vec![],
-        legacy: vec![],
-        pq_keys: vec![],
-        locks: vec![],
-    };
+    let mut result = Inputs::default();
     // This API verifies the outpoint, raw funding transaction, key and commitment together.
     for coin in if include_pq {
         spendable_coins(path, id, height)?
@@ -1302,6 +1332,20 @@ fn inputs_with_source(
             LockFilter::Policy(&LockedInputPolicy::default()),
         )
         .map_err(error)?;
+    add_transparent(&mut result, db, id, outputs, &receivers, include_coinbase)?;
+    Ok(result)
+}
+
+/// Adds the transparent `outputs` that account `id` received at `receivers` to `result`.
+/// Skips one that the wallet can't derive the key or hasn't stored the transaction of.
+pub(super) fn add_transparent(
+    result: &mut Inputs,
+    db: &WalletDatabase,
+    id: AccountUuid,
+    outputs: Vec<WalletTransparentOutput<AccountUuid>>,
+    receivers: &HashMap<TransparentAddress, TransparentAddressMetadata>,
+    include_coinbase: bool,
+) -> Result<(), String> {
     let ufvk = db.get_unified_full_viewing_keys().map_err(error)?;
     let key = ufvk
         .get(&id)
@@ -1335,7 +1379,22 @@ fn inputs_with_source(
             public_key,
         });
     }
-    Ok(result)
+    Ok(())
+}
+
+/// The coins that account `id` can shield from NU9 on in a transaction at `height`.
+pub(super) fn coins_to_shield(
+    path: &str,
+    db: &WalletDatabase,
+    id: AccountUuid,
+    height: BlockHeight,
+    sources: Sources,
+) -> Result<Inputs, String> {
+    if sources.quantum_safe {
+        require_index(path, id, height)?;
+    }
+    let (pq, transparent) = (sources.quantum_safe, sources.transparent);
+    inputs_with_source(path, db, id, height, pq, transparent, true)
 }
 
 const SYNC_REQUIRED: &str = "Sync Quantum-Safe funds before sending";
@@ -1398,6 +1457,15 @@ enum Funding {
     Pq,
 }
 
+impl From<Funding> for Sources {
+    fn from(funding: Funding) -> Self {
+        Self {
+            quantum_safe: funding != Funding::Legacy,
+            transparent: funding != Funding::Pq,
+        }
+    }
+}
+
 /// Vault reports a capped quote with its signer limit. Ordinary Send
 /// returns the signable quote directly and reserves room for change.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1407,20 +1475,25 @@ enum MaxScope {
 }
 
 /// Refuses a payment to a shielded address from NU9 on, when nodes no longer take the
-/// Ironwood actions that this module builds.
+/// Ironwood actions that this module builds. A software account's payment to itself never gets
+/// here, see [`shield`].
 fn refuse_shielding_after_nu9(
     recipient: &Destination,
     height: BlockHeight,
+    hardware: bool,
 ) -> Result<(), WalletFailure> {
-    if matches!(recipient, Destination::Ironwood { .. })
-        && bonsai_network().is_nu_active(NetworkUpgrade::Nu9, height)
+    if !matches!(recipient, Destination::Ironwood { .. })
+        || !bonsai_network().is_nu_active(NetworkUpgrade::Nu9, height)
     {
-        return Err(WalletFailure::coded(
-            FailureCode::ShieldingAfterNu9,
-            "From NU9 on these funds can't move to a shielded address yet",
-        ));
+        return Ok(());
     }
-    Ok(())
+    if hardware {
+        return Err(super::key_switch::hardware_shielding_refusal());
+    }
+    Err(WalletFailure::coded(
+        FailureCode::ShieldingAfterNu9,
+        "From NU9 on these funds can only move to the account's own shielded address",
+    ))
 }
 
 fn plan(
@@ -1464,7 +1537,12 @@ fn plan(
         },
         None => shielded::destination(&db, id, to, height)?,
     };
-    refuse_shielding_after_nu9(&recipient, height)?;
+    let owner = db
+        .get_account(id)
+        .map_err(error)?
+        .ok_or("Account not found")?;
+    let hardware = keys::hardware_signer_kind(owner.source()).is_some();
+    refuse_shielding_after_nu9(&recipient, height, hardware)?;
     let funding = if vault_account.is_some() {
         let capability = if tex.is_some() {
             SignerCapability::QuantumSafeToTex
@@ -1827,7 +1905,22 @@ pub(crate) fn quote_vault_max(
         "quantum_safe_only" => Funding::Pq,
         _ => return Err("Expected an explicit vault funding pool".into()),
     };
-    let (q, _, _) = plan(path, uuid, to, None, None, funding, MaxScope::Vault)?;
+    price(path, uuid, to, None, funding, MaxScope::Vault)
+}
+
+/// The amount and the fee of a payment from `funding`, or of the largest one for `None`.
+fn price(
+    path: &str,
+    uuid: &str,
+    to: &str,
+    amount: Option<u64>,
+    funding: Funding,
+    max_scope: MaxScope,
+) -> Result<(u64, u64), WalletFailure> {
+    if let Some(quote) = shield::quote(path, bonsai_network(), uuid, to, amount, funding.into())? {
+        return Ok(quote);
+    }
+    let (q, _, _) = plan(path, uuid, to, amount, None, funding, max_scope)?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
 
@@ -1837,16 +1930,14 @@ pub(crate) fn quote(
     to: &str,
     amount: Option<u64>,
 ) -> Result<(u64, u64), WalletFailure> {
-    let (q, _, _) = plan(
+    price(
         path,
         uuid,
         to,
         amount,
-        None,
         Funding::Automatic,
         MaxScope::Signable,
-    )?;
-    Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
+    )
 }
 /// Explicit Vault funding: never re-spend the account's Quantum-Safe coins.
 pub(crate) fn quote_transparent(
@@ -1855,16 +1946,7 @@ pub(crate) fn quote_transparent(
     to: &str,
     amount: Option<u64>,
 ) -> Result<(u64, u64), WalletFailure> {
-    let (q, _, _) = plan(
-        path,
-        uuid,
-        to,
-        amount,
-        None,
-        Funding::Legacy,
-        MaxScope::Signable,
-    )?;
-    Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
+    price(path, uuid, to, amount, Funding::Legacy, MaxScope::Signable)
 }
 pub(crate) fn quote_pq(
     path: &str,
@@ -1872,16 +1954,7 @@ pub(crate) fn quote_pq(
     to: &str,
     amount: Option<u64>,
 ) -> Result<(u64, u64), WalletFailure> {
-    let (q, _, _) = plan(
-        path,
-        uuid,
-        to,
-        amount,
-        None,
-        Funding::Pq,
-        MaxScope::Signable,
-    )?;
-    Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
+    price(path, uuid, to, amount, Funding::Pq, MaxScope::Signable)
 }
 /// Quote the same PQ-only inputs as a Vault send without reserving them.
 #[cfg(feature = "bonsai-hardware")]
@@ -1941,6 +2014,10 @@ fn propose_with_source(
     funding: Funding,
 ) -> Result<send::ProposalResult, WalletFailure> {
     with_wallet_db_write_lock("bonsai.propose", || {
+        let (network, sources) = (bonsai_network(), funding.into());
+        if let Some(proposal) = shield::propose(path, network, uuid, to, amount, flow, sources)? {
+            return Ok(proposal);
+        }
         let (q, id, _) = plan(
             path,
             uuid,
@@ -2346,6 +2423,44 @@ enum BroadcastChannel {
     Reuse,
     #[cfg(feature = "bonsai-hardware")]
     Reconnect,
+}
+
+/// Records the stored transaction `txid`, which moves Quantum-Safe coins, and transparent ones
+/// if `mixed`, to the account's own shielded address `to`. Activity and Home show it as a
+/// withdrawal while it is pending. The wallet library has no reservation for it.
+pub(super) fn record_withdrawal(
+    path: &str,
+    account: AccountUuid,
+    to: &str,
+    amount: u64,
+    fee: u64,
+    mixed: bool,
+    txid: &zcash_protocol::TxId,
+) -> Result<(), String> {
+    with_wallet_db_write_lock("bonsai.record_withdrawal", || {
+        schema(path)?;
+        let source = if mixed { "mixed" } else { "quantum_safe" };
+        open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?
+            .execute(
+                "INSERT INTO ext_vizor_bonsai_payments(proposal_id,account_uuid,address,value,fee,
+                     txid,owner_process,source_pool,recipient_owned,recipient_pool,expiry_height)
+                 SELECT ?1,?2,?3,?4,?5,?6,?7,?8,1,'ironwood',expiry_height
+                 FROM transactions WHERE txid=?9",
+                params![
+                    Uuid::new_v4(),
+                    account.expose_uuid(),
+                    to,
+                    amount,
+                    fee,
+                    hex::encode(txid.as_ref()),
+                    PROCESS.as_str(),
+                    source,
+                    txid.as_ref()
+                ],
+            )
+            .map_err(error)?;
+        Ok(())
+    })
 }
 
 fn mark_submitted(conn: &rusqlite::Connection, proposal: Uuid) -> Result<(), String> {

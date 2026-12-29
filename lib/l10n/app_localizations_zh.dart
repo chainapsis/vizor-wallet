@@ -2302,6 +2302,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeShieldErrorGeneric => '无法将余额转为隐私余额。请重试。';
 
   @override
+  String get homeShieldErrorHardware => '硬件钱包目前还不能转为隐私余额。';
+
+  @override
   String get homeShieldErrorNotFinalized => '无法完成隐私转换交易。';
 
   @override
@@ -8747,7 +8750,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String saplingMigrationVaultBody(String amount) {
-    return '你的 $amount 目前在 Sapling 中，现在只能转入你的后量子金库，而金库中的金额和付款对任何人可见。开启隐私查询时，金库不会显示这笔资金，而且目前还不能将其转入隐私余额。';
+    return '你的 $amount 目前在 Sapling 中，现在只能转入你的后量子金库，而金库中的金额和付款对任何人可见。开启隐私查询时，金库不会显示这笔资金。之后你可以从金库将其转入隐私余额。';
   }
 
   @override
@@ -9158,7 +9161,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendErrorSendFailed => '发送失败。请重试。';
 
   @override
-  String get sendErrorShieldingAfterNu9 => '这笔资金目前还不能转入隐私地址。';
+  String get sendErrorShieldingAfterNu9 => '这笔资金只能转入你自己的隐私地址。';
 
   @override
   String get sendErrorSyncFinishing => '正在完成钱包同步，请稍后重试。';

@@ -23,7 +23,7 @@ fn only_external_zip333_paths_select_a_wallet_key() {
 }
 
 /// Vault payments are signed and checked under the branch of the block they target, and from NU9
-/// on they no longer go to a shielded address.
+/// on the ones built here no longer go to a shielded address.
 #[test]
 fn vault_payments_follow_the_network_into_nu9() {
     use crate::wallet::network::{configure_testnet_nu9_activation_height, enter_pq_network};
@@ -55,10 +55,17 @@ fn vault_payments_follow_the_network_into_nu9() {
         network,
         address: transparent::address::TransparentAddress::PublicKeyHash([1; 20]),
     };
-    refuse_shielding_after_nu9(&shielded, (nu9 - 1).into()).unwrap();
-    refuse_shielding_after_nu9(&transparent, nu9.into()).unwrap();
-    let refusal = refuse_shielding_after_nu9(&shielded, nu9.into()).unwrap_err();
-    assert_eq!(refusal.code, Some(FailureCode::ShieldingAfterNu9));
+    for hardware in [false, true] {
+        refuse_shielding_after_nu9(&shielded, (nu9 - 1).into(), hardware).unwrap();
+        refuse_shielding_after_nu9(&transparent, nu9.into(), hardware).unwrap();
+    }
+    for (hardware, code) in [
+        (false, FailureCode::ShieldingAfterNu9),
+        (true, FailureCode::HardwareShieldingAfterNu9),
+    ] {
+        let refusal = refuse_shielding_after_nu9(&shielded, nu9.into(), hardware).unwrap_err();
+        assert_eq!(refusal.code, Some(code));
+    }
 }
 
 pub(super) struct Fixture {
@@ -2152,6 +2159,8 @@ async fn spend_only_height_does_not_follow_the_scan_tip() {
 
 #[path = "cross_pool_tests.rs"]
 mod cross_pool_tests;
+#[path = "shield_tests.rs"]
+mod shield_tests;
 
 #[test]
 fn pq_receipt_admission_queues_parents_once_without_inventing_ownership() {

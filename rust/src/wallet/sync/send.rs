@@ -124,6 +124,8 @@ mod owned_sapling_padding;
 
 use super::broadcast_notice::BroadcastNotice;
 use super::hardware_authority::{CATCH_UP_POLL, CATCH_UP_WAIT};
+#[cfg(feature = "bonsai-regtest")]
+use super::key_switch::shield;
 use super::migration::MIN_IRONWOOD_MIGRATION_OUTPUT_ZATOSHI;
 use super::migration_wallet_ops::{
     migration_locked_input_policy, select_spendable_orchard_v2_notes, OrchardReceivedNote,
@@ -1780,22 +1782,45 @@ pub(crate) fn get_shield_transparent_status(
         });
     }
 
-    match build_shielding_proposal(&mut db, db_path, network, account_id, shielding_threshold) {
-        Ok((proposal, _)) => Ok(ShieldTransparentStatus {
+    match quote_shielding(&mut db, db_path, network, account_id, shielding_threshold) {
+        Ok((shielded_zatoshi, fee_zatoshi)) => Ok(ShieldTransparentStatus {
             can_shield: true,
-            fee_zatoshi: proposal_fee_zatoshi(&proposal),
-            shielded_zatoshi: proposal_shielded_zatoshi(&proposal),
+            fee_zatoshi,
+            shielded_zatoshi,
             reason: String::new(),
             catching_up: false,
         }),
         Err(reason) => Ok(ShieldTransparentStatus {
-            can_shield: false,
+            can_shield: reason.code == Some(FailureCode::HardwareShieldingAfterNu9),
             fee_zatoshi: 0,
             shielded_zatoshi: 0,
             catching_up: reason.message == SHIELD_COINS_UNCHECKED,
             reason: reason.message,
         }),
     }
+}
+
+/// What shielding the account's transparent funds moves now, and its fee.
+fn quote_shielding(
+    db: &mut WalletDatabase,
+    db_path: &str,
+    network: WalletNetwork,
+    account: AccountUuid,
+    threshold: Zatoshis,
+) -> Result<(u64, u64), WalletFailure> {
+    #[cfg(feature = "bonsai-regtest")]
+    {
+        let _pq_network = crate::wallet::network::enter_pq_network(network);
+        let quote = shield::quote_transparent(db, db_path, network, account)?;
+        if let Some(quote) = quote {
+            return Ok(quote);
+        }
+    }
+    let (proposal, _) = build_shielding_proposal(db, db_path, network, account, threshold)?;
+    Ok((
+        proposal_shielded_zatoshi(&proposal),
+        proposal_fee_zatoshi(&proposal),
+    ))
 }
 
 /// Local-only progress for a Ledger shielding session. Errors remain errors:
@@ -1813,7 +1838,7 @@ pub(crate) async fn get_ledger_shielding_progress(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-) -> Result<LedgerShieldingProgress, String> {
+) -> Result<LedgerShieldingProgress, WalletFailure> {
     await_shieldable_coins(db_path, network, account_uuid).await;
     let mut db = open_wallet_db_for_read(db_path, network)?;
     let id = parse_account_uuid(account_uuid)?;
@@ -1832,7 +1857,7 @@ fn ledger_shielding_progress(
     db_path: &str,
     network: WalletNetwork,
     id: AccountUuid,
-) -> Result<LedgerShieldingProgress, String> {
+) -> Result<LedgerShieldingProgress, WalletFailure> {
     let account = db
         .get_account(id)
         .map_err(|e| e.to_string())?
@@ -1859,7 +1884,7 @@ fn ledger_shielding_progress(
         return Ok(progress);
     }
     let (addresses, _) = select_shielding_sources(balances, Zatoshis::ZERO)?;
-    let outputs = ledger_shielding_outputs(db, &addresses)?;
+    let outputs = shielding_outputs(db, &addresses)?;
     progress.input_count =
         u32::try_from(outputs.len()).map_err(|_| "Too many transparent inputs")?;
     if outputs.is_empty() {
@@ -2247,6 +2272,23 @@ where
 {
     let shielding_threshold = shielding_threshold()?;
     await_shieldable_coins(db_path, network, account_uuid).await;
+    #[cfg(feature = "bonsai-regtest")]
+    if shield::has_nu9(network) {
+        let account = parse_account_uuid(account_uuid)?;
+        let db = open_wallet_db_for_read(db_path, network)?;
+        if shield::shields_transparent(&db, network, account)? {
+            drop(db);
+            let _pq_network = crate::wallet::network::enter_pq_network(network);
+            let seed = load_seed()?;
+            let made =
+                shield::shield_transparent(db_path, lightwalletd_url, network, account, seed);
+            let (txid, shielded, fee) = made.await?;
+            let sent = [txid];
+            let sent =
+                broadcast_created_transactions(db_path, lightwalletd_url, network, &sent, "shield");
+            return Ok(sent.await.into_shield_transparent_result(fee, shielded));
+        }
+    }
     let resolved = resolve_internal_transfer_network(db_path, lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before shielding: {e}"))?;
@@ -4807,8 +4849,19 @@ fn build_shielding_proposal(
     account_id: AccountUuid,
     shielding_threshold: Zatoshis,
 ) -> Result<(Proposal<WalletFeeRule, Infallible>, Zatoshis), WalletFailure> {
-    let result =
-        shielding_proposal_from_admitted(db, db_path, network, account_id, shielding_threshold);
+    with_checked_coins(db, db_path, network, |db| {
+        shielding_proposal_from_admitted(db, db_path, network, account_id, shielding_threshold)
+    })
+}
+
+/// Runs `build`, reporting [`SHIELD_COINS_UNCHECKED`] when stale coins are all that fails it.
+pub(super) fn with_checked_coins<T>(
+    db: &mut WalletDatabase,
+    db_path: &str,
+    network: WalletNetwork,
+    build: impl Fn(&mut WalletDatabase) -> Result<T, WalletFailure>,
+) -> Result<T, WalletFailure> {
+    let result = build(db);
     // Only a public handle reads freshness, so there a build without it
     // succeeds only when stale coins were the whole reason.
     if result.is_err()
@@ -4816,15 +4869,38 @@ fn build_shielding_proposal(
             == TransparentLedgerMode::Public
     {
         db.set_public_input_freshness(false);
-        let coins_unchecked =
-            shielding_proposal_from_admitted(db, db_path, network, account_id, shielding_threshold)
-                .is_ok();
+        let coins_unchecked = build(db).is_ok();
         db.set_public_input_freshness(true);
         if coins_unchecked {
             return Err(SHIELD_COINS_UNCHECKED.into());
         }
     }
     result
+}
+
+/// The coins that the Shield action takes in a transaction at `target` after NU9: the same as
+/// before, see [`select_shielding_sources`].
+#[cfg(feature = "bonsai-regtest")]
+pub(super) fn transparent_coins_to_shield(
+    db: &WalletDatabase,
+    db_path: &str,
+    network: WalletNetwork,
+    account: AccountUuid,
+    target: BlockHeight,
+) -> Result<super::bonsai::Inputs, WalletFailure> {
+    let balances = transparent_shielding_balances(db, db_path, network, account, target.into())?;
+    let (addresses, _) = select_shielding_sources(balances, shielding_threshold()?)?;
+    let mut receivers = HashMap::new();
+    for address in &addresses {
+        let known = db.get_transparent_address_metadata(account, address);
+        if let Some(known) = known.map_err(|e| e.to_string())? {
+            receivers.insert(*address, known);
+        }
+    }
+    let outputs = shielding_outputs(db, &addresses)?;
+    let mut coins = super::bonsai::Inputs::default();
+    super::bonsai::add_transparent(&mut coins, db, account, outputs, &receivers, true)?;
+    Ok(coins)
 }
 
 /// Proposes shielding the coins `db`'s transparent authority admits.
@@ -4852,6 +4928,10 @@ fn shielding_proposal_from_admitted(
         .get_account(account_id)
         .map_err(|e| e.to_string())?
         .ok_or("Account not found")?;
+    let nu9 = network.is_nu_active(consensus::NetworkUpgrade::Nu9, chain_height + 1);
+    if nu9 && crate::wallet::keys::hardware_signer_kind(account.source()).is_some() {
+        return Err(super::key_switch::hardware_shielding_refusal());
+    }
     // A hardware signer approves a bounded number of transparent inputs. Each
     // Shield action takes one round of the largest UTXOs; the rest stay
     // spendable for the next one.
@@ -4915,8 +4995,8 @@ fn shielding_proposal_from_admitted(
     Ok((proposal, selected_value))
 }
 
-/// Shared selection policy for progress and transaction creation.
-fn ledger_shielding_outputs(
+/// The spendable outputs at `addresses`, largest first.
+fn shielding_outputs(
     db: &WalletDatabase,
     addresses: &[TransparentAddress],
 ) -> Result<Vec<WalletTransparentOutput<AccountUuid>>, String> {
@@ -4966,7 +5046,7 @@ fn build_bounded_shielding_round(
         .get_target_and_anchor_heights(confirmations.trusted())
         .map_err(|e| e.to_string())?
         .ok_or("Wallet must sync before shielding")?;
-    let mut outputs = ledger_shielding_outputs(db, addresses)?;
+    let mut outputs = shielding_outputs(db, addresses)?;
     outputs.truncate(max_inputs);
     let selected = outputs
         .iter()

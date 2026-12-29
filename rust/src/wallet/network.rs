@@ -99,6 +99,12 @@ pub(crate) fn testnet_nu9_activation_height() -> Option<BlockHeight> {
     (height != 0).then(|| BlockHeight::from_u32(height))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The NU9 height of Regtest, which has one only in tests that set it.
+    pub(crate) static REGTEST_NU9_ACTIVATION_HEIGHT: Cell<Option<u32>> = const { Cell::new(None) };
+}
+
 /// The one Bonsai chain this process serves. Bonsai code reads its network from here; see
 /// [`bonsai_network`].
 #[cfg(feature = "bonsai-regtest")]
@@ -304,6 +310,9 @@ impl Parameters for WalletNetwork {
                 NetworkUpgrade::Nu8 => configured_bonsai(*self).map(|a| a.nu8),
                 #[cfg(not(feature = "bonsai-regtest"))]
                 NetworkUpgrade::Nu8 => None,
+                #[cfg(test)]
+                NetworkUpgrade::Nu9 => REGTEST_NU9_ACTIVATION_HEIGHT.get().map(Into::into),
+                #[cfg(not(test))]
                 NetworkUpgrade::Nu9 => None,
             },
         }

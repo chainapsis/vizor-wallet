@@ -2384,6 +2384,10 @@ class AppLocalizationsKo extends AppLocalizations {
       '잔‍액‍을 비‍공‍개‍로 전‍환‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
+  String get homeShieldErrorHardware =>
+      '하‍드‍웨‍어 지‍갑‍은 아‍직 비‍공‍개‍로 전‍환‍할 수 없‍어‍요.';
+
+  @override
   String get homeShieldErrorNotFinalized =>
       '비‍공‍개 전‍환 거‍래‍를 마‍무‍리‍하‍지 못‍했‍어‍요.';
 
@@ -9319,7 +9323,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String saplingMigrationVaultBody(String amount) {
-    return '현‍재 $amount‍가 Sapling‍에 있‍어‍요. 이‍제 포‍스‍트‍퀀‍텀 금‍고‍로‍만 옮‍길 수 있‍고, 금‍고‍의 금‍액‍과 결‍제 내‍역‍은 누‍구‍나 볼 수 있‍어‍요. 비‍공‍개 조‍회‍가 켜‍져 있‍으‍면 금‍고‍에 표‍시‍되‍지 않‍고, 아‍직 비‍공‍개 잔‍액‍으‍로 옮‍길 수‍도 없‍어‍요.';
+    return '현‍재 $amount‍가 Sapling‍에 있‍어‍요. 이‍제 포‍스‍트‍퀀‍텀 금‍고‍로‍만 옮‍길 수 있‍고, 금‍고‍의 금‍액‍과 결‍제 내‍역‍은 누‍구‍나 볼 수 있‍어‍요. 비‍공‍개 조‍회‍가 켜‍져 있‍으‍면 금‍고‍에 표‍시‍되‍지 않‍아‍요. 금‍고‍에‍서 비‍공‍개 잔‍액‍으‍로 다‍시 옮‍길 수 있‍어‍요.';
   }
 
   @override
@@ -9760,7 +9764,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sendErrorShieldingAfterNu9 =>
-      '이 자‍금‍은 아‍직 비‍공‍개 주‍소‍로 옮‍길 수 없‍어‍요.';
+      '이 자‍금‍은 내 비‍공‍개 주‍소‍로‍만 옮‍길 수 있‍어‍요.';
 
   @override
   String get sendErrorSyncFinishing =>

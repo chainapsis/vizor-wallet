@@ -2412,6 +2412,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Shield balance failed. Please try again.';
 
   @override
+  String get homeShieldErrorHardware =>
+      'Hardware wallets can\'t shield funds yet.';
+
+  @override
   String get homeShieldErrorNotFinalized =>
       'Shield transaction could not be finalized.';
 
@@ -9450,7 +9454,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String saplingMigrationVaultBody(String amount) {
-    return 'Your $amount is currently in Sapling. It can now move only to your post-quantum vault, where amounts and payments are visible to anyone. It won\'t show there while Private queries is on, and you can\'t move it to your shielded balance yet.';
+    return 'Your $amount is currently in Sapling. It can now move only to your post-quantum vault, where amounts and payments are visible to anyone. It won\'t show there while Private queries is on. From the vault, you can move it to your shielded balance.';
   }
 
   @override
@@ -9999,7 +10003,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendErrorShieldingAfterNu9 =>
-      'These funds can\'t move to a shielded address yet.';
+      'These funds can only move to your own shielded address.';
 
   @override
   String get sendErrorSyncFinishing =>

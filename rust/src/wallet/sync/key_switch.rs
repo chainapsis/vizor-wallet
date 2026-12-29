@@ -10,6 +10,8 @@ mod ironwood;
 mod keystone;
 mod plan;
 pub(super) mod sapling;
+#[cfg(feature = "bonsai-regtest")]
+pub(super) mod shield;
 mod transfer;
 
 use ::key_switch::{build::payment_fee, device::Device};
@@ -203,6 +205,14 @@ fn has_old_notes(db_path: &str, account: AccountUuid) -> Result<bool, String> {
             |row| row.get(0),
         )
         .map_err(|e| format!("Read the account's old notes: {e}"))
+}
+
+/// Why the coins of a hardware account can't move to a shielded address from NU9 on.
+pub(super) fn hardware_shielding_refusal() -> WalletFailure {
+    WalletFailure::coded(
+        FailureCode::HardwareShieldingAfterNu9,
+        "From NU9 on a hardware wallet can't sign a move to a shielded address yet",
+    )
 }
 
 /// The hardware wallet that signs for `account`, if one does.

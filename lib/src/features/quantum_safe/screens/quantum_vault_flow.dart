@@ -21,6 +21,7 @@ import '../../../core/l10n/l10n.dart';
 import '../../../core/privacy/privacy_mask.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../core/widgets/app_toast.dart';
+import '../../../core/zcash/network_upgrade_hold.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../../providers/receive_address_provider.dart';
@@ -349,9 +350,8 @@ VaultAmountNotice? _amountNotice(
   final message = error.toString().toLowerCase();
   // Explained in a dialog instead (_explainPrivateQueries).
   if (isPrivateRetrievalRequired(error)) return null;
-  if (isShieldingAfterNu9(error)) {
-    return VaultAmountNotice(l.sendErrorShieldingAfterNu9);
-  }
+  final upgradeHold = networkUpgradeHoldMessage(l, error);
+  if (upgradeHold != null) return VaultAmountNotice(upgradeHold);
   // A cached receiver can precede the PQ index. Continue runs the
   // authoritative discovery needed to bring it up to date.
   if (retry != null &&

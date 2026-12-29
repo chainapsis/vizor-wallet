@@ -107,15 +107,23 @@ void main() {
       );
     });
 
-    test('says that vault funds cannot be shielded after NU9', () {
-      const error = rust_sync.ApiWalletError(
-        code: rust_sync.ApiWalletErrorCode.shieldingAfterNu9,
-        message: "From NU9 on these funds can't move to a shielded address yet",
-      );
-      expect(
-        friendlyProposeSendError(testL10n, error, privacyModeEnabled: false),
-        testL10n.sendErrorShieldingAfterNu9,
-      );
+    test('says where vault funds can be shielded after NU9', () {
+      for (final (code, copy) in [
+        (
+          rust_sync.ApiWalletErrorCode.shieldingAfterNu9,
+          testL10n.sendErrorShieldingAfterNu9,
+        ),
+        (
+          rust_sync.ApiWalletErrorCode.hardwareShieldingAfterNu9,
+          testL10n.homeShieldErrorHardware,
+        ),
+      ]) {
+        final error = rust_sync.ApiWalletError(code: code, message: 'NU9');
+        expect(
+          friendlyProposeSendError(testL10n, error, privacyModeEnabled: false),
+          copy,
+        );
+      }
     });
 
     test("maps Rust's own no-tip wording onto the sync message", () {

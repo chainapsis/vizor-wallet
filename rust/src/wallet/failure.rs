@@ -75,9 +75,13 @@ pub enum FailureCode {
     /// A payment from an account's new keys to an address without a shielded receiver.
     /// NU9's Bonsai payments make only Ironwood notes so far.
     NewKeysNeedShieldedRecipient,
-    /// A payment from vault or transparent funds to a shielded address. From NU9 on, nodes take
-    /// it only as a Bonsai payment, and the wallet doesn't build that from coins yet.
+    /// A payment from vault or transparent funds to someone else's shielded address. From NU9 on,
+    /// nodes take it only as a Bonsai payment, and the wallet library builds one from coins only
+    /// for the account's own address.
     ShieldingAfterNu9,
+    /// A move of a hardware account's vault or transparent funds to a shielded address. No device
+    /// can approve the Bonsai payment that it takes from NU9 on.
+    HardwareShieldingAfterNu9,
     /// A Quantum-Safe payment that spends more coins than the account's
     /// hardware wallet signs in one payment.
     QuantumSafeSignerLimit(SignerLimit),

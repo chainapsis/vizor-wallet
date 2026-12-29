@@ -1,7 +1,7 @@
 //! Restore the public recipient of an Ironwood-funded payment without querying
 //! an address service. Unknown or mixed-account effects remain ordinary history.
 use super::*;
-use zcash_primitives::transaction::v7::{Envelope, PqTxOut};
+use zcash_primitives::transaction::v7::PqTxOut;
 
 pub(super) struct Payment {
     pub txid: String,
@@ -111,11 +111,14 @@ fn sapling_moves(
 ) -> Result<Vec<Payment>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT DISTINCT t.txid,t.raw,COALESCE(t.mined_height,0) FROM transactions t
+            // A restored wallet has only the copy that its Quantum-Safe address came with.
+            "SELECT DISTINCT t.txid,COALESCE(t.raw,p.raw),COALESCE(t.mined_height,0)
+             FROM transactions t
+             LEFT JOIN pq_transparent_transactions p ON p.txid=t.txid
              JOIN sapling_received_note_spends s ON s.transaction_id=t.id_tx
              JOIN sapling_received_notes n ON n.id=s.sapling_received_note_id
              JOIN accounts a ON a.id=n.account_id
-             WHERE a.uuid=?1 AND substr(t.raw,1,4)=X'07000080'",
+             WHERE a.uuid=?1 AND substr(COALESCE(t.raw,p.raw),1,4)=X'07000080'",
         )
         .map_err(error)?;
     let mut rows = stmt.query([account.expose_uuid()]).map_err(error)?;
@@ -123,11 +126,7 @@ fn sapling_moves(
     while let Some(row) = rows.next().map_err(error)? {
         let (txid, raw): (Vec<u8>, Vec<u8>) =
             (row.get(0).map_err(error)?, row.get(1).map_err(error)?);
-        // `Transaction::read` refuses withdrawals.
-        let Ok(tx) = Envelope::read(raw.as_slice())
-            .map_err(error)
-            .and_then(|tx| Transaction::from_v7_envelope_with_pq_shielded(tx).map_err(error))
-        else {
+        let Ok(tx) = read_history_transaction(&raw, BranchId::Nu8) else {
             continue;
         };
         let (Some(withdrawal), Some(pq)) = (tx.sapling_withdrawal(), tx.pq_parts()) else {
@@ -334,8 +333,7 @@ pub(super) fn withdrawals(
     while let Some(row) = rows.next().map_err(error)? {
         let txid: Vec<u8> = row.get(0).map_err(error)?;
         let raw: Vec<u8> = row.get(1).map_err(error)?;
-        let Ok(tx) = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-        else {
+        let Ok(tx) = read_history_transaction(&raw, BranchId::Nu8) else {
             continue;
         };
         if tx.txid().as_ref() != txid.as_slice()
@@ -378,8 +376,9 @@ pub(super) fn withdrawals(
             funding = funding.and_then(|sum| sum.checked_sub(change.value().into_u64()));
         }
         let Some(funding) = funding else { continue };
-        let (destination, received) = if let Some(ironwood) = tx.ironwood_bundle() {
-            let net = i64::from(ironwood.value_balance());
+        let shields = tx.ironwood_bundle().is_some() || tx.ironwood_joinsplits().is_some();
+        let (destination, received) = if shields {
+            let net = i64::from(tx.ironwood_value_balance());
             if net >= 0 || tx.transparent_bundle().is_some_and(|b| !b.vout.is_empty()) {
                 continue;
             }

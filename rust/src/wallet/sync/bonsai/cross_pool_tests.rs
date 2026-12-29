@@ -10,7 +10,7 @@ use zcash_protocol::{
 };
 
 /// Funds the account with `notes` Ironwood notes of 1,000,000 zatoshis each.
-fn ironwood_fixture(notes: usize) -> Fixture {
+pub(super) fn ironwood_fixture(notes: usize) -> Fixture {
     use crate::wallet::network::{
         configure_bonsai, configure_regtest_nu6_3_activation_height,
         configure_regtest_nu7_activation_height,

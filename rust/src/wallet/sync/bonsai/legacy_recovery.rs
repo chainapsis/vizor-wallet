@@ -39,8 +39,7 @@ pub(super) fn enqueue(
     };
     drop(conn);
     for (txid, raw, height) in records {
-        let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-            .map_err(error)?;
+        let tx = read_history_transaction(&raw, BranchId::Nu8).map_err(error)?;
         if tx.txid().as_ref() != txid.as_slice() {
             return Err("PQ history transaction identity mismatch".into());
         }
@@ -53,6 +52,7 @@ pub(super) fn enqueue(
         if tx.sapling_bundle().is_some()
             || tx.orchard_bundle().is_some()
             || tx.ironwood_bundle().is_some()
+            || tx.ironwood_joinsplits().is_some()
             || tx
                 .pq_parts()
                 .is_none_or(|pq| !pq.inputs().is_empty() || pq.outputs().is_empty())

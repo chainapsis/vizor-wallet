@@ -4178,6 +4178,12 @@ abstract class AppLocalizations {
   /// **'Shield balance failed. Please try again.'**
   String get homeShieldErrorGeneric;
 
+  /// Error when a hardware wallet account tries to move transparent or vault funds to its shielded balance after the NU9 network upgrade. Retrying cannot help. One line in the vault's amount card at the mobile width; keep it short.
+  ///
+  /// In en, this message translates to:
+  /// **'Hardware wallets can\'t shield funds yet.'**
+  String get homeShieldErrorHardware;
+
   /// Error on the mobile Keystone shield screen when the signed transaction could not be extracted.
   ///
   /// In en, this message translates to:
@@ -15479,7 +15485,7 @@ abstract class AppLocalizations {
   /// [security] Replaces saplingMigrationBody from the NU9 network upgrade on, when Sapling funds can leave only to the account's post-quantum vault. The vault is public, unlike the pool. Private queries is a Vizor setting, and the vault can't find new funds while it is on. {amount} includes the ticker.
   ///
   /// In en, this message translates to:
-  /// **'Your {amount} is currently in Sapling. It can now move only to your post-quantum vault, where amounts and payments are visible to anyone. It won\'t show there while Private queries is on, and you can\'t move it to your shielded balance yet.'**
+  /// **'Your {amount} is currently in Sapling. It can now move only to your post-quantum vault, where amounts and payments are visible to anyone. It won\'t show there while Private queries is on. From the vault, you can move it to your shielded balance.'**
   String saplingMigrationVaultBody(String amount);
 
   /// Under the heading of the mobile page that says a move out of Sapling was sent, from the NU9 network upgrade on. {amount} includes the ticker.
@@ -16163,10 +16169,10 @@ abstract class AppLocalizations {
   /// **'Send failed. Try again.'**
   String get sendErrorSendFailed;
 
-  /// Error when vault or transparent funds are sent to a shielded address after the NU9 network upgrade, which Vizor doesn't support yet. Retrying cannot help. One line in the vault's amount card at the mobile width; keep it short.
+  /// Error when vault or transparent funds are sent to someone else's shielded address after the NU9 network upgrade. The user can first move them to their own shielded balance.
   ///
   /// In en, this message translates to:
-  /// **'These funds can\'t move to a shielded address yet.'**
+  /// **'These funds can only move to your own shielded address.'**
   String get sendErrorShieldingAfterNu9;
 
   /// Error shown when the wallet is still finishing its sync and cannot build a send yet.

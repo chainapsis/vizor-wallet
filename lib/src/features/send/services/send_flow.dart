@@ -1005,11 +1005,6 @@ String? newKeysRecipientMessage(AppLocalizations l10n, Object error) =>
     ? l10n.sendErrorNewKeysShieldedOnly
     : null;
 
-/// Whether Rust refused to move vault or transparent funds to a shielded
-/// address, which nothing the user does can change.
-bool isShieldingAfterNu9(Object error) =>
-    walletErrorCode(error) == rust_sync.ApiWalletErrorCode.shieldingAfterNu9;
-
 bool isSendShortfall(String lower) =>
     lower.contains('insufficient') || lower.contains('not enough');
 
@@ -1030,7 +1025,10 @@ String friendlyProposeSendError(
   }
   final newKeysRecipient = newKeysRecipientMessage(l10n, error);
   if (newKeysRecipient != null) return newKeysRecipient;
-  if (isShieldingAfterNu9(error)) return l10n.sendErrorShieldingAfterNu9;
+  if (walletErrorCode(error) ==
+      rust_sync.ApiWalletErrorCode.shieldingAfterNu9) {
+    return l10n.sendErrorShieldingAfterNu9;
+  }
   final raw = error.toString();
   final txLimit = parseTxLimitExceededError(raw);
   if (txLimit != null) {
@@ -1048,7 +1046,7 @@ String friendlyProposeSendError(
     final refusal = SignerCapabilityException(comingToVault: comingToVault);
     if (raw.contains(refusal.toString())) return refusal.text(l10n);
   }
-  final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
+  final upgradeHold = networkUpgradeHoldMessage(l10n, error);
   if (upgradeHold != null) return upgradeHold;
   if (isTransparentLedgerNeedsNewerBuildError(raw)) {
     return transparentLedgerNeedsNewerBuildMessage(l10n);
