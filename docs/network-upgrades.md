@@ -173,8 +173,11 @@ the wallet reserves the SQLite writer for submission.
 For Quantum-Safe TEX payments, Vizor also checks the signed second
 transaction against the submitting server immediately before handing it
 off to the ordinary wallet. If that check fails, the signed pair stays in
-Quantum-Safe recovery. Each retry checks its own connection. After expiry
-recovery can still record mined transactions without submitting them.
+Quantum-Safe recovery. After handoff the ordinary wallet rechecks each
+v5 or later payment on every submission attempt. The signed expiry must
+still fit the branch and leave at least three blocks after the later of the
+wallet and server targets. A held transaction remains available for mined
+reconciliation even after expiry.
 
 ## Swaps and Gift Cards
 

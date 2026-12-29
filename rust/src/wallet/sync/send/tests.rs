@@ -101,7 +101,7 @@ fn resubmit_test_transaction_for_branch(
         TxVersion::V5,
         branch,
         0,
-        BlockHeight::from_u32(1_000_000),
+        BlockHeight::from_u32(3_685_100),
         Some(transparent_bundle),
         None,
         None,
@@ -114,7 +114,7 @@ fn resubmit_test_transaction_for_branch(
     super::super::transactions::ResubmittableTx {
         txid_bytes: transaction.txid().as_ref().to_vec(),
         raw_tx,
-        expiry_height: 1_000_000,
+        expiry_height: 3_685_100,
     }
 }
 
@@ -5966,7 +5966,7 @@ fn oversized_raw_tx_is_rejected_on_broadcast_and_resubmission_paths() {
         // 2. Common gRPC client broadcast path rejects locally before sending over the wire.
         let channel = tonic::transport::Endpoint::from_static("http://127.0.0.1:1").connect_lazy();
         let mut client = zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient::new(channel);
-        let direct_err = CheckedBroadcast::prepare(url, network, &oversized_raw, Some(&client))
+        let direct_err = CheckedBroadcast::prepare(url, network, &oversized_raw, Some((&client, 100)))
             .await
             .err()
             .expect("oversized bytes must fail before the branch RPC")

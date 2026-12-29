@@ -3029,6 +3029,39 @@ async fn tex_receipt_survives_rejection_of_either_leg() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn tex_handoff_resubmission_checks_relay_margin_on_the_sending_route() {
+    use crate::wallet::sync_engine::test_lwd::CapturingLwd;
+    let _route = crate::network_privacy::test_route_policy::lock_route_policy();
+    let server = CapturingLwd::start_for_bonsai_rejecting_payment(20).await;
+    let f = queued_tex_payment(&server, "", 1).await;
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let (a, b) = signed_tex_pair(&conn);
+    let expiry = u32::from(b.expiry_height());
+    // Funding is accounted for. Only the recipient transaction needs relay.
+    let excluded = std::collections::HashSet::from([a.txid().as_ref().to_vec()]);
+    for (wallet_tip, server_tip, sends) in [
+        (expiry - 4, expiry - 3, 0),
+        (expiry - 3, expiry - 4, 0),
+        (expiry - 4, expiry - 4, 1),
+    ] {
+        let route = CapturingLwd::start_for_bonsai(server_tip.into()).await;
+        let stats = crate::wallet::sync::resubmit_pending_transactions(
+            WalletNetwork::Regtest,
+            f.path(),
+            &route.url,
+            &mut route.client.clone(),
+            wallet_tip,
+            &excluded,
+            || false,
+        )
+        .await;
+        assert_eq!(stats.attempted, 1);
+        assert_eq!(route.count("/SendTransaction"), sends);
+        assert_eq!(stats.succeeded, sends);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn tex_receipt_survives_failed_hand_off_and_recovery() {
     let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
     let f = queued_tex_payment(
