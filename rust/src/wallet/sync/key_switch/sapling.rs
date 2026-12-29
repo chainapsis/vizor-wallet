@@ -194,7 +194,7 @@ impl Transfer {
         receiver: PqTransparentReceiver,
     ) -> Result<TxId, String> {
         let network = self.network;
-        let sapling = trees.newest(db, Pool::Sapling)?;
+        let sapling = trees.newest(db, Pool::Sapling, None)?;
         with_wallet_db_write_lock("key_switch.withdraw", || {
             let expiry = send_proposal_lock_expiry(&network, self.target_height);
             let owner = self.keep_reserved(db, db_path, id, expiry)?;

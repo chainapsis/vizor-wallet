@@ -2263,8 +2263,8 @@ class PublicRecoveryCancelled implements Exception {
   const PublicRecoveryCancelled();
 }
 
-/// Only Rust knows whether this proposal spends Ironwood. It retains the
-/// callback only for those inputs and invokes it only when PIR is unavailable.
+/// Only Rust knows whether this proposal needs the Ironwood tree. It retains the
+/// callback only then and invokes it only when PIR is unavailable.
 Future<void> _registerRecoveryPrompt(
   WidgetRef ref,
   SendReviewArgs args,

@@ -256,10 +256,8 @@ pub(crate) async fn prepare_note_recovery(
 /// The rehashed note trees, whose roots NU9 proofs refer to, as the server has them.
 pub(super) struct Trees<'a> {
     network: WalletNetwork,
-    name: &'static str,
     recovery: ironwood::Recovery,
     server: Ztreamer<'a>,
-    channel: Channel,
     /// Since when the server and the wallet don't have the same newest block.
     apart_since: Cell<Option<tokio::time::Instant>>,
 }
@@ -274,10 +272,8 @@ impl Trees<'_> {
         };
         Self {
             network,
-            name,
             recovery: ironwood::recovery(network, selected_server_base()),
-            server: Ztreamer::new(channel.clone(), name, RootTrust::TrustedEndpoint),
-            channel,
+            server: Ztreamer::new(channel, name, RootTrust::TrustedEndpoint),
             apart_since: Cell::new(None),
         }
     }
@@ -295,33 +291,17 @@ impl Trees<'_> {
         waits
     }
 
-    /// The newest anchor of the Ironwood tree, once the wallet has the paths of its notes to it.
-    fn with_paths(
+    /// The newest anchor of `pool`'s tree, once the wallet's part of it is up to date. The
+    /// Sapling and Orchard trees stopped growing at NU9. The library takes an Ironwood anchor
+    /// only from the last update, even for a transaction that spends no Ironwood notes. `prompt`
+    /// asks before a public download of the Ironwood tree. Runs on a thread that may block.
+    pub(super) fn newest(
         &self,
         db: &mut WalletDatabase,
+        pool: Pool,
         prompt: Option<&ironwood::Prompt>,
     ) -> Result<TreeState, String> {
-        Handle::current().block_on(self.update(db, Pool::Ironwood, prompt))
-    }
-
-    /// The newest anchor of `pool`'s tree, once the wallet's part of it is up to date. The
-    /// Sapling and Orchard trees stopped growing at NU9. Runs on a thread that may block.
-    pub(super) fn newest(&self, db: &mut WalletDatabase, pool: Pool) -> Result<TreeState, String> {
-        if pool == Pool::Ironwood && self.recovery != ironwood::Recovery::Compact {
-            return Handle::current().block_on(async {
-                loop {
-                    match ironwood::output_anchor(db, self.channel.clone(), self.name).await {
-                        Ok(anchor) => {
-                            self.apart_since.set(None);
-                            return Ok(anchor);
-                        }
-                        Err(TreeError::Behind) if self.wait_for_block().await => {}
-                        Err(error) => return Err(format!("Read Ironwood root: {error}")),
-                    }
-                }
-            });
-        }
-        Handle::current().block_on(self.update(db, pool, None))
+        Handle::current().block_on(self.update(db, pool, prompt))
     }
 
     /// Updates the wallet's part of `pool`'s tree. Other writers can go first while this
@@ -497,7 +477,7 @@ pub(crate) fn set_recovery_prompt(
         if transfer.send_flow_id != send_flow_id {
             return Err("Send flow mismatch".into());
         }
-        if transfer.spends_ironwood()
+        if !matches!(transfer.what, What::Withdraw(_))
             && ironwood::recovery(transfer.network, None) == ironwood::Recovery::Unavailable
         {
             transfer.confirm_public = Some(prompt);
@@ -556,12 +536,6 @@ impl Transfer {
         self.settle(db_path, lightwalletd_url, id, made).await
     }
 
-    /// Whether it spends notes of the Ironwood pool, whose paths can come from a private server.
-    fn spends_ironwood(&self) -> bool {
-        let is_ironwood = |input: &OutputRef| input.pool() == PoolType::IRONWOOD;
-        self.inputs().iter().any(is_ironwood)
-    }
-
     /// Builds the transaction of `proposal` with the account's `keys`, up to its approval, and
     /// reserves its notes until it expires. It refers to the newest note trees that the server at
     /// `lightwalletd_url` and the wallet both have.
@@ -589,13 +563,10 @@ impl Transfer {
         let built = tokio::task::spawn_blocking(move || {
             let mut db = open_wallet_db(&db_path, network)?;
             let trees = Trees::new(network, channel);
-            let ironwood = if transfer.spends_ironwood() {
-                trees.with_paths(&mut db, transfer.confirm_public.as_ref())?
-            } else {
-                trees.newest(&mut db, Pool::Ironwood)?
-            };
+            let prompt = transfer.confirm_public.as_ref();
+            let ironwood = trees.newest(&mut db, Pool::Ironwood, prompt)?;
             let frozen = proposal.terms().released();
-            let frozen = frozen.map(|(pool, _)| trees.newest(&mut db, pool));
+            let frozen = frozen.map(|(pool, _)| trees.newest(&mut db, pool, None));
             let frozen = frozen.transpose()?;
             once_scanned(|| {
                 prepare(&db, &network, &keys, &proposal, &ironwood, frozen.as_ref())

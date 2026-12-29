@@ -22,7 +22,7 @@ use zcash_client_backend::{
         IronwoodReceiver, SpendingKeys,
     },
     pq_transparent::payment::{spent_key_change, SelectedCoin},
-    recovery::zakura_recovery_tree::Pool,
+    recovery::zakura_recovery_tree::{Pool, TreeState},
 };
 use zcash_keys::keys::UnifiedSpendingKey;
 use zcash_primitives::transaction::{
@@ -404,6 +404,7 @@ async fn make(
     network: WalletNetwork,
     account: AccountUuid,
     keys: Keys,
+    prompt: Option<ironwood::Prompt>,
     mut choose: impl FnMut(&mut WalletDatabase) -> Result<Shielding, WalletFailure> + Send + 'static,
 ) -> Result<(TxId, Shielding), WalletFailure> {
     let channel = open_lwd_transport(lightwalletd_url)
@@ -416,7 +417,9 @@ async fn make(
         let trees = Trees::new(network, channel);
         let mut attempt = 1;
         loop {
-            let made = make_now(&mut db, network, account, &trees, &keys, &mut choose);
+            // It has its own retries. Another one here would ask a user who declined again.
+            let tree = trees.newest(&mut db, Pool::Ironwood, prompt.as_ref())?;
+            let made = make_now(&mut db, network, account, &tree, &keys, &mut choose);
             if made.is_ok() || attempt == TREE_ATTEMPTS {
                 return made;
             }
@@ -432,7 +435,7 @@ fn make_now(
     db: &mut WalletDatabase,
     network: WalletNetwork,
     account: AccountUuid,
-    trees: &Trees<'_>,
+    tree: &TreeState,
     keys: &Keys,
     choose: &mut impl FnMut(&mut WalletDatabase) -> Result<Shielding, WalletFailure>,
 ) -> Result<(TxId, Shielding), WalletFailure> {
@@ -440,7 +443,6 @@ fn make_now(
     let spending = spending.ok_or("The seed has no spending keys")?;
     let new = (spending.payment_viewing_key()).ok_or("The seed has no new keys")?;
     let to = IronwoodReceiver::from_keys(&spending, 0).ok_or("The seed has no address")?;
-    let tree = trees.newest(db, Pool::Ironwood)?;
     with_wallet_db_write_lock("key_switch.shield", || {
         let shielding = choose(db)?;
         let coins = &shielding.coins;
@@ -457,7 +459,7 @@ fn make_now(
             &network,
             &spending,
             &proposal,
-            Some(&tree),
+            Some(tree),
             None,
             |payment, effects| {
                 let scripts = keys.sign(payment, effects, coins, (tree.height + 1).into());
@@ -622,7 +624,16 @@ impl Transfer {
             Ok(shielding.clone())
         };
         let account = self.account;
-        let made = make(db_path, lightwalletd_url, network, account, keys, choose);
+        let prompt = self.confirm_public.clone();
+        let made = make(
+            db_path,
+            lightwalletd_url,
+            network,
+            account,
+            keys,
+            prompt,
+            choose,
+        );
         let (txid, made) = made.await.map_err(|e| e.message)?;
         if !made.coins.pq_keys.is_empty() {
             let (amount, fee, mixed) = (made.amount, made.fee, !made.coins.legacy.is_empty());
@@ -695,7 +706,16 @@ pub(in super::super) async fn shield_transparent(
     };
     let path = db_path.to_owned();
     let choose = move |db: &mut WalletDatabase| plan_transparent(db, &path, network, account);
-    let (txid, made) = make(db_path, lightwalletd_url, network, account, keys, choose).await?;
+    let (txid, made) = make(
+        db_path,
+        lightwalletd_url,
+        network,
+        account,
+        keys,
+        None,
+        choose,
+    )
+    .await?;
     Ok((txid, made.amount, made.fee))
 }
 
