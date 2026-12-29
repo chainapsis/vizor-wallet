@@ -70,9 +70,9 @@ struct Fixture {
 }
 
 impl Fixture {
-    /// An account with an Orchard note of 500,000 zatoshi and an Ironwood note of 1,000,000 at
-    /// old addresses, whose keys are on a Keystone if `hardware`.
-    async fn new(hardware: bool) -> Self {
+    /// An account with an Orchard note of 500,000 zatoshi and `ironwood` Ironwood notes of
+    /// 1,000,000 each at old addresses, whose keys are on a Keystone if `hardware`.
+    async fn new(hardware: bool, ironwood: usize) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("wallet.db").display().to_string();
         let ufvk = usk(7).to_unified_full_viewing_key();
@@ -120,7 +120,9 @@ impl Fixture {
             chain.generate_empty_block();
         }
         let old = IronwoodFvk(old);
-        chain.generate_next_block(&old, external, Zatoshis::const_from_u64(1_000_000));
+        for _ in 0..ironwood {
+            chain.generate_next_block(&old, external, Zatoshis::const_from_u64(1_000_000));
+        }
         let mut fixture = Self {
             dir,
             account,
@@ -228,7 +230,7 @@ impl Fixture {
 /// transaction gets lost, so the next sync sends it again. A block arrives while the account
 /// approves the second one.
 async fn switch_and_pay(hardware: bool) {
-    let mut f = Fixture::new(hardware).await;
+    let mut f = Fixture::new(hardware, 1).await;
     let path = f.path();
     let plan = get_plan(&path, NETWORK, &f.account).unwrap();
     let [batch] = &plan[..] else {
@@ -294,6 +296,37 @@ fn a_software_account_switches_and_pays() {
 #[test]
 fn a_keystone_switches_and_pays() {
     run(switch_and_pay(true));
+}
+
+/// A wallet with more old notes than one key switch takes sends another one, before the first is
+/// mined, and then has nothing left to move.
+#[test]
+fn many_notes_take_two_key_switches() {
+    run(async {
+        let mut f = Fixture::new(false, 25).await;
+        let path = f.path();
+        let plan = get_plan(&path, NETWORK, &f.account).unwrap();
+        assert_eq!(plan.len(), 2, "{plan:?}");
+        assert_eq!(plan.iter().map(|batch| batch.note_count).sum::<u32>(), 26);
+        for (index, batch) in plan.iter().enumerate() {
+            let left = get_plan(&path, NETWORK, &f.account).unwrap();
+            assert_eq!(left, plan[index..]);
+            let (value, fee) = (batch.input_zatoshi, batch.fee_zatoshi);
+            let proposal = propose(&path, NETWORK, &f.account, FLOW, value, fee).unwrap();
+            assert_eq!(proposal.remaining_batches as usize, plan.len() - index - 1);
+            f.approve(proposal.proposal_id).await.unwrap();
+        }
+        assert_eq!(get_plan(&path, NETWORK, &f.account).unwrap(), []);
+        for raw in f.server.sent_transactions() {
+            let tx = read_history_transaction(&raw[..], BranchId::Nu9).unwrap();
+            f.mine(Some(&tx), 0);
+        }
+        f.mine(None, 3);
+        f.scan();
+        let moved: u64 = plan.iter().map(|b| b.input_zatoshi - b.fee_zatoshi).sum();
+        assert_eq!(f.spendable(), moved);
+        assert_eq!(get_plan(&path, NETWORK, &f.account).unwrap(), []);
+    });
 }
 
 /// Only that account's own seed fills the gap.
