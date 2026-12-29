@@ -2625,7 +2625,7 @@ class _EmptyLedgerSignedOperationService
   Future<List<LedgerSignedOperationMetadata>> list() async => const [];
 
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,

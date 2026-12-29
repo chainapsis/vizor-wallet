@@ -2213,14 +2213,16 @@ fn wire__crate__api__sync__bonsai_keystone_sign_request_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_db_path = <String>::sse_decode(&mut deserializer);
+            let api_lightwalletd_url = <String>::sse_decode(&mut deserializer);
             let api_proposal_id = <u64>::sse_decode(&mut deserializer);
             let api_send_flow_id = <String>::sse_decode(&mut deserializer);
             let api_signed_pczt = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::sync::ApiWalletError>((move || {
                     let output_ok = crate::api::sync::bonsai_keystone_sign_request(
                         api_db_path,
+                        api_lightwalletd_url,
                         api_proposal_id,
                         api_send_flow_id,
                         api_signed_pczt,
@@ -16075,6 +16077,8 @@ impl SseDecode for crate::api::sync::ApiWalletErrorCode {
             18 => crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchVaultTooLarge,
             19 => crate::api::sync::ApiWalletErrorCode::SaplingDepositAfterNu8,
             20 => crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit,
+            21 => crate::api::sync::ApiWalletErrorCode::PaymentBranchChanged,
+            22 => crate::api::sync::ApiWalletErrorCode::PaymentExpired,
             _ => unreachable!("Invalid variant for ApiWalletErrorCode: {}", inner),
         };
     }
@@ -23326,6 +23330,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::ApiWalletErrorCode {
             Self::PaymentLinkBatchVaultTooLarge => 18.into_dart(),
             Self::SaplingDepositAfterNu8 => 19.into_dart(),
             Self::QuantumSafeSignerLimit => 20.into_dart(),
+            Self::PaymentBranchChanged => 21.into_dart(),
+            Self::PaymentExpired => 22.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -29175,6 +29181,8 @@ impl SseEncode for crate::api::sync::ApiWalletErrorCode {
                 crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchVaultTooLarge => 18,
                 crate::api::sync::ApiWalletErrorCode::SaplingDepositAfterNu8 => 19,
                 crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit => 20,
+                crate::api::sync::ApiWalletErrorCode::PaymentBranchChanged => 21,
+                crate::api::sync::ApiWalletErrorCode::PaymentExpired => 22,
                 _ => {
                     unimplemented!("");
                 }

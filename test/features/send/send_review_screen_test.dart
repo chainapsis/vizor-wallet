@@ -120,6 +120,38 @@ void main() {
     PathProviderPlatform.instance = _FakePathProviderPlatform(tempDir.path);
   });
 
+  testWidgets(
+    'Vault retries automatic selection before opening a signing request',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      final endpoint = _RecoveringEndpoint();
+      await tester.pumpWidget(
+        _harness(
+          _reviewArgs(addressType: 'unified'),
+          bootstrap: _bootstrap(
+            isHardware: true,
+            hardwareSignerKind: HardwareSignerKind.vault,
+            zip32AccountIndex: 0,
+          ),
+          endpoint: endpoint,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm with Vault'));
+      await _flushRealAsync(tester);
+      expect(rustApi.vaultEndpoints, isEmpty);
+      expect(endpoint.attempts, 1);
+      await tester.tap(find.text('Try again'));
+      await _flushRealAsync(tester);
+      expect(endpoint.attempts, 2);
+      expect(rustApi.vaultEndpoints, [
+        ('main', 'https://fallback.example:443'),
+      ]);
+      // The fake then stops inside Rust with a non-retryable failure.
+      expect(find.text('Try again'), findsNothing);
+    },
+  );
+
   for (final type in ['unified', 'tex']) {
     testWidgets('Vault $type preparation uses active fallback', (tester) async {
       await _setDesktopViewport(tester);
@@ -398,7 +430,10 @@ void main() {
       expect(find.byType(AirgappedSigningModal), findsOneWidget);
 
       await tester.tap(
-        find.descendant(of: find.byType(AirgappedSigningModal), matching: find.text('Cancel')),
+        find.descendant(
+          of: find.byType(AirgappedSigningModal),
+          matching: find.text('Cancel'),
+        ),
       );
       await _flushRealAsync(tester);
       await tester.pumpAndSettle();
@@ -1356,6 +1391,57 @@ void main() {
     expect(rustApi.encodeBatchCalls, 0);
   });
 
+  for (final code in [
+    ApiWalletErrorCode.retryAfterRecovery,
+    ApiWalletErrorCode.paymentExpired,
+    ApiWalletErrorCode.paymentBranchChanged,
+  ]) {
+    testWidgets('Keystone request handles $code before showing the QR', (
+      tester,
+    ) async {
+      rustApi.requestFailure = code;
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          _reviewArgs(addressType: 'unified', fundingPool: 'quantum_safe_only'),
+          bootstrap: _bootstrap(isHardware: true),
+          vault: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      tester
+          .widget<QuantumVaultReviewView>(find.byType(QuantumVaultReviewView))
+          .onConfirm!();
+      await tester.pump();
+      await _flushRealAsync(tester);
+      expect(find.text('Get signature'), findsNothing);
+      if (code == ApiWalletErrorCode.retryAfterRecovery) {
+        expect(rustApi.discardCalls, isEmpty);
+        expect(
+          find.text('Network error. Check your connection and try again.'),
+          findsWidgets,
+        );
+        rustApi.requestFailure = null;
+        await tester.tap(find.text('Retry'));
+        await _flushRealAsync(tester);
+        expect(rustApi.pcztUrls, hasLength(2));
+        expect(rustApi.discardCalls, isEmpty);
+        expect(find.text('Get signature'), findsOneWidget);
+      } else {
+        expect(find.text('Retry'), findsNothing);
+        expect(rustApi.discardCalls, [(BigInt.one, 'test-send-flow')]);
+        expect(
+          find.text(
+            code == ApiWalletErrorCode.paymentExpired
+                ? 'Transaction expired before it could be signed.'
+                : 'This transaction can no longer be signed. Create and review a new transaction.',
+          ),
+          findsWidgets,
+        );
+      }
+    });
+  }
+
   testWidgets('Keystone handoff carries proofs and signatures to status', (
     tester,
   ) async {
@@ -1546,6 +1632,7 @@ void main() {
         expect(signingRequest, const [4, 5, 6]);
         final extra = statusExtras.single as LedgerBroadcastArgs;
         expect(extra.reviewArgs.flowKind, flowKind);
+        expect(extra.checkpointTxids, 'recipient');
         expect(
           extra.operationId,
           'send:test-account:${extra.reviewArgs.sendFlowId}',
@@ -2234,6 +2321,7 @@ void main() {
     testWidgets(
       'Ledger signs two rounds then checkpoints one batch (opt-in: $optIn)',
       (tester) async {
+        final statusExtras = <Object?>[];
         final firstApproval = Completer<List<int>>();
         final secondApproval = Completer<List<int>>();
         final operationService = _FakeLedgerSignedOperationService();
@@ -2255,6 +2343,7 @@ void main() {
               isHardware: true,
               hardwareSignerKind: HardwareSignerKind.ledger,
             ),
+            statusExtras: statusExtras,
             ledgerOperationService: operationService,
             ledgerSigner: (pczt) {
               signingRequests.add([...pczt]);
@@ -2284,6 +2373,10 @@ void main() {
         secondApproval.complete([9, 2]);
         await _flushRealAsync(tester);
         expect(find.text('status-route'), findsOneWidget);
+        expect(
+          (statusExtras.single as LedgerBroadcastArgs).checkpointTxids,
+          'funding,recipient',
+        );
         expect(operationService.checkpoints, isEmpty);
         expect(operationService.batchCheckpoints, hasLength(1));
         expect(operationService.batchCheckpoints.single.proofs, const [
@@ -3384,6 +3477,7 @@ void main() {
           args,
           bootstrap: _bootstrap(isHardware: true),
           statusExtras: extras,
+          useFallback: true,
           vault: true,
         ),
       );
@@ -3393,6 +3487,7 @@ void main() {
           .onConfirm!();
       await tester.pump();
       await _flushRealAsync(tester);
+      expect(rustApi.pcztUrls, ['https://fallback.example:443']);
       expect(extras, isEmpty);
       expect(find.byType(AirgappedSigningModal), findsOneWidget);
       // Without a Material the text falls back to the debug underline.
@@ -3449,12 +3544,23 @@ void main() {
         await _flushRealAsync(tester);
         for (var round = 0; round < 2; round++) {
           expect(extras, isEmpty);
+          if (optIn && round == 0) {
+            rustApi.requestFailure = ApiWalletErrorCode.retryAfterRecovery;
+          }
           await tester.tap(find.text('Get signature'));
           await tester.pumpAndSettle();
           await tester.tap(find.text('keystone-scan-route'));
           await tester.pumpAndSettle();
           await _flushRealAsync(tester);
           await tester.pumpAndSettle();
+          if (optIn && round == 0) {
+            expect(rustApi.discardCalls, isEmpty);
+            rustApi.requestFailure = null;
+            await tester.tap(find.text('Retry'));
+            await _flushRealAsync(tester);
+            await tester.pumpAndSettle();
+            expect(find.text('keystone-scan-route'), findsNothing);
+          }
         }
         expect(rustApi.texRequests, [_fakeSignatureBytes]);
         final signed = extras.last as KeystoneBroadcastArgs;
@@ -3749,7 +3855,7 @@ class _FakeLedgerSignedOperationService
   Completer<void>? checkpointGate;
 
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -3772,10 +3878,11 @@ class _FakeLedgerSignedOperationService
       failuresRemaining--;
       throw checkpointError;
     }
+    return 'recipient';
   }
 
   @override
-  Future<void> checkpointBatch({
+  Future<String?> checkpointBatch({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -3798,6 +3905,7 @@ class _FakeLedgerSignedOperationService
       failuresRemaining--;
       throw checkpointError;
     }
+    return 'funding,recipient';
   }
 
   @override
@@ -4017,6 +4125,7 @@ class _RustApiFake implements RustLibApi {
   final proposedAccounts = <String>[];
   final proposedConsolidationCalls = <(String, int, int?)>[];
   final pcztUrls = <String>[];
+  ApiWalletErrorCode? requestFailure;
   final vaultEndpoints = <(String, String)>[];
 
   @override
@@ -4065,6 +4174,7 @@ class _RustApiFake implements RustLibApi {
     proposedAccounts.clear();
     proposedConsolidationCalls.clear();
     pcztUrls.clear();
+    requestFailure = null;
     vaultEndpoints.clear();
     createPcztCalls = 0;
     createdProposalIds.clear();
@@ -4277,10 +4387,15 @@ class _RustApiFake implements RustLibApi {
   @override
   Future<Uint8List?> crateApiSyncBonsaiKeystoneSignRequest({
     required String dbPath,
+    required String lightwalletdUrl,
     required BigInt proposalId,
     required String sendFlowId,
     Uint8List? signedPczt,
   }) async {
+    pcztUrls.add(lightwalletdUrl);
+    if (requestFailure case final code?) {
+      throw ApiWalletError(code: code, message: 'diagnostic');
+    }
     if (signedPczt == null) return Uint8List.fromList([1, 2, 3]);
     texRequests.add(signedPczt);
     return Uint8List.fromList([4, 5, 6]);
@@ -4376,6 +4491,18 @@ class _PendingVaultPayment extends Fake implements VaultPayment {
 
   @override
   Future<void> cancel() async => cancels++;
+}
+
+class _RecoveringEndpoint extends _FallbackRoute {
+  int attempts = 0;
+
+  @override
+  Future<RpcEndpointConfig> ensureReady() async {
+    if (++attempts == 1) {
+      throw StateError('No healthy automatic endpoint is available.');
+    }
+    return state.current;
+  }
 }
 
 class _WaitingEndpoint extends _FallbackRoute {

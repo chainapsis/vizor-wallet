@@ -263,10 +263,22 @@ pub(super) async fn hand_off(
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .map_err(error)?;
+    drop(conn);
     let (a, b_raw) = (read(&a)?, b);
     let b = read(&b_raw)?;
     let refusal = match client {
         Some(client) => {
+            // A may have been submitted much earlier or on a different route.
+            // Leave B with the signed proposal for the next refresh if this
+            // channel cannot relay it. Past expiry the no-client path still
+            // reconciles mined pairs without broadcasting.
+            let payment =
+                crate::wallet::sync_engine::fresh_payment_target(client, bonsai_network())
+                    .await
+                    .map_err(error)?;
+            check_payment_window(b.transaction_branch(), b.expiry_height(), &payment)
+                .map_err(|e| e.message)?;
+            proposal_locks::require_active_session()?;
             match crate::wallet::sync_engine::send_transaction_with_status(client, &b_raw).await {
                 Ok(response) => super::super::broadcast::send_response_rejection_error(&response),
                 Err(e) => Some(e.to_string()),
