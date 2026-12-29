@@ -7,22 +7,23 @@ pub fn shape(
     tx: &Transaction,
     withdrawal: Option<&str>,
 ) -> Result<()> {
-    ensure!(
-        tx.txid().to_string() == signed.id,
-        "Wrong signed transaction"
-    );
+    invariant("identity", tx.txid().to_string() == signed.id)?;
     let fee = tx
         .pq_shielded()
         .and_then(|op| op.fee_inputs())
-        .and_then(|cost| cost.minimum_fee())
-        .context("Missing fee")?;
-    ensure!(u64::from(fee) == signed.fee, "Unexpected fee");
+        .and_then(|cost| cost.minimum_fee());
+    invariant("fee", fee.map(u64::from) == Some(signed.fee))?;
     let public = match (signed.flow.as_str(), tx.pq_shielded()) {
-        ("Sapling", Some(Operation::SaplingWithdrawal { .. })) => {
-            ensure!(
-                signed.input == FUNDS && signed.outputs == [withdrawal_value(seed, tx)?],
-                "Wrong withdrawal"
-            );
+        ("Sapling", Some(Operation::SaplingWithdrawal { output, .. })) => {
+            invariant("operation", true)?;
+            invariant(
+                "destination",
+                output.commitment() == operations::transparent_receiver(seed)?.commitment(),
+            )?;
+            invariant(
+                "withdrawal_amount",
+                signed.input == FUNDS && signed.outputs == [u64::from(output.value())],
+            )?;
             0
         }
         (
@@ -32,7 +33,8 @@ pub fn shape(
             }),
         )
         | ("Ironwood", Some(Operation::KeySwitch { orchard: None, .. })) => {
-            ensure!(signed.input == FUNDS, "Wrong switch amount");
+            invariant("operation", true)?;
+            invariant("switch_input", signed.input == FUNDS)?;
             0
         }
         (
@@ -43,22 +45,13 @@ pub fn shape(
                 ..
             }),
         ) => {
-            let [coin] = pq.inputs() else {
-                bail!("Expected one withdrawal coin")
-            };
-            ensure!(
-                pq.outputs().is_empty()
-                    && coin.prevout().n() == 0
-                    && hex::encode(
-                        coin.prevout()
-                            .hash()
-                            .iter()
-                            .rev()
-                            .copied()
-                            .collect::<Vec<_>>()
-                    ) == withdrawal.context("Missing withdrawal")?,
-                "Wrong shielding input"
-            );
+            invariant("operation", true)?;
+            invariant("no_public_output", pq.outputs().is_empty())?;
+            invariant(
+                "withdrawal_coin",
+                matches!(pq.inputs(),[coin] if coin.prevout().n()==0
+                 && Some(hex::encode(coin.prevout().hash().iter().rev().copied().collect::<Vec<_>>()).as_str())==withdrawal),
+            )?;
             0
         }
         (
@@ -69,21 +62,31 @@ pub fn shape(
                 ..
             }),
         ) => {
-            let [out] = pq.outputs() else {
-                bail!("Expected one public output")
-            };
-            ensure!(
-                pq.inputs().is_empty()
-                    && out.commitment()
-                        == operations::transparent_key(seed, 1)?.receiver.commitment()
-                    && u64::from(out.value()) == coins::PUBLIC_AMOUNT,
-                "Wrong PQ transparent output"
-            );
+            invariant("operation", true)?;
+            invariant("no_public_input", pq.inputs().is_empty())?;
+            invariant("one_public_output", pq.outputs().len() == 1)?;
+            let out = &pq.outputs()[0];
+            invariant(
+                "destination",
+                out.commitment() == operations::transparent_key(seed, 1)?.receiver.commitment(),
+            )?;
+            invariant(
+                "public_amount",
+                u64::from(out.value()) == coins::PUBLIC_AMOUNT,
+            )?;
             coins::PUBLIC_AMOUNT
         }
-        _ => bail!("Wrong operation for {}", signed.flow),
+        ("SpendOrchard" | "SpendIronwood", Some(Operation::Payment { pq, legacy, .. })) => {
+            invariant("operation", true)?;
+            invariant("private_only", pq.is_none() && legacy.is_none())?;
+            0
+        }
+        _ => {
+            invariant("operation", false)?;
+            bail!("Wrong operation")
+        }
     };
-    amounts(signed, public)
+    invariant("balance", amounts(signed, public).is_ok())
 }
 
 fn amounts(signed: &Signed, public: u64) -> Result<()> {
@@ -108,14 +111,14 @@ pub async fn receipt(
     client: &mut Client,
     seed: &Seed,
     signed: &Signed,
-    shield: Option<&str>,
+    parent: Option<&Signed>,
     withdrawal: Option<&str>,
 ) -> Result<()> {
     let raw = mined(client, &signed.id).await?;
-    ensure!(
+    invariant(
+        "bytes",
         hex::encode(Sha256::digest(&raw.data)) == signed.digest,
-        "Mined bytes differ from signed bytes"
-    );
+    )?;
     let tx = decode(&raw.data)?;
     shape(seed, signed, &tx, withdrawal)?;
     let scan = Scan::read(client).await?;
@@ -125,10 +128,10 @@ pub async fn receipt(
         .iter()
         .find(|b| b.height == raw.height)
         .context("Missing mined block")?;
-    ensure!(
+    invariant(
+        "inclusion",
         block.vtx.iter().filter(|t| t.txid() == tx.txid()).count() == 1,
-        "Missing transaction in compact block"
-    );
+    )?;
     if let Some((_, pool)) = POOLS.into_iter().find(|(name, _)| *name == signed.flow) {
         let source = scan.restore(seed, SOURCE, ACTIVATION - 1)?;
         let inputs = inputs::Inputs::load(
@@ -156,44 +159,83 @@ pub async fn receipt(
             _ => bail!("Unexpected operation"),
         };
         let expected = inputs.nullifiers(seed);
-        ensure!(
-            inputs.value() == signed.input
-                && expected[0] != expected[1]
-                && expected.iter().all(|nf| spent.contains(nf)),
-            "Wrong source notes"
-        );
+        invariant("source_value", inputs.value() == signed.input)?;
+        invariant(
+            "original_notes",
+            expected[0] != expected[1] && expected.iter().all(|nf| spent.contains(nf)),
+        )?;
     }
     if signed.flow != "Sapling" {
-        let account = if signed.flow == "Shield" {
-            SHIELDED
-        } else {
-            RECIPIENT
+        let account = match switched::route(&signed.flow) {
+            Some((_, destination)) => destination,
+            None if signed.flow == "Shield" => SHIELDED,
+            _ => RECIPIENT,
         };
         let recipient = scan.restore(seed, account, height)?;
-        ensure!(
-            recipient.received(&signed.id)? == signed.outputs,
-            "Wrong restored notes"
-        );
+        let received = recipient.received(&signed.id)?;
+        invariant("two_outputs", received.len() == 2)?;
+        invariant("restored", received == signed.outputs)?;
     }
     if signed.flow == "Shield" {
         let raw = mined(client, withdrawal.context("Missing withdrawal")?).await?;
-        ensure!(
+        invariant(
+            "coin_amount",
             withdrawal_value(seed, &decode(&raw.data)?)? == signed.input,
-            "Wrong withdrawal value"
-        );
+        )?;
     }
-    if signed.flow == "Unshield" {
-        let id = shield.context("Missing shield ID")?;
-        let notes = scan.restore(seed, SHIELDED, height - 1)?.received(id)?;
-        ensure!(
-            notes.len() == 2
-                && notes.iter().sum::<u64>() == signed.input
-                && scan
-                    .restore(seed, SHIELDED, height)?
-                    .received(id)?
-                    .is_empty(),
-            "Expected both shielded notes spent"
-        );
+    if signed.flow == "Unshield" || switched::route(&signed.flow).is_some() {
+        let (sender, parent) = if signed.flow == "Unshield" {
+            (
+                SHIELDED,
+                parent
+                    .filter(|p| p.flow == "Shield")
+                    .context("Missing shield receipt")?,
+            )
+        } else {
+            (RECIPIENT, switched::source(&signed.flow, parent)?)
+        };
+        let Some(Operation::Payment { ironwood, .. }) = tx.pq_shielded() else {
+            bail!("Missing payment")
+        };
+        let before = scan.restore(seed, sender, height - 1)?;
+        let notes = before.received(&parent.id)?;
+        invariant("parent_pair", notes.len() == 2 && notes == parent.outputs)?;
+        invariant("parent_value", notes.iter().sum::<u64>() == signed.input)?;
+        let key = keys(seed, sender)?
+            .payment_viewing_key()
+            .context("Missing sender viewing key")?;
+        let unspent = before
+            .db
+            .get_unspent_ironwood_notes_at_historical_height(before.account, before.tip)?;
+        let expected: Vec<_> = unspent
+            .iter()
+            .filter(|n| n.txid().to_string() == parent.id)
+            .map(|n| n.note().nullifier(&key))
+            .collect();
+        invariant(
+            "payment_inputs",
+            expected.len() == 2
+                && expected[0] != expected[1]
+                && expected
+                    .iter()
+                    .all(|nf| ironwood.nullifiers().any(|spent| spent == nf)),
+        )?;
+        let after = scan.restore(seed, sender, height)?;
+        invariant("consumed", after.received(&parent.id)?.is_empty())?;
+        let remaining = after
+            .db
+            .get_unspent_ironwood_notes_at_historical_height(after.account, after.tip)?;
+        invariant(
+            "unrelated",
+            unspent
+                .iter()
+                .filter(|n| n.txid().to_string() != parent.id)
+                .all(|n| {
+                    remaining.iter().any(|other| {
+                        other.txid() == n.txid() && other.output_index() == n.output_index()
+                    })
+                }),
+        )?;
     }
     let hash = hex::encode(block.hash.iter().rev().copied().collect::<Vec<_>>());
     print_record(

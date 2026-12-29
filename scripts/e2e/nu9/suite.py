@@ -1,4 +1,4 @@
-"""Run five transfers with one reserved all-pools wallet on the shared NU9 fork.
+"""Run seven transfers with one reserved all-pools wallet on the shared NU9 fork.
 
 Read the test phrase from stdin. Save public receipts to results.json before
 authorizing each broadcast. Reopening a run verifies signed IDs without resending.
@@ -20,7 +20,8 @@ import time
 import urllib.request
 from pathlib import Path
 
-from report import FLOWS, render, verdict
+from invariants import FLOWS, PARENTS, complete, expected
+from report import render, verdict
 
 HERE = Path(__file__).resolve().parent
 DRIVER = HERE / "target/release/vizor-nu9-e2e"
@@ -66,7 +67,7 @@ def page_text(url):
     return " ".join(html.unescape(re.sub("<[^>]*>", " ", body)).split())
 
 
-def check_explorer(tx, block, receipt):
+def check_explorer(tx, block, receipt, checks=None):
     transaction = re.search(
         r"Zcash Transaction ([0-9a-f]{64}) Included in canonical Zcash block #([\d,]+)\.",
         tx,
@@ -75,14 +76,23 @@ def check_explorer(tx, block, receipt):
         r"Zcash Block #([\d,]+) CANONICAL This block is part of the canonical Zcash chain\. Full block hash: ([0-9a-f]{64})\b",
         block,
     )
-    if not transaction or not canonical or not re.search(r"\bCONFIRMED\b", tx):
+    results = {
+        "confirmed": bool(transaction and re.search(r"\bCONFIRMED\b", tx)),
+        "canonical": bool(canonical),
+    }
+    if transaction:
+        results["txid"] = transaction[1] == receipt["id"]
+        results["tx_height"] = int(transaction[2].replace(",", "")) == receipt["height"]
+    if canonical:
+        results["block_hash"] = canonical[2] == receipt["hash"]
+        results["block_height"] = (
+            int(canonical[1].replace(",", "")) == receipt["height"]
+        )
+    if checks is not None:
+        checks.update(results)
+    if not results["confirmed"] or not canonical:
         raise ValueError("Explorer has not confirmed both pages")
-    if (
-        transaction[1] != receipt["id"]
-        or canonical[2] != receipt["hash"]
-        or int(transaction[2].replace(",", "")) != receipt["height"]
-        or int(canonical[1].replace(",", "")) != receipt["height"]
-    ):
+    if not all(results.values()):
         raise RuntimeError(
             "Explorer transaction, height or canonical block hash disagrees"
         )
@@ -94,7 +104,7 @@ def check_explorer(tx, block, receipt):
     }
 
 
-def explorer(receipt):
+def explorer(receipt, checks):
     deadline = time.monotonic() + 180
     while True:
         try:
@@ -102,6 +112,7 @@ def explorer(receipt):
                 page_text(f"{EXPLORER}/tx/{receipt['id']}"),
                 page_text(f"{EXPLORER}/block/{receipt['height']}"),
                 receipt,
+                checks,
             )
         except (OSError, ValueError) as error:
             if time.monotonic() >= deadline:
@@ -146,7 +157,10 @@ def request_for(run, flow, words):
         "verify": signed,
         "broadcast": flow != "check" and not signed,
         "withdrawal": rows.get("Sapling", {}).get("signed", {}).get("id"),
-        "shield": rows.get("Shield", {}).get("signed", {}).get("id"),
+        "parent": rows.get(PARENTS.get(flow), {}).get("signed"),
+        "initial_tip": rows.get("check", {}).get("tip")
+        if any(r.get("signed") for r in rows.values())
+        else None,
     }
 
 
@@ -168,6 +182,12 @@ def drive(directory, run, flow, words):
             print(json.dumps(request), file=driver.stdin, flush=True)
             for line in driver.stdout:
                 event = json.loads(line)
+                if "invariant" in event:
+                    key = event["invariant"]
+                    if key not in expected(flow) or type(event["passed"]) is not bool:
+                        raise RuntimeError("Invalid invariant result")
+                    row["checks"][key] = event["passed"]
+                    continue
                 if "signed" in event:
                     signed = event["signed"]
                     if (
@@ -214,16 +234,15 @@ def execute(directory, run, words, *, verify_only=False):
     rows = run["rows"]
     for flow in ["check", *FLOWS]:
         row = rows.setdefault(flow, {})
-        if (
-            flow == "check"
-            and row.get("passed")
-            and (verify_only or any(r.get("signed") for r in rows.values()))
-        ):
-            continue
+        row["checks"] = checks = {}
+        if flow == "check":
+            row.pop("ready", None)
         row.pop("passed", None)
         row.pop("error", None)
         try:
+            checks["network"] = False
             network(run["generation"])
+            checks["network"] = True
             if verify_only and flow != "check" and not row.get("signed"):
                 raise RuntimeError("No signed transaction to verify")
             # A signed row only invokes the driver's read-only receipt path.
@@ -236,6 +255,7 @@ def execute(directory, run, words, *, verify_only=False):
                     for key in ("hash", "height", "id")
                 ):
                     raise RuntimeError("The transaction moved to another block")
+                checks["node"] = False
                 if not row.get("node"):
                     row["node"] = node_block(run["generation"], row["verified"])
                     save(directory, run)
@@ -243,8 +263,11 @@ def execute(directory, run, words, *, verify_only=False):
                     raise RuntimeError(
                         "Mined hash differs from the recorded node observation"
                     )
-                row["explorer"] = explorer(row["verified"])
+                checks["node"] = True
+                row["explorer"] = explorer(row["verified"], checks)
                 network(run["generation"])
+            if not complete(flow, row):
+                raise RuntimeError("Missing or failed invariant evidence")
             row["passed"] = now()
             print(flow, "passed", flush=True)
         except (
