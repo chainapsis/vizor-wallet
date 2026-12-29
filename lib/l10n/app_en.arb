@@ -12085,7 +12085,7 @@
   "@sendAvailableReservedDetail": {
     "description": "Short one-line subtitle under the Reserved row in the Available now sheet (mobile) and popover (desktop) on Send: explains why reserved notes cannot be spent right now."
   },
-  "sendAvailableReservedFootnote": "Reserved funds unlock if the transaction is cancelled or expires.",
+  "sendAvailableReservedFootnote": "Reserved funds unlock automatically if the transaction does not go through.",
   "@sendAvailableReservedFootnote": {
     "description": "Footnote of the Available now sheet (mobile) and popover (desktop) on Send when only reserved funds are held and none are waiting on confirmations."
   },

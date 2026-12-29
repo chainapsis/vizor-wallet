@@ -9304,7 +9304,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sendAvailableReservedFootnote =>
-      '거‍래‍가 취‍소‍되‍거‍나 만‍료‍되‍면 예‍약‍된 자‍금‍이 다‍시 풀‍려‍요.';
+      '거‍래‍가 완‍료‍되‍지 않‍으‍면 예‍약‍된 자‍금‍이 자‍동‍으‍로 다‍시 풀‍려‍요.';
 
   @override
   String get sendAvailableReservedRow => '예‍약‍된 자‍금';

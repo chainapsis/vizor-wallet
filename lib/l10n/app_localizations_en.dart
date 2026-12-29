@@ -9435,7 +9435,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendAvailableReservedFootnote =>
-      'Reserved funds unlock if the transaction is cancelled or expires.';
+      'Reserved funds unlock automatically if the transaction does not go through.';
 
   @override
   String get sendAvailableReservedRow => 'Reserved';

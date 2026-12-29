@@ -2551,7 +2551,7 @@
   "sendAvailableFootnote": "네트워크 확인이 몇 번 끝나면 자금을 사용할 수 있어요.",
   "sendAvailableReceivedRow": "방금 받은 자금",
   "sendAvailableReservedDetail": "진행 중인 거래",
-  "sendAvailableReservedFootnote": "거래가 취소되거나 만료되면 예약된 자금이 다시 풀려요.",
+  "sendAvailableReservedFootnote": "거래가 완료되지 않으면 예약된 자금이 자동으로 다시 풀려요.",
   "sendAvailableReservedRow": "예약된 자금",
   "sendAvailableTitle": "지금 사용 가능",
   "sendBroadcastCancelledBeforeParams": "증명 매개변수를 내려받기 전에 보내기가 취소됐어요.",

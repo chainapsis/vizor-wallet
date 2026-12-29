@@ -15461,7 +15461,7 @@ abstract class AppLocalizations {
   /// Footnote of the Available now sheet (mobile) and popover (desktop) on Send when only reserved funds are held and none are waiting on confirmations.
   ///
   /// In en, this message translates to:
-  /// **'Reserved funds unlock if the transaction is cancelled or expires.'**
+  /// **'Reserved funds unlock automatically if the transaction does not go through.'**
   String get sendAvailableReservedFootnote;
 
   /// Row label in the Available now sheet (mobile) and popover (desktop) on Send: notes locked by an active proposal or unconfirmed broadcast hold.

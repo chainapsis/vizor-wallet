@@ -83,7 +83,9 @@ void main() {
     expect(find.text('Pending transaction'), findsOneWidget);
     expect(find.text('2 ZEC'), findsNWidgets(2));
     expect(
-      find.text('Reserved funds unlock if the transaction is cancelled or expires.'),
+      find.text(
+        'Reserved funds unlock automatically if the transaction does not go through.',
+      ),
       findsOneWidget,
     );
   });

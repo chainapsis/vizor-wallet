@@ -8732,7 +8732,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendAvailableReservedDetail => '处理中的交易';
 
   @override
-  String get sendAvailableReservedFootnote => '如果交易取消或过期，预留资金将重新可用。';
+  String get sendAvailableReservedFootnote => '如果交易未完成，预留资金将自动重新可用。';
 
   @override
   String get sendAvailableReservedRow => '已预留资金';
