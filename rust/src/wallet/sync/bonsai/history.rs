@@ -47,7 +47,7 @@ impl PaymentSummary {
     // the kind identifies the PQ side, so activity_pool names the other side.
     fn activity(&self) -> (&'static str, &str) {
         match (self.owned, self.source.as_str(), self.destination.as_str()) {
-            (true, source @ ("ironwood" | "transparent"), "quantum_safe") => {
+            (true, source @ ("ironwood" | "transparent" | "sapling"), "quantum_safe") => {
                 ("vault_deposit", source)
             }
             (true, "quantum_safe", dest @ ("ironwood" | "transparent")) => {
@@ -247,7 +247,10 @@ pub(crate) fn rows_on(
                     .map_or("quantum_safe", |p| p.destination.as_str())
                     .into(),
                 activity_pool: Some(activity_pool.into()),
-                migration_source_pool: None,
+                // The move out of Sapling is a vault deposit too.
+                migration_source_pool: known
+                    .map(|payment| payment.source.clone())
+                    .filter(|source| source == "sapling"),
                 funding_parent_txid: None,
                 funding_parent_mined_height: None,
                 funding_parent_expired: None,
@@ -274,6 +277,7 @@ pub(crate) fn combine(
         if let Some(index) = ordinary.iter().position(|r| r.txid_hex == pq.txid_hex) {
             let old = ordinary.remove(index);
             ordinary.retain(|r| r.txid_hex != pq.txid_hex);
+            pq.created_time = pq.created_time.max(old.created_time);
             if pq.fee_state != TransactionFeeState::Known {
                 let inbound = pq.tx_kind == "received"
                     && matches!(old.tx_kind.as_str(), "received" | "receiving")
@@ -614,5 +618,82 @@ mod source_tests {
         conn.execute_batch("INSERT INTO v_received_output_spends VALUES(99,1,1)")
             .unwrap();
         assert_eq!(spent_source_pool(&conn, id, &txid).unwrap(), None);
+    }
+
+    /// Sapling notes that only pay a Quantum-Safe address of the account are a vault deposit,
+    /// even before its first PQ scan. A payment to anyone else isn't.
+    #[test]
+    fn sapling_notes_paid_to_the_own_vault_are_a_deposit() {
+        use zcash_primitives::transaction::{
+            v7::{PqParts, PqTxOut, V7Fields},
+            Authorized, TransactionData,
+        };
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE accounts(id INTEGER,uuid BLOB);
+            CREATE TABLE transactions(id_tx INTEGER,txid BLOB,raw BLOB,mined_height INTEGER);
+            CREATE TABLE sapling_received_notes(id INTEGER,account_id INTEGER,value INTEGER);
+            CREATE TABLE sapling_received_note_spends(
+                sapling_received_note_id INTEGER,transaction_id INTEGER);
+            CREATE TABLE pq_transparent_accounts(account_id INTEGER,initial_scan_required INTEGER);
+            CREATE TABLE pq_transparent_keys(
+                account_id INTEGER,scope INTEGER,key_index INTEGER,commitment BLOB);
+            INSERT INTO sapling_received_notes VALUES(1,1,31000000),(2,1,32000000);
+            INSERT INTO sapling_received_note_spends VALUES(1,1),(2,1);",
+        )
+        .unwrap();
+        let id = keys::parse_account_uuid(&Uuid::new_v4().to_string()).unwrap();
+        conn.execute("INSERT INTO accounts VALUES(1,?1)", [id.expose_uuid()])
+            .unwrap();
+        let tx = TransactionData::<Authorized>::from_parts_v7_with_pq(
+            zcash_protocol::consensus::BranchId::Nu8,
+            0,
+            0.into(),
+            None,
+            None,
+            None,
+            None,
+            V7Fields::default(),
+            Some(PqParts::from_parts(
+                vec![],
+                vec![PqTxOut::new(
+                    Zatoshis::const_from_u64(62_944_000),
+                    transparent::pq::ParameterSet::Bonsai,
+                    [5; 32],
+                )],
+            )),
+        )
+        .unwrap()
+        .freeze()
+        .unwrap();
+        let mut raw = Vec::new();
+        tx.write(&mut raw).unwrap();
+        conn.execute(
+            "INSERT INTO transactions VALUES(1,?1,?2,NULL)",
+            params![tx.txid().as_ref(), raw],
+        )
+        .unwrap();
+        assert!(recovered::payments(&conn, id).unwrap().is_empty());
+
+        conn.execute(
+            "INSERT INTO pq_transparent_keys VALUES(1,0,0,?1)",
+            [[5u8; 32]],
+        )
+        .unwrap();
+        let [payment] = recovered::payments(&conn, id)
+            .unwrap()
+            .try_into()
+            .ok()
+            .unwrap();
+        assert_eq!((payment.amount, payment.fee), (62_944_000, 56_000));
+        let summary = PaymentSummary {
+            amount: payment.amount,
+            fee: payment.fee,
+            owned: payment.owned,
+            source: payment.source,
+            expiry: payment.expiry,
+            destination: "quantum_safe".into(),
+        };
+        assert_eq!(summary.activity(), ("vault_deposit", "sapling"));
     }
 }

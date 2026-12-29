@@ -509,6 +509,12 @@ void main() {
       'Transparent → Post-quantum',
     ),
     (
+      'vault_deposit',
+      'sapling',
+      'Deposited to vault',
+      'Sapling → Post-quantum',
+    ),
+    (
       'vault_withdrawal',
       'ironwood',
       'Withdrawn from vault',

@@ -1,6 +1,7 @@
 //! Restore the public recipient of an Ironwood-funded payment without querying
 //! an address service. Unknown or mixed-account effects remain ordinary history.
 use super::*;
+use zcash_primitives::transaction::v7::PqTxOut;
 
 pub(super) struct Payment {
     pub txid: String,
@@ -25,8 +26,9 @@ pub(super) fn payments(
          WHERE a.uuid=?1 AND p.initial_scan_required=0 AND k.scope=0 AND k.key_index=0)",
         [account.expose_uuid()], |r|r.get(0),
     ).map_err(error)?;
+    let mut result = sapling_moves(conn, account)?;
     if !keys_known {
-        return Ok(vec![]);
+        return Ok(result);
     }
     let mut stmt = conn
         .prepare(
@@ -42,7 +44,6 @@ pub(super) fn payments(
         )
         .map_err(error)?;
     let mut rows = stmt.query([account.expose_uuid()]).map_err(error)?;
-    let mut result = vec![];
     while let Some(row) = rows.next().map_err(error)? {
         let txid: Vec<u8> = row.get(0).map_err(error)?;
         let raw: Vec<u8> = row.get(1).map_err(error)?;
@@ -78,39 +79,7 @@ pub(super) fn payments(
         {
             continue;
         }
-        let mut amount = 0u64;
-        let mut owned_amount = 0u64;
-        let mut outputs = vec![];
-        for output in pq.outputs() {
-            let value = output.value().into_u64();
-            amount = amount
-                .checked_add(value)
-                .ok_or("Recovered payment overflow")?;
-            let owned: bool = conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.scope=0 AND k.commitment=?2)",
-                params![account.expose_uuid(),output.commitment().as_slice()], |r|r.get(0)
-            ).map_err(error)?;
-            if owned {
-                owned_amount = owned_amount
-                    .checked_add(value)
-                    .ok_or("Recovered payment overflow")?;
-            }
-            let address = zcash_keys::address::UnifiedAddress::from_pq_transparent_receiver(
-                zcash_address::unified::PqScheme::Bonsai,
-                *output.commitment(),
-                None,
-                None,
-            )
-            .to_zcash_address(bonsai_network().network_type())
-            .to_string();
-            outputs.push(TransactionDetailOutput {
-                address: Some(address),
-                amount_zatoshi: value,
-                pool: "quantum_safe".into(),
-                activity_pool: Some("quantum_safe".into()),
-                uses_orchard_receiver: false,
-            });
-        }
+        let (amount, owned_amount, outputs) = paid(conn, account, pq.outputs())?;
         let Some(fee) = (net as u64).checked_sub(amount) else {
             continue;
         };
@@ -132,6 +101,104 @@ pub(super) fn payments(
     }
     result.extend(legacy_payments(conn, account)?);
     Ok(result)
+}
+
+/// The withdrawals that moved the account's Sapling notes to its own Quantum-Safe address, the
+/// only way out of that pool from NU9 on.
+fn sapling_moves(
+    conn: &rusqlite::Connection,
+    account: AccountUuid,
+) -> Result<Vec<Payment>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT t.txid,t.raw,COALESCE(t.mined_height,0),SUM(n.value) FROM transactions t
+             JOIN sapling_received_note_spends s ON s.transaction_id=t.id_tx
+             JOIN sapling_received_notes n ON n.id=s.sapling_received_note_id
+             JOIN accounts a ON a.id=n.account_id
+             WHERE a.uuid=?1 AND substr(t.raw,1,4)=X'07000080'
+             GROUP BY t.id_tx",
+        )
+        .map_err(error)?;
+    let mut rows = stmt.query([account.expose_uuid()]).map_err(error)?;
+    let mut result = vec![];
+    while let Some(row) = rows.next().map_err(error)? {
+        let (txid, raw): (Vec<u8>, Vec<u8>) =
+            (row.get(0).map_err(error)?, row.get(1).map_err(error)?);
+        let spent: u64 = row.get(3).map_err(error)?;
+        let Ok(tx) = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu9)
+        else {
+            continue;
+        };
+        // Before NU9 a Sapling note leaves in an ordinary Sapling bundle. Other funds would
+        // make the fee unknown.
+        let (None, None, Some(pq)) = (
+            tx.sapling_bundle(),
+            tx.transparent_bundle(),
+            tx.pq_parts().filter(|pq| pq.inputs().is_empty()),
+        ) else {
+            continue;
+        };
+        let (amount, owned_amount, outputs) = paid(conn, account, pq.outputs())?;
+        let Some(fee) = spent.checked_sub(amount) else {
+            continue;
+        };
+        if amount == 0 || owned_amount != amount {
+            continue;
+        }
+        result.push(Payment {
+            txid: hex::encode(txid),
+            height: row.get(2).map_err(error)?,
+            expiry: u64::from(u32::from(tx.expiry_height())),
+            amount,
+            fee,
+            owned: true,
+            source: "sapling".into(),
+            outputs,
+        });
+    }
+    Ok(result)
+}
+
+/// What `outputs` pay: in all, to the account's own external addresses, and each one.
+fn paid(
+    conn: &rusqlite::Connection,
+    account: AccountUuid,
+    outputs: &[PqTxOut],
+) -> Result<(u64, u64, Vec<TransactionDetailOutput>), String> {
+    let mut amount = 0u64;
+    let mut owned_amount = 0u64;
+    let mut details = vec![];
+    for output in outputs {
+        let value = output.value().into_u64();
+        amount = amount
+            .checked_add(value)
+            .ok_or("Recovered payment overflow")?;
+        let owned: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.scope=0 AND k.commitment=?2)",
+            params![account.expose_uuid(),output.commitment().as_slice()], |r|r.get(0)
+        ).map_err(error)?;
+        if owned {
+            owned_amount = owned_amount
+                .checked_add(value)
+                .ok_or("Recovered payment overflow")?;
+        }
+        let address = zcash_keys::address::UnifiedAddress::from_pq_transparent_receiver(
+            zcash_address::unified::PqScheme::Bonsai,
+            *output.commitment(),
+            None,
+            None,
+        )
+        .to_zcash_address(bonsai_network().network_type())
+        .to_string();
+        details.push(TransactionDetailOutput {
+            address: Some(address),
+            amount_zatoshi: value,
+            pool: "quantum_safe".into(),
+            activity_pool: Some("quantum_safe".into()),
+            uses_orchard_receiver: false,
+        });
+    }
+    Ok((amount, owned_amount, details))
 }
 
 fn legacy_payments(
@@ -225,36 +292,7 @@ fn legacy_payments(
         let Some(funding) = funding else {
             continue;
         };
-        let mut amount = 0u64;
-        let mut owned_amount = 0u64;
-        let mut outputs = vec![];
-        for output in pq.outputs() {
-            let value = output.value().into_u64();
-            amount = amount
-                .checked_add(value)
-                .ok_or("Recovered payment overflow")?;
-            let owned:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.scope=0 AND k.commitment=?2)",params![account.expose_uuid(),output.commitment().as_slice()],|r|r.get(0)).map_err(error)?;
-            if owned {
-                owned_amount = owned_amount
-                    .checked_add(value)
-                    .ok_or("Recovered payment overflow")?;
-            }
-            let address = zcash_keys::address::UnifiedAddress::from_pq_transparent_receiver(
-                zcash_address::unified::PqScheme::Bonsai,
-                *output.commitment(),
-                None,
-                None,
-            )
-            .to_zcash_address(bonsai_network().network_type())
-            .to_string();
-            outputs.push(TransactionDetailOutput {
-                address: Some(address),
-                amount_zatoshi: value,
-                pool: "quantum_safe".into(),
-                activity_pool: Some("quantum_safe".into()),
-                uses_orchard_receiver: false,
-            });
-        }
+        let (amount, owned_amount, outputs) = paid(conn, account, pq.outputs())?;
         let Some(fee) = funding.checked_sub(amount) else {
             continue;
         };

@@ -193,8 +193,8 @@ enum PoolCrossing {
         crossing.spendable(sync) + crossing.pending(sync) > BigInt.zero,
   );
 
-  /// Whether [transaction] is one of this crossing's moves.
+  /// Whether [transaction] is one of this crossing's moves. From NU9 on, a move out of
+  /// Sapling is a vault deposit.
   bool matches(rust_sync.TransactionInfo transaction) =>
-      transaction.txKind == 'migration' &&
       transaction.migrationSourcePool == sourcePool;
 }
