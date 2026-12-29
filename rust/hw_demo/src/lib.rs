@@ -1,6 +1,6 @@
 //! A demo of the hardware-wallet key switch: a virtual Keystone, a phone wallet and
 //! an in-process demo chain or a Zakura node, wired together with the key switch and
-//! payments of the `key_switch` crate, which the app uses too. See `README.md` for the flow,
+//! payments of the `key_switch` crate. See `README.md` for the flow,
 //! what is real and what is a stand-in, and how to bump each pin.
 
 pub mod chain;

@@ -96,8 +96,9 @@ know NU9 at all, so it refuses every transaction from then on.
 
 | Part | Place |
 | --- | --- |
-| Building and proving key switches and payments, and the Keystone request | `rust/key_switch`, shared with the demo in `rust/hw_demo` |
-| Planning, storing and broadcasting them | `key_switch` in `rust/src/wallet/sync` |
+| Choosing notes, building, proving and storing key switches and payments, and the Keystone request | The wallet library's `pq_shielded` module |
+| Reserving, broadcasting and sending them again | `key_switch` in `rust/src/wallet/sync` |
+| A stand-in for the Keystone, and the older wallet side that the demo runs | `rust/key_switch`, for tests and `rust/hw_demo` only |
 | Merkle paths in the rehashed note trees | The wallet library's `recovery` module, updated from the server |
 | Banner, screens and progress | `PoolCrossing.oldKeysToNewKeys` in `lib/src/features/migration` |
 | Keystone dialogs | `keystone_bonsai_keys_dialog.dart` and `keystone_approval_dialog.dart` |

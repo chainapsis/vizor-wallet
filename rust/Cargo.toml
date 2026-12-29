@@ -16,20 +16,19 @@ exclude = ["examples"]
 
 [dependencies]
 hw_demo = { path = "hw_demo", optional = true }
-key_switch = { path = "key_switch" }
 vizor-vault-core = { git = "https://github.com/chainapsis/vizor-vault.git", rev = "e97868ad17393bc47cd06e9432d05b66a5a9beb6" }
 vizor-vault-protocol = { git = "https://github.com/chainapsis/vizor-vault.git", rev = "e97868ad17393bc47cd06e9432d05b66a5a9beb6" }
 postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
 blake2s_simd = { version = "1", optional = true }
 polyval = { version = "=0.6.2", features = ["zeroize"] }
 ghash = { version = "=0.5.1", features = ["zeroize"] }
-zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev = "12ea10a87e88dde9cf1fd691b36934cc3b6f6d84", optional = true }
-zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries", rev = "12ea10a87e88dde9cf1fd691b36934cc3b6f6d84", default-features = false, features = ["http-endpoint"] }
-zakura-pir-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "12ea10a87e88dde9cf1fd691b36934cc3b6f6d84" }
-zakura-service-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "12ea10a87e88dde9cf1fd691b36934cc3b6f6d84" }
-zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "12ea10a87e88dde9cf1fd691b36934cc3b6f6d84", default-features = false, features = ["enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet", "recovery-witness-wallet"] }
-zakura-one-time-ivk = { git = "https://github.com/zakura-core/wallet-libraries", rev = "12ea10a87e88dde9cf1fd691b36934cc3b6f6d84" }
-zakura-near-intents = { git = "https://github.com/zakura-core/wallet-libraries", rev = "12ea10a87e88dde9cf1fd691b36934cc3b6f6d84" }
+zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev = "46513c71cd7e5a408c851d3adcb55dc5d1ac4a90", optional = true }
+zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries", rev = "46513c71cd7e5a408c851d3adcb55dc5d1ac4a90", default-features = false, features = ["http-endpoint"] }
+zakura-pir-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "46513c71cd7e5a408c851d3adcb55dc5d1ac4a90" }
+zakura-service-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "46513c71cd7e5a408c851d3adcb55dc5d1ac4a90" }
+zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "46513c71cd7e5a408c851d3adcb55dc5d1ac4a90", default-features = false, features = ["enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet", "recovery-witness-wallet"] }
+zakura-one-time-ivk = { git = "https://github.com/zakura-core/wallet-libraries", rev = "46513c71cd7e5a408c851d3adcb55dc5d1ac4a90" }
+zakura-near-intents = { git = "https://github.com/zakura-core/wallet-libraries", rev = "46513c71cd7e5a408c851d3adcb55dc5d1ac4a90" }
 zcash_note_encryption = { package = "zakura-note-encryption", version = "=8.0.0-alpha.10" }
 # The app installs its own redacting logger and panic hook.
 # Supported targets provide the atomic widths used by FRB.
@@ -158,7 +157,7 @@ version = "=8.0.0-alpha.10"
 [dependencies.zcash_client_backend]
 package = "zakura-client-backend"
 git = "https://github.com/zakura-core/wallet-libraries"
-rev = "12ea10a87e88dde9cf1fd691b36934cc3b6f6d84"
+rev = "46513c71cd7e5a408c851d3adcb55dc5d1ac4a90"
 features = [
     "orchard",
     "transparent-inputs",
@@ -174,7 +173,7 @@ features = [
 [dependencies.zcash_client_sqlite]
 package = "zakura-client-sqlite"
 git = "https://github.com/zakura-core/wallet-libraries"
-rev = "12ea10a87e88dde9cf1fd691b36934cc3b6f6d84"
+rev = "46513c71cd7e5a408c851d3adcb55dc5d1ac4a90"
 features = ["orchard", "recovery-trees", "transparent-inputs", "unstable", "serde"]
 
 [dependencies.zcash_voting]
@@ -195,7 +194,7 @@ features = ["local-prover"]
 [dependencies.pczt]
 package = "zakura-pczt"
 git = "https://github.com/zakura-core/wallet-libraries"
-rev = "12ea10a87e88dde9cf1fd691b36934cc3b6f6d84"
+rev = "46513c71cd7e5a408c851d3adcb55dc5d1ac4a90"
 features = [
     "orchard",
     "io-finalizer",
@@ -236,6 +235,8 @@ vizor-vault-store = { git = "https://github.com/chainapsis/vizor-vault.git", rev
 # Structural checks are test-only and never linked into the wallet.
 vizor-rust-bridge-guard = { path = "../tools/rust-bridge-guard" }
 hyper = { version = "1", features = ["server", "http2"] }
+# Answers for a Keystone, in the tests and in `examples/nu9_keystone.rs`.
+key_switch = { path = "key_switch" }
 # Deterministic signatures for validator-rotation verification tests.
 ed25519-consensus = "2.1"
 tempfile = "3"
@@ -257,13 +258,13 @@ regex = "1"
 [dev-dependencies.zcash_client_sqlite]
 package = "zakura-client-sqlite"
 git = "https://github.com/zakura-core/wallet-libraries"
-rev = "12ea10a87e88dde9cf1fd691b36934cc3b6f6d84"
+rev = "46513c71cd7e5a408c851d3adcb55dc5d1ac4a90"
 features = ["test-dependencies"]
 
 [dev-dependencies.zcash_client_backend]
 package = "zakura-client-backend"
 git = "https://github.com/zakura-core/wallet-libraries"
-rev = "12ea10a87e88dde9cf1fd691b36934cc3b6f6d84"
+rev = "46513c71cd7e5a408c851d3adcb55dc5d1ac4a90"
 features = ["test-dependencies"]
 
 [dev-dependencies.zcash_voting]
@@ -276,18 +277,18 @@ features = ["test-fixtures"]
 # process. Keep the version aligned with the runtime dependency above.
 [dev-dependencies.zakura-pir-client]
 git = "https://github.com/zakura-core/wallet-libraries"
-rev = "12ea10a87e88dde9cf1fd691b36934cc3b6f6d84"
+rev = "46513c71cd7e5a408c851d3adcb55dc5d1ac4a90"
 default-features = false
 features = ["testing"]
 
 [dev-dependencies.zakura-pir-query-server]
 git = "https://github.com/zakura-core/wallet-libraries"
-rev = "12ea10a87e88dde9cf1fd691b36934cc3b6f6d84"
+rev = "46513c71cd7e5a408c851d3adcb55dc5d1ac4a90"
 features = ["receiver"]
 
 [dev-dependencies.zakura-pir-publisher]
 git = "https://github.com/zakura-core/wallet-libraries"
-rev = "12ea10a87e88dde9cf1fd691b36934cc3b6f6d84"
+rev = "46513c71cd7e5a408c851d3adcb55dc5d1ac4a90"
 features = ["receiver-crypto"]
 
 [dev-dependencies.ipir-sp]

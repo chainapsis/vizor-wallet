@@ -550,7 +550,7 @@ fn import_ufvk_account(
     let account_id = zip32_account_id(account_index)?;
     let usk = unified_spending_key_for_account(network, seed, account_index)?;
     let ufvk = usk.to_unified_full_viewing_key();
-    let new_key = key_switch::viewing_key_to_store(network, &usk)?;
+    let new_key = key_switch::viewing_key_to_store(network, seed, account_id)?;
     let derivation = Zip32Derivation::new(seed_fp, account_id);
     let purpose = AccountPurpose::Spending {
         derivation: Some(derivation),
@@ -979,7 +979,7 @@ pub fn init_db_and_create_account(
 ) -> Result<(String, String), String> {
     let birthday = make_birthday(network, birthday_height)?;
     let usk = unified_spending_key_for_account(network, seed, 0)?;
-    let new_key = key_switch::viewing_key_to_store(network, &usk)?;
+    let new_key = key_switch::viewing_key_to_store(network, seed, zip32::AccountId::ZERO)?;
 
     ensure_db_initialized_with_seed(db_path, network, seed)?;
 
@@ -1021,7 +1021,7 @@ pub fn import_derived_account_at_index(
     let account_id = zip32_account_id(account_index)?;
 
     let usk = unified_spending_key_for_account(network, seed, account_index)?;
-    let new_key = key_switch::viewing_key_to_store(network, &usk)?;
+    let new_key = key_switch::viewing_key_to_store(network, seed, account_id)?;
     let address = addresses::default_receive_address(&usk.to_unified_full_viewing_key(), network)?;
 
     let account = with_wallet_db_write_lock("keys.import_derived_account_at_index", || {

@@ -2,36 +2,35 @@
 //!
 //! An account keeps its viewing key and gets a second one, whose addresses commit to a
 //! Bonsai public key. A key switch moves the notes at old addresses to it, and payments
-//! then spend the notes at new addresses. `rust/key_switch` builds and proves both. This
-//! module picks the notes, reserves them like any other proposal, and stores and
-//! broadcasts what was made.
+//! then spend the notes at new addresses. The wallet library picks the notes, and builds, proves
+//! and stores both. This module reserves the notes like any other proposal, brings the note
+//! trees up to date, and broadcasts what was made.
 
 mod ironwood;
 mod keystone;
-mod plan;
 pub(super) mod sapling;
 #[cfg(feature = "bonsai-regtest")]
 pub(super) mod shield;
 mod transfer;
 
-use ::key_switch::{build::payment_fee, device::Device};
 use orchard::keys::{FullViewingKey, Scope};
-use secrecy::SecretVec;
+use secrecy::{ExposeSecret, SecretVec};
 use zcash_client_backend::{
     data_api::{
         wallet::input_selection::{LockFilter, LockedInputPolicy},
         Account as _, InputSource, MaxSpendMode, TargetValue, WalletRead,
     },
-    wallet::ReceivedNote,
+    pq_shielded::{
+        self, largest_payment, plan_key_switches, Error, Payment, Proposal, Request, ReviewedTerms,
+        SpendingKeys,
+    },
 };
-use zcash_client_sqlite::{AccountUuid, ReceivedNoteId};
-use zcash_keys::{
-    address::{Address, UnifiedAddress},
-    keys::UnifiedSpendingKey,
-};
+use zcash_client_sqlite::AccountUuid;
+use zcash_keys::address::{Address, UnifiedAddress};
 use zcash_protocol::{
-    consensus::{BlockHeight, NetworkUpgrade, Parameters},
-    memo::{Memo, MemoBytes},
+    consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters},
+    memo::Memo,
+    value::Zatoshis,
     ShieldedPool,
 };
 
@@ -53,13 +52,16 @@ use crate::wallet::{
     keys::{hardware_signer_kind, parse_account_uuid, HardwareSignerKind},
     network::WalletNetwork,
 };
-use plan::PAYMENT_NOTES;
-use transfer::Payment;
+use transfer::What;
 
 /// Dart shows its own copy for a message with "insufficient".
 const INSUFFICIENT: &str = "Insufficient shielded balance to cover the payment and its fee";
 
-type Note = ReceivedNote<ReceivedNoteId, orchard::Note>;
+/// Dart asks to wait for the sync at a message with "wallet must sync".
+const MUST_SYNC: &str = "Wallet must sync before it spends shielded funds";
+
+/// The most notes that one payment spends.
+const PAYMENT_NOTES: u32 = 15;
 
 /// The app's name for the move from the old keys to the new ones, among its pool migrations.
 pub(crate) const MIGRATION: &str = "old_keys_to_new_keys";
@@ -70,22 +72,32 @@ const RELAY_LIMIT: u32 = 320_000;
 /// [`RELAY_LIMIT`], if `raw` is a transaction for NU9. The branch id follows the version and
 /// the version group id.
 pub(super) fn relay_limit(raw: &[u8]) -> Option<u32> {
-    let nu9 = ::key_switch::config::CONSENSUS_BRANCH_ID.to_le_bytes();
+    let nu9 = u32::from(BranchId::Nu9).to_le_bytes();
     (raw.get(8..12) == Some(&nu9)).then_some(RELAY_LIMIT)
 }
 
-/// The viewing key of the new addresses of the software account that `usk` spends for, on a
-/// network that has NU9. Storing it with a new account lets the first sync of a restored
-/// wallet find the funds it had switched.
+/// What to show for an `error` of the wallet library.
+fn message<E: std::fmt::Debug>(error: Error<E>) -> String {
+    match error {
+        Error::NotScanned => MUST_SYNC.into(),
+        error => error.to_string(),
+    }
+}
+
+/// The viewing key of the new addresses of the software account at `index` of the wallet with
+/// this `seed`, on a network that has NU9. Storing it with a new account lets the first sync of
+/// a restored wallet find the funds it had switched.
 pub(crate) fn viewing_key_to_store(
     network: WalletNetwork,
-    usk: &UnifiedSpendingKey,
+    seed: &SecretVec<u8>,
+    index: zip32::AccountId,
 ) -> Result<Option<FullViewingKey>, String> {
     if network.activation_height(NetworkUpgrade::Nu9).is_none() {
         return Ok(None);
     }
-    let device = Device::new(*usk.orchard())?;
-    Ok(Some(device.profile().new_fvk().clone()))
+    let keys = SpendingKeys::from_seed(&network, seed.expose_secret(), index);
+    let key = keys.and_then(|keys| keys.payment_viewing_key());
+    key.map(Some).ok_or("The seed has no new keys".into())
 }
 
 /// Whether the wallet lacks the new keys of a software account on a network that has NU9. That
@@ -118,10 +130,11 @@ pub(crate) fn store_seed_keys(
         return Ok(());
     }
     let account = parse_account_uuid(account_uuid)?;
-    let (device, _) = transfer::device(db_path, network, account, seed)?;
+    let (keys, _) = transfer::spending_keys(db_path, network, account, seed)?;
+    let key = (keys.payment_viewing_key()).ok_or("The seed has no new keys")?;
     with_wallet_db_write_lock("key_switch.store_seed_keys", || {
         open_wallet_db(db_path, network)?
-            .set_switched_ironwood_key(account, device.profile().new_fvk())
+            .set_switched_ironwood_key(account, &key)
             .map_err(|e| format!("Store the account's new keys: {e}"))
     })
 }
@@ -229,58 +242,21 @@ fn signer(account: &zcash_client_sqlite::wallet::Account) -> Option<HardwareSign
     hardware_signer_kind(account.source())
 }
 
-/// The account's spendable notes at old addresses in the Ironwood and the Orchard pool,
-/// largest first, for a transaction at the returned height. `None` before NU9, and for a
-/// hardware wallet that can't approve a key switch.
-fn old_notes(
+/// The key switches that move the account's spendable funds to its new keys now. None before
+/// NU9, and for a hardware wallet that can't approve a key switch.
+fn plan(
     db: &WalletDatabase,
     network: WalletNetwork,
     account: AccountUuid,
-) -> Result<Option<(BlockHeight, [Vec<Note>; 2])>, String> {
-    let Some(target) = target_height(db, network)? else {
-        return Ok(None);
-    };
+) -> Result<Vec<ReviewedTerms>, String> {
     let owner = db.get_account(account).map_err(|e| e.to_string())?;
     let signer = owner.as_ref().and_then(signer);
-    if !matches!(signer, None | Some(HardwareSignerKind::Keystone)) {
-        return Ok(None);
+    if target_height(db, network)?.is_none()
+        || !matches!(signer, None | Some(HardwareSignerKind::Keystone))
+    {
+        return Ok(vec![]);
     }
-    let notes = db
-        .select_spendable_notes(
-            account,
-            TargetValue::AllFunds(MaxSpendMode::MaxSpendable),
-            &[ShieldedPool::Ironwood, ShieldedPool::Orchard],
-            target.into(),
-            confirmations_policy(),
-            &[],
-            LockFilter::Policy(&LockedInputPolicy::Exclude),
-        )
-        .map_err(|e| format!("Select notes for the key switch: {e}"))?;
-    let pools = [notes.ironwood(), notes.orchard()];
-    Ok(Some((
-        target,
-        pools.map(|notes| largest_first(notes.to_vec())),
-    )))
-}
-
-/// The account's spendable notes at new addresses, largest first, for a transaction at the
-/// returned height.
-fn new_notes(
-    db: &WalletDatabase,
-    network: WalletNetwork,
-    account: AccountUuid,
-) -> Result<(BlockHeight, Vec<Note>), String> {
-    let target = target_height(db, network)?.ok_or("The network is not at NU9")?;
-    let notes = db
-        .select_switched_ironwood_notes(
-            account,
-            target.into(),
-            confirmations_policy(),
-            &[],
-            LockFilter::Policy(&LockedInputPolicy::Exclude),
-        )
-        .map_err(|e| format!("Select notes to pay with: {e}"))?;
-    Ok((target, largest_first(notes)))
+    plan_key_switches(db, account, confirmations_policy()).map_err(message)
 }
 
 /// The height of the next block, if NU9 is active there.
@@ -292,36 +268,14 @@ pub(super) fn target_height(
     Ok(target.filter(|&target| network.is_nu_active(NetworkUpgrade::Nu9, target)))
 }
 
-/// Ties break on the note's place in the wallet, so the plan that the user reviewed and the
-/// one that is built order the notes the same way.
-fn largest_first(mut notes: Vec<Note>) -> Vec<Note> {
-    notes.sort_by_key(|note| {
-        (
-            std::cmp::Reverse(note.note().value().inner()),
-            *note.internal_note_id(),
-        )
-    });
-    notes
-}
-
-fn values(notes: &[Note]) -> Vec<u64> {
-    let values = notes.iter().map(|note| note.note().value().inner());
-    values.collect()
-}
-
-fn plan(pools: &[Vec<Note>; 2]) -> Vec<plan::Batch> {
-    let [ironwood, orchard] = pools;
-    plan::key_switches(&values(ironwood), &values(orchard))
-}
-
-impl From<plan::Batch> for PoolMigrationBatch {
-    fn from(batch: plan::Batch) -> Self {
+impl From<&ReviewedTerms> for PoolMigrationBatch {
+    fn from(terms: &ReviewedTerms) -> Self {
         Self {
-            input_zatoshi: batch.input,
-            fee_zatoshi: batch.fee,
-            note_count: (batch.ironwood + batch.orchard) as u32,
-            public_zatoshi: batch.released,
-            needs_note_recovery: batch.orchard > 0,
+            input_zatoshi: terms.value(),
+            fee_zatoshi: terms.fee(),
+            note_count: terms.inputs().len() as u32,
+            public_zatoshi: terms.released().map_or(0, |(_, value)| value),
+            needs_note_recovery: terms.released().is_some(),
         }
     }
 }
@@ -334,9 +288,8 @@ pub(crate) fn get_plan(
     account_uuid: &str,
 ) -> Result<Vec<PoolMigrationBatch>, String> {
     let db = open_wallet_db_for_read(db_path, network)?;
-    let notes = old_notes(&db, network, parse_account_uuid(account_uuid)?)?;
-    let batches = notes.map_or_else(Vec::new, |(_, pools)| plan(&pools));
-    Ok(batches.into_iter().map(Into::into).collect())
+    let plan = plan(&db, network, parse_account_uuid(account_uuid)?)?;
+    Ok(plan.iter().map(Into::into).collect())
 }
 
 /// Reserves the notes of the first key switch of the current plan for `execute_proposal`.
@@ -353,37 +306,41 @@ pub(crate) fn propose(
     with_wallet_db_write_lock("key_switch.propose", || {
         proposal_locks::require_active_session()?;
         let mut db = open_wallet_db(db_path, network)?;
-        let (target_height, mut pools) = old_notes(&db, network, account)?.ok_or(PLAN_CHANGED)?;
-        let plan = plan(&pools);
-        let approved = (approved_input_zatoshi, approved_fee_zatoshi);
-        let batch = *(plan.first())
-            .filter(|batch| (batch.input, batch.fee) == approved)
-            .ok_or(PLAN_CHANGED)?;
-        pools[0].truncate(batch.ironwood);
-        pools[1].truncate(batch.orchard);
-        let [ironwood, orchard] = pools;
-        let transfer = Transfer {
-            ironwood,
-            orchard,
-            ..Transfer::new(account, network, send_flow_id, target_height)
+        let plan = plan(&db, network, account)?;
+        let (request, policy) = (Request::KeySwitch, confirmations_policy());
+        let proposal = match pq_shielded::propose(&db, &network, account, request, policy) {
+            Err(Error::NothingToMove | Error::NotesWaiting) => return Err(PLAN_CHANGED.into()),
+            proposal => proposal.map_err(message)?,
         };
+        let terms = proposal.terms();
+        if plan.is_empty()
+            || (terms.value(), terms.fee()) != (approved_input_zatoshi, approved_fee_zatoshi)
+        {
+            return Err(PLAN_CHANGED.into());
+        }
+        let batch = terms.into();
+        let transfer = Transfer::new(
+            account,
+            network,
+            send_flow_id,
+            target_height(&db, network)?.ok_or(PLAN_CHANGED)?,
+            What::Library(proposal),
+        );
         Ok(PoolMigrationBatchProposal {
             proposal_id: transfer.reserve(&mut db, db_path)?,
-            batch: batch.into(),
+            batch,
             remaining_batches: plan.len() as u32 - 1,
         })
     })
 }
 
-/// The recipient of a payment from the new keys. NU9's Bonsai payments make only Ironwood
+/// Refuses an `address` that the new keys can't pay. NU9's Bonsai payments make only Ironwood
 /// notes so far.
-fn recipient(network: WalletNetwork, address: &str) -> Result<orchard::Address, WalletFailure> {
-    let address = Address::decode(&network, address).ok_or("Bad address")?;
-    let receiver = match address {
-        Address::Unified(address) => address.orchard().copied(),
-        _ => None,
-    };
-    receiver.ok_or_else(shielded_recipient_only)
+fn check_recipient(network: WalletNetwork, address: &str) -> Result<(), WalletFailure> {
+    match Address::decode(&network, address).ok_or("Bad address")? {
+        Address::Unified(address) if address.orchard().is_some() => Ok(()),
+        _ => Err(shielded_recipient_only()),
+    }
 }
 
 /// Why an address without an Ironwood receiver can't be paid from new keys.
@@ -404,53 +361,64 @@ pub(super) fn propose_payment(
     amount_zatoshi: u64,
     memo: Option<&str>,
 ) -> Result<ProposalResult, WalletFailure> {
-    let payment = Payment {
-        recipient: recipient(network, to_address)?,
-        address: to_address
-            .parse()
-            .map_err(|e| format!("Bad address: {e}"))?,
-        amount: amount_zatoshi,
-        memo: match memo {
-            Some(memo) => Memo::from_bytes(memo.as_bytes())
-                .map_err(|e| format!("Bad memo: {e}"))?
-                .into(),
-            None => MemoBytes::empty(),
-        },
-    };
     with_wallet_db_write_lock("key_switch.propose_payment", || {
         proposal_locks::require_active_session()?;
         let mut db = open_wallet_db(db_path, network)?;
-        let (target_height, mut ironwood) = new_notes(&db, network, account)?;
-        let count = payment_notes(&ironwood, amount_zatoshi)?;
-        ironwood.truncate(count);
-        let transfer = Transfer {
-            ironwood,
-            payment: Some(payment),
-            ..Transfer::new(account, network, send_flow_id, target_height)
-        };
+        let proposal = payment(&db, network, account, to_address, amount_zatoshi, memo)?;
+        let fee_zatoshi = proposal.terms().fee();
+        let transfer = Transfer::new(
+            account,
+            network,
+            send_flow_id,
+            target_height(&db, network)?.ok_or("The network is not at NU9")?,
+            What::Library(proposal),
+        );
         Ok(ProposalResult {
             proposal_id: transfer.reserve(&mut db, db_path)?,
             needs_sapling_params: false,
-            fee_zatoshi: payment_fee(count),
+            fee_zatoshi,
         })
     })
 }
 
-/// How many of `notes` a payment of `amount` spends.
-fn payment_notes(notes: &[Note], amount: u64) -> Result<usize, String> {
-    match plan::payment(&values(notes), amount) {
-        Some(count) if count <= PAYMENT_NOTES => Ok(count),
-        Some(count) => {
-            let (needed, most) = (count as u32, PAYMENT_NOTES as u32);
-            Err(format_tx_limit_exceeded_error(
-                needed,
-                most,
-                0,
-                RELAY_LIMIT,
-                false,
-            ))
-        }
-        None => Err(INSUFFICIENT.into()),
+/// The payment of `amount` to `address`, which a Keystone shows as the user entered it.
+fn payment(
+    db: &WalletDatabase,
+    network: WalletNetwork,
+    account: AccountUuid,
+    address: &str,
+    amount: u64,
+    memo: Option<&str>,
+) -> Result<Proposal<AccountUuid>, WalletFailure> {
+    check_recipient(network, address)?;
+    let memo = memo.map(|memo| Memo::from_bytes(memo.as_bytes()));
+    let memo = memo.transpose().map_err(|e| format!("Bad memo: {e}"))?;
+    let payment = Payment::new(
+        address.parse().map_err(|e| format!("Bad address: {e}"))?,
+        Some(Zatoshis::from_u64(amount).map_err(|_| "Bad amount")?),
+        memo.map(Into::into),
+        None,
+        None,
+        vec![],
+    )
+    .map_err(|e| format!("Bad payment: {e}"))?;
+    let (request, policy) = (Request::IronwoodPayment(payment), confirmations_policy());
+    if largest_payment(db, account, policy)
+        .map_err(message)?
+        .is_none()
+    {
+        return Err(INSUFFICIENT.into());
+    }
+    match pq_shielded::propose(db, &network, account, request, policy) {
+        Err(Error::TooManyNotes) => Err(format_tx_limit_exceeded_error(
+            PAYMENT_NOTES + 1,
+            PAYMENT_NOTES,
+            0,
+            RELAY_LIMIT,
+            false,
+        )
+        .into()),
+        proposal => Ok(proposal.map_err(message)?),
     }
 }
 
@@ -462,10 +430,9 @@ pub(super) fn estimate_payment_fee(
     to_address: &str,
     amount_zatoshi: u64,
 ) -> Result<u64, WalletFailure> {
-    recipient(network, to_address)?;
     let db = open_wallet_db_for_read(db_path, network)?;
-    let (_, notes) = new_notes(&db, network, account)?;
-    Ok(payment_fee(payment_notes(&notes, amount_zatoshi)?))
+    let proposal = payment(&db, network, account, to_address, amount_zatoshi, None)?;
+    Ok(proposal.terms().fee())
 }
 
 /// The largest payment that the new keys can make now.
@@ -475,41 +442,17 @@ pub(super) fn estimate_largest_payment(
     account: AccountUuid,
     to_address: &str,
 ) -> Result<SendMaxEstimateResult, WalletFailure> {
-    recipient(network, to_address)?;
+    check_recipient(network, to_address)?;
     let db = open_wallet_db_for_read(db_path, network)?;
-    let (_, notes) = new_notes(&db, network, account)?;
-    let (amount_zatoshi, count) = plan::largest_payment(&values(&notes)).ok_or(INSUFFICIENT)?;
+    let largest = largest_payment(&db, account, confirmations_policy()).map_err(message)?;
+    let amount_zatoshi = largest.ok_or(INSUFFICIENT)?.into_u64();
+    let proposal = payment(&db, network, account, to_address, amount_zatoshi, None)?;
     Ok(SendMaxEstimateResult {
         amount_zatoshi,
-        fee_zatoshi: payment_fee(count),
+        fee_zatoshi: proposal.terms().fee(),
         needs_sapling_params: false,
     })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::wallet::keys;
-
-    /// Only that account's own seed fills the gap.
-    #[test]
-    fn an_account_from_an_older_version_gets_its_new_keys_from_the_seed() {
-        let network = WalletNetwork::Test;
-        let dir = tempfile::tempdir().unwrap();
-        let db_path = dir.path().join("wallet.db").display().to_string();
-        let seed = SecretVec::new(vec![7; 32]);
-        let birthday = Some(4_000_000);
-        // The network has no NU9 yet, so this stores no new keys.
-        keys::ensure_db_initialized(&db_path, network).unwrap();
-        let (account, _) = keys::add_account(&db_path, network, "Old", &seed, birthday).unwrap();
-        assert!(!needs_seed(&db_path, network, &account).unwrap());
-
-        crate::wallet::network::configure_testnet_nu9_activation_height(4_795_153).unwrap();
-        assert!(needs_seed(&db_path, network, &account).unwrap());
-        let other = SecretVec::new(vec![9; 32]);
-        assert!(store_seed_keys(&db_path, network, &account, &other).is_err());
-        assert!(needs_seed(&db_path, network, &account).unwrap());
-        store_seed_keys(&db_path, network, &account, &seed).unwrap();
-        assert!(!needs_seed(&db_path, network, &account).unwrap());
-    }
-}
+mod tests;

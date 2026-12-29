@@ -14,7 +14,7 @@ use zcash_client_backend::{
 use zcash_protocol::{PoolType, TxId};
 
 use super::{
-    transfer::{Trees, TREE_ATTEMPTS},
+    transfer::{Trees, What, TREE_ATTEMPTS},
     *,
 };
 use crate::wallet::{
@@ -128,10 +128,8 @@ pub(in super::super) fn propose(
     let withdrawal = (batches.first())
         .filter(|withdrawal| (withdrawal.input, FEE) == approved)
         .ok_or(PLAN_CHANGED)?;
-    let transfer = Transfer {
-        sapling: Some(withdrawal.clone()),
-        ..Transfer::new(account, network, send_flow_id, target_height)
-    };
+    let what = What::Withdraw(withdrawal.clone());
+    let transfer = Transfer::new(account, network, send_flow_id, target_height, what);
     Ok(PoolMigrationBatchProposal {
         proposal_id: transfer.reserve(db, db_path)?,
         batch: withdrawal.into(),
@@ -199,7 +197,7 @@ impl Transfer {
         let sapling = trees.newest(db, Pool::Sapling)?;
         with_wallet_db_write_lock("key_switch.withdraw", || {
             let expiry = send_proposal_lock_expiry(&network, self.target_height);
-            let owner = self.keep_reserved(db, db_path, id, None, expiry)?;
+            let owner = self.keep_reserved(db, db_path, id, expiry)?;
             for input in &withdrawal.inputs {
                 db.unlock_output(input, owner)
                     .map_err(|e| format!("Free the Sapling notes: {e}"))?;
@@ -218,8 +216,8 @@ impl Transfer {
             match made {
                 Ok(Some(txid)) => Ok(txid),
                 failed => {
-                    self.keep_reserved(db, db_path, id, Some(owner), expiry)?;
-                    Err(failed.err().map_or(PLAN_CHANGED.into(), |e| e.to_string()))
+                    self.keep_reserved(db, db_path, id, expiry)?;
+                    Err(failed.err().map_or(PLAN_CHANGED.into(), message))
                 }
             }
         })

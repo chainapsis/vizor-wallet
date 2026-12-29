@@ -216,7 +216,7 @@ The app's What's real dialog shows the same list from `src/parts.rs`, plus the c
 
 ## Layout
 
-The part that the wallet app uses too is its own crate, `rust/key_switch`:
+The keys, the transactions and the requests are their own crate, `rust/key_switch`. Vizor's tests use its `Device` as a Keystone too. The wallet itself uses the wallet library instead:
 
 - `build.rs`: the wallet's side. It builds a key switch or a payment, asks for the approval and proves the transaction with the answer.
 - `device.rs`: what holds the keys. `Profile` is what a device shares at pairing, and checks a request and builds its review without the seed: it parses the unsigned transaction and rebuilds each JoinSplit, its ciphertexts and the SigHash from the full notes. It holds the old viewing key, `s` and the new viewing key it derives from the Bonsai public key. `Device` derives the Bonsai key and `s` from the account's `sk`, and answers only what the profile checked. The firmware's `zcash_hw_key` crate makes the same checks, and its tests pin this crate's bytes.

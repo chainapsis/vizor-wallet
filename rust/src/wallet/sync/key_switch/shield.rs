@@ -24,6 +24,7 @@ use zcash_client_backend::{
     pq_transparent::payment::{spent_key_change, SelectedCoin},
     recovery::zakura_recovery_tree::Pool,
 };
+use zcash_keys::keys::UnifiedSpendingKey;
 use zcash_primitives::transaction::{
     pq::{pczt as section, pq_input_size, single_key_script_sig, single_key_script_sig_len},
     sighash::SignableInput,
@@ -37,7 +38,7 @@ use super::{
         bonsai::{self, Inputs},
         send::{self, send_proposal_lock_expiry},
     },
-    transfer::{device, Trees, TREE_ATTEMPTS},
+    transfer::{spending_keys, Trees, What, TREE_ATTEMPTS},
     *,
 };
 use crate::wallet::{network::enter_pq_network, sync_engine::open_lwd_transport};
@@ -449,7 +450,7 @@ fn make_now(
         let payment = payment.ok_or(NOT_ENOUGH)?;
         let (funding, policy) = (&coins.funding, confirmations_policy());
         let proposal = propose_mixed(&*db, &network, account, to, payment, funding, policy)
-            .map_err(|e| e.to_string())?;
+            .map_err(message)?;
         let mut signing = Ok(());
         let made = create_with_signer(
             db,
@@ -467,7 +468,7 @@ fn make_now(
             },
         );
         signing?;
-        Ok((made.map_err(|e| e.to_string())?, shielding))
+        Ok((made.map_err(message)?, shielding))
     })
 }
 
@@ -577,13 +578,11 @@ pub(in super::super) fn propose(
         return Ok(None);
     };
     let fee_zatoshi = shielding.fee;
-    let transfer = Transfer {
-        shielding: Some(Reviewed {
-            shielding,
-            to: to.to_owned(),
-        }),
-        ..Transfer::new(id, network, send_flow_id, target)
-    };
+    let what = What::Shield(Reviewed {
+        shielding,
+        to: to.to_owned(),
+    });
+    let transfer = Transfer::new(id, network, send_flow_id, target, what);
     Ok(Some(ProposalResult {
         proposal_id: transfer.reserve(&mut db, db_path)?,
         needs_sapling_params: false,
@@ -606,7 +605,7 @@ impl Transfer {
         let network = self.network;
         let choose = move |db: &mut WalletDatabase| {
             let expiry = send_proposal_lock_expiry(&network, transfer.target_height);
-            let owner = transfer.keep_reserved(db, &path, id, None, expiry)?;
+            let owner = transfer.keep_reserved(db, &path, id, expiry)?;
             for coin in &shielding.coins.locks {
                 db.unlock_output(coin, owner)
                     .map_err(|e| format!("Free the transparent coins: {e}"))?;
@@ -688,7 +687,7 @@ pub(in super::super) async fn shield_transparent(
     account: AccountUuid,
     seed: SecretVec<u8>,
 ) -> Result<(TxId, u64, u64), WalletFailure> {
-    let (_, index) = device(db_path, network, account, &seed)?;
+    let (_, index) = spending_keys(db_path, network, account, &seed)?;
     let keys = Keys {
         network,
         seed,
