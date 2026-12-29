@@ -21,6 +21,7 @@ import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
+import 'package:zcash_wallet/src/rust/api/sync.dart' show OldKeysBalance;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 import '../fakes/fake_sync_notifier.dart';
@@ -57,6 +58,9 @@ class PoolMigrationHarness {
   BigInt? unmovable;
   bool privacyMode = false;
 
+  /// Whether NU9 is active, so that the move ends in the post-quantum vault.
+  bool nu9 = false;
+
   /// The banner's pulse keeps a test from settling, so motion is off.
   bool reduceMotion = true;
 
@@ -85,6 +89,13 @@ class PoolMigrationHarness {
       isSyncComplete: true,
       scannedHeight: 4000000,
       chainTipHeight: 4000000,
+      oldKeys: nu9
+          ? OldKeysBalance(
+              spendable: BigInt.zero,
+              pending: BigInt.zero,
+              switched: false,
+            )
+          : null,
     ),
   );
   late final GoRouter router;

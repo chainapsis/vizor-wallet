@@ -11514,7 +11514,7 @@
   },
   "quantumSafeStorageTitle": "Post-quantum vault",
   "@quantumSafeStorageTitle": {
-    "description": "Settings row, desktop sidebar item and page title of Quantum-Safe storage (Bonsai Regtest software accounts only)."
+    "description": "Settings row, desktop sidebar item and page title of Quantum-Safe storage (Bonsai Regtest software accounts only). Also the destination in the picture of a move out of Sapling after NU9."
   },
   "quantumSafeStorageUnavailable": "The post-quantum vault isn't available for this account.",
   "@quantumSafeStorageUnavailable": {
@@ -12092,6 +12092,28 @@
   "saplingMigrationTitle": "The Sapling pool is closing",
   "@saplingMigrationTitle": {
     "description": "Heading of the introduction to moving funds out of the Sapling pool."
+  },
+  "saplingMigrationVaultBody": "Your {amount} is currently in Sapling. It can now move only to your post-quantum vault, where amounts and payments are visible to anyone. It won't show there while Private queries is on, and you can't move it to your shielded balance yet.",
+  "@saplingMigrationVaultBody": {
+    "description": "[security] Replaces saplingMigrationBody from the NU9 network upgrade on, when Sapling funds can leave only to the account's post-quantum vault. The vault is public, unlike the pool. Private queries is a Vizor setting, and the vault can't find new funds while it is on. {amount} includes the ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "saplingMigrationVaultSubmitted": "{amount} is on its way to your post-quantum vault.",
+  "@saplingMigrationVaultSubmitted": {
+    "description": "Under the heading of the mobile page that says a move out of Sapling was sent, from the NU9 network upgrade on. {amount} includes the ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "saplingMigrationVaultTagline": "Move your funds to your post-quantum vault.",
+  "@saplingMigrationVaultTagline": {
+    "description": "Line under saplingMigrationTitle from the NU9 network upgrade on. Replaces saplingMigrationTagline. Keep it on one line."
   },
   "secretPassphraseCopy": "Copy secret passphrase",
   "@secretPassphraseCopy": {
@@ -12690,6 +12712,10 @@
   "sendErrorSendFailed": "Send failed. Try again.",
   "@sendErrorSendFailed": {
     "description": "Generic error when a send could not be completed."
+  },
+  "sendErrorShieldingAfterNu9": "These funds can't move to a shielded address yet.",
+  "@sendErrorShieldingAfterNu9": {
+    "description": "Error when vault or transparent funds are sent to a shielded address after the NU9 network upgrade, which Vizor doesn't support yet. Retrying cannot help. One line in the vault's amount card at the mobile width; keep it short."
   },
   "sendErrorSyncFinishing": "Finishing wallet sync. Try again shortly.",
   "@sendErrorSyncFinishing": {

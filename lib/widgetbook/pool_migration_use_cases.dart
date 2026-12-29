@@ -14,6 +14,7 @@ import '../src/features/migration/screens/mobile/mobile_ironwood_migration_flow_
 import '../src/features/migration/services/pool_migration_service.dart';
 import '../src/features/send/services/send_flow.dart';
 import '../src/rust/api/pool_migration.dart' as rust_pool;
+import '../src/rust/api/sync.dart' as rust_sync;
 import 'screen_use_cases.dart' show buildHomeCaptureScope;
 
 const _crossing = PoolCrossing.saplingToIronwood;
@@ -63,6 +64,14 @@ Widget buildPoolMigrationHomeBlockedUseCase(BuildContext context) =>
 Widget buildPoolMigrationIntroUseCase(BuildContext context) =>
     _intro(_crossing);
 
+/// The introduction and the sent page from NU9 on, when the move ends in the
+/// post-quantum vault.
+Widget buildSaplingVaultIntroUseCase(BuildContext context) =>
+    _intro(_crossing, nu9: true);
+
+Widget buildSaplingVaultSentUseCase(BuildContext context) =>
+    _review(const [SendBroadcastPhase.succeeded], batches: 1, nu9: true);
+
 Widget buildKeySwitchHomeUseCase(BuildContext context) =>
     _scope(crossing: PoolCrossing.oldKeysToNewKeys);
 
@@ -78,8 +87,9 @@ Widget buildKeySwitchSentUseCase(BuildContext context) => _review(
   crossing: PoolCrossing.oldKeysToNewKeys,
 );
 
-Widget _intro(PoolCrossing crossing) => _scope(
+Widget _intro(PoolCrossing crossing, {bool nu9 = false}) => _scope(
   crossing: crossing,
+  nu9: nu9,
   screen: _mobile
       ? MobilePoolMigrationIntroScreen(crossing: crossing)
       : PoolMigrationIntroScreen(crossing: crossing),
@@ -117,6 +127,7 @@ Widget _review(
   int batches = 3,
   String? frozenPool,
   PoolCrossing crossing = _crossing,
+  bool nu9 = false,
 }) {
   var sent = 0;
   Future<SendBroadcastOutcome> broadcast({
@@ -146,6 +157,7 @@ Widget _review(
   return _scope(
     batches: batches,
     crossing: crossing,
+    nu9: nu9,
     screen: outcomes == null ? screen : _Approve(child: screen),
   );
 }
@@ -196,12 +208,20 @@ Widget _scope({
   bool blocked = false,
   bool leavesOrchard = false,
   bool saplingOnly = false,
+  bool nu9 = false,
   PoolCrossing crossing = _crossing,
   Widget? screen,
 }) => buildHomeCaptureScope(
   child: screen == null ? null : _PreviewRouter(child: screen),
   leavesOrchard: leavesOrchard,
   saplingOnly: saplingOnly ? _plan(batches).inputZatoshi : null,
+  oldKeys: nu9
+      ? rust_sync.OldKeysBalance(
+          spendable: BigInt.zero,
+          pending: BigInt.zero,
+          switched: false,
+        )
+      : null,
   overrides: [
     poolMigrationOfferProvider(crossing).overrideWithValue(
       blocked

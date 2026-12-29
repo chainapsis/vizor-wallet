@@ -14,7 +14,11 @@ class PoolMigrationIntroScreen extends ConsumerWidget {
     final amount = plan == null
         ? ''
         : poolMigrationAmountText(ref, plan.inputZatoshi);
-    final text = crossing.introduction(l10n, amount);
+    final text = crossing.introduction(
+      l10n,
+      amount,
+      vault: watchEndsInVault(ref, crossing),
+    );
     return _IronwoodMigrationFrame(
       toolbar: AppPaneToolbar(
         leading: AppBackLink(

@@ -2,15 +2,17 @@ import 'dart:math' as math;
 import 'dart:ui' show PathMetric;
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../models/pool_crossing.dart';
+import 'pool_migration_text.dart';
 
 /// The introduction's picture as the diagram of the move: the name and amount
 /// of each side stand under its side of the picture.
-class PoolMigrationScene extends StatelessWidget {
+class PoolMigrationScene extends ConsumerWidget {
   const PoolMigrationScene({
     required this.crossing,
     required this.amount,
@@ -27,10 +29,10 @@ class PoolMigrationScene extends StatelessWidget {
   final double aspectRatio;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final colors = context.colors;
-    final sides = crossing.sides(l10n);
+    final sides = crossing.sides(l10n, vault: watchEndsInVault(ref, crossing));
     Widget side(String name, Color color, CrossAxisAlignment align) => Flexible(
       child: Column(
         crossAxisAlignment: align,

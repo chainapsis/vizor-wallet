@@ -8735,6 +8735,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get saplingMigrationTitle => 'Sapling 资金池正在关闭';
 
   @override
+  String saplingMigrationVaultBody(String amount) {
+    return '你的 $amount 目前在 Sapling 中，现在只能转入你的后量子金库，而金库中的金额和付款对任何人可见。开启隐私查询时，金库不会显示这笔资金，而且目前还不能将其转入隐私余额。';
+  }
+
+  @override
+  String saplingMigrationVaultSubmitted(String amount) {
+    return '$amount 正在迁移到你的后量子金库。';
+  }
+
+  @override
+  String get saplingMigrationVaultTagline => '迁移到后量子金库即可继续使用。';
+
+  @override
   String get secretPassphraseCopy => '复制助记词';
 
   @override
@@ -9132,6 +9145,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendErrorSendFailed => '发送失败。请重试。';
+
+  @override
+  String get sendErrorShieldingAfterNu9 => '这笔资金目前还不能转入隐私地址。';
 
   @override
   String get sendErrorSyncFinishing => '正在完成钱包同步，请稍后重试。';

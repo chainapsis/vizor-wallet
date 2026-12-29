@@ -35,6 +35,7 @@ class PoolCrossingScene {
 /// branching on a pool's name. A new crossing is a value here and in Rust's
 /// `api::pool_migration`.
 enum PoolCrossing {
+  /// From NU9 on it ends in the post-quantum vault, see [endsInVault].
   saplingToIronwood(
     id: 'sapling_to_ironwood',
     sourcePool: 'sapling',
@@ -123,28 +124,42 @@ enum PoolCrossing {
     oldKeysToNewKeys => 'Orchard', // l10n-ignore: product name
   };
 
-  /// The two sides of the diagram.
-  ({String source, String destination}) sides(AppLocalizations l10n) =>
-      switch (this) {
-        saplingToIronwood => (
-          source: l10n.migrationPoolSapling,
-          destination: l10n.migrationPoolIronwood,
-        ),
-        oldKeysToNewKeys => (
-          source: l10n.keySwitchOldKeys,
-          destination: l10n.keySwitchNewKeys,
-        ),
-      };
+  /// Whether the move ends in the account's post-quantum vault. From NU9 on
+  /// Sapling funds can leave only that way.
+  bool endsInVault(SyncState sync) =>
+      this == saplingToIronwood && sync.oldKeys != null;
+
+  /// The two sides of the diagram. [vault] is [endsInVault], here and below.
+  ({String source, String destination}) sides(
+    AppLocalizations l10n, {
+    required bool vault,
+  }) => switch (this) {
+    saplingToIronwood => (
+      source: l10n.migrationPoolSapling,
+      destination: vault
+          ? l10n.quantumSafeStorageTitle
+          : l10n.migrationPoolIronwood,
+    ),
+    oldKeysToNewKeys => (
+      source: l10n.keySwitchOldKeys,
+      destination: l10n.keySwitchNewKeys,
+    ),
+  };
 
   /// What the introduction says under the picture.
   ({String title, String tagline, String body}) introduction(
     AppLocalizations l10n,
-    String amount,
-  ) => switch (this) {
+    String amount, {
+    required bool vault,
+  }) => switch (this) {
     saplingToIronwood => (
       title: l10n.saplingMigrationTitle,
-      tagline: l10n.saplingMigrationTagline,
-      body: l10n.saplingMigrationBody(amount),
+      tagline: vault
+          ? l10n.saplingMigrationVaultTagline
+          : l10n.saplingMigrationTagline,
+      body: vault
+          ? l10n.saplingMigrationVaultBody(amount)
+          : l10n.saplingMigrationBody(amount),
     ),
     oldKeysToNewKeys => (
       title: l10n.keySwitchTitle,
@@ -154,15 +169,22 @@ enum PoolCrossing {
   };
 
   /// What the page says once the move is out.
-  String submitted(AppLocalizations l10n, String amount) => switch (this) {
-    saplingToIronwood => l10n.migrationMobileFastSubmittedBody(amount),
+  String submitted(
+    AppLocalizations l10n,
+    String amount, {
+    required bool vault,
+  }) => switch (this) {
+    saplingToIronwood =>
+      vault
+          ? l10n.saplingMigrationVaultSubmitted(amount)
+          : l10n.migrationMobileFastSubmittedBody(amount),
     oldKeysToNewKeys => l10n.keySwitchSubmittedBody(amount),
   };
 
   /// Whether proving the move takes the downloaded Sapling parameters. From NU9
   /// Sapling funds leave with another kind of proof.
   bool needsSaplingParams(SyncState sync) =>
-      this == saplingToIronwood && sync.oldKeys == null;
+      this == saplingToIronwood && !endsInVault(sync);
 
   /// Whether an account in [sync] with this [signer], null for software, can
   /// sign the move. Of the devices, only a Vault signs a Sapling spend, until
@@ -171,7 +193,7 @@ enum PoolCrossing {
       switch (signer) {
         null => true,
         HardwareSignerKind.vault =>
-          this == saplingToIronwood && sync.oldKeys == null,
+          this == saplingToIronwood && !endsInVault(sync),
         HardwareSignerKind.keystone => this == oldKeysToNewKeys,
         HardwareSignerKind.ledger || HardwareSignerKind.unavailable => false,
       };

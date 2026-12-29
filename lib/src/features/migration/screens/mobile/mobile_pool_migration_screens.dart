@@ -79,7 +79,11 @@ class MobilePoolMigrationIntroScreen extends ConsumerWidget {
   ) {
     final colors = context.colors;
     final amount = poolMigrationAmountText(ref, plan.inputZatoshi);
-    final text = crossing.introduction(context.l10n, amount);
+    final text = crossing.introduction(
+      context.l10n,
+      amount,
+      vault: watchEndsInVault(ref, crossing),
+    );
     return Column(
       children: [
         PoolMigrationScene(crossing: crossing, amount: amount),
@@ -250,7 +254,7 @@ class _MigrationSentBadgeState extends State<_MigrationSentBadge> {
 }
 
 /// The move is out.
-class _MobilePoolMigrationSentPage extends StatelessWidget {
+class _MobilePoolMigrationSentPage extends ConsumerWidget {
   const _MobilePoolMigrationSentPage({
     required this.crossing,
     required this.amount,
@@ -263,7 +267,7 @@ class _MobilePoolMigrationSentPage extends StatelessWidget {
   final VoidCallback onDone;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final colors = context.colors;
     return Scaffold(
@@ -295,7 +299,11 @@ class _MobilePoolMigrationSentPage extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSpacing.s),
                   Text(
-                    crossing.submitted(l10n, amount),
+                    crossing.submitted(
+                      l10n,
+                      amount,
+                      vault: watchEndsInVault(ref, crossing),
+                    ),
                     textAlign: TextAlign.center,
                     style: AppTypography.bodyMedium.copyWith(
                       color: colors.text.primary,

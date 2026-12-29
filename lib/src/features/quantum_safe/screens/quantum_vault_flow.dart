@@ -349,6 +349,9 @@ VaultAmountNotice? _amountNotice(
   final message = error.toString().toLowerCase();
   // Explained in a dialog instead (_explainPrivateQueries).
   if (isPrivateRetrievalRequired(error)) return null;
+  if (isShieldingAfterNu9(error)) {
+    return VaultAmountNotice(l.sendErrorShieldingAfterNu9);
+  }
   // A cached receiver can precede the PQ index. Continue runs the
   // authoritative discovery needed to bring it up to date.
   if (retry != null &&

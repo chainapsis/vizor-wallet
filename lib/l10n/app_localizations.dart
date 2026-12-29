@@ -14744,7 +14744,7 @@ abstract class AppLocalizations {
   /// **'Withdraw'**
   String get quantumSafeStorageMoveOut;
 
-  /// Settings row, desktop sidebar item and page title of Quantum-Safe storage (Bonsai Regtest software accounts only).
+  /// Settings row, desktop sidebar item and page title of Quantum-Safe storage (Bonsai Regtest software accounts only). Also the destination in the picture of a move out of Sapling after NU9.
   ///
   /// In en, this message translates to:
   /// **'Post-quantum vault'**
@@ -15458,6 +15458,24 @@ abstract class AppLocalizations {
   /// **'The Sapling pool is closing'**
   String get saplingMigrationTitle;
 
+  /// [security] Replaces saplingMigrationBody from the NU9 network upgrade on, when Sapling funds can leave only to the account's post-quantum vault. The vault is public, unlike the pool. Private queries is a Vizor setting, and the vault can't find new funds while it is on. {amount} includes the ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Your {amount} is currently in Sapling. It can now move only to your post-quantum vault, where amounts and payments are visible to anyone. It won\'t show there while Private queries is on, and you can\'t move it to your shielded balance yet.'**
+  String saplingMigrationVaultBody(String amount);
+
+  /// Under the heading of the mobile page that says a move out of Sapling was sent, from the NU9 network upgrade on. {amount} includes the ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} is on its way to your post-quantum vault.'**
+  String saplingMigrationVaultSubmitted(String amount);
+
+  /// Line under saplingMigrationTitle from the NU9 network upgrade on. Replaces saplingMigrationTagline. Keep it on one line.
+  ///
+  /// In en, this message translates to:
+  /// **'Move your funds to your post-quantum vault.'**
+  String get saplingMigrationVaultTagline;
+
   /// [security] Button that copies the seed phrase to the clipboard.
   ///
   /// In en, this message translates to:
@@ -16126,6 +16144,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Send failed. Try again.'**
   String get sendErrorSendFailed;
+
+  /// Error when vault or transparent funds are sent to a shielded address after the NU9 network upgrade, which Vizor doesn't support yet. Retrying cannot help. One line in the vault's amount card at the mobile width; keep it short.
+  ///
+  /// In en, this message translates to:
+  /// **'These funds can\'t move to a shielded address yet.'**
+  String get sendErrorShieldingAfterNu9;
 
   /// Error shown when the wallet is still finishing its sync and cannot build a send yet.
   ///

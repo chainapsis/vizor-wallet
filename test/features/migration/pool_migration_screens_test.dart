@@ -173,6 +173,15 @@ void main() {
     });
   });
 
+  testWidgets('names the post-quantum vault from NU9 on', (tester) async {
+    harness.nu9 = true;
+    await pump(tester, location: _crossing.introRoute);
+    expect(find.text('Post-quantum vault'), findsOneWidget);
+    expect(find.textContaining('visible to anyone'), findsOneWidget);
+    expect(find.textContaining('Private queries'), findsOneWidget);
+    expect(find.textContaining('Ironwood'), findsNothing);
+  });
+
   testWidgets('leads from the introduction to a sent move', (tester) async {
     harness
       ..plan = poolMigrationTestPlan([200004000, 50004000])

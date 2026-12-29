@@ -6,7 +6,7 @@ for January 12, 2027. The date and the block height are not settled. Funds still
 in the pool then cannot be spent until the network opens a way out again.
 
 Vizor therefore keeps Sapling funds apart from the rest of the wallet and helps
-the user move them to Ironwood.
+the user move them to Ironwood, or from NU9 on to the post-quantum vault.
 
 ## The rules
 
@@ -97,15 +97,22 @@ notes.
 
 From NU9 on, Sapling funds leave with another kind of transaction, a
 withdrawal. Its proof shows that the notes come from the wallet's seed, which a
-quantum computer cannot forge. The screens and the banner stay the same. What
+quantum computer cannot forge. The banner and the steps stay the same. What
 differs:
 
 - It can only pay a transparent address, so it pays the account's own
-  Quantum-Safe address. The funds then count in the Post-quantum vault balance,
-  and reach Ironwood with an ordinary withdrawal from the vault. Vizor doesn't
-  make that second move by itself yet.
+  Quantum-Safe address, and the move ends in the post-quantum vault. Few wallets
+  still hold Sapling funds, so Vizor offers no second step to Ironwood.
+- Moved funds can go on to another vault or a transparent address, but not to a
+  shielded one yet. From NU9 on, nodes take that only as a Bonsai payment that
+  spends the vault's coins. The wallet library can build one and Vizor doesn't
+  use it, so it refuses the withdrawal before anything is signed
+  (`FailureCode::ShieldingAfterNu9`).
+- The introduction and the sent page name the vault instead of Ironwood
+  (`PoolCrossing.endsInVault`). The introduction also says that the vault is
+  public and that funds can't go back to the shielded balance yet.
 - Vault funds are not found while Private queries is on, so moved funds only
-  show once it is off.
+  show once it is off. The introduction says so.
 - The activity list shows it as a vault deposit from Sapling, with the source
   pool `sapling`.
 - It takes one or two notes and costs 0.00056 ZEC. The two oldest go first, or
