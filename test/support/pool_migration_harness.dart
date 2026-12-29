@@ -10,6 +10,7 @@ import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/features/keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/migration/screens/pool_migration_run.dart';
@@ -77,6 +78,17 @@ class PoolMigrationHarness {
 
   /// Holds back the next proposal until completed.
   Completer<void>? proposeGate;
+
+  /// Makes the account a Keystone. Completes with the request for its new
+  /// keys, or null when the wallet has them.
+  Completer<List<int>?>? keystoneKeys;
+
+  /// The hardware wallet of the account, or null for a software account.
+  HardwareSignerKind? get signer => vaultSigner != null
+      ? HardwareSignerKind.vault
+      : keystoneKeys != null
+      ? HardwareSignerKind.keystone
+      : null;
 
   final proposed = <rust_pool.PoolMigrationBatch>[];
   final reportedPauses = <PoolPause>[];
@@ -215,9 +227,11 @@ class PoolMigrationHarness {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          appBootstrapProvider.overrideWithValue(
-            _bootstrap(privacyMode, vaultSigner != null),
-          ),
+          appBootstrapProvider.overrideWithValue(_bootstrap(this)),
+          if (keystoneKeys case final keys?)
+            keystoneNewKeysRequestProvider(
+              'account',
+            ).overrideWith((_) => keys.future),
           if (vaultSigner != null)
             vaultSignerProvider.overrideWithValue(vaultSigner!),
           syncProvider.overrideWith(() => sync),
@@ -319,7 +333,7 @@ class PoolMigrationRustApi extends Fake implements RustLibApi {
   }) async => harness.discarded.add(proposalId);
 }
 
-AppBootstrapState _bootstrap(bool privacyMode, bool vault) => AppBootstrapState(
+AppBootstrapState _bootstrap(PoolMigrationHarness it) => AppBootstrapState(
   initialLocation: '/home',
   initialAccountState: AccountState(
     accounts: [
@@ -327,8 +341,8 @@ AppBootstrapState _bootstrap(bool privacyMode, bool vault) => AppBootstrapState(
         uuid: 'account',
         name: 'Account',
         order: 0,
-        isHardware: vault,
-        hardwareSignerKind: vault ? HardwareSignerKind.vault : null,
+        isHardware: it.signer != null,
+        hardwareSignerKind: it.signer,
         zip32AccountIndex: 0,
       ),
     ],
@@ -342,7 +356,7 @@ AppBootstrapState _bootstrap(bool privacyMode, bool vault) => AppBootstrapState(
     presetId: kCustomRpcEndpointPresetId,
   ),
   themeMode: ThemeMode.light,
-  privacyModeEnabled: privacyMode,
+  privacyModeEnabled: it.privacyMode,
   isPasswordConfigured: true,
   isUnlocked: true,
   passwordRotationRecoveryFailed: false,

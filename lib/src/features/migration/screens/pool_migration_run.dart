@@ -33,7 +33,7 @@ typedef PoolMigrationBroadcast =
     });
 
 /// Sends one transaction of a move. A Keystone account approves it on the
-/// device first, and shares its new keys before the first one.
+/// device first.
 Future<SendBroadcastOutcome> broadcastPoolMigration({
   required WidgetRef ref,
   required AppLocalizations l10n,
@@ -45,9 +45,7 @@ Future<SendBroadcastOutcome> broadcastPoolMigration({
   KeystoneBroadcastArgs? keystone;
   if (ref.read(accountProvider.notifier).isKeystoneAccount(account)) {
     try {
-      keystone = await shareKeystoneNewKeys(ref.context, account)
-          ? await approveWithKeystone(ref, args)
-          : null;
+      keystone = await approveWithKeystone(ref, args);
     } catch (error) {
       log('PoolMigration: the Keystone could not be asked: $error');
       return SendBroadcastOutcome(
@@ -238,6 +236,21 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     final service = ref.read(poolMigrationServiceProvider);
     final sync = ref.read(syncProvider.notifier);
     final l10n = context.l10n;
+    if (ref
+        .read(accountProvider.notifier)
+        .isKeystoneAccount(plan.accountUuid)) {
+      // The move pays the new keys, so the wallet has to know them first.
+      try {
+        if (!await shareKeystoneNewKeys(context, plan.accountUuid)) {
+          _end(PoolMigrationPhase.review);
+          return;
+        }
+      } catch (error) {
+        log('PoolMigration: the Keystone could not share its keys: $error');
+        _end(PoolMigrationPhase.failed, poolMigrationErrorText(l10n, error));
+        return;
+      }
+    }
     for (final batch in plan.batches) {
       final SendReviewArgs args;
       try {

@@ -412,6 +412,18 @@ void main() {
       expect(tester.widget<AppButton>(confirm).onPressed, isNotNull);
     });
 
+    testWidgets('proposes nothing before the wallet has a Keystone\'s keys', (
+      tester,
+    ) async {
+      final keys = harness.keystoneKeys = Completer();
+      await approve(tester);
+      expect(harness.proposed, isEmpty);
+      keys.complete(null);
+      await tester.pump();
+      await tester.pump();
+      expect(harness.proposed, harness.plan.batches);
+    });
+
     testWidgets('releases the notes when the screen closes first', (
       tester,
     ) async {
