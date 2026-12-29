@@ -177,7 +177,7 @@ void main() {
         camera: camera,
         existingAccountLookup: (draft) async {
           expect(draft.canonicalBytes, [1, 2, 3]);
-          return 'existing';
+          return _vaultMatch;
         },
         openExistingAccount: (uuid) async => opened.add(uuid),
       );
@@ -209,74 +209,7 @@ void main() {
     },
   );
 
-  registerReceiveRescanTests();
-
-  testWidgets('a rescan of an account without Quantum-Safe offers to add it', (
-    tester,
-  ) async {
-    final api = ScanApi()..response = Completer();
-    final looked = <List<int>>[];
-    final h = await mount(
-      tester,
-      api: api,
-      existingAccountLookup: (_) async => 'existing',
-      quantumSafeKeysLookup: (draft) async {
-        looked.add(draft.canonicalBytes);
-        return 'add';
-      },
-    );
-    h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));
-    api.response!.complete(complete(quantumSafeKeys: 2));
-    await settle(tester);
-    h.cameras.first.stopped.complete(true);
-    await settle(tester);
-    expect(looked, [
-      [1, 2, 3],
-    ]);
-    expect(find.text('This account is already in Vizor.'), findsNothing);
-    expect(h.confirmation!.addQuantumSafeTo, 'existing');
-    expect(h.confirmation!.draft.quantumSafeKeys, 2);
-    if (kAppFormFactor == AppFormFactor.desktop) {
-      // Keeps the desktop sidebar to the two steps of adding.
-      expect(
-        h.router.routeInformationProvider.value.uri.toString(),
-        '/onboarding/vault/account?entry=receive',
-      );
-    }
-  });
-
-  for (final (status, message) in [
-    ('same', 'This account is already in Vizor.'),
-    ('none', 'This account is already in Vizor.'),
-    (
-      'different',
-      "This QR's Quantum-Safe keys don't match this account in Vizor.",
-    ),
-  ]) {
-    testWidgets('a rescan whose keys are $status offers only the account', (
-      tester,
-    ) async {
-      final api = ScanApi()..response = Completer();
-      final opened = <String>[];
-      final h = await mount(
-        tester,
-        api: api,
-        existingAccountLookup: (_) async => 'existing',
-        quantumSafeKeysLookup: (_) async => status,
-        openExistingAccount: (uuid) async => opened.add(uuid),
-      );
-      h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));
-      api.response!.complete(complete(quantumSafeKeys: 2));
-      await settle(tester);
-      h.cameras.first.stopped.complete(true);
-      await settle(tester);
-      expect(find.text(message), findsOneWidget);
-      expect(h.confirmation, isNull);
-      await tester.tap(find.text('Open account'));
-      await settle(tester);
-      expect(opened, ['existing']);
-    });
-  }
+  registerAccountRescanTests();
 
   if (kAppFormFactor == AppFormFactor.desktop) {
     testWidgets('a scan opened from Receive goes back to Receive', (
@@ -563,7 +496,175 @@ void main() {
   });
 }
 
-void registerReceiveRescanTests() {
+const _vaultMatch = native.VaultAccountMatch(
+  accountUuid: 'existing',
+  hardwareSignerKind: 'vault',
+);
+
+void registerAccountRescanTests() {
+  for (final (signer, detail) in [
+    (null, testL10n.vaultExistingSoftwareAccount),
+    ('keystone', testL10n.vaultExistingHardwareAccount('Keystone')),
+    ('ledger', testL10n.vaultExistingHardwareAccount('Ledger')),
+    ('unavailable', null),
+  ]) {
+    for (final keys in [0, 1]) {
+      testWidgets(
+        'existing ${signer ?? "software"} account opens without a Vault key check (keys=$keys)',
+        (tester) async {
+          final api = ScanApi()..response = Completer();
+          final opened = <String>[];
+          var keyChecks = 0;
+          final h = await mount(
+            tester,
+            api: api,
+            existingAccountLookup: (_) async => native.VaultAccountMatch(
+              accountUuid: 'matched',
+              hardwareSignerKind: signer,
+            ),
+            quantumSafeKeysLookup: (_) async {
+              keyChecks++;
+              throw StateError('Not a Vault account');
+            },
+            openExistingAccount: (uuid) async => opened.add(uuid),
+          );
+          h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));
+          api.response!.complete(complete(quantumSafeKeys: keys));
+          h.cameras.first.stopped.complete(true);
+          await settle(tester);
+          expect(keyChecks, 0);
+          expect(
+            find.text(testL10n.vaultThisAccountIsAlreadyInVizor),
+            findsOneWidget,
+          );
+          if (detail != null) {
+            expect(find.text(detail), findsOneWidget);
+          } else {
+            expect(
+              find.text(testL10n.vaultExistingSoftwareAccount),
+              findsNothing,
+            );
+          }
+          expect(find.text(testL10n.vaultStartNewScan), findsNothing);
+          expect(h.confirmation, isNull);
+          expect(opened, isEmpty);
+          await tester.tap(find.text(testL10n.vaultOpenAccount));
+          await settle(tester);
+          expect(opened, ['matched']);
+          expect(find.text('Home route'), findsOneWidget);
+        },
+      );
+    }
+  }
+
+  testWidgets(
+    'a new account with Quantum-Safe keys goes to normal confirmation',
+    (tester) async {
+      final api = ScanApi()..response = Completer();
+      final h = await mount(tester, api: api);
+      h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));
+      api.response!.complete(complete(quantumSafeKeys: 1));
+      h.cameras.first.stopped.complete(true);
+      await settle(tester);
+      expect(h.confirmation!.addQuantumSafeTo, isNull);
+      expect(h.confirmation!.draft.quantumSafeKeys, 1);
+      expect(find.text(testL10n.vaultOpenAccount), findsNothing);
+    },
+  );
+
+  for (final lookup in ['account', 'keys']) {
+    testWidgets('a failed $lookup lookup offers a fresh scan', (tester) async {
+      final api = ScanApi()..response = Completer();
+      final h = await mount(
+        tester,
+        api: api,
+        existingAccountLookup: (_) async {
+          if (lookup == 'account') throw StateError('read failed');
+          return _vaultMatch;
+        },
+        quantumSafeKeysLookup: (_) async => throw StateError('read failed'),
+      );
+      h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));
+      api.response!.complete(complete(quantumSafeKeys: 1));
+      h.cameras.first.stopped.complete(true);
+      await settle(tester);
+      expect(h.confirmation, isNull);
+      expect(
+        find.text(testL10n.vaultCouldNotCheckThisAccountStartA),
+        findsOneWidget,
+      );
+      expect(find.text(testL10n.vaultStartNewScan), findsOneWidget);
+      expect(find.text(testL10n.vaultOpenAccount), findsNothing);
+    });
+  }
+
+  testWidgets('a rescan of an account without Quantum-Safe offers to add it', (
+    tester,
+  ) async {
+    final api = ScanApi()..response = Completer();
+    final looked = <List<int>>[];
+    final h = await mount(
+      tester,
+      api: api,
+      existingAccountLookup: (_) async => _vaultMatch,
+      quantumSafeKeysLookup: (draft) async {
+        looked.add(draft.canonicalBytes);
+        return 'add';
+      },
+    );
+    h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));
+    api.response!.complete(complete(quantumSafeKeys: 2));
+    await settle(tester);
+    h.cameras.first.stopped.complete(true);
+    await settle(tester);
+    expect(looked, [
+      [1, 2, 3],
+    ]);
+    expect(find.text('This account is already in Vizor.'), findsNothing);
+    expect(h.confirmation!.addQuantumSafeTo, 'existing');
+    expect(h.confirmation!.draft.quantumSafeKeys, 2);
+    if (kAppFormFactor == AppFormFactor.desktop) {
+      // Keeps the desktop sidebar to the two steps of adding.
+      expect(
+        h.router.routeInformationProvider.value.uri.toString(),
+        '/onboarding/vault/account?entry=receive',
+      );
+    }
+  });
+
+  for (final (status, message) in [
+    ('same', 'This account is already in Vizor.'),
+    ('none', 'This account is already in Vizor.'),
+    (
+      'different',
+      "This QR's Quantum-Safe keys don't match this account in Vizor.",
+    ),
+  ]) {
+    testWidgets('a rescan whose keys are $status offers only the account', (
+      tester,
+    ) async {
+      final api = ScanApi()..response = Completer();
+      final opened = <String>[];
+      final h = await mount(
+        tester,
+        api: api,
+        existingAccountLookup: (_) async => _vaultMatch,
+        quantumSafeKeysLookup: (_) async => status,
+        openExistingAccount: (uuid) async => opened.add(uuid),
+      );
+      h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));
+      api.response!.complete(complete(quantumSafeKeys: 2));
+      await settle(tester);
+      h.cameras.first.stopped.complete(true);
+      await settle(tester);
+      expect(find.text(message), findsOneWidget);
+      expect(h.confirmation, isNull);
+      await tester.tap(find.text('Open account'));
+      await settle(tester);
+      expect(opened, ['existing']);
+    });
+  }
+
   for (final existing in ['existing', 'other', null]) {
     testWidgets(
       'Receive rescan checks the selected account against $existing',
@@ -574,7 +675,12 @@ void registerReceiveRescanTests() {
           api: api,
           pushScan: kAppFormFactor == AppFormFactor.mobile,
           scanLocation: kVaultQuantumSafeScanLocation,
-          existingAccountLookup: (_) async => existing,
+          existingAccountLookup: (_) async => existing == null
+              ? null
+              : native.VaultAccountMatch(
+                  accountUuid: existing,
+                  hardwareSignerKind: 'vault',
+                ),
           quantumSafeKeysLookup: (_) async => 'add',
         );
         h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));

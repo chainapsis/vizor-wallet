@@ -71,6 +71,7 @@ pub(super) async fn ordinary(tex: bool, action: Action) {
     assert!(
         find_existing_vault_account(path.into(), "test".into(), qr)
             .unwrap()
+            .map(|m| m.account_uuid)
             .as_ref()
             == Some(&uuid)
     );

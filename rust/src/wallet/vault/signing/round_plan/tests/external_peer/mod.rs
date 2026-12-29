@@ -314,6 +314,7 @@ fn accounts(account: impl Fn(&str) -> Vec<u8>) {
     let find = |a: Vec<u8>| {
         find_existing_vault_account(path.clone(), "test".into(), a)
             .unwrap()
+            .map(|m| m.account_uuid)
             .unwrap()
     };
     let base = account("acct-base");
@@ -370,6 +371,7 @@ fn fixed_round(mut peer: Peer, end: End) -> Option<Peer> {
     assert!(
         find_existing_vault_account(path.clone(), "test".into(), qr.clone())
             .unwrap()
+            .map(|m| m.account_uuid)
             .as_ref()
             == Some(&uuid)
     );

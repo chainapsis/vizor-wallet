@@ -159,18 +159,31 @@ pub fn import_vault_account(
     })
 }
 
+/// A match can belong to any signer. A software account has no hardware signer.
+pub struct VaultAccountMatch {
+    pub account_uuid: String,
+    pub hardware_signer_kind: Option<String>,
+}
+
 /// Returns the existing record that native import would reject as a collision.
 /// Canonical/network validation precedes lookup; no signer metadata is changed.
 pub fn find_existing_vault_account(
     db_path: String,
     wallet_network: String,
     canonical_bytes: Vec<u8>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<VaultAccountMatch>, String> {
     let network = network(&wallet_network)?;
     let account = vault::AccountExport::decode(&canonical_bytes)
         .and_then(|account| account.admit(network))
         .map_err(|error| error.to_string())?;
-    keys::existing_account_for_vault_import(&db_path, network, &account)
+    Ok(
+        keys::existing_account_for_vault_import(&db_path, network, &account)?.map(
+            |(account_uuid, signer)| VaultAccountMatch {
+                account_uuid,
+                hardware_signer_kind: signer.map(|kind| kind.as_str().to_owned()),
+            },
+        ),
+    )
 }
 
 /// What the QR's Quantum-Safe keys mean for the account the wallet already has
