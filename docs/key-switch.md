@@ -123,8 +123,10 @@ information retrieval (PIR) first for Ironwood, even with **Private queries** of
 It checks the publisher's head against the scanned block and Ztreamer's
 Ironwood root before making encrypted queries. Notes in the same group can
 share a query. Cached paths and notes in the unfinished group may need no
-query. If no server is selected or the service is unreachable, Vizor asks
-before downloading compact recovery data. **Use public queries** lets the
+query. The service publishes a block some seconds after the chain has it, so
+Vizor waits up to 30 seconds for it to catch up. If no server is selected or
+the service stays unreachable, Vizor asks before downloading compact recovery
+data. **Use public queries** lets the
 server see the requested block ranges for this transaction. **Cancel** stops
 the spend. The next transaction tries PIR again. Failed verification stops
 the spend without offering public recovery.
