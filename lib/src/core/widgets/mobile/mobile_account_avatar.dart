@@ -2,8 +2,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../theme/app_theme.dart';
 import '../../../providers/account_models.dart';
-import '../app_icon.dart';
 import '../app_profile_picture.dart';
+import '../hardware_signer_badge.dart';
 
 /// [AppProfilePicture] with a vendor-specific hardware signer badge.
 class MobileAccountAvatar extends StatelessWidget {
@@ -44,27 +44,12 @@ class MobileAccountAvatar extends StatelessWidget {
             Positioned(
               right: badgeRight,
               bottom: badgeBottom,
-              child: Container(
-                width: 20,
-                height: 20,
-                decoration: BoxDecoration(
-                  color: colors.background.inverse,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: badgeRingColor ?? colors.background.ground,
-                    width: badgeBorderWidth,
-                  ),
-                ),
-                child: Center(
-                  child: AppIcon(
-                    signerKind == HardwareSignerKind.keystone
-                        ? AppIcons.keystone
-                        : AppIcons.ledger,
-                    key: ValueKey('hardware_signer_badge_${signerKind.name}'),
-                    size: signerKind == HardwareSignerKind.ledger ? 16 : 12,
-                    color: colors.icon.inverse,
-                  ),
-                ),
+              child: HardwareSignerBadge(
+                kind: signerKind,
+                ringColor: badgeRingColor ?? colors.background.ground,
+                iconColor: colors.icon.inverse,
+                mobile: true,
+                borderWidth: badgeBorderWidth,
               ),
             ),
         ],

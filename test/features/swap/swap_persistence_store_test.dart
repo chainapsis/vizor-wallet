@@ -74,6 +74,7 @@ void main() {
       accountUuid: 'account-1',
       payMode: true,
       privateAddress: true,
+      swapRefundIndex: BigInt.zero,
       walletReleased: true,
       confidential: true,
       broadcastStatus: SwapDepositBroadcastStatus.broadcastedStorageFailed,
@@ -137,6 +138,7 @@ void main() {
     expect(restored.single.depositDeadline, DateTime.utc(2026, 5, 7, 12));
     expect(restored.single.payMode, isTrue);
     expect(restored.single.privateAddress, isTrue);
+    expect(restored.single.swapRefundIndex, BigInt.zero);
     expect(restored.single.walletReleased, isTrue);
     expect(restored.single.confidential, isTrue);
     expect(restored.single.status, SwapIntentStatus.processing);

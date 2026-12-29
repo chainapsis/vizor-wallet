@@ -135,6 +135,7 @@ class _MobilePasscodeScreenState extends ConsumerState<MobilePasscodeScreen> {
           _error = OnboardingSubmitError.fromError(
             error,
             requiresRecovery: _submission.requiresRecovery,
+            vaultAccount: widget.args?.flow == SetPasswordFlow.importVault,
           );
         }
       }
@@ -169,6 +170,7 @@ class _MobilePasscodeScreenState extends ConsumerState<MobilePasscodeScreen> {
           _error = OnboardingSubmitError.fromError(
             error,
             requiresRecovery: _submission.requiresRecovery,
+            vaultAccount: widget.args?.flow == SetPasswordFlow.importVault,
           );
         }
       }
@@ -197,6 +199,7 @@ class _MobilePasscodeScreenState extends ConsumerState<MobilePasscodeScreen> {
         await runWithSyncPausedForAccountMutation(ref, () async {
           switch (args.flow) {
             case SetPasswordFlow.importLedger:
+            case SetPasswordFlow.importVault:
             case SetPasswordFlow.create:
               throw StateError(
                 'Create flow must continue through account customisation.',

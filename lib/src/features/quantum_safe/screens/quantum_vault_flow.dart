@@ -27,10 +27,12 @@ import '../../../providers/receive_address_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
+import '../../../providers/signer_capabilities.dart';
 import '../post_quantum_native.dart' as rust_sync;
 import '../../home/widgets/home_balance_breakdown.dart';
 import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../send/services/send_flow.dart';
+import '../../send/widgets/vault_sign_dialog.dart';
 import '../../ledger/ledger_bonsai.dart';
 import '../../send/screens/send_review_screen.dart';
 import '../quantum_safe_hardware.dart';
@@ -424,6 +426,23 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
     // Option A's page carries the unavailable state. Hardware accounts use this
     // vault too: Deposit and Withdraw are ordinary payments their device signs.
     if (!homeShowsQuantumSafe(ref)) return const QuantumSafeStorageScreen();
+    final accountUuid = ref.watch(accountProvider).value?.activeAccountUuid;
+    final canDeposit =
+        ref.watch(
+          signerRefusalProvider((
+            accountUuid,
+            SignerCapability.quantumSafeDeposit,
+          )),
+        ) ==
+        null;
+    final canWithdraw =
+        ref.watch(
+          signerRefusalProvider((
+            accountUuid,
+            SignerCapability.quantumSafeToOwnShielded,
+          )),
+        ) ==
+        null;
     final total = vaultAccountTotal(ref);
     final displayed = homeQuantumSafeTotal(ref);
     final confirming = vaultConfirming(ref);
@@ -465,8 +484,8 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
           : () => unawaited(
               context.push('/send', extra: vaultSendPrefill(context)),
             ),
-      onMoveIn: moveIn,
-      onMoveOut: canSpend
+      onMoveIn: canDeposit ? moveIn : null,
+      onMoveOut: canWithdraw && canSpend
           ? () {
               unawaited(AppHaptics.action());
               unawaited(context.push(kQuantumVaultMoveOutRoute));
@@ -717,13 +736,22 @@ class _QuantumVaultMoveInRouteState
     );
     // A first deposit can be confirming before either source has spendable
     // funds. Keep the source stable when another pool becomes available.
-    final source =
-        _source ??
-        (known &&
-                (shielded > BigInt.zero ||
-                    (transparent == BigInt.zero && shieldedWait != null))
-            ? QuantumVaultSource.shielded
-            : QuantumVaultSource.transparent);
+    final canUseShielded =
+        ref.watch(
+          signerRefusalProvider((
+            account,
+            SignerCapability.shieldedToQuantumSafe,
+          )),
+        ) ==
+        null;
+    final source = !canUseShielded
+        ? QuantumVaultSource.transparent
+        : _source ??
+              (known &&
+                      (shielded > BigInt.zero ||
+                          (transparent == BigInt.zero && shieldedWait != null))
+                  ? QuantumVaultSource.shielded
+                  : QuantumVaultSource.transparent);
     if (known && _controller.text.isNotEmpty) _source ??= source;
     final available = switch (source) {
       QuantumVaultSource.shielded => shielded,
@@ -791,18 +819,20 @@ class _QuantumVaultMoveInRouteState
       vaultAddress: receiver ?? '',
       vaultBalance: _balance(vaultAccountTotal(ref), hidden),
       notice: notice ?? _controller.warning(context, hidden),
-      onSourceChanged: (value) {
-        if (_account != account || value == source) return;
-        unawaited(AppHaptics.selection());
-        setState(() {
-          _source = value;
-          // Clearing an already empty field does not notify its listeners.
-          _error = null;
-          _controller.clear();
-        });
-        // Back to the amount, which also keeps the switch free of a focus ring.
-        _focusNode.requestFocus();
-      },
+      onSourceChanged: !canUseShielded
+          ? null
+          : (value) {
+              if (_account != account || value == source) return;
+              unawaited(AppHaptics.selection());
+              setState(() {
+                _source = value;
+                // Clearing an already empty field does not notify its listeners.
+                _error = null;
+                _controller.clear();
+              });
+              // Back to the amount, which also keeps the switch free of a focus ring.
+              _focusNode.requestFocus();
+            },
       onMax:
           account != null &&
               notice?.kind != VaultNoticeKind.syncing &&
@@ -980,11 +1010,55 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       await _refreshProposal(args);
       return;
     }
-    if (!account.isKeystone) {
-      unawaited(_openStatus(args));
-      return;
+    await _signOrSubmit(args);
+  }
+
+  Future<void> _signOrSubmit(SendReviewArgs args) async {
+    final account = ref.read(accountProvider).value?.activeAccount;
+    if (account == null || account.uuid != args.proposalAccountUuid) return;
+    if (account.isKeystone) return _signOnKeystone(args);
+    if (!account.isVaultSigner) return _openStatus(args);
+
+    setState(() => _handedOff = true);
+    bool ownsReview() => mounted && !_abandoned && identical(proposal, args);
+    try {
+      final signed = await prepareSendStatus(
+        ref,
+        args,
+        HardwareSignerKind.vault,
+      );
+      if (signed is VaultSignedReview) {
+        if (mounted &&
+            ownsReview() &&
+            ModalRoute.of(context)?.isCurrent == true) {
+          await _openStatus(signed);
+          return;
+        }
+        await signed.payment.cancel();
+      }
+    } catch (error) {
+      // A failed QR route or owner cancellation still needs native release.
+      if (mounted &&
+          ownsReview() &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        showAppToast(
+          context,
+          friendlyProposeSendError(
+            context.l10n,
+            error,
+            privacyModeEnabled: ref.read(privacyModeProvider),
+          ),
+        );
+      }
     }
-    await _signOnKeystone(args);
+    final released = await _cleanup.release(args, _syncNotifier);
+    if (!ownsReview()) return;
+    if (released) {
+      _signingCancelled();
+    } else {
+      setState(() => _handedOff = false);
+      await cancel();
+    }
   }
 
   /// Shows [args] to the Keystone, then hands the signed payment to the
@@ -1124,11 +1198,7 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           showAppToast(context, context.l10n.sendFeeUpdatedAfterSync);
           return;
         }
-        unawaited(
-          ref.read(accountProvider).value?.activeAccount?.isKeystone == true
-              ? _signOnKeystone(next)
-              : _openStatus(next),
-        );
+        unawaited(_signOrSubmit(next));
       });
     } catch (error) {
       if (mounted && current()) {

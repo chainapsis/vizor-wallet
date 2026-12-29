@@ -12,7 +12,7 @@ import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../providers/sync_provider.dart';
-import '../../keystone/widgets/keystone_signing_modal.dart';
+import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../../keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
 import '../../send/services/sapling_params.dart';
 import '../../send/screens/keystone_send_scan_screen.dart';
@@ -492,12 +492,14 @@ class _PaymentLinkKeystoneSigningOverlayState
     if (kAppFormFactor == AppFormFactor.mobile) return _buildMobile();
 
     final modalPhase = switch (_phase) {
-      _PaymentLinkKeystonePhase.ready => KeystoneSigningModalPhase.ready,
-      _PaymentLinkKeystonePhase.failed => KeystoneSigningModalPhase.failed,
+      _PaymentLinkKeystonePhase.ready => AirgappedSigningModalPhase.ready,
+      _PaymentLinkKeystonePhase.failed => AirgappedSigningModalPhase.failed,
       _PaymentLinkKeystonePhase.preparing ||
       _PaymentLinkKeystonePhase.broadcasting =>
-        KeystoneSigningModalPhase.preparing,
+        AirgappedSigningModalPhase.preparing,
     };
+    final qrReady =
+        _phase == _PaymentLinkKeystonePhase.ready && _urParts.isNotEmpty;
     final isBroadcasting = _phase == _PaymentLinkKeystonePhase.broadcasting;
 
     return Stack(
@@ -512,7 +514,7 @@ class _PaymentLinkKeystoneSigningOverlayState
         ExternalActionGuardHold(
           child: AppPaneModalOverlay(
             onDismiss: _cancel,
-            child: KeystoneSigningModal(
+            child: AirgappedSigningModal(
               phase: modalPhase,
               urParts: _urParts,
               error: _error,
@@ -521,16 +523,20 @@ class _PaymentLinkKeystoneSigningOverlayState
                   : context.l10n.paymentLinkKeystoneSignTitle,
               subtitle: isBroadcasting
                   ? context.l10n.commonSubmittingTransaction
-                  : context.l10n.commonScanToSign,
+                  : qrReady
+                  ? context.l10n.commonScanToSign
+                  : null,
               instruction: isBroadcasting
                   ? context.l10n.commonKeepVizorOpenWhileTheTransaction
-                  : _phase == _PaymentLinkKeystonePhase.failed
+                  : !qrReady
                   ? null
                   : context.l10n.commonKeystoneAfterScan,
               primaryLabel:
                   _phase == _PaymentLinkKeystonePhase.failed || isBroadcasting
                   ? null
-                  : context.l10n.commonGetSignature,
+                  : qrReady
+                  ? context.l10n.commonGetSignature
+                  : context.l10n.commonPreparing,
               onPrimary:
                   !_cancelled &&
                       _phase == _PaymentLinkKeystonePhase.ready &&

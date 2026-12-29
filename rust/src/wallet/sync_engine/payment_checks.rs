@@ -78,6 +78,21 @@ impl FilterRead {
     }
 }
 
+/// Changing the active account only changes scheduling. Retire the worker
+/// while holding the same lock as record_filter and filter_read, carrying
+/// forward only completed reads from the generation we just cancelled.
+/// Late replies still fail record_filter's worker check. Server, recovery
+/// token and marker checks still apply on every balance read.
+pub(crate) fn cancel_for_account_switch() {
+    let mut checks = CHECKS.lock().unwrap();
+    let retired = super::cancel_recovery();
+    for read in checks.filters.values_mut() {
+        if read.generation == retired {
+            read.generation = retired.wrapping_add(1);
+        }
+    }
+}
+
 /// Record only ranges the wallet accepted through the published head or
 /// scanned tip. A failed, partial, or stale read breaks the progress streak.
 pub(super) fn record_filter(

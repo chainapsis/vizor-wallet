@@ -1,6 +1,6 @@
 # Private swap recovery
 
-Software accounts can receive NEAR swap payouts and refunds at derived Ironwood addresses (one-time IVKs). Each account has its own receive and refund index sequences. Hardware and view-only accounts keep their existing swap addresses.
+Software and Vizor Vault accounts can receive NEAR swap payouts and refunds at derived Ironwood addresses (one-time IVKs). Each account has its own receive and refund index sequences. Keystone, Ledger, unavailable signers and view-only accounts cannot reserve one-time addresses. Vault signs each one-time spend using the purpose and index attached to its Ironwood PCZT input.
 
 ## Settings
 
@@ -10,7 +10,7 @@ Enhance swap privacy (`set_near_swap_privacy_enabled`) decides whether new swaps
 
 ## Account set
 
-Each round and each filter step works out which accounts to watch. A software account is in the set if any of these holds:
+Each round and each filter step works out which accounts to watch. An eligible account is in the set if any of these holds:
 - Enhance swap privacy is on
 - the account's use marker is set
 - a history check is running for the account, or the round is that check's own round
@@ -75,7 +75,7 @@ Rounds aren't tied to sync polling. The app owes one on launch, unlock, return t
 
 ## Check swap history
 
-Check swap history is the manual fallback, only needed if a swap payment or refund is missing, or after lowering a birthday. It watches every software account until it ends and queries every address the wallet has enrolled, older ones and refund addresses past their window included. A new check first forgets the answers earlier lookups gave, as a server switch does, so every address is read again from its history start and a payment an earlier answer left out is found. Afterwards an account it found nothing for leaves the set if Enhance swap privacy is off. Pausing keeps the job's position, and the next check resumes it without starting over.
+Check swap history is the manual fallback, only needed if a swap payment or refund is missing, or after lowering a birthday. It watches every eligible account until it ends and queries every address the wallet has enrolled, older ones and refund addresses past their window included. A new check first forgets the answers earlier lookups gave, as a server switch does, so every address is read again from its history start and a payment an earlier answer left out is found. Afterwards an account it found nothing for leaves the set if Enhance swap privacy is off. Pausing keeps the job's position, and the next check resumes it without starting over.
 
 ## Tachyon
 

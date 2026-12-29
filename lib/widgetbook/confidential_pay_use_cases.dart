@@ -254,6 +254,7 @@ class _ConfidentialPayPreviewState extends State<_ConfidentialPayPreview> {
         state: _amountState,
         onContinue: () =>
             setState(() => _stage = _ConfidentialPayStage.recipient),
+        onRetryPricing: () {},
       ),
       child: PayAmountStep(
         state: _amountState,
@@ -385,6 +386,7 @@ class _ConfidentialPayPreviewState extends State<_ConfidentialPayPreview> {
                 onOpenSlippage: _openSettings,
                 onContinue: () =>
                     setState(() => _stage = _ConfidentialPayStage.recipient),
+                onRetryPricing: () {},
               ),
             ),
           ],

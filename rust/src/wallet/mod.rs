@@ -21,11 +21,14 @@ pub(crate) mod one_time_ivk;
 pub(crate) mod pir_config;
 pub mod secret_payload;
 pub mod secret_store;
+pub(crate) mod shielded_history;
+pub(crate) mod signer_capability;
 pub mod sync;
 pub mod sync_engine;
 pub(crate) mod transaction_data;
 pub(crate) mod transparent_receive_cache;
 pub(crate) mod tree_states;
+pub mod vault;
 pub mod voting;
 pub(crate) mod wallet_summary_cache;
 

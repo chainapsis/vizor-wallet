@@ -13,10 +13,10 @@
 //!                 └─▶ Receiver     <base>/receiver/v1
 //! ```
 //!
-//! There is no failover between servers: with no selection, private PIR work
-//! has no server and fails closed exactly as it does when Private queries
-//! cannot reach its service. Only config *mirrors* fall through.
+//! Dart chooses a compatible server at a sync boundary. Each product stays
+//! on the applied origin for the session and fails closed without one.
 
+pub(crate) mod health;
 mod selection;
 #[cfg(test)]
 mod tests;

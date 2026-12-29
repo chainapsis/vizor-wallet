@@ -545,13 +545,15 @@ void main() {
     );
   });
 
-  testWidgets('shows animated UR scan progress in the scanner caption', (
+  testWidgets('scanner progress follows Reduce Motion changes during a scan', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(393, 852);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
+    final reduced = ValueNotifier(false);
+    addTearDown(reduced.dispose);
     ValueChanged<int>? reportProgress;
 
     final router = GoRouter(
@@ -594,8 +596,14 @@ void main() {
         child: MaterialApp.router(
           localizationsDelegates: appLocalizationsDelegates,
           routerConfig: router,
-          builder: (_, child) =>
-              AppTheme(data: AppThemeData.light, child: child!),
+          builder: (context, child) => ValueListenableBuilder<bool>(
+            valueListenable: reduced,
+            child: AppTheme(data: AppThemeData.light, child: child!),
+            builder: (context, disable, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: disable),
+              child: child!,
+            ),
+          ),
         ),
       ),
     );
@@ -616,20 +624,53 @@ void main() {
       findsOneWidget,
     );
 
-    reportProgress!(50);
+    const half = Duration(milliseconds: 110);
+    void expectPercent(int value) =>
+        expect(find.text('Scanning... $value%'), findsOneWidget);
+    void expectBetween(int low, int high) {
+      final text = tester.widget<Text>(find.textContaining('Scanning... '));
+      final percent = int.parse(
+        RegExp(r'([0-9]+)%').firstMatch(text.data!)![1]!,
+      );
+      expect(percent, greaterThan(low));
+      expect(percent, lessThan(high));
+    }
+
+    reportProgress!(40);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
+    expectPercent(0);
+    await tester.pump(half);
+    expectBetween(0, 40);
+    await tester.pump(half);
+    expectPercent(40);
 
-    expect(progressBar, findsNothing);
-    expect(find.text('Scanning... 0%'), findsNothing);
-    expect(find.text('Scanning... 50%'), findsOneWidget);
+    reportProgress!(60);
+    await tester.pump();
+    await tester.pump(half);
+    expectBetween(40, 60);
+    reduced.value = true;
+    await tester.pump();
+    expectPercent(60);
 
+    reportProgress!(80);
+    await tester.pump();
+    expectPercent(80);
+    await tester.pump(half);
+    expectPercent(80);
+    await tester.pump(half);
+    expectPercent(80);
+
+    reduced.value = false;
+    await tester.pump();
+    expectPercent(80);
     reportProgress!(100);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-
+    expectPercent(80);
+    await tester.pump(half);
+    expectBetween(80, 100);
+    await tester.pump(half);
+    expectPercent(100);
     expect(progressBar, findsNothing);
-    expect(find.text('Scanning... 100%'), findsOneWidget);
   });
 
   testWidgets('scan progress replaces stale scanner hints', (tester) async {

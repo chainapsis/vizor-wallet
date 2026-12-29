@@ -56,6 +56,7 @@ import '../../fakes/fake_app_language_notifier.dart';
 import 'package:zcash_wallet/l10n/app_localizations.dart';
 
 import '../../support/test_l10n.dart';
+import 'pir_endpoint_flow.dart';
 
 final _en = lookupAppLocalizations(const Locale('en'));
 
@@ -307,13 +308,17 @@ class _Feedback extends EnhancePirTransitionNotifier {
   EnhancePirTransition? build() => transition;
 }
 
-Widget _routedApp({PaymentLinkCardsLoader? cardsLoader}) {
+Widget _routedApp({
+  PaymentLinkCardsLoader? cardsLoader,
+  List<Override> extraOverrides = const [],
+}) {
   // Mirrors the production mobile tree: /settings and /home are branches of
   // an indexed-stack shell, and /payment-links is pushed over it. Sheets go
   // to the root navigator, so a flat router would not reproduce them.
   final router = GoRouter(
     initialLocation: '/settings',
     routes: [
+      pirEndpointRoute,
       StatefulShellRoute.indexedStack(
         pageBuilder: (_, state, navigationShell) =>
             NoTransitionPage(key: state.pageKey, child: navigationShell),
@@ -359,6 +364,7 @@ Widget _routedApp({PaymentLinkCardsLoader? cardsLoader}) {
   );
   return ProviderScope(
     overrides: [
+      ...extraOverrides,
       appBootstrapProvider.overrideWithValue(_bootstrap()),
       syncProvider.overrideWith(() => FakeSyncNotifier(SyncState())),
       themeModeProvider.overrideWith(_FakeThemeModeNotifier.new),
@@ -396,6 +402,7 @@ class _FakeNetworkPrivacyNotifier extends NetworkPrivacyNotifier {
 }
 
 void main() {
+  runPirEndpointTests((overrides) => _routedApp(extraOverrides: overrides));
   testWidgets(
     'hide on unlock toggles independently of current balance visibility',
     (tester) async {
@@ -849,7 +856,7 @@ void main() {
     );
     expect(find.textContaining('two devices'), findsOneWidget);
     expect(
-      find.textContaining('Hardware wallet accounts use regular addresses'),
+      find.textContaining('Keystone and Ledger accounts use regular addresses'),
       findsOneWidget,
     );
   });
@@ -864,6 +871,7 @@ void main() {
     );
     await tester.scrollUntilVisible(description, 200);
     expect(find.text(testL10n.settingsNearSwapPrivacyOn), findsOneWidget);
+    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsNothing);
     expect(find.text(testL10n.settingsNearSwapPrivacyOff), findsNothing);
   });
 
@@ -1021,9 +1029,58 @@ void main() {
     expect(tester.getBottomLeft(start).dy, lessThanOrEqualTo(844));
   });
 
+  testWidgets('Vault shows the swap privacy switch and ongoing check', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        accountState: const AccountState(
+          accounts: [
+            AccountInfo(
+              uuid: 'vault',
+              name: 'Vault',
+              order: 0,
+              isHardware: true,
+              hardwareSignerKind: HardwareSignerKind.vault,
+              zip32AccountIndex: 0,
+            ),
+          ],
+          activeAccountUuid: 'vault',
+        ),
+        nearSwapPrivacyEnabled: true,
+        extraOverrides: [
+          swapPastSwapsCheckProvider.overrideWith(_CheckingPastSwaps.new),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final toggle = find.byKey(
+      const ValueKey('mobile_settings_near_swap_privacy_toggle'),
+    );
+    await tester.scrollUntilVisible(toggle, 200);
+    expect(toggle, findsOneWidget);
+    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsOneWidget);
+    expect(
+      find.text(testL10n.settingsNearSwapPrivacyCheckingPastSwaps),
+      findsOneWidget,
+    );
+    expect(find.text(testL10n.settingsNearSwapPrivacyHardware), findsNothing);
+  });
+
   for (final (name, accountState) in [
     ('Keystone', _keystoneAccountState),
     ('Ledger', _ledgerAccountState),
+    (
+      'unavailable',
+      _ledgerAccountState.copyWith(
+        accounts: [
+          _ledgerAccountState.accounts.first.copyWith(
+            hardwareSignerKind: HardwareSignerKind.unavailable,
+          ),
+        ],
+      ),
+    ),
   ]) {
     testWidgets('NEAR swap privacy names the $name account exception', (
       tester,

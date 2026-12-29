@@ -1,5 +1,8 @@
 * text=auto eol=lf
 
+# The wallet verifies the exact published bytes, including line endings.
+assets/config/static-wallet-pir-config.json -text
+
 *.png binary
 *.jpg binary
 *.jpeg binary

@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `active_sync_account`, `api_broadcast_notices`, `api_proposal_result`, `api_send_max_result`, `api_transaction_info`, `catch`, `enhance_pir_enabled`, `fetch_block_time`, `migration_status_from_balance`, `near_swap_privacy_enabled`, `parse_network_and_migrate`, `payment_link_batch_pairs`, `require_bonsai_funding`, `run_full_sync_internal`, `to_wallet_action_sigs`, `to_wallet_migration_schedule`, `to_wallet_signed_messages`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `MempoolObserverState`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Set the desired sync mode. 0=none, 1=foreground, 2=background.
 /// The running sync loop checks this each batch and exits if mismatched.
@@ -1129,6 +1129,19 @@ Future<LedgerShieldingProgress> getLedgerShieldingProgress({
   accountUuid: accountUuid,
 );
 
+/// Reserve the transparent inputs for prepare_vault_payment.
+Future<BigInt> proposeVaultShield({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required String sendFlowId,
+}) => RustLib.instance.api.crateApiSyncProposeVaultShield(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  sendFlowId: sendFlowId,
+);
+
 /// Create a height-appropriate transparent-shielding PCZT for hardware accounts.
 Future<ShieldTransparentPcztResult> createShieldTransparentPczt({
   required String dbPath,
@@ -1585,6 +1598,12 @@ Future<PaymentLinkSpendEvidence> getPaymentLinkSpendEvidence({
 /// Durable signed or submitted transactions are retained for recovery.
 Future<void> shutdownSigningReservations() =>
     RustLib.instance.api.crateApiSyncShutdownSigningReservations();
+
+/// In-memory only. No wallet read or network request on the UI thread.
+int? transparentRecoveryRetryDelayMs({required String dbPath}) => RustLib
+    .instance
+    .api
+    .crateApiSyncTransparentRecoveryRetryDelayMs(dbPath: dbPath);
 
 Future<EnhanceRecoveryStatus> getEnhanceRecoveryStatus({
   required String dbPath,
@@ -2300,6 +2319,12 @@ enum ApiWalletErrorCode {
 
   /// A Gift Card group too large for a Ledger to sign.
   paymentLinkBatchLedgerTooLarge,
+
+  /// A Gift Card group spending Sapling funds Vizor Vault does not sign.
+  paymentLinkBatchVaultSapling,
+
+  /// A Gift Card group too large for one Vizor Vault request.
+  paymentLinkBatchVaultTooLarge,
 
   /// A payment into Sapling after NU8, which consensus refuses. Retrying
   /// cannot help; the recipient needs another address.
@@ -4071,6 +4096,10 @@ class StoreAndBroadcastPcztsResult {
   /// `message` as sentences; see [`BroadcastNotice`].
   final List<BroadcastNotice> notices;
 
+  /// For stored Quantum-Safe payments, distinguishes rejection from an unknown result.
+  final String? broadcastFailureKind;
+  final String? frozenPool;
+
   const StoreAndBroadcastPcztsResult({
     required this.txids,
     required this.status,
@@ -4078,6 +4107,8 @@ class StoreAndBroadcastPcztsResult {
     required this.totalCount,
     this.message,
     required this.notices,
+    this.broadcastFailureKind,
+    this.frozenPool,
   });
 
   @override
@@ -4087,7 +4118,9 @@ class StoreAndBroadcastPcztsResult {
       broadcastedCount.hashCode ^
       totalCount.hashCode ^
       message.hashCode ^
-      notices.hashCode;
+      notices.hashCode ^
+      broadcastFailureKind.hashCode ^
+      frozenPool.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -4099,7 +4132,9 @@ class StoreAndBroadcastPcztsResult {
           broadcastedCount == other.broadcastedCount &&
           totalCount == other.totalCount &&
           message == other.message &&
-          notices == other.notices;
+          notices == other.notices &&
+          broadcastFailureKind == other.broadcastFailureKind &&
+          frozenPool == other.frozenPool;
 }
 
 class SubtreeIndices {
@@ -4887,6 +4922,7 @@ enum WalletBalanceAvailability {
   available,
   summaryUnavailable,
   accountUnavailable,
+  shieldedRecoveryRequired,
 }
 
 /// Fee policy for new transactions at this wallet's authoritative target height.

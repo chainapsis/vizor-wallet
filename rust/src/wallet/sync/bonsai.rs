@@ -7,6 +7,7 @@ use crate::wallet::{
     failure::{FailureCode, SignerLimit, WalletFailure},
     keys,
     network::{bonsai_activation, bonsai_network},
+    signer_capability::{self, SignerCapability},
 };
 use ::pczt::v3::Pczt;
 use rusqlite::{params, OptionalExtension};
@@ -48,6 +49,7 @@ mod legacy_recovery;
 pub(crate) mod shielded;
 mod signing_checks;
 mod tex;
+pub(crate) mod vault;
 
 fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -55,7 +57,6 @@ fn error(e: impl std::fmt::Display) -> String {
 
 /// Read both stores in one snapshot so moving a device key into the SDK cannot
 /// look like an empty account. Even spent or unscanned keys require discovery.
-#[cfg(feature = "bonsai-hardware")]
 pub(crate) fn has_receive_key(path: &str, id: AccountUuid) -> Result<bool, String> {
     let mut conn = open_readonly_conn(path)?;
     let tx = conn.transaction().map_err(error)?;
@@ -69,31 +70,32 @@ pub(crate) fn has_receive_key(path: &str, id: AccountUuid) -> Result<bool, Strin
         .optional()
         .map_err(error)?
         .flatten();
-    match keys::HardwareSignerKind::from_key_source(source.as_deref()) {
-        Some(keys::HardwareSignerKind::Ledger) => ledger::has_imported_receive_key(&tx, id),
-        Some(keys::HardwareSignerKind::Keystone) => {
-            let provisioned: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id
-                 WHERE a.uuid=?1 AND k.scope=0)",
-                [uuid],
-                |r| r.get(0),
-            ).map_err(error)?;
-            if provisioned
-                || !tx
-                    .table_exists(None, "ext_vizor_bonsai_device_keys")
-                    .map_err(error)?
-            {
-                return Ok(provisioned);
-            }
-            tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM ext_vizor_bonsai_device_keys WHERE account_uuid=?1)",
-                [uuid],
-                |r| r.get(0),
-            )
-            .map_err(error)
-        }
-        None => Ok(false),
+    // Vault supports public key imports even without Ledger and Keystone support.
+    let table = match keys::HardwareSignerKind::from_key_source(source.as_deref()) {
+        #[cfg(feature = "bonsai-hardware")]
+        Some(keys::HardwareSignerKind::Ledger) => return ledger::has_imported_receive_key(&tx, id),
+        #[cfg(feature = "bonsai-hardware")]
+        Some(keys::HardwareSignerKind::Keystone) => "ext_vizor_bonsai_device_keys",
+        Some(keys::HardwareSignerKind::Vault) => "ext_vizor_bonsai_vault_keys",
+        _ => return Ok(false),
+    };
+    let provisioned: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id
+         WHERE a.uuid=?1 AND k.scope=0)",
+            [uuid],
+            |r| r.get(0),
+        )
+        .map_err(error)?;
+    if provisioned || !tx.table_exists(None, table).map_err(error)? {
+        return Ok(provisioned);
     }
+    tx.query_row(
+        &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE account_uuid=?1)"),
+        [uuid],
+        |r| r.get(0),
+    )
+    .map_err(error)
 }
 
 /// Sync can also start from the key saved at import, before the SDK has a chain tip.
@@ -106,6 +108,9 @@ pub(crate) fn has_pq_keys(
         [account.expose_uuid()],
         |r| r.get(0),
     )?;
+    if !provisioned && keys::has_waiting_vault_key(conn, account)? {
+        return Ok(true);
+    }
     #[cfg(feature = "bonsai-hardware")]
     if !provisioned && conn.table_exists(None, "ext_vizor_ledger_bonsai_keys")? {
         return conn.query_row(
@@ -378,6 +383,7 @@ pub(crate) fn external_pq_key(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RequestState {
     Ready,
+    VaultSigning,
     Executing,
     DiscardOnly,
 }
@@ -391,6 +397,7 @@ enum LegacyChange {
 
 #[derive(Clone)]
 struct Request {
+    vault: Option<vault::round::BoundRound>,
     state: RequestState,
     network: WalletNetwork,
     path: String,
@@ -514,24 +521,26 @@ fn schema(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether this build gives Quantum-Safe payments to an account whose signer is `kind`:
-/// a software account (`None`), or in a `bonsai-hardware` build a Keystone or Ledger
-/// account, whose device then provides keys and signs.
+/// Discovery supports software and Vault accounts, plus Keystone and Ledger
+/// when the hardware feature is enabled.
 pub(crate) fn supports(kind: Option<keys::HardwareSignerKind>) -> bool {
     match kind {
         None => true,
+        Some(keys::HardwareSignerKind::Vault) => true,
+        Some(keys::HardwareSignerKind::Unavailable) => false,
         Some(_) => cfg!(feature = "bonsai-hardware"),
     }
 }
 
-/// Returns the HD account index of an account this build [`supports`], and refuses any
-/// other.
+/// Generic payment paths exclude Vault accounts. They require a verified
+/// account export and a Vault-specific request.
 fn account(db: &WalletDatabase, id: AccountUuid) -> Result<zip32::AccountId, String> {
     let account = db
         .get_account(id)
         .map_err(error)?
         .ok_or("Account not found")?;
-    if !supports(keys::hardware_signer_kind(account.source())) {
+    let kind = keys::hardware_signer_kind(account.source());
+    if kind == Some(keys::HardwareSignerKind::Vault) || !supports(kind) {
         return Err("Quantum-Safe payments are not supported for hardware accounts".into());
     }
     account
@@ -711,7 +720,14 @@ async fn refresh_inner(
     schema(path)?;
     let id = keys::parse_account_uuid(uuid)?;
     let mut db = open_wallet_db_for_read(path, bonsai_network())?;
-    account(&db, id)?;
+    let is_vault = db.get_account(id).map_err(error)?.is_some_and(|a| {
+        keys::hardware_signer_kind(a.source()) == Some(keys::HardwareSignerKind::Vault)
+    });
+    if is_vault {
+        vault::require_vault(path, bonsai_network(), id)?;
+    } else {
+        account(&db, id)?;
+    }
     recover_unsigned(path, &mut db, id)?;
     // Network calls never hold Vizor's process-wide wallet write lock.
     loop {
@@ -731,6 +747,13 @@ async fn refresh_inner(
                 return Ok(None);
             }
             BonsaiSync::Provision(range) => {
+                if is_vault {
+                    if !vault::provision_shared(path, bonsai_network(), &mut db, id, range.clone())?
+                    {
+                        return Ok(Some(range));
+                    }
+                    continue;
+                }
                 let seed = match source.as_ref() {
                     Some(KeySource::Seed(seed)) => seed,
                     #[cfg(feature = "bonsai-hardware")]
@@ -857,7 +880,15 @@ async fn rebroadcast_pending(
     drop(stmt);
     for proposal in pending {
         proposal_locks::require_active_session()?;
-        account(db, id)?;
+        if keys::get_verified_vault_signing_account(
+            path,
+            bonsai_network(),
+            &id.expose_uuid().to_string(),
+        )?
+        .is_none()
+        {
+            account(db, id)?;
+        }
         // Like legacy resubmission, so the payment can't be linked to the sync's traffic.
         let mut isolated = None;
         if crate::network_privacy::is_tor_desired() {
@@ -940,6 +971,13 @@ fn verify_seed(
     Ok(fingerprint)
 }
 
+fn pq_value(coin: &SelectedCoin) -> u64 {
+    match coin {
+        SelectedCoin::PqTransparent { coin, .. } => coin.value().into_u64(),
+        _ => 0,
+    }
+}
+
 struct Inputs {
     selected: Vec<SelectedCoin>,
     funding: Vec<Transaction>,
@@ -949,6 +987,34 @@ struct Inputs {
 }
 
 impl Inputs {
+    /// Sorts the Quantum-Safe coins, largest first. Only for a source without legacy coins.
+    fn largest_pq_first(&mut self) {
+        let mut coins = self
+            .selected
+            .drain(..)
+            .zip(self.funding.drain(..))
+            .zip(self.pq_keys.drain(..))
+            .collect::<Vec<_>>();
+        coins.sort_by_key(|((coin, _), _)| std::cmp::Reverse(pq_value(coin)));
+        for ((coin, funding), key) in coins {
+            self.selected.push(coin);
+            self.funding.push(funding);
+            self.pq_keys.push(key);
+        }
+    }
+
+    /// Keeps only the coin at `index` in a single-pool selection.
+    fn keep(&mut self, index: usize) {
+        self.selected.swap(0, index);
+        self.funding.swap(0, index);
+        if self.pq_keys.is_empty() {
+            self.legacy.swap(0, index);
+            self.locks.swap(0, index);
+        } else {
+            self.pq_keys.swap(0, index);
+        }
+        self.truncate(1);
+    }
     fn truncate(&mut self, count: usize) {
         let pq = self.pq_keys.len();
         self.selected.truncate(count);
@@ -959,19 +1025,33 @@ impl Inputs {
     }
 }
 
+/// Bytes `round::request` may add to a quoted Ironwood PCZT before Vault
+/// gets it: IO finalization and an own Quantum-Safe output's key origin.
+const VAULT_REQUEST_ROOM: usize = 4 * 1024;
+
 /// A hardware wallet that signs an account's Quantum-Safe payments. Each signs only so
-/// many coins in one payment. A build without `bonsai-hardware` has none.
+/// many coins in one payment. A build without `bonsai-hardware` has only Vizor Vault.
 #[derive(Clone, Copy)]
 enum Device {
     #[cfg(feature = "bonsai-hardware")]
     Keystone,
     #[cfg(feature = "bonsai-hardware")]
     Ledger,
+    /// Vizor Vault's Ironwood round. Its Quantum-Safe payments pick coins in
+    /// `vault::select_coins`; only Ironwood funding quotes against this.
+    VizorVault,
 }
 
 impl Device {
     /// The device that signs `id`'s payments, or `None` when Vizor signs them.
     fn of(db: &WalletDatabase, id: AccountUuid) -> Result<Option<Self>, String> {
+        let signer = db
+            .get_account(id)
+            .map_err(error)?
+            .and_then(|account| keys::hardware_signer_kind(account.source()));
+        if signer == Some(keys::HardwareSignerKind::Vault) {
+            return Ok(Some(Self::VizorVault));
+        }
         #[cfg(feature = "bonsai-hardware")]
         if keystone::is_keystone(db, id)? {
             return Ok(Some(Self::Keystone));
@@ -1007,6 +1087,19 @@ impl Device {
                     && (pczt.transparent().inputs().is_empty()
                         || pczt.pq_transparent().inputs().is_empty())
             }
+            // One Vault round carries one Ironwood original of at most
+            // `MAX_PCZT_BYTES` and `MAX_ACTIONS_PER_POOL` actions. The quote is
+            // measured before `round::request` finalizes it and may add the
+            // own-key origin, so it keeps `VAULT_REQUEST_ROOM` spare.
+            Self::VizorVault => {
+                pczt.ironwood_bundle().is_ok_and(|bundle| {
+                    bundle.is_none_or(|b| {
+                        b.actions().len()
+                            <= vizor_vault_protocol::signing_limits::MAX_ACTIONS_PER_POOL
+                    })
+                }) && pczt.serialize().len() + VAULT_REQUEST_ROOM
+                    <= vizor_vault_protocol::MAX_PCZT_BYTES
+            }
         }
     }
 
@@ -1017,6 +1110,7 @@ impl Device {
             Self::Keystone => "Keystone",
             #[cfg(feature = "bonsai-hardware")]
             Self::Ledger => "Ledger",
+            Self::VizorVault => "Vizor Vault",
         }
     }
 }
@@ -1104,8 +1198,17 @@ fn select_quote(
 /// A payment needing `needed` coins could not be quoted or signed.
 /// The suggested payment `max` uses `coins` inputs.
 fn signer_limit(device: Device, coins: usize, needed: usize, max: &QuotedPayment) -> WalletFailure {
+    signer_limit_for(device.name(), coins, needed, max)
+}
+
+fn signer_limit_for(
+    device: &'static str,
+    coins: usize,
+    needed: usize,
+    max: &QuotedPayment,
+) -> WalletFailure {
     limit_failure(SignerLimit {
-        device: device.name(),
+        device,
         coins: u32::try_from(coins).unwrap_or(u32::MAX),
         needed: u32::try_from(needed).unwrap_or(u32::MAX),
         sendable_zatoshi: max.recipient_value.into_u64(),
@@ -1322,7 +1425,10 @@ fn plan(
         )?
     };
     let id = keys::parse_account_uuid(uuid)?;
-    account(&db, id)?;
+    let vault_account = keys::get_verified_vault_signing_account(path, bonsai_network(), uuid)?;
+    if vault_account.is_none() {
+        account(&db, id)?;
+    }
     let height = target(&db)?;
     require_index(path, id, height)?;
     // Leg A pays the TEX's own P2PKH address until review reserves the ephemeral
@@ -1336,6 +1442,34 @@ fn plan(
             address,
         },
         None => shielded::destination(&db, id, to, height)?,
+    };
+    let funding = if vault_account.is_some() {
+        let capability = if tex.is_some() {
+            SignerCapability::QuantumSafeToTex
+        } else if funding == Funding::Legacy {
+            if !matches!(recipient, Destination::PqTransparent(_)) {
+                return Err("Select a Quantum-Safe recipient for transparent funding".into());
+            }
+            SignerCapability::QuantumSafeDeposit
+        } else if matches!(recipient, Destination::Ironwood { .. })
+            && shielded::owned(path, &db, id, &recipient)?
+        {
+            SignerCapability::QuantumSafeToOwnShielded
+        } else if matches!(recipient, Destination::Legacy { .. })
+            && shielded::owned(path, &db, id, &recipient)?
+        {
+            SignerCapability::QuantumSafeToOwnTransparent
+        } else {
+            SignerCapability::QuantumSafeSend
+        };
+        signer_capability::require(Some(keys::HardwareSignerKind::Vault), capability)?;
+        if funding == Funding::Legacy {
+            Funding::Legacy
+        } else {
+            Funding::Pq
+        }
+    } else {
+        funding
     };
     let device = Device::of(&db, id)?;
     if tex.is_some() && funding != Funding::Pq {
@@ -1367,35 +1501,34 @@ fn plan(
         if source.selected.is_empty() {
             return Err("Not enough Quantum-Safe or transparent funds".into());
         }
-        // Quote with the first legacy input address. Software and Ledger replace
-        // it with a reserved internal address after input selection.
-        let change = source.selected.iter().find_map(|coin| match coin {
-            SelectedCoin::Legacy { public_key, .. } => Some(Change::Legacy {
-                network: bonsai_network().network_type(),
-                address: transparent::address::TransparentAddress::from_pubkey(public_key),
-            }),
-            _ => None,
-        });
-        let quote = select_quote(
-            &mut source,
-            value,
-            device,
-            max_scope,
-            |selected, payment_amount| {
-                payment::propose(
-                    &bonsai_network(),
-                    height,
-                    selected,
-                    &recipient,
-                    payment_amount,
-                    payment::spent_key_change(bonsai_network().network_type(), selected)?
-                        .is_none()
-                        .then_some(change.as_ref())
-                        .flatten(),
-                    &fee_rule,
-                )
-            },
-        )
+        // PQ inputs use the SDK's spent-key change. A legacy-only selection
+        // quotes an input receiver until the final change policy is known.
+        let price = |selected: &[SelectedCoin], payment_amount| {
+            let change = selected.iter().find_map(|coin| match coin {
+                SelectedCoin::Legacy { public_key, .. } => Some(Change::Legacy {
+                    network: bonsai_network().network_type(),
+                    address: transparent::address::TransparentAddress::from_pubkey(public_key),
+                }),
+                _ => None,
+            });
+            payment::propose(
+                &bonsai_network(),
+                height,
+                selected,
+                &recipient,
+                payment_amount,
+                payment::spent_key_change(bonsai_network().network_type(), selected)?
+                    .is_none()
+                    .then_some(change.as_ref())
+                    .flatten(),
+                &fee_rule,
+            )
+        };
+        let quote = if vault_account.is_some() {
+            vault::select_coins(&mut source, value, price)
+        } else {
+            select_quote(&mut source, value, device, max_scope, price)
+        }
         .map_err(|failure| match (tex, failure.code) {
             // The TEX receives the limit's leg A amount less leg B's fee.
             (Some((_, fee)), Some(FailureCode::QuantumSafeSignerLimit(limit))) => {
@@ -1420,6 +1553,22 @@ fn plan(
         }
         selected => selected,
     };
+    // Validate ordinary Vault requests at quote time, including QR size limits.
+    // TEX needs the ephemeral address allocated at review below.
+    let mut vault = None;
+    if let (Some(account), None) = (&vault_account, tex) {
+        #[cfg(test)]
+        {
+            quote.pczt = vault::edit_parent_for_test(quote.pczt, height);
+        }
+        quote.pczt =
+            vault::describe::describe(path, &db, id, height, &recipient, &source, quote.pczt)?;
+        vault = Some(vault::round::payment_round(
+            account,
+            &quote.pczt.serialize(),
+            None,
+        )?);
+    }
     #[cfg(feature = "bonsai-hardware")]
     if keystone::is_keystone(&db, id)?
         && matches!(recipient, Destination::Ironwood { .. })
@@ -1448,7 +1597,13 @@ fn plan(
         (_, true) => "quantum_safe",
         _ => "mixed",
     };
-    let recipient_owned = shielded::owned(path, &db, id, &recipient)?;
+    let recipient_owned = tex.is_none() && shielded::owned(path, &db, id, &recipient)?;
+    // An ordinary Vault request, own-address payments included, is final
+    // here: it passes Vault's bounded output and review checks before
+    // anything durable is stored.
+    if let (Some(account), Some(request), None) = (&vault_account, &vault, tex) {
+        vault::round::review(account, request.signing_request())?;
+    }
     let stage = Uuid::new_v4();
     let mut draft = DraftReservation {
         path,
@@ -1495,6 +1650,26 @@ fn plan(
             )
             .map_err(|e| format!("Quantum-Safe payment: {e:?}"))?
             .pczt;
+            #[cfg(test)]
+            {
+                quote.pczt = vault::edit_parent_for_test(quote.pczt, height);
+            }
+            // Bind the standard v5 TEX payment to the reserved output of
+            // the v7 funding transaction before requesting joint approval.
+            if let Some(account) = &vault_account {
+                quote.pczt = vault::describe::describe(
+                    path, &db, id, height, &ephemeral, &source, quote.pczt,
+                )?;
+                let child = vault::linked_tex::child(&mut db, id, &leg, &quote.pczt, height)?;
+                let request =
+                    vault::round::payment_round(account, &quote.pczt.serialize(), Some(&child))?;
+                // A linked TEX request exists only once its ephemeral address
+                // is reserved, so it is checked here. A refusal drops the
+                // draft, which deletes the stage row and returns the address;
+                // a cleanup that cannot run is left to startup recovery.
+                vault::round::review(account, request.signing_request())?;
+                vault = Some(request);
+            }
             Some(leg)
         }
         None => None,
@@ -1513,6 +1688,8 @@ fn plan(
     let legacy_deposit = source_pool == "transparent"
         && matches!(recipient, Destination::PqTransparent(_))
         && quote.change_value.is_positive();
+    // Vault already reviewed the exact input-change PCZT above. Replacing
+    // its output would invalidate the request bound to that review.
     // Keystone shows a fresh address as another payee. Keep the quoted input
     // address until a firmware update can verify and label internal change.
     let input_change = match device {
@@ -1522,44 +1699,45 @@ fn plan(
         }
         _ => None,
     };
-    let (durable_id, quote, legacy_change) = if legacy_deposit && input_change.is_none() {
-        use zcash_client_sqlite::error::PqTransparentWalletError;
-        let (durable, payment, index) = db
-            .reserve_legacy_change_for_review(id, |address| {
-                let invalid = || PqTransparentWalletError::InvalidSigningRequest;
-                let payment = payment::propose(
-                    &bonsai_network(),
-                    height,
-                    &source.selected,
-                    &recipient,
-                    PaymentAmount::Exact(quote.recipient_value),
-                    Some(&Change::Legacy {
-                        network: bonsai_network().network_type(),
-                        address,
-                    }),
-                    &fee_rule,
-                )
-                .map_err(|_| invalid())?;
-                if payment.recipient_value != quote.recipient_value
-                    || payment.fee != quote.fee
-                    || payment.change_value != quote.change_value
-                {
-                    return Err(invalid().into());
-                }
-                Ok(payment)
-            })
-            .map_err(error)?;
-        (
-            durable,
-            payment,
-            Some(LegacyChange::Internal(index, quote.change_value)),
-        )
-    } else {
-        let durable = db
-            .reserve_pq_transparent_payment(id, &quote.pczt)
-            .map_err(error)?;
-        (durable, quote, input_change)
-    };
+    let (durable_id, quote, legacy_change) =
+        if legacy_deposit && input_change.is_none() && vault.is_none() {
+            use zcash_client_sqlite::error::PqTransparentWalletError;
+            let (durable, payment, index) = db
+                .reserve_legacy_change_for_review(id, |address| {
+                    let invalid = || PqTransparentWalletError::InvalidSigningRequest;
+                    let payment = payment::propose(
+                        &bonsai_network(),
+                        height,
+                        &source.selected,
+                        &recipient,
+                        PaymentAmount::Exact(quote.recipient_value),
+                        Some(&Change::Legacy {
+                            network: bonsai_network().network_type(),
+                            address,
+                        }),
+                        &fee_rule,
+                    )
+                    .map_err(|_| invalid())?;
+                    if payment.recipient_value != quote.recipient_value
+                        || payment.fee != quote.fee
+                        || payment.change_value != quote.change_value
+                    {
+                        return Err(invalid().into());
+                    }
+                    Ok(payment)
+                })
+                .map_err(error)?;
+            (
+                durable,
+                payment,
+                Some(LegacyChange::Internal(index, quote.change_value)),
+            )
+        } else {
+            let durable = db
+                .reserve_pq_transparent_payment(id, &quote.pczt)
+                .map_err(error)?;
+            (durable, quote, input_change)
+        };
     draft.durable = Some(durable_id);
     let (handle, _) = match super::reserve_proposal_inputs(
         &mut db,
@@ -1585,6 +1763,7 @@ fn plan(
         flow: flow.into(),
         durable_id,
         envelope: quote.pczt.serialize(),
+        vault,
         funding: std::mem::take(&mut source.funding),
         legacy: source.legacy,
         pq_keys: source.pq_keys,
@@ -1784,6 +1963,15 @@ pub(super) fn claim_execution(
     handle: u64,
     flow: &str,
 ) -> Result<Option<ExecutionClaim>, String> {
+    claim_in_state(path, handle, flow, RequestState::Ready)
+}
+
+fn claim_in_state(
+    path: &str,
+    handle: u64,
+    flow: &str,
+    expected: RequestState,
+) -> Result<Option<ExecutionClaim>, String> {
     proposal_locks::require_active_session()?;
     let mut requests = REQUESTS.lock().map_err(error)?;
     let Some(r) = requests.get_mut(&handle) else {
@@ -1792,13 +1980,14 @@ pub(super) fn claim_execution(
     if r.path != path || r.flow != flow {
         return Err("Proposal owner mismatch".into());
     }
-    if r.state != RequestState::Ready {
+    if r.state != expected {
         return Err("Proposal already executing or consumed".into());
     }
+    let request = r.clone();
     r.state = RequestState::Executing;
     Ok(Some(ExecutionClaim {
         handle,
-        request: r.clone(),
+        request,
         on_drop: Some(RequestState::DiscardOnly),
     }))
 }
@@ -1939,6 +2128,9 @@ impl ExecutionClaim {
         load_seed: impl FnOnce(WalletNetwork, AccountUuid) -> Result<SecretVec<u8>, String>,
     ) -> Result<send::ExecuteProposalResult, String> {
         let network = self.request.network;
+        if self.request.vault.is_some() {
+            return Err("Use Vault QR signing for this proposal".into());
+        }
         let seed = load_seed(network, self.request.account)?;
         self.authorize(url, move |path, r, db, index, height| {
             software_account(db, r.account)?;
@@ -1998,7 +2190,7 @@ impl ExecutionClaim {
     }
 
     async fn authorize(
-        self,
+        mut self,
         url: &str,
         sign: impl FnOnce(
             &str,
@@ -2013,7 +2205,7 @@ impl ExecutionClaim {
     }
 
     async fn authorize_with_channel(
-        mut self,
+        &mut self,
         url: &str,
         channel: BroadcastChannel,
         sign: impl FnOnce(
@@ -2190,7 +2382,8 @@ async fn execute_in_context(
     }
     .await;
     // Nothing is stored or sent yet, so a Keystone's signature stays usable.
-    let (mut client, payment) = connected.inspect_err(|_| *on_drop = Some(RequestState::Ready))?;
+    // A Vault request reopens in its own signing state, like the tip races below.
+    let (mut client, payment) = connected.inspect_err(|_| *on_drop = Some(r.state))?;
     let live = payment.tip().clone();
     // Keep the chain-parameter context on this thread. Tokio lends its worker
     // to another thread while this CPU-heavy proof/signing section is running.
@@ -2198,18 +2391,24 @@ async fn execute_in_context(
         let _network = crate::wallet::network::enter_pq_network(r.network);
         let flow = r.flow.as_str();
         let db = open_wallet_db_for_read(path, bonsai_network())?;
-        let index = account(&db, r.account)?;
+        let index = if r.vault.is_some() {
+            let vault = vault::require_vault(path, r.network, r.account)?;
+            zip32::AccountId::try_from(vault.export.account_index())
+                .map_err(|_| "Invalid Vault account index")?
+        } else {
+            account(&db, r.account)?
+        };
         let height = target(&db)?;
         // Besides a failed connection, only a pre-signing tip race may
         // reuse this reviewed proposal.
         if let Err(e) = require_live_index(path, r.account, &live) {
             if matches!(e.as_str(), SYNC_REQUIRED | TIP_MISMATCH) {
-                *on_drop = Some(RequestState::Ready);
+                *on_drop = Some(r.state);
             }
             return Err(e);
         }
         if live.height.checked_add(1) != Some(u64::from(u32::from(height))) {
-            *on_drop = Some(RequestState::Ready);
+            *on_drop = Some(r.state);
             return Err(SYNC_REQUIRED.into());
         }
         // The durable request was already reviewed. A new ID or a shorter
@@ -2221,7 +2420,11 @@ async fn execute_in_context(
         with_wallet_db_write_lock("bonsai.store_signed", || {
             proposal_locks::require_active_session()?;
             let mut db = open_wallet_db_for_read(path, bonsai_network())?;
-            account(&db, r.account)?;
+            if r.vault.is_some() {
+                vault::checked_request(r)?;
+            } else {
+                account(&db, r.account)?;
+            }
             let lock = super::stored_proposal_lock(handle, flow)?;
             if !lock.inputs.is_empty() {
                 proposal_locks::mark_retain_until_expiry(path, lock.owner)?;
@@ -2302,7 +2505,11 @@ async fn execute_in_context(
     }
     // Recheck session/account after signing and before the first network submission.
     proposal_locks::require_active_session()?;
-    account(&open_wallet_db_for_read(path, bonsai_network())?, r.account)?;
+    if r.vault.is_some() {
+        vault::checked_request(r)?;
+    } else {
+        account(&open_wallet_db_for_read(path, bonsai_network())?, r.account)?;
+    }
     let response =
         crate::wallet::sync_engine::send_transaction_with_status(&mut client, &raw).await;
     // As for legacy sends, the kind says whether the server rejected this attempt or it failed in

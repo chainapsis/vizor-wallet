@@ -164,6 +164,7 @@ void main() {
   });
 
   for (final location in [
+    '/receive',
     '/gift',
     '/onboarding/secret-passphrase',
     '/onboarding/set-passcode',
@@ -196,6 +197,38 @@ void main() {
       expect(find.text(_exitHintMessage), findsNothing);
     });
   }
+
+  testWidgets(
+    'android root back reaches Quantum-Safe /receive?pool=transparent fallback',
+    (tester) async {
+      final platformCalls = _capturePlatformCalls(tester);
+      final testRouter = _exitBackRouter(
+        initialLocation: '/receive?pool=transparent',
+        routes: [
+          _placeholderRoute('/home', 'Home route'),
+          GoRoute(
+            path: '/receive',
+            builder: (context, _) => _RouteLevelBackHandler(
+              label: 'Receive route',
+              onBack: () => GoRouter.of(context).go('/home'),
+            ),
+          ),
+        ],
+      );
+      await tester.pumpWidget(_app(testRouter));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Receive route'), findsOneWidget);
+      expect(testRouter.router.canPop(), isFalse);
+
+      expect(await testRouter.dispatcher.didPopRoute(), isTrue);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Home route'), findsOneWidget);
+      expect(find.text(_exitHintMessage), findsNothing);
+      expect(_systemNavigatorPopCallCount(platformCalls), 0);
+    },
+  );
 
   testWidgets('android root back shows a lower exit hint before exiting', (
     tester,

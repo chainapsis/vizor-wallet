@@ -51,10 +51,21 @@ class MobileImportBirthdayScreen extends ConsumerStatefulWidget {
     this.onHeightConfirmed,
     this.position,
     this.loadChainMetadata = true,
+    this.restoreConfirmedHeight = false,
+    this.title,
+    this.subtitle,
+    this.accountSummary,
     super.key,
   });
 
   final ImportBirthdayArgs args;
+
+  /// Only Vault restores a height confirmed on the previous visit. Existing
+  /// software, Keystone and Ledger initial entry behavior remains unchanged.
+  final bool restoreConfirmedHeight;
+  final String? title;
+  final String? subtitle;
+  final Widget? accountSummary;
 
   /// When set, confirming a height delegates to this callback instead
   /// of the software-mnemonic import path — the Keystone flow shares
@@ -93,6 +104,11 @@ class _MobileImportBirthdayScreenState
   @override
   void initState() {
     super.initState();
+    final initialHeight = widget.args.initialBirthdayHeight;
+    if (widget.restoreConfirmedHeight && initialHeight != null) {
+      _heightController.text = initialHeight.toString();
+      _mode = _BirthdayEntryMode.blockHeight;
+    }
     // Repaint the height field's focus ring when it gains/loses the keyboard.
     _heightFocus.addListener(_onHeightFocusChanged);
     if (widget.loadChainMetadata) {
@@ -114,16 +130,17 @@ class _MobileImportBirthdayScreenState
 
   Future<void> _loadMetadata() async {
     try {
+      final loader = ref.read(importBirthdayMetadataLoaderProvider);
       final metadata = await ref
           .read(rpcEndpointFailoverProvider.notifier)
           .runWithEndpointFallback(
             operation:
                 'import birthday metadata', // l10n-ignore: operation label
-            action: (endpoint) {
+            action: (candidate) {
               if (!mounted) {
                 throw StateError('Birthday metadata load cancelled.');
               }
-              return ImportBirthdayEstimator.loadMetadata(endpoint: endpoint);
+              return loader(endpoint: candidate);
             },
           );
       if (mounted) setState(() => _metadata = metadata);
@@ -447,9 +464,10 @@ class _MobileImportBirthdayScreenState
             context,
           ).at(OnboardingFlow.importWallet, OnboardingStage.birthday).value,
       onBack: _isSubmitting ? null : () => Navigator.of(context).maybePop(),
-      title: context.l10n.onboardingBirthdayTitle,
+      title: widget.title ?? context.l10n.onboardingBirthdayTitle,
       // Two 25 px lines like the Figma subtitle block.
-      subtitle: context.l10n.onboardingBirthdaySubtitleMobile,
+      subtitle:
+          widget.subtitle ?? context.l10n.onboardingBirthdaySubtitleMobile,
       // Keep the primary flow action last in the bottom stack. The
       // earliest-height fallback remains secondary and still requires
       // confirmation before scanning from zero.
@@ -484,6 +502,10 @@ class _MobileImportBirthdayScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (widget.accountSummary != null) ...[
+            widget.accountSummary!,
+            const SizedBox(height: AppSpacing.md),
+          ],
           // Tabs size to their content and only scale down on very narrow
           // screens — a 50/50 Flexible split clipped the longer label.
           FittedBox(

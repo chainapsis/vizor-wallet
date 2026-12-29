@@ -63,6 +63,12 @@ pub enum FailureCode {
     /// A Gift Card group with more actions in one pool than the Ledger can
     /// sign.
     PaymentLinkBatchLedgerTooLarge,
+    /// A Gift Card group that would spend Sapling funds, which Vizor Vault
+    /// does not sign in a group.
+    PaymentLinkBatchVaultSapling,
+    /// A Gift Card group with more signatures or actions in one pool than
+    /// one Vizor Vault request carries.
+    PaymentLinkBatchVaultTooLarge,
     /// From NU8 a transaction cannot add value to the Sapling pool, so this
     /// payment can never be sent. The recipient needs another address.
     SaplingDepositAfterNu8,

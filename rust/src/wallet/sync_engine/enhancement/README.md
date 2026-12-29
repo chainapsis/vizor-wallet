@@ -574,23 +574,23 @@ until an account is promoted.
   hold, skip, stop, fail, or done. The coordinator keeps the time budgets, the
   wait cap, the hold durations, the durable-policy check before a refresh,
   and promotion.
-- **Continuations and waits.** `next` comes from the adapter's outcome:
-  `Complete`, `More` (pass again at once), `RetryAfter` (10 s behind a lagging
-  publication, 30 s after an overload) and `Stalled`. A further pass also
-  needs a grown window or a changed watch set. One run waits at most 90 s in
-  all; the lag is logged in blocks and the wait in seconds.
+- **Continuations and waits.** Work left by `More` or a growing window waits
+  for a later run. A lagging publication or overloaded service sets a retry
+  deadline of 10 or 30 seconds respectively. Only a trusted settlement with
+  `Complete` or `Stalled` can trigger one wider historical pass when the
+  remaining evidence points to missing receipts. See
+  [Historical recovery](../../../../../docs/sync.md#historical-recovery).
 - **Bounds and order.** The active account goes first and the rest follow
-  from a per-wallet rotating cursor. Each account gets at most 8 passes and
-  120 s, and the run 180 s. A source call that ignores its exit signal is
-  abandoned 30 s after the pass deadline.
-- **Holds.** A withdrawal, unreconciled retirements, legacy evidence the
-  complete ledger cannot explain (`LegacyDiscrepancy`), or three stalled runs
-  since the last complete one hold the account for an hour. Holds live in
-  memory, so a restart retries once, and turning private queries off drops
-  them with the facts they were held over. Held and quarantined accounts are
-  skipped without a source call; the balance read reports the stop reason.
-  Ledger, Keystone and software accounts otherwise recover from their stored
-  birthday.
+  from a per-wallet rotating cursor. The usual pass, up to three stale
+  refreshes and any historical extension share the same account budget of
+  120 seconds. The run has 180 seconds. A source call that ignores its exit
+  signal is abandoned 30 seconds after the pass deadline.
+- **Holds.** A withdrawal, unreconciled retirements, unexplained legacy
+  evidence, failed entries, or exhausted historical recovery can hold an
+  account for an hour. An expanded birthday releases that account's history
+  and legacy discrepancy holds while preserving service waits and other
+  holds. Held and quarantined accounts are skipped without a source call.
+  The balance read reports the stop reason.
 - **Raise and confirmation.** Private queries off captures `Public`, so `run`
   returns `NotEnabled` before any read. Under a captured `PrivateRequired` it
   first raises a weaker durable policy behind the policy fence, only while
@@ -901,7 +901,10 @@ trusted, since every commit comes from the configured origin.
   memo details to the fallback store. Software proposals are built and stored
   under one write lock, which the tip update also takes, so they have no such
   window. All account kinds recover from their stored birthday, which must precede
-  their first transparent or shielded activity. Nothing clears a quarantine,
+  their first transparent or shielded activity for complete discovery. See
+  [Historical recovery](../../../../../docs/sync.md#historical-recovery) for
+  the bounded exception for unmatched spends and local pre-birthday evidence.
+  Nothing clears a quarantine,
   and it covers only the account whose evidence it involves: every source id
   hashes the account's companion binding, so no other account, including one
   added later, shares a quarantined source. Turning Private queries off makes

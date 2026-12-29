@@ -11,9 +11,8 @@ import '../../../core/widgets/decimal_amount_input_formatter.dart';
 import '../../swap/models/swap_models.dart';
 import '../../swap/widgets/swap_asset_icon.dart';
 import '../../swap/widgets/swap_quote_error_text.dart';
+import '../../swap/widgets/swap_skeleton_bar.dart';
 import '../models/pay_amount_input.dart';
-
-const _payAmountSkeletonPeriod = Duration(milliseconds: 1200);
 
 /// Step 1 "Amount" of the desktop pay wizard (Form Option A) — Figma
 /// 6133:124896: "Paying in" asset selector, centered serif amount input with
@@ -255,7 +254,7 @@ class PayAmountStep extends StatelessWidget {
                                   ),
                                 ),
                                 const SizedBox(width: AppSpacing.xxs),
-                                const _PaySkeletonBar(
+                                const SwapSkeletonBar(
                                   key: ValueKey(
                                     'pay_amount_counterpart_loading',
                                   ),
@@ -287,7 +286,7 @@ class PayAmountStep extends StatelessWidget {
                               ),
                             ),
                             if (estimatedSpendLoading)
-                              const _PaySkeletonBar(
+                              const SwapSkeletonBar(
                                 key: ValueKey('pay_estimated_spend_loading'),
                                 width: 48,
                               )
@@ -384,12 +383,14 @@ class PayAmountAction extends StatelessWidget {
   const PayAmountAction({
     required this.state,
     required this.onContinue,
+    required this.onRetryPricing,
     this.waitLabel,
     super.key,
   });
 
   final SwapState state;
   final VoidCallback onContinue;
+  final VoidCallback onRetryPricing;
   final String? waitLabel;
 
   @override
@@ -399,10 +400,19 @@ class PayAmountAction extends StatelessWidget {
       variant: AppButtonVariant.primary,
       size: AppButtonSize.large,
       minWidth: 196,
-      onPressed: waitLabel == null && payAmountCanContinue(state)
+      onPressed: state.priceUnavailable
+          ? (state.pricingLoading ? null : onRetryPricing)
+          : waitLabel == null && payAmountCanContinue(state)
           ? onContinue
           : null,
-      child: Text(waitLabel ?? context.l10n.commonContinue),
+      leading: state.priceUnavailable && state.pricingLoading
+          ? const AppIcon(AppIcons.loader)
+          : null,
+      child: Text(
+        state.priceUnavailable
+            ? context.l10n.commonRetry
+            : waitLabel ?? context.l10n.commonContinue,
+      ),
     );
   }
 }
@@ -453,138 +463,5 @@ class _PayAssetSelector extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-class _PaySkeletonBar extends StatefulWidget {
-  const _PaySkeletonBar({required this.width, super.key});
-
-  final double width;
-
-  @override
-  State<_PaySkeletonBar> createState() => _PaySkeletonBarState();
-}
-
-class _PaySkeletonBarState extends State<_PaySkeletonBar>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _controller;
-
-  AnimationController get _activeController {
-    return _controller ??= AnimationController(
-      vsync: this,
-      duration: _payAmountSkeletonPeriod,
-    );
-  }
-
-  bool get _shouldAnimate {
-    if (MediaQuery.maybeOf(context)?.disableAnimations ?? false) return false;
-    return TickerMode.valuesOf(context).enabled;
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final controller = _controller;
-    if (_shouldAnimate) {
-      if (!_activeController.isAnimating) _activeController.repeat();
-      return;
-    }
-    if (controller != null) {
-      controller
-        ..stop()
-        ..value = 0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final baseColor = colors.background.overlay.withValues(alpha: 0.15);
-    final highlightColor = colors.background.raised;
-    return SizedBox(
-      width: widget.width,
-      height: 12,
-      child: _shouldAnimate
-          ? AnimatedBuilder(
-              animation: _activeController,
-              builder: (context, _) => CustomPaint(
-                painter: _PaySkeletonPainter(
-                  progress: _activeController.value,
-                  baseColor: baseColor,
-                  highlightColor: highlightColor,
-                ),
-              ),
-            )
-          : CustomPaint(
-              painter: _PaySkeletonPainter(
-                progress: 0,
-                baseColor: baseColor,
-                highlightColor: highlightColor,
-                animate: false,
-              ),
-            ),
-    );
-  }
-}
-
-class _PaySkeletonPainter extends CustomPainter {
-  const _PaySkeletonPainter({
-    required this.progress,
-    required this.baseColor,
-    required this.highlightColor,
-    this.animate = true,
-  });
-
-  final double progress;
-  final Color baseColor;
-  final Color highlightColor;
-  final bool animate;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(AppRadii.full));
-    if (!animate) {
-      final shader = LinearGradient(
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-        colors: [highlightColor, baseColor],
-      ).createShader(rect);
-      canvas.drawRRect(rrect, Paint()..shader = shader);
-      return;
-    }
-
-    canvas.drawRRect(rrect, Paint()..color = baseColor);
-    canvas.save();
-    canvas.clipRRect(rrect);
-    final sweepWidth = size.width * 1.6;
-    final left = -sweepWidth + progress * (size.width + sweepWidth);
-    final sweepRect = Rect.fromLTWH(left, 0, sweepWidth, size.height);
-    final shader = LinearGradient(
-      begin: Alignment.centerLeft,
-      end: Alignment.centerRight,
-      colors: [
-        baseColor.withValues(alpha: 0),
-        highlightColor,
-        baseColor.withValues(alpha: 0),
-      ],
-      stops: const [0, 0.5, 1],
-    ).createShader(sweepRect);
-    canvas.drawRect(sweepRect, Paint()..shader = shader);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _PaySkeletonPainter oldDelegate) {
-    return progress != oldDelegate.progress ||
-        baseColor != oldDelegate.baseColor ||
-        highlightColor != oldDelegate.highlightColor ||
-        animate != oldDelegate.animate;
   }
 }

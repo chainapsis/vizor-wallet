@@ -560,6 +560,7 @@ final paymentRequestPrecheckProvider = Provider<PaymentRequestPrecheck>((ref) {
           String? requestedBy,
           BigInt? requestedAmountZatoshi,
         }) => proposeSendTransferWith(
+          readAccount: () => ref.read(accountProvider).value?.activeAccount,
           syncNotifier: ref.read(syncProvider.notifier),
           readEndpoint: () => ref.read(rpcEndpointProvider),
           accountUuid: accountUuid,

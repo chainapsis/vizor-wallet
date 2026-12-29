@@ -14,7 +14,11 @@ use super::{
     diagnostics::{mark_routing_refresh, routing_refresh_due, set_phase, RecoveryPhase},
 };
 use crate::wallet::network::WalletNetwork;
-use crate::wallet::pir_config::{client_origin, PirProduct};
+use crate::wallet::pir_config::{
+    client_origin,
+    health::{Outcome, Scope},
+    PirProduct,
+};
 use futures::StreamExt;
 use std::collections::BTreeSet;
 use zakura_pir_client::enhance::transport::{self, PendingClient};
@@ -159,6 +163,27 @@ impl From<ClientError> for EnhancePirRunError {
         }
     }
 }
+// rc.14 wraps both stale routing and unsupported formats in Generation.
+// Only the explicit format/parameter rejections describe the server.
+fn enhance_outcome(error: &ClientError) -> Option<Outcome> {
+    match error {
+        ClientError::Row(inner) => enhance_outcome(inner),
+        ClientError::Generation(message)
+            if matches!(
+                message.as_str(),
+                "incompatible manifest"
+                    | "invalid PIR parameters"
+                    | "session binding or parameters mismatch"
+            ) =>
+        {
+            Some(Outcome::Incompatible)
+        }
+        ClientError::Response(message) if is_envelope_failure(message) => Some(Outcome::Refused),
+        ClientError::OutsideCoverage(_) => Some(Outcome::Behind),
+        _ => None,
+    }
+}
+
 impl RoutedPayloadEnhancement {
     pub(in crate::wallet::sync_engine) fn new(
         network: WalletNetwork,
@@ -222,9 +247,17 @@ impl RoutedPayloadEnhancement {
             && (force || session_refresh_due || routing_refresh_due(&self.db_path))
         {
             mark_routing_refresh(&self.db_path);
-            self.pending_routing = Some(
-                PendingClient::fetch(route, self.endpoint.as_deref().expect("enabled")).await?,
-            );
+            let endpoint = self.endpoint.as_deref().expect("enabled");
+            let scope = Scope::product(endpoint, PirProduct::Enhance);
+            self.pending_routing = Some(PendingClient::fetch(route, endpoint).await.inspect_err(
+                |error| {
+                    if let (Some(scope), Some(outcome)) = (scope, enhance_outcome(error)) {
+                        if !should_exit() {
+                            scope.report(outcome);
+                        }
+                    }
+                },
+            )?);
         }
         let Some(pending) = self.pending_routing.as_ref() else {
             return Ok(self.accepted_routing.is_some());
@@ -339,6 +372,10 @@ impl RoutedPayloadEnhancement {
             },
         );
         // Refresh is opportunistic: it must not suppress already accepted coverage.
+        let scope = self
+            .endpoint
+            .as_deref()
+            .and_then(|base| Scope::product(base, PirProduct::Enhance));
         let refresh = self
             .refresh_routing(db, route, uncovered, false, should_exit)
             .await
@@ -347,8 +384,19 @@ impl RoutedPayloadEnhancement {
             self.pending_routing = None;
             set_phase(&self.db_path, RecoveryPhase::RetryingLater);
         }
-        if self.accepted_routing.is_none() {
+        let Some(routing) = self.accepted_routing.as_ref() else {
             return Ok(());
+        };
+        // A cold client has no routing until refresh. Only a publication
+        // actually accepted for this wallet can demonstrate a gap.
+        if !should_exit()
+            && work
+                .positions()
+                .any(|p| p >= routing.generation().coverage.records)
+        {
+            if let Some(scope) = scope {
+                scope.report(Outcome::Behind);
+            }
         }
         for attempt in 0..=1 {
             // Re-read after a partial batch: successfully stored rows are no
@@ -392,7 +440,14 @@ impl RoutedPayloadEnhancement {
                     Err(ClientError::HttpStatus(status)) if is_stale_routing_status(status) => {
                         Some(status)
                     }
-                    Err(error) => return Err(error.into()),
+                    Err(error) => {
+                        if let (Some(scope), Some(outcome)) = (scope, enhance_outcome(&error)) {
+                            if !should_exit() {
+                                scope.report(outcome);
+                            }
+                        }
+                        return Err(error.into());
+                    }
                     Ok(results) => {
                         futures::pin_mut!(results);
                         let mut stale = None;
@@ -405,6 +460,18 @@ impl RoutedPayloadEnhancement {
                         while let Some(result) = results.next().await {
                             if should_exit() {
                                 return Err(EnhancePirRunError::ExitRequested);
+                            }
+                            if let Some(scope) = scope {
+                                match &result.record {
+                                    Ok(_) => {
+                                        scope.report(Outcome::Success);
+                                    }
+                                    Err(error) => {
+                                        if let Some(outcome) = enhance_outcome(error) {
+                                            scope.report(outcome);
+                                        }
+                                    }
+                                }
                             }
                             let record = match result.record {
                                 Err(ClientError::OutsideCoverage(_)) => continue,
@@ -636,6 +703,27 @@ mod tests {
         assert!(current_or_newer_routing_revision(current, current));
         assert!(!current_or_newer_routing_revision(current, (36, 0)));
         assert!(!current_or_newer_routing_revision((37, 1), (37, 0)));
+    }
+
+    #[test]
+    fn runtime_format_mismatch_excludes_neither_rotations_nor_transaction_errors() {
+        assert_eq!(
+            enhance_outcome(&ClientError::Generation("incompatible manifest".into())),
+            Some(Outcome::Incompatible)
+        );
+        assert_eq!(
+            enhance_outcome(&ClientError::Row(Arc::new(ClientError::Response(
+                "PIR response binding or length mismatch".into()
+            )))),
+            Some(Outcome::Refused)
+        );
+        for error in [
+            ClientError::Generation("session rotated".into()),
+            ClientError::Response("invalid record flags".into()),
+            ClientError::Cancelled,
+        ] {
+            assert_eq!(enhance_outcome(&error), None);
+        }
     }
 
     #[test]

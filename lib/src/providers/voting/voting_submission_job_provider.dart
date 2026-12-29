@@ -1,3 +1,6 @@
+import '../../features/voting/services/vault_voting_owner.dart';
+import '../../rust/wallet/vault/qr_transport.dart';
+import '../../rust/wallet/vault/voting.dart';
 import '../../features/ledger/services/ledger_device_selection.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -22,6 +25,7 @@ import '../../services/voting/voting_retry.dart';
 import '../../services/voting/voting_rust_exception.dart';
 import '../account_provider.dart';
 import '../rpc_endpoint_provider.dart';
+import '../signer_capabilities.dart';
 import 'voting_session_provider.dart';
 import 'voting_service_providers.dart';
 import 'voting_state.dart';
@@ -32,6 +36,7 @@ enum VotingSubmissionJobStatus {
   running,
   waitingForKeystone,
   waitingForLedger,
+  waitingForVault,
   complete,
   error,
 }
@@ -100,6 +105,7 @@ class VotingSubmissionJobState {
   bool get isInFlight =>
       status == VotingSubmissionJobStatus.running ||
       status == VotingSubmissionJobStatus.waitingForKeystone ||
+      status == VotingSubmissionJobStatus.waitingForVault ||
       status == VotingSubmissionJobStatus.waitingForLedger;
 
   VotingSubmissionJobState copyWith({
@@ -430,15 +436,19 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       if (--_statusViews != 0) return;
       _leftStatus = true;
       // Route disposal runs during the widget tree update.
-      scheduleMicrotask(_cancelAbandonedKeystoneSigning);
+      scheduleMicrotask(_cancelAbandonedHardwareSigning);
     };
   }
 
-  void _cancelAbandonedKeystoneSigning() {
+  /// Keystone and Vault prompts both wait on the status view for the user to
+  /// sign. Leaving it abandons the job and releases the account guard; saved
+  /// partial signatures stay in the sidecar and a retry resumes from them.
+  void _cancelAbandonedHardwareSigning() {
     if (!ref.mounted ||
         !_leftStatus ||
         _savingKeystone ||
-        state.status != VotingSubmissionJobStatus.waitingForKeystone) {
+        (state.status != VotingSubmissionJobStatus.waitingForKeystone &&
+            state.status != VotingSubmissionJobStatus.waitingForVault)) {
       return;
     }
     _keystoneSigningRound = null;
@@ -576,7 +586,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
         await sessionNotifier.handleKeystoneBatchSignatures(batchSignatures);
       } finally {
         _savingKeystone = false;
-        _cancelAbandonedKeystoneSigning();
+        _cancelAbandonedHardwareSigning();
       }
       if (!_isCurrentJob(key: key, generation: generation)) return;
       final session = _sessionForJob(key);
@@ -650,6 +660,22 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     required int generation,
   }) async {
     try {
+      // Refuse before the wallet syncs or a ballot intent is recorded.
+      final refusal = ref.read(
+        signerRefusalProvider((key.accountUuid, SignerCapability.voting)),
+      );
+      if (refusal != null) {
+        _failJob(
+          key: key,
+          generation: generation,
+          message: VotingNotice(
+            refusal.comingToVault
+                ? VotingNoticeKind.comingToVault
+                : VotingNoticeKind.vaultUnavailable,
+          ),
+        );
+        return;
+      }
       final sessionProvider = votingSubmissionSessionProvider(key);
       final sessionNotifier = ref.read(sessionProvider.notifier);
       final loadedSession = await ref.read(sessionProvider.future);
@@ -673,6 +699,15 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
           generation: generation,
           message: const VotingNotice(VotingNoticeKind.requestChanged),
           retryable: false,
+        );
+        return;
+      }
+      if (loadedSession.isVaultAccount &&
+          !ref.read(vaultVotingNameValidatorProvider)(round.title)) {
+        _failJob(
+          key: key,
+          generation: generation,
+          message: const VotingNotice(VotingNoticeKind.vaultRoundName),
         );
         return;
       }
@@ -818,6 +853,19 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
         return;
       }
 
+      // Resolve the signer before recording a durable decision. A missing
+      // hardware identity must not fall through to Keystone or seed signing.
+      final signer = activeSession.hardwareSignerKind;
+      if (activeSession.isHardwareAccount &&
+          (signer == null || signer == HardwareSignerKind.unavailable)) {
+        _failJob(
+          key: key,
+          generation: generation,
+          message: const VotingNotice(VotingNoticeKind.vaultUnavailable),
+        );
+        return;
+      }
+
       // The ballot is recorded before either account type branches, because
       // the plan every branch below reads is derived from it: the SDK plans a
       // bundle's delegation only while that bundle still has a vote to cast,
@@ -864,6 +912,14 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
             _sessionNeedsDelegationSigning(activeSession);
       }
 
+      if (activeSession.hardwareSignerKind != signer) {
+        _failJob(
+          key: key,
+          generation: generation,
+          message: const VotingNotice(VotingNoticeKind.vaultUnavailable),
+        );
+        return;
+      }
       if (activeSession.isHardwareAccount && needsDelegationSigning) {
         _storePendingHardwareState(
           key: key,
@@ -873,7 +929,13 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
           pendingRecoveryWithoutDraft:
               canRecoverWithoutDraft || canPollDelegationWithoutDraft,
         );
-        if (activeSession.isLedgerAccount) {
+        if (activeSession.isVaultAccount) {
+          await _prepareVaultSigning(
+            sessionNotifier,
+            key: key,
+            generation: generation,
+          );
+        } else if (activeSession.isLedgerAccount) {
           await _prepareAndSignWithLedger(
             sessionNotifier,
             key: key,
@@ -992,6 +1054,152 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       if (!_isCurrentJob(key: key, generation: generation)) return;
       _failJob(
         key: key,
+        generation: generation,
+        message: _messageFromError(error),
+      );
+    }
+  }
+
+  Future<void> _prepareVaultSigning(
+    VotingSessionNotifier notifier, {
+    required VotingSessionKey key,
+    required int generation,
+  }) async {
+    await notifier.prepareVaultSigning();
+    if (!_isCurrentJob(key: key, generation: generation)) return;
+    final session = _sessionForJob(key);
+    if (session == null || !session.isVaultAccount) {
+      _failJob(
+        key: key,
+        generation: generation,
+        message: const VotingNotice(VotingNoticeKind.vaultUnavailable),
+      );
+      return;
+    }
+    if (session.phase == VotingSessionPhase.error) {
+      _failFromSession(key: key, generation: generation, session: session);
+      return;
+    }
+    if (session.phase == VotingSessionPhase.vaultSigning &&
+        session.pendingVaultBundles.isNotEmpty) {
+      state = state.copyWith(status: VotingSubmissionJobStatus.waitingForVault);
+      // The view may have left while the job was running, as for Keystone.
+      _cancelAbandonedHardwareSigning();
+      return;
+    }
+    if (session.phase != VotingSessionPhase.readyToDelegate) {
+      _failJob(
+        key: key,
+        generation: generation,
+        message: const VotingNotice(VotingNoticeKind.vaultClosed),
+      );
+      return;
+    }
+    await _submitAfterHardwareSignatures(
+      notifier,
+      key: key,
+      generation: generation,
+      signerKind: HardwareSignerKind.vault,
+    );
+  }
+
+  /// A cancelled QR page never authorizes submission. A retry reloads the
+  /// sidecar, including any complete QR rounds accepted before cancellation.
+  Future<void> signWithVault(
+    Future<bool> Function(
+      Future<VaultVotingOwner> Function(VaultRequestQrProfile) open,
+      bool Function() current,
+    )
+    present,
+  ) async {
+    if (state.status != VotingSubmissionJobStatus.waitingForVault) return;
+    final generation = state.generation;
+    final key = _key;
+    final notifier = ref.read(votingSubmissionSessionProvider(key).notifier);
+    _setRunning(key: key, generation: generation);
+    bool current() =>
+        _isCurrentJob(key: key, generation: generation) &&
+        state.status == VotingSubmissionJobStatus.running;
+    VaultVotingOwner? owner;
+    VotingFailure? failure;
+    try {
+      bool signed;
+      try {
+        signed = await present((profile) async {
+          try {
+            final opened = await notifier.openVaultSigning(profile, current);
+            owner = opened;
+            return opened;
+          } on VotingFailure catch (e) {
+            failure = e;
+            rethrow;
+          }
+        }, current);
+      } finally {
+        await owner?.cancel();
+      }
+      if (!current()) return;
+      if (!signed) {
+        final message = switch (failure ?? owner?.failure) {
+          VotingFailure.conflict => VotingNoticeKind.vaultConflict,
+          VotingFailure.storage => VotingNoticeKind.vaultSaveFailed,
+          VotingFailure.response => VotingNoticeKind.vaultResponse,
+          VotingFailure.account => VotingNoticeKind.vaultUnavailable,
+          VotingFailure.preparation ||
+          VotingFailure.capacity => VotingNoticeKind.vaultPreparation,
+          _ => VotingNoticeKind.vaultClosed,
+        };
+        _failJob(
+          key: key,
+          generation: generation,
+          message: VotingNotice(message),
+        );
+        return;
+      }
+      await _prepareVaultSigning(notifier, key: key, generation: generation);
+    } catch (error) {
+      if (current()) {
+        _failJob(
+          key: key,
+          generation: generation,
+          message: _messageFromError(error),
+        );
+      }
+    }
+  }
+
+  Future<void> skipRemainingVaultBundles() async {
+    if (state.status != VotingSubmissionJobStatus.waitingForVault ||
+        _sessionForJob(_key)?.canSkipRemainingVaultBundles != true) {
+      return;
+    }
+    final generation = state.generation;
+    final notifier = ref.read(votingSubmissionSessionProvider(_key).notifier);
+    _setRunning(key: _key, generation: generation);
+    try {
+      await notifier.skipRemainingVaultBundles();
+      if (!_isCurrentJob(key: _key, generation: generation)) return;
+      final session = _sessionForJob(_key);
+      if (session == null ||
+          session.phase != VotingSessionPhase.readyToDelegate) {
+        _failJob(
+          key: _key,
+          generation: generation,
+          message:
+              session?.error?.message ??
+              const VotingNotice(VotingNoticeKind.vaultClosed),
+        );
+        return;
+      }
+      await _submitAfterHardwareSignatures(
+        notifier,
+        key: _key,
+        generation: generation,
+        signerKind: HardwareSignerKind.vault,
+      );
+    } catch (error) {
+      _failJob(
+        key: _key,
         generation: generation,
         message: _messageFromError(error),
       );
@@ -1145,7 +1353,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     try {
       // The view may have left while the signing requests were being built.
       if (_leftStatus) {
-        _cancelAbandonedKeystoneSigning();
+        _cancelAbandonedHardwareSigning();
         return;
       }
       final round = await VotingKeystoneSigningRound.prepare(key, requests);
@@ -1197,7 +1405,9 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     _setRunning(key: key, generation: generation);
     final beforeDelegation = _sessionForJob(key);
     if (_sessionNeedsDelegation(beforeDelegation)) {
-      if (signerKind == HardwareSignerKind.ledger) {
+      if (signerKind == HardwareSignerKind.vault) {
+        await sessionNotifier.delegatePendingBundlesWithVaultSignatures();
+      } else if (signerKind == HardwareSignerKind.ledger) {
         await sessionNotifier.delegatePendingBundlesWithLedgerSignatures();
       } else {
         await sessionNotifier.delegatePendingBundlesWithKeystoneSignatures();

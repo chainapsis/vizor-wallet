@@ -455,7 +455,7 @@ async fn private_queries_off_writes_nothing_and_sends_no_private_requests() {
         MAIN,
         public_queries,
         &source,
-        None,
+        || None,
         &|| false,
         &progress,
         (0, 0),

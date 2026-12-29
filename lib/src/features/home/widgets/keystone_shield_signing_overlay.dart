@@ -18,7 +18,7 @@ import '../../../providers/wallet_provider.dart';
 import '../../../rust/api/keystone.dart' as rust_keystone;
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../keystone/services/keystone_qr_config.dart';
-import '../../keystone/widgets/keystone_signing_modal.dart';
+import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../../send/services/sapling_params.dart';
 import '../../send/widgets/sapling_params_prompt.dart';
 import '../services/hardware_shielding_session.dart';
@@ -393,16 +393,17 @@ class _KeystoneShieldSigningOverlayState
 
   @override
   Widget build(BuildContext context) {
+    final qrReady = _phase == _KeystoneShieldPhase.ready && _urParts.isNotEmpty;
     final isBroadcasting = _phase == _KeystoneShieldPhase.broadcasting;
     final isBroadcastWarning = _phase == _KeystoneShieldPhase.broadcastWarning;
     final isFailed = _phase == _KeystoneShieldPhase.failed;
     final canRetry = isFailed && _retrySignatures != null;
     final modalPhase = switch (_phase) {
-      _KeystoneShieldPhase.ready => KeystoneSigningModalPhase.ready,
-      _KeystoneShieldPhase.failed ||
-      _KeystoneShieldPhase.broadcastWarning => KeystoneSigningModalPhase.failed,
+      _KeystoneShieldPhase.ready => AirgappedSigningModalPhase.ready,
+      _KeystoneShieldPhase.failed || _KeystoneShieldPhase.broadcastWarning =>
+        AirgappedSigningModalPhase.failed,
       _KeystoneShieldPhase.preparing ||
-      _KeystoneShieldPhase.broadcasting => KeystoneSigningModalPhase.preparing,
+      _KeystoneShieldPhase.broadcasting => AirgappedSigningModalPhase.preparing,
     };
     final error = isBroadcastWarning
         ? _statusMessage ?? context.l10n.homeShieldStatusUncertain
@@ -415,7 +416,7 @@ class _KeystoneShieldSigningOverlayState
         children: [
           AppPaneModalOverlay(
             onDismiss: _cancelToHome,
-            child: KeystoneSigningModal(
+            child: AirgappedSigningModal(
               phase: modalPhase,
               urParts: _urParts,
               error: error,
@@ -428,17 +429,21 @@ class _KeystoneShieldSigningOverlayState
                   ? context.l10n.homeShieldBalanceTitle
                   : isBroadcasting
                   ? context.l10n.commonSubmittingTransaction
-                  : context.l10n.homeShieldScanToSign,
+                  : qrReady
+                  ? context.l10n.homeShieldScanToSign
+                  : null,
               instruction: isBroadcasting
                   ? context.l10n.commonKeepVizorOpenWhileTheTransaction
-                  : isFailed || isBroadcastWarning
+                  : !qrReady
                   ? null
                   : context.l10n.homeShieldAfterScan,
               primaryLabel: canRetry
                   ? context.l10n.commonTryAgain
                   : isFailed || isBroadcastWarning || isBroadcasting
                   ? null
-                  : context.l10n.homeShieldGetSignature,
+                  : qrReady
+                  ? context.l10n.homeShieldGetSignature
+                  : context.l10n.commonPreparing,
               onPrimary: canRetry
                   ? _retryBroadcast
                   : _phase == _KeystoneShieldPhase.ready

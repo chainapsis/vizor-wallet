@@ -373,7 +373,7 @@ decorative QR treatments to codes that Keystone devices need to scan.
 Signing request QRs use `KeystonePcztQrStage`'s whole-physical-pixel renderer
 and four-module white quiet zone by default. Pair a renderer change with
 `KeystoneQrSizing` so the wider border and pitch rounding do not shrink the
-existing data pattern. Desktop flows use `KeystoneSigningQr` for sizing and
+existing data pattern. Desktop flows use `AirgappedSigningQr` for sizing and
 shared playback in normal/focus views. Desktop scan help starts collapsed and
 expands in the request body when selected; do not float it beside the QR.
 Mobile requests reserve at least three
@@ -689,6 +689,23 @@ Read it before changing either, and update it when their behaviour changes.
 
 ### Rust Module Structure
 
+Historical shielded ownership discovered through raw transaction ingestion is
+account- and signer-agnostic. `wallet/shielded_history.rs` installs a one-time
+legacy audit and durable SQL observation for positive, unpositioned ordinary
+Sapling/Orchard/Ironwood notes mined before their account birthday. One-time-key
+restore keeps its separate prebirthday policy. Normal positioned scan outputs
+skip the observation queries; repeated syncs must not audit the note tables.
+`sync_engine/historical_recovery.rs` consumes the coalesced requests at scan
+boundaries, uses the mainnet checkpoint grid, and lowers only affected account
+birthdays via `rewind_to_chain_state`. Replaying through the tip is required to
+recover spends in previously scanned blocks. Keep the request across restart
+until the scan queue drains and note positions/nullifiers are verified. The
+Rust sync owner continues work discovered after completion, including native
+preparation runs; unchanged-tip Dart polling also notices pending work.
+`ShieldedRecoveryRequired` invalidates affected balance displays and persisted
+snapshots until recovery finishes. Never replace this with a per-batch note
+search, a Ledger-only check, or a nullifier-only repair.
+
 ```
 rust/src/
 ├── lib.rs              # pub mod api, ffi, wallet, frb_generated
@@ -760,8 +777,9 @@ rust/src/
 │   └── keystone.rs     # Keystone hardware wallet integration:
 │                        # - UR (Uniform Resources) encode/decode for animated QR:
 │                        #   batch-sign encode/decode, decode_ur_part, reset_ur_session
-│                        #   (ur::Decoder directly, not KeystoneURDecoder, to avoid
-│                        #   URType registry issues with `zcash-accounts`)
+│                        #   (keystone/fountain.rs, not KeystoneURDecoder, to avoid
+│                        #   URType registry issues with `zcash-accounts` and to
+│                        #   finish scans that start late or miss frames sooner)
 │                        # - Single-part UR helpers retained for compatibility
 │                        # - QR-only product flow; USB transport is intentionally absent
 │                        # - Global UR_SESSION: Mutex<Option<UrSession>>, auto-reset
@@ -1180,8 +1198,10 @@ block the wallet has not synced still reaches the node, which rejects it. Under
 Private queries,
 Ledger accounts recover privately from their stored birthday like other
 accounts (`docs/ledger/transparent-recovery.md`). A birthday later than the
-account's first activity can omit earlier transparent history; existing public
-records that private recovery cannot explain block activation, and turning
+account's first activity can omit earlier transparent history. A settled PIR
+pass may replay the birthday shard for unmatched spends. Only local receipt
+evidence can justify a deeper rewind (see `docs/sync.md`). Unexplained public
+records block activation, and turning
 the setting off restores public discovery from height 0.
 
 ### Wallet Creation
@@ -1305,6 +1325,12 @@ change. The subsections below this list carry the detailed rules.
   with steps of its own (type an amount, then hand over a result) is a page
   instead, like Pay and Request ZEC: `MobileTopNav.back` over the step, its
   buttons docked at `kMobileFooterGap`, Back returning a step at a time.
+- Use `ScanProgressCaption` for animated scanner percentages. It handles
+  Reduce Motion and localization. Keep scan state, styling and semantics in
+  the caller.
+- Import and hardware pickers share `MethodSelectionCardContent` for the icon,
+  title and description. Keep button semantics in the platform cards and allow
+  text to wrap on mobile.
 - Card surface: `MobileSurfaceCard`. Titled list group: `MobileSection` with
   `MobileSectionRows` and `MobileListRow`.
 - Single choice: `MobileRadioCard`. An option that starts an action:

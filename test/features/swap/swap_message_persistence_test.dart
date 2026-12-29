@@ -14,6 +14,7 @@ import 'package:zcash_wallet/src/rust/api/sync.dart' show BroadcastNotice;
 
 import '../../../tool/l10n/korean_arb.dart' show wordJoiner;
 import '../../support/test_l10n.dart';
+import 'support/test_swap_rates.dart';
 
 final _ko = lookupAppLocalizations(const Locale('ko'));
 
@@ -435,6 +436,7 @@ void main() {
     final quote = SwapQuote.estimate(
       direction: SwapDirection.zecToExternal,
       externalAsset: SwapAsset.usdc,
+      externalPerZec: testSwapRate(SwapAsset.usdc),
       amount: 1,
       expiryLabel: null,
       quoteExpiresAt: DateTime(2026, 5, 7, 9, 5).toUtc(),
@@ -445,6 +447,7 @@ void main() {
     final pending = SwapQuote.estimate(
       direction: SwapDirection.zecToExternal,
       externalAsset: SwapAsset.usdc,
+      externalPerZec: testSwapRate(SwapAsset.usdc),
       amount: 1,
       expiryLabel: null,
     );

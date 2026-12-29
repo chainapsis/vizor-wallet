@@ -22,6 +22,7 @@ import '../../fakes/fake_sync_notifier.dart';
 const _crossing = PoolCrossing.saplingToIronwood;
 const _software = 'software';
 const _other = 'other';
+const _vault = 'vault';
 const _ledger = 'ledger';
 
 void main() {
@@ -333,6 +334,12 @@ void main() {
     });
   });
 
+  test('offers a Vault move without the unsupported device warning', () async {
+    await launch(_state(account: _vault, spendable: 300), account: _vault);
+    expect(offer()?.plan?.accountUuid, _vault);
+    expect(container.read(unmovablePoolBalanceProvider(_crossing)), isNull);
+  });
+
   test('names what a hardware account cannot move', () async {
     service.worthMoving = false;
     await launch(
@@ -440,6 +447,14 @@ AppBootstrapState _bootstrap(String account) => AppBootstrapState(
     accounts: const [
       AccountInfo(uuid: _software, name: 'One', order: 0),
       AccountInfo(uuid: _other, name: 'Two', order: 1),
+      AccountInfo(
+        uuid: _vault,
+        name: 'Vault',
+        order: 3,
+        isHardware: true,
+        hardwareSignerKind: HardwareSignerKind.vault,
+        zip32AccountIndex: 0,
+      ),
       AccountInfo(
         uuid: _ledger,
         name: 'Ledger',
