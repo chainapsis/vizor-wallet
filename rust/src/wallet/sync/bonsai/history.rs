@@ -168,7 +168,7 @@ pub(crate) fn rows_on(
         local.entry(withdrawal.txid).or_insert(PaymentSummary {
             amount: withdrawal.amount,
             fee: withdrawal.fee,
-            owned: true,
+            owned: withdrawal.recipient.is_none(),
             source: "quantum_safe".into(),
             expiry: withdrawal.expiry,
             destination: withdrawal.destination.into(),
@@ -513,6 +513,18 @@ pub(crate) fn detail(
     {
         source_pool = Some(recovered.source);
         outputs = recovered.outputs;
+    } else if let Some(paid) = recovered::withdrawals(&conn, id)?
+        .into_iter()
+        .find(|paid| paid.txid == txid && paid.recipient.is_some())
+    {
+        source_pool = Some("quantum_safe".into());
+        outputs.push(TransactionDetailOutput {
+            address: paid.recipient,
+            amount_zatoshi: paid.amount,
+            pool: paid.destination.into(),
+            activity_pool: Some(paid.destination.into()),
+            uses_orchard_receiver: false,
+        });
     } else if info.tx_kind == "received" || ordinary.is_some() {
         let bytes = hex::decode(txid).map_err(error)?;
         let mut stmt=conn.prepare("SELECT k.commitment,r.value_zat FROM pq_transparent_receipts r JOIN pq_transparent_keys k USING(account_id,key_index) JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1 AND r.txid=?2").map_err(error)?;
