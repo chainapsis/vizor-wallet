@@ -109,6 +109,10 @@ class SwapNotifier extends Notifier<SwapState> {
   var _pricingLoadGeneration = 0;
   var _accountScopeGeneration = 0;
 
+  /// Advances whenever the user leaves or edits a review, so a start still
+  /// waiting for it sends nothing.
+  var _reviewGeneration = 0;
+
   /// Held while a signed hardware deposit is being sent, so no sidebar, link
   /// or prompt can leave its page before the result.
   ExternalActionLease? _hardwareDepositLease;
@@ -1276,6 +1280,10 @@ class SwapNotifier extends Notifier<SwapState> {
     // anything is listed, saved or sent for it.
     bool screenMoved() =>
         scope != _accountScopeGeneration || !_isAccountActive(accountUuid);
+    // Whether the user took the review back since. The state may belong to a
+    // newer start by then, so a cancelled one leaves it alone.
+    final review = _reviewGeneration;
+    bool cancelled() => review != _reviewGeneration;
     final activeAccountIsHardware = ref
         .read(accountProvider.notifier)
         .isActiveAccountHardware;
@@ -1308,7 +1316,7 @@ class SwapNotifier extends Notifier<SwapState> {
             .estimateZecDepositFee(accountUuid: accountUuid, quote: quote);
       } catch (e) {
         // The screen now belongs to another account.
-        if (privateQuote && screenMoved()) return null;
+        if (cancelled() || (privateQuote && screenMoved())) return null;
         log(
           'Swap: live ZEC deposit preflight failed '
           'quote=${shortSwapLogValue(quote.providerQuoteId)} error=$e',
@@ -1322,8 +1330,8 @@ class SwapNotifier extends Notifier<SwapState> {
         );
         return null;
       }
-      if (screenMoved()) {
-        log('Swap: start dropped after an account switch');
+      if (screenMoved() || cancelled()) {
+        log('Swap: start dropped; cancelled=${cancelled()}');
         return null;
       }
     }
@@ -1332,14 +1340,14 @@ class SwapNotifier extends Notifier<SwapState> {
     try {
       snapshot = await ref.read(swapIntentProvider).startSwap(quote);
     } catch (e) {
-      if (privateQuote && screenMoved()) return null;
+      if (cancelled() || (privateQuote && screenMoved())) return null;
       _showStartFailure(accountUuid, quote, e);
       return null;
     }
     // The provider swap exists but nothing was sent to it yet, and no screen
     // shows its instructions, so leaving it unfunded is safe.
-    if (screenMoved()) {
-      log('Swap: start dropped after an account switch');
+    if (screenMoved() || cancelled()) {
+      log('Swap: start dropped; cancelled=${cancelled()}');
       return null;
     }
     var intent = swapIntentFromSnapshot(
@@ -1373,7 +1381,12 @@ class SwapNotifier extends Notifier<SwapState> {
     }
     // Only an incoming private quote holds a wallet reservation to start.
     if (quote.receiveRequestId != null &&
-        !await _startPrivateReceive(accountUuid, quote, intent, screenMoved)) {
+        !await _startPrivateReceive(
+          accountUuid,
+          quote,
+          intent,
+          () => screenMoved() || cancelled(),
+        )) {
       return null;
     }
     _quoteGeneration++;
@@ -1449,6 +1462,12 @@ class SwapNotifier extends Notifier<SwapState> {
     }
 
     if (quote.direction.sendsZec) {
+      // The last moment before the ZEC leaves.
+      if (cancelled()) {
+        log('Swap: cancelled before its deposit was sent');
+        await _removeUnstartedIntent(accountUuid, intent.id);
+        return null;
+      }
       unawaited(
         _sendAndSubmitZecDeposit(
           accountUuid: accountUuid,
@@ -2437,6 +2456,7 @@ class SwapNotifier extends Notifier<SwapState> {
   }
 
   void _clearReviewState() {
+    _reviewGeneration++;
     // Cached swap addresses are kept: a refund key leaves the cache when its
     // quote request is sent, and the wallet resumes an incoming draft until
     // the latest quote expires, then refuses it as stale.
@@ -2808,7 +2828,7 @@ class SwapNotifier extends Notifier<SwapState> {
     }
     if (screenMoved()) {
       log(
-        'Swap: start saved after an account switch '
+        'Swap: start saved after its screen moved on '
         'intent=${shortSwapLogValue(intent.id)}',
       );
       return false;
@@ -2816,7 +2836,7 @@ class SwapNotifier extends Notifier<SwapState> {
     return true;
   }
 
-  /// Removes `intentId`, a private swap whose start failed, from
+  /// Removes `intentId`, a swap whose start failed or was cancelled, from
   /// `accountUuid`'s screen and saved swaps, by id. The screen drops it first,
   /// so no later save of it brings the swap back, and again once the removal
   /// is saved, in case a reload read it before. A failed removal is logged.

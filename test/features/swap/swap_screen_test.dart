@@ -14328,6 +14328,244 @@ void main() {
     expect(swapProvider.submittedDeposits, hasLength(1));
   });
 
+  /// Opens the review of a software ZEC swap or payment, ready to start.
+  Future<(GoRouter, ProviderContainer)> openZecReview(
+    WidgetTester tester, {
+    required _FakeSwapProvider swapProvider,
+    required _FakeSwapDepositSender depositSender,
+    required _FakeSwapPersistenceStore sessionStore,
+    bool payMode = false,
+  }) async {
+    await _setDesktopViewport(tester);
+    final router = GoRouter(
+      initialLocation: payMode ? '/pay' : '/swap',
+      routes: [_swapRoute(), _payRoute(), _swapActivityRoute()],
+    );
+    await tester.pumpWidget(
+      _routerHarness(
+        router,
+        swapProvider: swapProvider,
+        depositSender: depositSender,
+        sessionStore: sessionStore,
+        seedSwapActivityFixtures: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    const recipient = '0x52908400098527886e0f7030069857d2e4169ee7';
+    if (payMode) {
+      await tester.enterText(
+        find.byKey(const ValueKey('pay_amount_input')),
+        '25',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('pay_amount_continue_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('pay_recipient_search_field')),
+        recipient,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('pay_select_recipient_button')),
+      );
+    } else {
+      await tester.enterText(
+        find.byKey(const ValueKey('swap_amount_field')),
+        '1.5',
+      );
+      await _enterDestinationText(tester, recipient);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('swap_review_button')));
+    }
+    await tester.pumpAndSettle();
+    return (
+      router,
+      ProviderScope.containerOf(
+        tester.element(find.byType(MaterialApp)),
+        listen: false,
+      ),
+    );
+  }
+
+  /// Taps the sidebar's Activity and returns the page shown after it.
+  Future<String> tapSidebarActivity(
+    WidgetTester tester,
+    GoRouter router,
+  ) async {
+    await tester.tap(
+      find.byKey(const ValueKey('sidebar_activity_button')),
+      warnIfMissed: false,
+    );
+    await tester.pump();
+    return router.routerDelegate.currentConfiguration.uri.path;
+  }
+
+  testWidgets('a starting swap locks every way out until it ends', (
+    tester,
+  ) async {
+    final swapProvider = _DelayedStartSwapProvider();
+    final depositSender = _FakeSwapDepositSender();
+    final (router, _) = await openZecReview(
+      tester,
+      swapProvider: swapProvider,
+      depositSender: depositSender,
+      sessionStore: _FakeSwapPersistenceStore(),
+    );
+    final cancel = find.byKey(const ValueKey('swap_review_cancel_button'));
+    expect(tester.widget<AppButton>(cancel).onPressed, isNotNull);
+    expect(find.byType(AppBackLink), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('swap_start_button')));
+    await tester.tap(find.byKey(const ValueKey('swap_start_button')));
+    await tester.pump();
+    expect(tester.widget<AppButton>(cancel).onPressed, isNull);
+    expect(find.byType(AppBackLink), findsNothing);
+    // Review is pushed over the composer, which keeps the path.
+    expect(await tapSidebarActivity(tester, router), '/swap');
+    expect(find.byType(SwapReviewScreen), findsOneWidget);
+
+    swapProvider.completeStart();
+    await tester.pumpAndSettle();
+    expect(depositSender.requests, hasLength(1));
+    expect(
+      router.routerDelegate.currentConfiguration.uri.path,
+      '/activity/swap/t1live-deposit',
+    );
+    expect(await tapSidebarActivity(tester, router), '/activity');
+  });
+
+  testWidgets('a swap that fails to start can be left again', (tester) async {
+    final depositSender = _FakeSwapDepositSender();
+    final (router, _) = await openZecReview(
+      tester,
+      swapProvider: _FailingStartSwapProvider(),
+      depositSender: depositSender,
+      sessionStore: _FakeSwapPersistenceStore(),
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey('swap_start_button')));
+    await tester.tap(find.byKey(const ValueKey('swap_start_button')));
+    await tester.pumpAndSettle();
+    expect(depositSender.requests, isEmpty);
+    expect(find.byType(AppBackLink), findsOneWidget);
+    final cancel = find.byKey(const ValueKey('swap_review_cancel_button'));
+    await tester.ensureVisible(cancel);
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    expect(router.routerDelegate.currentConfiguration.uri.path, '/swap');
+    expect(await tapSidebarActivity(tester, router), '/activity');
+  });
+
+  testWidgets('a starting payment locks every way out until it ends', (
+    tester,
+  ) async {
+    final swapProvider = _DelayedStartSwapProvider();
+    final depositSender = _FakeSwapDepositSender();
+    final (router, _) = await openZecReview(
+      tester,
+      swapProvider: swapProvider,
+      depositSender: depositSender,
+      sessionStore: _FakeSwapPersistenceStore(),
+      payMode: true,
+    );
+    final back = find.byKey(const ValueKey('pay_wizard_back_link'));
+    final firstStep = find.byKey(const ValueKey('pay_wizard_step_back_0'));
+    expect(back, findsOneWidget);
+    expect(firstStep, findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('pay_confirm_button')));
+    await tester.pump();
+    expect(back, findsNothing);
+    expect(firstStep, findsNothing);
+    expect(find.byKey(const ValueKey('pay_wizard_step_back_1')), findsNothing);
+    expect(await tapSidebarActivity(tester, router), '/pay');
+
+    swapProvider.completeStart();
+    await tester.pumpAndSettle();
+    expect(depositSender.requests, hasLength(1));
+    expect(
+      router.routerDelegate.currentConfiguration.uri.path,
+      '/activity/swap/t1live-deposit',
+    );
+    expect(await tapSidebarActivity(tester, router), '/activity');
+  });
+
+  for (final (moment, payMode) in [
+    ('its fee is checked', false),
+    ('the provider opens it', false),
+    ('the provider opens it', true),
+    ('it is saved', false),
+  ]) {
+    testWidgets('a ${payMode ? 'payment' : 'swap'} cancelled while $moment '
+        'sends nothing', (tester) async {
+      final fee = Completer<void>();
+      final save = Completer<void>();
+      final swapProvider = moment == 'the provider opens it'
+          ? _DelayedStartSwapProvider()
+          : _FakeSwapProvider();
+      final depositSender = _FakeSwapDepositSender();
+      final sessionStore = _FlakySaveSwapPersistenceStore();
+      final (_, container) = await openZecReview(
+        tester,
+        swapProvider: swapProvider,
+        depositSender: depositSender,
+        sessionStore: sessionStore,
+        payMode: payMode,
+      );
+      if (moment == 'its fee is checked') depositSender.holdPreflight = fee;
+      if (moment == 'it is saved') sessionStore.holdSaves = save;
+      final notifier = container.read(swapStateProvider.notifier);
+      final started = notifier.startIntent();
+      await tester.pump();
+
+      // The screens are locked, so this stands for any other way out.
+      notifier.cancelReviewQuote();
+      fee.complete();
+      save.complete();
+      if (swapProvider is _DelayedStartSwapProvider) {
+        swapProvider.completeStart();
+      }
+      expect(await started, isNull);
+      await tester.pumpAndSettle();
+
+      expect(depositSender.requests, isEmpty);
+      expect(sessionStore.savedIntents, isEmpty);
+      expect(container.read(swapStateProvider).intents, isEmpty);
+      expect(container.read(swapStateProvider).startSubmitting, isFalse);
+      expect(container.read(swapStateProvider).statusError, isNull);
+    });
+  }
+
+  testWidgets('a swap started again after a cancel is sent once', (
+    tester,
+  ) async {
+    final swapProvider = _DelayedStartSwapProvider();
+    final depositSender = _FakeSwapDepositSender();
+    final sessionStore = _FakeSwapPersistenceStore();
+    final (_, container) = await openZecReview(
+      tester,
+      swapProvider: swapProvider,
+      depositSender: depositSender,
+      sessionStore: sessionStore,
+    );
+    final notifier = container.read(swapStateProvider.notifier);
+    final first = notifier.startIntent();
+    await tester.pump();
+    notifier.cancelReviewQuote();
+    await notifier.showReview();
+    final second = notifier.startIntent();
+    await tester.pump();
+    expect(swapProvider.startedQuotes, hasLength(2));
+
+    swapProvider.completeStart();
+    expect(await first, isNull);
+    expect(await second, isA<SwapStartedActivity>());
+    await tester.pumpAndSettle();
+    expect(depositSender.requests, hasLength(1));
+    expect(sessionStore.savedIntents, hasLength(1));
+  });
+
   testWidgets('account switch during a swap start drops the start', (
     tester,
   ) async {

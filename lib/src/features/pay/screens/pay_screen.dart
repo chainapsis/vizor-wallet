@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/layout/app_desktop_shell.dart';
 import '../../../core/layout/app_main_sidebar.dart';
+import '../../../core/navigation/external_action_guard_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
@@ -194,32 +195,39 @@ class _PayScreenState extends ConsumerState<PayScreen> {
   }
 
   void _startIntent() {
+    // No sidebar or link may leave a start under way, as on mobile.
+    final lease = ref.read(externalActionGuardProvider.notifier).tryProtect();
+    if (lease == null) return;
     unawaited(() async {
-      if (!_startingIntent) {
-        setState(() => _startingIntent = true);
-      }
-      final result = await ref.read(swapStateProvider.notifier).startIntent();
-      if (!mounted) return;
-      if (result == null) {
-        setState(() => _startingIntent = false);
-        return;
-      }
-      switch (result) {
-        case SwapStartedActivity(:final intentId):
-          context.go(
-            swapActivityDetailUri(
-              intentId: intentId,
-              returnTarget: SwapActivityReturnTarget.pay,
-            ).toString(),
-          );
-        case SwapStartedHardwareSigning(:final intentId):
-          context.go(
-            swapActivityDetailUri(
-              intentId: intentId,
-              returnTarget: SwapActivityReturnTarget.pay,
-              autoSignZecDeposit: true,
-            ).toString(),
-          );
+      try {
+        if (!_startingIntent) {
+          setState(() => _startingIntent = true);
+        }
+        final result = await ref.read(swapStateProvider.notifier).startIntent();
+        if (!mounted) return;
+        if (result == null) {
+          setState(() => _startingIntent = false);
+          return;
+        }
+        switch (result) {
+          case SwapStartedActivity(:final intentId):
+            context.go(
+              swapActivityDetailUri(
+                intentId: intentId,
+                returnTarget: SwapActivityReturnTarget.pay,
+              ).toString(),
+            );
+          case SwapStartedHardwareSigning(:final intentId):
+            context.go(
+              swapActivityDetailUri(
+                intentId: intentId,
+                returnTarget: SwapActivityReturnTarget.pay,
+                autoSignZecDeposit: true,
+              ).toString(),
+            );
+        }
+      } finally {
+        lease.releaseAfterNavigation();
       }
     }());
   }
@@ -454,6 +462,7 @@ class _PayScreenState extends ConsumerState<PayScreen> {
           ? () {}
           : () => setState(() => _payModal = _PayModalSurface.addContact),
     );
+    final starting = _startingIntent || swapState.startSubmitting;
     final actions = switch (_wizardStep) {
       _PayWizardStep.amount => PayAmountAction(
         waitLabel: waitLabel,
@@ -471,7 +480,7 @@ class _PayScreenState extends ConsumerState<PayScreen> {
             : PayReviewAction(
                 waitLabel: reviewWait,
                 expired: swapState.quoteExpired,
-                starting: _startingIntent || swapState.startSubmitting,
+                starting: starting,
                 startBlockedReason: startBlockedReason,
                 wrapBlockedReason: shortfall != null,
                 onConfirm: _startIntent,
@@ -496,20 +505,22 @@ class _PayScreenState extends ConsumerState<PayScreen> {
                 title: title,
                 currentIndex: _wizardStep.index,
                 backLabel: backLabel,
-                onBack: () {
-                  switch (_wizardStep) {
-                    case _PayWizardStep.amount:
-                      if (context.canPop()) {
-                        context.pop();
-                      } else {
-                        context.go('/home');
-                      }
-                    case _PayWizardStep.recipient:
-                      _goToStep(_PayWizardStep.amount);
-                    case _PayWizardStep.review:
-                      _goToStep(_PayWizardStep.recipient);
-                  }
-                },
+                onBack: starting
+                    ? null
+                    : () {
+                        switch (_wizardStep) {
+                          case _PayWizardStep.amount:
+                            if (context.canPop()) {
+                              context.pop();
+                            } else {
+                              context.go('/home');
+                            }
+                          case _PayWizardStep.recipient:
+                            _goToStep(_PayWizardStep.amount);
+                          case _PayWizardStep.review:
+                            _goToStep(_PayWizardStep.recipient);
+                        }
+                      },
                 headingTrailing: _wizardStep == _PayWizardStep.amount
                     ? _PaySlippageControl(
                         label: formatSwapSlippage(swapState.slippageBps),
@@ -522,8 +533,9 @@ class _PayScreenState extends ConsumerState<PayScreen> {
                       )
                     : null,
                 actions: actions,
-                onStepSelected: (index) =>
-                    _goToStep(_PayWizardStep.values[index]),
+                onStepSelected: starting
+                    ? null
+                    : (index) => _goToStep(_PayWizardStep.values[index]),
                 child: switch (_wizardStep) {
                   _PayWizardStep.amount => PayAmountStep(
                     waitDetails: wait?.details,
@@ -578,8 +590,7 @@ class _PayScreenState extends ConsumerState<PayScreen> {
                             ),
                             expiresInText: _expiresInText,
                             expired: swapState.quoteExpired,
-                            starting:
-                                _startingIntent || swapState.startSubmitting,
+                            starting: starting,
                             startBlockedReason: startBlockedReason,
                             startError: swapState.statusError?.text(
                               context.l10n,

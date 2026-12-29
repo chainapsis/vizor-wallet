@@ -1029,6 +1029,9 @@ order only when the deposit provably never left; otherwise keep it as
 `broadcast_unknown` with its inputs locked. Never offer to sign a saved order,
 even one without a txid: its deposit may be on the network.
 
+While a swap or payment starts, its review locks Cancel, Back, Pay's steps and
+outside navigation. `startIntent` sends nothing once its review was cleared.
+
 Send proposal reservations are process-scoped until a signed outbox checkpoint
 or the first broadcast attempt. Wallet-owned PCZTs carry the reservation owner;
 strip that metadata from device signer views. Ledger checkpoint insertion and

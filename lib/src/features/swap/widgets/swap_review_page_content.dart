@@ -538,7 +538,8 @@ class SwapReviewPageActions extends StatelessWidget {
           const SizedBox(height: AppSpacing.s),
           AppButton(
             key: const ValueKey('swap_review_cancel_button'),
-            onPressed: onCancelReview,
+            // A start under way ends in its order, not back in the composer.
+            onPressed: starting ? null : onCancelReview,
             variant: AppButtonVariant.ghost,
             size: AppButtonSize.large,
             minWidth: 196,
