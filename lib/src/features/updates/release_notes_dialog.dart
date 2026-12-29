@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:markdown/markdown.dart' as md;
 
 import '../../core/l10n/l10n.dart';
@@ -87,9 +86,10 @@ class ReleaseNotesDialog extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  SvgPicture.asset(
-                    'assets/illustrations/release_notes.svg',
-                    width: 40,
+                  Image.asset(
+                    'assets/illustrations/desktop/vizor_app_icon.webp',
+                    excludeFromSemantics: true,
+                    width: 44,
                     height: 44,
                   ),
                   const SizedBox(width: AppSpacing.s),

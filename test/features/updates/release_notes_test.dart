@@ -164,7 +164,11 @@ void main() {
         find.textContaining('example.invalid', findRichText: true),
         findsNothing,
       );
-      expect(find.byType(Image), findsNothing);
+      final icon = tester.widget<Image>(find.byType(Image));
+      expect(
+        icon.image,
+        const AssetImage('assets/illustrations/desktop/vizor_app_icon.webp'),
+      );
       expect(
         tester.getSize(find.byType(SingleChildScrollView)).height,
         lessThan(370),
