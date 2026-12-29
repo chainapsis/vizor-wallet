@@ -3,11 +3,13 @@ import '../../onboarding/vault/vault_account_scan_screen.dart'
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart' show Colors, ScaffoldMessenger, SnackBar;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
 import '../widgets/hardware_receive_prompt.dart';
 import '../widgets/receive_key_help.dart';
@@ -30,7 +32,6 @@ import '../../../providers/sync_provider.dart';
 import '../../../providers/wallet_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../../quantum_safe/private_retrieval.dart';
-import '../../send/widgets/verify_address_modal.dart';
 import '../../settings/settings_focus.dart';
 import '../services/request_qr_export.dart';
 import '../services/zec_request_draft.dart';
@@ -103,12 +104,6 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
   String? _transparentLoadingAccountUuid;
   HardwareSignerKind? _helpSigner;
   void _closeKeyHelp() => setState(() => _helpSigner = null);
-
-  /// The address the full-address modal was opened for. A snapshot, so a
-  /// refresh behind the modal never swaps the text being compared.
-  ({String address, String accountName, VerifyAddressModalAddressKind kind})?
-  _fullAddress;
-  void _closeFullAddress() => setState(() => _fullAddress = null);
 
   ReceiveAddressType? _infoDialogType;
   bool _infoDialogQuantumSafe = false;
@@ -408,20 +403,28 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     };
   }
 
-  void _showFullAddress(String accountName) {
+  /// Opens the system share menu beside [anchor], the options button.
+  Future<void> _shareSelectedAddress(BuildContext anchor) async {
     final address = _selectedAddress;
     if (address.isEmpty) return;
-    setState(() {
-      _fullAddress = (
-        address: address,
-        accountName: accountName,
-        kind: _selectedType == ReceiveAddressType.shielded
-            ? VerifyAddressModalAddressKind.shielded
-            : _usesQuantumSafe
-            ? VerifyAddressModalAddressKind.quantumSafe
-            : VerifyAddressModalAddressKind.transparent,
+    final box = anchor.findRenderObject()! as RenderBox;
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          text: address,
+          sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
+        ),
       );
-    });
+    } catch (e) {
+      log('Receive: ERROR sharing address: $e');
+      if (!mounted) return;
+      showAppToast(
+        context,
+        context.l10n.receiveShareFailed,
+        iconName: AppIcons.cancel,
+        tone: AppToastTone.destructive,
+      );
+    }
   }
 
   /// Opens the request modal against the address currently on screen.
@@ -605,7 +608,6 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
       final nextUuid = next.value?.activeAccountUuid;
       if (nextUuid != _activeAccountUuid) {
         _helpSigner = null;
-        _fullAddress = null;
         _transparentKind = TransparentReceiveKind.quantumSafe;
         // The request modal covers only the trailing pane, so the sidebar's
         // account selector stays reachable behind it. A draft snapshotted
@@ -740,8 +742,11 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                               : null
                         : _transparentErrorDetails,
                     onCopy: _copySelectedAddress,
-                    onShowAddress: () =>
-                        _showFullAddress(activeAccount?.name ?? ''),
+                    // Linux has no system share menu; share_plus would open a
+                    // mail draft there.
+                    onShare: defaultTargetPlatform == TargetPlatform.linux
+                        ? null
+                        : _shareSelectedAddress,
                     onRequest: _openRequest,
                     onAbout: () => quantumSafe
                         ? unawaited(context.push(kQuantumSafeHowItWorksRoute))
@@ -789,18 +794,6 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
               AppPaneModalOverlay(
                 onDismiss: _closeKeyHelp,
                 child: ReceiveKeyGuide(signer: signer, onClose: _closeKeyHelp),
-              ),
-            if (_fullAddress case final shown?)
-              AppPaneModalOverlay(
-                onDismiss: _closeFullAddress,
-                child: VerifyAddressModal(
-                  key: const ValueKey('receive_full_address_modal'),
-                  address: shown.address,
-                  variant: VerifyAddressModalVariant.ownAccount,
-                  unknownAddressKind: shown.kind,
-                  accountName: shown.accountName,
-                  onClose: _closeFullAddress,
-                ),
               ),
             if (infoDialogType != null)
               AppPaneModalOverlay(

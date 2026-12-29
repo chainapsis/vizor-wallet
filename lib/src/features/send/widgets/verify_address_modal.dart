@@ -16,9 +16,6 @@ enum VerifyAddressModalVariant {
 
   /// Recipient matches a saved contact: avatar + name header.
   knownContact,
-
-  /// The user's own receive address: pool icon + address type and account name.
-  ownAccount,
 }
 
 /// Address pool copy/icon used by the unknown-recipient modal header.
@@ -30,7 +27,7 @@ enum VerifyAddressModalAddressKind {
 }
 
 /// The address verification modal opened from "Show full address" on the
-/// send review screen, and from the Receive options menu.
+/// send review screen (and later the received receipt).
 ///
 /// Renders the full address as a continuous Geist Mono string that wraps
 /// naturally, with Copy as the primary action.
@@ -43,13 +40,12 @@ class VerifyAddressModal extends StatelessWidget {
     required this.variant,
     required this.onClose,
     this.contactName,
-    this.accountName,
     this.contactProfilePictureId,
     this.previousTransactionCount,
     this.unknownAddressKind = VerifyAddressModalAddressKind.shielded,
     super.key,
   }) : assert(
-         variant != VerifyAddressModalVariant.knownContact ||
+         variant == VerifyAddressModalVariant.unknown ||
              (contactName != null && contactProfilePictureId != null),
          'knownContact requires contactName and contactProfilePictureId.',
        );
@@ -59,8 +55,7 @@ class VerifyAddressModal extends StatelessWidget {
 
   final VerifyAddressModalVariant variant;
 
-  /// Header copy/icon for [VerifyAddressModalVariant.unknown] and
-  /// [VerifyAddressModalVariant.ownAccount].
+  /// Header copy/icon for [VerifyAddressModalVariant.unknown].
   final VerifyAddressModalAddressKind unknownAddressKind;
 
   /// Ghost Close action (both variants).
@@ -68,9 +63,6 @@ class VerifyAddressModal extends StatelessWidget {
 
   /// Saved contact display name ([VerifyAddressModalVariant.knownContact]).
   final String? contactName;
-
-  /// Account the address belongs to ([VerifyAddressModalVariant.ownAccount]).
-  final String? accountName;
 
   /// Saved contact avatar id ([VerifyAddressModalVariant.knownContact]).
   final String? contactProfilePictureId;
@@ -161,50 +153,6 @@ class VerifyAddressModal extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: titleStyle,
-              ),
-            ),
-          ],
-        );
-      case VerifyAddressModalVariant.ownAccount:
-        final (iconName, title) = switch (unknownAddressKind) {
-          VerifyAddressModalAddressKind.shielded => (
-            AppIcons.shieldKeyhole,
-            context.l10n.commonShieldedAddress,
-          ),
-          VerifyAddressModalAddressKind.quantumSafe => (
-            AppIcons.postQuantum,
-            context.l10n.commonPostQuantumAddress,
-          ),
-          VerifyAddressModalAddressKind.transparent ||
-          VerifyAddressModalAddressKind.external => (
-            AppIcons.transparentBalance,
-            context.l10n.commonTransparentAddress,
-          ),
-        };
-        final accountName = this.accountName ?? '';
-        return Row(
-          children: [
-            ReviewInfoIconCircle(
-              iconName: iconName,
-              iconColor: colors.icon.accent,
-            ),
-            const SizedBox(width: AppSpacing.xs),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: titleStyle),
-                  if (accountName.isNotEmpty)
-                    Text(
-                      accountName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.labelLarge.copyWith(
-                        color: colors.text.secondary,
-                      ),
-                    ),
-                ],
               ),
             ),
           ],

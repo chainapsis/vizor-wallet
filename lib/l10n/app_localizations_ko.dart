@@ -1667,9 +1667,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get commonPleaseWait => '기‍다‍리‍는 중';
 
   @override
-  String get commonPostQuantumAddress => '포‍스‍트‍퀀‍텀 주‍소';
-
-  @override
   String get commonPrepareYourKeystoneWallet => 'Keystone 지‍갑‍을 준‍비‍해 주‍세‍요';
 
   @override

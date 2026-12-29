@@ -1617,9 +1617,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get commonPleaseWait => '请稍候';
 
   @override
-  String get commonPostQuantumAddress => '后量子地址';
-
-  @override
   String get commonPrepareYourKeystoneWallet => '请准备好你的 Keystone 钱包';
 
   @override

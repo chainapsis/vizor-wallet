@@ -2,6 +2,7 @@ import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -1233,58 +1234,53 @@ void main() {
     expect(find.text('activity route'), findsOneWidget);
   });
 
-  for (final (open, modal) in [
-    ('receive_request_button', 'receive_request_modal'),
-    ('receive_share_address_button', 'receive_full_address_modal'),
-  ]) {
-    testWidgets('switching accounts closes the $open modal opened for the '
-        'previous one', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1512, 982));
-      addTearDown(() async {
-        await tester.binding.setSurfaceSize(null);
-      });
-
-      final bootstrap = _twoAccountBootstrap;
-      await tester.pumpWidget(
-        _receiveHarness(
-          bootstrap: bootstrap,
-          extraOverrides: [
-            accountProvider.overrideWith(
-              () => _FakeAccountNotifier(bootstrap.initialAccountState, {
-                'account-1': _accountOneAddress,
-                'account-2': _accountTwoAddress,
-              }),
-            ),
-          ],
-        ),
-      );
-      await tester.pump();
-      await tester.pump();
-
-      await _openRequestMenu(tester);
-      await tester.tap(find.byKey(ValueKey(open)));
-      await tester.pump();
-      expect(find.byKey(ValueKey(modal)), findsOneWidget);
-
-      // The modal covers only the trailing pane; the sidebar's account
-      // selector is still reachable behind it.
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(ReceiveScreen)),
-        listen: false,
-      );
-      await container.read(accountProvider.notifier).switchAccount('account-2');
-      await tester.pump();
-      await tester.pump();
-
-      expect(
-        find.byKey(ValueKey(modal)),
-        findsNothing,
-        reason:
-            'an address opened for account 1 must not be handed out under '
-            'account 2',
-      );
+  testWidgets('switching accounts closes a request drafted for the previous '
+      'one', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1512, 982));
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
     });
-  }
+
+    final bootstrap = _twoAccountBootstrap;
+    await tester.pumpWidget(
+      _receiveHarness(
+        bootstrap: bootstrap,
+        extraOverrides: [
+          accountProvider.overrideWith(
+            () => _FakeAccountNotifier(bootstrap.initialAccountState, {
+              'account-1': _accountOneAddress,
+              'account-2': _accountTwoAddress,
+            }),
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    await _openRequestMenu(tester);
+    await tester.tap(find.byKey(const ValueKey('receive_request_button')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('receive_request_modal')), findsOneWidget);
+
+    // The modal covers only the trailing pane; the sidebar's account
+    // selector is still reachable behind it.
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ReceiveScreen)),
+      listen: false,
+    );
+    await container.read(accountProvider.notifier).switchAccount('account-2');
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('receive_request_modal')),
+      findsNothing,
+      reason:
+          'a request drafted for account 1 must not be handed out under '
+          'account 2',
+    );
+  });
 
   testWidgets('ignores stale shielded load failure after account switch', (
     tester,
@@ -1406,72 +1402,61 @@ void main() {
   });
 
   for (final pool in ['Shielded', 'Transparent']) {
-    testWidgets('shows the selected $pool full address from options', (
-      tester,
-    ) async {
-      await tester.binding.setSurfaceSize(const Size(1512, 982));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(_receiveHarness());
-      await tester.pump();
-      await tester.pump();
-      if (pool == 'Transparent') {
-        await tester.tap(find.text('Transparent'));
+    testWidgets(
+      'shares the selected $pool address, except on Linux',
+      (tester) async {
+        const channel = MethodChannel('dev.fluttercommunity.plus/share');
+        final messenger = tester.binding.defaultBinaryMessenger;
+        final shared = <Map<Object?, Object?>>[];
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          shared.add(call.arguments as Map<Object?, Object?>);
+          return '';
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        await tester.binding.setSurfaceSize(const Size(1512, 982));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(_receiveHarness());
+        await tester.pump();
+        await tester.pump();
+        if (pool == 'Transparent') {
+          await tester.tap(find.text('Transparent'));
+          await tester.pumpAndSettle();
+        }
+        final options = tester.getRect(
+          find.byKey(const ValueKey('receive_options')),
+        );
+        await _openRequestMenu(tester);
+        expect(find.text('About $pool address'), findsOneWidget);
+        final share = find.text('Share $pool address');
+        if (defaultTargetPlatform == TargetPlatform.linux) {
+          expect(share, findsNothing);
+          return;
+        }
+        await tester.tap(share);
         await tester.pumpAndSettle();
-      }
-      await _openRequestMenu(tester);
-      expect(find.text('Share $pool address'), findsOneWidget);
-      expect(find.text('About $pool address'), findsOneWidget);
-      await tester.tap(
-        find.byKey(const ValueKey('receive_share_address_button')),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.text(pool == 'Shielded' ? _shieldedAddress : _transparentAddress),
-        findsOneWidget,
-      );
 
-      final modal = find.byKey(const ValueKey('receive_full_address_modal'));
-      expect(
-        find.descendant(of: modal, matching: find.text('$pool address')),
-        findsOneWidget,
-      );
-      // Centered over the pane like the other Receive modals, not the window.
-      expect(
-        tester.getCenter(modal),
-        offsetMoreOrLessEquals(
-          tester.getCenter(find.byType(AppDesktopPane)),
-          epsilon: 1,
-        ),
-      );
-      final copied = <String>[];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async {
-          if (call.method == 'Clipboard.setData') {
-            copied.add((call.arguments as Map)['text'] as String);
-          }
-          return null;
-        },
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
-        ),
-      );
-      await tester.tap(find.byKey(const ValueKey('full_address_copy_button')));
-      await tester.pump();
-      expect(copied, [
-        pool == 'Shielded' ? _shieldedAddress : _transparentAddress,
-      ]);
-      await tester.pump(const Duration(seconds: 3));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('verify_address_close_button')),
-      );
-      await tester.pump();
-      expect(modal, findsNothing);
-    });
+        expect(shared, hasLength(1));
+        expect(
+          shared.single['text'],
+          pool == 'Shielded' ? _shieldedAddress : _transparentAddress,
+        );
+        // The system menu opens beside the options button.
+        expect(
+          shared.single['originX'],
+          moreOrLessEquals(options.left, epsilon: 0.1),
+        );
+        expect(
+          shared.single['originY'],
+          moreOrLessEquals(options.top, epsilon: 0.1),
+        );
+        expect(find.text('About $pool address'), findsNothing);
+      },
+      variant: const TargetPlatformVariant(<TargetPlatform>{
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      }),
+    );
 
     testWidgets('$pool options menu fits its labels clear of the trigger', (
       tester,

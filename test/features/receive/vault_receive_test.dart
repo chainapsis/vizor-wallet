@@ -493,9 +493,7 @@ void main() {
           find.byKey(const ValueKey('receive_share_address_button')),
         );
         await _settle(tester);
-        expect(find.text(address), findsOneWidget);
-        await tester.binding.handlePopRoute();
-        await _settle(tester);
+        expect(shared.last, address);
         await tester.tap(options);
         await _settle(tester);
         await tester.tap(find.byKey(const ValueKey('receive_request_button')));

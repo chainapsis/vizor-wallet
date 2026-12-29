@@ -2897,12 +2897,6 @@ abstract class AppLocalizations {
   /// **'Please wait'**
   String get commonPleaseWait;
 
-  /// Title of the modal that shows the full post-quantum address of the user's own account. Matches commonShieldedAddress and commonTransparentAddress.
-  ///
-  /// In en, this message translates to:
-  /// **'Post-quantum address'**
-  String get commonPostQuantumAddress;
-
   /// Subtitle under the Keystone connect, scan and select-account headings, asking the user to get their Keystone device ready. Shared by: keystone, migration.
   ///
   /// In en, this message translates to:
@@ -15284,7 +15278,7 @@ abstract class AppLocalizations {
   /// **'Couldn\'t share this address. Copy it instead.'**
   String get receiveShareFailed;
 
-  /// Receive overflow menu on desktop: opens the full address with a Copy button. Uses the selected address pool.
+  /// Receive overflow menu on macOS and Windows: opens the system share menu with the address. Uses the selected address pool.
   ///
   /// In en, this message translates to:
   /// **'Share {pool} address'**

@@ -50,7 +50,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
     this.scrollingHeader,
     this.onMobileOptions,
     this.onRequest,
-    this.onShowAddress,
+    this.onShare,
     required this.onAbout,
     super.key,
   }) : assert(
@@ -80,8 +80,8 @@ class PostQuantumReceiveContent extends StatelessWidget {
   final VoidCallback onCopy, onAbout;
   final VoidCallback? onRequest;
 
-  /// Desktop only: opens the full address from the options menu.
-  final VoidCallback? onShowAddress;
+  /// Desktop only: shares the address from the options menu. Null hides it.
+  final ValueChanged<BuildContext>? onShare;
   final ValueChanged<BuildContext>? onMobileOptions;
   final Widget? scrollingHeader;
   @override
@@ -285,7 +285,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
                 ? l.poolQuantumSafe
                 : l.poolTransparent,
             quantumSafe: quantumSafe,
-            onShowAddress: onShowAddress!,
+            onShare: onShare,
             onRequest: onRequest!,
             onAbout: onAbout,
           ),
@@ -552,13 +552,14 @@ class _ReceiveOptions extends StatefulWidget {
     required this.address,
     required this.poolName,
     required this.quantumSafe,
-    required this.onShowAddress,
+    required this.onShare,
     required this.onRequest,
     required this.onAbout,
   });
   final String address, poolName;
   final bool quantumSafe;
-  final VoidCallback onShowAddress, onRequest, onAbout;
+  final ValueChanged<BuildContext>? onShare;
+  final VoidCallback onRequest, onAbout;
   @override
   State<_ReceiveOptions> createState() => _OptionsState();
 }
@@ -615,16 +616,18 @@ class _OptionsState extends State<_ReceiveOptions> {
                 // 36px trigger, with the 8px gap on both sides when flipped.
                 anchorSpan: 36 + AppSpacing.xs * 2,
                 children: [
-                  AppContextMenuItem(
-                    key: const ValueKey('receive_share_address_button'),
-                    height: 32,
-                    iconName: AppIcons.share,
-                    label: context.l10n.receiveSharePoolAddress(
-                      widget.poolName,
+                  if (widget.onShare case final onShare?) ...[
+                    AppContextMenuItem(
+                      key: const ValueKey('receive_share_address_button'),
+                      height: 32,
+                      iconName: AppIcons.share,
+                      label: context.l10n.receiveSharePoolAddress(
+                        widget.poolName,
+                      ),
+                      onTap: () => _action(() => onShare(this.context)),
                     ),
-                    onTap: () => _action(widget.onShowAddress),
-                  ),
-                  const SizedBox(height: AppSpacing.xxs),
+                    const SizedBox(height: AppSpacing.xxs),
+                  ],
                   AppContextMenuItem(
                     key: const ValueKey('receive_request_button'),
                     height: 32,

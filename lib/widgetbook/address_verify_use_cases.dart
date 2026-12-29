@@ -67,18 +67,6 @@ Widget buildVerifyAddressKnownContactUseCase(BuildContext context) {
   );
 }
 
-/// Receive's full-address modal: the user's own address and account name.
-Widget buildReceiveFullAddressUseCase(BuildContext context) {
-  return const _AddressVerifyModalFrame(
-    child: VerifyAddressModal(
-      address: kAddressViewerShowcaseAddress,
-      variant: VerifyAddressModalVariant.ownAccount,
-      accountName: 'Account Name',
-      onClose: _noop,
-    ),
-  );
-}
-
 /// Desktop viewer with a mixed `O`/`0` address for glyph comparison.
 Widget buildVerifyAddressActionFooterUseCase(BuildContext context) {
   return const _AddressVerifyModalFrame(

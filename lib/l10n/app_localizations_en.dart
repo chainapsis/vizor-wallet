@@ -1688,9 +1688,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commonPleaseWait => 'Please wait';
 
   @override
-  String get commonPostQuantumAddress => 'Post-quantum address';
-
-  @override
   String get commonPrepareYourKeystoneWallet => 'Prepare your Keystone wallet';
 
   @override

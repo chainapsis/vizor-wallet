@@ -5581,11 +5581,6 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     builder: buildVerifyAddressKnownContactUseCase,
   ),
   FigmaCompareScenario(
-    id: 'receive-full-address',
-    description: 'Desktop full-address modal for the own receive address',
-    builder: buildReceiveFullAddressUseCase,
-  ),
-  FigmaCompareScenario(
     id: 'mobile-verify-address-action-footer',
     description:
         'Mobile full-address sheet: wrapping address with Copy address CTA',
