@@ -9,6 +9,7 @@ import 'package:zcash_wallet/app.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.dart';
+import 'package:zcash_wallet/src/core/theme/app_spacing.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_loading_icon.dart';
 import 'package:zcash_wallet/src/features/onboarding/unlock_screen.dart';
@@ -21,6 +22,16 @@ import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/windows_update_provider.dart';
 
 import 'fakes/fake_sync_notifier.dart';
+
+void _expectDownloadLayout(WidgetTester tester) {
+  final later = tester.getRect(find.widgetWithText(AppButton, 'Later'));
+  final notes = tester.getRect(find.widgetWithText(AppButton, 'What’s new'));
+  final download = tester.getRect(find.widgetWithText(AppButton, 'Download'));
+  expect(later.center.dy, download.center.dy);
+  expect(notes.center.dy, download.center.dy);
+  expect(notes.left - later.right, greaterThan(AppSpacing.xxs));
+  expect(download.left - notes.right, closeTo(AppSpacing.xxs, 0.01));
+}
 
 void main() {
   testWidgets(
@@ -70,12 +81,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     final notes = find.widgetWithText(AppButton, 'What’s new');
     final download = find.widgetWithText(AppButton, 'Download');
+    _expectDownloadLayout(tester);
+    final later = find.widgetWithText(AppButton, 'Later');
+    final laterPosition = tester.getTopLeft(later);
     expect(tester.widget<AppButton>(notes).onPressed, isNull);
     expect(find.byType(AppLoadingIcon), findsOneWidget);
     expect(tester.widget<AppButton>(download).onPressed, isNotNull);
     response.complete(null);
     await tester.pumpAndSettle();
     expect(notes, findsNothing);
+    expect(tester.getTopLeft(later), laterPosition);
     expect(find.byType(AppLoadingIcon), findsNothing);
     expect(tester.widget<AppButton>(download).onPressed, isNotNull);
   });
@@ -165,6 +180,9 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        if (status == WindowsUpdateStatus.available) {
+          _expectDownloadLayout(tester);
+        }
         await tester.tap(find.text('What’s new'));
         await tester.pumpAndSettle();
         expect(find.byType(ReleaseNotesDialog), findsOneWidget);

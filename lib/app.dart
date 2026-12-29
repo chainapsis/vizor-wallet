@@ -3196,6 +3196,8 @@ class _WindowsUpdatePrompt extends StatelessWidget {
     final isDark = AppTheme.of(context) == AppThemeData.dark;
     final l10n = context.l10n;
     final action = _primaryAction(l10n);
+    final isAvailable = state.status == WindowsUpdateStatus.available;
+    final notes = notesButton;
 
     return DefaultTextStyle.merge(
       style: const TextStyle(decoration: TextDecoration.none),
@@ -3266,11 +3268,11 @@ class _WindowsUpdatePrompt extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    if (notesButton case final button?)
+                    if (!isAvailable && notes != null)
                       Expanded(
                         child: Align(
                           alignment: Alignment.centerLeft,
-                          child: button,
+                          child: notes,
                         ),
                       ),
                     if (_canDismiss()) ...[
@@ -3284,6 +3286,7 @@ class _WindowsUpdatePrompt extends StatelessWidget {
                               : l10n.appUpdateLater,
                         ),
                       ),
+                      if (isAvailable) ...[const Spacer(), ?notes],
                       const SizedBox(width: AppSpacing.xxs),
                     ],
                     AppButton(
