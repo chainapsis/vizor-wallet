@@ -113,7 +113,7 @@ pub const EMPTY_MEMO: Memo = {
 /// gets its hash, which is all that the transaction's digest takes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Payload {
-    /// The 1,600 bytes on chain.
+    /// The full opaque payload published on chain.
     Full(
         #[serde(
             serialize_with = "serialize_payload",

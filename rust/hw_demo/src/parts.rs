@@ -98,7 +98,7 @@ const PARTS: &[Part] = &[
     Part {
         name: "Note encryption",
         real: true,
-        detail: "Every output goes on chain as an Ironwood note ciphertext, and wallets find their notes by trial decryption. The sender can recover each output, with a key derived from its rho, a working value. Each output's 1,600-byte payload is an ML-KEM-1024 ciphertext for a key that is thrown away, so nothing is post-quantum private yet. The 3 and 4 ZEC payments to Bob carry a text memo, and every other output has an empty one.",
+        detail: "Every output goes on chain as an Ironwood note ciphertext, and wallets find their notes by trial decryption. The sender can recover each output, with a key derived from its rho, a working value. Each 1,952-byte payload contains an ML-KEM-1024 ciphertext and random padding. The demo discards the key, so this does not provide post-quantum privacy. The 3 and 4 ZEC payments to Bob carry a text memo, and every other output has an empty one.",
     },
     Part {
         name: "Alice's wallet",

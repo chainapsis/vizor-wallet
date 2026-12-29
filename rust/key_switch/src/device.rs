@@ -487,7 +487,7 @@ mod tests {
     use super::*;
     use crate::tx::{Kind, OrchardBundle};
     use orchard::{
-        bundle::opaque_payloads::OpaquePayload,
+        bundle::opaque_payloads::{OpaquePayload, OPAQUE_PAYLOAD_LEN},
         keys::Scope,
         note::{RandomSeed, Rho},
         NoteVersion,
@@ -730,13 +730,14 @@ mod tests {
             })
         };
         for size in [2, 5, KEY_SWITCH_INPUTS] {
-            let payloads = (1..6).map(|byte| OpaquePayload::from_bytes(vec![byte; 1_600]).unwrap());
+            let payloads = (1..6)
+                .map(|byte| OpaquePayload::from_bytes(vec![byte; OPAQUE_PAYLOAD_LEN]).unwrap());
             let (tx, draft) = sample(profile, size, payloads.map(Payload::Full).collect());
             let sent = tx.with_payload_hashes();
             let outputs = tx.outputs().count();
             assert_eq!(
                 tx.encode().len() - sent.encode().len(),
-                outputs * (1_600 - 32)
+                outputs * (1_952 - 32)
             );
             assert_eq!(sighash(&sent, &draft), Ok(tx.sighash()));
             assert!(sighash(&tx, &draft).is_err());
