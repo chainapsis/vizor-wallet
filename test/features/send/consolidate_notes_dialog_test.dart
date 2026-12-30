@@ -148,8 +148,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(approved, isEmpty);
       expect(find.text('40 notes'), findsOneWidget);
-    expect(find.text('10 notes'), findsOneWidget);
-    expect(find.text('Estimated total fee'), findsOneWidget);
+      expect(find.text('10 notes'), findsOneWidget);
+      expect(find.text('Estimated total fee'), findsOneWidget);
       expect(find.textContaining('optional'), findsOneWidget);
       expect(find.text('0.0016 ZEC'), findsOneWidget);
       expect(find.text('Cancel'), findsOneWidget);
@@ -295,6 +295,9 @@ void main() {
         await tester.tap(review);
         await tester.pumpAndSettle();
         expect(find.text('Notes to combine'), findsOneWidget);
+        if (signer == HardwareSignerKind.vault) {
+          expect(find.text('View Vizor Vault signing request'), findsOneWidget);
+        }
         await tester.tap(find.byKey(const ValueKey('nu9_back_to_review')));
         await tester.pumpAndSettle();
         expect(releases, 1);

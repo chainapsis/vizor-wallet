@@ -656,7 +656,7 @@ class _ConsolidateNotesDialogState
           : l10n.sendConsolidateNu9LedgerIndex(1, _approvals!.length);
     }
     if (widget.hardwareSignerKind == HardwareSignerKind.vault) {
-      return l10n.sendConsolidateNu9VaultRequest;
+      return l10n.sendConsolidateNu9VaultReview;
     }
     return l10n.sendConsolidateAction;
   }
@@ -1521,7 +1521,7 @@ class _ConsolidateNotesDialogState
             style: guidance,
           ),
         ),
-        if (_isHardware) ...[
+        if (_isHardware && _approvals!.length > 1) ...[
           const SizedBox(height: AppSpacing.xs),
           Text(
             _isLedger
@@ -2049,6 +2049,7 @@ class _ConsolidateNotesDialogState
         child: MobileModalScaffold(
           title: title,
           titleMaxLines: _isNu9 ? 2 : 1,
+          constrainBody: _isNu9 && _stage == _DialogStage.intro,
           leading:
               _isNu9 &&
                   (_stage == _DialogStage.intro ||

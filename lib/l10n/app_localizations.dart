@@ -16056,6 +16056,12 @@ abstract class AppLocalizations {
   /// **'View Vizor Vault signing request'**
   String get sendConsolidateNu9VaultRequest;
 
+  /// Review the first Vizor Vault consolidation transaction before opening the signing request.
+  ///
+  /// In en, this message translates to:
+  /// **'Review Vizor Vault transaction'**
+  String get sendConsolidateNu9VaultReview;
+
   /// Review callout for the spendability of internal change.
   ///
   /// In en, this message translates to:

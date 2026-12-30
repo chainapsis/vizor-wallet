@@ -9694,6 +9694,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sendConsolidateNu9VaultRequest => 'Vizor Vault 서‍명 요‍청 보‍기';
 
   @override
+  String get sendConsolidateNu9VaultReview => 'Vizor Vault 거‍래 검‍토';
+
+  @override
   String sendConsolidateNu9Wait(int confirmations) {
     return '통‍합‍한 ZEC‍는 $confirmations‍회 확‍인 후 사‍용‍할 수 있‍어‍요.';
   }

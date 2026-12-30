@@ -12641,6 +12641,10 @@
   "@sendConsolidateNu9VaultRequest": {
     "description": "Opens the Vizor Vault signing request."
   },
+  "sendConsolidateNu9VaultReview": "Review Vizor Vault transaction",
+  "@sendConsolidateNu9VaultReview": {
+    "description": "Review the first Vizor Vault consolidation transaction before opening the signing request."
+  },
   "sendConsolidateNu9Wait": "Your combined ZEC becomes spendable after {confirmations} confirmations.",
   "@sendConsolidateNu9Wait": {
     "description": "Review callout for the spendability of internal change.",

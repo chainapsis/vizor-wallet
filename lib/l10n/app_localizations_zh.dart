@@ -9098,6 +9098,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendConsolidateNu9VaultRequest => '查看 Vizor Vault 签名请求';
 
   @override
+  String get sendConsolidateNu9VaultReview => '查看 Vizor Vault 交易';
+
+  @override
   String sendConsolidateNu9Wait(int confirmations) {
     return '合并的 ZEC 在获得 $confirmations 次确认后即可使用。';
   }

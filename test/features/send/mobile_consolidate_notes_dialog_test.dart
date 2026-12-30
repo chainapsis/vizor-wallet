@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/core/navigation/mobile_page.dart';
 import 'package:zcash_wallet/src/core/navigation/mobile_routes.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
+import 'package:zcash_wallet/src/core/l10n/locale_typography.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_sheet.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
@@ -28,66 +29,98 @@ import '../../support/app_test_fonts.dart';
 void main() {
   setUpAll(loadAppTestFonts);
 
-  testWidgets('optional NU9 review fits a small phone and Cancel does not sign', (tester) async {
-    tester.view.physicalSize = const Size(320, 640);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    ConsolidateNotesModalOutcome? outcome;
-    final service = NoteConsolidationService(
-      loadNu9Preparation: ({required accountUuid}) async => Nu9PreparationQuote(
-        status: rust_sync.NoteConsolidationStatus(
-          spendableNoteCount: 21, orchardSpendableNoteCount: 0, ironwoodSpendableNoteCount: 21,
-          txActionsCountMax: 32, targetNotesMax: 10, maxInputsPerBatch: 16,
-          batchesNeededCount: 1, notesToConsolidateCount: 12,
-          estimatedTotalFeeZatoshi: BigInt.from(60000), canConsolidate: true, poolName: 'ironwood',
-        ),
-        approvals: const ['only'],
-      ),
-      loadStatus: ({required accountUuid, requiredActionReduction}) => throw UnimplementedError(),
-      proposeBatch: ({required accountUuid, required sendFlowId, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) =>
-          throw UnimplementedError(),
-      executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) =>
-          throw UnimplementedError(),
-      loadOwnUnifiedAddress: ({required accountUuid}) => throw UnimplementedError(),
-      refreshAfterSend: () async {},
-    );
-    await tester.pumpWidget(
-      ProviderScope(
-        child: AppTheme(
-          data: AppThemeData.dark,
-          child: MaterialApp(
-            localizationsDelegates: appLocalizationsDelegates,
-            home: Scaffold(
-              body: Builder(
-                builder: (context) => AppButton(
-                  onPressed: () async {
-                    outcome = await showConsolidateNotesModal(
-                      context: context,
-                      accountUuid: 'acct-mobile',
-                      limitInfo: null,
-                      service: service,
-                      hardwareSignerKind: HardwareSignerKind.vault,
-                    );
-                  },
-                  child: const Text('Open'),
+  for (final locale in appSupportedLocales()) {
+    testWidgets(
+      'optional NU9 review fits a small phone and Cancel does not sign ($locale)',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        ConsolidateNotesModalOutcome? outcome;
+        final service = NoteConsolidationService(
+          loadNu9Preparation: ({required accountUuid}) async =>
+              Nu9PreparationQuote(
+                status: rust_sync.NoteConsolidationStatus(
+                  spendableNoteCount: 21,
+                  orchardSpendableNoteCount: 0,
+                  ironwoodSpendableNoteCount: 21,
+                  txActionsCountMax: 32,
+                  targetNotesMax: 10,
+                  maxInputsPerBatch: 16,
+                  batchesNeededCount: 1,
+                  notesToConsolidateCount: 12,
+                  estimatedTotalFeeZatoshi: BigInt.from(60000),
+                  canConsolidate: true,
+                  poolName: 'ironwood',
+                ),
+                approvals: const ['only'],
+              ),
+          loadStatus: ({required accountUuid, requiredActionReduction}) =>
+              throw UnimplementedError(),
+          proposeBatch: ({
+            required accountUuid,
+            required sendFlowId,
+            priorPendingOutputsCount = 0,
+            targetNotesMax,
+            nu9Approval,
+          }) => throw UnimplementedError(),
+          executeSoftwareBatch: ({
+            required accountUuid,
+            priorPendingOutputsCount = 0,
+            targetNotesMax,
+            nu9Approval,
+          }) => throw UnimplementedError(),
+          loadOwnUnifiedAddress: ({required accountUuid}) =>
+              throw UnimplementedError(),
+          refreshAfterSend: () async {},
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            child: AppTheme(
+              data: AppThemeData.dark,
+              child: MaterialApp(
+                locale: locale,
+                supportedLocales: appSupportedLocales(),
+                localizationsDelegates: appLocalizationsDelegates,
+                builder: (_, child) => LocaleTypography(child: child!),
+                home: Scaffold(
+                  body: Builder(
+                    builder: (context) => AppButton(
+                      onPressed: () async {
+                        outcome = await showConsolidateNotesModal(
+                          context: context,
+                          accountUuid: 'acct-mobile',
+                          limitInfo: null,
+                          service: service,
+                          hardwareSignerKind: HardwareSignerKind.vault,
+                        );
+                      },
+                      child: const Text('Open'),
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        if (locale.languageCode == 'en') {
+          expect(find.text('21 notes'), findsOneWidget);
+          expect(find.text('10 notes'), findsOneWidget);
+          expect(find.text('Estimated total fee'), findsOneWidget);
+          expect(find.text('Review Vizor Vault transaction'), findsOneWidget);
+        }
+        final review = find.byKey(const ValueKey('consolidate_confirm_button'));
+        final cancel = find.byKey(const ValueKey('consolidate_cancel_button'));
+        expect(review.hitTestable(), findsOneWidget);
+        expect(cancel.hitTestable(), findsOneWidget);
+        await tester.tap(cancel);
+        await tester.pumpAndSettle();
+        expect(outcome, ConsolidateNotesModalOutcome.cancelled);
+      },
     );
-    await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
-    expect(find.text('21 notes'), findsOneWidget);
-    expect(find.text('10 notes'), findsOneWidget);
-    expect(find.text('Estimated total fee'), findsOneWidget);
-    expect(find.text('View Vizor Vault signing request'), findsOneWidget);
-    await tester.ensureVisible(find.text('Cancel'));
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(outcome, ConsolidateNotesModalOutcome.cancelled);
-  });
+  }
 
   testWidgets(
     'showConsolidateNotesModal renders mobile sheet with mobile tokens and completes consolidation',

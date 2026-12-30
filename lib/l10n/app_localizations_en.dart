@@ -9944,6 +9944,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'View Vizor Vault signing request';
 
   @override
+  String get sendConsolidateNu9VaultReview => 'Review Vizor Vault transaction';
+
+  @override
   String sendConsolidateNu9Wait(int confirmations) {
     return 'Your combined ZEC becomes spendable after $confirmations confirmations.';
   }

@@ -2648,6 +2648,7 @@
   "sendConsolidateNu9Vault": "Vizor Vault로 거래 {count}건을 한 건씩 스캔하고 승인해 주세요.",
   "sendConsolidateNu9VaultHelp": "Vizor Vault에서 서명한 후 Vizor에서 서명을 스캔하면 거래가 전송돼요.",
   "sendConsolidateNu9VaultRequest": "Vizor Vault 서명 요청 보기",
+  "sendConsolidateNu9VaultReview": "Vizor Vault 거래 검토",
   "sendConsolidateNu9Wait": "통합한 ZEC는 {confirmations}회 확인 후 사용할 수 있어요.",
   "sendConsolidatePartialErrorGuidance": "완료된 거래는 유효하며 사용하기 전에 {confirmations}회 확인이 필요해요.",
   "sendConsolidatePartialErrorSummary": "오류가 발생하기 전에 {txCount}건의 거래로 노트 {notesCount}개를 통합했어요.",
