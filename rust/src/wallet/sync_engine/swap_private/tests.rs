@@ -2724,11 +2724,11 @@ fn a_round_is_due_for_queued_lookups_or_a_lagging_marker() {
     assert!(!due(&wallet));
 }
 
-/// Import just the Vault QR, discover a payment, then spend it in a private
-/// deposit. The compact QR must carry the registered input through redaction.
+/// A Vault QR can recover past payments and resume an already recorded deposit,
+/// but cannot issue new addresses. The compact QR still carries the old input.
 #[test]
-fn vault_reserves_recovers_and_signs_a_one_time_ivk_spend() {
-    isolated!(vault_reserves_recovers_and_signs_a_one_time_ivk_spend);
+fn vault_refuses_new_one_time_addresses_but_recovers_existing_swaps() {
+    isolated!(vault_refuses_new_one_time_addresses_but_recovers_existing_swaps);
     use crate::wallet::{keys, sync, vault};
     use vizor_vault_protocol::{signing_round::SigningRoundRequest, NetworkId};
     use zakura_one_time_ivk::KeyId;
@@ -2759,6 +2759,15 @@ fn vault_reserves_recovers_and_signs_a_one_time_ivk_spend() {
     let fvk = received.derive(ufvk.orchard().unwrap()).unwrap();
     chain.mine(2);
     wallet.scan(&chain);
+    // Even a pending seed walk cannot hold up an ordinary Vault quote.
+    wallet.db().enable_one_time_recovery(id).unwrap();
+    let readiness = crate::api::one_time_ivk::get_swap_account_readiness(
+        wallet.path.clone(),
+        "main".into(),
+        uuid.clone(),
+    )
+    .unwrap();
+    assert!(!readiness.seed_walk && !readiness.lookups && !readiness.awaiting_admission);
     // Manual history includes Vault even with the preference off.
     wallet
         .recover_with(&Service::at_tip(&chain), true, Duration::from_secs(45))
@@ -2772,23 +2781,50 @@ fn vault_reserves_recovers_and_signs_a_one_time_ivk_spend() {
     );
     enable_feature();
     wallet.settle(&Service::at_tip(&chain), 4);
-    let reserve = |incoming| {
-        crate::api::one_time_ivk::reserve_swap_address(
+    for incoming in [true, false] {
+        let error = crate::api::one_time_ivk::reserve_swap_address(
             wallet.path.clone(),
             "main".into(),
             uuid.clone(),
             incoming,
             chain.tip().into(),
         )
+        .err()
+        .expect("Vault cannot reserve a payout or refund address");
+        assert_eq!(
+            error.message,
+            "This account cannot use private swap addresses"
+        );
+    }
+
+    let draft = wallet
+        .db()
+        .prepare_receive_reservation(id, now(), chain.tip().into())
         .unwrap()
-    };
-    assert_eq!(reserve(true).reservation_index, Some(0));
-    let refund = reserve(false).refund_index.unwrap();
+        .unwrap();
+    assert!(crate::api::one_time_ivk::begin_receive_quote(
+        wallet.path.clone(),
+        "main".into(),
+        uuid.clone(),
+        draft.key_id().index(),
+        now() + 3600,
+    )
+    .is_err());
+
+    // Recreate a refund key issued by an earlier build in the wallet store.
+    let refund = wallet
+        .db()
+        .reserve_refund_key(id, chain.tip().into())
+        .unwrap()
+        .unwrap()
+        .key_id()
+        .index();
+    assert_eq!(refund, 0);
     let deposit = zcash_keys::address::Address::Transparent(
         transparent::address::TransparentAddress::PublicKeyHash([23; 20]),
     )
     .encode(&NETWORK);
-    crate::api::one_time_ivk::record_swap_refund_quote(
+    assert!(crate::api::one_time_ivk::record_swap_refund_quote(
         wallet.path.clone(),
         "main".into(),
         uuid.clone(),
@@ -2796,7 +2832,11 @@ fn vault_reserves_recovers_and_signs_a_one_time_ivk_spend() {
         deposit.clone(),
         now() + 3600,
     )
-    .unwrap();
+    .is_err());
+    wallet
+        .db()
+        .record_refund_operation(id, refund, &deposit, now() + 3600, now())
+        .unwrap();
     crate::api::sync::set_near_swap_privacy_enabled(false);
     chain.pay(&fvk, 2_000_000, true);
     chain.mine(12);

@@ -1045,7 +1045,7 @@ void main() {
     expect(tester.getBottomLeft(start).dy, lessThanOrEqualTo(844));
   });
 
-  testWidgets('Vault shows the swap privacy switch and ongoing check', (
+  testWidgets('Vault keeps history checks but cannot enable one-time swaps', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -1071,17 +1071,24 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    final toggle = find.byKey(
-      const ValueKey('mobile_settings_near_swap_privacy_toggle'),
+    await tester.scrollUntilVisible(
+      find.byKey(
+        const ValueKey('mobile_settings_near_swap_privacy_description'),
+      ),
+      200,
     );
-    await tester.scrollUntilVisible(toggle, 200);
-    expect(toggle, findsOneWidget);
-    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('mobile_settings_near_swap_privacy_toggle')),
+      findsNothing,
+    );
+    expect(find.text(testL10n.settingsNearSwapPrivacyHardware), findsOneWidget);
+    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsNothing);
     expect(
       find.text(testL10n.settingsNearSwapPrivacyCheckingPastSwaps),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(find.text(testL10n.settingsNearSwapPrivacyHardware), findsNothing);
+    await _openNearSwapPrivacyInfo(tester);
+    expect(_historyCheck, findsOneWidget);
   });
 
   for (final (name, accountState) in [
