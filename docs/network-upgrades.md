@@ -345,7 +345,7 @@ with at least one Ironwood group. These counts choose a candidate plan.
 For example, with a 16-input cap, 21 Ironwood notes can become 10
 in one transaction. For 26 notes the planner stops at 20 because reaching 10
 would cost an extra transaction. The planner leaves at least one eligible
-note outside the selected inputs and caps a review at 32 transactions.
+note untouched in each affected pool and caps a review at 32 transactions.
 
 Before offering that plan, `nu9_preparation/estimate.rs` simulates switching
 the old notes largest first, then repeats with the untouched notes and the
@@ -364,6 +364,14 @@ at least one switch must remain possible, the switch count must decrease,
 and the net value switched must not decrease. With well-funded notes,
 reducing 11 Ironwood and 11 Orchard notes to 10 and 11 saves a mixed
 switch but still needs two separate switches, so Home skips the offer.
+
+If the preferred plan fails, Home tries up to 32 other plans with the same
+number of transactions. It considers fewer inputs first, breaking ties by
+lower fees. Each candidate must reduce the estimated switch count and pass
+the same four checks. For example, with 26 Ironwood notes of 31,000 zatoshis
+each, combining seven leaves the first ten notes short of the fixed fee.
+Combining eight leaves 19 notes and passes all four checks. Signing uses
+only the reviewed plan and never searches for a replacement.
 
 Small tails may remain unswitched. The review shows only the actual NU8
 consolidation fees. Revisit the estimates, selection, one-time keys and

@@ -3102,6 +3102,29 @@ mod tests {
         }
 
         #[test]
+        fn nu9_retries_with_the_smallest_viable_batch_and_binds_its_inputs() {
+            let network = activate_nu8();
+            // Seven inputs leave 20 notes, but the largest ten only cover
+            // 489k of the fixed 500k fee. Eight inputs bring that to 519k.
+            let (_dir, path, account, _, _) =
+                seed_regtest_wallet(&[], &[31_000; 26], Some(HardwareSignerKind::Ledger));
+            let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
+                .unwrap()
+                .unwrap();
+            assert_eq!(status.target_notes_max, 19);
+            assert_eq!(status.notes_to_consolidate_count, 8);
+            assert_eq!(status.estimated_total_fee_zatoshi, 8_000);
+            assert_eq!(status.batches_needed_count, 1);
+            assert_eq!(tokens.len(), 1);
+            let built = propose_consolidation_batch_at_live_tip(
+                &path, network, &account, "fallback", 0, Some(19), Some(&tokens),
+                Some(regtest_network(15)),
+            ).unwrap();
+            assert_eq!((built.inputs_count, built.fee_zatoshi), (8, 8_000));
+            assert!(!built.needs_more_batches);
+        }
+
+        #[test]
         fn nu9_skips_a_reduction_that_only_helps_mixed_switches() {
             let network = activate_nu8();
             // Even with ample funds, 11 + 11 becoming 10 + 11 still

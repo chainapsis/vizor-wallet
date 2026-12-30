@@ -116,6 +116,10 @@ impl Estimates {
         Self([sdk, sdk_separate, fixed, fixed_separate])
     }
 
+    pub(super) fn can_reduce_switches(&self) -> bool {
+        self.0.iter().all(|projection| projection.switches > 1)
+    }
+
     pub(super) fn improves_on(&self, before: &Self) -> bool {
         self.0
             .iter()
