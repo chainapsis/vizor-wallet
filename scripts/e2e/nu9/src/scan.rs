@@ -6,7 +6,7 @@ use std::time::Duration;
 use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 use zcash_client_backend::{
     data_api::{
-        Account, AccountBirthday, InputSource, WalletWrite,
+        Account, AccountBirthday, InputSource, OutputLockStore, WalletWrite,
         chain::{ChainState, scan_cached_blocks},
         testing::TestCache,
         wallet::{ConfirmationsPolicy, input_selection::LockFilter},
@@ -19,14 +19,15 @@ use zcash_client_backend::{
             compact_tx_streamer_client::CompactTxStreamerClient,
         },
     },
-    wallet::ReceivedNote,
+    wallet::{LockOwner, OutputRef, ReceivedNote},
 };
 use zcash_client_sqlite::{
     AccountUuid, ReceivedNoteId, WalletDb, testing::BlockCache, util::SystemClock,
     wallet::init::init_wallet_db,
 };
-use zcash_protocol::consensus::{
-    BlockHeight, NetworkType, NetworkUpgrade, Parameters, TEST_NETWORK,
+use zcash_protocol::{
+    PoolType as NotePool, ShieldedPool,
+    consensus::{BlockHeight, NetworkType, NetworkUpgrade, Parameters, TEST_NETWORK},
 };
 pub const ACTIVATION: u32 = 4_795_153;
 pub const BIRTHDAY: u32 = 4_793_853;
@@ -188,6 +189,24 @@ impl Wallet {
             &[],
             LockFilter::Unfiltered,
         )?)
+    }
+
+    /// Leave these notes of `pool`, and no others, out of the next proposals. The locks only
+    /// exist in this freshly restored, in-memory wallet.
+    pub fn hide<'a>(
+        &mut self,
+        pool: ShieldedPool,
+        notes: impl Iterator<Item = &'a ReceivedNote<ReceivedNoteId, orchard::Note>>,
+    ) -> Result<()> {
+        let notes: Vec<_> = notes
+            .map(|n| OutputRef::new(*n.txid(), NotePool::Shielded(pool), n.output_index().into()))
+            .collect();
+        self.db.clear_locked_outputs(self.account)?;
+        let count = self
+            .db
+            .lock_outputs(&notes, LockOwner::new([1; 32]), u32::MAX.into())?;
+        ensure!(count == notes.len(), "Could not isolate the inputs");
+        Ok(())
     }
 
     pub fn received(&self, id: &str) -> Result<Vec<u64>> {

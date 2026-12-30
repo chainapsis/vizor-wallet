@@ -95,7 +95,7 @@ fn amounts(signed: &Signed, public: u64) -> Result<()> {
         .checked_sub(public)
         .and_then(|n| n.checked_sub(signed.fee))
         .context("Insufficient amount")?;
-    let expected = if signed.flow == "Sapling" {
+    let expected = if POOLS.iter().any(|(name, _)| *name == signed.flow) {
         vec![remaining]
     } else {
         vec![remaining / 2, remaining - remaining / 2]
@@ -186,7 +186,11 @@ pub async fn receipt(
             invariant("paid", received.len() == 1)?;
             received.extend(scan.restore(seed, SOURCE, height)?.received(&signed.id)?);
         }
-        invariant("two_outputs", received.len() == 2)?;
+        if POOLS.iter().any(|(name, _)| *name == signed.flow) {
+            invariant("one_output", received.len() == 1)?;
+        } else {
+            invariant("two_outputs", received.len() == 2)?;
+        }
         invariant("restored", received == signed.outputs)?;
     }
     if signed.flow == "Shield" {
@@ -212,7 +216,12 @@ pub async fn receipt(
         };
         let before = scan.restore(seed, sender, height - 1)?;
         let notes = before.received(&parent.id)?;
-        invariant("parent_pair", notes.len() == 2 && notes == parent.outputs)?;
+        // Shielding makes two notes and a key switch makes one.
+        let (name, count) = match signed.flow.as_str() {
+            "Unshield" => ("parent_pair", 2),
+            _ => ("parent_note", 1),
+        };
+        invariant(name, notes.len() == count && notes == parent.outputs)?;
         invariant("parent_value", notes.iter().sum::<u64>() == signed.input)?;
         let key = keys(seed, sender)?
             .payment_viewing_key()
@@ -225,8 +234,8 @@ pub async fn receipt(
             .collect();
         invariant(
             "payment_inputs",
-            expected.len() == 2
-                && expected[0] != expected[1]
+            expected.len() == count
+                && (count == 1 || expected[0] != expected[1])
                 && expected
                     .iter()
                     .all(|nf| ironwood.nullifiers().any(|spent| spent == nf)),
@@ -287,10 +296,14 @@ mod tests {
 
     #[test]
     fn switches_and_shielding_do_not_lose_change() {
-        for name in ["Orchard", "Ironwood", "Shield"] {
-            let mut signed = quote(name, 400_000, 120_000, &[140_000, 140_000]);
+        for (name, outputs) in [
+            ("Orchard", &[280_000][..]),
+            ("Ironwood", &[280_000]),
+            ("Shield", &[140_000, 140_000]),
+        ] {
+            let mut signed = quote(name, 400_000, 120_000, outputs);
             amounts(&signed, 0).unwrap();
-            signed.outputs[1] -= 1;
+            *signed.outputs.last_mut().unwrap() -= 1;
             assert!(amounts(&signed, 0).is_err());
         }
     }

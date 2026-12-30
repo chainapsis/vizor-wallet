@@ -207,11 +207,22 @@ class DevnetTests(unittest.TestCase):
             run["rows"][flow] = {"signed": receipt_row(flow)["signed"]}
             self.assertFalse(request_for(run, flow, "fixture")["broadcast"])
 
-    def test_only_payments_from_ironwood_notes_check_their_parent_pair(self):
-        self.assertEqual(
-            {flow for flow in FLOWS if "parent_pair" in expected(flow)},
-            {"Unshield", "SpendOrchard", "SpendIronwood"},
-        )
+    def test_only_payments_from_ironwood_notes_check_their_parent(self):
+        for key, flows in [
+            ("parent_pair", {"Unshield"}),
+            ("parent_note", {"SpendOrchard", "SpendIronwood"}),
+        ]:
+            self.assertEqual({flow for flow in FLOWS if key in expected(flow)}, flows)
+
+    def test_a_key_switch_makes_one_note_and_other_transfers_make_two(self):
+        for key, flows in [
+            ("one_output", {"Orchard", "Ironwood"}),
+            (
+                "two_outputs",
+                {"Shield", "Unshield", "SpendOrchard", "SpendIronwood"},
+            ),
+        ]:
+            self.assertEqual({flow for flow in FLOWS if key in expected(flow)}, flows)
 
     def test_every_required_invariant_gates_its_flow(self):
         for flow in FLOWS:
@@ -232,7 +243,7 @@ class DevnetTests(unittest.TestCase):
         del row["checks"]["unrelated"]
         html = render(run)
         self.assertIn(
-            'Both notes’ distinct spend identifiers appear in this payment.</span><span class="pill failed">failed',
+            'The note’s spend identifier appears in this payment.</span><span class="pill failed">failed',
             html,
         )
         self.assertIn(
@@ -240,7 +251,7 @@ class DevnetTests(unittest.TestCase):
             html,
         )
         self.assertIn(
-            'Their combined value funds this payment exactly.</span><span class="pill passed">passed',
+            'Its value funds this payment exactly.</span><span class="pill passed">passed',
             html,
         )
 

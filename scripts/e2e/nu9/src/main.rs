@@ -135,9 +135,9 @@ async fn run(request: Request) -> Result<()> {
             initial >= ACTIVATION && initial <= scan.tip(),
             "Invalid initial scan height"
         );
-        let source = scan.restore(&seed, SOURCE, initial)?;
+        let mut source = scan.restore(&seed, SOURCE, initial)?;
         for (name, pool) in POOLS {
-            let quote = operations::proposal(&seed, &source, pool)?;
+            let quote = operations::proposal(&seed, &mut source, pool)?;
             invariant(&format!("{name}_pair"), quote.terms().inputs().len() == 2)?;
             let expected = inputs::Inputs::load(&source, &scan.blocks, pool)?;
             invariant(
@@ -154,7 +154,7 @@ async fn run(request: Request) -> Result<()> {
     let (id, wallet, input, fee, outputs) =
         if let Some((_, pool)) = POOLS.into_iter().find(|(name, _)| *name == request.flow) {
             let mut wallet = scan.restore(&seed, SOURCE, scan.tip())?;
-            let proposal = operations::proposal(&seed, &wallet, pool)?;
+            let proposal = operations::proposal(&seed, &mut wallet, pool)?;
             let terms = proposal.terms();
             ensure!(
                 terms.inputs().len() == 2 && terms.value() == FUNDS,
@@ -166,7 +166,13 @@ async fn run(request: Request) -> Result<()> {
                 wallet,
                 terms.value(),
                 terms.fee(),
-                terms.outputs().to_vec(),
+                // The second output of a key switch is empty, and no wallet keeps it.
+                terms
+                    .outputs()
+                    .iter()
+                    .copied()
+                    .filter(|&v| v != 0)
+                    .collect(),
             )
         } else if let Some((_, receiver)) = switched::route(&request.flow) {
             let parent = switched::source(&request.flow, request.parent.as_ref())?;
