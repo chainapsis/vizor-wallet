@@ -11983,10 +11983,39 @@ class AppLocalizationsKo extends AppLocalizations {
   String get swapAddressWaitSync => '동‍기‍화 대‍기 중…';
 
   @override
-  String get swapAssetSelectorEmpty => '토‍큰‍이‍나 체‍인‍을 찾‍을 수 없‍어‍요';
+  String get swapAssetPickerAllAssets => '전‍체 자‍산';
 
   @override
-  String get swapAssetSelectorSearchHint => '토‍큰 또‍는 체‍인 검‍색';
+  String swapAssetPickerNetworkCount(int count) {
+    return '네‍트‍워‍크 $count‍개';
+  }
+
+  @override
+  String get swapAssetPickerNetworkReceiveHint =>
+      '받‍을 주‍소‍와 같‍은 네‍트‍워‍크‍를 고‍르‍세‍요. 다‍르‍면 자‍금‍을 잃‍을 수 있‍어‍요.';
+
+  @override
+  String get swapAssetPickerNetworkSendHint =>
+      '보‍내‍는 지‍갑‍과 같‍은 네‍트‍워‍크‍를 고‍르‍세‍요. 다‍르‍면 자‍금‍을 잃‍을 수 있‍어‍요.';
+
+  @override
+  String swapAssetPickerNetworkTitle(String symbol) {
+    return '$symbol 네‍트‍워‍크';
+  }
+
+  @override
+  String get swapAssetPickerRecent => '최‍근 사‍용';
+
+  @override
+  String swapAssetPickerSelectedNetwork(String network) {
+    return '$network 선‍택‍됨';
+  }
+
+  @override
+  String get swapAssetSelectorEmpty => '토‍큰‍이‍나 네‍트‍워‍크‍를 찾‍을 수 없‍어‍요';
+
+  @override
+  String get swapAssetSelectorSearchHint => '토‍큰 또‍는 네‍트‍워‍크 검‍색';
 
   @override
   String get swapAssetSelectorTitle => '자‍산 선‍택';

@@ -32,7 +32,7 @@ import '../../../swap/models/swap_models.dart';
 import '../../../swap/providers/swap_activity_store.dart'
     show swapActivityRecordsProvider;
 import '../../../swap/providers/swap_state_provider.dart';
-import '../../../swap/widgets/mobile/mobile_swap_asset_selector_modal.dart';
+import '../../../swap/widgets/swap_asset_picker_modal.dart';
 import '../../../swap/widgets/mobile/mobile_swap_slippage_stepper_modal.dart';
 import '../../models/pay_amount_input.dart';
 import '../../../swap/widgets/swap_confidential_ui.dart';
@@ -221,9 +221,8 @@ class _MobilePayScreenState extends ConsumerState<MobilePayScreen> {
               swapState.externalAsset.chainTicker,
             );
             final content = switch (surface) {
-              _PayModalSurface.assetSelector => MobileSwapAssetSelectorModal(
-                assets: swapState.supportedExternalAssets,
-                selected: swapState.externalAsset,
+              _PayModalSurface.assetSelector => SwapAssetPickerModal(
+                payMode: true,
                 onSelected: _handleAssetSelected,
                 onClose: _closePayModal,
               ),
@@ -418,6 +417,7 @@ class _MobilePayScreenState extends ConsumerState<MobilePayScreen> {
             bottom: false,
             child: Column(
               children: [
+                const SwapAssetPickerPreloader(),
                 if (_step == _MobilePayStep.amount)
                   const SizedBox(height: AppSpacing.s),
                 MobileTopNav.back(title: title, onBack: back),

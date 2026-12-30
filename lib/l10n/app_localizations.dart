@@ -19881,16 +19881,58 @@ abstract class AppLocalizations {
   /// **'Waiting for sync…'**
   String get swapAddressWaitSync;
 
+  /// Section header above the full token list in the swap asset picker, below the recently used tiles.
+  ///
+  /// In en, this message translates to:
+  /// **'All assets'**
+  String get swapAssetPickerAllAssets;
+
+  /// Second line of a token row in the swap asset picker, when the token is available on several networks.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 network} other{{count} networks}}'**
+  String swapAssetPickerNetworkCount(int count);
+
+  /// [security] Line above the network list in the swap asset picker when the user receives, or pays someone in, this token. Two lines at most.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the network the receiving address is on. Funds sent on another network may be lost.'**
+  String get swapAssetPickerNetworkReceiveHint;
+
+  /// [security] Line above the network list in the swap asset picker when the user sends this token from another wallet. Two lines at most.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the network you\'re sending from. Funds sent on another network may be lost.'**
+  String get swapAssetPickerNetworkSendHint;
+
+  /// Title of the network step of the swap asset picker. {symbol} is a token symbol such as USDC.
+  ///
+  /// In en, this message translates to:
+  /// **'{symbol} networks'**
+  String swapAssetPickerNetworkTitle(String symbol);
+
+  /// Section header above up to three recently swapped tokens in the swap asset picker, and the tag on the last used network. Keep it short.
+  ///
+  /// In en, this message translates to:
+  /// **'Recently used'**
+  String get swapAssetPickerRecent;
+
+  /// Second line of the current token's row in the swap asset picker. {network} is the chosen network, such as Base. About 24 characters fit.
+  ///
+  /// In en, this message translates to:
+  /// **'{network} selected'**
+  String swapAssetPickerSelectedNetwork(String network);
+
   /// Empty-state text in the swap asset picker when the search has no match.
   ///
   /// In en, this message translates to:
-  /// **'No tokens or chains found'**
+  /// **'No tokens or networks found'**
   String get swapAssetSelectorEmpty;
 
   /// Placeholder of the search field in the swap asset picker.
   ///
   /// In en, this message translates to:
-  /// **'Search token or chain'**
+  /// **'Search token or network'**
   String get swapAssetSelectorSearchHint;
 
   /// Title of the modal that lists assets to swap.

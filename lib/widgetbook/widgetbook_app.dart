@@ -39,6 +39,7 @@ import 'review_components_use_cases.dart';
 import 'screen_use_cases.dart';
 import 'send_review_status_use_cases.dart';
 import 'send_use_cases.dart';
+import 'swap_asset_picker_use_cases.dart';
 import 'swap_use_cases.dart';
 import 'text_field_use_cases.dart';
 import 'token_use_cases.dart';
@@ -1917,6 +1918,14 @@ class WidgetbookApp extends StatelessWidget {
                     WidgetbookUseCase(
                       name: 'Asset modal',
                       builder: buildSwapAssetModalUseCase,
+                    ),
+                    WidgetbookUseCase(
+                      name: 'Asset modal - Networks',
+                      builder: buildSwapAssetModalNetworksUseCase,
+                    ),
+                    WidgetbookUseCase(
+                      name: 'Asset modal - Loading',
+                      builder: buildSwapAssetModalLoadingUseCase,
                     ),
                     WidgetbookUseCase(
                       name: 'Asset modal - Empty',

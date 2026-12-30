@@ -36,7 +36,7 @@ import '../providers/swap_zec_staging_address_service.dart';
 import '../../address_scan/widgets/address_qr_scan_modal.dart';
 import '../../address_scan/widgets/address_scan_resolver.dart';
 import '../widgets/swap_address_edit_modal.dart';
-import '../widgets/swap_asset_selector_modal.dart';
+import '../widgets/swap_asset_picker_modal.dart';
 import '../widgets/swap_composer_panel.dart';
 import '../widgets/swap_confidential_ui.dart';
 import '../widgets/swap_near_intents_attribution.dart';
@@ -405,21 +405,20 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                     },
                   ),
                 ),
+                const SwapAssetPickerPreloader(),
                 if (_swapModal != null)
                   AppPaneModalOverlay(
                     onDismiss: _closeSwapModal,
                     child: Material(
                       type: MaterialType.transparency,
                       child: switch (_swapModal!) {
-                        _SwapModalSurface.assetSelector =>
-                          SwapAssetSelectorModal(
-                            assets: swapState.supportedExternalAssets,
-                            selected: swapState.externalAsset,
-                            onSelected: (asset) {
-                              swapNotifier.selectExternalAsset(asset);
-                              _closeSwapModal();
-                            },
-                          ),
+                        _SwapModalSurface.assetSelector => SwapAssetPickerModal(
+                          onSelected: (asset) {
+                            swapNotifier.selectExternalAsset(asset);
+                            _closeSwapModal();
+                          },
+                          onClose: _closeSwapModal,
+                        ),
                         _SwapModalSurface.addressEditor => SwapAddressEditModal(
                           state: swapState,
                           contacts:

@@ -4644,7 +4644,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('USDC networks'), findsNothing);
+    final usdcGroup = find.byKey(const ValueKey('swap_asset_group_USDC'));
+    expect(
+      find.descendant(of: usdcGroup, matching: find.text('Base selected')),
+      findsOneWidget,
+    );
+    await tester.tap(usdcGroup);
+    await tester.pumpAndSettle();
+
+    expect(find.text('USDC networks'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('swap_asset_row_usdc')),
@@ -4663,6 +4671,14 @@ void main() {
     );
     expect(find.text('USD Coin'), findsNothing);
     expect(find.text('Ethereum USDC'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('swap_asset_row_usdc')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('swap_external_asset_menu')),
+      findsNothing,
+    );
+    expect(sessionStore.savedPreferences?.externalAsset, SwapAsset.usdc);
   });
 
   for (final savedSymbol in ['FUTURE', 'FUTURE_(DEPRECATED)']) {
@@ -5129,6 +5145,92 @@ void main() {
     expect(find.text('BTC'), findsWidgets);
   });
 
+  testWidgets('swap asset selector offers the pairs of past swaps', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    SwapAsset live(String symbol, String chain) => SwapAsset.live(
+      assetId: '$symbol-$chain',
+      symbol: symbol,
+      blockchain: chain,
+      decimals: 6,
+    );
+    final tronUsdt = live('USDT', 'tron');
+    final arbUsdc = live('USDC', 'arb');
+    SwapIntent intent(SwapAsset asset, String account) => SwapIntent(
+      id: '${asset.identityKey}-$account',
+      pair: 'ZEC -> ${asset.symbol}',
+      sellAmount: '1 ZEC',
+      receiveEstimate: '1 ${asset.symbol}',
+      provider: 'NEAR Intents',
+      status: SwapIntentStatus.complete,
+      nextAction: '',
+      direction: SwapDirection.zecToExternal,
+      externalAsset: asset,
+      accountUuid: account,
+      createdAt: DateTime(2026, 12),
+    );
+
+    await tester.pumpWidget(
+      _routerHarness(
+        GoRouter(
+          initialLocation: '/swap',
+          routes: [_swapRoute(), _swapActivityRoute()],
+        ),
+        swapProvider: _FakeSwapProvider(
+          supportedAssets: [SwapAsset.usdc, arbUsdc, tronUsdt],
+        ),
+        sessionStore: _FakeSwapPersistenceStore(
+          initialIntents: [
+            intent(tronUsdt, 'account-1'),
+            intent(arbUsdc, 'account-2'),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Real time for the logo files to load behind the composer.
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.tap(
+      find.byKey(const ValueKey('swap_external_asset_selector')).first,
+    );
+
+    // The first frame is complete: nothing fills in or moves afterwards.
+    await tester.pump();
+    final menu = find.byKey(const ValueKey('swap_external_asset_menu'));
+    final logos = tester.widgetList<RawImage>(
+      find.descendant(of: menu, matching: find.byType(RawImage)),
+    );
+    expect(logos, isNotEmpty);
+    expect(logos.where((logo) => logo.image == null), isEmpty);
+    expect(
+      find.byKey(const ValueKey('swap_asset_recent_USDT-tron')),
+      findsOneWidget,
+    );
+    await tester.pumpAndSettle();
+
+    // Another account's swaps stay with that account.
+    expect(
+      find.byKey(const ValueKey('swap_asset_recent_USDC-arb')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const ValueKey('swap_asset_recent_USDT-tron')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('swap_external_asset_menu')),
+      findsNothing,
+    );
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SwapScreen)),
+    );
+    expect(container.read(swapStateProvider).externalAsset, tronUsdt);
+  });
+
   testWidgets('swap asset selector follows the live provider token list', (
     tester,
   ) async {
@@ -5163,7 +5265,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('No tokens or chains found'), findsOneWidget);
+    expect(find.text('No tokens or networks found'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('swap_asset_search_clear_button')),
       findsOneWidget,
@@ -5182,7 +5284,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('No tokens or chains found'), findsNothing);
+    expect(find.text('No tokens or networks found'), findsNothing);
     expect(find.byKey(const ValueKey('swap_asset_row_usdc')), findsOneWidget);
     expect(find.byKey(const ValueKey('swap_asset_row_near')), findsOneWidget);
   });
@@ -5245,22 +5347,14 @@ void main() {
       findsOneWidget,
     );
     expect(assetScrollbar.thickness, 6);
-    expect(assetScrollbar.mainAxisMargin, 3);
-    expect(assetScrollbar.crossAxisMargin, 3);
-    final assetListGutter = tester.widget<Padding>(
-      find.byKey(const ValueKey('swap_asset_selector_list_gutter')),
-    );
-    expect(
-      assetListGutter.padding,
-      const EdgeInsets.only(right: AppSpacing.sm),
-    );
+    expect(assetScrollbar.crossAxisMargin, 5);
     final assetMenuWidth = tester
         .getSize(find.byKey(const ValueKey('swap_external_asset_menu')))
         .width;
     final usdcRowWidth = tester
         .getSize(find.byKey(const ValueKey('swap_asset_row_usdc')))
         .width;
-    expect(usdcRowWidth, assetMenuWidth - 48);
+    expect(usdcRowWidth, assetMenuWidth - AppSpacing.sm * 2);
 
     await tester.tapAt(const Offset(1200, 64));
     await tester.pumpAndSettle();
@@ -5942,8 +6036,49 @@ void main() {
         find.textContaining('Swap tokens could not be loaded'),
         findsNothing,
       );
+
+      await tester.tap(
+        find.byKey(const ValueKey('swap_external_asset_selector')).first,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('swap_asset_picker_skeleton')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('swap_asset_row_btc')), findsOneWidget);
     },
   );
+
+  testWidgets('the asset selector shows no tokens until the list arrives', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    final swapProvider = _DeferredSupportedAssetsSwapProvider();
+    await tester.pumpWidget(
+      _routerHarness(
+        GoRouter(
+          initialLocation: '/swap',
+          routes: [_swapRoute(), _swapActivityRoute()],
+        ),
+        swapProvider: swapProvider,
+        seedSwapActivityFixtures: false,
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(
+      find.byKey(const ValueKey('swap_external_asset_selector')).first,
+    );
+    await tester.pump();
+    final skeleton = find.byKey(const ValueKey('swap_asset_picker_skeleton'));
+    final btc = find.byKey(const ValueKey('swap_asset_row_btc'));
+    expect(skeleton, findsOneWidget);
+    expect(btc, findsNothing);
+
+    swapProvider.completeSupportedAssets(swapExternalAssets);
+    await tester.pumpAndSettle();
+    expect(skeleton, findsNothing);
+    expect(btc, findsOneWidget);
+  });
 
   testWidgets('the first price load shows skeletons only for unknown values', (
     tester,

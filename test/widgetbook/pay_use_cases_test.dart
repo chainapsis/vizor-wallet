@@ -12,7 +12,7 @@ import 'package:zcash_wallet/src/features/pay/widgets/pay_review_step.dart';
 import 'package:zcash_wallet/src/features/pay/widgets/pay_wizard_page.dart';
 import 'package:zcash_wallet/src/features/swap/models/swap_activity_status_mapper.dart';
 import 'package:zcash_wallet/src/features/swap/widgets/pay_activity_status_content.dart';
-import 'package:zcash_wallet/src/features/swap/widgets/swap_asset_selector_modal.dart';
+import 'package:zcash_wallet/src/features/swap/widgets/swap_asset_picker.dart';
 import 'package:zcash_wallet/widgetbook/pay_use_cases.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
@@ -117,12 +117,12 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byType(PayAmountStep), findsOneWidget);
     expect(find.byType(AppPaneModalOverlay), findsOneWidget);
-    expect(find.byType(SwapAssetSelectorModal), findsOneWidget);
+    expect(find.byType(SwapAssetPicker), findsOneWidget);
     expect(find.text('Select asset'), findsOneWidget);
-    expect(find.text('Search token or chain'), findsOneWidget);
+    expect(find.text('Search token or network'), findsOneWidget);
     expect(
       tester.getSize(find.byKey(const ValueKey('swap_external_asset_menu'))),
-      const Size(312, 440),
+      const Size(360, 540),
     );
   });
 

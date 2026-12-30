@@ -37,7 +37,7 @@ import '../../swap/screens/swap_review_screen.dart'
         swapReviewFiatTextForAsset,
         swapReviewQuoteExceedsAvailableZec,
         swapReviewWaitLabel;
-import '../../swap/widgets/swap_asset_selector_modal.dart';
+import '../../swap/widgets/swap_asset_picker_modal.dart';
 import '../../swap/widgets/swap_confidential_ui.dart';
 import '../../swap/widgets/swap_slippage_modal.dart';
 import '../../swap/widgets/near_intents_service_notice_host.dart';
@@ -597,15 +597,15 @@ class _PayScreenState extends ConsumerState<PayScreen> {
                           ),
                 },
               ),
+              const SwapAssetPickerPreloader(),
               if (_payModal != null)
                 AppPaneModalOverlay(
                   onDismiss: _closePayModal,
                   child: Material(
                     type: MaterialType.transparency,
                     child: switch (_payModal!) {
-                      _PayModalSurface.assetSelector => SwapAssetSelectorModal(
-                        assets: swapState.supportedExternalAssets,
-                        selected: swapState.externalAsset,
+                      _PayModalSurface.assetSelector => SwapAssetPickerModal(
+                        payMode: true,
                         onSelected: (asset) {
                           ref
                               .read(swapStateProvider.notifier)
@@ -615,6 +615,7 @@ class _PayScreenState extends ConsumerState<PayScreen> {
                               );
                           _closePayModal();
                         },
+                        onClose: _closePayModal,
                       ),
                       _PayModalSurface.addressScanner => AddressQrScanModal(
                         resolve: addressScanResolver(

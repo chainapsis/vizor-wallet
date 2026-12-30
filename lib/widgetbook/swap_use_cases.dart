@@ -26,7 +26,6 @@ import '../src/features/swap/models/swap_models.dart';
 import '../src/features/address_scan/widgets/address_qr_scan_modal.dart';
 import '../src/features/address_scan/widgets/mobile_address_scan_card.dart';
 import '../src/features/swap/widgets/swap_address_edit_modal.dart';
-import '../src/features/swap/widgets/swap_asset_selector_modal.dart';
 import '../src/features/swap/widgets/swap_composer_panel.dart';
 import '../src/features/swap/widgets/swap_quote_error_text.dart';
 import '../src/features/swap/widgets/swap_deposit_tokens_page_content.dart';
@@ -332,26 +331,9 @@ Widget buildSwapSlippageModalInvalidUseCase(BuildContext context) {
   );
 }
 
-Widget buildSwapAssetModalUseCase(BuildContext context) {
-  return _SwapPageModalFrame(
-    child: SwapAssetSelectorModal(
-      assets: _figmaAssetModalAssets,
-      selected: _figmaUsdc,
-      onSelected: (_) {},
-    ),
-  );
-}
-
-Widget buildSwapAssetModalEmptyUseCase(BuildContext context) {
-  return _SwapPageModalFrame(
-    child: SwapAssetSelectorModal(
-      assets: _figmaAssetModalAssets,
-      selected: _figmaUsdc,
-      initialQuery: 'Value',
-      onSelected: (_) {},
-    ),
-  );
-}
+/// The Swap page behind a modal, for previews kept in other files.
+Widget buildSwapPageModalFrame(Widget child) =>
+    _SwapPageModalFrame(child: child);
 
 Widget buildSwapReviewDefaultUseCase(BuildContext context) {
   return _SwapReviewPageFrame(
@@ -912,18 +894,6 @@ final _figmaShit = SwapAsset.live(
   blockchain: 'sol',
   decimals: 6,
 );
-
-final _figmaAssetModalAssets = <SwapAsset>[
-  _figmaUsdc,
-  SwapAsset.eth,
-  SwapAsset.usdc,
-  SwapAsset.usdt,
-  SwapAsset.dai,
-  SwapAsset.wbtc,
-  SwapAsset.near,
-  SwapAsset.btc,
-  SwapAsset.sol,
-];
 
 final _figmaExternalToZecAddressPlan = SwapAddressPlan.fromUserInput(
   direction: SwapDirection.externalToZec,

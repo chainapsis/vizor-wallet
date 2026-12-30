@@ -30,7 +30,9 @@ class SwapAsset {
       symbol: displaySymbol,
       displayName: _tokenDisplayName(displaySymbol),
       chainTicker: chainTicker,
-      chainLabel: swapChainDisplayName(chainTicker),
+      chainLabel:
+          _hyperliquidLabel(chainTicker, assetId) ??
+          swapChainDisplayName(chainTicker),
       decimals: decimals,
       assetId: assetId,
     );
@@ -148,6 +150,14 @@ class SwapAsset {
   final int decimals;
   final String? assetId;
   final String? _railLabel;
+
+  /// What a search for this asset's network looks in: the shown name and the
+  /// others that people know it by.
+  String get chainSearchText => switch ((chainTicker, chainLabel)) {
+    ('hypercore', _hyperEvm) => '$chainLabel Hyperliquid',
+    ('hypercore', _) => '$chainLabel HyperCore',
+    _ => chainLabel,
+  };
 
   String get railLabel => _railLabel ?? '$chainLabel $symbol';
 
@@ -305,9 +315,11 @@ class SwapAsset {
           ? value['displayName'] as String
           : _tokenDisplayName(symbol),
       chainTicker: _normalizeKey(chainTicker),
-      chainLabel: value['chainLabel'] is String
-          ? value['chainLabel'] as String
-          : swapChainDisplayName(chainTicker),
+      chainLabel:
+          _hyperliquidLabel(chainTicker, value['assetId']) ??
+          (value['chainLabel'] is String
+              ? value['chainLabel'] as String
+              : swapChainDisplayName(chainTicker)),
       decimals: decimals,
       assetId: value['assetId'] is String ? value['assetId'] as String : null,
       railLabel: value['railLabel'] is String
@@ -380,6 +392,9 @@ const swapExternalAssets = <SwapAsset>[
   SwapAsset.doge,
 ];
 
+/// [assets] without duplicates, in the order the asset picker lists them: the
+/// most widely held tokens first and the rest by symbol, each token starting
+/// with its own network and then the most used ones.
 List<SwapAsset> sortSwapAssetsForSelection(Iterable<SwapAsset> assets) {
   final indexed = <_IndexedSwapAsset>[];
   final seen = <String>{};
@@ -407,12 +422,6 @@ int _compareIndexedSwapAssetForSelection(
 ) {
   final leftAsset = left.asset;
   final rightAsset = right.asset;
-  final routeRank = _compareInt(
-    _swapAssetRoutePriority(leftAsset),
-    _swapAssetRoutePriority(rightAsset),
-  );
-  if (routeRank != 0) return routeRank;
-
   final symbolRank = _compareInt(
     _swapAssetSymbolPriority(leftAsset.symbol),
     _swapAssetSymbolPriority(rightAsset.symbol),
@@ -424,11 +433,24 @@ int _compareIndexedSwapAssetForSelection(
   ).compareTo(_swapAssetSortKey(rightAsset.symbol));
   if (symbol != 0) return symbol;
 
+  final homeRank = _compareInt(
+    _isHomeNetwork(leftAsset) ? 0 : 1,
+    _isHomeNetwork(rightAsset) ? 0 : 1,
+  );
+  if (homeRank != 0) return homeRank;
+
   final chainRank = _compareInt(
     _swapAssetChainPriority(leftAsset.chainTicker),
     _swapAssetChainPriority(rightAsset.chainTicker),
   );
   if (chainRank != 0) return chainRank;
+
+  // The exchange before the EVM chain that shares its ticker.
+  final evmRank = _compareInt(
+    leftAsset.chainLabel == _hyperEvm ? 1 : 0,
+    rightAsset.chainLabel == _hyperEvm ? 1 : 0,
+  );
+  if (evmRank != 0) return evmRank;
 
   final chain = leftAsset.chainLabel.compareTo(rightAsset.chainLabel);
   if (chain != 0) return chain;
@@ -441,82 +463,101 @@ int _compareIndexedSwapAssetForSelection(
   return _compareInt(left.order, right.order);
 }
 
-int _swapAssetRoutePriority(SwapAsset asset) {
-  final key =
-      '${_swapAssetSortKey(asset.symbol)}:${_swapAssetSortKey(asset.chainTicker)}';
-  const priority = <String>[
-    'usdc:eth',
-    'btc:btc',
-    'eth:eth',
-    'sol:sol',
-    'usdt:eth',
-    'near:near',
-    'usdc:base',
-    'usdc:arb',
-    'usdc:sol',
-    'usdt:sol',
-    'usdt:bsc',
-    'usdt:tron',
-    'usdc:sui',
-    'dai:eth',
-    'wbtc:eth',
-    'cbbtc:base',
-    'weth:eth',
-    'doge:doge',
-  ];
-  final index = priority.indexOf(key);
-  return index == -1 ? 1000 : index;
+/// The logos of the tokens and networks that lead the list, known before the
+/// provider's list arrives.
+List<String> get swapMajorLogoAssets => [
+  for (final symbol in _majorSymbols) _tokenIconAssetPath(symbol),
+  for (final chain in _majorChains)
+    _chainIconAssetPath(_normalizeIconKey(chain)),
+];
+
+/// Whether [asset] is on the network it comes from, as BTC is on Bitcoin.
+bool _isHomeNetwork(SwapAsset asset) {
+  final symbol = _swapAssetSortKey(asset.symbol);
+  return _swapAssetSortKey(asset.chainTicker) ==
+      switch (symbol) {
+        'bnb' => 'bsc',
+        'strk' => 'starknet',
+        'trx' => 'tron',
+        _ => symbol,
+      };
 }
+
+/// Tokens listed ahead of the rest, in this order.
+const _majorSymbols = <String>[
+  'usdc',
+  'usdt',
+  'btc',
+  'eth',
+  'sol',
+  'bnb',
+  'xrp',
+  'trx',
+  'doge',
+  'near',
+  'ada',
+  'sui',
+  'avax',
+  'link',
+  'ltc',
+  'bch',
+  'xlm',
+  'gram',
+  'dai',
+  'usd1',
+  'usde',
+  'usdt0',
+  'wbtc',
+  'cbbtc',
+  'weth',
+  'wsteth',
+  'aave',
+  'uni',
+  'pol',
+  'arb',
+  'op',
+  'apt',
+  'strk',
+  'dash',
+  'zec',
+  'pepe',
+  'shib',
+];
 
 int _swapAssetSymbolPriority(String symbol) {
   final key = _swapAssetSortKey(symbol);
-  const priority = <String>[
-    'usdc',
-    'usdt',
-    'btc',
-    'eth',
-    'sol',
-    'near',
-    'weth',
-    'wbtc',
-    'cbbtc',
-    'xbtc',
-    'bnb',
-    'doge',
-    'xrp',
-    'dai',
-    'usdt0',
-    'susdc',
-    'xdai',
-  ];
-  final index = priority.indexOf(key);
+  final index = _majorSymbols.indexOf(key);
   return index == -1 ? 1000 : index;
 }
 
+/// Networks listed ahead of the rest, in this order.
+const _majorChains = <String>[
+  'eth',
+  'tron',
+  'base',
+  'arb',
+  'sol',
+  'bsc',
+  'pol',
+  'op',
+  'avax',
+  'near',
+  'hypercore',
+  'sui',
+  'aptos',
+  'ton',
+  'gnosis',
+  'stellar',
+  'xlayer',
+  'plasma',
+  'monad',
+  'bera',
+  'scroll',
+];
+
 int _swapAssetChainPriority(String chainTicker) {
   final key = _swapAssetSortKey(chainTicker);
-  const priority = <String>[
-    'eth',
-    'base',
-    'arb',
-    'sol',
-    'near',
-    'btc',
-    'bsc',
-    'tron',
-    'sui',
-    'aptos',
-    'op',
-    'avax',
-    'gnosis',
-    'pol',
-    'ton',
-    'stellar',
-    'xlayer',
-    'plasma',
-    'zec',
-  ];
-  final index = priority.indexOf(key);
+  final index = _majorChains.indexOf(key);
   return index == -1 ? 1000 : index;
 }
 
@@ -604,6 +645,20 @@ String _tokenDisplayName(String symbol) {
     'doge' => 'Dogecoin',
     _ => symbol,
   };
+}
+
+const _hyperEvm = 'HyperEVM';
+
+/// Hyperliquid keeps two ledgers: the exchange's own (HyperCore, shown under
+/// the name people know, Hyperliquid) and an EVM chain (HyperEVM). The provider
+/// lists assets of both under `hypercore`, and only the id tells them apart: an
+/// ERC-20 contract exists on HyperEVM alone. The ticker stays the provider's,
+/// as do the 0x address rules it selects. Null for every other chain.
+String? _hyperliquidLabel(String chainTicker, Object? assetId) {
+  if (_normalizeKey(chainTicker) != 'hypercore') return null;
+  return assetId is String && assetId.contains(':erc20:')
+      ? _hyperEvm
+      : swapChainDisplayName('hypercore');
 }
 
 /// Chains with an address book network take its label, as for
