@@ -300,7 +300,7 @@ fn plan_move(
     let vault = limits.hardware_signer == Some(HardwareSignerKind::Vault);
     let most = (limits.backend.total_shielded_actions_count_max() as usize)
         .min(crossing.proving_cap().unwrap_or(usize::MAX));
-    plan_batches(&values, most, marginal_fee, |offset, values| {
+    plan_batches(crossing, &values, most, marginal_fee, |offset, values| {
         let batch = batch_of(network, crossing, target, values)?;
         if batch.received_zatoshi() <= marginal_fee {
             return Ok(Some(batch));
@@ -321,9 +321,22 @@ fn plan_move(
     })
 }
 
-/// Without the notes worth no more than the fee they would add.
-fn worth_moving(values: &[u64], marginal_fee: u64) -> &[u64] {
-    &values[..values.partition_point(|value| *value > marginal_fee)]
+/// The first two Orchard spends replace already-paid actions. Every
+/// additional spend must increase what arrives in Ironwood.
+fn worth_moving(crossing: PoolCrossing, values: &[u64], marginal_fee: u64) -> &[u64] {
+    let profitable = values.partition_point(|value| *value > marginal_fee);
+    let count = match crossing {
+        PoolCrossing::OrchardToIronwood => {
+            let padded = values
+                .iter()
+                .take(MIN_ACTIONS)
+                .take_while(|&&v| v > 0)
+                .count();
+            profitable.max(padded)
+        }
+        PoolCrossing::SaplingToIronwood => profitable,
+    };
+    &values[..count]
 }
 
 fn batch_of(
@@ -345,6 +358,7 @@ fn batch_of(
 /// Splits `values`, which run largest first so that an interrupted move has
 /// moved the most value, into batches of at most `notes_per_batch`.
 fn plan_batches(
+    crossing: PoolCrossing,
     values: &[u64],
     notes_per_batch: usize,
     marginal_fee: u64,
@@ -352,9 +366,8 @@ fn plan_batches(
 ) -> Result<Vec<PoolMigrationBatch>, String> {
     let mut batches = Vec::new();
     let mut offset = 0;
-    let values = worth_moving(values, marginal_fee);
     while offset < values.len() {
-        let remaining = &values[offset..];
+        let remaining = worth_moving(crossing, &values[offset..], marginal_fee);
         let mut next = None;
         for count in (1..=notes_per_batch.min(remaining.len())).rev() {
             if let Some(batch) = fitting_batch(offset, &remaining[..count])? {

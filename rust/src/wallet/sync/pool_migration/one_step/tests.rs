@@ -346,7 +346,7 @@ fn batch(input_zatoshi: u64, note_count: u32) -> PoolMigrationBatch {
 #[test]
 fn batches_take_the_largest_notes_and_leave_what_is_not_worth_its_fee() {
     let plan = |values: &[u64], per_batch| {
-        plan_batches(values, per_batch, 1_000, |_, values| {
+        plan_batches(CROSSING, values, per_batch, 1_000, |_, values| {
             Ok(Some(batch(values.iter().sum(), values.len() as u32)))
         })
         .unwrap()
@@ -372,6 +372,47 @@ fn batches_take_the_largest_notes_and_leave_what_is_not_worth_its_fee() {
     };
     assert_eq!(counts(24), vec![24, 1]);
     assert_eq!(counts(8), vec![8, 8, 8, 1]);
+}
+
+#[test]
+fn orchard_prices_each_batch_from_its_own_padded_actions() {
+    let plan = |values: &[u64]| {
+        plan_batches(
+            PoolCrossing::OrchardToIronwood,
+            values,
+            3,
+            1_000,
+            |_, values| Ok(Some(batch(values.iter().sum(), values.len() as u32))),
+        )
+        .unwrap()
+    };
+    for extra in [0, 1, 999, 1_000, 1_001, 5_000, 5_001] {
+        let second = [10_000, extra];
+        assert_eq!(
+            plan(&second),
+            [batch(10_000 + extra, if extra > 0 { 2 } else { 1 })]
+        );
+        let third = [10_000, 10_000, extra];
+        let expected = if extra > 1_000 {
+            batch(20_000 + extra, 3)
+        } else {
+            batch(20_000, 2)
+        };
+        assert_eq!(plan(&third), [expected]);
+        let mut split = vec![20_000; 3];
+        split.extend(second);
+        assert_eq!(
+            plan(&split),
+            [vec![batch(60_000, 3)], plan(&second)].concat()
+        );
+    }
+    // Net output must still be strictly greater than the current marginal fee.
+    assert!(plan(&[4_000, 1_000]).is_empty());
+    assert_eq!(plan(&[4_001, 1_000]), [batch(5_001, 2)]);
+    assert_eq!(
+        plan(&[20_000, 20_000, 20_000, 2_500, 2_500]),
+        [batch(60_000, 3)]
+    );
 }
 
 #[test]
