@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart' show MaterialApp, Scaffold;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,7 @@ import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/core/navigation/mobile_page.dart';
 import 'package:zcash_wallet/src/core/navigation/mobile_routes.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
+import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/l10n/locale_typography.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_sheet.dart';
@@ -30,6 +32,50 @@ void main() {
   setUpAll(loadAppTestFonts);
 
   for (final locale in appSupportedLocales()) {
+    testWidgets(
+      'transaction limit title fits the single-line header on a small phone ($locale)',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: AppTheme(
+              data: AppThemeData.dark,
+              child: MaterialApp(
+                locale: locale,
+                supportedLocales: appSupportedLocales(),
+                localizationsDelegates: appLocalizationsDelegates,
+                builder: (_, child) => LocaleTypography(child: child!),
+                home: const Scaffold(),
+              ),
+            ),
+          ),
+        );
+        final context = tester.element(find.byType(Scaffold));
+        final title = context.l10n.sendConsolidateTitleTooLarge;
+        final result = showConsolidateNotesModal(
+          context: context,
+          accountUuid: 'acct-mobile',
+          limitInfo: const TxLimitExceededInfo(
+            actionsRequired: 70,
+            actionsMax: 64,
+            bytesEstimated: 224000,
+            bytesMax: 240000,
+            consolidatable: false,
+            message: 'This transaction requires 70 shielded actions.',
+          ),
+        );
+        await tester.pumpAndSettle();
+        final header = tester.renderObject<RenderParagraph>(find.text(title));
+        expect(header.didExceedMaxLines, isFalse);
+        await tester.tap(find.byKey(const ValueKey('consolidate_close_button')));
+        await tester.pumpAndSettle();
+        expect(await result, ConsolidateNotesModalOutcome.cancelled);
+      },
+    );
+
     testWidgets(
       'optional NU9 review fits a small phone and Cancel does not sign ($locale)',
       (tester) async {
