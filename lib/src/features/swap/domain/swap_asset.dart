@@ -567,15 +567,19 @@ String _normalizeIconKey(String value) {
 }
 
 String _tokenIconAssetPath(String iconKey) {
-  final assetKey = switch (iconKey) {
+  // Saved swaps still show a deprecated asset, which the provider lists as
+  // `USDC(DEPRECATED)` or `XPL_(DEPRECATED)`.
+  final activeKey = iconKey.replaceFirst(RegExp(r'_?\(deprecated\)$'), '');
+  final assetKey = switch (activeKey) {
     'btc(omni)' => 'btc',
     'gtusdcp' || 'lausdc' || 'mwusdc' || 'sparkusdc' || 'steakusdc' => 'usdc',
     'gram' => 'ton',
     'hemibtc' => 'btc',
     'kv-gtsolb' => 'sol',
-    'nrusdt' || 'usdt0' => 'usdt',
+    'near-ausdt0' || 'nrusdt' || 'usdt0' => 'usdt',
     'stnear' => 'near',
-    _ => iconKey,
+    'tauwethbase' => 'weth',
+    _ => activeKey,
   };
   return 'assets/swap/tokens/$assetKey.webp';
 }

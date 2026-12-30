@@ -1933,6 +1933,22 @@ void main() {
         blockchain: 'near',
         decimals: 24,
       ),
+      for (final (symbol, blockchain) in const [
+        ('nTTWO', 'near'),
+        ('nZHIPU', 'near'),
+        ('near-aUSDT0', 'pol'),
+        ('TAUWETHBASE', 'base'),
+        // Deprecated assets keep the logo in saved swaps.
+        ('USDC(DEPRECATED)', 'pol'),
+        ('USDT0(DEPRECATED)', 'plasma'),
+        ('XPL_(DEPRECATED)', 'plasma'),
+      ])
+        SwapAsset.live(
+          assetId: 'test:$blockchain:$symbol',
+          symbol: symbol,
+          blockchain: blockchain,
+          decimals: 8,
+        ),
     ];
 
     for (final asset in assets) {
