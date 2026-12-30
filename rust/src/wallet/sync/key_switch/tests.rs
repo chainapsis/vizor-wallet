@@ -1,10 +1,18 @@
 use std::{collections::HashSet, future::Future, time::Duration};
 
+use zakura_one_time_ivk::{KeyId, Purpose};
+use zakura_pir_publisher::receiver::witness::payloads;
 use zcash_client_backend::{
     data_api::{
         chain::{scan_cached_blocks, BlockSource as _, ChainState},
+        one_time_ivk::restore::{
+            DirectoryPayment, DirectoryRecord, LookupPage, LookupRecord, PublicationEnd,
+            RecoveryPublication, SegmentRef, StepShard,
+        },
         read_history_transaction,
-        testing::{AddressType, InitialChainState, IronwoodFvk, TestBuilder, TestState},
+        testing::{
+            AddressType, FakeCompactOutput, InitialChainState, IronwoodFvk, TestBuilder, TestState,
+        },
         WalletWrite as _,
     },
     proto::compact_formats::CompactBlock,
@@ -198,6 +206,109 @@ impl Fixture {
         scan_cached_blocks(&NETWORK, cache, &mut db, from, &self.scanned, 100).unwrap();
         let tip = self.chain.latest_cached_block().unwrap();
         self.scanned = tip.chain_state().clone();
+    }
+
+    /// Pays each of `payments`, the index of a one-time address of the account and a value, in
+    /// one block, and answers the wallet's lookups with them. Scanning alone doesn't find the
+    /// notes at one-time addresses.
+    fn receive_one_time(&mut self, payments: &[(u64, u64)]) {
+        let parent = usk(7).to_unified_full_viewing_key();
+        let parent = parent.orchard().unwrap();
+        let key = |(index, _): &_| KeyId::new(Purpose::Receive, *index).derive(parent).unwrap();
+        let keys: Vec<_> = payments.iter().map(key).collect();
+        let outputs = keys.iter().zip(payments).map(|(key, (_, value))| {
+            let (key, value) = (IronwoodFvk(key.clone()), Zatoshis::const_from_u64(*value));
+            FakeCompactOutput::new(key, AddressType::DefaultExternal, value)
+        });
+        let outputs: Vec<_> = outputs.collect();
+        let (height, _, _) = self.chain.generate_next_block_multi(&outputs);
+        self.mine(None, 10);
+        self.scan();
+
+        // The chain's Ironwood notes in order, and what the directory says of each payment.
+        let (mut leaves, mut end, mut paid) = (vec![], None, vec![]);
+        let read = |block: &CompactBlock| {
+            if block.height() == height {
+                let tx = &block.vtx[0];
+                for (index, (action, key)) in tx.ironwood_actions.iter().zip(&keys).enumerate() {
+                    let payment = DirectoryPayment {
+                        height: height.into(),
+                        block_hash: block.hash().0,
+                        txid: *tx.txid().as_ref(),
+                        // The directory refuses index 0, that of a coinbase.
+                        tx_index: tx.index as u32 + 1,
+                        action_index: index as u32,
+                        position: (leaves.len() + index) as u64,
+                        action_nullifier: action.nullifier[..].try_into().unwrap(),
+                        cmx: action.cmx[..].try_into().unwrap(),
+                        ephemeral_key: action.ephemeral_key[..].try_into().unwrap(),
+                        ciphertext_prefix: action.ciphertext[..].try_into().unwrap(),
+                    };
+                    let address = key.address_at(0u32, Scope::External);
+                    paid.push((address.to_raw_address_bytes(), payment));
+                }
+            }
+            let actions = block.vtx.iter().flat_map(|tx| &tx.ironwood_actions);
+            leaves.extend(actions.map(|a| <[u8; 32]>::try_from(&a.cmx[..]).unwrap()));
+            end = Some(PublicationEnd {
+                height: block.height(),
+                hash: block.hash().0,
+                tree_size: leaves.len() as u64,
+            });
+            Ok(())
+        };
+        let cache = self.chain.cache();
+        cache.with_blocks::<_, ()>(None, None, read).unwrap();
+        let end = end.unwrap();
+        let publication = RecoveryPublication {
+            id: [1; 32],
+            history_revision: 0,
+            start_height: NETWORK.activation_height(NetworkUpgrade::Nu6_3).unwrap(),
+            end,
+        };
+
+        let account = parse_account_uuid(&self.account).unwrap();
+        let mut db = open_wallet_db(&self.path(), NETWORK).unwrap();
+        db.enable_one_time_recovery(account).unwrap();
+        db.begin_one_time_recovery(account, publication, false)
+            .unwrap();
+        while let Some(work) = (db.one_time_recovery(account, 0, None).unwrap().lookups).pop() {
+            let receiver = work.work.receiver;
+            let found = paid.iter().filter(|(address, _)| *address == receiver);
+            let total = found.clone().count() as u32;
+            let records = (0..).zip(found).map(|(page, (_, payment))| LookupRecord {
+                payload: payloads(&leaves, &[payment.position]).unwrap()[0],
+                record: DirectoryRecord {
+                    receiver,
+                    page,
+                    total,
+                    payment: payment.clone(),
+                    ordinal: page,
+                },
+            });
+            let page = LookupPage {
+                publication,
+                inventory_shards: 1,
+                shards: vec![StepShard {
+                    index: 0,
+                    start_height: publication.start_height,
+                    end_height: end.height,
+                    segments: 1,
+                    excluded: false,
+                }],
+                segment: Some(SegmentRef {
+                    shard: 0,
+                    segment: 0,
+                    directory: publication.id,
+                    companion: [2; 32],
+                    tree: end,
+                }),
+                records: records.collect(),
+                checked_through: Some(end.height),
+                next: None,
+            };
+            assert!(db.record_one_time_lookup(account, &work, &page, 0).unwrap());
+        }
     }
 
     /// Reserves a payment of `amount` to [`someone`].
@@ -493,6 +604,47 @@ fn many_notes_take_two_key_switches() {
         f.scan();
         let moved: u64 = plan.iter().map(|b| b.input_zatoshi - b.fee_zatoshi).sum();
         assert_eq!(f.spendable(), moved);
+        assert_eq!(get_plan(&path, NETWORK, &f.account, pool).unwrap(), []);
+    });
+}
+
+/// Key switches also move the notes at one-time addresses, each address with a proof of its
+/// own. One address has three notes, since a compact block lists the third spend of a proof
+/// apart from its outputs.
+#[test]
+fn key_switches_move_the_notes_at_one_time_addresses() {
+    run(async {
+        let mut f = Fixture::new(Signer::Software, 1).await;
+        f.receive_one_time(&[(0, 400_000), (0, 200_000), (0, 100_000), (1, 500_000)]);
+        let path = f.path();
+        let pool = OldPool::Ironwood;
+        let plan = get_plan(&path, NETWORK, &f.account, pool).unwrap();
+        // The account's own note goes with the first address, and the other address follows.
+        let moves: Vec<_> = (plan.iter())
+            .map(|batch| (batch.input_zatoshi, batch.note_count))
+            .collect();
+        assert_eq!(moves, [(1_700_000, 4), (500_000, 1)]);
+        // The balance at old addresses is what the plan moves, and one payment reaches as far
+        // as one key switch.
+        let old = f.balance().old_keys.unwrap();
+        assert_eq!((old.spendable, old.pending), (2_200_000, 0));
+        let (largest, fee) = f.largest();
+        assert_eq!(largest + fee, 1_700_000);
+
+        for batch in &plan {
+            let (value, fee) = (batch.input_zatoshi, batch.fee_zatoshi);
+            let proposal = propose(&path, NETWORK, &f.account, pool, FLOW, value, fee).unwrap();
+            f.approve(proposal.proposal_id).await.unwrap();
+        }
+        for raw in f.server.sent_transactions() {
+            let tx = read_history_transaction(&raw[..], BranchId::Nu9).unwrap();
+            f.mine(Some(&tx), 0);
+        }
+        f.mine(None, 3);
+        f.scan();
+        let moved: u64 = plan.iter().map(|b| b.input_zatoshi - b.fee_zatoshi).sum();
+        let old = f.balance().old_keys.unwrap();
+        assert_eq!((f.spendable(), old.spendable, old.pending), (moved, 0, 0));
         assert_eq!(get_plan(&path, NETWORK, &f.account, pool).unwrap(), []);
     });
 }
