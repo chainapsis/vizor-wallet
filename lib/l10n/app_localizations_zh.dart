@@ -2204,10 +2204,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get homeNu9HardwareBody => '现在合并笔记，可减少之后在设备上批准的次数。';
+  String get homeNu9HardwareBody => '减少笔记数量可能会缩短 NU9 密钥切换所需的时间。';
 
   @override
-  String get homeNu9Title => '为 NU9 做准备';
+  String get homeNu9Hide => '隐藏建议';
+
+  @override
+  String get homeNu9Review => '查看计划';
+
+  @override
+  String get homeNu9Title => '合并笔记';
 
   @override
   String get homePasswordChangeUnverified => '无法确认之前的密码更改。请重试或重新启动 Vizor。';

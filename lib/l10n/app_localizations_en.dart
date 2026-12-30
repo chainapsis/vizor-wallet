@@ -2305,10 +2305,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeNu9HardwareBody =>
-      'Combining notes now may save device approvals later.';
+      'Fewer notes could save time during the NU9 key switch.';
 
   @override
-  String get homeNu9Title => 'Get ready for NU9';
+  String get homeNu9Hide => 'Hide suggestion';
+
+  @override
+  String get homeNu9Review => 'Review plan';
+
+  @override
+  String get homeNu9Title => 'Consolidate notes';
 
   @override
   String get homePasswordChangeUnverified =>

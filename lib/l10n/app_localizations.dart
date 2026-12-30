@@ -3980,16 +3980,28 @@ abstract class AppLocalizations {
   /// **'{amount} still migrating'**
   String homeMigrationStillMigrating(String amount);
 
-  /// Home card for hardware accounts including Vizor Vault.
+  /// Home reminder for hardware accounts. The benefit is an estimate.
   ///
   /// In en, this message translates to:
-  /// **'Combining notes now may save device approvals later.'**
+  /// **'Fewer notes could save time during the NU9 key switch.'**
   String get homeNu9HardwareBody;
 
-  /// Title of the optional Home card for pre-upgrade note consolidation.
+  /// Secondary action on the optional Home reminder.
   ///
   /// In en, this message translates to:
-  /// **'Get ready for NU9'**
+  /// **'Hide suggestion'**
+  String get homeNu9Hide;
+
+  /// Opens the consolidation review from Home without submitting anything.
+  ///
+  /// In en, this message translates to:
+  /// **'Review plan'**
+  String get homeNu9Review;
+
+  /// Title of the optional Home reminder before NU9.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidate notes'**
   String get homeNu9Title;
 
   /// [security] Notice on desktop Home when the outcome of an earlier wallet password change could not be confirmed.

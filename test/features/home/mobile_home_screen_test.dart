@@ -41,7 +41,6 @@ import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
-import 'package:zcash_wallet/src/core/widgets/app_tappable.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_action_card.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/mobile/receive_options_sheet.dart';
@@ -953,12 +952,11 @@ void main() {
     final card = find.byKey(const ValueKey('home_nu9_preparation'));
     for (final (label, style) in [
       (testL10n.homeNu9HardwareBody, AppTypography.bodyMedium),
-      (testL10n.sendConsolidateAction, AppTypography.labelLarge),
+      (testL10n.homeNu9Review, AppTypography.labelLarge),
     ]) {
       final text = find.descendant(of: card, matching: find.text(label));
-      final widget = tester.widget<Text>(text);
-      expect(widget.style?.fontSize, style.fontSize, reason: label);
       final paragraph = tester.renderObject<RenderParagraph>(text);
+      expect(paragraph.text.style?.fontSize, style.fontSize, reason: label);
       expect(paragraph.didExceedMaxLines, isFalse, reason: label);
       final bounds = tester.getRect(text);
       expect(tester.getRect(card).intersect(bounds), bounds, reason: label);
@@ -1006,7 +1004,7 @@ void main() {
     final open = find.byKey(const ValueKey('home_nu9_open'));
     await Scrollable.ensureVisible(tester.element(open), alignment: 0.5);
     await tester.pumpAndSettle();
-    final repeat = tester.widget<AppTappable>(open).onTap!;
+    final repeat = tester.widget<AppButton>(open).onPressed!;
     await tester.tap(open);
     // A second event already queued when the sheet appeared.
     repeat();

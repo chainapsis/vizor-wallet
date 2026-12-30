@@ -1,12 +1,11 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_form_factor.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/app_icon.dart';
-import '../../../core/widgets/app_tappable.dart';
-import '../../../core/widgets/app_icon_hover_button.dart';
+import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/mobile/mobile_surface_card.dart';
 import '../../../providers/network_upgrade_window_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
@@ -89,112 +88,95 @@ class _Nu9PreparationCard extends StatelessWidget {
     const bodyStyle = mobile
         ? AppTypography.bodyMedium
         : AppTypography.bodySmall;
-    const actionStyle = mobile
-        ? AppTypography.labelLarge
-        : AppTypography.labelMedium;
     const cardKey = ValueKey('home_nu9_preparation');
-    final content = Row(
+    Widget action(
+      String key,
+      String label,
+      VoidCallback onPressed,
+      AppButtonVariant variant,
+    ) {
+      return IntrinsicWidth(
+        child: AppButton(
+          key: ValueKey(key),
+          size: AppButtonSize.medium,
+          variant: variant,
+          height: mobile ? 44 : 36,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.s,
+            vertical: AppSpacing.xxs,
+          ),
+          growWithContent: true,
+          constrainContent: true,
+          onPressed: onPressed,
+          child: Text(label, textAlign: TextAlign.center),
+        ),
+      );
+    }
+
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: AppTappable(
-            key: const ValueKey('home_nu9_open'),
-            onTap: onOpen,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(
-                start: AppSpacing.sm,
-                top: AppSpacing.s,
-                bottom: AppSpacing.s,
-              ),
-              child: Row(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: colors.background.brandCrimsonSubtle,
-                      borderRadius: BorderRadius.circular(AppRadii.xSmall),
-                    ),
-                    alignment: Alignment.center,
-                    child: AppIcon(
-                      AppIcons.coins,
-                      size: 20,
-                      color: colors.icon.brandCrimson,
+                  Text(
+                    l10n.homeNu9Title,
+                    style: AppTypography.headlineSmall.copyWith(
+                      color: colors.text.primary,
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.s),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l10n.homeNu9Title,
-                          maxLines: mobile ? null : 1,
-                          overflow: mobile ? null : TextOverflow.ellipsis,
-                          style: AppTypography.labelLarge.copyWith(
-                            color: colors.text.accent,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.xxs),
-                        Text(
-                          l10n.homeNu9HardwareBody,
-                          maxLines: mobile ? null : 2,
-                          overflow: mobile ? null : TextOverflow.ellipsis,
-                          style: bodyStyle.copyWith(
-                            color: colors.text.secondary,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.xxs),
-                        Text(
-                          l10n.sendConsolidateAction,
-                          maxLines: mobile ? null : 1,
-                          overflow: mobile ? null : TextOverflow.ellipsis,
-                          style: actionStyle.copyWith(
-                            color: colors.text.brandCrimson,
-                          ),
-                        ),
-                      ],
-                    ),
+                  const SizedBox(height: AppSpacing.xxs),
+                  Text(
+                    l10n.homeNu9HardwareBody,
+                    style: bodyStyle.copyWith(color: colors.text.secondary),
                   ),
                 ],
               ),
             ),
-          ),
+            const SizedBox(width: AppSpacing.xs),
+            SvgPicture.asset(
+              'assets/icons/consolidation-banner.svg',
+              width: mobile ? 56 : 52,
+              excludeFromSemantics: true,
+            ),
+          ],
         ),
-        AppIconHoverButton(
-          key: const ValueKey('home_nu9_dismiss'),
-          icon: AppIcons.cross,
-          semanticLabel: l10n.commonClose,
-          tooltip: l10n.commonClose,
-          size: 44,
-          iconSize: 16,
-          iconColor: colors.icon.muted,
-          onTap: onDismiss,
+        const SizedBox(height: AppSpacing.s),
+        Wrap(
+          spacing: AppSpacing.xxs,
+          runSpacing: AppSpacing.xxs,
+          children: [
+            action(
+              'home_nu9_open',
+              l10n.homeNu9Review,
+              onOpen,
+              AppButtonVariant.primary,
+            ),
+            action(
+              'home_nu9_dismiss',
+              l10n.homeNu9Hide,
+              onDismiss,
+              AppButtonVariant.ghost,
+            ),
+          ],
         ),
       ],
     );
-    // The tappable content already supplies padding around both actions.
-    if (mobile) {
-      return MobileSurfaceCard(
-        key: cardKey,
-        padding: EdgeInsets.zero,
-        child: content,
-      );
-    }
-
-    // Desktop has a fixed-height page viewport.
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Container(
-        key: cardKey,
-        width: 396,
-        decoration: BoxDecoration(
-          color: colors.background.ground,
-          borderRadius: BorderRadius.circular(AppRadii.large),
-        ),
-        child: content,
+    if (mobile) return MobileSurfaceCard(key: cardKey, child: content);
+    return Container(
+      key: cardKey,
+      width: 396,
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      decoration: BoxDecoration(
+        color: colors.background.ground,
+        borderRadius: BorderRadius.circular(AppRadii.large),
       ),
+      child: content,
     );
   }
 }

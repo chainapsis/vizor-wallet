@@ -289,11 +289,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     final body = tester.widget<Text>(find.text(testL10n.homeNu9HardwareBody));
-    final action = tester.widget<Text>(
-      find.text(testL10n.sendConsolidateAction),
+    final action = tester.renderObject<RenderParagraph>(
+      find.text(testL10n.homeNu9Review),
     );
     expect(body.style?.fontSize, AppTypography.bodySmall.fontSize);
-    expect(action.style?.fontSize, AppTypography.labelMedium.fontSize);
+    expect(action.text.style?.fontSize, AppTypography.labelMedium.fontSize);
     final open = find.byKey(const ValueKey('home_nu9_open'));
     await Scrollable.ensureVisible(tester.element(open), alignment: 0.5);
     await tester.pumpAndSettle();
@@ -333,7 +333,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text(testL10n.homeNu9HardwareBody), findsOneWidget);
-    expect(find.text(testL10n.sendConsolidateAction), findsOneWidget);
+    expect(find.text(testL10n.homeNu9Review), findsOneWidget);
     final close = find.byKey(const ValueKey('home_nu9_dismiss'));
     await tester.ensureVisible(close);
     await tester.tap(close);

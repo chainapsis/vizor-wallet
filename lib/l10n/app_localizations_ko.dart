@@ -2278,10 +2278,16 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get homeNu9HardwareBody =>
-      '노‍트‍를 미‍리 통‍합‍하‍면 나‍중‍에 기‍기 승‍인 횟‍수‍를 줄‍일 수 있‍어‍요.';
+      '노‍트‍를 줄‍이‍면 NU9 키 전‍환‍에 걸‍리‍는 시‍간‍을 단‍축‍할 수 있‍어‍요.';
 
   @override
-  String get homeNu9Title => 'NU9 준‍비‍하‍기';
+  String get homeNu9Hide => '제‍안 숨‍기‍기';
+
+  @override
+  String get homeNu9Review => '계‍획 검‍토';
+
+  @override
+  String get homeNu9Title => '노‍트 통‍합';
 
   @override
   String get homePasswordChangeUnverified =>

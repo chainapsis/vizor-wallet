@@ -39,10 +39,10 @@ class DesktopHomeSetupCarousel extends ConsumerWidget {
     }
     final backup = !account.isHardware && ref.watch(showBackupReminderProvider);
     final education = account.giftEducationPending;
-    if (!backup && !education && preparationCard == null) {
-      return const SizedBox.shrink();
+    if (!backup && !education) {
+      return preparationCard ?? const SizedBox.shrink();
     }
-    return AppCarousel(
+    final carousel = AppCarousel(
       key: ValueKey('desktop_setup_carousel_${account.uuid}'),
       showAdjacentCards: false,
       autoplay: false,
@@ -65,9 +65,12 @@ class DesktopHomeSetupCarousel extends ConsumerWidget {
             onTap: () =>
                 context.push('/setup/education/intro', extra: account.uuid),
           ),
-        if (preparationCard != null)
-          AppCarouselItem.custom(child: preparationCard!),
       ],
+    );
+    if (preparationCard == null) return carousel;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [carousel, preparationCard!],
     );
   }
 }

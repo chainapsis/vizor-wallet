@@ -3059,13 +3059,21 @@
       }
     }
   },
-  "homeNu9HardwareBody": "Combining notes now may save device approvals later.",
+  "homeNu9HardwareBody": "Fewer notes could save time during the NU9 key switch.",
   "@homeNu9HardwareBody": {
-    "description": "Home card for hardware accounts including Vizor Vault."
+    "description": "Home reminder for hardware accounts. The benefit is an estimate."
   },
-  "homeNu9Title": "Get ready for NU9",
+  "homeNu9Hide": "Hide suggestion",
+  "@homeNu9Hide": {
+    "description": "Secondary action on the optional Home reminder."
+  },
+  "homeNu9Review": "Review plan",
+  "@homeNu9Review": {
+    "description": "Opens the consolidation review from Home without submitting anything."
+  },
+  "homeNu9Title": "Consolidate notes",
   "@homeNu9Title": {
-    "description": "Title of the optional Home card for pre-upgrade note consolidation."
+    "description": "Title of the optional Home reminder before NU9."
   },
   "homePasswordChangeUnverified": "We couldn't verify the previous password change. Try again or restart Vizor.",
   "@homePasswordChangeUnverified": {
