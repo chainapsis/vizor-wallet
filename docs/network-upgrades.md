@@ -344,9 +344,10 @@ The estimate in `rust/src/wallet/sync/consolidation/nu9_preparation.rs` uses
 groups of ten notes, up to two groups per pool and three in total per switch,
 with at least one Ironwood group. These counts choose a candidate plan.
 For example, with a 16-input cap, 21 Ironwood notes can become 10
-in one transaction. For 26 notes the planner stops at 20 because reaching 10
-would cost an extra transaction. The planner leaves at least one eligible
-note untouched in each affected pool and caps a review at 32 transactions.
+in one transaction. For 26 notes the initial target is 20 because reaching
+10 would require a second transaction. The planner leaves at least one
+eligible note untouched in each affected pool and caps a review at 32
+transactions.
 
 Before offering that plan, `nu9_preparation/estimate.rs` simulates switching
 the old notes largest first, then repeats with the untouched notes and the
@@ -374,8 +375,22 @@ the actual inputs and outputs. All four checks still apply. Group counts
 alone cannot rule out a saving when fees affect which notes can switch.
 For example, with 26 Ironwood notes of 31,000 zatoshis
 each, combining seven leaves the first ten notes short of the fixed fee.
-Combining eight leaves 19 notes and passes all four checks. Signing uses
-only the reviewed plan and never searches for a replacement.
+Combining eight leaves 19 notes and passes all four checks.
+
+Once a plan passes, the wallet considers up to three more inputs across
+both pools without adding transactions. It ranks candidates by the total
+projected switch count across every split of one to three new notes between
+Orchard and Ironwood, weighting mixed and separate switches equally. Ties
+favor fewer inputs. For example, combining ten of 26 Ironwood notes leaves
+17, so three more Ironwood notes still fit in one switch by count. This applies
+to the 19-note fallback above, which needs only two more inputs.
+
+All four checks still apply. Compared with the original plan, no projection
+may add a switch or lose more value than the additional NU8 fees. For
+Keystone, the expanded plan must also fit the estimated budget for one QR
+signing round. If no candidate improves the count estimates within these
+limits, the original plan stands. Signing uses only the reviewed plan and
+never searches for a replacement.
 
 Small tails may remain unswitched. The review shows only the actual NU8
 consolidation fees. Revisit the estimates, selection, one-time keys and
