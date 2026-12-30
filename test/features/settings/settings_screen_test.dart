@@ -1286,7 +1286,7 @@ void main() {
     );
   });
 
-  testWidgets('Vault can toggle NEAR swap privacy and check history', (
+  testWidgets('Vault keeps history checks but cannot enable one-time swaps', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -1304,29 +1304,16 @@ void main() {
           ],
           activeAccountUuid: 'vault',
         ),
-        extraOverrides: [
-          nearSwapPrivacyProvider.overrideWith(_SwapPrivacy.new),
-        ],
+        nearSwapPrivacyEnabled: true,
       ),
     );
     await tester.pumpAndSettle();
-    final toggle = find.byKey(
-      const ValueKey('settings_near_swap_privacy_toggle'),
+    expect(
+      find.byKey(const ValueKey('settings_near_swap_privacy_toggle')),
+      findsNothing,
     );
-    await tester.ensureVisible(toggle);
-    await tester.pumpAndSettle();
-    expect(find.text(testL10n.settingsNearSwapPrivacyOff), findsOneWidget);
+    expect(find.text(testL10n.settingsNearSwapPrivacyHardware), findsOneWidget);
     expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsNothing);
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
-    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsOneWidget);
-    expect(find.textContaining('One-time address signing'), findsOneWidget);
-    expect(find.textContaining('Settings > Experimental'), findsOneWidget);
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
-    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsNothing);
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
     await _openNearSwapPrivacyInfo(tester);
     expect(_historyCheck, findsOneWidget);
   });
@@ -2046,14 +2033,6 @@ Widget _settingsHarness({
       builder: (_, child) => AppTheme(data: AppThemeData.light, child: child!),
     ),
   );
-}
-
-class _SwapPrivacy extends NearSwapPrivacyNotifier {
-  @override
-  bool build() => false;
-
-  @override
-  Future<void> set(bool enabled) async => state = enabled;
 }
 
 /// Setting feedback fixed at `transition`.

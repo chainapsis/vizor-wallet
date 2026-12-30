@@ -1,6 +1,6 @@
 # Private swap recovery
 
-Software and Vizor Vault accounts can receive NEAR swap payouts and refunds at derived Ironwood addresses (one-time IVKs). Each account has its own receive and refund index sequences. Keystone, Ledger, unavailable signers and view-only accounts cannot reserve one-time addresses. Vault signs each one-time spend using the purpose and index attached to its Ironwood PCZT input.
+Only software accounts can reserve one-time Ironwood addresses for NEAR swap payouts and refunds. Each account has its own receive and refund index sequences. Vizor Vault, Keystone and Ledger use fresh ordinary shielded addresses because NU9 HWKS v14 does not cover per-swap keys. Previously issued Vault addresses remain recoverable, including after re-importing the Vault QR.
 
 ## Settings
 
@@ -15,7 +15,7 @@ Each round and each filter step works out which accounts to watch. An eligible a
 - the account's use marker is set
 - a history check is running for the account, or the round is that check's own round
 
-Accounts outside the set make no receiver requests. Hardware accounts are never in it. An account that leaves the set just stops being queried. Nothing is paused or deleted.
+Accounts outside the set make no receiver requests. Software and supported Vault accounts can participate in recovery. Keystone and Ledger cannot. An account that leaves the set just stops being queried. Nothing is paused or deleted.
 
 The use marker records that an account has used one-time addresses. It's set once and stays set, through reorgs too, so the account keeps being watched with Enhance swap privacy off. These set it:
 - handing out a receive address or a refund address

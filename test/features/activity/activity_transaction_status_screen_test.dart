@@ -1143,6 +1143,26 @@ void main() {
     },
   );
 
+  testWidgets('a pending consolidation does not claim the notes are combined', (
+    tester,
+  ) async {
+    const kind = 'consolidation';
+    await _pumpScreen(
+      tester,
+      args: ActivityTransactionStatusArgs(
+        txidHex: _txidHex,
+        txKind: kind,
+        initialTransaction: _transaction(
+          txKind: kind,
+          minedHeight: BigInt.zero,
+        ),
+        initialDetail: _detail(txKind: kind),
+      ),
+    );
+    expect(find.text('Notes to combine'), findsOneWidget);
+    expect(find.text('Notes combined'), findsNothing);
+  });
+
   for (final hidden in [false, true]) {
     testWidgets('consolidation has no transparent source, privacy $hidden', (
       tester,
@@ -1162,6 +1182,7 @@ void main() {
         ),
       );
       expect(find.text('Notes consolidated'), findsOneWidget);
+      expect(find.text('Notes combined'), findsOneWidget);
       expect(find.text('From transparent balance'), findsNothing);
       final view = tester.widget<ShieldedReceiptView>(
         find.byType(ShieldedReceiptView),
@@ -1793,6 +1814,7 @@ rust_sync.TransactionInfo _transaction({
     blockTime: _blockTime,
     isTransparent: displayPool == 'transparent',
     txKind: txKind,
+    consolidationInputCount: txKind == 'consolidation' ? 16 : null,
     displayAmount: displayAmount ?? BigInt.from(12000000000),
     displayPool: displayPool,
     activityPool: activityPool,

@@ -501,6 +501,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NextStepView dco_decode_box_autoadd_next_step_view(dynamic raw);
 
   @protected
+  Nu9PreparationQuote dco_decode_box_autoadd_nu_9_preparation_quote(
+    dynamic raw,
+  );
+
+  @protected
   OrchardMigrationPrivatePlan
   dco_decode_box_autoadd_orchard_migration_private_plan(dynamic raw);
 
@@ -1201,6 +1206,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NoteConsolidationStatus dco_decode_note_consolidation_status(dynamic raw);
 
   @protected
+  Nu9PreparationQuote dco_decode_nu_9_preparation_quote(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -1306,6 +1314,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NextStepView? dco_decode_opt_box_autoadd_next_step_view(dynamic raw);
+
+  @protected
+  Nu9PreparationQuote? dco_decode_opt_box_autoadd_nu_9_preparation_quote(
+    dynamic raw,
+  );
 
   @protected
   OrchardMigrationPrivatePlan?
@@ -1420,6 +1433,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   VoteCommitStageKind? dco_decode_opt_box_autoadd_vote_commit_stage_kind(
     dynamic raw,
   );
+
+  @protected
+  List<String>? dco_decode_opt_list_String(dynamic raw);
 
   @protected
   List<MigrationPreparationTransactionStatus>?
@@ -2356,6 +2372,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  Nu9PreparationQuote sse_decode_box_autoadd_nu_9_preparation_quote(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   OrchardMigrationPrivatePlan
   sse_decode_box_autoadd_orchard_migration_private_plan(
     SseDeserializer deserializer,
@@ -3256,6 +3277,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  Nu9PreparationQuote sse_decode_nu_9_preparation_quote(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
@@ -3383,6 +3409,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NextStepView? sse_decode_opt_box_autoadd_next_step_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Nu9PreparationQuote? sse_decode_opt_box_autoadd_nu_9_preparation_quote(
     SseDeserializer deserializer,
   );
 
@@ -3527,6 +3558,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   VoteCommitStageKind? sse_decode_opt_box_autoadd_vote_commit_stage_kind(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
 
   @protected
   List<MigrationPreparationTransactionStatus>?
@@ -4711,6 +4745,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_nu_9_preparation_quote(
+    Nu9PreparationQuote self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_orchard_migration_private_plan(
     OrchardMigrationPrivatePlan self,
     SseSerializer serializer,
@@ -5818,6 +5858,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_nu_9_preparation_quote(
+    Nu9PreparationQuote self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
@@ -5958,6 +6004,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_next_step_view(
     NextStepView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_nu_9_preparation_quote(
+    Nu9PreparationQuote? self,
     SseSerializer serializer,
   );
 
@@ -6119,6 +6171,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     VoteCommitStageKind? self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_list_migration_preparation_transaction_status(

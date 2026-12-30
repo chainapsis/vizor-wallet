@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `active_sync_account`, `api_broadcast_notices`, `api_proposal_result`, `api_send_max_result`, `api_transaction_info`, `catch`, `enhance_pir_enabled`, `fetch_block_time`, `migration_status_from_balance`, `near_swap_privacy_enabled`, `parse_network_and_migrate`, `payment_link_batch_pairs`, `require_bonsai_funding`, `run_full_sync_internal`, `to_wallet_action_sigs`, `to_wallet_migration_schedule`, `to_wallet_signed_messages`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `MempoolObserverState`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Set the desired sync mode. 0=none, 1=foreground, 2=background.
 /// The running sync loop checks this each batch and exits if mismatched.
@@ -572,6 +572,31 @@ Future<NoteConsolidationStatus> getNoteConsolidationStatus({
   requiredActionReduction: requiredActionReduction,
 );
 
+/// Only suggest preparation while the observed chain and local rules both say NU8.
+/// A successor may not yet be in this SDK's schedule.
+bool isNu8PreparationWindow({
+  required String network,
+  required BigInt tipHeight,
+  required String consensusBranchId,
+  required BigInt upgradeHeight,
+}) => RustLib.instance.api.crateApiSyncIsNu8PreparationWindow(
+  network: network,
+  tipHeight: tipHeight,
+  consensusBranchId: consensusBranchId,
+  upgradeHeight: upgradeHeight,
+);
+
+/// Inspect the selected account locally. This never reserves inputs or creates a payment.
+Future<Nu9PreparationQuote?> getNu9PreparationStatus({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+}) => RustLib.instance.api.crateApiSyncGetNu9PreparationStatus(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+);
+
 /// Propose one single-transaction consolidation batch and store it in the
 /// proposal store for hardware (Keystone/Ledger) PCZT or software execution.
 Future<ConsolidationBatchProposalResult> proposeConsolidationBatch({
@@ -581,6 +606,8 @@ Future<ConsolidationBatchProposalResult> proposeConsolidationBatch({
   required String sendFlowId,
   required int priorPendingOutputsCount,
   int? targetNotesMax,
+  List<String>? nu9Approval,
+  String? lightwalletdUrl,
 }) => RustLib.instance.api.crateApiSyncProposeConsolidationBatch(
   dbPath: dbPath,
   network: network,
@@ -588,6 +615,8 @@ Future<ConsolidationBatchProposalResult> proposeConsolidationBatch({
   sendFlowId: sendFlowId,
   priorPendingOutputsCount: priorPendingOutputsCount,
   targetNotesMax: targetNotesMax,
+  nu9Approval: nu9Approval,
+  lightwalletdUrl: lightwalletdUrl,
 );
 
 /// Execute and broadcast one software-signed note consolidation batch.
@@ -599,6 +628,7 @@ Future<ConsolidationBatchResult> executeConsolidationBatch({
   required List<int> mnemonicBytes,
   required int priorPendingOutputsCount,
   int? targetNotesMax,
+  List<String>? nu9Approval,
 }) => RustLib.instance.api.crateApiSyncExecuteConsolidationBatch(
   dbPath: dbPath,
   lightwalletdUrl: lightwalletdUrl,
@@ -607,6 +637,7 @@ Future<ConsolidationBatchResult> executeConsolidationBatch({
   mnemonicBytes: mnemonicBytes,
   priorPendingOutputsCount: priorPendingOutputsCount,
   targetNotesMax: targetNotesMax,
+  nu9Approval: nu9Approval,
 );
 
 /// macOS-only software consolidation path that loads and decrypts the stored
@@ -620,6 +651,7 @@ executeConsolidationBatchWithMacosStoredMnemonic({
   required String password,
   required int priorPendingOutputsCount,
   int? targetNotesMax,
+  List<String>? nu9Approval,
 }) => RustLib.instance.api
     .crateApiSyncExecuteConsolidationBatchWithMacosStoredMnemonic(
       dbPath: dbPath,
@@ -629,6 +661,7 @@ executeConsolidationBatchWithMacosStoredMnemonic({
       password: password,
       priorPendingOutputsCount: priorPendingOutputsCount,
       targetNotesMax: targetNotesMax,
+      nu9Approval: nu9Approval,
     );
 
 /// Prepare one multi-transaction Keystone batch consolidation signing round
@@ -640,6 +673,7 @@ Future<KeystoneConsolidationRoundResult> prepareKeystoneConsolidationRound({
   required String accountUuid,
   required int priorPendingOutputsCount,
   int? targetNotesMax,
+  List<String>? nu9Approval,
   required BigInt maxFragmentLen,
 }) => RustLib.instance.api.crateApiSyncPrepareKeystoneConsolidationRound(
   dbPath: dbPath,
@@ -648,6 +682,7 @@ Future<KeystoneConsolidationRoundResult> prepareKeystoneConsolidationRound({
   accountUuid: accountUuid,
   priorPendingOutputsCount: priorPendingOutputsCount,
   targetNotesMax: targetNotesMax,
+  nu9Approval: nu9Approval,
   maxFragmentLen: maxFragmentLen,
 );
 
@@ -3559,6 +3594,25 @@ class NoteConsolidationStatus {
           poolName == other.poolName;
 }
 
+/// A local preview. The opaque approvals bind each reviewed batch to its inputs and fee.
+class Nu9PreparationQuote {
+  final NoteConsolidationStatus status;
+  final List<String> approvals;
+
+  const Nu9PreparationQuote({required this.status, required this.approvals});
+
+  @override
+  int get hashCode => status.hashCode ^ approvals.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Nu9PreparationQuote &&
+          runtimeType == other.runtimeType &&
+          status == other.status &&
+          approvals == other.approvals;
+}
+
 class OrchardMigrationPrivatePlan {
   final Uint64List targetValuesZatoshi;
   final BigInt totalInputZatoshi;
@@ -4318,6 +4372,9 @@ class TransactionInfo {
   final BigInt blockTime;
   final bool isTransparent;
   final String txKind;
+
+  /// Number of spent notes for a fully classified same-pool consolidation only.
+  final int? consolidationInputCount;
   final BigInt displayAmount;
   final String displayPool;
 
@@ -4370,6 +4427,7 @@ class TransactionInfo {
     required this.blockTime,
     required this.isTransparent,
     required this.txKind,
+    this.consolidationInputCount,
     required this.displayAmount,
     required this.displayPool,
     this.activityPool,
@@ -4396,6 +4454,7 @@ class TransactionInfo {
       blockTime.hashCode ^
       isTransparent.hashCode ^
       txKind.hashCode ^
+      consolidationInputCount.hashCode ^
       displayAmount.hashCode ^
       displayPool.hashCode ^
       activityPool.hashCode ^
@@ -4424,6 +4483,7 @@ class TransactionInfo {
           blockTime == other.blockTime &&
           isTransparent == other.isTransparent &&
           txKind == other.txKind &&
+          consolidationInputCount == other.consolidationInputCount &&
           displayAmount == other.displayAmount &&
           displayPool == other.displayPool &&
           activityPool == other.activityPool &&

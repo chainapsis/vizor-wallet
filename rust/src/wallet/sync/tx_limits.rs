@@ -301,6 +301,29 @@ pub(crate) fn tx_limits_for_account(
     Ok(TxLimits::for_current_platform(hardware_signer))
 }
 
+/// Conservative upper bound for a round of internal, memo-free transfers.
+/// Use the larger V5 Orchard representation until the PCZTs are built.
+pub(super) fn keystone_consolidation_fits_one_round(
+    batches: u32,
+    orchard_actions: u32,
+    ironwood_actions: u32,
+) -> bool {
+    let actions = orchard_actions.saturating_add(ironwood_actions);
+    let compact = batches
+        .saturating_mul(KEYSTONE_BATCH_CBOR_FRAMING_BYTES_UPPER)
+        .saturating_add(orchard_actions.saturating_mul(KEYSTONE_V5_ORCHARD_ACTION_CBOR_BYTES_UPPER))
+        .saturating_add(
+            ironwood_actions.saturating_mul(KEYSTONE_V6_IRONWOOD_ACTION_CBOR_BYTES_UPPER),
+        );
+    let resolved = batches
+        .saturating_mul(KEYSTONE_RESOLVED_FRAMING_BYTES_UPPER)
+        .saturating_add(actions.saturating_mul(KEYSTONE_RESOLVED_ORCHARD_ACTION_BYTES_UPPER));
+    batches as usize <= crate::wallet::keystone::ZCASH_SIGN_BATCH_MAX_MESSAGES
+        && compact as usize <= ZCASH_SIGN_BATCH_MAX_COMPACT_CBOR_BYTES
+        && resolved as usize <= ZCASH_SIGN_BATCH_MAX_RESOLVED_TOTAL_BYTES
+        && actions as usize <= ZCASH_SIGN_BATCH_MAX_SIGNATURES
+}
+
 /// Conservative Keystone firmware 3.1.4+ `zcash-sign-batch` budget metrics for
 /// one proposal step.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

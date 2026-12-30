@@ -255,6 +255,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityBalanceTransparent => '公开余额';
 
   @override
+  String get activityConsolidationCheck => '重试前请先检查状态';
+
+  @override
+  String activityConsolidationCombined(int count) {
+    return '已合并 $count 个票据';
+  }
+
+  @override
+  String activityConsolidationConfirmations(int current, int total) {
+    return '区块确认 $current/$total';
+  }
+
+  @override
+  String get activityConsolidationInputs => '已合并的票据';
+
+  @override
+  String get activityConsolidationUnknown => '提交状态未知';
+
+  @override
   String get activityDetailsGaveUp => '隐私查询未能查到';
 
   @override
@@ -572,10 +591,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activitySwapTitle => '兑换';
 
   @override
-  String get activityTitleConsolidated => '笔记已合并';
+  String get activityTitleConsolidated => '票据已合并';
 
   @override
-  String get activityTitleConsolidatingVerb => '正在合并笔记';
+  String get activityTitleConsolidatingVerb => '正在合并票据';
 
   @override
   String get activityTitleMigrated => '已迁移到 Ironwood';
@@ -642,9 +661,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get activityTitleTransaction => '交易';
-
-  @override
-  String get activityToastHashCopiedMobile => '交易哈希已复制';
 
   @override
   String get activityVaultDepositFailed => '存入失败';
@@ -1330,7 +1346,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get commonConfirmWithKeystone => '使用 Keystone 确认';
 
   @override
-  String get commonConfirming => '确认中';
+  String get commonConfirming => '等待区块确认';
 
   @override
   String get commonConnectLedger => '连接 Ledger';
@@ -1911,7 +1927,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get commonVotingRound => '投票轮次';
 
   @override
-  String get commonWaitingForConfirmation => '正在等待确认...';
+  String get commonWaitingForConfirmation => '正在等待区块确认...';
 
   @override
   String get commonWaitingForWalletSync => '等待钱包同步';
@@ -2065,6 +2081,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get enhancePirUnchanged => '设置未更改。请重试。';
 
   @override
+  String get fileTypeCsv => 'CSV 文件';
+
+  @override
+  String get fileTypePng => 'PNG 图片';
+
+  @override
   String get homeActivityEmpty => '暂无活动记录...';
 
   @override
@@ -2202,6 +2224,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String homeMigrationStillMigrating(String amount) {
     return '$amount 仍在迁移';
   }
+
+  @override
+  String get homeNu9HardwareBody => '减少票据数量可能会缩短 NU9 密钥切换所需的时间。';
+
+  @override
+  String get homeNu9Hide => '隐藏建议';
+
+  @override
+  String get homeNu9Review => '查看计划';
+
+  @override
+  String get homeNu9Title => '合并票据';
 
   @override
   String get homePasswordChangeUnverified => '无法确认之前的密码更改。请重试或重新启动 Vizor。';
@@ -3891,7 +3925,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get migrationBatchConfirming => '确认中...';
+  String get migrationBatchConfirming => '等待区块确认...';
 
   @override
   String migrationBlockHeight(String height) {
@@ -4936,7 +4970,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String migrationMobileScheduleConfirming(int count, int target) {
-    return '确认中 $count/$target';
+    return '区块确认 $count/$target';
   }
 
   @override
@@ -5056,7 +5090,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationNextActionDetailSendingNow => '正在发送';
 
   @override
-  String get migrationNextActionDetailWaitingForConfirmations => '等待确认';
+  String get migrationNextActionDetailWaitingForConfirmations => '等待区块确认';
 
   @override
   String get migrationNextActionLabelAwaitingMining => '等待打包';
@@ -5090,7 +5124,7 @@ class AppLocalizationsZh extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count 个票据等待确认',
+      other: '$count 个票据正在等待区块确认',
     );
     return '$_temp0';
   }
@@ -5177,7 +5211,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String migrationPreparationConfirmations(String confirmed, String target) {
-    return '已确认 $confirmed/$target';
+    return '区块确认 $confirmed/$target';
   }
 
   @override
@@ -5275,7 +5309,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationRingStatusCompleted => '已完成';
 
   @override
-  String get migrationRingStatusConfirming => '确认中';
+  String get migrationRingStatusConfirming => '等待区块确认';
 
   @override
   String get migrationRingStatusMigrating => '迁移中';
@@ -5323,7 +5357,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String migrationScheduleConfirmingProgress(String count, String target) {
-    return '确认中 $count/$target';
+    return '区块确认 $count/$target';
   }
 
   @override
@@ -5401,7 +5435,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String migrationScheduleSemanticsNoteConfirming(String count, String target) {
-    return '确认中，已确认 $count/$target';
+    return '区块确认 $count/$target';
   }
 
   @override
@@ -5410,7 +5444,7 @@ class AppLocalizationsZh extends AppLocalizations {
     String target,
     String height,
   ) {
-    return '确认中，已确认 $count/$target，已在区块 $height 打包';
+    return '区块确认 $count/$target，已在区块 $height 打包';
   }
 
   @override
@@ -5465,7 +5499,7 @@ class AppLocalizationsZh extends AppLocalizations {
     String target,
     String height,
   ) {
-    return '确认中，已确认 $count/$target，预计在区块 $height 完成';
+    return '区块确认 $count/$target，预计在区块 $height 完成';
   }
 
   @override
@@ -7110,7 +7144,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentLinkClaimCheckingHeading => '正在检查\n你的礼品卡';
 
   @override
-  String get paymentLinkClaimFailedMaybePending => '礼品卡领取失败。它可能仍在等待确认，或已被使用。';
+  String get paymentLinkClaimFailedMaybePending => '礼品卡领取失败。它可能仍在等待区块确认，或已被使用。';
 
   @override
   String get paymentLinkClaimFailureToast => '无法领取你的礼品卡。';
@@ -8179,7 +8213,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String quantumVaultBalanceTooltip(String available, String confirming) {
-    return '可用：$available · 确认中：$confirming';
+    return '可用：$available · 等待区块确认：$confirming';
   }
 
   @override
@@ -8669,7 +8703,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendChangeRecipient => '更改收款方';
 
   @override
-  String get sendConsolidateAction => '合并笔记';
+  String get sendConsolidateAction => '合并票据';
 
   @override
   String get sendConsolidateBackToSend => '返回发送';
@@ -8680,7 +8714,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get sendConsolidateCtaFirst => '请先合并笔记';
+  String get sendConsolidateCtaFirst => '请先合并票据';
 
   @override
   String get sendConsolidateDestinationLabel => '目标';
@@ -8694,11 +8728,11 @@ class AppLocalizationsZh extends AppLocalizations {
     int txCount,
     int confirmations,
   ) {
-    return '已通过 $txCount 笔交易合并 $notesCount 条笔记，达到单次运行上限。请等待 $confirmations 次确认后再合并剩余笔记。';
+    return '已通过 $txCount 笔交易合并 $notesCount 个票据，达到单次运行上限。请等待 $confirmations 次确认后再合并剩余票据。';
   }
 
   @override
-  String get sendConsolidateDoneForNow => '暂先完成';
+  String get sendConsolidateDoneForNow => '先到这里';
 
   @override
   String sendConsolidateDoneMoreAfterConfirmation(
@@ -8706,15 +8740,15 @@ class AppLocalizationsZh extends AppLocalizations {
     int txCount,
     int confirmations,
   ) {
-    return '已通过 $txCount 笔交易合并 $notesCount 条笔记。请等待 $confirmations 次确认后，再合并剩余笔记然后发送。';
+    return '已通过 $txCount 笔交易合并 $notesCount 个票据。请等待 $confirmations 次确认，合并剩余票据后再发送。';
   }
 
   @override
-  String get sendConsolidateDoneNoneNeeded => '无需合并笔记。请核对并发送付款。';
+  String get sendConsolidateDoneNoneNeeded => '无需合并票据。请核对并发送付款。';
 
   @override
   String sendConsolidateDonePendingBroadcast(int notesCount, int txCount) {
-    return '已为 $notesCount 条笔记创建 $txCount 笔交易。最后一笔交易仍在等待处理，合并已暂停。';
+    return '已为 $notesCount 个票据创建 $txCount 笔交易。最后一笔交易仍在等待处理，合并已暂停。';
   }
 
   @override
@@ -8727,7 +8761,7 @@ class AppLocalizationsZh extends AppLocalizations {
     int txCount,
     int confirmations,
   ) {
-    return '已通过 $txCount 笔交易合并 $notesCount 条笔记后停止。请等待 $confirmations 次确认后再发送，或继续合并剩余笔记。';
+    return '已通过 $txCount 笔交易合并 $notesCount 个票据后停止。请等待 $confirmations 次确认后再发送，或继续合并剩余票据。';
   }
 
   @override
@@ -8744,11 +8778,11 @@ class AppLocalizationsZh extends AppLocalizations {
     int txCount,
     int confirmations,
   ) {
-    return '已通过 $txCount 笔交易合并 $notesCount 条笔记。请等待 $confirmations 次确认后，再核对并发送付款。';
+    return '已通过 $txCount 笔交易合并 $notesCount 个票据。请等待 $confirmations 次确认后，再核对并发送付款。';
   }
 
   @override
-  String get sendConsolidateErrorGeneric => '笔记合并失败，请重试。';
+  String get sendConsolidateErrorGeneric => '票据合并失败，请重试。';
 
   @override
   String get sendConsolidateErrorHardwareUnavailable =>
@@ -8764,7 +8798,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendConsolidateErrorKeystoneSignature => '无法验证 Keystone 签名。请重试。';
 
   @override
-  String get sendConsolidateErrorNoEligibleNotes => '当前没有可合并的笔记。';
+  String get sendConsolidateErrorNoEligibleNotes => '当前没有可合并的票据。';
 
   @override
   String get sendConsolidateGotIt => '知道了';
@@ -8777,11 +8811,11 @@ class AppLocalizationsZh extends AppLocalizations {
       '合并交易已发送，但广播确认仍在等待中。继续前请在活动记录中查看状态。';
 
   @override
-  String get sendConsolidateIntroBody => '此笔付款需要一次花费超过单笔交易上限的笔记。请先合并笔记，再返回发送。';
+  String get sendConsolidateIntroBody => '此笔付款所需的票据数量超出单笔交易上限。请先合并票据，再返回发送。';
 
   @override
   String get sendConsolidateIntroTooLargeBody =>
-      '此笔付款无法放入单笔交易，且没有可提前合并的笔记。请改为拆分为较小金额分次发送。';
+      '此笔付款超出单笔交易限制，且没有可合并的票据。请分几次发送，每次发送较小的金额。';
 
   @override
   String get sendConsolidateKeystoneFailedSubtitle => '无法完成 Keystone 签名';
@@ -8810,7 +8844,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String sendConsolidateKeystoneSignSubtitle(int notesCount, String fee) {
-    return '$notesCount 条笔记 · $fee 手续费';
+    return '$notesCount 个票据 · $fee 手续费';
   }
 
   @override
@@ -8830,7 +8864,107 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendConsolidateNoEligibleGuidance =>
-      '当前没有符合条件的笔记可供合并。请尝试较小金额，或等待处理中的交易确认。';
+      '当前没有符合条件的票据可供合并。请尝试较小金额，或等待处理中的交易确认。';
+
+  @override
+  String get sendConsolidateNu9After => '合并后';
+
+  @override
+  String get sendConsolidateNu9Changed => '此方案已不可用。请返回主页查看最新建议。';
+
+  @override
+  String sendConsolidateNu9Combine(int inputs, int outputs) {
+    return '将 $inputs 个票据合并为 $outputs 个金额更大的票据。';
+  }
+
+  @override
+  String sendConsolidateNu9Count(int count) {
+    return '$count 个票据';
+  }
+
+  @override
+  String get sendConsolidateNu9Fee => '预计总手续费';
+
+  @override
+  String get sendConsolidateNu9Intro => '合并票据是可选操作。NU9 升级后仍需切换密钥。';
+
+  @override
+  String get sendConsolidateNu9Keystone => '查看 Keystone 签名请求';
+
+  @override
+  String sendConsolidateNu9Ledger(int count) {
+    return '请在 Ledger 上逐笔批准 $count 笔交易。';
+  }
+
+  @override
+  String get sendConsolidateNu9LedgerHelp => '在 Ledger 上批准即可提交此交易。';
+
+  @override
+  String sendConsolidateNu9LedgerIndex(int current, int total) {
+    return '查看第 $current 笔 Ledger 交易（共 $total 笔）';
+  }
+
+  @override
+  String get sendConsolidateNu9LedgerReview => '查看 Ledger 交易';
+
+  @override
+  String get sendConsolidateNu9Next => '签署下一笔交易';
+
+  @override
+  String get sendConsolidateNu9Notes => '要合并的票据';
+
+  @override
+  String get sendConsolidateNu9Now => '当前';
+
+  @override
+  String sendConsolidateNu9Progress(int completed, int total) {
+    return '共 $total 笔交易，已发送 $completed 笔。';
+  }
+
+  @override
+  String sendConsolidateNu9SignIndex(int current, int total) {
+    return '签署第 $current 笔交易（共 $total 笔）';
+  }
+
+  @override
+  String get sendConsolidateNu9SignSend => '签署并发送';
+
+  @override
+  String get sendConsolidateNu9Stop => '暂时停止';
+
+  @override
+  String sendConsolidateNu9Submitted(int count) {
+    return '已提交 $count 笔合并交易。';
+  }
+
+  @override
+  String get sendConsolidateNu9TransactionFee => '交易手续费';
+
+  @override
+  String get sendConsolidateNu9Uncertain => '最后一笔交易可能已发送。再次合并前，请先查看活动记录。';
+
+  @override
+  String get sendConsolidateNu9Updated => '合并计划已更改。请在签名前查看更新后的详情。';
+
+  @override
+  String sendConsolidateNu9Vault(int count) {
+    return '请用 Vizor Vault 逐笔扫描并批准 $count 笔交易。';
+  }
+
+  @override
+  String get sendConsolidateNu9VaultHelp =>
+      '使用 Vizor Vault 签名后，在 Vizor 中扫描签名即可提交交易。';
+
+  @override
+  String get sendConsolidateNu9VaultRequest => '查看 Vizor Vault 签名请求';
+
+  @override
+  String get sendConsolidateNu9VaultReview => '查看 Vizor Vault 交易';
+
+  @override
+  String sendConsolidateNu9Wait(int confirmations) {
+    return '合并的 ZEC 在获得 $confirmations 次确认后即可使用。';
+  }
 
   @override
   String sendConsolidatePartialErrorGuidance(int confirmations) {
@@ -8839,7 +8973,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String sendConsolidatePartialErrorSummary(int notesCount, int txCount) {
-    return '发生错误前，已通过 $txCount 笔交易合并 $notesCount 条笔记。';
+    return '发生错误前，已通过 $txCount 笔交易合并 $notesCount 个票据。';
   }
 
   @override
@@ -8852,7 +8986,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String sendConsolidateRoundProgressSummary(int notesCount, int txCount) {
-    return '目前为止已通过 $txCount 笔交易合并 $notesCount 条笔记。';
+    return '目前为止已通过 $txCount 笔交易合并 $notesCount 个票据。';
   }
 
   @override
@@ -8872,11 +9006,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendConsolidateStatusFailed => '合并失败';
 
   @override
-  String get sendConsolidateStatusInProgress => '正在合并笔记…';
+  String get sendConsolidateStatusInProgress => '正在合并票据…';
 
   @override
   String sendConsolidateStatusMoreAfterConfirmationNotice(int confirmations) {
-    return '请等待 $confirmations 次确认，然后返回发送页面合并剩余笔记。';
+    return '请等待 $confirmations 次确认，然后返回发送页面合并剩余票据。';
   }
 
   @override
@@ -8896,7 +9030,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendConsolidateStoppingGuidance => '将在当前交易完成后停止…';
 
   @override
-  String get sendConsolidateTitleInProgress => '正在合并笔记';
+  String get sendConsolidateTitleInProgress => '正在合并票据';
 
   @override
   String get sendConsolidateTitleMoreNeeded => '需要进一步合并';
@@ -8908,13 +9042,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendConsolidateTitleStopped => '合并已停止';
 
   @override
-  String get sendConsolidateTitleTooLarge => '付款金额过大';
+  String get sendConsolidateTitleTooLarge => '超出单笔交易限制';
 
   @override
-  String get sendConsolidateTitleWaitingConfirmation => '等待确认';
+  String get sendConsolidateTitleWaitingConfirmation => '等待区块确认';
 
   @override
   String get sendConsolidateTransactionsLabel => '交易笔数';
+
+  @override
+  String get sendConsolidateVaultGuidance => '使用 Vizor Vault 扫描并批准每笔交易。';
 
   @override
   String get sendConsolidateYourOwnWallet => '自己的钱包';
@@ -9201,11 +9338,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendPaymentRequestCheckTxLimitConsolidatable =>
-      '余额分散在过多笔记中，超出单笔交易上限。请先合并笔记，然后再试';
+      '余额分散在多个票据中，所需票据数量超出单笔交易上限。请先合并票据，然后再试';
 
   @override
   String get sendPaymentRequestCheckTxLimitTooLarge =>
-      '此笔付款金额过大，无法通过单笔交易发送。请尝试拆分为较小金额分次发送';
+      '此笔付款超出单笔交易限制。请分几次发送，每次发送较小的金额';
 
   @override
   String get sendPaymentRequestCheckUpgradeHold => '因网络升级已暂停。请几分钟后重试。';
@@ -9628,11 +9765,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendTxLimitExceededConsolidatable =>
-      '此笔付款需要一次花费超过单笔交易上限的笔记。请先合并笔记，然后再试。';
+      '此笔付款所需的票据数量超出单笔交易上限。请先合并票据，然后再试。';
 
   @override
-  String get sendTxLimitExceededTooLarge =>
-      '此笔付款金额过大，无法通过单笔交易发送。请尝试拆分为较小金额分次发送。';
+  String get sendTxLimitExceededTooLarge => '此笔付款超出单笔交易限制。请分几次发送，每次发送较小的金额。';
 
   @override
   String get sendUseMax => '最大';

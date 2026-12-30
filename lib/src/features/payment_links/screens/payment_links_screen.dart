@@ -1502,7 +1502,10 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
         _maxFundingQuoteInProgress = false;
         if (txLimit != null &&
             (_amountUsesMax || _amountController.text.trim().isEmpty)) {
-          _amountSupportingText = friendlyTxLimitExceededMessage(context.l10n, txLimit);
+          _amountSupportingText = friendlyTxLimitExceededMessage(
+            context.l10n,
+            txLimit,
+          );
           _amountSupportingTextIsError = true;
         }
       });
@@ -3895,7 +3898,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
     }
     setState(() => _exportingBatchIds.add(id));
     try {
-      final saved = await exportPaymentLinkBatchCsv(latest);
+      final saved = await exportPaymentLinkBatchCsv(context.l10n, latest);
       if (saved && mounted) {
         showAppToast(context, context.l10n.paymentLinkLinksSaved);
       }
@@ -4039,8 +4042,9 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
         _shareQrCardKey,
         pixelRatio: pixelRatio,
       );
+      if (!mounted) return;
       final saved = await ref
-          .read(paymentLinkQrImageSaverProvider)
+          .read(paymentLinkQrImageSaverProvider(context.l10n))
           .savePng(png);
       if (!mounted || !saved) return;
       try {

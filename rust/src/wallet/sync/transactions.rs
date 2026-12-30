@@ -766,6 +766,8 @@ pub(crate) struct TransactionInfo {
     pub block_time: u64,
     pub is_transparent: bool,
     pub tx_kind: String,
+    /// Number of spent notes for a fully classified same-pool consolidation only.
+    pub consolidation_input_count: Option<u32>,
     pub display_amount: u64,
     pub display_pool: String,
     pub activity_pool: Option<String>,
@@ -3048,6 +3050,7 @@ fn build_classified_tx_with_fee(
             block_time: base.block_time,
             is_transparent,
             tx_kind: tx_kind.to_string(),
+            consolidation_input_count: (tx_kind == "consolidation").then_some(base.spent_note_count),
             display_amount,
             display_pool: display_pool.to_string(),
             activity_pool: None,
@@ -3750,6 +3753,7 @@ mod tests {
             let rows = classify_history_tx(&base, &summary, Fee::NotApplicable);
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].info.tx_kind, "consolidation");
+            assert_eq!(rows[0].info.consolidation_input_count, Some(2));
             assert_eq!(rows[0].info.display_amount, change.value);
             assert_eq!(rows[0].info.expired_unmined, expired);
         }

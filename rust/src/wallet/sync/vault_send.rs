@@ -578,6 +578,84 @@ pub(super) mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn nu9_preparation_round_trips_through_vault_on_nu8() {
+        use crate::wallet::sync::{get_nu9_preparation_status, propose_consolidation_batch};
+        use vizor_vault_core::spend::{OutputRole, ReviewPool};
+        use zcash_protocol::consensus::BranchId;
+
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        let network = WalletNetwork::Test;
+        let tip = 4_726_050;
+        let source = AccountExport::decode(include_bytes!(
+            "../vault/fixtures/sapling-viewing-account/testnet-account.pb"
+        ))
+        .unwrap()
+        .admit(network)
+        .unwrap();
+        let uuid = fund_vault_ironwood_notes(path, tip, source, &[1_000_000; 21]);
+        let (status, approval) = get_nu9_preparation_status(path, network, &uuid)
+            .unwrap()
+            .unwrap();
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast_on(
+            network,
+            u64::from(tip),
+        )
+        .await;
+        let proposal = propose_consolidation_batch(
+            path,
+            network,
+            &uuid,
+            FLOW,
+            0,
+            Some(status.target_notes_max),
+            Some(&approval),
+            Some(&server.url),
+        )
+        .await
+        .unwrap();
+        assert_eq!(proposal.inputs_count, 12);
+        let mut payment = Payment::prepare(
+            path.into(),
+            &server.url,
+            "test",
+            uuid.clone(),
+            proposal.proposal_id,
+            FLOW.into(),
+            VaultRequestQrProfile::Mobile,
+        )
+        .await
+        .unwrap();
+        let account = identity(path, network, &uuid).unwrap();
+        let response = sign_frames(
+            &account.signing_account_context().unwrap(),
+            &payment.request().unwrap(),
+        );
+        assert!(payment.accept(&response).unwrap());
+        let Payment::Ordinary(payment) = payment else {
+            panic!("expected ordinary Vault signing");
+        };
+        let (members, _) = payment
+            .plan
+            .revalidate_accepted_with_sapling_keys(&account, &views(&payment.originals))
+            .unwrap();
+        assert_eq!(members.len(), 1);
+        let review = members[0].review();
+        assert_eq!(review.consensus_branch_id, u32::from(BranchId::Nu8));
+        assert_eq!(review.fee_zat, proposal.fee_zatoshi);
+        let mut outputs = review.outputs.iter().filter(|o| o.amount_zat > 0);
+        let change = outputs.next().unwrap();
+        assert_eq!(change.role, OutputRole::OwnedInternal);
+        assert_eq!(change.pool, ReviewPool::Ironwood);
+        assert_eq!(change.amount_zat, proposal.output_zatoshi);
+        assert!(outputs.next().is_none());
+        assert_eq!(server.count("/SendTransaction"), 0);
+        let result = payment.broadcast(&server.url, None, None).await.unwrap();
+        assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+        assert_eq!(server.count("/SendTransaction"), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn tex_pair_round_trips_through_vault() {
         round_trip(true, Stage::Live).await;
     }

@@ -75,6 +75,7 @@ import 'package:zcash_wallet/src/features/send/widgets/send_review_content_view.
 import 'package:zcash_wallet/src/features/send/widgets/sapling_params_prompt.dart';
 import 'package:zcash_wallet/src/features/send/widgets/verify_address_modal.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
@@ -82,6 +83,7 @@ import 'package:zcash_wallet/src/rust/api/keystone.dart'
     show KeystoneActionSig, KeystoneMsgSig, KeystoneSigResult;
 import 'package:zcash_wallet/src/rust/api/sync.dart'
     show
+        ApiSignerLimit,
         ApiWalletError,
         ApiWalletErrorCode,
         ConsolidationBatchProposalResult,
@@ -194,6 +196,54 @@ void main() {
       expect(rustApi.createPcztCalls, 1);
     });
   }
+
+  testWidgets(
+    'proposal signer limit follows privacy changes in a recovery toast',
+    (tester) async {
+      rustApi.ledgerBonsaiCoins = 1;
+      rustApi.proposalError = ApiWalletError(
+        code: ApiWalletErrorCode.quantumSafeSignerLimit,
+        message: 'Ledger signing limit',
+        signerLimit: ApiSignerLimit(
+          device: 'Ledger',
+          coins: 8,
+          needed: 9,
+          sendableZatoshi: BigInt.from(79578000),
+        ),
+      );
+      final extras = <Object?>[];
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          _reviewArgs(addressType: 'unified'),
+          bootstrap: _bootstrap(
+            isHardware: true,
+            hardwareSignerKind: HardwareSignerKind.ledger,
+          ),
+          statusExtras: extras,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm with Ledger'));
+      await tester.pumpAndSettle();
+      final first = extras.last as SendReviewArgs;
+      rustApi.discardCalls.add((first.proposalId, first.sendFlowId));
+      tester
+          .element(find.text('status-route'))
+          .pop(LedgerReviewReturn.cancelled);
+      await _flushRealAsync(tester);
+      await tester.pumpAndSettle();
+      final privacy = ProviderScope.containerOf(
+        tester.element(find.byType(SendReviewScreen)),
+      ).read(privacyModeProvider.notifier);
+      expect(find.textContaining('0.79578'), findsOneWidget);
+      await privacy.set(true);
+      await tester.pump();
+      expect(find.textContaining('0.79578'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp(r'0\.79578')), findsNothing);
+      expect(find.textContaining('•••••• ZEC now.'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'Ledger PQ cancellation replaces the released proposal before retry',
@@ -4242,6 +4292,7 @@ class _FakeMigrationCoordinator extends IronwoodMigrationCoordinator {
 
 class _RustApiFake implements RustLibApi {
   final discardCalls = <(BigInt, String)>[];
+  ApiWalletError? proposalError;
   final proposedAccounts = <String>[];
   final proposedConsolidationCalls = <(String, int, int?)>[];
   final pcztUrls = <String>[];
@@ -4291,6 +4342,7 @@ class _RustApiFake implements RustLibApi {
     ledgerBonsaiCoins = 0;
     texRequests.clear();
     discardCalls.clear();
+    proposalError = null;
     proposedAccounts.clear();
     proposedConsolidationCalls.clear();
     pcztUrls.clear();
@@ -4344,6 +4396,7 @@ class _RustApiFake implements RustLibApi {
     String? fundingPool,
   }) async {
     proposedAccounts.add(accountUuid);
+    if (proposalError case final error?) throw error;
     return ProposalResult(
       proposalId: BigInt.two,
       feeZatoshi: BigInt.from(20000),
@@ -4360,6 +4413,8 @@ class _RustApiFake implements RustLibApi {
     required String sendFlowId,
     required int priorPendingOutputsCount,
     int? targetNotesMax,
+    List<String>? nu9Approval,
+    String? lightwalletdUrl,
   }) async {
     proposedConsolidationCalls.add((
       accountUuid,

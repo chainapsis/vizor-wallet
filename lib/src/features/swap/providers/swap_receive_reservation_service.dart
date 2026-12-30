@@ -27,7 +27,7 @@ final swapReceiveReservationServiceProvider = Provider((ref) {
                   SignerCapabilities.of(
                     a,
                     network: ref.read(rpcEndpointProvider).networkName,
-                  ).allows(SignerCapability.privateSwap),
+                  ).canRecoverPrivateSwaps,
             ) ??
         false,
     lifecycle: ref.read(ledgerOperationLifecycleProvider),
@@ -207,6 +207,8 @@ class SwapReceiveReservationService {
     this.supportsAccount = _allAccounts,
   });
   static bool _allAccounts(String _) => true;
+
+  /// Used only for observing existing quotes, including past Vault swaps.
   final bool Function(String) supportsAccount;
   final Future<ReceiveReservationStore> Function(String account) store;
   final LedgerOperationLifecycle? lifecycle;

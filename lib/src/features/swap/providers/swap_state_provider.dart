@@ -1370,12 +1370,7 @@ class SwapNotifier extends Notifier<SwapState> {
         HardwareSignerKind.vault => SwapNextAction.signVaultDeposit,
         _ => SwapNextAction.signKeystoneDeposit,
       };
-      intent = intent.copyWith(
-        nextAction: nextAction.name,
-        swapRefundIndex: hardwareSignerKind == HardwareSignerKind.vault
-            ? quote.swapRefundIndex
-            : null,
-      );
+      intent = intent.copyWith(nextAction: nextAction.name);
     }
     // Only an incoming private quote holds a wallet reservation to start.
     if (quote.receiveRequestId != null &&

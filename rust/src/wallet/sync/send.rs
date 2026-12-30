@@ -1318,8 +1318,15 @@ fn propose_request(
         }
     }
     let proposed_tx_version = proposed_tx_version_for_wallet_db(db, network, context)?;
-    if matches!(request, SendRequest::SwapFunding { .. }) {
-        crate::wallet::one_time_ivk::require_private_swap_account(db, account_id)?;
+    if let SendRequest::SwapFunding { refund_index, .. } = request {
+        use crate::wallet::one_time_ivk::{swap_access, SwapAccess, PRIVATE_SWAP_UNAVAILABLE};
+        // Only a saved deposit can resume. refund_funding_memo below verifies
+        // the recorded refund index and deposit address before funding it.
+        match swap_access(db, account_id)? {
+            SwapAccess::Issue => {}
+            SwapAccess::RecoveryOnly if refund_index.is_some() => {}
+            _ => return Err(PRIVATE_SWAP_UNAVAILABLE.to_string().into()),
+        }
     }
     let transaction_request = request.build()?;
     let change_memo = match request {

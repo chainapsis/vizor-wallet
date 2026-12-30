@@ -33,6 +33,7 @@ import '../support/test_swap_rates.dart';
 const _first = 'account-1';
 const _second = 'account-2';
 const _hardware = 'keystone-1';
+const _ledger = 'ledger-1';
 const _vault = 'vault-1';
 const _unknownSigner = 'unknown-signer-1';
 const _recipient = '0x52908400098527886e0f7030069857d2e4169ee7';
@@ -364,55 +365,44 @@ void main() {
     },
   );
 
-  test(
-    'Vault reserves for both directions and stops on an unreadable preference',
-    () async {
-      final h = await _Harness.create();
-      await h.switchTo(_vault);
-      expect(h.container.read(swapUsesOneTimeAddressProvider), isTrue);
-      await h.review('25');
-      expect(h.state.reviewAddressPlan?.oneClickRecipient, 'u1$_vault-1');
-      await h.review('0.5', sell: true);
-      expect(h.state.reviewAddressPlan?.oneClickRefundTo, 'u1$_vault-2');
-      expect(h.state.reviewQuote?.swapRefundIndex, BigInt.two);
-      await h.privacy(null);
-      await h.review('26');
-      expect(
-        h.state.quoteError,
-        const SwapNotice(SwapNoticeKind.nearSwapPrivacyUnknown),
-      );
-      expect(h.ordinary, isEmpty);
-      await h.privacy(false);
-      await h.review('27');
-      expect(
-        h.state.reviewAddressPlan?.oneClickRecipient,
-        'u1ordinary-$_vault',
-      );
-    },
-  );
+  for (final account in [_hardware, _ledger, _vault]) {
+    test(
+      '$account uses ordinary payouts and refunds through every toggle',
+      () async {
+        final h = await _Harness.create();
+        await h.switchTo(account);
+        for (final on in [true, null, false, true]) {
+          await h.privacy(on);
+          expect(h.container.read(swapUsesOneTimeAddressProvider), isFalse);
+          await h.review('25');
+          expect(
+            h.state.reviewAddressPlan?.oneClickRecipient,
+            'u1ordinary-$account',
+          );
+          expect(h.state.reviewAddressPlan?.oneTimeZecAddress, isFalse);
+          expect(h.state.reviewQuote!.receiveRequestId, isNull);
+          await h.review('0.5', sell: true);
+          expect(
+            h.state.reviewAddressPlan?.oneClickRefundTo,
+            'u1ordinary-$account',
+          );
+          expect(h.state.reviewAddressPlan?.oneTimeZecAddress, isFalse);
+          expect(h.state.reviewQuote!.swapRefundIndex, isNull);
+        }
+        expect(h.reservations, 0);
+        expect(h.ordinary, List.filled(8, account));
 
-  test('Keystone quotes ordinary addresses through every toggle', () async {
-    final h = await _Harness.create();
-    await h.switchTo(_hardware);
-    for (final on in [true, false, true]) {
-      await h.privacy(on);
-      await h.review('25');
-      expect(
-        h.state.reviewAddressPlan?.oneClickRecipient,
-        'u1ordinary-$_hardware',
-        reason: 'on $on',
-      );
-    }
-    expect(h.reservations, 0);
-    expect(
-      h.ordinary,
-      List.filled(3, _hardware),
-      reason: 'every hardware quote used the ordinary service',
+        await h.switchTo(_first);
+        expect(h.container.read(swapUsesOneTimeAddressProvider), isTrue);
+        await h.review('26');
+        expect(h.state.reviewAddressPlan?.oneClickRecipient, 'u1$_first-1');
+        expect(h.state.reviewQuote!.receiveRequestId, isNotNull);
+        await h.review('0.5', sell: true);
+        expect(h.state.reviewAddressPlan?.oneClickRefundTo, 'u1$_first-2');
+        expect(h.state.reviewQuote!.swapRefundIndex, BigInt.two);
+      },
     );
-    await h.switchTo(_first);
-    await h.review('26');
-    expect(h.state.reviewAddressPlan?.oneClickRecipient, 'u1$_first-1');
-  });
+  }
 }
 
 /// A started USDC-to-ZEC swap quoted with a reserved receive address, never
@@ -609,6 +599,13 @@ const _accounts = AccountState(
       isHardware: true,
       hardwareSignerKind: HardwareSignerKind.vault,
       zip32AccountIndex: 0,
+    ),
+    AccountInfo(
+      uuid: _ledger,
+      name: 'Ledger',
+      order: 5,
+      isHardware: true,
+      hardwareSignerKind: HardwareSignerKind.ledger,
     ),
   ],
   activeAccountUuid: _first,
