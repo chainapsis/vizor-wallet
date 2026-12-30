@@ -15676,11 +15676,54 @@
   "@swapAddressWaitSync": {
     "description": "Disabled Swap and Pay button label while a one-time refund address waits for wallet sync."
   },
-  "swapAssetSelectorEmpty": "No tokens or chains found",
+  "swapAssetPickerAllAssets": "All assets",
+  "@swapAssetPickerAllAssets": {
+    "description": "Section header above the full token list in the swap asset picker, below the recently used tiles."
+  },
+  "swapAssetPickerNetworkCount": "{count, plural, =1{1 network} other{{count} networks}}",
+  "@swapAssetPickerNetworkCount": {
+    "description": "Second line of a token row in the swap asset picker, when the token is available on several networks.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "swapAssetPickerNetworkReceiveHint": "Pick the network the receiving address is on. Funds sent on another network may be lost.",
+  "@swapAssetPickerNetworkReceiveHint": {
+    "description": "[security] Line above the network list in the swap asset picker when the user receives, or pays someone in, this token. Two lines at most."
+  },
+  "swapAssetPickerNetworkSendHint": "Pick the network you're sending from. Funds sent on another network may be lost.",
+  "@swapAssetPickerNetworkSendHint": {
+    "description": "[security] Line above the network list in the swap asset picker when the user sends this token from another wallet. Two lines at most."
+  },
+  "swapAssetPickerNetworkTitle": "{symbol} networks",
+  "@swapAssetPickerNetworkTitle": {
+    "description": "Title of the network step of the swap asset picker. {symbol} is a token symbol such as USDC.",
+    "placeholders": {
+      "symbol": {
+        "type": "String"
+      }
+    }
+  },
+  "swapAssetPickerRecent": "Recently used",
+  "@swapAssetPickerRecent": {
+    "description": "Section header above up to three recently swapped tokens in the swap asset picker, and the tag on the last used network. Keep it short."
+  },
+  "swapAssetPickerSelectedNetwork": "{network} selected",
+  "@swapAssetPickerSelectedNetwork": {
+    "description": "Second line of the current token's row in the swap asset picker. {network} is the chosen network, such as Base. About 24 characters fit.",
+    "placeholders": {
+      "network": {
+        "type": "String"
+      }
+    }
+  },
+  "swapAssetSelectorEmpty": "No tokens or networks found",
   "@swapAssetSelectorEmpty": {
     "description": "Empty-state text in the swap asset picker when the search has no match."
   },
-  "swapAssetSelectorSearchHint": "Search token or chain",
+  "swapAssetSelectorSearchHint": "Search token or network",
   "@swapAssetSelectorSearchHint": {
     "description": "Placeholder of the search field in the swap asset picker."
   },

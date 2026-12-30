@@ -27,7 +27,7 @@ import 'package:zcash_wallet/src/features/swap/models/swap_models.dart';
 import 'package:zcash_wallet/src/features/swap/providers/swap_state_provider.dart';
 import 'package:zcash_wallet/src/features/swap/providers/swap_zec_staging_address_service.dart';
 import 'package:zcash_wallet/src/features/swap/screens/mobile/mobile_swap_review_screen.dart';
-import 'package:zcash_wallet/src/features/swap/widgets/mobile/mobile_swap_asset_selector_modal.dart';
+import 'package:zcash_wallet/src/features/swap/widgets/swap_asset_picker_modal.dart';
 import 'package:zcash_wallet/src/features/swap/widgets/mobile/mobile_swap_slippage_stepper_modal.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
@@ -1075,11 +1075,11 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('mobile_pay_asset_selector')));
     await tester.pump();
-    expect(find.byType(MobileSwapAssetSelectorModal), findsOneWidget);
+    expect(find.byType(SwapAssetPickerModal), findsOneWidget);
 
     await tester.tapAt(const Offset(8, 8));
     await tester.pumpAndSettle();
-    expect(find.byType(MobileSwapAssetSelectorModal), findsNothing);
+    expect(find.byType(SwapAssetPickerModal), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('mobile_pay_slippage_button')));
     await tester.pump();

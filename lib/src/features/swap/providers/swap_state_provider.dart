@@ -226,6 +226,7 @@ class SwapNotifier extends Notifier<SwapState> {
       externalAsset: SwapAsset.usdc,
       reviewVisible: false,
       intents: [],
+      supportedAssetsPending: true,
       pricingLoading: true,
     ).copyWith(
       intents: initialIntents,
@@ -872,7 +873,10 @@ class SwapNotifier extends Notifier<SwapState> {
       );
     } finally {
       if (generation == _pricingLoadGeneration) {
-        state = state.copyWith(pricingLoading: false);
+        state = state.copyWith(
+          pricingLoading: false,
+          supportedAssetsPending: false,
+        );
       }
     }
   }

@@ -38,7 +38,7 @@ import '../../providers/swap_address_wait_provider.dart';
 import '../../providers/swap_funding_balance_provider.dart';
 import '../../providers/swap_zec_staging_address_service.dart';
 import '../../widgets/mobile/mobile_swap_address_edit_modal.dart';
-import '../../widgets/mobile/mobile_swap_asset_selector_modal.dart';
+import '../../widgets/swap_asset_picker_modal.dart';
 import '../../widgets/swap_near_intents_attribution.dart';
 import '../../widgets/mobile/mobile_swap_composer_ticket.dart';
 import '../../widgets/mobile/mobile_swap_slippage_stepper_modal.dart';
@@ -196,9 +196,7 @@ class _MobileSwapScreenState extends ConsumerState<MobileSwapScreen> {
               swapState.externalAsset.chainTicker,
             );
             final surfaceContent = switch (surface) {
-              _SwapModalSurface.assetSelector => MobileSwapAssetSelectorModal(
-                assets: swapState.supportedExternalAssets,
-                selected: swapState.externalAsset,
+              _SwapModalSurface.assetSelector => SwapAssetPickerModal(
                 onSelected: (asset) {
                   swapNotifier.selectExternalAsset(asset);
                   _closeSwapModal();
@@ -441,6 +439,7 @@ class _MobileSwapScreenState extends ConsumerState<MobileSwapScreen> {
         bottom: false,
         child: Stack(
           children: [
+            const SwapAssetPickerPreloader(),
             Column(
               children: [
                 MobileTopNav.back(

@@ -112,6 +112,7 @@ class SwapState {
     this.receiveFiatText = '',
     this.slippageBps = defaultSwapSlippageBps,
     this.supportedExternalAssets = swapExternalAssets,
+    this.supportedAssetsPending = false,
     this.indicativeExternalPerZec = const {},
     this.indicativeUsdPrices = const {},
     this.pricingLoading = false,
@@ -152,6 +153,10 @@ class SwapState {
   final String receiveFiatText;
   final int slippageBps;
   final List<SwapAsset> supportedExternalAssets;
+
+  /// [supportedExternalAssets] is still the built-in list, because the first
+  /// load of the provider's list has neither arrived nor failed.
+  final bool supportedAssetsPending;
   final Map<SwapAsset, double> indicativeExternalPerZec;
   final Map<SwapAsset, double> indicativeUsdPrices;
 
@@ -417,6 +422,7 @@ class SwapState {
     String? receiveFiatText,
     int? slippageBps,
     List<SwapAsset>? supportedExternalAssets,
+    bool? supportedAssetsPending,
     Map<SwapAsset, double>? indicativeExternalPerZec,
     Map<SwapAsset, double>? indicativeUsdPrices,
     bool? pricingLoading,
@@ -469,6 +475,8 @@ class SwapState {
       slippageBps: slippageBps ?? this.slippageBps,
       supportedExternalAssets:
           supportedExternalAssets ?? this.supportedExternalAssets,
+      supportedAssetsPending:
+          supportedAssetsPending ?? this.supportedAssetsPending,
       indicativeExternalPerZec:
           indicativeExternalPerZec ?? this.indicativeExternalPerZec,
       indicativeUsdPrices: indicativeUsdPrices ?? this.indicativeUsdPrices,

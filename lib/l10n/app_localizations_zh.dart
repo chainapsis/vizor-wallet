@@ -11246,10 +11246,37 @@ class AppLocalizationsZh extends AppLocalizations {
   String get swapAddressWaitSync => '正在等待同步…';
 
   @override
-  String get swapAssetSelectorEmpty => '未找到代币或链';
+  String get swapAssetPickerAllAssets => '全部资产';
 
   @override
-  String get swapAssetSelectorSearchHint => '搜索代币或链';
+  String swapAssetPickerNetworkCount(int count) {
+    return '$count 个网络';
+  }
+
+  @override
+  String get swapAssetPickerNetworkReceiveHint => '请选择与收款地址相同的网络。网络不同可能导致资金丢失。';
+
+  @override
+  String get swapAssetPickerNetworkSendHint => '请选择与付款钱包相同的网络。网络不同可能导致资金丢失。';
+
+  @override
+  String swapAssetPickerNetworkTitle(String symbol) {
+    return '$symbol 网络';
+  }
+
+  @override
+  String get swapAssetPickerRecent => '最近使用';
+
+  @override
+  String swapAssetPickerSelectedNetwork(String network) {
+    return '已选 $network';
+  }
+
+  @override
+  String get swapAssetSelectorEmpty => '未找到代币或网络';
+
+  @override
+  String get swapAssetSelectorSearchHint => '搜索代币或网络';
 
   @override
   String get swapAssetSelectorTitle => '选择资产';

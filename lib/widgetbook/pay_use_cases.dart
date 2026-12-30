@@ -34,7 +34,7 @@ import '../src/features/swap/models/swap_status_presentation.dart';
 import '../src/features/swap/widgets/mobile/mobile_swap_review_header.dart';
 import '../src/features/swap/widgets/mobile/mobile_swap_status_content.dart';
 import '../src/features/swap/widgets/pay_activity_status_content.dart';
-import '../src/features/swap/widgets/swap_asset_selector_modal.dart';
+import '../src/features/swap/widgets/swap_asset_picker.dart';
 import '../src/core/l10n/l10n.dart';
 import 'confidential_quote_feedback.dart';
 import '../src/features/swap/widgets/swap_confidential_ui.dart';
@@ -398,10 +398,12 @@ class _PayAssetSelectorPreview extends StatelessWidget {
         const _PayAmountPreview(),
         AppPaneModalOverlay(
           onDismiss: () {},
-          child: SwapAssetSelectorModal(
+          child: SwapAssetPicker(
             assets: swapExternalAssets,
             selected: SwapAsset.usdc,
+            receiving: true,
             onSelected: (_) {},
+            onClose: () {},
           ),
         ),
       ],

@@ -12279,10 +12279,45 @@ class AppLocalizationsEn extends AppLocalizations {
   String get swapAddressWaitSync => 'Waiting for sync…';
 
   @override
-  String get swapAssetSelectorEmpty => 'No tokens or chains found';
+  String get swapAssetPickerAllAssets => 'All assets';
 
   @override
-  String get swapAssetSelectorSearchHint => 'Search token or chain';
+  String swapAssetPickerNetworkCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count networks',
+      one: '1 network',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get swapAssetPickerNetworkReceiveHint =>
+      'Pick the network the receiving address is on. Funds sent on another network may be lost.';
+
+  @override
+  String get swapAssetPickerNetworkSendHint =>
+      'Pick the network you\'re sending from. Funds sent on another network may be lost.';
+
+  @override
+  String swapAssetPickerNetworkTitle(String symbol) {
+    return '$symbol networks';
+  }
+
+  @override
+  String get swapAssetPickerRecent => 'Recently used';
+
+  @override
+  String swapAssetPickerSelectedNetwork(String network) {
+    return '$network selected';
+  }
+
+  @override
+  String get swapAssetSelectorEmpty => 'No tokens or networks found';
+
+  @override
+  String get swapAssetSelectorSearchHint => 'Search token or network';
 
   @override
   String get swapAssetSelectorTitle => 'Select asset';

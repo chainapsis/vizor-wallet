@@ -11,7 +11,7 @@ import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_pane_modal_overlay.dart';
 import 'package:zcash_wallet/src/features/accounts/widgets/account_edit_modal.dart';
 import 'package:zcash_wallet/src/features/swap/models/swap_models.dart';
-import 'package:zcash_wallet/src/features/swap/widgets/swap_asset_selector_modal.dart';
+import 'package:zcash_wallet/src/features/swap/widgets/swap_asset_picker.dart';
 import 'package:zcash_wallet/src/features/swap/widgets/swap_slippage_modal.dart';
 
 import '../../support/app_test_fonts.dart';
@@ -71,10 +71,12 @@ Widget _form(String kind) => switch (kind) {
     onCancel: () {},
     onUpdate: (_) async {},
   ),
-  'asset' => SwapAssetSelectorModal(
+  'asset' => SwapAssetPicker(
     assets: SwapAsset.values,
     selected: SwapAsset.usdc,
+    receiving: true,
     onSelected: (_) {},
+    onClose: () {},
   ),
   _ => SwapSlippageModal(
     slippageBps: 123,

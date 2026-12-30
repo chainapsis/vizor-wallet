@@ -38,7 +38,7 @@ enum AddressBookNetwork {
   dash('dash', 'Dash', 'assets/swap/chains/dash.webp'),
   dogecoin('doge', 'Dogecoin', 'assets/swap/chains/doge.webp'),
   fogo('fogo', 'Fogo', 'assets/swap/tokens/fogo.webp'),
-  hyperCore('hypercore', 'HyperCore', 'assets/swap/chains/hypercore.webp'),
+  hyperCore('hypercore', 'Hyperliquid', 'assets/swap/chains/hypercore.webp'),
   litecoin('ltc', 'Litecoin', 'assets/swap/chains/ltc.webp'),
   miden('miden', 'Miden', 'assets/swap/chains/miden.webp'),
   monad('monad', 'Monad', 'assets/swap/chains/monad.webp'),

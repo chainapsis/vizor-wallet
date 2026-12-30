@@ -1784,7 +1784,7 @@ void main() {
     expect(status.depositInstruction.address, 't1deprecated-deposit');
   });
 
-  test('supported assets are prioritized without picker grouping', () async {
+  test('supported assets list major tokens first, networks together', () async {
     final transport = _FakeOneClickTransport([
       _FakeResponse.get('/v0/tokens', _tokensWithAdditionalAssets),
     ]);
@@ -1794,11 +1794,11 @@ void main() {
 
     expect(supported.map((asset) => '${asset.symbol}:${asset.chainTicker}'), [
       'USDC:eth',
+      'USDC:base',
+      'USDC:near',
       'BTC:btc',
       'SOL:sol',
       'NEAR:near',
-      'USDC:base',
-      'USDC:near',
     ]);
   });
 
