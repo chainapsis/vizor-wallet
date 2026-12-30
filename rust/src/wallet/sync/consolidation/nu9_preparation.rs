@@ -1,0 +1,517 @@
+//! Optional NU8 preparation. The group sizes below are a planning heuristic
+//! for NU9, never consensus rules, transaction limits or a future fee quote.
+use super::*;
+use crate::wallet::keys::HardwareSignerKind;
+use sha2::{Digest, Sha256};
+
+const GROUP: u32 = 10;
+const MAX_BATCHES: u32 = 32;
+pub(super) const CHANGED: &str = "NU9 preparation plan changed";
+
+/// Up to two groups from either pool and three together per switch. An
+/// Orchard-only switch also needs a group for the Ironwood output.
+fn switch_cost(orchard: u32, ironwood: u32) -> (u32, u32) {
+    let o = orchard.div_ceil(GROUP);
+    let i = ironwood.div_ceil(GROUP).max(1);
+    let switches = o.div_ceil(2).max(i.div_ceil(2)).max((o + i).div_ceil(3));
+    (switches, o + i.max(switches))
+}
+
+/// Leave as many inputs untouched as fit in the lowest reachable number
+/// of groups. Reserve at least one liquid note in each affected pool.
+fn pool_target(count: u32, batches: u32, cap: u32) -> Option<u32> {
+    if batches == 0 {
+        return Some(count);
+    }
+    let lowest = count.saturating_sub(batches * (cap - 1)).max(batches + 1);
+    let target = lowest.div_ceil(GROUP).saturating_mul(GROUP).min(count);
+    ((count - target).div_ceil(cap - 1) == batches).then_some(target)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Target {
+    orchard: u32,
+    ironwood: u32,
+}
+
+/// Search only bounded transaction counts, independently of wallet size.
+/// First avoid switches, then avoid current transactions. Within that budget
+/// reduce future groups, then minimize today's actions and linked inputs.
+fn recommended_target(orchard: u32, ironwood: u32) -> Option<Target> {
+    let (before, _) = switch_cost(orchard, ironwood);
+    if before <= 1 {
+        return None;
+    }
+    let mut best = None;
+    for o in 0..=MAX_BATCHES.min(orchard / 2) {
+        let Some(ot) = pool_target(orchard, o, CONSOLIDATION_BATCH_INPUTS_MAX_ORCHARD_V3) else {
+            continue;
+        };
+        for i in 0..=(MAX_BATCHES - o).min(ironwood / 2) {
+            let Some(it) = pool_target(ironwood, i, CONSOLIDATION_BATCH_INPUTS_MAX_SHARED) else {
+                continue;
+            };
+            let (after, groups) = switch_cost(ot, it);
+            let inputs = (orchard - ot) + (ironwood - it) + o + i;
+            let score = (after, o + i, groups, inputs + o, inputs);
+            if after < before && best.as_ref().is_none_or(|(prev, _)| score < *prev) {
+                best = Some((
+                    score,
+                    Target {
+                        orchard: ot,
+                        ironwood: it,
+                    },
+                ));
+            }
+        }
+    }
+    best.map(|(_, target)| target)
+}
+
+/// The live branch is checked separately by Home before showing this quote,
+/// and resolved again before execution. A cold boot can already be on NU8
+/// even if its activation is not pinned in the compiled schedule.
+fn local_window(network: WalletNetwork, target: BlockHeight) -> bool {
+    use crate::wallet::network::{highest_known_activation_before, RuntimeNetwork};
+    let runtime = match network.activation_height(NetworkUpgrade::Nu8) {
+        None if crate::wallet::network::RPC_UPGRADE_ALLOWLIST.contains(&NetworkUpgrade::Nu8)
+            && network.is_nu_active(NetworkUpgrade::Nu7, target) =>
+        {
+            let Some(activation) = highest_known_activation_before(network, NetworkUpgrade::Nu8)
+                .and_then(|floor| floor.checked_add(1))
+            else {
+                return false;
+            };
+            RuntimeNetwork::with_upgrade_activation(network, NetworkUpgrade::Nu8, activation.into())
+        }
+        _ => RuntimeNetwork::from_base(network),
+    };
+    in_window(&runtime, target)
+}
+
+fn in_window(network: &impl Parameters, target: BlockHeight) -> bool {
+    let height = u32::from(target);
+    height > 0
+        && BranchId::for_height(network, target - 1) == BranchId::Nu8
+        && BranchId::for_height(network, target) == BranchId::Nu8
+        && !crate::wallet::network_upgrade::holds_transaction(network, height, height - 1)
+}
+
+pub(super) fn check_live_branch(resolved: &sync_engine::ResolvedSendNetwork) -> Result<(), String> {
+    let required_end: BlockHeight = resolved
+        .tip_height
+        .checked_add(1 + crate::wallet::network_upgrade::BROADCAST_HOLD_BLOCKS)
+        .ok_or(CHANGED)?
+        .into();
+    if resolved.payment.branch().raw() != u32::from(BranchId::Nu8)
+        || resolved.payment.cap_expiry(required_end) < required_end
+        || !in_window(
+            &resolved.network,
+            resolved.tip_height.saturating_add(1).into(),
+        )
+    {
+        return Err(CHANGED.into());
+    }
+    Ok(())
+}
+
+pub(super) fn pending_change(
+    db_path: &str,
+    account: AccountUuid,
+    target: BlockHeight,
+    anchor: BlockHeight,
+) -> Result<bool, String> {
+    let conn = super::super::open_readonly_conn(db_path)?;
+    for pool in ["orchard", "ironwood"] {
+        // Internal outputs include those from already submitted consolidations.
+        // Treat other pending change conservatively, too.
+        let sql = format!(
+            "SELECT EXISTS(
+                SELECT 1 FROM {pool}_received_notes rn
+                JOIN accounts a ON a.id = rn.account_id
+                JOIN transactions t ON t.id_tx = rn.transaction_id
+                WHERE a.uuid = ?1 AND rn.is_change = 1
+                  AND (t.mined_height > ?2 OR (t.mined_height IS NULL
+                       AND (t.expiry_height = 0 OR t.expiry_height >= ?3))))"
+        );
+        let found: bool = conn
+            .query_row(
+                &sql,
+                rusqlite::params![
+                    account.expose_uuid().as_bytes(),
+                    u32::from(anchor),
+                    u32::from(target)
+                ],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Check pending consolidation outputs: {e}"))?;
+        if found {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn eligible(
+    db: &WalletDatabase,
+    db_path: &str,
+    network: WalletNetwork,
+    account: AccountUuid,
+    spendable: &AuthoritativeSpendableNotes,
+    prior: u32,
+) -> Result<bool, String> {
+    let target = BlockHeight::from(spendable.target_height);
+    Ok(local_window(network, target)
+        && !spendable.orchard_reserved
+        && db
+            .block_fully_scanned()
+            .map_err(|e| e.to_string())?
+            .is_some_and(|h| h.block_height() == target - 1)
+        && (prior > 0 || !pending_change(db_path, account, target, spendable.anchor_height)?))
+}
+
+/// Order ties by outpoint, independently of SQL row order. Indices remain
+/// local to this read and never cross the bridge.
+fn order_notes(spendable: &mut AuthoritativeSpendableNotes) {
+    for notes in [&mut spendable.orchard, &mut spendable.ironwood] {
+        notes.sort_unstable_by(|a, b| {
+            a.txid()
+                .as_ref()
+                .cmp(b.txid().as_ref())
+                .then_with(|| a.output_index().cmp(&b.output_index()))
+        });
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Shape {
+    pool: ShieldedPool,
+    inputs: u32,
+}
+
+fn shapes(orchard: u32, ironwood: u32, target: Target) -> Vec<Shape> {
+    let mut plan = Vec::new();
+    for (pool, mut reduction) in [
+        (ShieldedPool::Ironwood, ironwood - target.ironwood),
+        (ShieldedPool::Orchard, orchard - target.orchard),
+    ] {
+        let max_inputs = max_inputs_per_batch_for_pool(pool, true);
+        while reduction > 0 {
+            let inputs = max_inputs.min(reduction + 1);
+            plan.push(Shape { pool, inputs });
+            reduction -= inputs - 1;
+        }
+    }
+    plan
+}
+
+// Each token carries only a pool/count header and a digest. The header
+// lets execution reproduce a partial final batch after earlier inputs have
+// been spent. Neither note IDs nor values need to leave the wallet.
+impl Shape {
+    fn header(&self) -> [u8; 2] {
+        [
+            u8::from(self.pool == ShieldedPool::Ironwood),
+            self.inputs as u8,
+        ]
+    }
+
+    fn read(token: &str) -> Result<Self, String> {
+        if token.len() != 68 {
+            return Err(CHANGED.into());
+        }
+        let mut header = [0u8; 2];
+        hex::decode_to_slice(&token.as_bytes()[..4], &mut header).map_err(|_| CHANGED)?;
+        let pool = match header[0] {
+            0 => ShieldedPool::Orchard,
+            1 => ShieldedPool::Ironwood,
+            _ => return Err(CHANGED.into()),
+        };
+        let inputs = u32::from(header[1]);
+        if !(2..=max_inputs_per_batch_for_pool(pool, true)).contains(&inputs) {
+            return Err(CHANGED.into());
+        }
+        Ok(Self { pool, inputs })
+    }
+}
+
+struct Quote<'a> {
+    network: WalletNetwork,
+    account: AccountUuid,
+    spendable: &'a AuthoritativeSpendableNotes,
+    orchard: Vec<ConsolidationCandidate>,
+    ironwood: Vec<ConsolidationCandidate>,
+    marginal: u64,
+}
+
+impl<'a> Quote<'a> {
+    fn new(
+        network: WalletNetwork,
+        account: AccountUuid,
+        spendable: &'a mut AuthoritativeSpendableNotes,
+    ) -> Result<Self, String> {
+        order_notes(spendable);
+        let marginal = crate::wallet::fees::marginal_fee(&network, spendable.target_height.into());
+        let mut orchard = to_candidates(&spendable.orchard)?;
+        let mut ironwood = to_candidates(&spendable.ironwood)?;
+        orchard.retain(|n| n.value_zatoshi > marginal);
+        ironwood.retain(|n| n.value_zatoshi > marginal);
+        Ok(Self {
+            network,
+            account,
+            spendable,
+            orchard,
+            ironwood,
+            marginal,
+        })
+    }
+
+    fn materialize(
+        mut self,
+        shapes: &[Shape],
+        target: u32,
+        prior: u32,
+    ) -> Option<(Vec<PlannedBatch>, Vec<String>)> {
+        let mut batches = Vec::new();
+        let mut tokens = Vec::new();
+        for (index, shape) in shapes.iter().enumerate() {
+            let mut hash = Sha256::new();
+            hash.update(b"Vizor NU9 preparation v1");
+            hash.update([self.network as u8]);
+            hash.update(self.account.expose_uuid().as_bytes());
+            for n in [
+                target,
+                prior + index as u32,
+                prior + shapes.len() as u32,
+                self.orchard.len() as u32,
+                self.ironwood.len() as u32,
+            ] {
+                hash.update(n.to_le_bytes());
+            }
+            hash.update(shape.header());
+            let (remaining, source) = match shape.pool {
+                ShieldedPool::Orchard => (&mut self.orchard, &self.spendable.orchard),
+                ShieldedPool::Ironwood => (&mut self.ironwood, &self.spendable.ironwood),
+                ShieldedPool::Sapling => return None,
+            };
+            let plan = plan_single_consolidation_batch(
+                remaining,
+                shape.inputs,
+                self.marginal,
+                shape.pool == ShieldedPool::Orchard,
+            )?;
+            // Optional preparation must leave more value than it costs,
+            // even when the individual notes clear the marginal dust rule.
+            if plan.input_indices.len() != shape.inputs as usize
+                || plan.output_value_zatoshi <= plan.fee_zatoshi
+            {
+                return None;
+            }
+            hash.update(plan.fee_zatoshi.to_le_bytes());
+            hash.update(plan.output_value_zatoshi.to_le_bytes());
+            for &id in &plan.input_indices {
+                let note = source.get(id as usize)?;
+                hash.update(note.txid().as_ref());
+                hash.update(note.output_index().to_le_bytes());
+                hash.update(note.note().value().inner().to_le_bytes());
+            }
+            tokens.push(format!(
+                "{}{}",
+                hex::encode(shape.header()),
+                hex::encode(hash.finalize())
+            ));
+            remove_spent_inputs(remaining, &plan);
+            batches.push(PlannedBatch {
+                pool: shape.pool,
+                plan,
+            });
+        }
+        let remaining = self.orchard.len() + self.ironwood.len();
+        (remaining > 0 && remaining + prior as usize + batches.len() == target as usize)
+            .then_some((batches, tokens))
+    }
+}
+
+pub(crate) fn get_nu9_preparation_status(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+) -> Result<Option<(NoteConsolidationStatus, Vec<String>)>, String> {
+    let db = open_wallet_db_for_read(db_path, network)?;
+    let Some(target_height) = super::super::wallet_target_height(&db)?.map(BlockHeight::from)
+    else {
+        return Ok(None);
+    };
+    if !local_window(network, target_height) {
+        return Ok(None);
+    }
+    let account = parse_account_uuid(account_uuid)?;
+    let limits = tx_limits_for_account(&db, account)?;
+    if limits.hardware_signer == Some(HardwareSignerKind::Unavailable) {
+        return Ok(None);
+    }
+    let mut spendable = query_authoritative_consolidation_notes(&db, db_path, network, account)?;
+    if BlockHeight::from(spendable.target_height) != target_height
+        || !eligible(&db, db_path, network, account, &spendable, 0)?
+    {
+        return Ok(None);
+    }
+    let quote = Quote::new(network, account, &mut spendable)?;
+    let o = to_u32(quote.orchard.len(), "Orchard count")?;
+    let i = to_u32(quote.ironwood.len(), "Ironwood count")?;
+    let total = o.checked_add(i).ok_or("Total note count overflow")?;
+    let Some(target) = recommended_target(o, i) else {
+        return Ok(None);
+    };
+    let shapes = shapes(o, i, target);
+    let target_notes_max = target.orchard + target.ironwood;
+    let Some((batches, tokens)) = quote.materialize(&shapes, target_notes_max, 0) else {
+        return Ok(None);
+    };
+    let pool = batches[0].pool;
+    Ok(Some((
+        NoteConsolidationStatus {
+            spendable_note_count: total,
+            orchard_spendable_note_count: o,
+            ironwood_spendable_note_count: i,
+            tx_actions_count_max: effective_status_actions_max(
+                limits,
+                o as usize,
+                i as usize,
+                network,
+                target_height,
+            ),
+            target_notes_max,
+            max_inputs_per_batch: max_inputs_per_batch_for_pool(pool, true),
+            batches_needed_count: batches.len() as u32,
+            notes_to_consolidate_count: total - target_notes_max + batches.len() as u32,
+            estimated_total_fee_zatoshi: batches.iter().map(|b| b.plan.fee_zatoshi).sum(),
+            can_consolidate: true,
+            pool_name: pool_name_str(Some(pool)).to_string(),
+        },
+        tokens,
+    )))
+}
+
+pub(super) fn approved_batches(
+    db: &WalletDatabase,
+    db_path: &str,
+    network: WalletNetwork,
+    account: AccountUuid,
+    spendable: &mut AuthoritativeSpendableNotes,
+    prior: u32,
+    target: Option<u32>,
+    approval: &[String],
+) -> Result<Vec<PlannedBatch>, String> {
+    let target = target.ok_or(CHANGED)?;
+    if approval.is_empty()
+        || approval.len() > MAX_BATCHES.saturating_sub(prior) as usize
+        || !eligible(db, db_path, network, account, spendable, prior)?
+    {
+        return Err(CHANGED.into());
+    }
+    let shapes = approval
+        .iter()
+        .map(|token| Shape::read(token))
+        .collect::<Result<Vec<_>, _>>()?;
+    let (batches, actual) = Quote::new(network, account, spendable)?
+        .materialize(&shapes, target, prior)
+        .ok_or(CHANGED)?;
+    if actual != approval {
+        return Err(CHANGED.into());
+    }
+    Ok(batches)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skip_if_one_switch_already_fits_including_mixed_pools() {
+        for (o, i) in [(0, 0), (0, 20), (20, 0), (20, 10), (10, 20), (11, 10)] {
+            assert_eq!(recommended_target(o, i), None);
+        }
+        for (o, i, ot, it, batches) in [
+            (0, 21, 0, 10, 1),
+            (0, 25, 0, 10, 1),
+            (0, 26, 0, 20, 1),
+            (0, 35, 0, 20, 1),
+            (0, 36, 0, 10, 2),
+            (0, 40, 0, 10, 2),
+            (0, 50, 0, 20, 2),
+            (0, 80, 0, 20, 4),
+            (0, 100, 0, 10, 6),
+            (21, 0, 10, 0, 1),
+            (24, 0, 10, 0, 1),
+            (25, 0, 20, 0, 1),
+            (11, 11, 11, 10, 1),
+            (11, 20, 10, 20, 1),
+            (20, 20, 20, 10, 1),
+            (19, 31, 10, 20, 2),
+            (35, 21, 10, 10, 3),
+        ] {
+            let target = recommended_target(o, i).unwrap();
+            assert_eq!((target.orchard, target.ironwood), (ot, it));
+            assert_eq!(shapes(o, i, target).len(), batches);
+        }
+    }
+
+    #[test]
+    fn bounded_to_a_disjoint_wave_with_liquidity() {
+        for o in [0, 1, 21, 150, 301, 303, 500, 1024, 50_000] {
+            for i in [0, 1, 20, 36, 159, 301, 499, 500, 512, 750, 50_000] {
+                let Some(target) = recommended_target(o, i) else {
+                    assert!(switch_cost(o, i).0 <= 1);
+                    continue;
+                };
+                assert!(switch_cost(target.orchard, target.ironwood).0 < switch_cost(o, i).0);
+                let plan = shapes(o, i, target);
+                assert!(plan.len() <= MAX_BATCHES as usize);
+                let mut remaining = [o, i];
+                for batch in plan {
+                    assert!((2..=max_inputs_per_batch_for_pool(batch.pool, true))
+                        .contains(&batch.inputs));
+                    remaining[usize::from(batch.pool == ShieldedPool::Ironwood)] -= batch.inputs;
+                }
+                assert!(remaining[0] + remaining[1] > 0);
+            }
+        }
+    }
+
+    #[test]
+    fn current_and_target_must_both_be_nu8() {
+        let network = WalletNetwork::Test;
+        let activation = network.activation_height(NetworkUpgrade::Nu8).unwrap();
+        assert!(!local_window(network, activation - 1));
+        assert!(!local_window(network, activation));
+        assert!(local_window(network, activation + 1));
+        let mut live = sync_engine::ResolvedSendNetwork {
+            network: crate::wallet::network::RuntimeNetwork::from_base(network),
+            payment: BranchId::Nu8.into(),
+            tip_height: activation.into(),
+            skipped_pending: None,
+        };
+        assert!(check_live_branch(&live).is_ok());
+        for (branch, next, accepted) in [
+            (0x12345678, 30, false),
+            (u32::from(BranchId::Nu8), 11, false),
+            (u32::from(BranchId::Nu8), 12, true),
+        ] {
+            let tip = u64::from(live.tip_height);
+            let info = zcash_client_backend::proto::service::LightdInfo {
+                chain_name: "test".into(),
+                block_height: tip,
+                consensus_branch_id: format!("{branch:08x}"),
+                upgrade_height: tip + next,
+                ..Default::default()
+            };
+            live.payment = info.payment_branch(&network, activation).unwrap();
+            assert_eq!(check_live_branch(&live).is_ok(), accepted);
+        }
+        live.payment = BranchId::Nu7.into();
+        assert!(check_live_branch(&live).is_err());
+        live.payment = BranchId::Nu8.into();
+        live.tip_height -= 1;
+        assert!(check_live_branch(&live).is_err());
+    }
+}

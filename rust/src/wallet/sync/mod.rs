@@ -90,7 +90,7 @@ pub use pczt::{
 pub(crate) use consolidation::{
     complete_keystone_consolidation_round, consolidate_one_batch,
     consolidate_one_batch_with_seed_loader, discard_keystone_consolidation_round,
-    get_note_consolidation_status, prepare_keystone_consolidation_round,
+    get_note_consolidation_status, get_nu9_preparation_status, prepare_keystone_consolidation_round,
     propose_consolidation_batch, prove_keystone_consolidation_round,
 };
 #[allow(unused_imports)]

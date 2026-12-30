@@ -4240,6 +4240,8 @@ class _RustApiFake implements RustLibApi {
     required String sendFlowId,
     required int priorPendingOutputsCount,
     int? targetNotesMax,
+    List<String>? nu9Approval,
+    String? lightwalletdUrl,
   }) async {
     proposedConsolidationCalls.add((
       accountUuid,
