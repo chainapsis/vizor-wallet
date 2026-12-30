@@ -12452,13 +12452,42 @@
   "@sendConsolidateNoEligibleGuidance": {
     "description": "Guidance in the note consolidation modal when status shows zero eligible notes to consolidate right now."
   },
+  "sendConsolidateNu9After": "After consolidation",
+  "@sendConsolidateNu9After": {
+    "description": "Label below the projected note count."
+  },
   "sendConsolidateNu9Changed": "This plan is no longer available. Check Home for an updated suggestion.",
   "@sendConsolidateNu9Changed": {
     "description": "NU9 consolidation review when the quote expires or is no longer useful."
   },
-  "sendConsolidateNu9Intro": "Consolidation is optional. It may reduce the number of key switch transactions after NU9. You’ll still need to switch keys.",
+  "sendConsolidateNu9Combine": "Combine {inputs} notes into {outputs, plural, =1{1 larger note} other{{outputs} larger notes}}.",
+  "@sendConsolidateNu9Combine": {
+    "description": "Plan review. Number of selected inputs and new outputs in the same wallet.",
+    "placeholders": {
+      "inputs": {
+        "type": "int"
+      },
+      "outputs": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9Count": "{count, plural, =1{1 note} other{{count} notes}}",
+  "@sendConsolidateNu9Count": {
+    "description": "Exact eligible note count in the before and after chart.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9Fee": "Estimated total fee",
+  "@sendConsolidateNu9Fee": {
+    "description": "Total network fee of the entire consolidation plan."
+  },
+  "sendConsolidateNu9Intro": "Consolidation is optional. You’ll still need to switch keys after NU9.",
   "@sendConsolidateNu9Intro": {
-    "description": "Introduction to the optional NU9 preparation review, before any signing."
+    "description": "Explains that preparing notes does not switch keys."
   },
   "sendConsolidateNu9Later": "Later",
   "@sendConsolidateNu9Later": {
@@ -12477,6 +12506,10 @@
   "sendConsolidateNu9Notes": "Eligible notes",
   "@sendConsolidateNu9Notes": {
     "description": "Label for the eligible note count before and after consolidation."
+  },
+  "sendConsolidateNu9Now": "Now",
+  "@sendConsolidateNu9Now": {
+    "description": "Label below the original note count."
   },
   "sendConsolidateNu9Progress": "{total, plural, =1{Sent 1 transaction.} other{Sent {completed} of {total} transactions.}}",
   "@sendConsolidateNu9Progress": {
@@ -12503,6 +12536,15 @@
       "count": {
         "type": "int",
         "example": "1"
+      }
+    }
+  },
+  "sendConsolidateNu9Wait": "Your combined ZEC becomes spendable after {confirmations} confirmations.",
+  "@sendConsolidateNu9Wait": {
+    "description": "Review callout for the spendability of internal change.",
+    "placeholders": {
+      "confirmations": {
+        "type": "int"
       }
     }
   },

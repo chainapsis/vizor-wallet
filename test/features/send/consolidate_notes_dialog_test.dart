@@ -147,10 +147,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(approved, isEmpty);
-      expect(find.text('40 → 10'), findsOneWidget);
+      expect(find.text('40 notes'), findsOneWidget);
+    expect(find.text('10 notes'), findsOneWidget);
+    expect(find.text('Estimated total fee'), findsOneWidget);
       expect(find.textContaining('optional'), findsOneWidget);
       expect(find.text('0.0016 ZEC'), findsOneWidget);
-      expect(find.text('Later'), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
       await tester.pumpAndSettle();
       expect(approved, [['first', 'second'], ['second']]);

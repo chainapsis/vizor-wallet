@@ -264,7 +264,7 @@ void main() {
     expect(preview.requests, isEmpty);
   });
 
-  testWidgets('NU9 opens a review and Later keeps the Home invitation', (
+  testWidgets('NU9 opens a review and Cancel keeps the Home invitation', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -300,7 +300,7 @@ void main() {
     await tester.tap(open);
     await tester.pumpAndSettle();
     expect(find.text(testL10n.sendConsolidateNu9Intro), findsOneWidget);
-    final later = find.text(testL10n.sendConsolidateNu9Later);
+    final later = find.text(testL10n.commonCancel);
     await tester.ensureVisible(later);
     await tester.tap(later);
     await tester.pumpAndSettle();

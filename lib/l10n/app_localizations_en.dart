@@ -9790,12 +9790,40 @@ class AppLocalizationsEn extends AppLocalizations {
       'No notes are eligible to consolidate right now. Try a smaller amount or wait for pending transactions to confirm.';
 
   @override
+  String get sendConsolidateNu9After => 'After consolidation';
+
+  @override
   String get sendConsolidateNu9Changed =>
       'This plan is no longer available. Check Home for an updated suggestion.';
 
   @override
+  String sendConsolidateNu9Combine(int inputs, int outputs) {
+    String _temp0 = intl.Intl.pluralLogic(
+      outputs,
+      locale: localeName,
+      other: '$outputs larger notes',
+      one: '1 larger note',
+    );
+    return 'Combine $inputs notes into $_temp0.';
+  }
+
+  @override
+  String sendConsolidateNu9Count(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count notes',
+      one: '1 note',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sendConsolidateNu9Fee => 'Estimated total fee';
+
+  @override
   String get sendConsolidateNu9Intro =>
-      'Consolidation is optional. It may reduce the number of key switch transactions after NU9. You’ll still need to switch keys.';
+      'Consolidation is optional. You’ll still need to switch keys after NU9.';
 
   @override
   String get sendConsolidateNu9Later => 'Later';
@@ -9813,6 +9841,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendConsolidateNu9Notes => 'Eligible notes';
+
+  @override
+  String get sendConsolidateNu9Now => 'Now';
 
   @override
   String sendConsolidateNu9Progress(int completed, int total) {
@@ -9839,6 +9870,11 @@ class AppLocalizationsEn extends AppLocalizations {
       one: 'Scan and approve 1 transaction with Vizor Vault.',
     );
     return '$_temp0';
+  }
+
+  @override
+  String sendConsolidateNu9Wait(int confirmations) {
+    return 'Your combined ZEC becomes spendable after $confirmations confirmations.';
   }
 
   @override

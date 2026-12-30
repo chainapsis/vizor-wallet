@@ -28,7 +28,7 @@ import '../../support/app_test_fonts.dart';
 void main() {
   setUpAll(loadAppTestFonts);
 
-  testWidgets('optional NU9 review fits a small phone and Later does not sign', (tester) async {
+  testWidgets('optional NU9 review fits a small phone and Cancel does not sign', (tester) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -79,10 +79,12 @@ void main() {
     );
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    expect(find.text('21 → 10'), findsOneWidget);
+    expect(find.text('21 notes'), findsOneWidget);
+    expect(find.text('10 notes'), findsOneWidget);
+    expect(find.text('Estimated total fee'), findsOneWidget);
     expect(find.textContaining('Vizor Vault'), findsOneWidget);
-    await tester.ensureVisible(find.text('Later'));
-    await tester.tap(find.text('Later'));
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(outcome, ConsolidateNotesModalOutcome.cancelled);
   });

@@ -8987,11 +8987,26 @@ class AppLocalizationsZh extends AppLocalizations {
       '当前没有符合条件的笔记可供合并。请尝试较小金额，或等待处理中的交易确认。';
 
   @override
+  String get sendConsolidateNu9After => '合并后';
+
+  @override
   String get sendConsolidateNu9Changed => '此方案已不可用。请返回主页查看最新建议。';
 
   @override
-  String get sendConsolidateNu9Intro =>
-      '合并笔记是可选操作。NU9 升级后仍需切换密钥，提前合并可能减少切换所需的交易笔数。';
+  String sendConsolidateNu9Combine(int inputs, int outputs) {
+    return '将 $inputs 个笔记合并为 $outputs 个更大的笔记。';
+  }
+
+  @override
+  String sendConsolidateNu9Count(int count) {
+    return '$count 个笔记';
+  }
+
+  @override
+  String get sendConsolidateNu9Fee => '预计总手续费';
+
+  @override
+  String get sendConsolidateNu9Intro => '合并笔记是可选操作。NU9 升级后仍需切换密钥。';
 
   @override
   String get sendConsolidateNu9Later => '稍后';
@@ -9005,6 +9020,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendConsolidateNu9Notes => '符合条件的笔记';
 
   @override
+  String get sendConsolidateNu9Now => '当前';
+
+  @override
   String sendConsolidateNu9Progress(int completed, int total) {
     return '共 $total 笔交易，已发送 $completed 笔。';
   }
@@ -9015,6 +9033,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String sendConsolidateNu9Vault(int count) {
     return '请用 Vizor Vault 逐笔扫描并批准 $count 笔交易。';
+  }
+
+  @override
+  String sendConsolidateNu9Wait(int confirmations) {
+    return '合并的 ZEC 在获得 $confirmations 次确认后即可使用。';
   }
 
   @override

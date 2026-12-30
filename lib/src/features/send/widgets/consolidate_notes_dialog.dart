@@ -29,6 +29,7 @@ import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../../keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
+import 'nu9_note_chart.dart';
 import '../screens/keystone_send_scan_screen.dart';
 import '../services/note_consolidation_service.dart';
 import '../services/send_flow.dart' show newSendFlowId;
@@ -1248,6 +1249,127 @@ class _ConsolidateNotesDialogState
     );
   }
 
+  Widget _nu9Review(
+    BuildContext context,
+    rust_sync.NoteConsolidationStatus status,
+    bool isMobile,
+    String feeText,
+  ) {
+    final l10n = context.l10n;
+    final colors = context.colors;
+    final guidance = AppTypography.bodyMedium.copyWith(
+      color: colors.text.secondary,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_completedBatches > 0)
+          Text(
+            l10n.sendConsolidateNu9Progress(
+              _completedBatches,
+              status.batchesNeededCount,
+            ),
+            style: AppTypography.labelLarge.copyWith(
+              color: colors.text.brandCrimson,
+            ),
+          ),
+        Text(
+          l10n.sendConsolidateNu9Combine(
+            status.notesToConsolidateCount,
+            status.batchesNeededCount,
+          ),
+          style: guidance,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Nu9NoteChart(
+          before: status.spendableNoteCount,
+          after: status.targetNotesMax,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        _SummaryRow(
+          isMobile: isMobile,
+          label: l10n.sendConsolidateTransactionsLabel,
+          value: '${status.batchesNeededCount}',
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        _SummaryRow(
+          isMobile: isMobile,
+          label: l10n.sendConsolidateNu9Fee,
+          value: feeText,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(l10n.sendConsolidateNu9Intro, style: guidance),
+        const SizedBox(height: AppSpacing.xs),
+        Container(
+          decoration: BoxDecoration(
+            border: BorderDirectional(
+              start: BorderSide(color: colors.text.brandCrimson, width: 2),
+            ),
+          ),
+          padding: const EdgeInsetsDirectional.only(start: AppSpacing.s),
+          child: Text(
+            l10n.sendConsolidateNu9Wait(kNoteConsolidationConfirmations),
+            style: guidance,
+          ),
+        ),
+        if (_isHardware) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            _isLedger
+                ? l10n.sendConsolidateNu9Ledger(_remainingApprovals!.length)
+                : _isKeystone
+                ? l10n.sendConsolidateKeystoneGuidance
+                : l10n.sendConsolidateNu9Vault(_remainingApprovals!.length),
+            style: guidance,
+          ),
+        ],
+        const SizedBox(height: AppSpacing.sm),
+      ],
+    );
+  }
+
+  Widget _scrollBody(BuildContext context) {
+    final body = _buildBody(context);
+    if (!_isNu9 || _stage != _DialogStage.intro)
+      return SingleChildScrollView(child: body);
+    final l10n = context.l10n;
+    final isMobile =
+        _effectivePresentation == ConsolidateNotesPresentation.mobileSheet;
+    final actions = _buildConfirmActions(
+      isMobile: isMobile,
+      primaryLabel: _completedBatches > 0
+          ? l10n.sendConsolidateSignNextBatch
+          : l10n.sendConsolidateAction,
+      secondaryLabel: _completedBatches > 0
+          ? l10n.sendConsolidateDoneForNow
+          : l10n.commonCancel,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Keep both actions reachable even in short windows or at large text scales.
+        if (constraints.maxHeight < 360 ||
+            MediaQuery.textScalerOf(context).scale(16) > 22) {
+          return SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [body, actions],
+            ),
+          );
+        }
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(child: SingleChildScrollView(child: body)),
+            actions,
+          ],
+        );
+      },
+    );
+  }
+
   Widget _buildBody(BuildContext context) {
     final colors = context.colors;
     final l10n = context.l10n;
@@ -1304,6 +1426,8 @@ class _ConsolidateNotesDialogState
                 status.estimatedTotalFeeZatoshi,
               ).fee.toString();
 
+        if (_isNu9 && canConsolidateNow)
+          return _nu9Review(context, status, isMobile, feeText);
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1332,13 +1456,8 @@ class _ConsolidateNotesDialogState
                   ),
                   const SizedBox(height: AppSpacing.xs),
                 ],
-                if (_isNu9 && _completedBatches > 0)
-                  Text(l10n.commonTotal, style: guidanceStyle),
                 _ConsolidationSummaryCard(
                   isMobile: isMobile,
-                  notesText: _isNu9
-                      ? '${status.spendableNoteCount} → ${status.spendableNoteCount - status.notesToConsolidateCount + status.batchesNeededCount}'
-                      : null,
                   transactionsText: '${status.batchesNeededCount}',
                   networkFeeText: feeText,
                   destinationText: l10n.sendConsolidateYourOwnWallet,
@@ -1353,24 +1472,13 @@ class _ConsolidateNotesDialogState
                 if (_isLedger) ...[
                   const SizedBox(height: AppSpacing.xxs),
                   Text(
-                    _isNu9
-                        ? l10n.sendConsolidateNu9Ledger(
-                            _remainingApprovals!.length,
-                          )
-                        : l10n.sendConsolidateLedgerGuidance,
+                    l10n.sendConsolidateLedgerGuidance,
                     style: guidanceStyle,
                   ),
                 ] else if (widget.hardwareSignerKind ==
                     HardwareSignerKind.vault) ...[
                   const SizedBox(height: AppSpacing.xxs),
-                  Text(
-                    _isNu9
-                        ? l10n.sendConsolidateNu9Vault(
-                            _remainingApprovals!.length,
-                          )
-                        : l10n.sendConsolidateVaultGuidance,
-                    style: guidanceStyle,
-                  ),
+                  Text(l10n.sendConsolidateVaultGuidance, style: guidanceStyle),
                 ] else if (_isKeystone) ...[
                   const SizedBox(height: AppSpacing.xxs),
                   Text(
@@ -1396,8 +1504,6 @@ class _ConsolidateNotesDialogState
                     : l10n.sendConsolidateAction,
                 secondaryLabel: _completedBatches > 0
                     ? l10n.sendConsolidateDoneForNow
-                    : _isNu9
-                    ? l10n.sendConsolidateNu9Later
                     : l10n.commonCancel,
               )
             else
@@ -1608,7 +1714,7 @@ class _ConsolidateNotesDialogState
     required String primaryLabel,
     required String secondaryLabel,
   }) {
-    if (isMobile) {
+    if (isMobile || _isNu9) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1617,7 +1723,9 @@ class _ConsolidateNotesDialogState
             onPressed: () => unawaited(_startConsolidation()),
             variant: AppButtonVariant.primary,
             expand: true,
-            child: Text(primaryLabel),
+            constrainContent: true,
+            growWithContent: true,
+            child: Text(primaryLabel, textAlign: TextAlign.center),
           ),
           const SizedBox(height: AppSpacing.xs),
           AppButton(
@@ -1625,6 +1733,8 @@ class _ConsolidateNotesDialogState
             onPressed: _handleClose,
             variant: AppButtonVariant.ghost,
             expand: true,
+            constrainContent: true,
+            growWithContent: true,
             child: Text(secondaryLabel),
           ),
         ],
@@ -1728,10 +1838,13 @@ class _ConsolidateNotesDialogState
         },
         child: MobileModalScaffold(
           title: title,
-          leading: _buildHeaderIcon(context),
+          titleMaxLines: _isNu9 ? 2 : 1,
+          leading: _isNu9 && _stage == _DialogStage.intro
+              ? null
+              : _buildHeaderIcon(context),
           showClose: _canDismiss,
           onClose: _handleClose,
-          child: SingleChildScrollView(child: _buildBody(context)),
+          child: _scrollBody(context),
         ),
       );
     }
@@ -1746,15 +1859,17 @@ class _ConsolidateNotesDialogState
         if (!didPop) _handleClose();
       },
       child: AppModalCard(
-        width: _desktopModalWidth,
+        width: _isNu9 ? 416 : _desktopModalWidth,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
-                _buildHeaderIcon(context),
-                const SizedBox(width: AppSpacing.xs),
+                if (!_isNu9 || _stage != _DialogStage.intro) ...[
+                  _buildHeaderIcon(context),
+                  const SizedBox(width: AppSpacing.xs),
+                ],
                 Expanded(
                   child: Text(
                     title,
@@ -1767,7 +1882,10 @@ class _ConsolidateNotesDialogState
               ],
             ),
             const SizedBox(height: AppSpacing.sm),
-            _buildBody(context),
+            if (_isNu9)
+              Flexible(child: _scrollBody(context))
+            else
+              _buildBody(context),
           ],
         ),
       ),
@@ -1778,14 +1896,12 @@ class _ConsolidateNotesDialogState
 class _ConsolidationSummaryCard extends StatelessWidget {
   const _ConsolidationSummaryCard({
     required this.isMobile,
-    this.notesText,
     required this.transactionsText,
     required this.networkFeeText,
     required this.destinationText,
   });
 
   final bool isMobile;
-  final String? notesText;
   final String transactionsText;
   final String networkFeeText;
   final String destinationText;
@@ -1797,14 +1913,6 @@ class _ConsolidationSummaryCard extends StatelessWidget {
     final rows = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (notesText != null) ...[
-          _SummaryRow(
-            isMobile: isMobile,
-            label: l10n.sendConsolidateNu9Notes,
-            value: notesText!,
-          ),
-          const SizedBox(height: AppSpacing.xs),
-        ],
         _SummaryRow(
           isMobile: isMobile,
           label: l10n.sendConsolidateTransactionsLabel,

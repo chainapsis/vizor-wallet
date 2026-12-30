@@ -15876,16 +15876,40 @@ abstract class AppLocalizations {
   /// **'No notes are eligible to consolidate right now. Try a smaller amount or wait for pending transactions to confirm.'**
   String get sendConsolidateNoEligibleGuidance;
 
+  /// Label below the projected note count.
+  ///
+  /// In en, this message translates to:
+  /// **'After consolidation'**
+  String get sendConsolidateNu9After;
+
   /// NU9 consolidation review when the quote expires or is no longer useful.
   ///
   /// In en, this message translates to:
   /// **'This plan is no longer available. Check Home for an updated suggestion.'**
   String get sendConsolidateNu9Changed;
 
-  /// Introduction to the optional NU9 preparation review, before any signing.
+  /// Plan review. Number of selected inputs and new outputs in the same wallet.
   ///
   /// In en, this message translates to:
-  /// **'Consolidation is optional. It may reduce the number of key switch transactions after NU9. You’ll still need to switch keys.'**
+  /// **'Combine {inputs} notes into {outputs, plural, =1{1 larger note} other{{outputs} larger notes}}.'**
+  String sendConsolidateNu9Combine(int inputs, int outputs);
+
+  /// Exact eligible note count in the before and after chart.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 note} other{{count} notes}}'**
+  String sendConsolidateNu9Count(int count);
+
+  /// Total network fee of the entire consolidation plan.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated total fee'**
+  String get sendConsolidateNu9Fee;
+
+  /// Explains that preparing notes does not switch keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidation is optional. You’ll still need to switch keys after NU9.'**
   String get sendConsolidateNu9Intro;
 
   /// Closes the review without dismissing the Home card.
@@ -15906,6 +15930,12 @@ abstract class AppLocalizations {
   /// **'Eligible notes'**
   String get sendConsolidateNu9Notes;
 
+  /// Label below the original note count.
+  ///
+  /// In en, this message translates to:
+  /// **'Now'**
+  String get sendConsolidateNu9Now;
+
   /// NU9 consolidation result showing submitted transactions out of the reviewed total.
   ///
   /// In en, this message translates to:
@@ -15923,6 +15953,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1{Scan and approve 1 transaction with Vizor Vault.} other{Scan and approve {count} transactions one at a time with Vizor Vault.}}'**
   String sendConsolidateNu9Vault(int count);
+
+  /// Review callout for the spendability of internal change.
+  ///
+  /// In en, this message translates to:
+  /// **'Your combined ZEC becomes spendable after {confirmations} confirmations.'**
+  String sendConsolidateNu9Wait(int confirmations);
 
   /// Guidance under a partial note consolidation error reminding the user that earlier completed batches are still valid.
   ///
