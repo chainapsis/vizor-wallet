@@ -351,7 +351,12 @@ the old notes largest first, then repeats with the untouched notes and the
 actual NU8 change outputs after fees. It follows the experimental
 [SDK selector](https://github.com/zakura-core/wallet-libraries/blob/19400dc20be91dd82c834e8696084740f43d027d/librustzcash/zcash_client_backend/src/pq_shielded.rs#L378-L417)
 and [Regtest weights](https://github.com/zakura-core/common/blob/58530c030c9015c6c52200d1ded110993e3af246/crates/zcash_primitives/src/transaction/v7/pq_shielded/fees.rs#L71-L102).
-At each of 200, 400 and 600 zatoshis per action, at least one switch must
+The SDK model uses 400 zatoshis per logical action. A separate conservative
+model budgets a fixed 0.003, 0.005 or 0.007 ZEC per switch for one, two or
+three proofs respectively, counting each Ironwood JoinSplit and each Orchard
+proof. An Orchard-only switch includes one Ironwood JoinSplit for its output.
+
+Under both fee models at least one switch must
 remain possible, the number of switches must decrease, and the net value
 switched must not decrease. Small tails may remain unswitched. These prices
 are internal scenarios only. Revisit the weights, selection, one-time keys

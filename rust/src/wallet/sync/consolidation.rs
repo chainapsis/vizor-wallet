@@ -3080,21 +3080,24 @@ mod tests {
         }
 
         #[test]
-        fn nu9_savings_must_survive_all_three_prices() {
+        fn nu9_savings_must_survive_sdk_and_fixed_switch_fees() {
             let network = activate_nu8();
-            // A tail worth 150k buys another switch at 0.5x and 1x, but
-            // cannot cover it at 1.5x. Even exact coverage leaves no output.
             for (large, tail, expected) in [
                 (6_000, 6_000, false),
                 (100_000, 10_000, false),
-                (200_000, 150_000, false),
-                (200_000, 180_000, false),
-                (200_000, 180_001, true),
+                // The fixed fee splits the first 20 into two switches. The
+                // SDK can already move them together and ignores the tail.
+                (40_000, 10_000, false),
+                // The previous upper scenario allowed this tail.
+                (200_000, 180_001, false),
+                // A single Ironwood group must leave a positive output.
+                (400_000, 300_000, false),
+                (400_000, 300_001, true),
             ] {
                 let values = [[large; 20].as_slice(), &[tail]].concat();
                 let (_dir, path, account, _, _) = seed_regtest_wallet(&[], &values, None);
                 let quote = get_nu9_preparation_status(&path, network, &account).unwrap();
-                assert_eq!(quote.is_some(), expected, "tail {tail}");
+                assert_eq!(quote.is_some(), expected, "large {large}, tail {tail}");
             }
         }
 
@@ -3107,7 +3110,7 @@ mod tests {
             let network = activate_nu8();
             for migration in [false, true] {
                 let (_dir, path, account, _, _) =
-                    seed_regtest_wallet(&[], &[200_000; 21], Some(HardwareSignerKind::Ledger));
+                    seed_regtest_wallet(&[], &[400_000; 21], Some(HardwareSignerKind::Ledger));
                 let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
                     .unwrap().unwrap();
                 if migration {
@@ -3181,7 +3184,7 @@ mod tests {
         fn keystone_preserves_the_reviewed_orchard_batch_including_change_action() {
             let network = activate_nu8();
             let (_dir, path, account, _, _) =
-                seed_regtest_wallet(&[300_000; 21], &[], Some(HardwareSignerKind::Keystone));
+                seed_regtest_wallet(&[600_000; 21], &[], Some(HardwareSignerKind::Keystone));
             let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
                 .unwrap()
                 .unwrap();
@@ -3207,14 +3210,16 @@ mod tests {
         #[test]
         fn software_excludes_dust_and_suppresses_pending_internal_change() {
             let network = activate_nu8();
-            let mut values = vec![400_000; 11];
+            // Spending 12 Ironwood inputs brings 21 down to 10. The 10
+            // Orchard notes stay untouched, even with separate switches.
+            let mut values = vec![400_000; 21];
             values.extend([999, 1_000]);
-            let (_dir, path, account, seed, _) = seed_regtest_wallet(&[400_000; 11], &values, None);
+            let (_dir, path, account, seed, _) = seed_regtest_wallet(&[400_000; 10], &values, None);
             let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
                 .unwrap()
                 .unwrap();
-            assert_eq!(status.spendable_note_count, 22);
-            assert_eq!(status.target_notes_max, 21);
+            assert_eq!(status.spendable_note_count, 31);
+            assert_eq!(status.target_notes_max, 20);
             let (_, built) = create_and_store_consolidation_tx(
                 &path,
                 network,
@@ -3228,7 +3233,7 @@ mod tests {
             .unwrap();
             assert_eq!(
                 (built.pool, built.inputs_count, built.fee_zatoshi),
-                (ShieldedPool::Ironwood, 2, 2_000)
+                (ShieldedPool::Ironwood, 12, 12_000)
             );
             let db = open_wallet_db_for_read(&path, network).unwrap();
             let id = parse_account_uuid(&account).unwrap();

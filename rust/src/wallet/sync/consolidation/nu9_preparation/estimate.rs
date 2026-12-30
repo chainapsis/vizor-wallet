@@ -4,8 +4,29 @@
 use super::{ConsolidationCandidate, PlannedBatch, ShieldedPool, GROUP};
 use std::cmp::Reverse;
 
-const FEES_PER_ACTION: [u64; 3] = [200, 400, 600]; // 50%, 100%, 150%
 const N: usize = GROUP as usize;
+
+#[derive(Clone, Copy)]
+enum SwitchFees {
+    Sdk,
+    Fixed,
+}
+
+impl SwitchFees {
+    // Internal estimates in zatoshis. The quoted NU8 transaction fees never
+    // use these values. Even Orchard-only switches need one output JoinSplit.
+    fn fee(self, joins: usize, spends: usize) -> u64 {
+        match self {
+            Self::Sdk => 400 * (120 + 180 * joins as u64 + 170 * spends as u64),
+            Self::Fixed => match (joins, spends) {
+                (1, 0) => 300_000,
+                (2, 0) | (1, 1) => 500_000,
+                (1, 2) | (2, 1) => 700_000,
+                _ => unreachable!("unsupported key switch shape"),
+            },
+        }
+    }
+}
 
 #[derive(Default, Debug, PartialEq, Eq)]
 struct Projection {
@@ -16,7 +37,7 @@ struct Projection {
 // Both slices are in descending order. Like the SDK, choose the highest
 // net value at each step, breaking ties by lower fee, then input counts.
 // The first JoinSplit must cover the entire fee, including Orchard proofs.
-fn project(mut ironwood: &[u64], mut orchard: &[u64], rate: u64) -> Projection {
+fn project(mut ironwood: &[u64], mut orchard: &[u64], fees: SwitchFees) -> Projection {
     let mut result = Projection::default();
     loop {
         let group = |values: &[u64], offset| values.iter().skip(offset).take(N).sum::<u64>();
@@ -31,7 +52,7 @@ fn project(mut ironwood: &[u64], mut orchard: &[u64], rate: u64) -> Projection {
             if (joins == 2 && i <= N) || spends != o.div_ceil(N) {
                 continue;
             }
-            let fee = rate * (120 + 180 * joins as u64 + 170 * spends as u64);
+            let fee = fees.fee(joins, spends);
             let first = i1 + [0, o1, o1 + o2][spends];
             if first > fee {
                 let moved = first - fee + if joins == 2 { i2 } else { 0 };
@@ -48,7 +69,7 @@ fn project(mut ironwood: &[u64], mut orchard: &[u64], rate: u64) -> Projection {
     }
 }
 
-pub(super) struct Estimates([Projection; 3]);
+pub(super) struct Estimates([Projection; 2]);
 
 impl Estimates {
     /// Use only the untouched notes plus the exact change outputs of the
@@ -74,7 +95,7 @@ impl Estimates {
         };
         let i = values(ironwood, ShieldedPool::Ironwood);
         let o = values(orchard, ShieldedPool::Orchard);
-        Self(FEES_PER_ACTION.map(|rate| project(&i, &o, rate)))
+        Self([SwitchFees::Sdk, SwitchFees::Fixed].map(|fees| project(&i, &o, fees)))
     }
 
     pub(super) fn improves_on(&self, before: &Self) -> bool {
@@ -90,43 +111,57 @@ mod tests {
     use super::*;
 
     #[test]
-    fn first_group_must_cover_the_fee_and_tiny_tails_stay_behind() {
-        for (i, o, cost) in [
-            (1, 0, 120_000),
-            (0, 1, 188_000),
-            (11, 0, 192_000),
-            (11, 1, 260_000),
-            (0, 11, 256_000),
+    fn both_fee_models_cover_every_switch_shape() {
+        for (i, o, sdk, fixed) in [
+            (1, 0, 120_000, 300_000),
+            (11, 0, 192_000, 500_000),
+            (0, 1, 188_000, 500_000),
+            (0, 11, 256_000, 700_000),
+            (1, 1, 188_000, 500_000),
+            (11, 1, 260_000, 700_000),
+            (1, 11, 256_000, 700_000),
         ] {
-            let result = project(&vec![1_000_000; i], &vec![1_000_000; o], 400);
-            assert_eq!(
-                result,
-                Projection {
-                    switches: 1,
-                    net: (i + o) as u64 * 1_000_000 - cost
-                }
-            );
+            for (fees, cost) in [(SwitchFees::Sdk, sdk), (SwitchFees::Fixed, fixed)] {
+                let result = project(&vec![1_000_000; i], &vec![1_000_000; o], fees);
+                assert_eq!(
+                    result,
+                    Projection {
+                        switches: 1,
+                        net: (i + o) as u64 * 1_000_000 - cost
+                    }
+                );
+            }
         }
-        assert_eq!(project(&[120_000], &[], 400).switches, 0);
-        assert_eq!(project(&[120_001], &[], 400).net, 1);
-        assert_eq!(project(&[10_000; 20], &[], 400).switches, 0);
-        assert_eq!(project(&[15_000; 20], &[], 400).switches, 2);
+    }
+
+    #[test]
+    fn first_group_must_cover_the_fee_and_tiny_tails_stay_behind() {
+        use SwitchFees::{Fixed, Sdk};
+        assert_eq!(project(&[], &[500_000], Fixed).switches, 0);
+        assert_eq!(project(&[], &[500_001], Fixed).net, 1);
+        // 20 inputs cover 500k together but the first 10 cannot pay it.
+        assert_eq!(project(&[40_000; 20], &[], Fixed).switches, 2);
+        assert_eq!(project(&[40_000; 20], &[], Sdk).switches, 1);
+        assert_eq!(project(&[120_000], &[], Sdk).switches, 0);
+        assert_eq!(project(&[120_001], &[], Sdk).net, 1);
+        assert_eq!(project(&[10_000; 20], &[], Sdk).switches, 0);
+        assert_eq!(project(&[15_000; 20], &[], Sdk).switches, 2);
         assert_eq!(
-            project(&[100_000; 21], &[], 400),
-            project(&[100_000; 20], &[], 400)
+            project(&[100_000; 21], &[], Sdk),
+            project(&[100_000; 20], &[], Sdk)
         );
         // A second group exactly covering its incremental cost loses the tie.
         let tied = [[100_000; 10].as_slice(), &[72_000]].concat();
-        assert_eq!(project(&tied, &[], 400).net, 880_000);
+        assert_eq!(project(&tied, &[], Sdk).net, 880_000);
     }
 
     #[test]
     fn each_scenario_must_reduce_switches_without_losing_value() {
         let estimate =
-            |switches, net| Estimates(FEES_PER_ACTION.map(|_| Projection { switches, net }));
+            |switches, net| Estimates(std::array::from_fn(|_| Projection { switches, net }));
         let before = estimate(2, 500);
         assert!(estimate(1, 500).improves_on(&before));
-        for scenario in 0..3 {
+        for scenario in 0..before.0.len() {
             for (switches, net) in [(0, 0), (1, 499), (2, 501)] {
                 let mut after = estimate(1, 500);
                 after.0[scenario] = Projection { switches, net };
