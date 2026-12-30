@@ -321,8 +321,9 @@ presentation can be retried on the next launch.
 
 ## Optional note consolidation before NU9
 
-During NU8, Home can offer the active account a review of same-pool
-consolidation transactions. This is independent of announcement history.
+During NU8, Home can offer Keystone, Ledger and Vizor Vault accounts a review
+of same-pool consolidation transactions. Software accounts skip the Home
+check and the local quote. This is independent of announcement history.
 Closing the card saves a local preference scoped to the network and account.
 Choosing Later in the review leaves that preference unchanged. A key switch
 will still be necessary after NU9.

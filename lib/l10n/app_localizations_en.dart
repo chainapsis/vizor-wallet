@@ -2304,9 +2304,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get homeNu9Body => 'Combine notes now for an easier key switch later.';
-
-  @override
   String get homeNu9HardwareBody =>
       'Combining notes now may save device approvals later.';
 

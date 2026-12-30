@@ -31,7 +31,7 @@ Future<void> showNu9Preparation({
     final account = ref.read(accountProvider).asData?.value.activeAccount;
     if (account == null || account.uuid != accountUuid) return;
     final signer = account.hardwareSignerKind;
-    if (signer == HardwareSignerKind.unavailable) return;
+    if (signer == null || signer == HardwareSignerKind.unavailable) return;
 
     await showConsolidateNotesModal(
       context: context,
@@ -40,25 +40,24 @@ Future<void> showNu9Preparation({
       // Show the cancellable loading state while the observation is in flight.
       nu9Window: refreshWindow(),
       hardwareSignerKind: signer,
-      onStartHardwareBatch: signer == null
-          ? null
-          : ({
-              required proposal,
-              required sendFlowId,
-              required ownUnifiedAddress,
-              required targetNotesMax,
-              required priorPendingOutputsCount,
-            }) => signNu9HardwareBatch(
-              context: context,
-              ref: ref,
-              accountUuid: accountUuid,
-              signer: signer,
-              proposal: proposal,
-              sendFlowId: sendFlowId,
-              ownUnifiedAddress: ownUnifiedAddress,
-              targetNotesMax: targetNotesMax,
-              priorPendingOutputsCount: priorPendingOutputsCount,
-            ),
+      onStartHardwareBatch:
+          ({
+            required proposal,
+            required sendFlowId,
+            required ownUnifiedAddress,
+            required targetNotesMax,
+            required priorPendingOutputsCount,
+          }) => signNu9HardwareBatch(
+            context: context,
+            ref: ref,
+            accountUuid: accountUuid,
+            signer: signer,
+            proposal: proposal,
+            sendFlowId: sendFlowId,
+            ownUnifiedAddress: ownUnifiedAddress,
+            targetNotesMax: targetNotesMax,
+            priorPendingOutputsCount: priorPendingOutputsCount,
+          ),
     );
   } finally {
     lease.release();

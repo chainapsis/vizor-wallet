@@ -134,7 +134,7 @@ void main() {
   });
 
   Future<ProviderContainer> wallet({
-    HardwareSignerKind? signer,
+    HardwareSignerKind? signer = HardwareSignerKind.keystone,
     bool hold = false,
     int? activation,
     int? index = 0,
@@ -174,8 +174,15 @@ void main() {
     return container;
   }
 
+  test('software skips both the NU9 window check and local quote', () async {
+    final container = await wallet(signer: null);
+    expect(await container.read(nu9PreparationReminderProvider.future), isNull);
+    expect(container.read(nu9PreparationAccountProvider), isNull);
+    expect(requests, 0);
+    expect(service.calls, isEmpty);
+  });
+
   for (final signer in [
-    null,
     HardwareSignerKind.keystone,
     HardwareSignerKind.ledger,
     HardwareSignerKind.vault,
@@ -186,7 +193,6 @@ void main() {
         nu9PreparationReminderProvider.future,
       );
       expect(result?.accountUuid, 'one');
-      expect(result?.hardware, signer != null);
       expect(service.calls, ['one']);
       expect(sync.startSyncs, 0);
       expect(requests, 1);

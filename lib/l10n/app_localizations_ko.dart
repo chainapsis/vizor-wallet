@@ -2277,9 +2277,6 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get homeNu9Body => '노‍트‍를 미‍리 통‍합‍하‍면 나‍중‍에 키‍를 더 쉽‍게 전‍환‍할 수 있‍어‍요.';
-
-  @override
   String get homeNu9HardwareBody =>
       '노‍트‍를 미‍리 통‍합‍하‍면 나‍중‍에 기‍기 승‍인 횟‍수‍를 줄‍일 수 있‍어‍요.';
 

@@ -181,7 +181,6 @@ void main() {
               nu9PreparationReminderProvider.overrideWith(
                 (ref) async => (
                   accountUuid: 'account-1',
-                  hardware: true,
                   dismissal: Nu9PreparationDismissal('main', 'account-1'),
                 ),
               ),
@@ -240,9 +239,7 @@ void main() {
     expect(title, findsNothing);
   });
 
-  testWidgets('NU9 opens a review and Later keeps the Home invitation', (
-    tester,
-  ) async {
+  testWidgets('software Home never requests a NU9 quote', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final preview = _PreparationPreview();
     await tester.pumpWidget(
@@ -263,7 +260,35 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text(testL10n.homeNu9Body), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_nu9_open')), findsNothing);
+    expect(preview.requests, isEmpty);
+  });
+
+  testWidgets('NU9 opens a review and Later keeps the Home invitation', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final preview = _PreparationPreview();
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        hardwareSignerKind: HardwareSignerKind.keystone,
+        syncState: SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          isSyncComplete: true,
+          scannedHeight: 100,
+          chainTipHeight: 100,
+          ironwoodBalance: BigInt.from(200000000),
+        ),
+        overrides: [
+          nu9PreparationWindowProvider.overrideWith((ref) async => true),
+          noteConsolidationServiceProvider.overrideWithValue(preview),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.homeNu9HardwareBody), findsOneWidget);
     final open = find.byKey(const ValueKey('home_nu9_open'));
     await Scrollable.ensureVisible(tester.element(open), alignment: 0.5);
     await tester.pumpAndSettle();
@@ -296,11 +321,7 @@ void main() {
           nu9PreparationReminderProvider.overrideWith(
             (ref) async => await dismissal.isDismissed()
                 ? null
-                : (
-                    accountUuid: 'account-1',
-                    hardware: true,
-                    dismissal: dismissal,
-                  ),
+                : (accountUuid: 'account-1', dismissal: dismissal),
           ),
         ],
       ),
@@ -329,7 +350,6 @@ void main() {
           nu9PreparationReminderProvider.overrideWith(
             (ref) async => (
               accountUuid: 'account-1',
-              hardware: false,
               dismissal: Nu9PreparationDismissal('main', 'account-1'),
             ),
           ),

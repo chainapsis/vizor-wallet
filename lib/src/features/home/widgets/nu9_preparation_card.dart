@@ -69,20 +69,14 @@ Widget? watchNu9PreparationCard(BuildContext context, WidgetRef ref) {
   }
   final actions = ref.read(_homeActionsProvider);
   return _Nu9PreparationCard(
-    hardware: reminder.hardware,
     onOpen: () => actions.run(context, ref, reminder),
     onDismiss: () => actions.run(context, ref, reminder, dismiss: true),
   );
 }
 
 class _Nu9PreparationCard extends StatelessWidget {
-  const _Nu9PreparationCard({
-    required this.hardware,
-    required this.onOpen,
-    required this.onDismiss,
-  });
+  const _Nu9PreparationCard({required this.onOpen, required this.onDismiss});
 
-  final bool hardware;
   final VoidCallback onOpen;
   final VoidCallback onDismiss;
 
@@ -91,7 +85,7 @@ class _Nu9PreparationCard extends StatelessWidget {
     const mobile = kAppFormFactor == AppFormFactor.mobile;
     final colors = context.colors;
     final l10n = context.l10n;
-    final body = hardware ? l10n.homeNu9HardwareBody : l10n.homeNu9Body;
+    final body = l10n.homeNu9HardwareBody;
     final card = Container(
       key: const ValueKey('home_nu9_preparation'),
       width: mobile ? null : 396,

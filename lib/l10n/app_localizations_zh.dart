@@ -2204,9 +2204,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get homeNu9Body => '现在合并笔记，方便之后切换密钥。';
-
-  @override
   String get homeNu9HardwareBody => '现在合并笔记，可减少之后在设备上批准的次数。';
 
   @override

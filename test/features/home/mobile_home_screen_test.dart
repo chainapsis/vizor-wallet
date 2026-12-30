@@ -876,7 +876,6 @@ void main() {
               nu9PreparationReminderProvider.overrideWith(
                 (ref) async => (
                   accountUuid: 'account-1',
-                  hardware: true,
                   dismissal: Nu9PreparationDismissal('main', 'account-1'),
                 ),
               ),
@@ -898,28 +897,62 @@ void main() {
     );
   }
 
-  testWidgets('NU9 follows backup and only opens one review at a time', (
+  testWidgets('software Home skips the NU9 check and keeps backup', (
     tester,
   ) async {
+    SharedPreferences.setMockInitialValues({});
+    var checks = 0;
+    await tester.pumpWidget(
+      _app(
+        _syncedState(
+          scannedHeight: 100,
+          chainTipHeight: 100,
+          ironwoodBalance: BigInt.from(200000000),
+        ).copyWith(isSyncComplete: true),
+        accountState: _accountState.copyWith(
+          accounts: [_accountState.accounts.first.copyWith(setupPending: true)],
+        ),
+        showVoting: false,
+        overrides: [
+          nu9PreparationWindowProvider.overrideWith((ref) async {
+            checks++;
+            return true;
+          }),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mobile_home_backup')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_nu9_open')), findsNothing);
+    expect(checks, 0);
+  });
+
+  testWidgets('NU9 only opens one hardware review at a time', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final dismissal = Nu9PreparationDismissal('main', 'account-1');
     final status = Completer<bool>();
     var opens = 0;
     await tester.pumpWidget(
       _app(
-        _syncedState(),
+        _syncedState(
+          ironwoodBalance: BigInt.from(200000000),
+          scannedHeight: 100,
+          chainTipHeight: 100,
+        ).copyWith(isSyncComplete: true),
         accountState: _accountState.copyWith(
-          accounts: [_accountState.accounts.first.copyWith(setupPending: true)],
+          accounts: const [
+            AccountInfo(
+              uuid: 'account-1',
+              name: 'Keystone',
+              order: 0,
+              isHardware: true,
+            ),
+          ],
         ),
         showVoting: false,
         overrides: [
-          nu9PreparationAccountProvider.overrideWithValue('account-1'),
           nu9PreparationReminderProvider.overrideWith(
-            (ref) async => (
-              accountUuid: 'account-1',
-              hardware: false,
-              dismissal: dismissal,
-            ),
+            (ref) async => (accountUuid: 'account-1', dismissal: dismissal),
           ),
           nu9PreparationWindowProvider.overrideWith((ref) {
             opens++;
@@ -929,15 +962,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('mobile_home_backup')), findsOneWidget);
-    expect(find.text(testL10n.homeNu9Title), findsNothing);
-    final indicator = find.byKey(
-      const ValueKey('mobile_home_carousel_indicator_1'),
-    );
-    await tester.ensureVisible(indicator);
-    await tester.tap(indicator);
-    await tester.pumpAndSettle();
-    expect(find.text(testL10n.homeNu9Body), findsOneWidget);
+    expect(find.text(testL10n.homeNu9HardwareBody), findsOneWidget);
     final open = find.byKey(const ValueKey('home_nu9_open'));
     await Scrollable.ensureVisible(tester.element(open), alignment: 0.5);
     await tester.pumpAndSettle();

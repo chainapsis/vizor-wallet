@@ -106,7 +106,7 @@ final nu9PreparationAccountProvider = Provider.autoDispose<String?>((ref) {
   if (!ref.watch(appSecurityProvider.select((s) => s.isUnlocked))) return null;
   final account = ref.watch(accountProvider);
   final active = account.asData?.value.activeAccount;
-  if (account.isLoading || active == null) return null;
+  if (account.isLoading || active == null || !active.isHardware) return null;
   final network = ref.watch(
     rpcEndpointFailoverProvider.select((s) => s.current.networkName),
   );
@@ -139,7 +139,6 @@ final nu9PreparationAccountProvider = Provider.autoDispose<String?>((ref) {
 
 typedef Nu9PreparationReminder = ({
   String accountUuid,
-  bool hardware,
   Nu9PreparationDismissal dismissal,
 });
 
@@ -151,12 +150,6 @@ final nu9PreparationReminderProvider =
       final network = ref.watch(
         rpcEndpointFailoverProvider.select((s) => s.current.networkName),
       );
-      final hardware = ref.watch(
-        accountProvider.select(
-          (s) => s.asData?.value.activeAccount?.isHardware,
-        ),
-      );
-      if (hardware == null) return null;
       final dismissal = Nu9PreparationDismissal(network, uuid);
       try {
         if (await dismissal.isDismissed() || !ref.mounted) return null;
@@ -167,7 +160,7 @@ final nu9PreparationReminderProvider =
             .watch(noteConsolidationServiceProvider)
             .loadNu9Preparation(accountUuid: uuid);
         if (!ref.mounted || quote == null) return null;
-        return (accountUuid: uuid, hardware: hardware, dismissal: dismissal);
+        return (accountUuid: uuid, dismissal: dismissal);
       } catch (_) {
         // Optional advice must never interrupt Home or trigger error retries.
         return null;

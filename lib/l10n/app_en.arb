@@ -3059,10 +3059,6 @@
       }
     }
   },
-  "homeNu9Body": "Combine notes now for an easier key switch later.",
-  "@homeNu9Body": {
-    "description": "Home card for software accounts. The key switch happens after NU9."
-  },
   "homeNu9HardwareBody": "Combining notes now may save device approvals later.",
   "@homeNu9HardwareBody": {
     "description": "Home card for hardware accounts including Vizor Vault."

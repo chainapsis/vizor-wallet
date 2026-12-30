@@ -3980,12 +3980,6 @@ abstract class AppLocalizations {
   /// **'{amount} still migrating'**
   String homeMigrationStillMigrating(String amount);
 
-  /// Home card for software accounts. The key switch happens after NU9.
-  ///
-  /// In en, this message translates to:
-  /// **'Combine notes now for an easier key switch later.'**
-  String get homeNu9Body;
-
   /// Home card for hardware accounts including Vizor Vault.
   ///
   /// In en, this message translates to:

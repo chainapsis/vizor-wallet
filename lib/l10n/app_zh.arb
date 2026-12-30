@@ -644,7 +644,6 @@
   "homeMigrationRequired": "需要迁移",
   "homeMigrationRequiredTitle": "需要迁移",
   "homeMigrationStillMigrating": "{amount} 仍在迁移",
-  "homeNu9Body": "现在合并笔记，方便之后切换密钥。",
   "homeNu9HardwareBody": "现在合并笔记，可减少之后在设备上批准的次数。",
   "homeNu9Title": "为 NU9 做准备",
   "homePasswordChangeUnverified": "无法确认之前的密码更改。请重试或重新启动 Vizor。",
