@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/storage/linux_keyring_coordinator.dart';
@@ -46,11 +47,17 @@ import '../../fakes/fake_sync_notifier.dart';
 import '../../fakes/fake_app_language_notifier.dart';
 import 'package:zcash_wallet/l10n/app_localizations.dart';
 import '../../support/test_l10n.dart';
+import 'orchard_settings_flow.dart';
 import 'pir_endpoint_flow.dart';
 
 final _en = lookupAppLocalizations(const Locale('en'));
 
 void main() {
+  runOrchardSettingsTests(
+    (overrides, locale) =>
+        _settingsHarness(extraOverrides: overrides, locale: locale),
+    const Size(1280, 900),
+  );
   runPirEndpointTests(
     (overrides) => _settingsHarness(extraOverrides: overrides),
   );
@@ -1969,6 +1976,7 @@ Future<void> _closeNearSwapPrivacyInfo(WidgetTester tester) async {
 }
 
 Widget _settingsHarness({
+  Locale locale = const Locale('en'),
   NetworkPrivacyState networkPrivacyState = const NetworkPrivacyState.off(),
   List<bool>? networkPrivacyCalls,
   List<Override> extraOverrides = const [],
@@ -1981,6 +1989,12 @@ Widget _settingsHarness({
     initialLocation: '/settings',
     routes: [
       pirEndpointRoute,
+      GoRoute(
+        path: '/migration/immediate/review',
+        builder: (_, _) => const IronwoodMigrationFlowScreen(
+          step: IronwoodMigrationFlowStep.immediateReview,
+        ),
+      ),
       GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
       GoRoute(
         path: '/settings/secret-passphrase',
@@ -2024,6 +2038,8 @@ Widget _settingsHarness({
       ...extraOverrides,
     ],
     child: MaterialApp.router(
+      locale: locale,
+      supportedLocales: [locale],
       localizationsDelegates: appLocalizationsDelegates,
       routerConfig: router,
       builder: (_, child) => AppTheme(data: AppThemeData.light, child: child!),

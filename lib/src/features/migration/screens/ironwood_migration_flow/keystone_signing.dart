@@ -46,6 +46,9 @@ class IronwoodMigrationKeystoneImmediateSignScreen extends StatelessWidget {
       step: _KeystonePrivateSignStep.immediate,
       approvedSchedule: const [],
       approvedImmediatePlan: approvedPlan,
+      initialAccountUuid: OrchardSettingsEntry.reviewAccount(
+        context,
+      )?.accountUuid,
       previewRequest: previewRequest,
       previewUrParts: previewUrParts,
       previewStartScanning: previewStartScanning,
@@ -74,6 +77,9 @@ class MobileIronwoodMigrationKeystoneImmediateSignScreen
       step: _KeystonePrivateSignStep.immediate,
       approvedSchedule: const [],
       approvedImmediatePlan: approvedPlan,
+      initialAccountUuid: OrchardSettingsEntry.reviewAccount(
+        context,
+      )?.accountUuid,
       mobileLayout: true,
       previewRequest: previewRequest,
       previewUrParts: previewUrParts,
@@ -585,6 +591,11 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
       if (activeAccount == null || !activeAccount.isKeystone) {
         throw StateError('Active account is not a Keystone account.');
       }
+      if (widget.step == _KeystonePrivateSignStep.immediate &&
+          widget.initialAccountUuid != null &&
+          widget.initialAccountUuid != accountUuid) {
+        throw StateError('Immediate review account changed before signing.');
+      }
       if (preparedRequest != null && preparedAccountUuid != accountUuid) {
         throw StateError(
           'Prepared Keystone request does not match the active account.',
@@ -1060,11 +1071,7 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
       _stopProofPolling();
       _requestCompleted = true;
       _pendingSignedMessages = null;
-      if (widget.mobileLayout) {
-        // Mobile lands on home, which reads the migration CTA and the
-        // post-migration state directly.
-        _invalidateIronwoodMigrationStatusState(ref);
-      }
+      _invalidateIronwoodMigrationStatusState(ref);
       context.go('/home');
       return;
     }
@@ -1215,7 +1222,15 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
         '/migration/private/status',
       _ => widget.step.previousRoute,
     };
-    if (navigate) context.go(previousRoute);
+    if (navigate) {
+      if (widget.step == _KeystonePrivateSignStep.immediate &&
+          widget.initialAccountUuid != null &&
+          context.canPop()) {
+        context.pop();
+      } else {
+        context.go(previousRoute);
+      }
+    }
     return true;
   }
 

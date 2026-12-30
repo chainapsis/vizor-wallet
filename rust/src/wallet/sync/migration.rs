@@ -571,6 +571,15 @@ fn migration_status_with_projection_height(
         PHASE_WAITING_FOR_SPENDABLE_ORCHARD
     } else if orchard_migratable {
         PHASE_READY_TO_PREPARE
+    } else if let Some(run) = latest_completed_run(&conn, account_uuid, network)? {
+        // A small remainder does not undo a completed Private migration.
+        // Settings checks the separate Immediate plan for this account.
+        let current_scanned_height = projection_scanned_height
+            .map(Ok)
+            .unwrap_or_else(|| migration_projection_scanned_height(db_path, network))?;
+        let mut status = status_for_run(&conn, run, current_scanned_height)?;
+        status.active_run_id = None;
+        return Ok(status);
     } else if target
         .is_some_and(|height| network.is_nu_active(NetworkUpgrade::Nu6_3, height.into()))
         && super::send::get_orchard_migration_immediate_plan(db_path, network, account_uuid)?
@@ -579,14 +588,6 @@ fn migration_status_with_projection_height(
         // Immediate pays its fee from Orchard alone. Earlier Ironwood
         // outputs may still be pending or may already have been spent.
         PHASE_READY_IMMEDIATE
-    } else if let Some(run) = latest_completed_run(&conn, account_uuid, network)? {
-        // Show a Private receipt only when no Orchard migration is available.
-        let current_scanned_height = projection_scanned_height
-            .map(Ok)
-            .unwrap_or_else(|| migration_projection_scanned_height(db_path, network))?;
-        let mut status = status_for_run(&conn, run, current_scanned_height)?;
-        status.active_run_id = None;
-        return Ok(status);
     } else if ironwood_spendable > 0 {
         PHASE_COMPLETE
     } else if ironwood_pending > 0 {

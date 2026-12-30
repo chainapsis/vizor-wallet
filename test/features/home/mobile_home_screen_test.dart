@@ -250,7 +250,7 @@ Widget _app(
   Future<void> Function()? refreshVoting,
   List<bool Function()>? participationGuards,
   RpcEndpointNotifier? rpcNotifier,
-  IronwoodHomeMigrationCtaState migrationCta =
+  IronwoodHomeMigrationCtaState? migrationCta =
       const IronwoodHomeMigrationCtaState.hidden(),
   IronwoodHomeMigrationCtaState? migrationPresentationCta,
   AsyncValue<IronwoodMigrationCompletionState>? migrationCompletion,
@@ -453,12 +453,14 @@ Widget _app(
       ),
       if (swapEnabled != null)
         swapFeatureEnabledProvider.overrideWithValue(swapEnabled),
-      ironwoodHomeMigrationCtaProvider.overrideWith(
-        (ref) async => migrationCta,
-      ),
-      ironwoodHomeMigrationPresentationProvider.overrideWithValue(
-        migrationPresentationCta ?? migrationCta,
-      ),
+      if (migrationCta != null) ...[
+        ironwoodHomeMigrationCtaProvider.overrideWith(
+          (ref) async => migrationCta,
+        ),
+        ironwoodHomeMigrationPresentationProvider.overrideWithValue(
+          migrationPresentationCta ?? migrationCta,
+        ),
+      ],
       mobileSidebarRouteObserverProvider.overrideWithValue(popupObserver),
       if (migrationCoordinator != null)
         ironwoodMigrationCoordinatorProvider.overrideWith(migrationCoordinator),
@@ -1860,37 +1862,39 @@ void main() {
     expect(find.text('sapling intro route'), findsOneWidget);
   });
 
-  for (final entry in [
-    'mobile_home_ironwood_migration_required_pill',
-    'mobile_home_ironwood_migration_banner',
-  ]) {
-    testWidgets('a final Orchard batch opens Immediate review from $entry', (
-      tester,
-    ) async {
-      await tester.binding.setSurfaceSize(const Size(393, 852));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(
-        _app(
-          _syncedState(
-            orchardBalance: BigInt.from(500000),
-            ironwoodBalance: BigInt.from(30000000),
-          ),
-          migrationCta: IronwoodHomeMigrationCtaState.start(
-            network: 'main',
-            accountUuid: 'account-1',
-            status: _migrationStatusForPhase(
-              kIronwoodMigrationReadyImmediatePhase,
+  testWidgets('a small Orchard remainder keeps the regular Home card', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(393, 852));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _app(
+        _syncedState(
+          orchardBalance: BigInt.from(500000),
+          ironwoodBalance: BigInt.from(30000000),
+        ),
+        migrationCta: null,
+        overrides: [
+          ironwoodPostMigrationStateProvider.overrideWith(
+            (ref) async => IronwoodPostMigrationState.complete(
+              network: 'main',
+              accountUuid: 'account-1',
+              status: _migrationStatusForPhase(
+                kIronwoodMigrationReadyImmediatePhase,
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pump();
-      await tester.pump();
-      await tester.tap(find.byKey(ValueKey(entry)));
-      await tester.pumpAndSettle();
-      expect(find.text('immediate review route'), findsOneWidget);
-    });
-  }
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Migration required'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('mobile_home_ironwood_migration_banner')),
+      findsNothing,
+    );
+    expect(find.text('Send'), findsOneWidget);
+  });
 
   testWidgets('shows the Ironwood home card state without hiding actions', (
     tester,

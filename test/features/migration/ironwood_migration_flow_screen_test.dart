@@ -23,6 +23,8 @@ import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_carousel.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
+import 'package:zcash_wallet/src/features/migration/providers/optional_orchard_migration_provider.dart';
+import 'package:zcash_wallet/src/features/migration/widgets/optional_orchard_migration.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_coordinator_provider.dart';
 import 'package:zcash_wallet/src/core/zcash/network_upgrade_hold.dart';
 import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
@@ -525,6 +527,44 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('keystone-immediate-sign-route:9990000'), findsOneWidget);
   });
+
+  for (final account in ['account-1', 'another-account']) {
+    testWidgets('optional Keystone signing is scoped to $account', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        _migrationOptionsHarness(
+          activeAccountIsHardware: true,
+          initialLocation: '/migration/immediate/review',
+          optionalOrigin: IronwoodMigrationStatusRequest(
+            network: 'main',
+            accountUuid: account,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (account != 'account-1') {
+        expect(find.text('Authorise anyway'), findsNothing);
+        expect(find.text(testL10n.migrationImmediateNoBalance), findsOneWidget);
+        return;
+      }
+      await tester.tap(find.widgetWithText(AppButton, 'Authorise anyway'));
+      await tester.pumpAndSettle();
+      final signing = find.text('keystone-immediate-sign-route:9990000');
+      expect(signing, findsOneWidget);
+      GoRouter.of(tester.element(signing)).pop();
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(
+          testL10n.migrationImmediateOptional,
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+    });
+  }
 
   // Drift item 26: the capability table, not a signer boolean, decides who is
   // offered Private migration.
@@ -6425,6 +6465,7 @@ IronwoodMigrationInputs _migrationInputs({
 
 Widget _migrationOptionsHarness({
   String initialLocation = '/migration/options',
+  IronwoodMigrationStatusRequest? optionalOrigin,
   IronwoodMigrationService? migrationService,
   bool activeAccountIsHardware = false,
   HardwareSignerKind? activeHardwareSignerKind,
@@ -6447,6 +6488,7 @@ Widget _migrationOptionsHarness({
 }) {
   final router = GoRouter(
     initialLocation: initialLocation,
+    initialExtra: optionalOrigin,
     routes: [
       GoRoute(
         path: '/migration/what-to-expect',
@@ -6503,7 +6545,13 @@ Widget _migrationOptionsHarness({
       GoRoute(
         path: '/migration/immediate/keystone/sign',
         builder: (_, state) {
-          final plan = state.extra! as rust_sync.OrchardMigrationImmediatePlan;
+          if (optionalOrigin != null) {
+            expect(
+              (state.extra! as OptionalOrchardSigningEntry).account,
+              optionalOrigin,
+            );
+          }
+          final plan = OrchardSettingsEntry.signingPlan(state.extra)!;
           return Text('keystone-immediate-sign-route:${plan.migratedZatoshi}');
         },
       ),
@@ -6576,6 +6624,16 @@ Widget _migrationOptionsHarness({
 
   return ProviderScope(
     overrides: [
+      if (optionalOrigin != null)
+        optionalOrchardMigrationProvider.overrideWith(
+          (_) async => (
+            account: const IronwoodMigrationStatusRequest(
+              network: 'main',
+              accountUuid: 'account-1',
+            ),
+            orchardBalance: _immediatePlan().totalInputZatoshi,
+          ),
+        ),
       appBootstrapProvider.overrideWithValue(
         _bootstrapFor(
           activeAccountIsHardware: activeAccountIsHardware,
@@ -6961,7 +7019,10 @@ Widget _migrationPrepareHarness({
       ),
       GoRoute(
         path: '/migration/immediate/review',
-        builder: (_, _) => const Text('immediate-review-route'),
+        builder: (_, state) {
+          expect(state.extra, inputs?.statusRequest);
+          return const Text('immediate-review-route');
+        },
       ),
       GoRoute(
         path: '/migration/intro',

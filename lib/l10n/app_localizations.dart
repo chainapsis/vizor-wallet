@@ -7136,6 +7136,12 @@ abstract class AppLocalizations {
   /// **'Migration completed successfully and you can\nspend your funds as usual.'**
   String get migrationCompleteBody;
 
+  /// Shown after migration when a separate optional Orchard move is available in the Account section of Settings.
+  ///
+  /// In en, this message translates to:
+  /// **'You can move the remaining Orchard balance in Settings → Account.'**
+  String get migrationCompleteRemainder;
+
   /// Headline of the migration-complete screen, split over three lines; {amount} is the migrated ZEC amount.
   ///
   /// In en, this message translates to:
@@ -7446,6 +7452,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No spendable Orchard balance is available for Immediate migration.'**
   String get migrationImmediateNoBalance;
+
+  /// Additional note on the optional Immediate migration review opened from Settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Moving your remaining Orchard balance is optional.'**
+  String get migrationImmediateOptional;
 
   /// Error shown when the plan for the one-step ("Immediate") migration could not be calculated.
   ///

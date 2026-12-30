@@ -94,6 +94,7 @@ class _MobileMigrationFastReviewState
     rust_sync.OrchardMigrationImmediatePlan plan,
   ) async {
     if (_isBroadcasting) return;
+    final origin = OrchardSettingsEntry.reviewAccount(context);
     setState(() {
       _isBroadcasting = true;
       _broadcastError = null;
@@ -105,6 +106,8 @@ class _MobileMigrationFastReviewState
       if (accountUuid == null) {
         throw StateError('No active account is selected.');
       }
+      if (!mounted) return;
+      if (!OrchardSettingsEntry.canStart(ref, origin, accountUuid)) return;
       final refusal = ref.read(
         signerRefusalProvider((
           accountUuid,
@@ -124,7 +127,14 @@ class _MobileMigrationFastReviewState
       }
       if (activeAccount?.isKeystone ?? false) {
         if (!mounted) return;
-        context.go('/migration/immediate/keystone/sign', extra: plan);
+        if (origin != null) {
+          await context.push<void>(
+            '/migration/immediate/keystone/sign',
+            extra: (account: origin, plan: plan),
+          );
+        } else {
+          context.go('/migration/immediate/keystone/sign', extra: plan);
+        }
         return;
       }
       if (activeAccount?.isVaultSigner ?? false) {
@@ -207,6 +217,9 @@ class _MobileMigrationFastReviewState
     setState(() {
       _broadcastError = null;
     });
+    if (OrchardSettingsEntry.reviewAccount(context) != null) {
+      ref.invalidate(optionalOrchardMigrationProvider);
+    }
     ref.invalidate(ironwoodMigrationImmediatePlanProvider);
   }
 
@@ -214,6 +227,8 @@ class _MobileMigrationFastReviewState
 
   @override
   Widget build(BuildContext context) {
+    final origin = OrchardSettingsEntry.reviewAccount(context);
+    final fromSettings = origin != null;
     final ledgerAccountUuid = _ledgerAccountUuid;
     final ledgerPlan = _ledgerPlan;
     final tipHeight = ref.watch(
@@ -223,20 +238,17 @@ class _MobileMigrationFastReviewState
 
     final account = ref.watch(accountProvider).value?.activeAccount;
     final isLedgerAccount = account?.isLedger ?? false;
-    final immediateOnly =
-        widget.previewPlan == null &&
-        ref.watch(
-          ironwoodHomeMigrationPresentationProvider.select(
-            (cta) => cta.immediateOnly,
-          ),
-        );
     final hidePrivateSuggestion =
-        immediateOnly || (account?.isVaultSigner ?? false);
+        fromSettings || (account?.isVaultSigner ?? false);
     final submittedPlan = _submittedPlan;
     if (submittedPlan != null) {
       return _MobileIronwoodMigrationBackScope(
         onFallback: _openHome,
+        pops: false,
         child: _MobileImmediateSubmittedPage(
+          hasRemainder:
+              !_submittedUnconfirmed &&
+              ref.watch(optionalOrchardMigrationProvider).asData?.value != null,
           amount: _mobileImmediateMigratedAmountText(
             submittedPlan,
             privacyModeEnabled: widget.privacyModeEnabled,
@@ -252,11 +264,15 @@ class _MobileMigrationFastReviewState
       );
     }
 
-    final planAsync = widget.previewPlan != null
-        ? AsyncValue<rust_sync.OrchardMigrationImmediatePlan?>.data(
-            widget.previewPlan,
-          )
-        : ref.watch(ironwoodMigrationImmediatePlanProvider);
+    final planAsync = OrchardSettingsEntry.reviewPlan(
+      ref,
+      origin,
+      widget.previewPlan != null
+          ? AsyncValue<rust_sync.OrchardMigrationImmediatePlan?>.data(
+              widget.previewPlan,
+            )
+          : ref.watch(ironwoodMigrationImmediatePlanProvider),
+    );
     final plan = planAsync.asData?.value;
     final planUnavailable = planAsync.asData != null && plan == null;
     final ledgerSigning = ledgerAccountUuid != null && ledgerPlan != null;
@@ -283,7 +299,9 @@ class _MobileMigrationFastReviewState
           );
     final leaveReview = _isBroadcasting || ledgerSigning
         ? null
-        : () => context.go(immediateOnly ? '/home' : '/migration/options');
+        : () => fromSettings
+              ? OrchardSettingsEntry.back(context)
+              : context.go('/migration/options');
     final review = _MobileIronwoodMigrationBackScope(
       onFallback: leaveReview,
       child: _MobileImmediateReviewLayout(
@@ -298,7 +316,9 @@ class _MobileMigrationFastReviewState
           privacyAmountText,
           l10n.migrationImmediateTradeoffHighlight,
         ),
-        tradeoffNote: hidePrivateSuggestion
+        tradeoffNote: fromSettings
+            ? l10n.migrationImmediateOptional
+            : hidePrivateSuggestion
             ? null
             : isLedgerAccount
             ? l10n.migrationMobileFastPrivacyLedger
@@ -590,7 +610,9 @@ class _MobileImmediateReviewLayout extends StatelessWidget {
 
 /// A one-step move that is out, whichever pool it left.
 class _MobileImmediateSubmittedPage extends StatelessWidget {
+  final bool hasRemainder;
   const _MobileImmediateSubmittedPage({
+    required this.hasRemainder,
     required this.amount,
     required this.onDone,
     this.notice,
@@ -643,7 +665,9 @@ class _MobileImmediateSubmittedPage extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.sm),
               Text(
-                context.l10n.migrationMobileFastSubmittedBody(amount),
+                hasRemainder
+                    ? '${context.l10n.migrationMobileFastSubmittedBody(amount)}\n${context.l10n.migrationCompleteRemainder}'
+                    : context.l10n.migrationMobileFastSubmittedBody(amount),
                 textAlign: TextAlign.center,
                 style: AppTypography.bodyMedium.copyWith(
                   color: colors.text.primary,

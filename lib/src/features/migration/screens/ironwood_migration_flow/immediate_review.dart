@@ -23,11 +23,15 @@ class _IronwoodMigrationImmediateReviewContentState
 
   void _retryPlan() {
     setState(() => _error = null);
+    if (OrchardSettingsEntry.reviewAccount(context) != null) {
+      ref.invalidate(optionalOrchardMigrationProvider);
+    }
     ref.invalidate(ironwoodMigrationImmediatePlanProvider);
   }
 
   Future<void> _start(rust_sync.OrchardMigrationImmediatePlan plan) async {
     if (_isBroadcasting) return;
+    final origin = OrchardSettingsEntry.reviewAccount(context);
     setState(() {
       _isBroadcasting = true;
       _error = null;
@@ -38,6 +42,8 @@ class _IronwoodMigrationImmediateReviewContentState
       if (accountUuid == null) {
         throw StateError('No active account is selected.');
       }
+      if (!mounted) return;
+      if (!OrchardSettingsEntry.canStart(ref, origin, accountUuid)) return;
       final refusal = ref.read(
         signerRefusalProvider((
           accountUuid,
@@ -56,7 +62,14 @@ class _IronwoodMigrationImmediateReviewContentState
       }
       if (activeAccount?.isKeystone ?? false) {
         if (!mounted) return;
-        context.go('/migration/immediate/keystone/sign', extra: plan);
+        if (origin != null) {
+          await context.push<void>(
+            '/migration/immediate/keystone/sign',
+            extra: (account: origin, plan: plan),
+          );
+        } else {
+          context.go('/migration/immediate/keystone/sign', extra: plan);
+        }
         return;
       }
       if (activeAccount?.isVaultSigner ?? false) {
@@ -66,12 +79,7 @@ class _IronwoodMigrationImmediateReviewContentState
           plan: plan,
         );
         if (result == null || !mounted) return;
-        try {
-          await ref.read(syncProvider.notifier).refreshAfterSend();
-        } catch (_) {
-          // Broadcast already succeeded; the regular sync loop reconciles it.
-        }
-        if (mounted) context.go('/home');
+        await _finishImmediateMigration();
         return;
       }
       await ref
@@ -81,12 +89,7 @@ class _IronwoodMigrationImmediateReviewContentState
             approvedPlan: plan,
           );
       if (!mounted) return;
-      try {
-        await ref.read(syncProvider.notifier).refreshAfterSend();
-      } catch (_) {
-        // Broadcast already succeeded; the regular sync loop will reconcile it.
-      }
-      if (mounted) context.go('/home');
+      await _finishImmediateMigration();
     } catch (error) {
       if (!mounted) return;
       if (error.toString().toLowerCase().contains('plan changed')) {
@@ -100,15 +103,18 @@ class _IronwoodMigrationImmediateReviewContentState
     }
   }
 
-  Future<void> _completeLedgerMigration(
-    rust_sync.IronwoodMigrationResult _,
-  ) async {
+  Future<void> _completeLedgerMigration(rust_sync.IronwoodMigrationResult _) =>
+      _finishImmediateMigration();
+
+  Future<void> _finishImmediateMigration() async {
     try {
       await ref.read(syncProvider.notifier).refreshAfterSend();
     } catch (_) {
       // Broadcast completion is authoritative; regular sync will reconcile it.
     }
-    if (mounted) context.go('/home');
+    if (!mounted) return;
+    _invalidateIronwoodMigrationStatusState(ref);
+    context.go('/home');
   }
 
   void _cancelLedgerMigration() {
@@ -121,6 +127,8 @@ class _IronwoodMigrationImmediateReviewContentState
 
   @override
   Widget build(BuildContext context) {
+    final origin = OrchardSettingsEntry.reviewAccount(context);
+    final fromSettings = origin != null;
     final ledgerAccountUuid = _ledgerAccountUuid;
     final ledgerPlan = _ledgerPlan;
     if (ledgerAccountUuid != null && ledgerPlan != null) {
@@ -132,11 +140,15 @@ class _IronwoodMigrationImmediateReviewContentState
       );
     }
 
-    final planAsync = widget.previewPlan == null
-        ? ref.watch(ironwoodMigrationImmediatePlanProvider)
-        : AsyncValue<rust_sync.OrchardMigrationImmediatePlan?>.data(
-            widget.previewPlan,
-          );
+    final planAsync = OrchardSettingsEntry.reviewPlan(
+      ref,
+      origin,
+      widget.previewPlan == null
+          ? ref.watch(ironwoodMigrationImmediatePlanProvider)
+          : AsyncValue<rust_sync.OrchardMigrationImmediatePlan?>.data(
+              widget.previewPlan,
+            ),
+    );
     final plan = planAsync.asData?.value;
     final tipHeight = ref.watch(
       syncProvider.select((sync) => sync.asData?.value.chainTipHeight),
@@ -164,15 +176,8 @@ class _IronwoodMigrationImmediateReviewContentState
     final displayedError = _error ?? planMessage;
     final account = ref.watch(accountProvider).value?.activeAccount;
     final isLedgerAccount = account?.isLedger ?? false;
-    final immediateOnly =
-        widget.previewPlan == null &&
-        ref.watch(
-          ironwoodHomeMigrationPresentationProvider.select(
-            (cta) => cta.immediateOnly,
-          ),
-        );
     final hidePrivateSuggestion =
-        immediateOnly || (account?.isVaultSigner ?? false);
+        fromSettings || (account?.isVaultSigner ?? false);
 
     return _ImmediateReviewLayout(
       key: const ValueKey('ironwood_migration_immediate_review_screen'),
@@ -187,7 +192,9 @@ class _IronwoodMigrationImmediateReviewContentState
         amount,
         context.l10n.migrationImmediateTradeoffHighlight,
       ),
-      tradeoffNote: hidePrivateSuggestion
+      tradeoffNote: fromSettings
+          ? '\n${context.l10n.migrationImmediateOptional}'
+          : hidePrivateSuggestion
           ? ''
           : isLedgerAccount
           ? context.l10n.migrationImmediateTradeoffLedger
@@ -198,7 +205,9 @@ class _IronwoodMigrationImmediateReviewContentState
           : context.l10n.migrationImmediateConsiderOther,
       onBack: _isBroadcasting
           ? null
-          : () => context.go(immediateOnly ? '/home' : '/migration/options'),
+          : () => fromSettings
+                ? OrchardSettingsEntry.back(context)
+                : context.go('/migration/options'),
       confirmKey: const ValueKey(
         'ironwood_migration_immediate_broadcast_button',
       ),
