@@ -444,6 +444,134 @@ fn hardware_accounts_cannot_move_sapling() {
 }
 
 #[test]
+fn view_only_account_cannot_plan_or_propose_a_move() {
+    crate::wallet::network::configure_regtest_nu6_3_activation_height(2).unwrap();
+    crate::wallet::network::configure_regtest_nu7_activation_height(3).unwrap();
+    #[cfg(feature = "bonsai-regtest")]
+    crate::wallet::network::configure_bonsai(4, 4).unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("wallet.db").to_str().unwrap().to_string();
+    let mut db = open_wallet_db(&db_path, NET).unwrap();
+    init_wallet_db(&mut db, None).unwrap();
+    let birthday = AccountBirthday::from_treestate(
+        TreeState {
+            network: "regtest".into(),
+            height: 9,
+            hash: hex::encode([9u8; 32]),
+            time: 1_700_000_000,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let ufvk = usk().to_unified_full_viewing_key();
+    let account = db
+        .import_account_ufvk(
+            "WatchOnly",
+            &ufvk,
+            &birthday,
+            AccountPurpose::ViewOnly,
+            None,
+        )
+        .map(|account| zcash_client_backend::data_api::Account::id(&account))
+        .unwrap();
+    let dfvk = ufvk.sapling().unwrap();
+    let output = sapling_output(0, dfvk.default_address().1, 1_000_000);
+    let mut wallet = Wallet {
+        _dir: dir,
+        db_path,
+        account: account.expose_uuid().to_string(),
+        last_block: [9; 32],
+        sapling_tree: Frontier::empty(),
+    };
+    let received = CompactTx {
+        txid: vec![0xC3; 32],
+        outputs: vec![output],
+        ..Default::default()
+    };
+    wallet.scan(10, TIP, &[received]);
+
+    for crossing in PoolCrossing::ALL {
+        assert_eq!(
+            get_pool_migration_plan(&wallet.db_path, NET, &wallet.account, crossing).unwrap(),
+            []
+        );
+        let err = propose_pool_migration_batch(
+            &wallet.db_path,
+            NET,
+            &wallet.account,
+            crossing,
+            "view-only-flow",
+            1_000_000,
+            4_000,
+        )
+        .err()
+        .expect("view-only account must not propose a migration");
+        assert!(err.contains("View-only"), "{err}");
+    }
+}
+
+#[test]
+fn unavailable_signer_returns_empty_plan_for_orchard_migration() {
+    crate::wallet::network::configure_regtest_nu6_3_activation_height(2).unwrap();
+    crate::wallet::network::configure_regtest_nu7_activation_height(3).unwrap();
+    #[cfg(feature = "bonsai-regtest")]
+    crate::wallet::network::configure_bonsai(4, 4).unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("wallet.db").to_str().unwrap().to_string();
+    let mut db = open_wallet_db(&db_path, NET).unwrap();
+    init_wallet_db(&mut db, None).unwrap();
+    let birthday = AccountBirthday::from_treestate(
+        TreeState {
+            network: "regtest".into(),
+            height: 9,
+            hash: hex::encode([9u8; 32]),
+            time: 1_700_000_000,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let ufvk = usk().to_unified_full_viewing_key();
+    let account = db
+        .import_account_ufvk(
+            "FutureSigner",
+            &ufvk,
+            &birthday,
+            AccountPurpose::Spending { derivation: None },
+            Some("future-hardware-signer"),
+        )
+        .map(|account| zcash_client_backend::data_api::Account::id(&account))
+        .unwrap();
+    let account_uuid = account.expose_uuid().to_string();
+
+    assert_eq!(
+        get_pool_migration_plan(
+            &db_path,
+            NET,
+            &account_uuid,
+            PoolCrossing::OrchardToIronwood,
+        )
+        .unwrap(),
+        []
+    );
+    let err = propose_pool_migration_batch(
+        &db_path,
+        NET,
+        &account_uuid,
+        PoolCrossing::OrchardToIronwood,
+        "unavailable-flow",
+        1_000_000,
+        4_000,
+    )
+    .err()
+    .expect("unavailable signer must not propose a migration");
+    assert_eq!(err, crate::wallet::signer_capability::SIGNER_UNAVAILABLE);
+}
+
+#[test]
 fn history_shows_the_move_as_a_migration_out_of_sapling() {
     let wallet = wallet(&[1_000_000, 2_000_000], &[], false);
     let proposed = wallet.propose(3_000_000, 4_000).unwrap();

@@ -21,7 +21,7 @@ use zcash_client_backend::{
             input_selection::{LockFilter, LockedInputPolicy},
             TargetHeight,
         },
-        InputSource, MaxSpendMode, TargetValue, WalletRead,
+        Account as _, AccountPurpose, InputSource, MaxSpendMode, TargetValue, WalletRead,
     },
     fees::{ChangeValue, TransactionBalance},
     proposal::{Proposal, ShieldedInputs},
@@ -155,7 +155,17 @@ pub(crate) fn get_pool_migration_plan(
     let db = open_wallet_db_for_read(db_path, network)?;
     let account_id = parse_account_uuid(account_uuid)?;
     let limits = tx_limits_for_account(&db, account_id)?;
-    if refusal(db_path, network, account_uuid, crossing, limits)?.is_some() {
+    if refusal(
+        &db,
+        db_path,
+        network,
+        account_id,
+        account_uuid,
+        crossing,
+        limits,
+    )?
+    .is_some()
+    {
         return Ok(vec![]);
     }
     let Some(source) = select_source_notes(&db, network, account_id, crossing)? else {
@@ -185,8 +195,16 @@ pub(crate) fn propose_pool_migration_batch(
         let mut db = open_wallet_db(db_path, network)?;
         let account_id = parse_account_uuid(account_uuid)?;
         let limits = tx_limits_for_account(&db, account_id)?;
-        if let Some(refusal) = refusal(db_path, network, account_uuid, crossing, limits)? {
-            return Err(refusal.to_string());
+        if let Some(refusal) = refusal(
+            &db,
+            db_path,
+            network,
+            account_id,
+            account_uuid,
+            crossing,
+            limits,
+        )? {
+            return Err(refusal);
         }
         let source =
             select_source_notes(&db, network, account_id, crossing)?.ok_or(PLAN_CHANGED)?;
@@ -228,26 +246,39 @@ pub(crate) fn propose_pool_migration_batch(
 
 /// Why the account cannot make this move now, whatever it holds.
 fn refusal(
+    db: &WalletDatabase,
     db_path: &str,
     network: WalletNetwork,
+    account_id: AccountUuid,
     account_uuid: &str,
     crossing: PoolCrossing,
     limits: TxLimits,
-) -> Result<Option<&'static str>, String> {
+) -> Result<Option<String>, String> {
+    let account = db
+        .get_account(account_id)
+        .map_err(|e| format!("Read account metadata for pool migration: {e}"))?
+        .ok_or_else(|| "Account not found".to_string())?;
+    if matches!(account.purpose(), AccountPurpose::ViewOnly) {
+        return Ok(Some("View-only accounts cannot sign this move".to_string()));
+    }
     if crossing == PoolCrossing::OrchardToIronwood {
-        require(
+        if let Err(reason) = require(
             limits.hardware_signer,
             SignerCapability::IronwoodMigrationImmediate,
-        )?;
+        ) {
+            return Ok(Some(reason));
+        }
     } else if !matches!(
         limits.hardware_signer,
         None | Some(HardwareSignerKind::Vault)
     ) {
-        return Ok(Some("This account's device cannot sign this move"));
+        return Ok(Some(
+            "This account's device cannot sign this move".to_string(),
+        ));
     }
     let reserved =
         super::scheduled::migration_reserves_source(db_path, account_uuid, network, crossing)?;
-    Ok(reserved.then_some(SCHEDULED_RUN_ACTIVE))
+    Ok(reserved.then(|| SCHEDULED_RUN_ACTIVE.to_string()))
 }
 
 /// Consecutive slices of `source.notes`, one per batch.

@@ -1656,6 +1656,99 @@ fn transactions_outside_a_run_expire_once_the_scan_passes_their_branch() {
 }
 
 #[test]
+fn unmined_transaction_branches_reads_v5_v6_and_v7_headers() {
+    use zcash_primitives::transaction::{v7::V7Fields, Authorized, TransactionData};
+
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE transactions (
+             txid BLOB NOT NULL UNIQUE, mined_height INTEGER,
+             expiry_height INTEGER, raw BLOB
+         );",
+    )
+    .unwrap();
+    let serialize = |tx: zcash_primitives::transaction::Transaction| {
+        let mut raw = Vec::new();
+        tx.write(&mut raw).unwrap();
+        raw
+    };
+    let v4 = serialize(
+        TransactionData::<Authorized>::from_parts(
+            TxVersion::V4,
+            BranchId::Canopy,
+            0,
+            BlockHeight::from_u32(100),
+            None,
+            None,
+            None,
+            None,
+        )
+        .freeze()
+        .unwrap(),
+    );
+    let v5 = serialize(
+        TransactionData::<Authorized>::from_parts(
+            TxVersion::V5,
+            BranchId::Nu6_1,
+            0,
+            BlockHeight::from_u32(100),
+            None,
+            None,
+            None,
+            None,
+        )
+        .freeze()
+        .unwrap(),
+    );
+    let v6 = serialize(
+        TransactionData::<Authorized>::from_parts_v6(
+            BranchId::Nu7,
+            0,
+            BlockHeight::from_u32(100),
+            None,
+            None,
+            None,
+            None,
+        )
+        .freeze()
+        .unwrap(),
+    );
+    let v7 = serialize(
+        TransactionData::<Authorized>::from_parts_v7(
+            BranchId::Nu8,
+            0,
+            BlockHeight::from_u32(100),
+            None,
+            None,
+            None,
+            None,
+            V7Fields::default(),
+        )
+        .unwrap()
+        .freeze()
+        .unwrap(),
+    );
+    for (tag, raw) in [(4u8, v4), (5, v5), (6, v6), (7, v7)] {
+        conn.execute(
+            "INSERT INTO transactions (txid, mined_height, expiry_height, raw)
+             VALUES (?1, NULL, 100, ?2)",
+            params![vec![tag; 32], raw],
+        )
+        .unwrap();
+    }
+
+    let branches = unmined_transaction_branches(&conn, 50).unwrap();
+    assert_eq!(
+        branches,
+        vec![
+            (vec![5; 32], BranchId::Nu6_1),
+            (vec![6; 32], BranchId::Nu7),
+            (vec![7; 32], BranchId::Nu8),
+        ]
+    );
+}
+
+#[test]
 fn the_upgrade_stop_expires_old_branch_transactions_the_network_cannot_mine() {
     let temp_dir = tempfile::tempdir().unwrap();
     let db_path = temp_dir.path().join("wallet.db");

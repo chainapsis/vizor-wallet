@@ -5574,8 +5574,8 @@ fn ended_branch_end(network: &WalletNetwork, branch: BranchId, next_height: u32)
 
 /// Unmined transactions whose wallet expiry lies past `height`, with the
 /// branch each was signed for. The wallet does not record a target height for
-/// every transaction, so the branch comes from the stored v5 or v6 header;
-/// earlier versions do not carry one and are skipped.
+/// every transaction, so the branch comes from the stored v5, v6, or v7
+/// header; earlier versions do not carry one and are skipped.
 fn unmined_transaction_branches(
     conn: &rusqlite::Connection,
     height: u32,
@@ -5598,7 +5598,7 @@ fn unmined_transaction_branches(
         .into_iter()
         .filter_map(|(txid, raw)| {
             let tx = Transaction::read(&raw[..], BranchId::Sapling).ok()?;
-            matches!(tx.version(), TxVersion::V5 | TxVersion::V6)
+            matches!(tx.version(), TxVersion::V5 | TxVersion::V6 | TxVersion::V7)
                 .then(|| (txid, tx.consensus_branch_id()))
         })
         .collect())
