@@ -541,9 +541,7 @@ void main() {
         tester,
         args: _args('test', null, keys: 2, addTo: 'existing'),
         onContinue: (_) {},
-        addKeys: (_, _) async => throw Exception(
-          "These Quantum-Safe keys don't match the ones Vizor has for this account",
-        ),
+        addKeys: (_, _) async => throw 'vault_keys_differ',
       );
       await tester.tap(find.byKey(_continue));
       await tester.pumpAndSettle();
@@ -554,6 +552,21 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Receive route transparent'), findsNothing);
+    });
+
+    testWidgets('unrelated errors keep the retry message', (tester) async {
+      await _mount(
+        tester,
+        args: _args('test', null, keys: 2, addTo: 'existing'),
+        onContinue: (_) {},
+        addKeys: (_, _) async => throw Exception("Networks don't match"),
+      );
+      await tester.tap(find.byKey(_continue));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Could not connect this account. Try again.'),
+        findsOneWidget,
+      );
     });
 
     for (final dark in [false, true]) {

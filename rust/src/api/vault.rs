@@ -231,9 +231,7 @@ pub fn add_vault_account_quantum_safe_keys(
             uuid,
             keys::VaultKeys::New | keys::VaultKeys::NewShielded | keys::VaultKeys::Same,
         )) => Ok(uuid),
-        Some((_, keys::VaultKeys::Different)) => {
-            Err("These Quantum-Safe keys don't match the ones Vizor has for this account".into())
-        }
+        Some((_, keys::VaultKeys::Different)) => Err("vault_keys_differ".into()),
         None => Err("This account QR has no Quantum-Safe keys to add".into()),
     }
 }

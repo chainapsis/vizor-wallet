@@ -767,7 +767,7 @@ fn upgrade_is_bound_to_the_selected_vault_and_never_replaces_keys() {
             1
         );
         assert_eq!(check(&qr).unwrap(), "different");
-        assert!(add(uuid, &qr).is_err());
+        assert_eq!(add(uuid, &qr).unwrap_err(), "vault_keys_differ");
         assert_eq!(check(&qr).unwrap(), "different");
     }
 }

@@ -83,7 +83,7 @@ class _VaultAccountConfirmationScreenState
       if (!mounted) return;
       setState(() {
         _adding = false;
-        _error = '$error'.contains("don't match")
+        _error = error == 'vault_keys_differ'
             ? l10n.vaultQuantumSafeKeysDiffer
             : l10n.vaultCouldNotConnectThisAccountTryAgain;
       });
