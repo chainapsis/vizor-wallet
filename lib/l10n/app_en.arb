@@ -3096,10 +3096,6 @@
   "@homeNu9HardwareBody": {
     "description": "Home reminder for hardware accounts. The benefit is an estimate."
   },
-  "homeNu9Hidden": "Suggestion hidden for 3 days.",
-  "@homeNu9Hidden": {
-    "description": "Home toast after hiding the NU9 preparation card for 72 hours."
-  },
   "homeNu9Hide": "Hide suggestion",
   "@homeNu9Hide": {
     "description": "Secondary action on the optional Home reminder."
@@ -3111,10 +3107,6 @@
   "homeNu9Title": "Consolidate notes",
   "@homeNu9Title": {
     "description": "Title of the optional Home reminder before NU9."
-  },
-  "homeNu9Undo": "Undo",
-  "@homeNu9Undo": {
-    "description": "Brief action to undo hiding the Home reminder."
   },
   "homePasswordChangeUnverified": "We couldn't verify the previous password change. Try again or restart Vizor.",
   "@homePasswordChangeUnverified": {

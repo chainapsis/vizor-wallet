@@ -41,6 +41,7 @@ import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
+import 'package:zcash_wallet/src/core/widgets/app_toast.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_action_card.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/mobile/receive_options_sheet.dart';
@@ -961,6 +962,32 @@ void main() {
       final bounds = tester.getRect(text);
       expect(tester.getRect(card).intersect(bounds), bounds, reason: label);
     }
+  });
+
+  testWidgets('NU9 silently hides the Home suggestion', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final dismissal = Nu9PreparationDismissal('main', 'account-1');
+    await tester.pumpWidget(
+      _app(
+        _syncedState(),
+        showVoting: false,
+        overrides: [
+          nu9PreparationReminderProvider.overrideWith(
+            (ref) async => await dismissal.isDismissed()
+                ? null
+                : (accountUuid: 'account-1', dismissal: dismissal),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final hide = find.byKey(const ValueKey('home_nu9_dismiss'));
+    await tester.ensureVisible(hide);
+    await tester.tap(hide);
+    await tester.pumpAndSettle();
+    expect(await dismissal.isDismissed(), isTrue);
+    expect(find.byKey(const ValueKey('home_nu9_preparation')), findsNothing);
+    expect(find.byType(AppToast), findsNothing);
   });
 
   testWidgets('NU9 only opens one hardware review at a time', (tester) async {

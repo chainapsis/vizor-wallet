@@ -2226,9 +2226,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeNu9HardwareBody => '减少笔记数量可能会缩短 NU9 密钥切换所需的时间。';
 
   @override
-  String get homeNu9Hidden => '建议已隐藏 3 天。';
-
-  @override
   String get homeNu9Hide => '隐藏建议';
 
   @override
@@ -2236,9 +2233,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get homeNu9Title => '合并笔记';
-
-  @override
-  String get homeNu9Undo => '撤销';
 
   @override
   String get homePasswordChangeUnverified => '无法确认之前的密码更改。请重试或重新启动 Vizor。';

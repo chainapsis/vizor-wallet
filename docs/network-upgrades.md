@@ -325,7 +325,7 @@ During NU8, Home can offer Keystone, Ledger and Vizor Vault accounts a review
 of same-pool consolidation transactions. Software accounts skip the Home
 check and the local quote. This is independent of announcement history.
 Hiding the card saves a 72-hour deadline scoped to the network and account.
-Undo clears it. On expiry the wallet checks eligibility again.
+The card disappears silently. On expiry the wallet checks eligibility again.
 Cancel closes the review without hiding the card. Home is the only entry
 point for this optional flow. A key switch will still be necessary after NU9.
 

@@ -28,6 +28,7 @@ import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
+import 'package:zcash_wallet/src/core/widgets/app_toast.dart';
 import 'package:zcash_wallet/src/features/activity/screens/activity_screen.dart';
 import 'package:zcash_wallet/src/features/activity/screens/activity_transaction_status_screen.dart';
 import 'package:zcash_wallet/src/features/activity/gift_card_activity_index.dart';
@@ -313,9 +314,7 @@ void main() {
     expect(preview.requests, everyElement('account-1'));
   });
 
-  testWidgets('NU9 lets a hardware owner dismiss the only setup card', (
-    tester,
-  ) async {
+  testWidgets('NU9 silently hides the only setup card', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final dismissal = Nu9PreparationDismissal('main', 'account-1');
     await tester.pumpWidget(
@@ -340,11 +339,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(await dismissal.isDismissed(), isTrue);
     expect(find.text(testL10n.homeNu9Title), findsNothing);
-    expect(find.text(testL10n.homeNu9Hidden), findsOneWidget);
-    await tester.tap(find.text(testL10n.homeNu9Undo));
-    await tester.pumpAndSettle();
-    expect(await dismissal.isDismissed(), isFalse);
-    expect(find.text(testL10n.homeNu9Title), findsOneWidget);
+    expect(find.byType(AppToast), findsNothing);
   });
 
   testWidgets('NU9 defers to a migration action', (tester) async {

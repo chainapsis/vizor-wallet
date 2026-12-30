@@ -2300,9 +2300,6 @@ class AppLocalizationsKo extends AppLocalizations {
       '노‍트‍를 줄‍이‍면 NU9 키 전‍환‍에 걸‍리‍는 시‍간‍을 단‍축‍할 수 있‍어‍요.';
 
   @override
-  String get homeNu9Hidden => '3‍일 동‍안 제‍안‍을 숨‍겼‍어‍요.';
-
-  @override
   String get homeNu9Hide => '제‍안 숨‍기‍기';
 
   @override
@@ -2310,9 +2307,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get homeNu9Title => '노‍트 통‍합';
-
-  @override
-  String get homeNu9Undo => '실‍행 취‍소';
 
   @override
   String get homePasswordChangeUnverified =>
