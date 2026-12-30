@@ -2294,7 +2294,6 @@ class _AnimatedMobileTransparentBalanceStripState
   String? _balanceHint;
   late bool _canShieldBalance;
   late bool _isShieldingBalance;
-  late bool _privacyModeEnabled;
   late VoidCallback _onShieldBalancePressed;
   var _hasCachedStrip = false;
 
@@ -2360,7 +2359,6 @@ class _AnimatedMobileTransparentBalanceStripState
     _balanceHint = widget.balanceHint;
     _canShieldBalance = widget.canShieldBalance;
     _isShieldingBalance = widget.isShieldingBalance;
-    _privacyModeEnabled = widget.privacyModeEnabled;
     _onShieldBalancePressed = widget.onShieldBalancePressed;
   }
 
@@ -2395,7 +2393,7 @@ class _AnimatedMobileTransparentBalanceStripState
                 balanceHint: _balanceHint,
                 canShieldBalance: _canShieldBalance,
                 isShieldingBalance: _isShieldingBalance,
-                privacyModeEnabled: _privacyModeEnabled,
+                privacyModeEnabled: widget.privacyModeEnabled,
                 onShieldBalancePressed: _onShieldBalancePressed,
               ),
             ),

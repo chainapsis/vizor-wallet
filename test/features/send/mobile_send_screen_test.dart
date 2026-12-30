@@ -17,6 +17,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
 import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart'
     show KeystoneBonsaiKeysNeeded, quantumSafeWalletDbPathProvider;
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_bonsai_keys_dialog.dart'
@@ -605,9 +606,15 @@ class _FakeAddressBookRepository implements AddressBookRepository {
   Future<void> saveContacts(List<AddressBookContact> contacts) async {}
 }
 
+class _TestPrivacy extends PrivacyModeNotifier {
+  @override
+  Future<void> set(bool hidden) async => state = hidden;
+}
+
 Widget _app({
   String network = 'main',
   bool privacyModeEnabled = false,
+  _TestPrivacy? privacy,
   String? initialAddressType,
   bool initialMaxMode = false,
   String? initialFundingPool,
@@ -692,6 +699,7 @@ Widget _app({
   );
   return ProviderScope(
     overrides: [
+      if (privacy != null) privacyModeProvider.overrideWith(() => privacy),
       appBootstrapProvider.overrideWithValue(
         _bootstrap(
           network: network,
@@ -6041,6 +6049,45 @@ void main() {
     );
   }
 
+  testWidgets('proposal signer limit follows privacy changes', (tester) async {
+    final proposal = _proposeSendCompleter = Completer<ProposalResult>();
+    final privacy = _TestPrivacy();
+    await tester.pumpWidget(_app(privacy: privacy));
+    await tester.pumpAndSettle();
+    await _toReviewStep(tester, amount: '0.9');
+    await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+    await tester.pumpAndSettle();
+    expect(_proposeCalls, 1);
+    proposal.completeError(
+      ApiWalletError(
+        code: ApiWalletErrorCode.quantumSafeSignerLimit,
+        message: 'Your Keystone can sign up to 8 coins in one payment.',
+        signerLimit: ApiSignerLimit(
+          device: 'Keystone',
+          coins: 8,
+          needed: 9,
+          sendableZatoshi: BigInt.from(79578000),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final raw = find.textContaining('0.79578');
+    final spoken = find.bySemanticsLabel(RegExp(r'0\.79578'));
+    expect(raw, findsOneWidget);
+    expect(spoken, findsWidgets);
+    await privacy.set(true);
+    await tester.pump();
+    expect(raw, findsNothing);
+    expect(spoken, findsNothing);
+    expect(find.textContaining('•••••• ZEC now.'), findsOneWidget);
+    await privacy.set(false);
+    await tester.pump();
+    expect(raw, findsOneWidget);
+    expect(spoken, findsWidgets);
+    expect(_proposeCalls, 1);
+  });
+
   testWidgets('Keystone signer limit at Review does not offer a fee retry', (
     tester,
   ) async {
@@ -7253,8 +7300,7 @@ Widget _hardwareConsolidationApp({
   bool confirmFirst = false,
   bool changeDuringReservation = false,
   required List<(int?, int)> proposals,
-  required Future<SendBroadcastOutcome> Function(LedgerBroadcastArgs)
-  broadcast,
+  required Future<SendBroadcastOutcome> Function(LedgerBroadcastArgs) broadcast,
 }) => _sendFlowRouterApp(
   syncNotifier: () => syncNotifier ?? _FakeSyncNotifier(),
   initialLocation: '/send/review',
