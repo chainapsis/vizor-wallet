@@ -12894,8 +12894,14 @@ void main() {
     // The intent is a recovery checkpoint before the QR round starts.
     expect(savedWhenSigning, hasLength(1));
     expect(savedWhenSigning!.single.id, 't1live-deposit');
+    expect(
+      swapProvider.requests.first.refundAddress,
+      'u1actualshieldedrecipient',
+    );
     expect(savedWhenSigning!.single.swapRefundIndex, isNull);
     expect(savedWhenSigning!.single.privateAddress, isFalse);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Swap in progress...'), findsOneWidget);
     expect(find.text('One-time address'), findsNothing);
     expect(savedWhenSigning!.single.depositTxHash, isNull);
     expect(

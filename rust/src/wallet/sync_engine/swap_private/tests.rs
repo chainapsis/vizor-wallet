@@ -2759,6 +2759,15 @@ fn vault_refuses_new_one_time_addresses_but_recovers_existing_swaps() {
     let fvk = received.derive(ufvk.orchard().unwrap()).unwrap();
     chain.mine(2);
     wallet.scan(&chain);
+    // Even a pending seed walk cannot hold up an ordinary Vault quote.
+    wallet.db().enable_one_time_recovery(id).unwrap();
+    let readiness = crate::api::one_time_ivk::get_swap_account_readiness(
+        wallet.path.clone(),
+        "main".into(),
+        uuid.clone(),
+    )
+    .unwrap();
+    assert!(!readiness.seed_walk && !readiness.lookups && !readiness.awaiting_admission);
     // Manual history includes Vault even with the preference off.
     wallet
         .recover_with(&Service::at_tip(&chain), true, Duration::from_secs(45))
@@ -2782,8 +2791,25 @@ fn vault_refuses_new_one_time_addresses_but_recovers_existing_swaps() {
         )
         .err()
         .expect("Vault cannot reserve a payout or refund address");
-        assert_eq!(error.message, "This account cannot use private swap addresses");
+        assert_eq!(
+            error.message,
+            "This account cannot use private swap addresses"
+        );
     }
+
+    let draft = wallet
+        .db()
+        .prepare_receive_reservation(id, now(), chain.tip().into())
+        .unwrap()
+        .unwrap();
+    assert!(crate::api::one_time_ivk::begin_receive_quote(
+        wallet.path.clone(),
+        "main".into(),
+        uuid.clone(),
+        draft.key_id().index(),
+        now() + 3600,
+    )
+    .is_err());
 
     // Recreate a refund key issued by an earlier build in the wallet store.
     let refund = wallet

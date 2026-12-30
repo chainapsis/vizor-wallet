@@ -54,7 +54,7 @@ const VAULT: &[SignerCapability] = &[
     QuantumSafeToOwnTransparent,
     Donation,
     SwapDeposit,
-    PrivateSwap,
+    // NU9 HWKS v14 does not cover per-swap one-time keys.
     GiftCard,
     GiftCardBatch,
     Voting,

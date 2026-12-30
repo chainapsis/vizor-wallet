@@ -22,9 +22,6 @@ enum NearSwapPrivacyDescription {
   /// The setting is on.
   on,
 
-  /// Vault must also allow signing for one-time addresses.
-  vault,
-
   /// The setting is off and could be turned on. Swaps then use a fresh address
   /// of the wallet.
   off,
@@ -38,7 +35,6 @@ enum NearSwapPrivacyDescription {
   /// The subtitle in the display language.
   String text(AppLocalizations l10n) => switch (this) {
     NearSwapPrivacyDescription.on => l10n.settingsNearSwapPrivacyOn,
-    NearSwapPrivacyDescription.vault => l10n.settingsNearSwapPrivacyVault,
     NearSwapPrivacyDescription.off => l10n.settingsNearSwapPrivacyOff,
     NearSwapPrivacyDescription.unknown => l10n.settingsNearSwapPrivacyUnknown,
     NearSwapPrivacyDescription.hardware => l10n.settingsNearSwapPrivacyHardware,
@@ -80,8 +76,6 @@ final nearSwapPrivacySettingProvider = Provider<NearSwapPrivacySetting?>((ref) {
         ? NearSwapPrivacyDescription.unknown
         : !enabled
         ? NearSwapPrivacyDescription.off
-        : signer.isUsableVault
-        ? NearSwapPrivacyDescription.vault
         : NearSwapPrivacyDescription.on,
     transition: ref.watch(nearSwapPrivacyTransitionProvider),
     checkingPastSwaps:
@@ -276,7 +270,7 @@ class NearSwapPrivacyInfoSheet extends ConsumerWidget {
 }
 
 /// Whether the explanation offers the swap history check: Settings offers
-/// NEAR swap privacy and at least one account can use it, even when off.
+/// NEAR swap privacy and at least one account can recover past swaps.
 bool _showsHistoryCheck(WidgetRef ref) {
   if (!ref.watch(nearSwapPrivacySettingAvailableProvider)) return false;
   final network = ref.watch(rpcEndpointProvider).networkName;
@@ -288,7 +282,7 @@ bool _showsHistoryCheck(WidgetRef ref) {
             (account) => SignerCapabilities.of(
               account,
               network: network,
-            ).allows(SignerCapability.privateSwap),
+            ).canRecoverPrivateSwaps,
           ) ??
       false;
 }

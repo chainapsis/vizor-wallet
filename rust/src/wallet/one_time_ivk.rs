@@ -46,48 +46,66 @@ pub(crate) fn provider_amount(value: &Option<String>) -> Option<Zatoshis> {
         .and_then(|v| Zatoshis::from_u64(v).ok())
 }
 
-/// Both local signing and Vault need an Orchard FVK and a spending account
-/// with ZIP 32 metadata. A viewing-only import has no derivation.
-fn eligible(db: &WalletDatabase, account: AccountUuid) -> Result<bool, String> {
-    let account = db
-        .get_account(account)
-        .map_err(|e| e.to_string())?
-        .ok_or("Account not found")?;
-    Ok(can_recover(&account, *db.params()))
+/// New quotes need a signer that supports per-swap keys. Recovery also covers
+/// previous Vault swaps, even after re-importing a Vault QR.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SwapAccess {
+    None,
+    RecoveryOnly,
+    Issue,
+}
+
+fn access(account: &impl Account, network: WalletNetwork) -> SwapAccess {
+    let source = account.source();
+    let Some(derivation) = source.key_derivation() else {
+        return SwapAccess::None;
+    };
+    if account.ufvk().is_none_or(|ufvk| ufvk.orchard().is_none()) {
+        return SwapAccess::None;
+    }
+    let signer = hardware_signer_kind(source);
+    if signer_capability::allows(signer, SignerCapability::PrivateSwap) {
+        SwapAccess::Issue
+    } else if signer == Some(HardwareSignerKind::Vault)
+        && derivation.account_index() == zip32::AccountId::ZERO
+        && network != WalletNetwork::Regtest
+    {
+        SwapAccess::RecoveryOnly
+    } else {
+        SwapAccess::None
+    }
 }
 
 /// Shared by the worker and the balance snapshot before the first round.
 pub(crate) fn can_recover(account: &impl Account, network: WalletNetwork) -> bool {
-    let source = account.source();
-    let Some(derivation) = source.key_derivation() else {
-        return false;
-    };
-    let signer = hardware_signer_kind(source);
-    if signer == Some(HardwareSignerKind::Vault)
-        && (derivation.account_index() != zip32::AccountId::ZERO
-            || network == WalletNetwork::Regtest)
-    {
-        return false;
-    }
-    signer_capability::allows(signer, SignerCapability::PrivateSwap)
-            && account.ufvk().is_some_and(|ufvk| ufvk.orchard().is_some())
+    access(account, network) != SwapAccess::None
 }
+
+pub(crate) fn swap_access(db: &WalletDatabase, account: AccountUuid) -> Result<SwapAccess, String> {
+    let account = db
+        .get_account(account)
+        .map_err(|e| e.to_string())?
+        .ok_or("Account not found")?;
+    Ok(access(&account, *db.params()))
+}
+
+pub(crate) const PRIVATE_SWAP_UNAVAILABLE: &str = "This account cannot use private swap addresses";
 
 pub(crate) fn require_private_swap_account(
     db: &WalletDatabase,
     account: AccountUuid,
 ) -> Result<(), String> {
-    if !eligible(db, account)? {
-        return Err("This account cannot use private swap addresses".into());
+    if swap_access(db, account)? != SwapAccess::Issue {
+        return Err(PRIVATE_SWAP_UNAVAILABLE.into());
     }
     Ok(())
 }
 
-/// The eligible accounts that can spend with one-time keys.
+/// Accounts eligible for recovery, including Vault accounts with past swaps.
 pub(crate) fn eligible_accounts(db: &WalletDatabase) -> Result<Vec<AccountUuid>, String> {
     let mut accounts = Vec::new();
     for account in db.get_account_ids().map_err(|e| e.to_string())? {
-        if eligible(db, account)? {
+        if swap_access(db, account)? != SwapAccess::None {
             accounts.push(account);
         }
     }
