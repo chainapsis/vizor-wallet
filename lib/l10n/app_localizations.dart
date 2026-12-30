@@ -15984,6 +15984,12 @@ abstract class AppLocalizations {
   /// **'Stop for now'**
   String get sendConsolidateNu9Stop;
 
+  /// Home toast after all consolidation transactions are submitted.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 consolidation transaction submitted.} other{{count} consolidation transactions submitted.}}'**
+  String sendConsolidateNu9Submitted(int count);
+
   /// Network fee for this transaction only.
   ///
   /// In en, this message translates to:
@@ -15995,6 +16001,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The last transaction may have been sent. Check Activity before starting another consolidation.'**
   String get sendConsolidateNu9Uncertain;
+
+  /// [security] Warning on a refreshed plan before authorizing any transaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Your consolidation plan has changed. Review the updated details before signing.'**
+  String get sendConsolidateNu9Updated;
 
   /// NU9 consolidation review on Vizor Vault. Remaining approvals in this plan.
   ///

@@ -9053,10 +9053,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendConsolidateNu9Stop => '暂时停止';
 
   @override
+  String sendConsolidateNu9Submitted(int count) {
+    return '已提交 $count 笔笔记合并交易。';
+  }
+
+  @override
   String get sendConsolidateNu9TransactionFee => '交易手续费';
 
   @override
   String get sendConsolidateNu9Uncertain => '最后一笔交易可能已发送。再次合并前，请先查看活动记录。';
+
+  @override
+  String get sendConsolidateNu9Updated => '合并计划已更改。请在签名前查看更新后的详情。';
 
   @override
   String sendConsolidateNu9Vault(int count) {

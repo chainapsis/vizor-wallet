@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/l10n/l10n.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../core/navigation/external_action_guard_provider.dart';
 import '../../../providers/account_provider.dart';
 import '../../home/providers/nu9_preparation_provider.dart';
@@ -33,12 +35,14 @@ Future<void> showNu9Preparation({
     final signer = account.hardwareSignerKind;
     if (signer == null || signer == HardwareSignerKind.unavailable) return;
 
+    ({int sent, int total})? submitted;
     await showConsolidateNotesModal(
       context: context,
       accountUuid: accountUuid,
       limitInfo: null,
       // Show the cancellable loading state while the observation is in flight.
-      nu9Window: refreshWindow(),
+      nu9Window: refreshWindow,
+      onNu9Submitted: (sent, total) => submitted = (sent: sent, total: total),
       hardwareSignerKind: signer,
       onStartHardwareBatch:
           ({
@@ -59,6 +63,20 @@ Future<void> showNu9Preparation({
             priorPendingOutputsCount: priorPendingOutputsCount,
           ),
     );
+    final result = submitted;
+    if (result != null &&
+        context.mounted &&
+        ref.context.mounted &&
+        ref.read(accountProvider).asData?.value.activeAccountUuid ==
+            accountUuid) {
+      final l10n = context.l10n;
+      showAppToast(
+        context,
+        result.sent == result.total
+            ? l10n.sendConsolidateNu9Submitted(result.sent)
+            : l10n.sendConsolidateNu9Progress(result.sent, result.total),
+      );
+    }
   } finally {
     lease.release();
   }

@@ -200,6 +200,9 @@ String friendlyTxLimitExceededMessage(
       : l10n.sendTxLimitExceededTooLarge;
 }
 
+bool nu9PreparationChanged(Object error) =>
+    error.toString().toLowerCase().contains('nu9 preparation plan changed');
+
 /// Formats an arbitrary error emitted during consolidation into clean
 /// localized user copy.
 String friendlyConsolidationError(AppLocalizations l10n, Object error) {
@@ -208,7 +211,7 @@ String friendlyConsolidationError(AppLocalizations l10n, Object error) {
     return friendlyTxLimitExceededMessage(l10n, txLimit);
   }
   final lower = error.toString().toLowerCase();
-  if (lower.contains('nu9 preparation plan changed')) {
+  if (nu9PreparationChanged(error)) {
     return l10n.sendConsolidateNu9Changed;
   }
   if (lower.contains('wallet sync is still finishing') ||

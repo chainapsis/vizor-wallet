@@ -192,10 +192,43 @@ void main() {
       expect(find.byKey(const ValueKey('consolidate_confirm_button')), findsNothing);
     });
 
+    testWidgets('a changed NU9 proposal reloads the review without signing', (tester) async {
+      var quotes = 0;
+      var proposals = 0;
+      await _pumpDialog(
+        tester, limitInfo: null, hardwareSignerKind: HardwareSignerKind.ledger,
+        service: _service(
+          loadNu9Preparation: ({required accountUuid}) async {
+            quotes++;
+            return _preparation();
+          },
+          proposeBatch: ({
+            required accountUuid, required sendFlowId,
+            priorPendingOutputsCount = 0, targetNotesMax, nu9Approval,
+          }) async {
+            proposals++;
+            throw StateError('NU9 preparation plan changed');
+          },
+        ),
+        onStartHardwareBatch: ({
+          required proposal, required sendFlowId, required ownUnifiedAddress,
+          required targetNotesMax, required priorPendingOutputsCount,
+        }) async => fail('A replaced plan must not sign'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('plan has changed'), findsOneWidget);
+      expect(quotes, 2);
+      expect(proposals, 1);
+    });
+
     testWidgets('Keystone keeps the reviewed target across separate scans', (tester) async {
       final approved = <List<String>?>[];
+      ConsolidateNotesModalOutcome? completed;
       await _pumpDialog(
         tester, limitInfo: null, hardwareSignerKind: HardwareSignerKind.keystone,
+        onClose: (value) => completed = value,
         service: _service(
           loadNu9Preparation: ({required accountUuid}) async => _preparation(),
           prepareKeystoneRound: ({
@@ -234,7 +267,7 @@ void main() {
         await tester.pumpAndSettle();
       }
       expect(approved, [['first', 'second'], ['second']]);
-      expect(find.text('Done'), findsOneWidget);
+      expect(completed, ConsolidateNotesModalOutcome.completed);
     });
 
     for (final signer in [HardwareSignerKind.ledger, HardwareSignerKind.vault]) {
@@ -307,9 +340,11 @@ void main() {
 
       testWidgets('$signer signs each approved batch without replacing the quote', (tester) async {
         var reviews = 0;
+        ConsolidateNotesModalOutcome? completed;
         final approved = <List<String>?>[];
         await _pumpDialog(
           tester, limitInfo: null, hardwareSignerKind: signer,
+          onClose: (value) => completed = value,
           service: _service(
             loadNu9Preparation: ({required accountUuid}) async {
               reviews++;
@@ -352,7 +387,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(approved.last, ['second']);
         expect(reviews, 1);
-        expect(find.text('Done'), findsOneWidget);
+        expect(completed, ConsolidateNotesModalOutcome.completed);
       });
     }
   });

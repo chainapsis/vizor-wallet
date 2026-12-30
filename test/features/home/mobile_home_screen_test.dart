@@ -1008,9 +1008,9 @@ void main() {
     await tester.tap(open);
     // A second event already queued when the sheet appeared.
     repeat();
-    expect(opens, 1);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
+    expect(opens, 1);
     final cancel = find.byKey(const ValueKey('consolidate_cancel_button'));
     expect(cancel, findsOneWidget);
     await tester.tap(cancel);

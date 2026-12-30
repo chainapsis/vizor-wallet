@@ -114,7 +114,8 @@ Future<ConsolidateNotesModalOutcome> showConsolidateNotesModal({
   required BuildContext context,
   required String accountUuid,
   required TxLimitExceededInfo? limitInfo,
-  Future<bool>? nu9Window,
+  Future<bool> Function()? nu9Window,
+  void Function(int sent, int total)? onNu9Submitted,
   HardwareSignerKind? hardwareSignerKind,
   HardwareConsolidationProgress? progress,
   NoteConsolidationService? service,
@@ -131,6 +132,7 @@ Future<ConsolidateNotesModalOutcome> showConsolidateNotesModal({
         accountUuid: accountUuid,
         limitInfo: limitInfo,
         nu9Window: nu9Window,
+        onNu9Submitted: onNu9Submitted,
         hardwareSignerKind: hardwareSignerKind,
         progress: progress,
         service: service,
@@ -165,6 +167,7 @@ Future<ConsolidateNotesModalOutcome> showConsolidateNotesModal({
             accountUuid: accountUuid,
             limitInfo: limitInfo,
             nu9Window: nu9Window,
+            onNu9Submitted: onNu9Submitted,
             hardwareSignerKind: hardwareSignerKind,
             progress: progress,
             service: service,
@@ -210,6 +213,7 @@ class ConsolidateNotesDialog extends ConsumerStatefulWidget {
     required this.accountUuid,
     required this.limitInfo,
     this.nu9Window,
+    this.onNu9Submitted,
     required this.onClose,
     this.hardwareSignerKind,
     this.progress,
@@ -226,7 +230,8 @@ class ConsolidateNotesDialog extends ConsumerStatefulWidget {
   /// A null limit opens the optional NU9 review, with a distinct planner
   /// and no payment to resume. Send always supplies the original limit.
   final TxLimitExceededInfo? limitInfo;
-  final Future<bool>? nu9Window;
+  final Future<bool> Function()? nu9Window;
+  final void Function(int sent, int total)? onNu9Submitted;
   final HardwareSignerKind? hardwareSignerKind;
   final HardwareConsolidationProgress? progress;
   final NoteConsolidationService? service;
@@ -382,6 +387,9 @@ class _ConsolidateNotesDialogState
         await reservation.discard();
       }
       return round;
+    } catch (error) {
+      if (_isNu9 && nu9PreparationChanged(error)) return null;
+      rethrow;
     } finally {
       preparation.complete();
       _preparingKeystoneRound = null;
@@ -426,7 +434,28 @@ class _ConsolidateNotesDialogState
     });
   }
 
+  bool _planUpdated = false;
+
+  // A replacement must always return to review. Once a transaction was
+  // submitted, an unrelated fresh plan cannot continue its approved suffix.
   void _closeStaleQuote() {
+    if (_isNu9) {
+      if (_completedBatches > 0) {
+        setState(() {
+          _stage = _DialogStage.error;
+          _errorMessage = context.l10n.sendConsolidateNu9Changed;
+        });
+        return;
+      }
+      setState(() {
+        _planUpdated = true;
+        _stage = _DialogStage.loadingStatus;
+        _status = null;
+        _approvals = null;
+      });
+      unawaited(_loadStatus());
+      return;
+    }
     widget.onClose(
       _completedBatches > 0
           ? ConsolidateNotesModalOutcome.completed
@@ -438,7 +467,8 @@ class _ConsolidateNotesDialogState
     try {
       if (_isNu9) {
         final window = widget.nu9Window;
-        if (window != null && !await window) {
+        // Riverpod refreshes must run after the modal has finished building.
+        if (window != null && !await Future.microtask(window)) {
           throw StateError('NU9 preparation plan changed');
         }
         if (!mounted || _closing) return;
@@ -500,7 +530,7 @@ class _ConsolidateNotesDialogState
   }
 
   Future<void> _startConsolidation() async {
-    if (_stage != _DialogStage.intro) return;
+    if (_closing || _stage != _DialogStage.intro) return;
     final status = _status;
     if (status == null ||
         !status.canConsolidate ||
@@ -824,11 +854,11 @@ class _ConsolidateNotesDialogState
                 _hasPendingBroadcast || outcome.hasPendingBroadcast;
           });
           if (_isNu9) {
-            setState(
-              () => _stage = _remainingApprovals!.isEmpty
-                  ? _DialogStage.done
-                  : _DialogStage.intro,
-            );
+            if (_remainingApprovals!.isEmpty) {
+              _finishSubmitted();
+            } else {
+              setState(() => _stage = _DialogStage.intro);
+            }
           } else if (outcome.needsMoreBatches && !outcome.hasPendingBroadcast) {
             setState(() => _stage = _DialogStage.loadingStatus);
             await _loadStatus();
@@ -849,6 +879,10 @@ class _ConsolidateNotesDialogState
       }
     } catch (error) {
       if (!mounted) return;
+      if (_isNu9 && proposal == null && nu9PreparationChanged(error)) {
+        _closeStaleQuote();
+        return;
+      }
       setState(() {
         _stage = _DialogStage.error;
         _errorMessage = friendlyConsolidationError(context.l10n, error);
@@ -863,15 +897,19 @@ class _ConsolidateNotesDialogState
           logContext: 'ConsolidateNotesDialog(hardware-cleanup)',
         );
         if (mounted && cancelled) {
-          setState(() {
-            if (!released) {
-              _errorMessage = l10n.commonCancellationFailed;
-              _stage = _DialogStage.error;
-            } else {
-              _stoppedEarly = _completedBatches > 0;
-              _stage = _stoppedEarly ? _DialogStage.done : _DialogStage.intro;
-            }
-          });
+          if (_isNu9 && released && _completedBatches > 0) {
+            _finishSubmitted();
+          } else {
+            setState(() {
+              if (!released) {
+                _errorMessage = l10n.commonCancellationFailed;
+                _stage = _DialogStage.error;
+              } else {
+                _stoppedEarly = _completedBatches > 0;
+                _stage = _stoppedEarly ? _DialogStage.done : _DialogStage.intro;
+              }
+            });
+          }
         }
         if (mounted && requote) {
           if (released) {
@@ -1259,6 +1297,7 @@ class _ConsolidateNotesDialogState
             ? _DialogStage.done
             : _DialogStage.intro;
       });
+      if (_remainingApprovals!.isEmpty) _finishSubmitted();
       return;
     }
     if (result.needsMoreRounds && result.broadcastedCount > 0) {
@@ -1343,8 +1382,19 @@ class _ConsolidateNotesDialogState
       _stage != _DialogStage.inProgress &&
       _stage != _DialogStage.keystoneSigning;
 
+  void _finishSubmitted() {
+    if (_closing) return;
+    _closing = true;
+    widget.onNu9Submitted?.call(_completedBatches, _approvals!.length);
+    widget.onClose(ConsolidateNotesModalOutcome.completed);
+  }
+
   void _handleClose() {
     if (_closing || !_canDismiss || _keystoneCancelling) return;
+    if (_isNu9 && _stage == _DialogStage.intro && _completedBatches > 0) {
+      _finishSubmitted();
+      return;
+    }
     if (_stage == _DialogStage.deviceReview) {
       _decide(false);
       return;
@@ -1413,6 +1463,15 @@ class _ConsolidateNotesDialogState
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_planUpdated && _completedBatches == 0) ...[
+          Text(
+            l10n.sendConsolidateNu9Updated,
+            style: AppTypography.labelLarge.copyWith(
+              color: colors.text.brandCrimson,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+        ],
         if (_completedBatches > 0)
           Text(
             l10n.sendConsolidateNu9Progress(

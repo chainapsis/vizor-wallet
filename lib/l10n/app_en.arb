@@ -12569,6 +12569,15 @@
   "@sendConsolidateNu9Stop": {
     "description": "Stop after at least one submission. Completed transactions are kept."
   },
+  "sendConsolidateNu9Submitted": "{count, plural, =1{1 consolidation transaction submitted.} other{{count} consolidation transactions submitted.}}",
+  "@sendConsolidateNu9Submitted": {
+    "description": "Home toast after all consolidation transactions are submitted.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "sendConsolidateNu9TransactionFee": "Transaction fee",
   "@sendConsolidateNu9TransactionFee": {
     "description": "Network fee for this transaction only."
@@ -12576,6 +12585,10 @@
   "sendConsolidateNu9Uncertain": "The last transaction may have been sent. Check Activity before starting another consolidation.",
   "@sendConsolidateNu9Uncertain": {
     "description": "[security] NU9 preparation paused after hardware signing without a definitive receipt. An automatic retry is not guaranteed."
+  },
+  "sendConsolidateNu9Updated": "Your consolidation plan has changed. Review the updated details before signing.",
+  "@sendConsolidateNu9Updated": {
+    "description": "[security] Warning on a refreshed plan before authorizing any transaction."
   },
   "sendConsolidateNu9Vault": "{count, plural, =1{Scan and approve 1 transaction with Vizor Vault.} other{Scan and approve {count} transactions one at a time with Vizor Vault.}}",
   "@sendConsolidateNu9Vault": {

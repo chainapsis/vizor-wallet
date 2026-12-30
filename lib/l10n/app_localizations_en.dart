@@ -9883,11 +9883,26 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendConsolidateNu9Stop => 'Stop for now';
 
   @override
+  String sendConsolidateNu9Submitted(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count consolidation transactions submitted.',
+      one: '1 consolidation transaction submitted.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get sendConsolidateNu9TransactionFee => 'Transaction fee';
 
   @override
   String get sendConsolidateNu9Uncertain =>
       'The last transaction may have been sent. Check Activity before starting another consolidation.';
+
+  @override
+  String get sendConsolidateNu9Updated =>
+      'Your consolidation plan has changed. Review the updated details before signing.';
 
   @override
   String sendConsolidateNu9Vault(int count) {
