@@ -383,7 +383,7 @@ fn batch_of(
         input_zatoshi,
         fee_zatoshi,
         note_count: values.len() as u32,
-        public_zatoshi: input_zatoshi.saturating_sub(fee_zatoshi),
+        public_zatoshi: input_zatoshi,
         needs_note_recovery: false,
     })
 }

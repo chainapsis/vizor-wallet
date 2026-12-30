@@ -310,7 +310,7 @@ void main() {
       await pump(tester, location: _crossing.reviewRoute);
       expect(
         find.text(
-          '3.00 ZEC leaves the Sapling pool, so that amount is public.',
+          '3.00004 ZEC leaves the Sapling pool, so that amount is public.',
         ),
         findsOneWidget,
       );

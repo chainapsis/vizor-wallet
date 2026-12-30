@@ -340,7 +340,7 @@ fn batch(input_zatoshi: u64, note_count: u32) -> PoolMigrationBatch {
         input_zatoshi,
         fee_zatoshi: fee(note_count.into()),
         note_count,
-        public_zatoshi: input_zatoshi.saturating_sub(fee(note_count.into())),
+        public_zatoshi: input_zatoshi,
         needs_note_recovery: false,
     }
 }

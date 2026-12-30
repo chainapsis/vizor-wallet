@@ -49,7 +49,7 @@ PoolMigrationPlan poolMigrationTestPlan(
         feeZatoshi: BigInt.from(4000),
         noteCount: 1,
         needsNoteRecovery: false,
-        publicZatoshi: BigInt.from(value - 4000),
+        publicZatoshi: BigInt.from(value),
         keystoneSigningTime: signingTime,
       ),
   ],
