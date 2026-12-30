@@ -68,6 +68,7 @@ class ConsolidateNotesHardwareBatchResult {
     this.needsMoreBatches = false,
     this.needsMoreAfterConfirmation = false,
     this.hasPendingBroadcast = false,
+    this.statusMessage,
     this.errorMessage,
   });
 
@@ -89,6 +90,7 @@ class ConsolidateNotesHardwareBatchResult {
   final bool needsMoreBatches;
   final bool needsMoreAfterConfirmation;
   final bool hasPendingBroadcast;
+  final String? statusMessage;
   final String? errorMessage;
 }
 
@@ -282,6 +284,7 @@ class _ConsolidateNotesDialogState
   bool _capReached = false;
   bool _needsMoreAfterConfirmation = false;
   bool _hasPendingBroadcast = false;
+  String? _hardwareNotice;
   ConsolidateNotesModalOutcome? _storageFailure;
   String? _errorMessage;
 
@@ -666,6 +669,18 @@ class _ConsolidateNotesDialogState
           cancelled = true;
           return;
         case ConsolidateNotesHardwareBatchStatus.broadcasted:
+          if (_isNu9 && outcome.hasPendingBroadcast) {
+            // A checkpoint or an uncertain receipt does not confirm a batch.
+            // Keep Send's guidance, including tracking failures and refusals.
+            setState(() {
+              _hardwareNotice =
+                  outcome.statusMessage ??
+                  l10n.sendConsolidateDonePendingBroadcastUnknown;
+              _hasPendingBroadcast = true;
+              _stage = _DialogStage.done;
+            });
+            return;
+          }
           setState(() {
             _completedBatches += 1;
             _priorPendingOutputsCount += 1;
@@ -674,7 +689,7 @@ class _ConsolidateNotesDialogState
             _hasPendingBroadcast =
                 _hasPendingBroadcast || outcome.hasPendingBroadcast;
           });
-          if (_isNu9 && !outcome.hasPendingBroadcast) {
+          if (_isNu9) {
             setState(
               () => _stage = _remainingApprovals!.isEmpty
                   ? _DialogStage.done
@@ -1432,6 +1447,7 @@ class _ConsolidateNotesDialogState
 
       case _DialogStage.done:
         final summaryText =
+            _hardwareNotice ??
             _storageFailure?.blockingNotice(l10n) ??
             (_hasPendingBroadcast
                 ? _completedBatches > 0
@@ -1480,7 +1496,7 @@ class _ConsolidateNotesDialogState
                 color: colors.text.secondary,
               ),
             ),
-            if (_hasPendingBroadcast) ...[
+            if (_hasPendingBroadcast && _hardwareNotice == null) ...[
               const SizedBox(height: AppSpacing.xs),
               Text(l10n.sendConsolidatePendingGuidance, style: guidanceStyle),
             ],

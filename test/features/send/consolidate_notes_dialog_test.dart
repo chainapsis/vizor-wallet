@@ -213,6 +213,37 @@ void main() {
     });
 
     for (final signer in [HardwareSignerKind.ledger, HardwareSignerKind.vault]) {
+      testWidgets('$signer stops at uncertain receipts and preserves Send guidance', (tester) async {
+        var approvals = 0;
+        await _pumpDialog(
+          tester, limitInfo: null, hardwareSignerKind: signer,
+          service: _service(
+            loadNu9Preparation: ({required accountUuid}) async => _preparation(),
+            proposeBatch: ({
+              required accountUuid, required sendFlowId,
+              priorPendingOutputsCount = 0, targetNotesMax, nu9Approval,
+            }) async => _proposal(++approvals),
+          ),
+          onStartHardwareBatch: ({
+            required proposal, required sendFlowId, required ownUnifiedAddress,
+            required targetNotesMax, required priorPendingOutputsCount,
+          }) async => const ConsolidateNotesHardwareBatchResult(
+            status: ConsolidateNotesHardwareBatchStatus.broadcasted,
+            hasPendingBroadcast: true,
+            statusMessage: 'Check Activity before sending again.',
+            needsMoreBatches: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Check Activity before sending again.'), findsOneWidget);
+        expect(find.textContaining('retry automatically'), findsNothing);
+        expect(find.text('Sign next batch'), findsNothing);
+        expect(approvals, 1);
+        expect(find.text('Done'), findsOneWidget);
+      });
+
       testWidgets('$signer signs each approved batch without replacing the quote', (tester) async {
         var reviews = 0;
         final approved = <List<String>?>[];

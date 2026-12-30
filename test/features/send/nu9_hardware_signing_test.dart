@@ -178,6 +178,8 @@ void main() {
       expect(review.consolidationPriorPendingOutputsCount, 1);
       expect(flow.events, ['vault', 'broadcast']);
       expect(flow.result?.hasPendingBroadcast, isTrue);
+      expect(flow.result?.statusMessage, contains('local tracking failed'));
+      expect(flow.result?.inputsConsolidated, 0);
       expect(flow.payment.cancelled, isFalse);
       expect(
         () => requireSendSigner(
@@ -392,6 +394,9 @@ Future<_Flow> _start(
           expectSync(await shouldAbort!(), isFalse);
           return SendBroadcastOutcome(
             phase: phase,
+            statusMessage: phase == SendBroadcastPhase.pendingBroadcast
+                ? l10n.sendBroadcastTrackingFailed
+                : null,
             proposalConsumed:
                 ledger != null || phase != SendBroadcastPhase.failed,
             canRetryBroadcast:

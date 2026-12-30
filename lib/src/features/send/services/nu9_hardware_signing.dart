@@ -71,14 +71,17 @@ Future<ConsolidateNotesHardwareBatchResult> signNu9HardwareBatch({
     consolidationNeedsMoreAfterConfirmation:
         proposal.needsMoreAfterConfirmation,
   );
-  ConsolidateNotesHardwareBatchResult submitted({required bool pending}) =>
-      ConsolidateNotesHardwareBatchResult(
-        status: ConsolidateNotesHardwareBatchStatus.broadcasted,
-        inputsConsolidated: proposal.inputsCount,
-        needsMoreBatches: proposal.needsMoreBatches,
-        needsMoreAfterConfirmation: proposal.needsMoreAfterConfirmation,
-        hasPendingBroadcast: pending,
-      );
+  ConsolidateNotesHardwareBatchResult submitted({
+    required bool pending,
+    String? message,
+  }) => ConsolidateNotesHardwareBatchResult(
+    status: ConsolidateNotesHardwareBatchStatus.broadcasted,
+    inputsConsolidated: pending ? 0 : proposal.inputsCount,
+    statusMessage: message,
+    needsMoreBatches: proposal.needsMoreBatches,
+    needsMoreAfterConfirmation: proposal.needsMoreAfterConfirmation,
+    hasPendingBroadcast: pending,
+  );
 
   final session = LedgerConsolidationSession(valid);
 
@@ -150,7 +153,7 @@ Future<ConsolidateNotesHardwareBatchResult> signNu9HardwareBatch({
       case SendBroadcastPhase.succeeded:
         return submitted(pending: false);
       case SendBroadcastPhase.pendingBroadcast:
-        return submitted(pending: true);
+        return submitted(pending: true, message: outcome.statusMessage);
       case SendBroadcastPhase.aborted:
         return ledger == null ? cancelled : submitted(pending: true);
       case SendBroadcastPhase.failed:
