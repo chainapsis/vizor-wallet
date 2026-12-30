@@ -6,6 +6,7 @@ import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/chain_upgrade_provider.dart';
 import '../../../providers/network_upgrade_window_provider.dart';
+import '../../../providers/post_quantum_activation_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/signer_capabilities.dart';
 import '../../../providers/sync_provider.dart';
@@ -16,6 +17,17 @@ import '../services/nu9_preparation_dismissal.dart';
 final nu8PreparationWindowCheckProvider = Provider(
   (_) => rust_sync.isNu8PreparationWindow,
 );
+
+// A matching report of an already active NU9 can only suppress advice.
+// Scope it to the current server and forget it on a rewind below activation.
+class _ObservedUpgrade {
+  int? activation;
+}
+
+final _observedNu9Provider = Provider.autoDispose((ref) {
+  ref.watch(rpcEndpointFailoverProvider.select((s) => s.current));
+  return _ObservedUpgrade();
+});
 
 /// Never infer NU8 from Ironwood activation or a cached post-quantum flag:
 /// those remain true on NU9. Fail closed if the server and wallet disagree.
@@ -37,31 +49,50 @@ final nu9PreparationWindowProvider = FutureProvider.autoDispose<bool>((
     return false;
   }
 
+  final start = ref.watch(postQuantumScheduleProvider);
+  if (start != null && tip < start) return false;
+  final observed = ref.watch(_observedNu9Provider);
+  if (observed.activation case final height?) {
+    if (tip >= height) return false;
+    observed.activation = null;
+  }
+
   final timer = Timer(const Duration(minutes: 1), ref.invalidateSelf);
   ref.onDispose(timer.cancel);
   final check = ref.watch(nu8PreparationWindowCheckProvider);
   // A tap may refresh the public observation as the card disappears.
   final keepAlive = ref.keepAlive();
   try {
-    final status = await ref.watch(chainUpgradeStatusGetterProvider)(
+    final status = await ref.watch(liveChainUpgradeGetterProvider)(
       lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
       network: endpoint.networkName,
     );
-    return ref.mounted &&
-        status.endpointMatchesNetwork &&
-        status.network == endpoint.networkName &&
-        status.tipHeight == BigInt.from(tip) &&
-        status.lightwalletdReportedHeight == status.tipHeight &&
-        // Servers may advertise the *next* upgrade, or no name on cold boot.
+    if (!ref.mounted ||
+        !status.endpointMatchesNetwork ||
+        status.network != endpoint.networkName ||
+        status.tipHeight != BigInt.from(tip) ||
+        status.lightwalletdReportedHeight != status.tipHeight) {
+      return false;
+    }
+    final nu8 = check(
+      network: status.network,
+      tipHeight: status.tipHeight,
+      consensusBranchId: status.lightwalletdConsensusBranchId,
+      upgradeHeight: status.lightwalletdUpgradeHeight,
+    );
+    final name = status.lightwalletdUpgradeName.toUpperCase();
+    if (!nu8 &&
+        name == 'NU9' &&
+        status.lightwalletdUpgradeHeight > BigInt.zero &&
+        status.lightwalletdUpgradeHeight <= status.tipHeight) {
+      observed.activation = status.lightwalletdUpgradeHeight.toInt();
+      timer.cancel();
+    }
+    // Servers may advertise the next upgrade, or no name on cold boot.
+    return nu8 &&
         (status.lightwalletdUpgradeHeight > status.tipHeight ||
-            status.lightwalletdUpgradeName.isEmpty ||
-            status.lightwalletdUpgradeName.toUpperCase() == 'NU8') &&
-        check(
-          network: status.network,
-          tipHeight: status.tipHeight,
-          consensusBranchId: status.lightwalletdConsensusBranchId,
-          upgradeHeight: status.lightwalletdUpgradeHeight,
-        );
+            name.isEmpty ||
+            name == 'NU8');
   } catch (_) {
     return false;
   } finally {

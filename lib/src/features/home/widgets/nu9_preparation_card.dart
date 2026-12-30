@@ -7,6 +7,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_tappable.dart';
 import '../../../core/widgets/app_icon_hover_button.dart';
+import '../../../providers/network_upgrade_window_provider.dart';
+import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../send/services/nu9_preparation_flow.dart';
 import '../providers/nu9_preparation_provider.dart';
 
@@ -25,7 +27,7 @@ class _HomeActions {
   }) async {
     if (_busy || !context.mounted) return;
     final latest = ref.read(nu9PreparationReminderProvider);
-    if (latest.isLoading || latest.asData?.value != reminder) return;
+    if (latest.value != reminder) return;
     _busy = true;
     try {
       if (dismiss) {
@@ -50,8 +52,21 @@ class _HomeActions {
 
 Widget? watchNu9PreparationCard(BuildContext context, WidgetRef ref) {
   final state = ref.watch(nu9PreparationReminderProvider);
-  final reminder = state.asData?.value;
-  if (state.isLoading || reminder == null) return null;
+  final reminder = state.value;
+  if (reminder == null) return null;
+  // Riverpod retains the previous decision during a tip refresh. Keep its
+  // place in the carousel only for the same eligible wallet. A tap always
+  // checks the live branch and reloads the quote.
+  if (state.isLoading) {
+    final route = ref.watch(rpcEndpointFailoverProvider);
+    if (ref.watch(nu9PreparationAccountProvider) != reminder.accountUuid ||
+        route.current.networkName != reminder.dismissal.network ||
+        !route.automaticReady ||
+        route.automaticProvisional ||
+        ref.watch(networkUpgradeWindowProvider).holdsTransactions) {
+      return null;
+    }
+  }
   final actions = ref.read(_homeActionsProvider);
   return _Nu9PreparationCard(
     hardware: reminder.hardware,

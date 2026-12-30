@@ -11,6 +11,7 @@ import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/chain_upgrade_provider.dart';
 import 'package:zcash_wallet/src/providers/network_upgrade_window_provider.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
@@ -135,6 +136,7 @@ void main() {
   Future<ProviderContainer> wallet({
     HardwareSignerKind? signer,
     bool hold = false,
+    int? activation,
     int? index = 0,
   }) async {
     final container = ProviderContainer.test(
@@ -144,6 +146,7 @@ void main() {
         rpcEndpointFailoverProvider.overrideWith(_Endpoint.new),
         syncProvider.overrideWith(() => sync),
         noteConsolidationServiceProvider.overrideWithValue(service),
+        postQuantumScheduleProvider.overrideWithValue(activation),
         networkUpgradeWindowProvider.overrideWithValue(
           NetworkUpgradeWindowState(holdsTransactions: hold),
         ),
@@ -226,6 +229,54 @@ void main() {
     expect(await container.read(nu9PreparationReminderProvider.future), isNull);
     expect(service.calls, ['one']);
   });
+
+  test('no request before a scheduled NU8 activation', () async {
+    final container = await wallet(activation: 101);
+    expect(await container.read(nu9PreparationReminderProvider.future), isNull);
+    expect(requests, 0);
+  });
+
+  test('NU9 stops polling until a rewind below its activation', () async {
+    server = _status(branch: 'nu9', name: 'NU9', height: 100);
+    final container = await wallet();
+    expect(await container.read(nu9PreparationReminderProvider.future), isNull);
+    sync.emit(_synced().copyWith(scannedHeight: 101, chainTipHeight: 101));
+    expect(await container.read(nu9PreparationReminderProvider.future), isNull);
+    expect(requests, 1);
+    server = _status(tip: 99);
+    sync.emit(_synced().copyWith(scannedHeight: 99, chainTipHeight: 99));
+    expect(
+      await container.read(nu9PreparationReminderProvider.future),
+      isNotNull,
+    );
+    expect(requests, 2);
+  });
+
+  test(
+    'simultaneous checks share one request but review fetches again',
+    () async {
+      final container = await wallet();
+      final get = container.read(liveChainUpgradeGetterProvider);
+      final endpoint = defaultRpcEndpointConfig(
+        'main',
+      ).normalizedLightwalletdUrl;
+      final one = get(lightwalletdUrl: endpoint, network: 'main');
+      final two = get(lightwalletdUrl: endpoint, network: 'main');
+      expect(identical(one, two), isTrue);
+      expect(requests, 1);
+      await Future.wait([
+        one,
+        two,
+        container.read(nu9PreparationReminderProvider.future),
+      ]);
+      final previous = requests;
+      expect(
+        await container.refresh(nu9PreparationWindowProvider.future),
+        isTrue,
+      );
+      expect(requests, previous + 1);
+    },
+  );
 
   test('transaction holds prevent public requests', () async {
     final container = await wallet(hold: true);

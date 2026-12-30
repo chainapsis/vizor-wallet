@@ -71,6 +71,20 @@ import '../../fakes/fake_zec_market_data_cache.dart';
 import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
 import '../../support/test_l10n.dart';
 
+class _ReadyEndpoint extends RpcEndpointFailoverNotifier {
+  @override
+  RpcEndpointFailoverState build() {
+    final endpoint = defaultRpcEndpointConfig(
+      'main',
+    ).copyWith(presetId: kManualUsRpcEndpointPresetId);
+    return RpcEndpointFailoverState(
+      primary: endpoint,
+      current: endpoint,
+      fallbackCandidates: const [],
+    );
+  }
+}
+
 class _PreparationPreview extends Fake implements NoteConsolidationService {
   final requests = <String>[];
 
@@ -188,6 +202,43 @@ void main() {
       },
     );
   }
+
+  testWidgets('NU9 keeps its place while refreshing the same wallet', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final refresh = Completer<bool>();
+    var checks = 0;
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        overrides: [
+          rpcEndpointFailoverProvider.overrideWith(_ReadyEndpoint.new),
+          nu9PreparationAccountProvider.overrideWithValue('account-1'),
+          nu9PreparationWindowProvider.overrideWith(
+            (ref) => ++checks == 1 ? Future.value(true) : refresh.future,
+          ),
+          noteConsolidationServiceProvider.overrideWithValue(
+            _PreparationPreview(),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final title = find.text(testL10n.homeNu9Title);
+    final container = ProviderScope.containerOf(
+      tester.element(title),
+      listen: false,
+    );
+    container.invalidate(nu9PreparationWindowProvider);
+    await tester.pump();
+    await tester.pump();
+    expect(checks, 2);
+    expect(title, findsOneWidget);
+    refresh.complete(false);
+    await tester.pumpAndSettle();
+    expect(title, findsNothing);
+  });
 
   testWidgets('NU9 opens a review and Later keeps the Home invitation', (
     tester,
