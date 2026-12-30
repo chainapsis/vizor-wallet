@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../providers/account_provider.dart';
@@ -142,6 +143,10 @@ typedef Nu9PreparationReminder = ({
   Nu9PreparationDismissal dismissal,
 });
 
+final nu9ReminderClockProvider = Provider<DateTime Function()>(
+  (_) => DateTime.now,
+);
+
 /// Only the account and dismissal handle reach the card, never the quote.
 final nu9PreparationReminderProvider =
     FutureProvider.autoDispose<Nu9PreparationReminder?>((ref) async {
@@ -150,9 +155,21 @@ final nu9PreparationReminderProvider =
       final network = ref.watch(
         rpcEndpointFailoverProvider.select((s) => s.current.networkName),
       );
-      final dismissal = Nu9PreparationDismissal(network, uuid);
+      final dismissal = Nu9PreparationDismissal(
+        network,
+        uuid,
+        now: ref.watch(nu9ReminderClockProvider),
+      );
       try {
-        if (await dismissal.isDismissed() || !ref.mounted) return null;
+        final remaining = await dismissal.remaining();
+        if (!ref.mounted) return null;
+        if (remaining > Duration.zero) {
+          final timer = Timer(remaining, ref.invalidateSelf);
+          ref.onDispose(timer.cancel);
+          final listener = AppLifecycleListener(onResume: ref.invalidateSelf);
+          ref.onDispose(listener.dispose);
+          return null;
+        }
         // The same public tip request runs regardless of how many notes there are.
         final inWindow = await ref.watch(nu9PreparationWindowProvider.future);
         if (!ref.mounted || !inWindow) return null;

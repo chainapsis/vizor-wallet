@@ -340,6 +340,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(await dismissal.isDismissed(), isTrue);
     expect(find.text(testL10n.homeNu9Title), findsNothing);
+    expect(find.text(testL10n.homeNu9Hidden), findsOneWidget);
+    await tester.tap(find.text(testL10n.homeNu9Undo));
+    await tester.pumpAndSettle();
+    expect(await dismissal.isDismissed(), isFalse);
+    expect(find.text(testL10n.homeNu9Title), findsOneWidget);
   });
 
   testWidgets('NU9 defers to a migration action', (tester) async {

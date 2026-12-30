@@ -118,6 +118,7 @@ ChainUpgradeStatus _status({
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late _Service service;
   late _Security security;
   late FakeSyncNotifier sync;
@@ -137,10 +138,12 @@ void main() {
     HardwareSignerKind? signer = HardwareSignerKind.keystone,
     bool hold = false,
     int? activation,
+    DateTime Function()? clock,
     int? index = 0,
   }) async {
     final container = ProviderContainer.test(
       overrides: [
+        if (clock != null) nu9ReminderClockProvider.overrideWithValue(clock),
         accountProvider.overrideWith(() => _Account(signer, index)),
         appSecurityProvider.overrideWith(() => security),
         rpcEndpointFailoverProvider.overrideWith(_Endpoint.new),
@@ -378,4 +381,52 @@ void main() {
       expect(await other.isDismissed(), isFalse);
     },
   );
+  testWidgets(
+    'NU9 snooze skips quotes for 72 hours then checks eligibility again',
+    (tester) async {
+      final clock = tester.binding.clock.now;
+      final dismissal = Nu9PreparationDismissal('main', 'one', now: clock);
+      await dismissal.dismiss();
+      final container = await wallet(clock: clock);
+      expect(
+        await container.read(nu9PreparationReminderProvider.future),
+        isNull,
+      );
+      await tester.pump(const Duration(hours: 71, minutes: 59, seconds: 59));
+      expect(service.calls, isEmpty);
+      expect(requests, 0);
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        await container.read(nu9PreparationReminderProvider.future),
+        isNotNull,
+      );
+      expect(service.calls, hasLength(1));
+      await dismissal.dismiss();
+      expect(
+        await container.refresh(nu9PreparationReminderProvider.future),
+        isNull,
+      );
+      service.response = Future.value(null);
+      await tester.pump(const Duration(hours: 72));
+      expect(
+        await container.read(nu9PreparationReminderProvider.future),
+        isNull,
+      );
+      expect(service.calls, hasLength(2));
+      container.dispose();
+    },
+  );
+
+  test('legacy NU9 dismissal migrates once to a 72-hour deadline', () async {
+    var now = DateTime.utc(2026);
+    final dismissal = Nu9PreparationDismissal('main', 'one', now: () => now);
+    await dismissal.dismiss();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(prefs.getKeys().single, true);
+    expect(await dismissal.isDismissed(), isTrue);
+    now = now.add(const Duration(hours: 71));
+    expect(await dismissal.remaining(), const Duration(hours: 1));
+    now = now.add(const Duration(hours: 1));
+    expect(await dismissal.isDismissed(), isFalse);
+  });
 }

@@ -6,6 +6,7 @@ import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_form_factor.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/mobile/mobile_surface_card.dart';
 import '../../../providers/network_upgrade_window_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
@@ -32,7 +33,31 @@ class _HomeActions {
     try {
       if (dismiss) {
         try {
-          await reminder.dismissal.dismiss();
+          final saved = await reminder.dismissal.dismiss();
+          if (!saved ||
+              !context.mounted ||
+              ref.read(nu9PreparationReminderProvider).value != reminder) {
+            return;
+          }
+          final l10n = context.l10n;
+          showAppToast(
+            context,
+            l10n.homeNu9Hidden,
+            duration: const Duration(seconds: 5),
+            action: AppToastAction(
+              label: l10n.homeNu9Undo,
+              onPressed: () async {
+                try {
+                  await reminder.dismissal.clear();
+                  if (context.mounted) {
+                    ref.invalidate(nu9PreparationReminderProvider);
+                  }
+                } catch (_) {
+                  // Keep the saved deadline if preferences are unavailable.
+                }
+              },
+            ),
+          );
         } catch (_) {
           // A preference write failure must not interrupt the wallet.
         }

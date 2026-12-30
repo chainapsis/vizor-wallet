@@ -2308,6 +2308,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Fewer notes could save time during the NU9 key switch.';
 
   @override
+  String get homeNu9Hidden => 'Suggestion hidden for 3 days.';
+
+  @override
   String get homeNu9Hide => 'Hide suggestion';
 
   @override
@@ -2315,6 +2318,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeNu9Title => 'Consolidate notes';
+
+  @override
+  String get homeNu9Undo => 'Undo';
 
   @override
   String get homePasswordChangeUnverified =>

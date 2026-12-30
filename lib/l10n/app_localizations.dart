@@ -3986,6 +3986,12 @@ abstract class AppLocalizations {
   /// **'Fewer notes could save time during the NU9 key switch.'**
   String get homeNu9HardwareBody;
 
+  /// Home toast after hiding the NU9 preparation card for 72 hours.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggestion hidden for 3 days.'**
+  String get homeNu9Hidden;
+
   /// Secondary action on the optional Home reminder.
   ///
   /// In en, this message translates to:
@@ -4003,6 +4009,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Consolidate notes'**
   String get homeNu9Title;
+
+  /// Brief action to undo hiding the Home reminder.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get homeNu9Undo;
 
   /// [security] Notice on desktop Home when the outcome of an earlier wallet password change could not be confirmed.
   ///
