@@ -265,17 +265,32 @@ async fn run(request: Request) -> Result<()> {
         answer.trim() == format!("submit {id}"),
         "Broadcast cancelled"
     );
-    let reply = client
+    // A transport timeout can precede acceptance by the node. The signed
+    // ID is already durable. Poll that ID without broadcasting again.
+    match client
         .send_transaction(RawTransaction { data, height: 0 })
-        .await?
-        .into_inner();
-    ensure!(
-        reply.error_code == 0,
-        "Ztreamer refused the transaction ({}): {}",
-        reply.error_code,
-        reply.error_message.chars().take(260).collect::<String>()
-    );
-    print_record(json!({"submitted":id.to_string()}))?;
+        .await
+    {
+        Ok(response) => {
+            let reply = response.into_inner();
+            ensure!(
+                reply.error_code == 0,
+                "Ztreamer refused the transaction ({}): {}",
+                reply.error_code,
+                reply.error_message.chars().take(260).collect::<String>()
+            );
+            print_record(json!({"submitted":id.to_string()}))?;
+        }
+        Err(status)
+            if matches!(
+                status.code(),
+                tonic::Code::Unavailable | tonic::Code::DeadlineExceeded | tonic::Code::Cancelled
+            ) =>
+        {
+            eprintln!("Submission uncertain. Checking the saved ID.");
+        }
+        Err(status) => return Err(status.into()),
+    }
     for _ in 0..75 {
         let reply = client
             .get_transaction(TxFilter {
