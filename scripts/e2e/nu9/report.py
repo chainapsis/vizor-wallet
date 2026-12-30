@@ -7,11 +7,11 @@ from pathlib import Path
 from invariants import FLOWS, FUNDS, PARENTS, complete, expected
 
 RULES = {
-    "SpendOrchard": "Spend both Ironwood notes received from the Orchard key switch. Recover the payment in a fresh account and the change in the sender.",
-    "SpendIronwood": "Spend both notes received from the Ironwood key switch. Recover the payment in a different fresh account and the change in the sender.",
+    "SpendOrchard": "Spend the Ironwood note received from the Orchard key switch. Recover the payment in a fresh account and the change in the sender.",
+    "SpendIronwood": "Spend the note received from the Ironwood key switch. Recover the payment in a different fresh account and the change in the sender.",
     "Sapling": "Both original Sapling notes pay the expected PQ transparent receiver, less the fee.",
-    "Orchard": "Both original Orchard notes move to two restored Ironwood notes under the new key.",
-    "Ironwood": "Both legacy Ironwood notes move to two restored notes under the new key.",
+    "Orchard": "Both original Orchard notes move to one restored Ironwood note under the new key.",
+    "Ironwood": "Both legacy Ironwood notes move to one restored note under the new key.",
     "Shield": "Spend output zero of the withdrawal once. Restore two Ironwood notes and leave no public output.",
     "Unshield": "Spend both shielded notes. Pay 100,000 zatoshis to the second PQ transparent receiver and restore the change.",
 }
@@ -186,7 +186,7 @@ or restores the recipient notes from a fresh database. The node check compares t
 same block hash at the mined height with the devnet status feed. ZecBlock must display
 the exact confirmed transaction, height and canonical block hash.</p>
 <p>This run covers software wallet operations. It does not exercise Flutter screens or a hardware device.
-The two post-switch payments each spend the two notes from a single key switch.
+The two post-switch payments each spend the note from a single key switch.
 This run does not exercise rejected spends, reorganizations, private PIR recovery, global pool balances
 or explorer fee and size decoding. The links can change after a shared devnet reset. The block hashes above identify this run.</p>
 <h2>Deployed revisions at start</h2><ul>{builds}</ul>
