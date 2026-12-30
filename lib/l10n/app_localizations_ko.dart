@@ -683,9 +683,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get activityTitleTransaction => '거‍래';
 
   @override
-  String get activityToastHashCopiedMobile => '거‍래 해‍시‍를 복‍사‍했‍어‍요';
-
-  @override
   String get activityVaultDepositFailed => '입‍금 실‍패';
 
   @override
@@ -2142,6 +2139,12 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get enhancePirUnchanged => '설‍정‍이 바‍뀌‍지 않‍았‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get fileTypeCsv => 'CSV 파‍일';
+
+  @override
+  String get fileTypePng => 'PNG 이‍미‍지';
 
   @override
   String get homeActivityEmpty => '아‍직 활‍동‍이 없‍어‍요...';

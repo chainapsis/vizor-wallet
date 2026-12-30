@@ -613,26 +613,29 @@ class _VaultTitleBadge extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Row(
-              children: [
-                AppIcon(
-                  AppIcons.postQuantum,
-                  size: 24,
-                  color: context.colors.icon.regular,
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    context.l10n.quantumSafeStorageTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.labelLarge.copyWith(
-                      fontWeight: FontWeight.w400,
-                      color: context.colors.text.accent.withValues(alpha: .8),
+            child: Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AppIcon(
+                    AppIcons.postQuantum,
+                    size: 24,
+                    color: context.colors.icon.regular,
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      context.l10n.quantumSafeStorageTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.labelLarge.copyWith(
+                        fontWeight: FontWeight.w400,
+                        color: context.colors.text.accent.withValues(alpha: .8),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],

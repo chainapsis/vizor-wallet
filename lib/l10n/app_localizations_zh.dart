@@ -663,9 +663,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityTitleTransaction => '交易';
 
   @override
-  String get activityToastHashCopiedMobile => '交易哈希已复制';
-
-  @override
   String get activityVaultDepositFailed => '存入失败';
 
   @override
@@ -2082,6 +2079,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get enhancePirUnchanged => '设置未更改。请重试。';
+
+  @override
+  String get fileTypeCsv => 'CSV 文件';
+
+  @override
+  String get fileTypePng => 'PNG 图片';
 
   @override
   String get homeActivityEmpty => '暂无活动记录...';

@@ -1287,12 +1287,6 @@ abstract class AppLocalizations {
   /// **'Transaction'**
   String get activityTitleTransaction;
 
-  /// Toast on the mobile receipt after the transaction hash was copied.
-  ///
-  /// In en, this message translates to:
-  /// **'Transaction Hash Copied'**
-  String get activityToastHashCopiedMobile;
-
   /// Activity. Failed vault deposit title.
   ///
   /// In en, this message translates to:
@@ -3413,7 +3407,7 @@ abstract class AppLocalizations {
   /// **'Transaction expired'**
   String get commonTransactionExpired;
 
-  /// Toast on the desktop receipt after the transaction hash was copied. Shared by: activity, send.
+  /// Toast on the desktop and mobile receipts after the transaction hash was copied. Shared by: activity, send.
   ///
   /// In en, this message translates to:
   /// **'Transaction hash copied'**
@@ -3757,6 +3751,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Setting unchanged. Try again.'**
   String get enhancePirUnchanged;
+
+  /// File type filter in the desktop save dialog for a Gift Card group export. Keep CSV uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'CSV file'**
+  String get fileTypeCsv;
+
+  /// File type filter in the desktop save dialog for a payment request or Gift Card QR image. Keep PNG uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'PNG image'**
+  String get fileTypePng;
 
   /// Empty-state title on Home when the wallet has no transactions.
   ///

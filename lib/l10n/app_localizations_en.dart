@@ -702,9 +702,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityTitleTransaction => 'Transaction';
 
   @override
-  String get activityToastHashCopiedMobile => 'Transaction Hash Copied';
-
-  @override
   String get activityVaultDepositFailed => 'Deposit failed';
 
   @override
@@ -2165,6 +2162,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get enhancePirUnchanged => 'Setting unchanged. Try again.';
+
+  @override
+  String get fileTypeCsv => 'CSV file';
+
+  @override
+  String get fileTypePng => 'PNG image';
 
   @override
   String get homeActivityEmpty => 'No activity, yet...';
