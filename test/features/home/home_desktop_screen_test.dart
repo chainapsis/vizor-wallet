@@ -142,6 +142,53 @@ void main() {
     }
   });
 
+  for (final blocked in [false, true]) {
+    testWidgets(
+      'NU9 coexists only with an unmovable hardware balance (paused: $blocked)',
+      (tester) async {
+        await tester.pumpWidget(
+          _appHarness(
+            '/home',
+            overrides: [
+              poolMigrationOfferProvider(
+                poolMigrationTestCrossing,
+              ).overrideWithValue(
+                blocked
+                    ? PoolMigrationOffer(
+                        amount: BigInt.one,
+                        plan: null,
+                        paused: true,
+                      )
+                    : null,
+              ),
+              unmovablePoolBalanceProvider(
+                poolMigrationTestCrossing,
+              ).overrideWithValue(BigInt.one),
+              nu9PreparationReminderProvider.overrideWith(
+                (ref) async => (
+                  accountUuid: 'account-1',
+                  hardware: true,
+                  dismissal: Nu9PreparationDismissal('main', 'account-1'),
+                ),
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(
+            const ValueKey('pool_migration_banner_sapling_to_ironwood'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(testL10n.homeNu9Title),
+          blocked ? findsNothing : findsOneWidget,
+        );
+      },
+    );
+  }
+
   testWidgets('NU9 opens a review and Later keeps the Home invitation', (
     tester,
   ) async {

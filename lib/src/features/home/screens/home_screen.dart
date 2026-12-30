@@ -604,7 +604,7 @@ class _HomePaneState extends ConsumerState<_HomePane> {
       preparationCard:
           !isImporting &&
               !widget.ironwoodMigrationCta.visible &&
-              poolMigrationCtas.isEmpty
+              !poolMigrationCtas.any((cta) => cta.blocksNu9Preparation)
           ? watchNu9PreparationCard(context, ref)
           : null,
       hasSetupReminders: ref.watch(showDesktopHomeSetupCarouselProvider),

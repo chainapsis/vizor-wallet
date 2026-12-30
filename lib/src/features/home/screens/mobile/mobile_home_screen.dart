@@ -1291,7 +1291,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
             _MobileSetupCarousel(
               preparationCard:
                   !widget.ironwoodMigrationCta.visible &&
-                      poolMigrationCtas.isEmpty
+                      !poolMigrationCtas.any((cta) => cta.blocksNu9Preparation)
                   ? watchNu9PreparationCard(context, ref)
                   : null,
             ),
