@@ -9826,7 +9826,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Consolidation is optional. You’ll still need to switch keys after NU9.';
 
   @override
-  String get sendConsolidateNu9Later => 'Later';
+  String get sendConsolidateNu9Keystone => 'View Keystone signing request';
 
   @override
   String sendConsolidateNu9Ledger(int count) {
@@ -9840,7 +9840,22 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get sendConsolidateNu9Notes => 'Eligible notes';
+  String get sendConsolidateNu9LedgerHelp =>
+      'Approve on Ledger to submit this transaction.';
+
+  @override
+  String sendConsolidateNu9LedgerIndex(int current, int total) {
+    return 'Review Ledger transaction $current of $total';
+  }
+
+  @override
+  String get sendConsolidateNu9LedgerReview => 'Review Ledger transaction';
+
+  @override
+  String get sendConsolidateNu9Next => 'Sign next transaction';
+
+  @override
+  String get sendConsolidateNu9Notes => 'Notes to combine';
 
   @override
   String get sendConsolidateNu9Now => 'Now';
@@ -9857,6 +9872,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String sendConsolidateNu9SignIndex(int current, int total) {
+    return 'Sign transaction $current of $total';
+  }
+
+  @override
+  String get sendConsolidateNu9SignSend => 'Sign and send';
+
+  @override
+  String get sendConsolidateNu9Stop => 'Stop for now';
+
+  @override
+  String get sendConsolidateNu9TransactionFee => 'Transaction fee';
+
+  @override
   String get sendConsolidateNu9Uncertain =>
       'The last transaction may have been sent. Check Activity before starting another consolidation.';
 
@@ -9871,6 +9900,14 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get sendConsolidateNu9VaultHelp =>
+      'Sign with Vizor Vault, then scan the signature in Vizor to submit.';
+
+  @override
+  String get sendConsolidateNu9VaultRequest =>
+      'View Vizor Vault signing request';
 
   @override
   String sendConsolidateNu9Wait(int confirmations) {

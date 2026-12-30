@@ -11,6 +11,7 @@ import 'package:flutter/material.dart'
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../core/formatting/sync_status_label.dart'
     show withTabularFigures;
@@ -193,6 +194,7 @@ enum ConsolidateNotesPresentation { desktopDialog, mobileSheet }
 enum _DialogStage {
   loadingStatus,
   intro,
+  deviceReview,
   inProgress,
   keystoneSigning,
   done,
@@ -340,6 +342,7 @@ class _ConsolidateNotesDialogState
 
   @override
   void dispose() {
+    _deviceDecision?.complete(false);
     _cancelToken?.cancel();
     _keystoneSessionGen++;
     final reservation = _keystoneReservation;
@@ -583,6 +586,130 @@ class _ConsolidateNotesDialogState
     });
   }
 
+  // Keep the reservation owned by _startHardwareBatch until the user
+  // authorizes this proposal or the normal cancellation path releases it.
+  Completer<bool>? _deviceDecision;
+  rust_sync.ConsolidationBatchProposalResult? _deviceProposal;
+  Future<bool> _reviewDeviceProposal(
+    rust_sync.ConsolidationBatchProposalResult proposal,
+  ) {
+    final decision = Completer<bool>();
+    setState(() {
+      _deviceProposal = proposal;
+      _deviceDecision = decision;
+      _stage = _DialogStage.deviceReview;
+    });
+    return decision.future;
+  }
+
+  void _decide(bool approved) {
+    final decision = _deviceDecision;
+    if (decision == null) return;
+    setState(() {
+      _deviceDecision = null;
+      _deviceProposal = null;
+      _stage = _DialogStage.inProgress;
+    });
+    decision.complete(approved);
+  }
+
+  String _planAction(AppLocalizations l10n) {
+    if (_completedBatches > 0) {
+      return _isKeystone
+          ? l10n.sendConsolidateSignNextBatch
+          : l10n.sendConsolidateNu9Next;
+    }
+    if (_isKeystone) return l10n.sendConsolidateNu9Keystone;
+    if (_isLedger) {
+      return _approvals!.length == 1
+          ? l10n.sendConsolidateNu9LedgerReview
+          : l10n.sendConsolidateNu9LedgerIndex(1, _approvals!.length);
+    }
+    if (widget.hardwareSignerKind == HardwareSignerKind.vault) {
+      return l10n.sendConsolidateNu9VaultRequest;
+    }
+    return l10n.sendConsolidateAction;
+  }
+
+  Widget _deviceReview(BuildContext context, bool isMobile) {
+    final l10n = context.l10n;
+    final proposal = _deviceProposal!;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Center(
+          child: SvgPicture.asset(
+            'assets/icons/consolidation-banner.svg',
+            width: 72,
+            excludeFromSemantics: true,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        if (_completedBatches > 0)
+          Text(
+            l10n.sendConsolidateNu9Progress(
+              _completedBatches,
+              _approvals!.length,
+            ),
+            textAlign: TextAlign.center,
+            style: AppTypography.labelLarge.copyWith(
+              color: context.colors.text.primary,
+            ),
+          ),
+        Text(
+          _isLedger
+              ? l10n.sendConsolidateNu9LedgerHelp
+              : l10n.sendConsolidateNu9VaultHelp,
+          textAlign: TextAlign.center,
+          style: AppTypography.bodyMedium.copyWith(
+            color: context.colors.text.secondary,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        _SummaryRow(
+          isMobile: isMobile,
+          label: l10n.sendConsolidateNu9Notes,
+          value: '${proposal.inputsCount}',
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        _SummaryRow(
+          isMobile: isMobile,
+          label: l10n.sendConsolidateNu9TransactionFee,
+          value: ZecAmount.fromZatoshi(proposal.feeZatoshi).fee.toString(),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        AppButton(
+          key: const ValueKey('nu9_approve_transaction'),
+          onPressed: () => _decide(true),
+          expand: true,
+          constrainContent: true,
+          growWithContent: true,
+          child: Text(
+            _isLedger
+                ? l10n.sendConsolidateNu9SignSend
+                : l10n.sendConsolidateNu9VaultRequest,
+            textAlign: TextAlign.center,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        AppButton(
+          key: const ValueKey('nu9_back_to_review'),
+          onPressed: () => _decide(false),
+          expand: true,
+          constrainContent: true,
+          growWithContent: true,
+          variant: AppButtonVariant.ghost,
+          child: Text(
+            _completedBatches > 0
+                ? l10n.sendConsolidateNu9Stop
+                : l10n.vaultBackToReview,
+          ),
+        ),
+      ],
+    );
+  }
+
   Future<void> _startHardwareBatch(
     rust_sync.NoteConsolidationStatus status,
   ) async {
@@ -647,6 +774,11 @@ class _ConsolidateNotesDialogState
       );
       if (!mounted) return;
 
+      if (_isNu9 && !await _reviewDeviceProposal(proposal)) {
+        cancelled = true;
+        return;
+      }
+      if (!mounted) return;
       final outcome = await handler(
         proposal: proposal,
         sendFlowId: sendFlowId,
@@ -995,6 +1127,12 @@ class _ConsolidateNotesDialogState
               unawaited(proving.catchError((Object _) {}));
               proveFuture = proving;
               return MobileKeystonePcztSigningPayload(
+                requestSummary: _isNu9
+                    ? '${l10n.sendConsolidateKeystoneSignTitle(round.batchCount)}\n${l10n.sendConsolidateKeystoneSignSubtitle(round.totalInputsCount, ZecAmount.fromZatoshi(round.totalFeeZatoshi).fee.toString())}'
+                    : null,
+                nextLabel: _isNu9
+                    ? l10n.sendConsolidateKeystoneScanSignature
+                    : null,
                 urParts: round.urParts,
                 pcztWithProofs: proving.then((_) => const <int>[]),
               );
@@ -1170,6 +1308,13 @@ class _ConsolidateNotesDialogState
         _canPlan
             ? l10n.sendConsolidateCtaFirst
             : l10n.sendConsolidateTitleTooLarge,
+      _DialogStage.deviceReview =>
+        _approvals!.length == 1
+            ? l10n.ledgerSigningTitleSign
+            : l10n.sendConsolidateNu9SignIndex(
+                _completedBatches + 1,
+                _approvals!.length,
+              ),
       _DialogStage.inProgress => l10n.sendConsolidateTitleInProgress,
       _DialogStage.keystoneSigning => l10n.sendConsolidateAction,
       _DialogStage.done
@@ -1200,6 +1345,10 @@ class _ConsolidateNotesDialogState
 
   void _handleClose() {
     if (_closing || !_canDismiss || _keystoneCancelling) return;
+    if (_stage == _DialogStage.deviceReview) {
+      _decide(false);
+      return;
+    }
     if (_keystoneReservation != null) {
       unawaited(_finishKeystoneCancellation(requote: _requoteAfterCleanup));
       return;
@@ -1331,18 +1480,17 @@ class _ConsolidateNotesDialogState
 
   Widget _scrollBody(BuildContext context) {
     final body = _buildBody(context);
-    if (!_isNu9 || _stage != _DialogStage.intro)
+    if (!_isNu9 || _stage != _DialogStage.intro) {
       return SingleChildScrollView(child: body);
+    }
     final l10n = context.l10n;
     final isMobile =
         _effectivePresentation == ConsolidateNotesPresentation.mobileSheet;
     final actions = _buildConfirmActions(
       isMobile: isMobile,
-      primaryLabel: _completedBatches > 0
-          ? l10n.sendConsolidateSignNextBatch
-          : l10n.sendConsolidateAction,
+      primaryLabel: _planAction(l10n),
       secondaryLabel: _completedBatches > 0
-          ? l10n.sendConsolidateDoneForNow
+          ? l10n.sendConsolidateNu9Stop
           : l10n.commonCancel,
     );
     return LayoutBuilder(
@@ -1426,8 +1574,9 @@ class _ConsolidateNotesDialogState
                 status.estimatedTotalFeeZatoshi,
               ).fee.toString();
 
-        if (_isNu9 && canConsolidateNow)
+        if (_isNu9 && canConsolidateNow) {
           return _nu9Review(context, status, isMobile, feeText);
+        }
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1517,6 +1666,8 @@ class _ConsolidateNotesDialogState
           ],
         );
 
+      case _DialogStage.deviceReview:
+        return _deviceReview(context, isMobile);
       case _DialogStage.inProgress:
         final total = _totalBatches > 0 ? _totalBatches : 1;
         final current = (_completedBatches + 1).clamp(1, total);
@@ -1839,7 +1990,10 @@ class _ConsolidateNotesDialogState
         child: MobileModalScaffold(
           title: title,
           titleMaxLines: _isNu9 ? 2 : 1,
-          leading: _isNu9 && _stage == _DialogStage.intro
+          leading:
+              _isNu9 &&
+                  (_stage == _DialogStage.intro ||
+                      _stage == _DialogStage.deviceReview)
               ? null
               : _buildHeaderIcon(context),
           showClose: _canDismiss,
@@ -1866,7 +2020,9 @@ class _ConsolidateNotesDialogState
           children: [
             Row(
               children: [
-                if (!_isNu9 || _stage != _DialogStage.intro) ...[
+                if (!_isNu9 ||
+                    (_stage != _DialogStage.intro &&
+                        _stage != _DialogStage.deviceReview)) ...[
                   _buildHeaderIcon(context),
                   const SizedBox(width: AppSpacing.xs),
                 ],

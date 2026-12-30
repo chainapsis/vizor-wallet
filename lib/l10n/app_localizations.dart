@@ -15912,11 +15912,11 @@ abstract class AppLocalizations {
   /// **'Consolidation is optional. You’ll still need to switch keys after NU9.'**
   String get sendConsolidateNu9Intro;
 
-  /// Closes the review without dismissing the Home card.
+  /// Opens the Keystone QR request from the plan.
   ///
   /// In en, this message translates to:
-  /// **'Later'**
-  String get sendConsolidateNu9Later;
+  /// **'View Keystone signing request'**
+  String get sendConsolidateNu9Keystone;
 
   /// NU9 consolidation review on Ledger. Remaining approvals in this plan.
   ///
@@ -15924,10 +15924,34 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{Approve 1 transaction on Ledger.} other{Approve {count} transactions on Ledger, one at a time.}}'**
   String sendConsolidateNu9Ledger(int count);
 
-  /// Label for the eligible note count before and after consolidation.
+  /// [security] Explains when Ledger submits the transaction.
   ///
   /// In en, this message translates to:
-  /// **'Eligible notes'**
+  /// **'Approve on Ledger to submit this transaction.'**
+  String get sendConsolidateNu9LedgerHelp;
+
+  /// Review button for the next Ledger transaction in a plan.
+  ///
+  /// In en, this message translates to:
+  /// **'Review Ledger transaction {current} of {total}'**
+  String sendConsolidateNu9LedgerIndex(int current, int total);
+
+  /// Opens a single Ledger proposal without signing.
+  ///
+  /// In en, this message translates to:
+  /// **'Review Ledger transaction'**
+  String get sendConsolidateNu9LedgerReview;
+
+  /// Review the next individual transaction after submission.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign next transaction'**
+  String get sendConsolidateNu9Next;
+
+  /// Number of notes in the individual transaction to sign.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes to combine'**
   String get sendConsolidateNu9Notes;
 
   /// Label below the original note count.
@@ -15942,6 +15966,30 @@ abstract class AppLocalizations {
   /// **'{total, plural, =1{Sent 1 transaction.} other{Sent {completed} of {total} transactions.}}'**
   String sendConsolidateNu9Progress(int completed, int total);
 
+  /// Heading of the current transaction in a multi-transaction plan.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign transaction {current} of {total}'**
+  String sendConsolidateNu9SignIndex(int current, int total);
+
+  /// [security] Starts device approval and submits the signed transaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign and send'**
+  String get sendConsolidateNu9SignSend;
+
+  /// Stop after at least one submission. Completed transactions are kept.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop for now'**
+  String get sendConsolidateNu9Stop;
+
+  /// Network fee for this transaction only.
+  ///
+  /// In en, this message translates to:
+  /// **'Transaction fee'**
+  String get sendConsolidateNu9TransactionFee;
+
   /// [security] NU9 preparation paused after hardware signing without a definitive receipt. An automatic retry is not guaranteed.
   ///
   /// In en, this message translates to:
@@ -15953,6 +16001,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1{Scan and approve 1 transaction with Vizor Vault.} other{Scan and approve {count} transactions one at a time with Vizor Vault.}}'**
   String sendConsolidateNu9Vault(int count);
+
+  /// [security] Explains how to submit the Vizor Vault transaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign with Vizor Vault, then scan the signature in Vizor to submit.'**
+  String get sendConsolidateNu9VaultHelp;
+
+  /// Opens the Vizor Vault signing request.
+  ///
+  /// In en, this message translates to:
+  /// **'View Vizor Vault signing request'**
+  String get sendConsolidateNu9VaultRequest;
 
   /// Review callout for the spendability of internal change.
   ///

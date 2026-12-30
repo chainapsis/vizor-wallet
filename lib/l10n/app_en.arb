@@ -12489,9 +12489,9 @@
   "@sendConsolidateNu9Intro": {
     "description": "Explains that preparing notes does not switch keys."
   },
-  "sendConsolidateNu9Later": "Later",
-  "@sendConsolidateNu9Later": {
-    "description": "Closes the review without dismissing the Home card."
+  "sendConsolidateNu9Keystone": "View Keystone signing request",
+  "@sendConsolidateNu9Keystone": {
+    "description": "Opens the Keystone QR request from the plan."
   },
   "sendConsolidateNu9Ledger": "{count, plural, =1{Approve 1 transaction on Ledger.} other{Approve {count} transactions on Ledger, one at a time.}}",
   "@sendConsolidateNu9Ledger": {
@@ -12503,9 +12503,33 @@
       }
     }
   },
-  "sendConsolidateNu9Notes": "Eligible notes",
+  "sendConsolidateNu9LedgerHelp": "Approve on Ledger to submit this transaction.",
+  "@sendConsolidateNu9LedgerHelp": {
+    "description": "[security] Explains when Ledger submits the transaction."
+  },
+  "sendConsolidateNu9LedgerIndex": "Review Ledger transaction {current} of {total}",
+  "@sendConsolidateNu9LedgerIndex": {
+    "description": "Review button for the next Ledger transaction in a plan.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9LedgerReview": "Review Ledger transaction",
+  "@sendConsolidateNu9LedgerReview": {
+    "description": "Opens a single Ledger proposal without signing."
+  },
+  "sendConsolidateNu9Next": "Sign next transaction",
+  "@sendConsolidateNu9Next": {
+    "description": "Review the next individual transaction after submission."
+  },
+  "sendConsolidateNu9Notes": "Notes to combine",
   "@sendConsolidateNu9Notes": {
-    "description": "Label for the eligible note count before and after consolidation."
+    "description": "Number of notes in the individual transaction to sign."
   },
   "sendConsolidateNu9Now": "Now",
   "@sendConsolidateNu9Now": {
@@ -12525,6 +12549,30 @@
       }
     }
   },
+  "sendConsolidateNu9SignIndex": "Sign transaction {current} of {total}",
+  "@sendConsolidateNu9SignIndex": {
+    "description": "Heading of the current transaction in a multi-transaction plan.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9SignSend": "Sign and send",
+  "@sendConsolidateNu9SignSend": {
+    "description": "[security] Starts device approval and submits the signed transaction."
+  },
+  "sendConsolidateNu9Stop": "Stop for now",
+  "@sendConsolidateNu9Stop": {
+    "description": "Stop after at least one submission. Completed transactions are kept."
+  },
+  "sendConsolidateNu9TransactionFee": "Transaction fee",
+  "@sendConsolidateNu9TransactionFee": {
+    "description": "Network fee for this transaction only."
+  },
   "sendConsolidateNu9Uncertain": "The last transaction may have been sent. Check Activity before starting another consolidation.",
   "@sendConsolidateNu9Uncertain": {
     "description": "[security] NU9 preparation paused after hardware signing without a definitive receipt. An automatic retry is not guaranteed."
@@ -12538,6 +12586,14 @@
         "example": "1"
       }
     }
+  },
+  "sendConsolidateNu9VaultHelp": "Sign with Vizor Vault, then scan the signature in Vizor to submit.",
+  "@sendConsolidateNu9VaultHelp": {
+    "description": "[security] Explains how to submit the Vizor Vault transaction."
+  },
+  "sendConsolidateNu9VaultRequest": "View Vizor Vault signing request",
+  "@sendConsolidateNu9VaultRequest": {
+    "description": "Opens the Vizor Vault signing request."
   },
   "sendConsolidateNu9Wait": "Your combined ZEC becomes spendable after {confirmations} confirmations.",
   "@sendConsolidateNu9Wait": {

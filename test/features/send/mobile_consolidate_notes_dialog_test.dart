@@ -82,7 +82,7 @@ void main() {
     expect(find.text('21 notes'), findsOneWidget);
     expect(find.text('10 notes'), findsOneWidget);
     expect(find.text('Estimated total fee'), findsOneWidget);
-    expect(find.textContaining('Vizor Vault'), findsOneWidget);
+    expect(find.text('View Vizor Vault signing request'), findsOneWidget);
     await tester.ensureVisible(find.text('Cancel'));
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();

@@ -238,6 +238,36 @@ void main() {
     });
 
     for (final signer in [HardwareSignerKind.ledger, HardwareSignerKind.vault]) {
+      testWidgets('$signer releases the reviewed proposal on Back without signing', (tester) async {
+        var releases = 0;
+        await _pumpDialog(
+          tester, limitInfo: null, hardwareSignerKind: signer,
+          service: _service(
+            loadNu9Preparation: ({required accountUuid}) async => _preparation(),
+            proposeBatch: ({
+              required accountUuid, required sendFlowId,
+              priorPendingOutputsCount = 0, targetNotesMax, nu9Approval,
+            }) async => _proposal(1),
+            discardProposal: ({required proposalId, required sendFlowId, required accountUuid, required logContext}) async {
+              releases++;
+            },
+          ),
+          onStartHardwareBatch: ({
+            required proposal, required sendFlowId, required ownUnifiedAddress,
+            required targetNotesMax, required priorPendingOutputsCount,
+          }) async => fail('Back must not sign'),
+        );
+        await tester.pumpAndSettle();
+        final review = find.byKey(const ValueKey('consolidate_confirm_button'));
+        await tester.tap(review);
+        await tester.pumpAndSettle();
+        expect(find.text('Notes to combine'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('nu9_back_to_review')));
+        await tester.pumpAndSettle();
+        expect(releases, 1);
+        expect(review, findsOneWidget);
+      });
+
       testWidgets('$signer stops at uncertain receipts and preserves Send guidance', (tester) async {
         var approvals = 0;
         await _pumpDialog(
@@ -262,6 +292,9 @@ void main() {
         );
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Sign transaction 1 of 2'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('nu9_approve_transaction')));
         await tester.pumpAndSettle();
         expect(find.text(signer == HardwareSignerKind.vault
             ? 'Check Activity before sending again.'
@@ -304,10 +337,18 @@ void main() {
         expect(find.textContaining('2 transactions'), findsOneWidget);
         await tester.tap(confirm);
         await tester.pumpAndSettle();
+        expect(find.text('Sign transaction 1 of 2'), findsOneWidget);
+        expect(find.text('0.0008 ZEC'), findsOneWidget);
+        final authorize = find.byKey(const ValueKey('nu9_approve_transaction'));
+        await tester.tap(authorize);
+        await tester.pumpAndSettle();
         expect(find.textContaining('1 transaction'), findsWidgets);
-        expect(find.text('Sign next batch'), findsOneWidget);
+        expect(find.text('Sign next transaction'), findsOneWidget);
         expect(approved, [['first', 'second']]);
         await tester.tap(confirm);
+        await tester.pumpAndSettle();
+        expect(find.text('Sign transaction 2 of 2'), findsOneWidget);
+        await tester.tap(authorize);
         await tester.pumpAndSettle();
         expect(approved.last, ['second']);
         expect(reviews, 1);

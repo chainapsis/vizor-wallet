@@ -9009,7 +9009,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendConsolidateNu9Intro => '合并笔记是可选操作。NU9 升级后仍需切换密钥。';
 
   @override
-  String get sendConsolidateNu9Later => '稍后';
+  String get sendConsolidateNu9Keystone => '查看 Keystone 签名请求';
 
   @override
   String sendConsolidateNu9Ledger(int count) {
@@ -9017,7 +9017,21 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get sendConsolidateNu9Notes => '符合条件的笔记';
+  String get sendConsolidateNu9LedgerHelp => '在 Ledger 上批准即可提交此交易。';
+
+  @override
+  String sendConsolidateNu9LedgerIndex(int current, int total) {
+    return '查看第 $current 笔 Ledger 交易（共 $total 笔）';
+  }
+
+  @override
+  String get sendConsolidateNu9LedgerReview => '查看 Ledger 交易';
+
+  @override
+  String get sendConsolidateNu9Next => '签署下一笔交易';
+
+  @override
+  String get sendConsolidateNu9Notes => '要合并的笔记';
 
   @override
   String get sendConsolidateNu9Now => '当前';
@@ -9028,12 +9042,33 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String sendConsolidateNu9SignIndex(int current, int total) {
+    return '签署第 $current 笔交易（共 $total 笔）';
+  }
+
+  @override
+  String get sendConsolidateNu9SignSend => '签署并发送';
+
+  @override
+  String get sendConsolidateNu9Stop => '暂时停止';
+
+  @override
+  String get sendConsolidateNu9TransactionFee => '交易手续费';
+
+  @override
   String get sendConsolidateNu9Uncertain => '最后一笔交易可能已发送。再次合并前，请先查看活动记录。';
 
   @override
   String sendConsolidateNu9Vault(int count) {
     return '请用 Vizor Vault 逐笔扫描并批准 $count 笔交易。';
   }
+
+  @override
+  String get sendConsolidateNu9VaultHelp =>
+      '使用 Vizor Vault 签名后，在 Vizor 中扫描签名即可提交交易。';
+
+  @override
+  String get sendConsolidateNu9VaultRequest => '查看 Vizor Vault 签名请求';
 
   @override
   String sendConsolidateNu9Wait(int confirmations) {
