@@ -1009,21 +1009,62 @@ bool sendNeedsWalletSync(String raw) {
 bool isSendShortfall(String lower) =>
     lower.contains('insufficient') || lower.contains('not enough');
 
+/// Keep both presentations of a balance-derived limit so even a retained
+/// error or toast can switch when the user hides or reveals amounts.
+class SendErrorMessage {
+  SendErrorMessage(this.visible, {this.hidden});
+
+  factory SendErrorMessage.proposal(
+    AppLocalizations l10n,
+    Object error, {
+    SendFlowKind flowKind = SendFlowKind.send,
+    bool fromVault = false,
+  }) {
+    final limit = quantumSafeSignerLimit(error);
+    if (limit != null) {
+      String message(bool hidden) => quantumSafeSignerLimitMessage(
+        l10n,
+        limit,
+        privacyModeEnabled: hidden,
+      );
+      return SendErrorMessage(message(false), hidden: message(true));
+    }
+    return SendErrorMessage(
+      _otherProposalError(
+        l10n,
+        error,
+        flowKind: flowKind,
+        fromVault: fromVault,
+      ),
+    );
+  }
+
+  final String visible;
+  final String? hidden;
+
+  String text({required bool privacyModeEnabled}) =>
+      privacyModeEnabled ? hidden ?? visible : visible;
+}
+
 String friendlyProposeSendError(
   AppLocalizations l10n,
   Object error, {
   SendFlowKind flowKind = SendFlowKind.send,
   required bool privacyModeEnabled,
   bool fromVault = false,
+}) => SendErrorMessage.proposal(
+  l10n,
+  error,
+  flowKind: flowKind,
+  fromVault: fromVault,
+).text(privacyModeEnabled: privacyModeEnabled);
+
+String _otherProposalError(
+  AppLocalizations l10n,
+  Object error, {
+  required SendFlowKind flowKind,
+  required bool fromVault,
 }) {
-  final signerLimit = quantumSafeSignerLimit(error);
-  if (signerLimit != null) {
-    return quantumSafeSignerLimitMessage(
-      l10n,
-      signerLimit,
-      privacyModeEnabled: privacyModeEnabled,
-    );
-  }
   final raw = error.toString();
   final txLimit = parseTxLimitExceededError(raw);
   if (txLimit != null) {

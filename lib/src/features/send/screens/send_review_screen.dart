@@ -1,4 +1,3 @@
-import '../../../providers/privacy_mode_provider.dart';
 import 'dart:async';
 import 'dart:typed_data';
 import '../widgets/vault_sign_dialog.dart';
@@ -1314,16 +1313,17 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
         _cancelling = false;
         _reviewRecoveryFailed = true;
       });
+      final message = previous.flowKind == SendFlowKind.consolidation
+          ? SendErrorMessage(friendlyConsolidationError(context.l10n, error))
+          : SendErrorMessage.proposal(
+              context.l10n,
+              error,
+              fromVault: previous.fromVault,
+            );
       showAppToast(
         context,
-        previous.flowKind == SendFlowKind.consolidation
-            ? friendlyConsolidationError(context.l10n, error)
-            : friendlyProposeSendError(
-                context.l10n,
-                error,
-                privacyModeEnabled: ref.read(privacyModeProvider),
-                fromVault: previous.fromVault,
-              ),
+        message.visible,
+        hiddenMessage: message.hidden,
         iconName: AppIcons.warningCircle,
         tone: AppToastTone.destructive,
       );

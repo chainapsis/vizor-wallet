@@ -3490,6 +3490,15 @@ void main() {
     await tester.pump(const Duration(milliseconds: 70));
     expect(tester.getSize(stripFinder).height, lessThan(expandedHeight));
 
+    // The fading tray still shows the last amount, but hiding is immediate.
+    expect(find.textContaining('2.42'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'2\.42')), findsWidgets);
+    await tester.tap(find.bySemanticsLabel('Hide balance'));
+    await tester.pump();
+    expect(find.textContaining('2.42'), findsNothing);
+    expect(find.bySemanticsLabel(RegExp(r'2\.42')), findsNothing);
+    expect(find.text('Transparent: •••••• ZEC'), findsOneWidget);
+
     await tester.pumpAndSettle();
     expect(stripFinder, findsNothing);
   });

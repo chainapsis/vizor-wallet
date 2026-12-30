@@ -5,6 +5,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/material.dart'
     show TextButton, IconButton, ButtonStyle, MaterialTapTargetSize;
 
+import 'package:flutter_riverpod/flutter_riverpod.dart' show Consumer;
+
+import '../../providers/privacy_mode_provider.dart';
 import '../l10n/l10n.dart';
 import '../theme/app_theme.dart';
 import 'app_icon.dart';
@@ -28,6 +31,7 @@ const _kToastCurve = Cubic(0.23, 1, 0.32, 1);
 class AppToast extends StatelessWidget {
   const AppToast({
     required this.message,
+    this.hiddenMessage,
     this.iconName = AppIcons.checkCircle,
     this.tone = AppToastTone.neutral,
     this.action,
@@ -43,6 +47,7 @@ class AppToast extends StatelessWidget {
   static const exitDuration = Duration(milliseconds: 200);
 
   final String message;
+  final String? hiddenMessage;
   final String iconName;
   final AppToastTone tone;
   final AppToastAction? action;
@@ -50,6 +55,18 @@ class AppToast extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hidden = hiddenMessage;
+    if (hidden == null) return _buildToast(context, message);
+    // The host and the overlay retain this widget through the exit animation.
+    return Consumer(
+      builder: (context, ref, _) => _buildToast(
+        context,
+        ref.watch(privacyModeProvider) ? hidden : message,
+      ),
+    );
+  }
+
+  Widget _buildToast(BuildContext context, String message) {
     final colors = context.colors;
     final backgroundColor = switch (tone) {
       AppToastTone.neutral => colors.background.inverse,
@@ -109,6 +126,7 @@ class AppToast extends StatelessWidget {
             child: action != null
                 ? _actionContent(
                     context,
+                    message: message,
                     action: action,
                     dismissButton: dismissButton,
                     textColor: textColor,
@@ -148,6 +166,7 @@ class AppToast extends StatelessWidget {
 
   Widget _actionContent(
     BuildContext context, {
+    required String message,
     required AppToastAction action,
     required Widget? dismissButton,
     required Color textColor,
@@ -255,6 +274,7 @@ class AppToastHost extends StatefulWidget {
 class _ToastNotification {
   const _ToastNotification({
     required this.message,
+    required this.hiddenMessage,
     required this.duration,
     required this.iconName,
     required this.tone,
@@ -263,6 +283,7 @@ class _ToastNotification {
   });
 
   final String message;
+  final String? hiddenMessage;
   final Duration? duration;
   final String iconName;
   final AppToastTone tone;
@@ -296,6 +317,7 @@ class _AppToastHostState extends State<AppToastHost> {
 
   VoidCallback show(
     String message, {
+    required String? hiddenMessage,
     Duration? duration = AppToast.defaultDuration,
     String iconName = AppIcons.checkCircle,
     AppToastTone tone = AppToastTone.neutral,
@@ -304,6 +326,7 @@ class _AppToastHostState extends State<AppToastHost> {
   }) {
     final notification = _ToastNotification(
       message: message,
+      hiddenMessage: hiddenMessage,
       duration: duration,
       iconName: iconName,
       tone: tone,
@@ -390,6 +413,7 @@ class _AppToastHostState extends State<AppToastHost> {
                           ),
                           child: AppToast(
                             message: notification.message,
+                            hiddenMessage: notification.hiddenMessage,
                             iconName: notification.iconName,
                             tone: notification.tone,
                             onDismiss: notification.duration == null
@@ -423,6 +447,7 @@ class _AppToastHostState extends State<AppToastHost> {
 VoidCallback? showAppToast(
   BuildContext context,
   String message, {
+  String? hiddenMessage,
   Duration? duration = AppToast.defaultDuration,
   String iconName = AppIcons.checkCircle,
   AppToastTone tone = AppToastTone.neutral,
@@ -437,6 +462,7 @@ VoidCallback? showAppToast(
   if (scope != null) {
     return scope.state.show(
       message,
+      hiddenMessage: hiddenMessage,
       duration: duration,
       iconName: iconName,
       tone: tone,
@@ -453,6 +479,7 @@ VoidCallback? showAppToast(
       _canUseToastHostForContext(context, fallbackState.context)) {
     return fallbackState.show(
       message,
+      hiddenMessage: hiddenMessage,
       duration: duration,
       iconName: iconName,
       tone: tone,
@@ -475,6 +502,7 @@ VoidCallback? showAppToast(
     return _showOverlayToast(
       overlay,
       message,
+      hiddenMessage: hiddenMessage,
       duration: duration,
       iconName: iconName,
       tone: tone,
@@ -489,6 +517,7 @@ VoidCallback? showAppToast(
   if (fallbackState != null) {
     return fallbackState.show(
       message,
+      hiddenMessage: hiddenMessage,
       duration: duration,
       iconName: iconName,
       tone: tone,
@@ -516,6 +545,7 @@ bool _canUseToastHostForContext(
 VoidCallback _showOverlayToast(
   OverlayState overlay,
   String message, {
+  required String? hiddenMessage,
   required Duration? duration,
   required String iconName,
   required AppToastTone tone,
@@ -559,6 +589,7 @@ VoidCallback _showOverlayToast(
     builder: (_) => _OverlayAppToast(
       key: toastKey,
       message: message,
+      hiddenMessage: hiddenMessage,
       iconName: iconName,
       tone: tone,
       duration: duration,
@@ -588,6 +619,7 @@ VoidCallback _showOverlayToast(
 class _OverlayAppToast extends StatefulWidget {
   const _OverlayAppToast({
     required this.message,
+    required this.hiddenMessage,
     required this.iconName,
     required this.tone,
     required this.duration,
@@ -602,6 +634,7 @@ class _OverlayAppToast extends StatefulWidget {
   });
 
   final String message;
+  final String? hiddenMessage;
   final String iconName;
   final AppToastTone tone;
   final Duration? duration;
@@ -665,6 +698,7 @@ class _OverlayAppToastState extends State<_OverlayAppToast> {
     final theme = widget.theme;
     Widget toast = AppToast(
       message: widget.message,
+      hiddenMessage: widget.hiddenMessage,
       iconName: widget.iconName,
       tone: widget.tone,
       onDismiss: widget.duration == null ? widget.onUserDismiss : null,
