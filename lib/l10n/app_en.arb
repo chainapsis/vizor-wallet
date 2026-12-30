@@ -898,10 +898,6 @@
   "@activityTitleTransaction": {
     "description": "Title of a receipt or activity row for a transaction of unknown kind."
   },
-  "activityToastHashCopiedMobile": "Transaction Hash Copied",
-  "@activityToastHashCopiedMobile": {
-    "description": "Toast on the mobile receipt after the transaction hash was copied."
-  },
   "activityVaultDepositFailed": "Deposit failed",
   "@activityVaultDepositFailed": {
     "description": "Activity. Failed vault deposit title."
@@ -2604,7 +2600,7 @@
   },
   "commonTransactionHashCopied": "Transaction hash copied",
   "@commonTransactionHashCopied": {
-    "description": "Toast on the desktop receipt after the transaction hash was copied. Shared by: activity, send."
+    "description": "Toast on the desktop and mobile receipts after the transaction hash was copied. Shared by: activity, send."
   },
   "commonTransparentAddress": "Transparent address",
   "@commonTransparentAddress": {
@@ -2854,6 +2850,14 @@
   "enhancePirUnchanged": "Setting unchanged. Try again.",
   "@enhancePirUnchanged": {
     "description": "Status line under the Private queries switch when the setting could not be changed at all."
+  },
+  "fileTypeCsv": "CSV file",
+  "@fileTypeCsv": {
+    "description": "File type filter in the desktop save dialog for a Gift Card group export. Keep CSV uppercase."
+  },
+  "fileTypePng": "PNG image",
+  "@fileTypePng": {
+    "description": "File type filter in the desktop save dialog for a payment request or Gift Card QR image. Keep PNG uppercase."
   },
   "homeActivityEmpty": "No activity, yet...",
   "@homeActivityEmpty": {

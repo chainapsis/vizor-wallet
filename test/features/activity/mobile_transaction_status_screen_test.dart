@@ -445,6 +445,7 @@ void main() {
     expect(launched, hasLength(1));
     expect(Uri.parse(launched.single).path, '/tx/$displayTxid');
     expect(copied, [displayTxid]);
+    expect(find.text('Transaction hash copied'), findsOneWidget);
   });
 
   testWidgets(

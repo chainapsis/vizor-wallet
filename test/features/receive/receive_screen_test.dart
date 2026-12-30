@@ -1982,7 +1982,7 @@ Future<void> _saveRequestQr(
     _receiveHarness(
       extraOverrides: [
         zecLiveUsdUnitPriceProvider.overrideWithValue(70),
-        requestQrSaveLocationPickerProvider.overrideWithValue(picker),
+        requestQrSaveLocationPickerProvider.overrideWith((_, _) => picker),
       ],
     ),
   );

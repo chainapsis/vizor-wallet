@@ -271,7 +271,7 @@ class _MobileTransactionStatusScreenState
       ),
     );
     if (!mounted) return;
-    showAppToast(context, context.l10n.activityToastHashCopiedMobile);
+    showAppToast(context, context.l10n.commonTransactionHashCopied);
   }
 
   /// Saves a sent payment's recipient as a Zcash contact, on the same card
