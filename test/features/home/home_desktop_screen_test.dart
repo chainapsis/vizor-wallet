@@ -288,7 +288,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text(testL10n.homeNu9HardwareBody), findsOneWidget);
+    final body = tester.widget<Text>(find.text(testL10n.homeNu9HardwareBody));
+    final action = tester.widget<Text>(
+      find.text(testL10n.sendConsolidateAction),
+    );
+    expect(body.style?.fontSize, AppTypography.bodySmall.fontSize);
+    expect(action.style?.fontSize, AppTypography.labelMedium.fontSize);
     final open = find.byKey(const ValueKey('home_nu9_open'));
     await Scrollable.ensureVisible(tester.element(open), alignment: 0.5);
     await tester.pumpAndSettle();

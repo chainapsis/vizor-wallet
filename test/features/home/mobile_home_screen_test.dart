@@ -927,6 +927,44 @@ void main() {
     expect(checks, 0);
   });
 
+  testWidgets('NU9 guidance and action wrap at mobile text sizes', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 852));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.4;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(
+      _app(
+        _syncedState(),
+        showVoting: false,
+        overrides: [
+          nu9PreparationReminderProvider.overrideWith(
+            (ref) async => (
+              accountUuid: 'account-1',
+              dismissal: Nu9PreparationDismissal('main', 'account-1'),
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final card = find.byKey(const ValueKey('home_nu9_preparation'));
+    for (final (label, style) in [
+      (testL10n.homeNu9HardwareBody, AppTypography.bodyMedium),
+      (testL10n.sendConsolidateAction, AppTypography.labelLarge),
+    ]) {
+      final text = find.descendant(of: card, matching: find.text(label));
+      final widget = tester.widget<Text>(text);
+      expect(widget.style?.fontSize, style.fontSize, reason: label);
+      final paragraph = tester.renderObject<RenderParagraph>(text);
+      expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+      final bounds = tester.getRect(text);
+      expect(tester.getRect(card).intersect(bounds), bounds, reason: label);
+    }
+  });
+
   testWidgets('NU9 only opens one hardware review at a time', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final dismissal = Nu9PreparationDismissal('main', 'account-1');

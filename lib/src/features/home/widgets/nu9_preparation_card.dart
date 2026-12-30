@@ -86,7 +86,12 @@ class _Nu9PreparationCard extends StatelessWidget {
     const mobile = kAppFormFactor == AppFormFactor.mobile;
     final colors = context.colors;
     final l10n = context.l10n;
-    final body = l10n.homeNu9HardwareBody;
+    const bodyStyle = mobile
+        ? AppTypography.bodyMedium
+        : AppTypography.bodySmall;
+    const actionStyle = mobile
+        ? AppTypography.labelLarge
+        : AppTypography.labelMedium;
     const cardKey = ValueKey('home_nu9_preparation');
     final content = Row(
       children: [
@@ -133,10 +138,10 @@ class _Nu9PreparationCard extends StatelessWidget {
                         ),
                         const SizedBox(height: AppSpacing.xxs),
                         Text(
-                          body,
+                          l10n.homeNu9HardwareBody,
                           maxLines: mobile ? null : 2,
                           overflow: mobile ? null : TextOverflow.ellipsis,
-                          style: AppTypography.bodySmall.copyWith(
+                          style: bodyStyle.copyWith(
                             color: colors.text.secondary,
                           ),
                         ),
@@ -145,7 +150,7 @@ class _Nu9PreparationCard extends StatelessWidget {
                           l10n.sendConsolidateAction,
                           maxLines: mobile ? null : 1,
                           overflow: mobile ? null : TextOverflow.ellipsis,
-                          style: AppTypography.labelMedium.copyWith(
+                          style: actionStyle.copyWith(
                             color: colors.text.brandCrimson,
                           ),
                         ),
