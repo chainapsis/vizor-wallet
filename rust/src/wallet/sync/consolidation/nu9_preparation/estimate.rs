@@ -34,22 +34,33 @@ struct Projection {
     net: u64,
 }
 
-// Both slices are in descending order. Like the SDK, choose the highest
-// net value at each step, breaking ties by lower fee, then input counts.
-// The first JoinSplit must cover the entire fee, including Orchard proofs.
-fn project(mut ironwood: &[u64], mut orchard: &[u64], fees: SwitchFees) -> Projection {
+impl Projection {
+    fn combined(self, other: Self) -> Self {
+        Self {
+            switches: self.switches + other.switches,
+            net: self.net + other.net,
+        }
+    }
+
+    fn improves_on(self, old: Self) -> bool {
+        self.switches > 0 && self.switches < old.switches && self.net >= old.net
+    }
+}
+
+// Every switch consumes whole groups (including the final partial group).
+// Comparing group counts breaks ties in the same order as input counts.
+fn project_groups(mut ironwood: &[u64], mut orchard: &[u64], fees: SwitchFees) -> Projection {
     let mut result = Projection::default();
     loop {
-        let group = |values: &[u64], offset| values.iter().skip(offset).take(N).sum::<u64>();
-        let i1 = group(ironwood, 0);
-        let i2 = group(ironwood, N);
-        let o1 = group(orchard, 0);
-        let o2 = group(orchard, N);
+        let i1 = ironwood.first().copied().unwrap_or_default();
+        let i2 = ironwood.get(1).copied().unwrap_or_default();
+        let o1 = orchard.first().copied().unwrap_or_default();
+        let o2 = orchard.get(1).copied().unwrap_or_default();
         let mut best = None;
         for (joins, spends) in [(1, 0), (1, 1), (1, 2), (2, 0), (2, 1)] {
-            let i = ironwood.len().min(joins * N);
-            let o = orchard.len().min(spends * N);
-            if (joins == 2 && i <= N) || spends != o.div_ceil(N) {
+            let i = ironwood.len().min(joins);
+            let o = spends;
+            if (joins == 2 && i < 2) || spends > orchard.len() {
                 continue;
             }
             let fee = fees.fee(joins, spends);
@@ -69,20 +80,31 @@ fn project(mut ironwood: &[u64], mut orchard: &[u64], fees: SwitchFees) -> Proje
     }
 }
 
-// wallet-libraries PR 703 switches each pool independently. Run the same
-// selector on each pool alone so neither pool can subsidize the other's fee.
-fn pool_scenarios(ironwood: &[u64], orchard: &[u64], fees: SwitchFees) -> [Projection; 2] {
-    let mixed = project(ironwood, orchard, fees);
-    if ironwood.is_empty() || orchard.is_empty() {
-        return [mixed, mixed];
+/// Reuse one pool's group sums and separate-switch projections across all
+/// pairings with the other pool. No input identities are needed here.
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+pub(super) struct PoolEstimate {
+    groups: Vec<u64>,
+    sdk: Projection,
+    fixed: Projection,
+}
+
+impl PoolEstimate {
+    pub(super) fn new(pool: ShieldedPool, amounts: impl Iterator<Item = u64>) -> Self {
+        let mut amounts: Vec<_> = amounts.collect();
+        amounts.sort_unstable_by(|a, b| b.cmp(a));
+        let groups: Vec<_> = amounts.chunks(N).map(|chunk| chunk.iter().sum()).collect();
+        let separate = |fees| match pool {
+            ShieldedPool::Ironwood => project_groups(&groups, &[], fees),
+            ShieldedPool::Orchard => project_groups(&[], &groups, fees),
+            ShieldedPool::Sapling => unreachable!("not a key switch pool"),
+        };
+        Self {
+            sdk: separate(SwitchFees::Sdk),
+            fixed: separate(SwitchFees::Fixed),
+            groups,
+        }
     }
-    let i = project(ironwood, &[], fees);
-    let o = project(&[], orchard, fees);
-    let separate = Projection {
-        switches: i.switches + o.switches,
-        net: i.net + o.net,
-    };
-    [mixed, separate]
 }
 
 pub(super) struct Estimates([Projection; 4]);
@@ -95,25 +117,43 @@ impl Estimates {
         orchard: &[ConsolidationCandidate],
         outputs: &[PlannedBatch],
     ) -> Self {
-        let values = |notes: &[ConsolidationCandidate], pool| {
-            let mut amounts: Vec<_> = notes
-                .iter()
-                .map(|n| n.value_zatoshi)
-                .chain(
+        let estimate = |notes: &[ConsolidationCandidate], pool| {
+            PoolEstimate::new(
+                pool,
+                notes.iter().map(|n| n.value_zatoshi).chain(
                     outputs
                         .iter()
                         .filter(|b| b.pool == pool)
                         .map(|b| b.plan.output_value_zatoshi),
-                )
-                .collect();
-            amounts.sort_unstable_by(|a, b| b.cmp(a));
-            amounts
+                ),
+            )
         };
-        let i = values(ironwood, ShieldedPool::Ironwood);
-        let o = values(orchard, ShieldedPool::Orchard);
-        let [sdk, sdk_separate] = pool_scenarios(&i, &o, SwitchFees::Sdk);
-        let [fixed, fixed_separate] = pool_scenarios(&i, &o, SwitchFees::Fixed);
-        Self([sdk, sdk_separate, fixed, fixed_separate])
+        let i = estimate(ironwood, ShieldedPool::Ironwood);
+        let o = estimate(orchard, ShieldedPool::Orchard);
+        Self::combine(&i, &o)
+    }
+
+    fn combine(i: &PoolEstimate, o: &PoolEstimate) -> Self {
+        let sdk = i.sdk.combined(o.sdk);
+        let fixed = i.fixed.combined(o.fixed);
+        if i.groups.is_empty() || o.groups.is_empty() {
+            return Self([sdk, sdk, fixed, fixed]);
+        }
+        Self([
+            project_groups(&i.groups, &o.groups, SwitchFees::Sdk),
+            sdk,
+            project_groups(&i.groups, &o.groups, SwitchFees::Fixed),
+            fixed,
+        ])
+    }
+
+    pub(super) fn improved_by(&self, i: &PoolEstimate, o: &PoolEstimate) -> bool {
+        // Independent switches (wallet-libraries PR 703) are mandatory.
+        // Rule out losing pairs before simulating mixed switches.
+        let [_, sdk, _, fixed] = self.0;
+        i.sdk.combined(o.sdk).improves_on(sdk)
+            && i.fixed.combined(o.fixed).improves_on(fixed)
+            && Self::combine(i, o).improves_on(self)
     }
 
     pub(super) fn can_reduce_switches(&self) -> bool {
@@ -124,13 +164,28 @@ impl Estimates {
         self.0
             .iter()
             .zip(&before.0)
-            .all(|(new, old)| new.switches > 0 && new.switches < old.switches && new.net >= old.net)
+            .all(|(new, old)| new.improves_on(*old))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn pool_scenarios(i: &[u64], o: &[u64], fees: SwitchFees) -> [Projection; 2] {
+        let ironwood = PoolEstimate::new(ShieldedPool::Ironwood, i.iter().copied());
+        let orchard = PoolEstimate::new(ShieldedPool::Orchard, o.iter().copied());
+        let Estimates([sdk, separate, fixed, fixed_separate]) =
+            Estimates::combine(&ironwood, &orchard);
+        match fees {
+            SwitchFees::Sdk => [sdk, separate],
+            SwitchFees::Fixed => [fixed, fixed_separate],
+        }
+    }
+
+    fn project(i: &[u64], o: &[u64], fees: SwitchFees) -> Projection {
+        pool_scenarios(i, o, fees)[0]
+    }
 
     #[test]
     fn both_fee_models_cover_every_switch_shape() {

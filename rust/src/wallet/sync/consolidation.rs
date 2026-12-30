@@ -3125,6 +3125,60 @@ mod tests {
         }
 
         #[test]
+        fn nu9_fallback_uses_values_before_limits_and_prefers_fewer_transactions() {
+            let network = activate_nu8();
+            // The rounded two-pool target fails. With 12 Orchard notes a
+            // single batch of six Ironwood inputs works despite unchanged
+            // group-based switch counts. With 14, the first valid two-batch
+            // target is beyond the old shortlist and needs no Orchard inputs.
+            for (orchard, ironwood, expected_inputs) in [
+                (vec![45_000; 12], 51_000, vec![6]),
+                (vec![50_000; 14], 150_000, vec![16, 2]),
+            ] {
+                let (_dir, path, account, _, _) = seed_regtest_wallet(
+                    &orchard,
+                    &[ironwood; 26],
+                    Some(HardwareSignerKind::Ledger),
+                );
+                let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
+                    .unwrap()
+                    .expect("a verified Ironwood-only alternative exists");
+                let inputs = expected_inputs.iter().sum::<u32>();
+                assert_eq!(tokens.len(), expected_inputs.len());
+                assert_eq!(status.batches_needed_count, tokens.len() as u32);
+                assert_eq!(status.notes_to_consolidate_count, inputs);
+                assert_eq!(
+                    status.estimated_total_fee_zatoshi,
+                    u64::from(inputs) * 1_000
+                );
+                assert_eq!(
+                    status.target_notes_max,
+                    orchard.len() as u32 + 26 - inputs + tokens.len() as u32
+                );
+                let db = open_wallet_db_for_read(&path, network).unwrap();
+                let id = parse_account_uuid(&account).unwrap();
+                let mut notes =
+                    query_authoritative_consolidation_notes(&db, &path, network, id).unwrap();
+                let approved = nu9_preparation::approved_batches(
+                    &db,
+                    &path,
+                    network,
+                    id,
+                    &mut notes,
+                    0,
+                    Some(status.target_notes_max),
+                    &tokens,
+                )
+                .unwrap();
+                assert_eq!(approved.len(), expected_inputs.len());
+                for (batch, expected) in approved.iter().zip(expected_inputs) {
+                    assert_eq!(batch.pool, ShieldedPool::Ironwood);
+                    assert_eq!(batch.plan.input_indices.len(), expected as usize);
+                }
+            }
+        }
+
+        #[test]
         fn nu9_skips_a_reduction_that_only_helps_mixed_switches() {
             let network = activate_nu8();
             // Even with ample funds, 11 + 11 becoming 10 + 11 still

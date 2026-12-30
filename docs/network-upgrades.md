@@ -365,10 +365,13 @@ and the net value switched must not decrease. With well-funded notes,
 reducing 11 Ironwood and 11 Orchard notes to 10 and 11 saves a mixed
 switch but still needs two separate switches, so Home skips the offer.
 
-If the preferred plan fails, Home tries up to 32 other plans with the same
-number of transactions. It considers fewer inputs first, breaking ties by
-lower fees. Each candidate must reduce the estimated switch count and pass
-the same four checks. For example, with 26 Ironwood notes of 31,000 zatoshis
+If the preferred plan fails, Home tries other pool splits and batch sizes
+starting at one transaction and stopping at the preferred transaction count.
+For a given count it prefers fewer inputs, then lower fees. It reuses each
+pool's estimates across candidates and checks the selected plan again with
+the actual inputs and outputs. All four checks still apply. Group counts
+alone cannot rule out a saving when fees affect which notes can switch.
+For example, with 26 Ironwood notes of 31,000 zatoshis
 each, combining seven leaves the first ten notes short of the fixed fee.
 Combining eight leaves 19 notes and passes all four checks. Signing uses
 only the reviewed plan and never searches for a replacement.
