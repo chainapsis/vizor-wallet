@@ -28,7 +28,7 @@ impl SwitchFees {
     }
 }
 
-#[derive(Default, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 struct Projection {
     switches: usize,
     net: u64,
@@ -69,7 +69,23 @@ fn project(mut ironwood: &[u64], mut orchard: &[u64], fees: SwitchFees) -> Proje
     }
 }
 
-pub(super) struct Estimates([Projection; 2]);
+// wallet-libraries PR 703 switches each pool independently. Run the same
+// selector on each pool alone so neither pool can subsidize the other's fee.
+fn pool_scenarios(ironwood: &[u64], orchard: &[u64], fees: SwitchFees) -> [Projection; 2] {
+    let mixed = project(ironwood, orchard, fees);
+    if ironwood.is_empty() || orchard.is_empty() {
+        return [mixed, mixed];
+    }
+    let i = project(ironwood, &[], fees);
+    let o = project(&[], orchard, fees);
+    let separate = Projection {
+        switches: i.switches + o.switches,
+        net: i.net + o.net,
+    };
+    [mixed, separate]
+}
+
+pub(super) struct Estimates([Projection; 4]);
 
 impl Estimates {
     /// Use only the untouched notes plus the exact change outputs of the
@@ -95,7 +111,9 @@ impl Estimates {
         };
         let i = values(ironwood, ShieldedPool::Ironwood);
         let o = values(orchard, ShieldedPool::Orchard);
-        Self([SwitchFees::Sdk, SwitchFees::Fixed].map(|fees| project(&i, &o, fees)))
+        let [sdk, sdk_separate] = pool_scenarios(&i, &o, SwitchFees::Sdk);
+        let [fixed, fixed_separate] = pool_scenarios(&i, &o, SwitchFees::Fixed);
+        Self([sdk, sdk_separate, fixed, fixed_separate])
     }
 
     pub(super) fn improves_on(&self, before: &Self) -> bool {
@@ -153,6 +171,33 @@ mod tests {
         // A second group exactly covering its incremental cost loses the tie.
         let tied = [[100_000; 10].as_slice(), &[72_000]].concat();
         assert_eq!(project(&tied, &[], Sdk).net, 880_000);
+    }
+
+    #[test]
+    fn separate_switches_pay_for_each_pool_from_its_own_notes() {
+        for (fees, mixed_fee, separate_fee) in [
+            (SwitchFees::Sdk, 188_000, 120_000 + 188_000),
+            (SwitchFees::Fixed, 500_000, 300_000 + 500_000),
+        ] {
+            let [mixed, separate] = pool_scenarios(&[1_000_000], &[1_000_000], fees);
+            assert_eq!(
+                mixed,
+                Projection {
+                    switches: 1,
+                    net: 2_000_000 - mixed_fee
+                }
+            );
+            assert_eq!(
+                separate,
+                Projection {
+                    switches: 2,
+                    net: 2_000_000 - separate_fee
+                }
+            );
+        }
+        let [mixed, separate] = pool_scenarios(&[290_000], &[280_000], SwitchFees::Fixed);
+        assert_eq!(mixed.net, 70_000);
+        assert_eq!(separate, Projection::default());
     }
 
     #[test]

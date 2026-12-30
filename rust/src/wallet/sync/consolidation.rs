@@ -3102,6 +3102,18 @@ mod tests {
         }
 
         #[test]
+        fn nu9_skips_a_reduction_that_only_helps_mixed_switches() {
+            let network = activate_nu8();
+            // Even with ample funds, 11 + 11 becoming 10 + 11 still
+            // needs one switch per pool if the pools are switched separately.
+            let notes = [1_000_000; 11];
+            let (_dir, path, account, _, _) = seed_regtest_wallet(&notes, &notes, None);
+            assert!(get_nu9_preparation_status(&path, network, &account)
+                .unwrap()
+                .is_none());
+        }
+
+        #[test]
         fn preparation_stops_if_a_migration_starts_or_scan_falls_behind() {
             use crate::wallet::sync::migration::{
                 create_or_resume_private_migration_draft, planned_transfer_schedule, PreparationTimingPolicy,

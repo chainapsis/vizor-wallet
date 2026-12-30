@@ -356,11 +356,17 @@ model budgets a fixed 0.003, 0.005 or 0.007 ZEC per switch for one, two or
 three proofs respectively, counting each Ironwood JoinSplit and each Orchard
 proof. An Orchard-only switch includes one Ironwood JoinSplit for its output.
 
-Under both fee models at least one switch must
-remain possible, the number of switches must decrease, and the net value
-switched must not decrease. Small tails may remain unswitched. These prices
-are internal scenarios only. Revisit the weights, selection, one-time keys
-and device limits when NU9 and hardware support are final.
+For each fee model we check both mixed switches and the
+[proposed separate switches](https://github.com/zakura-core/wallet-libraries/pull/703).
+In the latter case each pool pays its own fees. For all four comparisons,
+at least one switch must remain possible, the switch count must decrease,
+and the net value switched must not decrease. With well-funded notes,
+reducing 11 Ironwood and 11 Orchard notes to 10 and 11 saves a mixed
+switch but still needs two separate switches, so Home skips the offer.
+
+Small tails may remain unswitched. The review shows only the actual NU8
+consolidation fees. Revisit the estimates, selection, one-time keys and
+device limits when NU9 and hardware support are final.
 
 The review shows the original plan totals throughout signing. Each remaining
 batch is checked locally against the reviewed inputs and fees. Software signs
