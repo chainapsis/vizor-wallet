@@ -3027,6 +3027,8 @@ mod tests {
 
     #[cfg(feature = "bonsai-regtest")]
     mod nu9_preparation_tests {
+        mod continuation;
+
         use super::*;
         use crate::wallet::keys::HardwareSignerKind;
 

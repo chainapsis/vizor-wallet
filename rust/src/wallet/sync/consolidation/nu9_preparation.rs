@@ -1,9 +1,11 @@
 //! Optional NU8 preparation. The group sizes below are a planning heuristic
 //! for NU9, never consensus rules, transaction limits or a future fee quote.
+mod continuation;
 mod estimate;
 
 use super::*;
 use crate::wallet::keys::HardwareSignerKind;
+use continuation::{batch_id, History};
 use estimate::{Estimates, PoolEstimate};
 use sha2::{Digest, Sha256};
 
@@ -322,8 +324,7 @@ fn shapes(orchard: u32, ironwood: u32, target: Target) -> Vec<Shape> {
     plan
 }
 
-// Each token carries only a pool/count header and a digest. The header
-// lets execution reproduce a partial final batch after earlier inputs have
+// The shape reproduces a partial final batch even after earlier inputs have
 // been spent. Neither note IDs nor values need to leave the wallet.
 impl Shape {
     fn plan(&self, remaining: &[ConsolidationCandidate], marginal: u64) -> Option<SingleBatchPlan> {
@@ -345,8 +346,8 @@ impl Shape {
         ]
     }
 
-    fn read(token: &str) -> Result<Self, String> {
-        if token.len() != 68 {
+    fn read(token: &str, prior: usize) -> Result<Self, String> {
+        if token.len() != History::token_len(prior) {
             return Err(CHANGED.into());
         }
         let mut header = [0u8; 2];
@@ -433,8 +434,9 @@ impl<'a> Quote<'a> {
         &self,
         shapes: &[Shape],
         target: u32,
-        prior: u32,
+        mut history: History,
     ) -> Option<(Vec<PlannedBatch>, Vec<String>)> {
+        let prior = history.batches.len() as u32;
         // A continuation has already spent part of the original set. Its
         // remaining input/fee commitments must still match the reviewed plan.
         let mut orchard = self.orchard.clone();
@@ -443,7 +445,9 @@ impl<'a> Quote<'a> {
         let mut tokens = Vec::new();
         for (index, shape) in shapes.iter().enumerate() {
             let mut hash = Sha256::new();
-            hash.update(b"Vizor NU9 preparation v1");
+            hash.update(b"Vizor NU9 preparation v2");
+            let prefix = history.encode();
+            hash.update(&prefix);
             hash.update([self.network as u8]);
             hash.update(self.account.expose_uuid().as_bytes());
             for n in [
@@ -463,18 +467,27 @@ impl<'a> Quote<'a> {
             };
             let plan = shape.plan(remaining, self.marginal)?;
             hash.update(plan.fee_zatoshi.to_le_bytes());
-            hash.update(plan.output_value_zatoshi.to_le_bytes());
-            for &id in &plan.input_indices {
-                let note = source.get(id as usize)?;
-                hash.update(note.txid().as_ref());
-                hash.update(note.output_index().to_le_bytes());
-                hash.update(note.note().value().inner().to_le_bytes());
-            }
+            let inputs = plan
+                .input_indices
+                .iter()
+                .map(|&id| {
+                    let note = source.get(id as usize)?;
+                    Some((
+                        *note.txid().as_ref(),
+                        note.output_index(),
+                        note.note().value().inner(),
+                    ))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            let id = batch_id(shape.pool, inputs, plan.output_value_zatoshi);
+            hash.update(id);
             tokens.push(format!(
-                "{}{}",
+                "{}{}{}",
                 hex::encode(shape.header()),
-                hex::encode(hash.finalize())
+                hex::encode(hash.finalize()),
+                hex::encode(prefix)
             ));
+            history.batches.push(id);
             remove_spent_inputs(remaining, &plan);
             batches.push(PlannedBatch {
                 pool: shape.pool,
@@ -531,7 +544,7 @@ pub(crate) fn get_nu9_preparation_status(
     let preview = |target: Target, plan: &[Shape]| {
         let count = target.orchard + target.ironwood;
         quote
-            .materialize(plan, count, 0)
+            .materialize(plan, count, History::new(quote.spendable.anchor_height))
             .map(|(batches, tokens)| (count, batches, tokens))
     };
     let Some((target_notes_max, batches, tokens)) = preview(preferred, &plan).or_else(|| {
@@ -584,10 +597,13 @@ pub(super) fn approved_batches(
     }
     let shapes = approval
         .iter()
-        .map(|token| Shape::read(token))
+        .enumerate()
+        .map(|(i, token)| Shape::read(token, prior as usize + i))
         .collect::<Result<Vec<_>, _>>()?;
+    let history = History::read(&approval[0])?;
+    history.exclude_confirmed(db_path, account, spendable)?;
     let (batches, actual) = Quote::new(network, account, spendable)?
-        .materialize(&shapes, target, prior)
+        .materialize(&shapes, target, history)
         .ok_or(CHANGED)?;
     if actual != approval {
         return Err(CHANGED.into());

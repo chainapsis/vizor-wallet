@@ -381,7 +381,12 @@ consolidation fees. Revisit the estimates, selection, one-time keys and
 device limits when NU9 and hardware support are final.
 
 The review shows the original plan totals throughout signing. Each remaining
-batch is checked locally against the reviewed inputs and fees. Software signs
+batch is checked locally against the reviewed inputs and fees. If an earlier
+output becomes spendable between approvals, the wallet checks the transaction's
+recorded inputs, pool and output value against the earlier reviewed batches.
+Matching internal change stays out of selection and counts once toward the
+target. Other newly spendable deposits or change invalidate the plan. This
+uses only the wallet database and the in-memory approval tokens. Software signs
 sequentially, Keystone can sign several transactions per QR request, and
 Ledger and Vizor Vault approve one transaction at a time. The normal Send
 flow retains its separate payment-based trigger and target.
