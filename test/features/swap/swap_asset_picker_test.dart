@@ -500,4 +500,28 @@ void main() {
     expect(row(exchange), findsOneWidget);
     expect(row(evm), findsNothing);
   });
+
+  testWidgets('both steps find a network by its ticker', (tester) async {
+    final groups = groupSwapAssets(assets);
+    await pump(tester);
+    await tester.tap(group('USDC'));
+    await tester.pumpAndSettle();
+    for (final (query, chain) in [
+      ('bsc', 'bsc'),
+      ('bs', 'bsc'),
+      ('avax', 'avax'),
+      ('xlayer', 'xlayer'),
+    ]) {
+      final found = searchSwapAssetGroups(
+        groups,
+        'usdc $query',
+      ).firstWhere((group) => group.symbol == 'USDC');
+      expect(found.routes, [route('USDC', chain)], reason: query);
+
+      await tester.enterText(field, query);
+      await tester.pumpAndSettle();
+      expect(row(route('USDC', chain)), findsOneWidget, reason: query);
+      expect(row(route('USDC', 'eth')), findsNothing, reason: query);
+    }
+  });
 }

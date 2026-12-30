@@ -63,8 +63,7 @@ List<SwapAssetGroup> searchSwapAssetGroups(
           (word) =>
               asset.symbol.toLowerCase().contains(word) ||
               asset.displayName.toLowerCase().contains(word) ||
-              asset.chainSearchText.toLowerCase().contains(word) ||
-              asset.chainTicker.toLowerCase() == word,
+              asset.chainMatches(word),
         ))
           asset,
     ];
@@ -557,16 +556,11 @@ class _NetworkStepState extends State<_NetworkStep> {
     final query = _query.text.trim().toLowerCase();
     // The current network, then the one used last: most people keep one
     // network per token.
-    final routes =
-        {
-              if (group.routes.contains(widget.current)) widget.current,
-              ?widget.recent,
-              ...group.routes,
-            }
-            .where(
-              (asset) => asset.chainSearchText.toLowerCase().contains(query),
-            )
-            .toList();
+    final routes = {
+      if (group.routes.contains(widget.current)) widget.current,
+      ?widget.recent,
+      ...group.routes,
+    }.where((asset) => asset.chainMatches(query)).toList();
     final chains = <String, int>{};
     for (final asset in group.routes) {
       chains.update(asset.chainLabel, (n) => n + 1, ifAbsent: () => 1);

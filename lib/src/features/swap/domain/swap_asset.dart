@@ -151,13 +151,16 @@ class SwapAsset {
   final String? assetId;
   final String? _railLabel;
 
-  /// What a search for this asset's network looks in: the shown name and the
-  /// others that people know it by.
-  String get chainSearchText => switch ((chainTicker, chainLabel)) {
-    ('hypercore', _hyperEvm) => '$chainLabel Hyperliquid',
-    ('hypercore', _) => '$chainLabel HyperCore',
-    _ => chainLabel,
-  };
+  /// Whether a search for [query], in lower case, means this asset's network:
+  /// part of its name, or the start of its ticker, as `bsc` for BNB Smart
+  /// Chain.
+  bool chainMatches(String query) {
+    // HyperEVM only borrows the exchange's ticker, but is part of Hyperliquid.
+    final evm = chainLabel == _hyperEvm;
+    final name = evm ? '$chainLabel Hyperliquid' : chainLabel;
+    return name.toLowerCase().contains(query) ||
+        (!evm && chainTicker.startsWith(query));
+  }
 
   String get railLabel => _railLabel ?? '$chainLabel $symbol';
 
