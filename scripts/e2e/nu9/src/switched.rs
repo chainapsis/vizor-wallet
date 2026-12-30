@@ -9,7 +9,7 @@ use zcash_keys::address::UnifiedAddress;
 use zcash_protocol::{ShieldedPool, consensus::NetworkType, value::Zatoshis};
 
 /// What a payment that spends up to two notes costs. The proposal's own fee is checked on chain.
-const PAYMENT_FEE: u64 = 64_000;
+pub const PAYMENT_FEE: u64 = 64_000;
 
 pub fn route(flow: &str) -> Option<(&'static str, u32)> {
     match flow {

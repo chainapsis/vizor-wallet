@@ -1,4 +1,4 @@
-"""Run seven transfers with one reserved all-pools wallet on the shared NU9 fork.
+"""Run ordinary and hybrid transfers with one reserved all-pools wallet on the shared NU9 fork.
 
 Read the test phrase from stdin. Save public receipts to results.json before
 authorizing each broadcast. Reopening a run verifies signed IDs without resending.
@@ -20,7 +20,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from invariants import FLOWS, PARENTS, complete, expected
+from invariants import FLOWS, HYBRID, PARENTS, complete, expected
 from report import render, verdict
 
 HERE = Path(__file__).resolve().parent
@@ -119,7 +119,7 @@ def explorer(receipt, checks):
         try:
             return check_explorer(
                 page_text(f"{EXPLORER}/tx/{receipt['id']}"),
-                page_text(f"{EXPLORER}/block/{receipt['height']}"),
+                page_text(f"{EXPLORER}/block/{receipt['hash']}"),
                 receipt,
                 checks,
             )
@@ -173,6 +173,37 @@ def request_for(run, flow, words):
     }
 
 
+def check_inventories(rows, flow, scans):
+    """Reconstruct both wallets independently of the scanner, using signed amounts."""
+    sender, recipient = {}, {}
+    for ordinary in ("SpendOrchard", "SpendIronwood"):
+        payment = rows[ordinary]["signed"]
+        sender[payment["id"]] = payment["outputs"][1]
+
+    def matches(scan, notes):
+        # One output per wallet per transaction. Sorting preserves duplicates.
+        return sorted((txid, amount) for txid, _, amount in scan) == sorted(
+            notes.items()
+        )
+
+    for name in HYBRID:
+        signed = rows[name]["signed"]
+        parent = rows[PARENTS[name]]["signed"]["id"]
+        if name == flow:
+            before, incoming, after, received = scans
+            if not matches(before, sender) or not matches(incoming, recipient):
+                return False
+        if sender.pop(parent) != signed["input"]:
+            return False
+        payment, change = signed["outputs"]
+        sender[signed["id"]] = change
+        recipient[signed["id"]] = payment
+        if name == flow:
+            return matches(after, sender) and matches(received, recipient)
+        sender, recipient = recipient, sender
+    return False
+
+
 def drive(directory, run, flow, words):
     request = request_for(run, flow, words)
     row = run["rows"].setdefault(flow, {})
@@ -196,6 +227,16 @@ def drive(directory, run, flow, words):
                     if key not in expected(flow) or type(event["passed"]) is not bool:
                         raise RuntimeError("Invalid invariant result")
                     row["checks"][key] = event["passed"]
+                    continue
+                if "inventories" in event:
+                    scans = event["inventories"]
+                    matched = check_inventories(run["rows"], flow, scans)
+                    row["checks"]["inventory"] = matched
+                    if not matched:
+                        raise RuntimeError(
+                            "Recovered notes differ from the signed payment history"
+                        )
+                    row["balances"] = [sum(note[2] for note in scan) for scan in scans]
                     continue
                 if "signed" in event:
                     signed = event["signed"]

@@ -4,9 +4,13 @@ import re
 from html import escape
 from pathlib import Path
 
-from invariants import FLOWS, FUNDS, PARENTS, complete, expected
+from invariants import FLOWS, FUNDS, HYBRID, PARENTS, complete, expected
 
 RULES = {
+    **{
+        flow: "Restore both software wallets from their test phrases, verify the mined payment and recover the recipient note and sender change using hybrid decryption."
+        for flow in HYBRID
+    },
     "SpendOrchard": "Spend the Ironwood note received from the Orchard key switch. Recover the payment in a fresh account and the change in the sender.",
     "SpendIronwood": "Spend the note received from the Ironwood key switch. Recover the payment in a different fresh account and the change in the sender.",
     "Sapling": "Both original Sapling notes pay the expected PQ transparent receiver, less the fee.",
@@ -99,13 +103,20 @@ def flow_row(index, flow, row):
             f"<dt>Outputs</dt><dd>{outputs}</dd></dl>"
         )
         details = f"<p>Transaction {transaction_link(signed['id'])}</p>"
+    if row.get("balances"):
+        sender, peer, after, received = row["balances"]
+        amounts += (
+            f"<p>Recovered Ironwood balances in zatoshis</p>"
+            f"<dl><dt>Sender</dt><dd>{sender:,} → {after:,}</dd>"
+            f"<dt>Recipient</dt><dd>{peer:,} → {received:,}</dd></dl>"
+        )
     if flow in PARENTS:
         parent = PARENTS[flow]
         details += f'<p>Spends <a href="#{parent}">{FLOWS[parent]}</a></p>'
     if mined:
         height = int(mined["height"])
         details += (
-            f'<p>Block <a href="{LAB}/block/{height}">{number(height)} ↗</a>'
+            f'<p>Block <a href="{LAB}/block/{escape(mined["hash"])}">{number(height)} ↗</a>'
             f" · {number(mined['bytes'])} bytes</p>"
             f"<code>{escape(mined['hash'])}</code>"
         )
@@ -186,7 +197,9 @@ or restores the recipient notes from a fresh database. The node check compares t
 same block hash at the mined height with the devnet status feed. ZecBlock must display
 the exact confirmed transaction, height and canonical block hash.</p>
 <p>This run covers software wallet operations. It does not exercise Flutter screens or a hardware device.
-The two post-switch payments each spend the note from a single key switch.
+The first hybrid payment uses change from the ordinary Ironwood payment. The wallets then alternate,
+spending each newly received hybrid note after a fresh mnemonic restore. The last payment also tests
+SQLite restart, out-of-order sync and local rewind using copies of live blocks.
 This run does not exercise rejected spends, reorganizations, private PIR recovery, global pool balances
 or explorer fee and size decoding. The links can change after a shared devnet reset. The block hashes above identify this run.</p>
 <h2>Deployed revisions at start</h2><ul>{builds}</ul>
