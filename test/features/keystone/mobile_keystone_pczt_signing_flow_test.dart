@@ -11,6 +11,8 @@ import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart'
+    show ApiWalletError, ApiWalletErrorCode;
 import 'package:zcash_wallet/src/services/qr_scanner.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
@@ -386,6 +388,52 @@ void main() {
     expect(find.text('Try again with Keystone'), findsOneWidget);
     expect(find.text(longDescription), findsNothing);
   });
+
+  testWidgets(
+    'retry prepares the same Keystone request after a temporary failure',
+    (tester) async {
+      var attempts = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            home: AppTheme(
+              data: AppThemeData.light,
+              child: MobileKeystonePcztSigningFlow(
+                title: 'Confirm transaction',
+                description: 'Scan with Keystone.',
+                keyPrefix: 'retry_keystone',
+                preparePczt: (_, _) async {
+                  if (++attempts == 1) {
+                    throw const ApiWalletError(
+                      code: ApiWalletErrorCode.retryAfterRecovery,
+                      message: 'offline',
+                    );
+                  }
+                  return MobileKeystonePcztSigningPayload(
+                    urParts: const ['ur:zcash-pczt/test'],
+                    pcztWithProofs: Future.value(const [1, 2, 3]),
+                  );
+                },
+                onSigned: (_, _, _, _) async {},
+                friendlyError: (_) => 'Offline',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Retry'));
+      await tester.pump();
+      await tester.pump();
+      expect(attempts, 2);
+      expect(find.text('Retry'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('retry_keystone_qr_stage')),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('positions scanner controls to the Figma Step 2 frame', (
     tester,

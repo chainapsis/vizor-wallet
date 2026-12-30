@@ -759,7 +759,7 @@ class _FakeLedgerSignedOperationService
   Future<List<LedgerSignedOperationMetadata>> list() async => const [];
 
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -780,6 +780,7 @@ class _FakeLedgerSignedOperationService
       failCheckpointOnce = false;
       throw StateError('Temporary checkpoint failure');
     }
+    return null;
   }
 
   @override

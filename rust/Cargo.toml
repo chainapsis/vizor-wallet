@@ -10,8 +10,8 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 doctest = false
 
 [dependencies]
-vizor-vault-core = { path = "vendor/vault/crates/vizor-vault-core" }
-vizor-vault-protocol = { path = "vendor/vault/crates/vizor-vault-protocol" }
+vizor-vault-core = { git = "https://github.com/chainapsis/vizor-vault.git", rev = "e97868ad17393bc47cd06e9432d05b66a5a9beb6" }
+vizor-vault-protocol = { git = "https://github.com/chainapsis/vizor-vault.git", rev = "e97868ad17393bc47cd06e9432d05b66a5a9beb6" }
 postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
 blake2s_simd = { version = "1", optional = true }
 polyval = { version = "=0.6.2", features = ["zeroize"] }
@@ -168,7 +168,7 @@ features = ["orchard", "transparent-inputs", "unstable", "serde"]
 
 [dependencies.zcash_voting]
 git = "https://github.com/valargroup/zcash_voting.git"
-rev = "38cb3cbfe658036d72224974d2f22462561b085b"
+tag = "v5.5.2-rc.11"
 
 [dependencies.orchard]
 package = "zakura-orchard"
@@ -220,7 +220,7 @@ security-framework = { version = "3.7", features = ["OSX_10_15"] }
 hidapi = { version = "2.6.1", default-features = false, features = ["linux-static-hidraw"] }
 
 [dev-dependencies]
-vizor-vault-store = { path = "vendor/vault-host/crates/vizor-vault-store", features = ["test-authorization"] }
+vizor-vault-store = { git = "https://github.com/chainapsis/vizor-vault.git", rev = "e97868ad17393bc47cd06e9432d05b66a5a9beb6", features = ["test-authorization"] }
 # Structural checks are test-only and never linked into the wallet.
 vizor-rust-bridge-guard = { path = "../tools/rust-bridge-guard" }
 hyper = { version = "1", features = ["server", "http2"] }
@@ -254,7 +254,7 @@ features = ["test-dependencies"]
 
 [dev-dependencies.zcash_voting]
 git = "https://github.com/valargroup/zcash_voting.git"
-rev = "38cb3cbfe658036d72224974d2f22462561b085b"
+tag = "v5.5.2-rc.11"
 features = ["test-fixtures"]
 
 # Real adapter batches for the coordinator's fixture source, the fake txid
@@ -278,7 +278,7 @@ version = "=0.1.0-rc.8"
 
 [dev-dependencies.vote-commitment-tree]
 git = "https://github.com/valargroup/zcash_voting.git"
-rev = "38cb3cbfe658036d72224974d2f22462561b085b"
+tag = "v5.5.2-rc.11"
 default-features = false
 features = ["zakura"]
 

@@ -38,6 +38,7 @@ import '../../support/full_text_expectations.dart';
 import '../../support/widget_test_viewport.dart';
 import '../../support/app_test_fonts.dart';
 import '../../support/test_l10n.dart';
+import '../swap/support/static_near_intents_swap_provider.dart';
 
 const _accountState = AccountState(
   accounts: [
@@ -72,6 +73,7 @@ Widget _app({
   SyncState? syncState,
   bool oneTimeZecAddress = false,
   bool privacyMode = false,
+  SwapProvider swapProvider = const StaticNearIntentsSwapProvider(),
 }) {
   return ProviderScope(
     overrides: [
@@ -83,6 +85,8 @@ Widget _app({
       nearIntentsServiceStatusProvider.overrideWith(
         () => FixtureServiceStatusNotifier(serviceStatus),
       ),
+      if (!usePreparedComposer)
+        swapIntentProvider.overrideWithValue(swapProvider),
       if (usePreparedComposer)
         swapStateProvider.overrideWith(_PreparedPayNotifier.new),
       syncProvider.overrideWith(
@@ -108,6 +112,18 @@ Widget _app({
       ),
     ),
   );
+}
+
+class _FailingPricesSwapProvider extends StaticNearIntentsSwapProvider {
+  var failing = true;
+
+  @override
+  Future<SwapPricingSnapshot> loadPricingSnapshot({
+    bool forceRefresh = false,
+  }) async {
+    if (failing) throw StateError('token list failed');
+    return super.loadPricingSnapshot(forceRefresh: forceRefresh);
+  }
 }
 
 class _PreparedPayNotifier extends SwapNotifier {
@@ -539,6 +555,31 @@ void main() {
       );
     },
   );
+
+  testWidgets('a failed price load offers Retry and shows no estimate', (
+    tester,
+  ) async {
+    await _setMobileViewport(tester, const Size(393, 852));
+    final provider = _FailingPricesSwapProvider();
+    await tester.pumpWidget(_app(swapProvider: provider));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('mobile_pay_amount_input')),
+      '25',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('--'), findsOneWidget);
+    expect(find.text(r'$--'), findsOneWidget);
+    expect(find.textContaining('Prices could not be loaded'), findsOneWidget);
+
+    provider.failing = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Prices could not be loaded'), findsNothing);
+    expect(find.text('--'), findsNothing);
+    expect(find.text('Continue'), findsOneWidget);
+  });
 
   testWidgets('privacy mode masks the Ironwood balance in a private '
       'payment shortfall', (tester) async {

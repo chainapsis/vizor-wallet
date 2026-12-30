@@ -260,6 +260,14 @@ class VaultSignedReview extends SendReviewArgs {
          memo: review.memo,
          fundingPool: review.fundingPool,
          flowKind: review.flowKind,
+         consolidationTargetNotesMax: review.consolidationTargetNotesMax,
+         consolidationRemainingSpendable:
+             review.consolidationRemainingSpendable,
+         consolidationPriorPendingOutputsCount:
+             review.consolidationPriorPendingOutputsCount,
+         consolidationNeedsMoreBatches: review.consolidationNeedsMoreBatches,
+         consolidationNeedsMoreAfterConfirmation:
+             review.consolidationNeedsMoreAfterConfirmation,
          isPaymentRequest: review.isPaymentRequest,
          requestedBy: review.requestedBy,
          requestedAmountZatoshi: review.requestedAmountZatoshi,
@@ -306,8 +314,9 @@ SignerCapability? sendCapability({
   }
 
   return switch (flowKind) {
-    SendFlowKind.consolidation => null,
-    SendFlowKind.poolMigration =>
+    // Internal transfers have no Send funding selection. Rust builds the
+    // consolidation from the approved notes, with only an internal output.
+    SendFlowKind.consolidation || SendFlowKind.poolMigration =>
       addressType == 'unified' &&
               fundingPool == null &&
               !requiresTransparentInputs
@@ -442,10 +451,12 @@ class LedgerBroadcastArgs {
   const LedgerBroadcastArgs({
     required this.reviewArgs,
     required this.operationId,
+    this.checkpointTxids,
   });
 
   final SendReviewArgs reviewArgs;
   final String operationId;
+  final String? checkpointTxids;
 }
 
 class SendStatusRoutePayloadNotifier extends Notifier<Object?> {
@@ -999,21 +1010,62 @@ bool sendNeedsWalletSync(String raw) {
 bool isSendShortfall(String lower) =>
     lower.contains('insufficient') || lower.contains('not enough');
 
+/// Keep both presentations of a balance-derived limit so even a retained
+/// error or toast can switch when the user hides or reveals amounts.
+class SendErrorMessage {
+  SendErrorMessage(this.visible, {this.hidden});
+
+  factory SendErrorMessage.proposal(
+    AppLocalizations l10n,
+    Object error, {
+    SendFlowKind flowKind = SendFlowKind.send,
+    bool fromVault = false,
+  }) {
+    final limit = quantumSafeSignerLimit(error);
+    if (limit != null) {
+      String message(bool hidden) => quantumSafeSignerLimitMessage(
+        l10n,
+        limit,
+        privacyModeEnabled: hidden,
+      );
+      return SendErrorMessage(message(false), hidden: message(true));
+    }
+    return SendErrorMessage(
+      _otherProposalError(
+        l10n,
+        error,
+        flowKind: flowKind,
+        fromVault: fromVault,
+      ),
+    );
+  }
+
+  final String visible;
+  final String? hidden;
+
+  String text({required bool privacyModeEnabled}) =>
+      privacyModeEnabled ? hidden ?? visible : visible;
+}
+
 String friendlyProposeSendError(
   AppLocalizations l10n,
   Object error, {
   SendFlowKind flowKind = SendFlowKind.send,
   required bool privacyModeEnabled,
   bool fromVault = false,
+}) => SendErrorMessage.proposal(
+  l10n,
+  error,
+  flowKind: flowKind,
+  fromVault: fromVault,
+).text(privacyModeEnabled: privacyModeEnabled);
+
+String _otherProposalError(
+  AppLocalizations l10n,
+  Object error, {
+  required SendFlowKind flowKind,
+  required bool fromVault,
 }) {
-  final signerLimit = quantumSafeSignerLimit(error);
-  if (signerLimit != null) {
-    return quantumSafeSignerLimitMessage(
-      l10n,
-      signerLimit,
-      privacyModeEnabled: privacyModeEnabled,
-    );
-  }
   final raw = error.toString();
   final txLimit = parseTxLimitExceededError(raw);
   if (txLimit != null) {
@@ -1364,6 +1416,21 @@ Future<SendBroadcastOutcome> runSendBroadcast({
   try {
     return await ref.read(ledgerOperationLifecycleProvider).run(execute);
   } catch (error) {
+    // A lock/reset may stop the lifecycle from taking a lease after device
+    // approval. Its saved operation can still be sent by outbox recovery.
+    if (args.flowKind == SendFlowKind.consolidation) {
+      await retainSendProposalLockUntilExpiry(
+        proposalId: args.proposalId,
+        sendFlowId: args.sendFlowId,
+        logContext:
+            'SendBroadcast(ledger-consolidation)', // l10n-ignore: diagnostic label
+      );
+      return SendBroadcastOutcome(
+        phase: SendBroadcastPhase.pendingBroadcast,
+        proposalConsumed: true,
+        statusMessage: l10n.sendBroadcastLocalRetry,
+      );
+    }
     return SendBroadcastOutcome(
       phase: SendBroadcastPhase.failed,
       proposalConsumed: true,
@@ -1398,6 +1465,9 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
   var ledgerStarted = false;
   var ledgerReviewing = false;
   var ledgerBonsai = false;
+  final ledgerOperations = ledger == null
+      ? null
+      : ref.read(ledgerSignedOperationServiceProvider);
   final owner = ref.context;
   LinuxSecretOperationGuard? secretGuard;
   final syncNotifier = ref.read(syncProvider.notifier);
@@ -1577,6 +1647,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       args.proposalAccountUuid,
     );
 
+    final uncertainConsolidation = args.flowKind == SendFlowKind.consolidation
+        ? ref
+              .read(pendingActivityEvidenceProvider.notifier)
+              .uncertainSubmissionObserver(args.proposalAccountUuid)
+        : null;
     late final String txids;
     late final bool broadcastComplete;
     late final bool broadcastExpired;
@@ -1634,6 +1709,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       vaultSubmitting = false;
       proposalReleased = true;
       txids = result.txids;
+      if (result.status == 'broadcast_unknown' &&
+          result.broadcastFailureKind != 'rejected' &&
+          result.totalCount == 1) {
+        uncertainConsolidation?.call(_firstTxid(txids) ?? '');
+      }
       broadcastComplete = result.status == 'broadcasted';
       broadcastExpired = result.status == 'expired';
       paymentTxid = _paymentTxid(txids, result.totalCount);
@@ -1665,38 +1745,15 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       }
       proposalConsumed = true;
       if (ledger != null) {
-        late final LedgerSignedOperationBroadcastResult result;
-        try {
-          result = await ref
-              .read(ledgerSignedOperationServiceProvider)
-              .broadcast(
-                operationId: ledger.operationId,
-                spendParamsPath: args.needsSaplingParams
-                    ? saplingParams.spendPath
-                    : null,
-                outputParamsPath: args.needsSaplingParams
-                    ? saplingParams.outputPath
-                    : null,
-              );
-        } catch (error) {
-          if (isTerminalLedgerSignedOperationError(error)) {
-            await discardSendProposal(
-              proposalId: args.proposalId,
-              sendFlowId: args.sendFlowId,
-              logContext: 'SendBroadcast(ledger-terminal)',
-              syncNotifier: syncNotifier,
-              accountUuid: args.proposalAccountUuid,
-            );
-          } else {
-            await retainSendProposalLockUntilExpiry(
-              proposalId: args.proposalId,
-              sendFlowId: args.sendFlowId,
-              logContext: 'SendBroadcast(ledger-retryable)',
-            );
-          }
-          proposalReleased = true;
-          rethrow;
-        }
+        final result = await ledgerOperations!.broadcast(
+          operationId: ledger.operationId,
+          spendParamsPath: args.needsSaplingParams
+              ? saplingParams.spendPath
+              : null,
+          outputParamsPath: args.needsSaplingParams
+              ? saplingParams.outputPath
+              : null,
+        );
         if (result.status == 'broadcast_unknown' ||
             result.status == 'broadcasted_storage_failed') {
           await retainSendProposalLockUntilExpiry(
@@ -1715,6 +1772,9 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         }
         proposalReleased = true;
         txids = result.txid;
+        if (result.status == 'broadcast_unknown') {
+          uncertainConsolidation?.call(result.txid);
+        }
         broadcastComplete = result.status == 'broadcasted';
         broadcastExpired = result.status == 'expired';
         paymentTxid = _paymentTxid(txids, args.usesTexFlow ? 2 : 1);
@@ -2147,7 +2207,56 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                 fromVault: args.fromVault,
               );
     if (canRetryBroadcast) return await retainedForRetry(message);
-    if (await abortRequested()) return aborted();
+    // A terminal refusal has deleted the outbox entry. Release its proposal
+    // even when the receipt was closed while the call was in flight.
+    final terminalLedger =
+        ledger != null && isTerminalLedgerSignedOperationError(e);
+    if (!terminalLedger && await abortRequested()) return aborted();
+    // The Ledger checkpoint predates endpoint selection. Even a failure
+    // before the native broadcast can leave recovery responsible for sending.
+    if (ledger != null && !proposalReleased && !terminalLedger) {
+      await retainSendProposalLockUntilExpiry(
+        proposalId: args.proposalId,
+        sendFlowId: args.sendFlowId,
+        logContext: 'SendBroadcast(ledger-retryable)',
+      );
+      proposalReleased = true;
+      // A signed checkpoint survives endpoint and outbox read failures.
+      // Use its validated IDs even if recovery already consumed the row.
+      var ids = ledger.checkpointTxids;
+      if (ids == null || ids.isEmpty) {
+        // Older checkpoints may not have returned IDs. Retry a transient
+        // read once without ever repeating the broadcast or signing request.
+        for (var attempt = 0; attempt < 2; attempt++) {
+          try {
+            final operations = await ledgerOperations!.list();
+            ids = operations
+                .where(
+                  (op) =>
+                      op.operationId == ledger.operationId &&
+                      op.accountUuid == args.proposalAccountUuid &&
+                      op.kind == LedgerSignedOperationKind.send &&
+                      op.state == 'signed_pending_broadcast',
+                )
+                .firstOrNull
+                ?.txid;
+            break;
+          } catch (error) {
+            log('SendBroadcast: Ledger outbox lookup failed: $error');
+          }
+        }
+      }
+      final signedIds = ids ?? '';
+      final recipient = _paymentTxid(signedIds, args.usesTexFlow ? 2 : 1);
+      return SendBroadcastOutcome(
+        phase: SendBroadcastPhase.pendingBroadcast,
+        proposalConsumed: true,
+        txid: _firstTxid(signedIds),
+        paymentTxid: recipient,
+        activityTxid: recipient,
+        statusMessage: l10n.sendBroadcastLocalRetry,
+      );
+    }
     if (!proposalReleased) {
       proposalConsumed = await discardSendProposal(
         payment: vault?.payment,

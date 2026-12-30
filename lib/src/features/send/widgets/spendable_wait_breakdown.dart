@@ -27,8 +27,21 @@ String? spendableWaitLine(
   WidgetRef ref,
   SpendableWait? spendableWait,
 ) {
-  final wait = spendableWait?.wait;
-  if (spendableWait == null || wait == null) return null;
+  if (spendableWait == null) return null;
+  final wait = spendableWait.wait;
+  if (wait == null) {
+    if (!spendableWait.hasReserved) return null;
+    final amount = hideAmountIfPrivacyMode(
+      ZecAmount.fromZatoshi(spendableWait.reserved)
+          .compactBalancePretty(
+            minFractionDigits: 0,
+            denomStyle: ZecDenomStyle.upper,
+          )
+          .toString(),
+      privacyModeEnabled: ref.watch(privacyModeProvider),
+    );
+    return context.l10n.sendWaitingReserved(amount);
+  }
   final amount = hideAmountIfPrivacyMode(
     ZecAmount.fromZatoshi(spendableWait.waiting)
         .compactBalancePretty(
@@ -93,7 +106,9 @@ class FundingWait {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   AppIcon(
-                    AppIcons.time,
+                    wait.wait == null && wait.hasReserved
+                        ? AppIcons.lock
+                        : AppIcons.time,
                     size: 16,
                     color: context.colors.icon.accent,
                   ),
@@ -188,18 +203,31 @@ class SpendableWaitBreakdown extends StatelessWidget {
       if (wait.changeWaiting > BigInt.zero)
         (
           key: 'change',
+          icon: AppIcons.time,
           label: l10n.sendAvailableChangeRow,
-          wait: wait.changeWait!,
-          amount: wait.changeWaiting,
+          detail: availableInLabel(l10n, wait.changeWait!),
+          amount: _waitingAmount(wait.changeWaiting, added: true),
         ),
       if (wait.receivedWaiting > BigInt.zero)
         (
           key: 'received',
+          icon: AppIcons.time,
           label: l10n.sendAvailableReceivedRow,
-          wait: wait.receivedWait!,
-          amount: wait.receivedWaiting,
+          detail: availableInLabel(l10n, wait.receivedWait!),
+          amount: _waitingAmount(wait.receivedWaiting, added: true),
+        ),
+      if (wait.hasReserved)
+        (
+          key: 'reserved',
+          icon: AppIcons.lock,
+          label: l10n.sendAvailableReservedRow,
+          detail: l10n.sendAvailableReservedDetail,
+          amount: _waitingAmount(wait.reserved),
         ),
     ];
+    final footnote = wait.waiting == BigInt.zero && wait.hasReserved
+        ? l10n.sendAvailableReservedFootnote
+        : l10n.sendAvailableFootnote;
     // The popover has room only for the small type; the sheet follows the
     // mobile standards (16px text, the shared card and hairline).
     final detailStyle =
@@ -217,7 +245,7 @@ class SpendableWaitBreakdown extends StatelessWidget {
             child: Row(
               children: [
                 AppIcon(
-                  AppIcons.time,
+                  row.icon,
                   size: compact ? 18 : 20,
                   color: compact ? colors.icon.muted : colors.icon.accent,
                 ),
@@ -232,16 +260,13 @@ class SpendableWaitBreakdown extends StatelessWidget {
                           color: colors.text.primary,
                         ),
                       ),
-                      Text(
-                        availableInLabel(l10n, row.wait),
-                        style: detailStyle,
-                      ),
+                      Text(row.detail, style: detailStyle),
                     ],
                   ),
                 ),
                 const SizedBox(width: AppSpacing.xs),
                 Text(
-                  _waitingAmount(row.amount, added: true),
+                  row.amount,
                   style: AppTypography.bodyMedium.copyWith(
                     color: colors.text.primary,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -364,7 +389,7 @@ class SpendableWaitBreakdown extends StatelessWidget {
         SizedBox(height: compact ? AppSpacing.xs : AppSpacing.s),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
-          child: Text(l10n.sendAvailableFootnote, style: detailStyle),
+          child: Text(footnote, style: detailStyle),
         ),
       ],
     );
@@ -572,6 +597,10 @@ class _SendSpendableWaitButtonState
   Widget build(BuildContext context) {
     final colors = context.colors;
     final open = _entry != null;
+    final wait = ref.watch(waitForFunding(widget.accountUuid, widget.funding));
+    final icon = (wait != null && wait.wait == null && wait.hasReserved)
+        ? AppIcons.lock
+        : AppIcons.time;
     return CompositedTransformTarget(
       link: _layerLink,
       child: Semantics(
@@ -590,7 +619,7 @@ class _SendSpendableWaitButtonState
               child: Center(
                 child: ExcludeSemantics(
                   child: AppIcon(
-                    AppIcons.time,
+                    icon,
                     size: SendSpendableWaitButton._iconSize,
                     color: open ? colors.icon.accent : colors.icon.regular,
                   ),

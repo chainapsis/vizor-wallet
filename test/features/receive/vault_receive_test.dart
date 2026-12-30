@@ -225,6 +225,18 @@ void main() {
     expect(find.byType(ReceiveAddressLine), findsNothing);
   }
 
+  // Desktop actions hug their labels at one center; mobile fills the slot.
+  void expectCopyInSlot(WidgetTester tester, Rect slot) {
+    final rect = tester.getRect(copy);
+    if (mobile) {
+      expect(rect, slot);
+      return;
+    }
+    expect(rect.center, offsetMoreOrLessEquals(slot.center, epsilon: 0.1));
+    expect(rect.height, slot.height);
+    expect(rect.width, lessThan(slot.width));
+  }
+
   Future<void> openCamera(WidgetTester tester) async {
     await tester.ensureVisible(open);
     await _settle(tester);
@@ -233,7 +245,7 @@ void main() {
   }
 
   for (final compact in [false, true]) {
-    testWidgets('Share becomes Copy in the same slot, compact=$compact', (
+    testWidgets('Share becomes Copy in the same place, compact=$compact', (
       tester,
     ) async {
       final boundary = await _pumpReceive(tester, compact: compact);
@@ -271,7 +283,7 @@ void main() {
       await _settle(tester);
       expect(scan, findsNothing);
       expect(copy.hitTestable(), findsOneWidget);
-      expect(tester.getRect(copy), slot);
+      expectCopyInSlot(tester, slot);
       expect(tester.widget<AppButton>(options).onPressed, isNotNull);
       expect(
         tester
@@ -304,6 +316,30 @@ void main() {
       expect(accountLabel('Account b'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+  }
+
+  if (!mobile) {
+    for (final language in ['ko', 'zh']) {
+      testWidgets('$language Share and Copy share the minimum width', (
+        tester,
+      ) async {
+        await _pumpReceive(tester, language: language);
+        final scan = find.byKey(
+          const ValueKey('receive_quantum_safe_vault_key_scan'),
+        );
+        final share = tester.getRect(scan);
+        expect(share.size, const Size(140, 36));
+        final container = ProviderScope.containerOf(
+          tester.element(scan),
+          listen: false,
+        );
+        (container.read(bonsaiReceiveAddressProvider('a').notifier) as _Address)
+            .ready();
+        await _settle(tester);
+        expect(tester.getRect(copy), share);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
   }
 
   for (final language in ['en', 'ko', 'zh']) {
@@ -453,13 +489,17 @@ void main() {
         await _settle(tester);
         expect(shared.last, address);
       } else {
+        expect(
+          find.text(
+            pq ? 'About post-quantum vault' : 'About Transparent address',
+          ),
+          findsOneWidget,
+        );
         await tester.tap(
-          find.byKey(const ValueKey('receive_show_address_button')),
+          find.byKey(const ValueKey('receive_share_address_button')),
         );
         await _settle(tester);
-        expect(find.text(address), findsOneWidget);
-        await tester.binding.handlePopRoute();
-        await _settle(tester);
+        expect(shared.last, address);
         await tester.tap(options);
         await _settle(tester);
         await tester.tap(find.byKey(const ValueKey('receive_request_button')));
@@ -515,10 +555,7 @@ void main() {
         const ValueKey('receive_hardware_placeholder'),
       );
       expect(
-        find.ancestor(
-          of: placeholder,
-          matching: find.byType(ReceiveQrCard),
-        ),
+        find.ancestor(of: placeholder, matching: find.byType(ReceiveQrCard)),
         findsOneWidget,
       );
       expect(find.byType(ReceiveAddressLine), findsNothing);
@@ -570,7 +607,7 @@ void main() {
       await tester.tap(find.text('Legacy'));
       await _settle(tester);
       expect(scan, findsNothing);
-      expect(tester.getRect(copy), slot);
+      expectCopyInSlot(tester, slot);
       expect(
         tester
             .widget<ReceiveAddressLine>(find.byType(ReceiveAddressLine))

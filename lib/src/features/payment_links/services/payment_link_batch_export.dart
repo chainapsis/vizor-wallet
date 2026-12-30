@@ -4,25 +4,29 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 
 import '../../../core/formatting/zec_amount.dart';
+import '../../../core/l10n/l10n.dart';
 import '../../../core/storage/png_save_location.dart';
 import 'payment_link_recovery_store.dart';
 import 'payment_link_sharing.dart';
 
+XTypeGroup giftCardCsvSaveType(AppLocalizations l10n) => XTypeGroup(
+  label: l10n.fileTypeCsv,
+  extensions: const ['csv'],
+  mimeTypes: const ['text/csv'],
+  uniformTypeIdentifiers: const ['public.comma-separated-values-text'],
+);
+
 /// Returns false when the native save panel is cancelled. URI preparation
 /// finishes before the panel opens, so a failed member cannot produce a file.
 Future<bool> exportPaymentLinkBatchCsv(
+  AppLocalizations l10n,
   List<PaymentLinkRecoveryRecord> members,
 ) async {
   final csv = await preparePaymentLinkBatchCsv(members);
   final date = DateTime.now().toLocal().toIso8601String().substring(0, 10);
   final path = await pickSaveLocation(
     suggestedName: 'vizor-gift-cards-$date.csv',
-    type: const XTypeGroup(
-      label: 'CSV file', // l10n-ignore: file dialog type label
-      extensions: ['csv'],
-      mimeTypes: ['text/csv'],
-      uniformTypeIdentifiers: ['public.comma-separated-values-text'],
-    ),
+    type: giftCardCsvSaveType(l10n),
   );
   if (path == null) return false;
   await File(path).writeAsBytes(utf8.encode(csv), flush: true);

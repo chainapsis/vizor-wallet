@@ -714,7 +714,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   int _feeSeq = 0;
 
   // Failure state.
-  String? _error;
+  SendErrorMessage? _error;
   TxLimitExceededInfo? _blockedPayment;
   HardwareConsolidationProgress? _hardwareProgress;
   String? _blockedAccount;
@@ -2696,17 +2696,18 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         setState(() {
           _isConfirmingSend = false;
           _phase = _SendPhase.failed;
-          _error = friendlyTxLimitExceededMessage(context.l10n, txLimit);
+          _error = SendErrorMessage(
+            friendlyTxLimitExceededMessage(context.l10n, txLimit),
+          );
         });
         return;
       }
       setState(() {
         _isConfirmingSend = false;
         _phase = _SendPhase.failed;
-        _error = friendlyProposeSendError(
+        _error = SendErrorMessage.proposal(
           context.l10n,
           e,
-          privacyModeEnabled: ref.read(privacyModeProvider),
           fromVault: _fromVault,
           flowKind: widget.flowKind,
         );
@@ -4696,10 +4697,12 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                     color: colors.text.secondary,
                   ),
                 ),
-                if (_error != null) ...[
+                if (_error case final error?) ...[
                   const SizedBox(height: AppSpacing.sm),
                   Text(
-                    _error!,
+                    error.text(
+                      privacyModeEnabled: ref.watch(privacyModeProvider),
+                    ),
                     textAlign: TextAlign.center,
                     style: AppTypography.bodyMedium.copyWith(
                       color: colors.text.destructive,

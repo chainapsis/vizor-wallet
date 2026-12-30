@@ -11,6 +11,8 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
+import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
+import 'package:zcash_wallet/src/features/migration/providers/optional_orchard_migration_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/migration/screens/pool_migration_run.dart';
 import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
@@ -29,8 +31,11 @@ import 'wallet_path_read_blocker.dart';
 const poolMigrationTestCrossing = PoolCrossing.saplingToIronwood;
 
 /// Batches of [zatoshi], each for a fee of 4,000.
-PoolMigrationPlan poolMigrationTestPlan(List<int> zatoshi) => PoolMigrationPlan(
-  crossing: poolMigrationTestCrossing,
+PoolMigrationPlan poolMigrationTestPlan(
+  List<int> zatoshi, {
+  PoolCrossing crossing = poolMigrationTestCrossing,
+}) => PoolMigrationPlan(
+  crossing: crossing,
   accountUuid: 'account',
   batches: [
     for (final value in zatoshi)
@@ -45,16 +50,31 @@ PoolMigrationPlan poolMigrationTestPlan(List<int> zatoshi) => PoolMigrationPlan(
 /// A page with what Home says, and the migration screens behind it, with no
 /// wallet.
 class PoolMigrationHarness {
-  PoolMigrationHarness({required this.intro, required this.review});
+  PoolMigrationHarness({
+    required this.intro,
+    required this.review,
+    this.crossing = poolMigrationTestCrossing,
+  });
 
+  final PoolCrossing crossing;
   final Widget intro;
   final Widget Function(PoolMigrationBroadcast broadcast) review;
 
-  PoolMigrationPlan plan = poolMigrationTestPlan([300004000]);
+  late PoolMigrationPlan plan = poolMigrationTestPlan([
+    300004000,
+  ], crossing: crossing);
+
+  /// The device that signs for the account.
+  HardwareSignerKind? signer;
+
+  /// What the phone's signing page answers, in order. One past the end stays.
+  List<Object?> signatures = [];
+  String? settingsAccount;
   bool paused = false;
   bool offered = true;
   BigInt? unmovable;
   bool privacyMode = false;
+  AppThemeData theme = AppThemeData.light;
 
   /// The banner's pulse keeps a test from settling, so motion is off.
   bool reduceMotion = true;
@@ -72,6 +92,10 @@ class PoolMigrationHarness {
   final proposed = <rust_pool.PoolMigrationBatch>[];
   final reportedPauses = <PoolPause>[];
   final discarded = <BigInt>[];
+
+  /// The transactions a device was asked to sign, and what was broadcast.
+  final signed = <SendReviewArgs>[];
+  final payloads = <Object?>[];
   var reviews = 0;
   VaultSigner? vaultSigner;
   final broadcasts = <SendReviewArgs>[];
@@ -108,6 +132,8 @@ class PoolMigrationHarness {
     required WidgetRef ref,
     required AppLocalizations l10n,
     required SendReviewArgs args,
+    KeystoneBroadcastArgs? keystone,
+    LedgerBroadcastArgs? ledger,
     required Future<bool> Function() confirmSaplingParamsDownload,
     Future<bool> Function()? shouldAbort,
   }) async {
@@ -123,6 +149,7 @@ class PoolMigrationHarness {
       );
     }
     broadcasts.add(args);
+    payloads.add(keystone ?? ledger);
     if (askForParams) paramsAnswer.add(await confirmSaplingParamsDownload());
     if (sent == outcomes.length) return Completer<Never>().future;
     return outcomes[sent++];
@@ -161,7 +188,14 @@ class PoolMigrationHarness {
   Future<void> pump(WidgetTester tester, {String? location}) async {
     router = GoRouter(
       initialLocation: location ?? '/home',
+      initialExtra: settingsAccount == null
+          ? null
+          : IronwoodMigrationStatusRequest(
+              network: 'main',
+              accountUuid: settingsAccount!,
+            ),
       routes: [
+        GoRoute(path: '/settings', builder: (_, _) => const Text('settings')),
         GoRoute(
           path: '/home',
           builder: (_, _) => Consumer(
@@ -184,14 +218,21 @@ class PoolMigrationHarness {
             ),
           ),
         ),
+        GoRoute(path: crossing.introRoute, builder: (_, _) => intro),
+        if (crossing.hasPrivateWay)
+          GoRoute(
+            path: crossing.optionsRoute,
+            builder: (_, _) => const Text('options'),
+          ),
         GoRoute(
-          path: poolMigrationTestCrossing.introRoute,
-          builder: (_, _) => intro,
-        ),
-        GoRoute(
-          path: poolMigrationTestCrossing.reviewRoute,
+          path: crossing.reviewRoute,
           builder: (_, _) => review(broadcast),
         ),
+        for (final device in ['keystone', 'ledger'])
+          GoRoute(
+            path: '/send/$device-sign',
+            builder: (context, state) => _SignPage(this, device, state.extra!),
+          ),
       ],
     );
     addTearDown(router.dispose);
@@ -199,11 +240,26 @@ class PoolMigrationHarness {
       ProviderScope(
         overrides: [
           appBootstrapProvider.overrideWithValue(
-            _bootstrap(privacyMode, vaultSigner != null),
+            _bootstrap(
+              privacyMode,
+              vaultSigner == null ? signer : HardwareSignerKind.vault,
+            ),
           ),
           if (vaultSigner != null)
             vaultSignerProvider.overrideWithValue(vaultSigner!),
           syncProvider.overrideWith(() => sync),
+          ironwoodHomeMigrationPresentationProvider.overrideWithValue(
+            const IronwoodHomeMigrationCtaState.hidden(),
+          ),
+          optionalOrchardMigrationProvider.overrideWith(
+            (_) async => (
+              account: const IronwoodMigrationStatusRequest(
+                network: 'main',
+                accountUuid: 'account',
+              ),
+              orchardBalance: plan.inputZatoshi,
+            ),
+          ),
           poolMigrationServiceProvider.overrideWithValue(_Service(this)),
           poolMigrationOfferProvider(poolMigrationTestCrossing).overrideWith(
             (_) => offered ? PoolMigrationOffer.of(plan, paused: paused) : null,
@@ -222,7 +278,7 @@ class PoolMigrationHarness {
             data: MediaQuery.of(
               context,
             ).copyWith(disableAnimations: reduceMotion),
-            child: AppTheme(data: AppThemeData.light, child: child!),
+            child: AppTheme(data: theme, child: child!),
           ),
         ),
       ),
@@ -232,6 +288,35 @@ class PoolMigrationHarness {
   }
 
   String get location => router.state.uri.path;
+}
+
+/// Stands in for the phone's signing pages.
+class _SignPage extends StatefulWidget {
+  const _SignPage(this.harness, this.device, this.args);
+
+  final PoolMigrationHarness harness;
+  final String device;
+  final Object args;
+
+  @override
+  State<_SignPage> createState() => _SignPageState();
+}
+
+class _SignPageState extends State<_SignPage> {
+  @override
+  void initState() {
+    super.initState();
+    final harness = widget.harness;
+    final index = harness.signed.length;
+    harness.signed.add(widget.args as SendReviewArgs);
+    if (index == harness.signatures.length) return;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => context.pop(harness.signatures[index]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Text('sign with ${widget.device}');
 }
 
 class _Service implements PoolMigrationService {
@@ -263,13 +348,13 @@ class _Service implements PoolMigrationService {
     harness.proposed.add(batch);
     return SendReviewArgs(
       proposalId: BigInt.from(harness.proposed.length),
-      sendFlowId: 'flow',
+      sendFlowId: 'flow-${harness.proposed.length}',
       proposalAccountUuid: plan.accountUuid,
       address: '',
       addressType: 'unified',
       amountZatoshi: batch.inputZatoshi - batch.feeZatoshi,
       feeZatoshi: batch.feeZatoshi,
-      needsSaplingParams: true,
+      needsSaplingParams: plan.crossing == PoolCrossing.saplingToIronwood,
       flowKind: SendFlowKind.poolMigration,
     );
   }
@@ -300,31 +385,32 @@ class PoolMigrationRustApi extends Fake implements RustLibApi {
   }) async => harness.discarded.add(proposalId);
 }
 
-AppBootstrapState _bootstrap(bool privacyMode, bool vault) => AppBootstrapState(
-  initialLocation: '/home',
-  initialAccountState: AccountState(
-    accounts: [
-      AccountInfo(
-        uuid: 'account',
-        name: 'Account',
-        order: 0,
-        isHardware: vault,
-        hardwareSignerKind: vault ? HardwareSignerKind.vault : null,
-        zip32AccountIndex: 0,
+AppBootstrapState _bootstrap(bool privacyMode, HardwareSignerKind? signer) =>
+    AppBootstrapState(
+      initialLocation: '/home',
+      initialAccountState: AccountState(
+        accounts: [
+          AccountInfo(
+            uuid: 'account',
+            name: 'Account',
+            order: 0,
+            isHardware: signer != null,
+            hardwareSignerKind: signer,
+            zip32AccountIndex: 0,
+          ),
+        ],
+        activeAccountUuid: 'account',
       ),
-    ],
-    activeAccountUuid: 'account',
-  ),
-  initialSyncSnapshot: AppSyncSnapshot.empty,
-  network: 'main',
-  rpcEndpointConfig: const RpcEndpointConfig(
-    networkName: 'main',
-    lightwalletdUrl: 'https://zec.example:443',
-    presetId: kCustomRpcEndpointPresetId,
-  ),
-  themeMode: ThemeMode.light,
-  privacyModeEnabled: privacyMode,
-  isPasswordConfigured: true,
-  isUnlocked: true,
-  passwordRotationRecoveryFailed: false,
-);
+      initialSyncSnapshot: AppSyncSnapshot.empty,
+      network: 'main',
+      rpcEndpointConfig: const RpcEndpointConfig(
+        networkName: 'main',
+        lightwalletdUrl: 'https://zec.example:443',
+        presetId: kCustomRpcEndpointPresetId,
+      ),
+      themeMode: ThemeMode.light,
+      privacyModeEnabled: privacyMode,
+      isPasswordConfigured: true,
+      isUnlocked: true,
+      passwordRotationRecoveryFailed: false,
+    );

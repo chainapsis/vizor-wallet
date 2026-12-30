@@ -47,7 +47,24 @@ void main() {
       final wait = of(const []);
       expect(wait.availableNow, _zec);
       expect(wait.hasWait, isFalse);
+      expect(wait.hasReserved, isFalse);
       expect(wait.wait, isNull);
+      expect(wait.waitFor(_zec + BigInt.one), isNull);
+    });
+
+    test('reserved notes count in total and hasWait but promise no ETA', () {
+      final wait = spendableWaitOf(
+        availableNow: _zec,
+        pending: const PendingSpendable(tipHeight: _tip, entries: []),
+        reserved: _zec * BigInt.two,
+        scannedHeight: _tip,
+        spacing: _nu7,
+      );
+      expect(wait.hasReserved, isTrue);
+      expect(wait.hasWait, isTrue);
+      expect(wait.waiting, BigInt.zero);
+      expect(wait.wait, isNull);
+      expect(wait.total, _zec * BigInt.from(3));
       expect(wait.waitFor(_zec + BigInt.one), isNull);
     });
 

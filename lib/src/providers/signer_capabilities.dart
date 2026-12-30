@@ -52,7 +52,7 @@ const _vault = <SignerCapability>{
   SignerCapability.quantumSafeToOwnTransparent,
   SignerCapability.donation,
   SignerCapability.swapDeposit,
-  SignerCapability.privateSwap,
+  // NU9 HWKS v14 does not cover per-swap one-time keys.
   SignerCapability.giftCard,
   SignerCapability.giftCardBatch,
   SignerCapability.voting,
@@ -93,6 +93,10 @@ class SignerCapabilities {
 
   /// A Vault account this wallet can sign with at all.
   bool get isUsableVault => _usable && _signer == HardwareSignerKind.vault;
+
+  /// Vault can still recover swaps quoted before one-time issuance was disabled.
+  bool get canRecoverPrivateSwaps =>
+      isUsableVault || allows(SignerCapability.privateSwap);
 
   /// Software, Keystone and Ledger accounts are not limited by the shape of a
   /// payment; Vault and unknown signers are.

@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart' show MaterialApp, Scaffold;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,8 @@ import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/core/navigation/mobile_page.dart';
 import 'package:zcash_wallet/src/core/navigation/mobile_routes.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
+import 'package:zcash_wallet/src/core/l10n/l10n.dart';
+import 'package:zcash_wallet/src/core/l10n/locale_typography.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_sheet.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
@@ -27,6 +30,143 @@ import '../../support/app_test_fonts.dart';
 
 void main() {
   setUpAll(loadAppTestFonts);
+
+  for (final locale in appSupportedLocales()) {
+    testWidgets(
+      'transaction limit title fits the single-line header on a small phone ($locale)',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: AppTheme(
+              data: AppThemeData.dark,
+              child: MaterialApp(
+                locale: locale,
+                supportedLocales: appSupportedLocales(),
+                localizationsDelegates: appLocalizationsDelegates,
+                builder: (_, child) => LocaleTypography(child: child!),
+                home: const Scaffold(),
+              ),
+            ),
+          ),
+        );
+        final context = tester.element(find.byType(Scaffold));
+        final title = context.l10n.sendConsolidateTitleTooLarge;
+        final result = showConsolidateNotesModal(
+          context: context,
+          accountUuid: 'acct-mobile',
+          limitInfo: const TxLimitExceededInfo(
+            actionsRequired: 70,
+            actionsMax: 64,
+            bytesEstimated: 224000,
+            bytesMax: 240000,
+            consolidatable: false,
+            message: 'This transaction requires 70 shielded actions.',
+          ),
+        );
+        await tester.pumpAndSettle();
+        final header = tester.renderObject<RenderParagraph>(find.text(title));
+        expect(header.didExceedMaxLines, isFalse);
+        await tester.tap(find.byKey(const ValueKey('consolidate_close_button')));
+        await tester.pumpAndSettle();
+        expect(await result, ConsolidateNotesModalOutcome.cancelled);
+      },
+    );
+
+    testWidgets(
+      'optional NU9 review fits a small phone and Cancel does not sign ($locale)',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        ConsolidateNotesModalOutcome? outcome;
+        final service = NoteConsolidationService(
+          loadNu9Preparation: ({required accountUuid}) async =>
+              Nu9PreparationQuote(
+                status: rust_sync.NoteConsolidationStatus(
+                  spendableNoteCount: 21,
+                  orchardSpendableNoteCount: 0,
+                  ironwoodSpendableNoteCount: 21,
+                  txActionsCountMax: 32,
+                  targetNotesMax: 10,
+                  maxInputsPerBatch: 16,
+                  batchesNeededCount: 1,
+                  notesToConsolidateCount: 12,
+                  estimatedTotalFeeZatoshi: BigInt.from(60000),
+                  canConsolidate: true,
+                  poolName: 'ironwood',
+                ),
+                approvals: const ['only'],
+              ),
+          loadStatus: ({required accountUuid, requiredActionReduction}) =>
+              throw UnimplementedError(),
+          proposeBatch: ({
+            required accountUuid,
+            required sendFlowId,
+            priorPendingOutputsCount = 0,
+            targetNotesMax,
+            nu9Approval,
+          }) => throw UnimplementedError(),
+          executeSoftwareBatch: ({
+            required accountUuid,
+            priorPendingOutputsCount = 0,
+            targetNotesMax,
+            nu9Approval,
+          }) => throw UnimplementedError(),
+          loadOwnUnifiedAddress: ({required accountUuid}) =>
+              throw UnimplementedError(),
+          refreshAfterSend: () async {},
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            child: AppTheme(
+              data: AppThemeData.dark,
+              child: MaterialApp(
+                locale: locale,
+                supportedLocales: appSupportedLocales(),
+                localizationsDelegates: appLocalizationsDelegates,
+                builder: (_, child) => LocaleTypography(child: child!),
+                home: Scaffold(
+                  body: Builder(
+                    builder: (context) => AppButton(
+                      onPressed: () async {
+                        outcome = await showConsolidateNotesModal(
+                          context: context,
+                          accountUuid: 'acct-mobile',
+                          limitInfo: null,
+                          service: service,
+                          hardwareSignerKind: HardwareSignerKind.vault,
+                        );
+                      },
+                      child: const Text('Open'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        if (locale.languageCode == 'en') {
+          expect(find.text('21 notes'), findsOneWidget);
+          expect(find.text('10 notes'), findsOneWidget);
+          expect(find.text('Estimated total fee'), findsOneWidget);
+          expect(find.text('Review Vizor Vault transaction'), findsOneWidget);
+        }
+        final review = find.byKey(const ValueKey('consolidate_confirm_button'));
+        final cancel = find.byKey(const ValueKey('consolidate_cancel_button'));
+        expect(review.hitTestable(), findsOneWidget);
+        expect(cancel.hitTestable(), findsOneWidget);
+        await tester.tap(cancel);
+        await tester.pumpAndSettle();
+        expect(outcome, ConsolidateNotesModalOutcome.cancelled);
+      },
+    );
+  }
 
   testWidgets(
     'showConsolidateNotesModal renders mobile sheet with mobile tokens and completes consolidation',
@@ -45,9 +185,9 @@ void main() {
               batchesNeededCount: 2, notesToConsolidateCount: 32,
               estimatedTotalFeeZatoshi: BigInt.from(160000), canConsolidate: true, poolName: 'orchard',
             ),
-        proposeBatch: ({required accountUuid, required sendFlowId, int priorPendingOutputsCount = 0, int? targetNotesMax}) =>
+        proposeBatch: ({required accountUuid, required sendFlowId, int priorPendingOutputsCount = 0, int? targetNotesMax, nu9Approval}) =>
             throw UnimplementedError(),
-        executeSoftwareBatch: ({required accountUuid, int priorPendingOutputsCount = 0, int? targetNotesMax}) async =>
+        executeSoftwareBatch: ({required accountUuid, int priorPendingOutputsCount = 0, int? targetNotesMax, nu9Approval}) async =>
             rust_sync.ConsolidationBatchResult(
               txid: 'tx-mobile-1', status: 'broadcasted', inputsConsolidatedCount: 16,
               outputZatoshi: BigInt.from(1000000), feeZatoshi: BigInt.from(80000),
@@ -153,14 +293,14 @@ void main() {
               batchesNeededCount: 2, notesToConsolidateCount: 32,
               estimatedTotalFeeZatoshi: BigInt.from(160000), canConsolidate: true, poolName: 'orchard',
             ),
-        proposeBatch: ({required accountUuid, required sendFlowId, int priorPendingOutputsCount = 0, int? targetNotesMax}) async =>
+        proposeBatch: ({required accountUuid, required sendFlowId, int priorPendingOutputsCount = 0, int? targetNotesMax, nu9Approval}) async =>
             rust_sync.ConsolidationBatchProposalResult(
               proposalId: BigInt.from(55), poolName: 'ironwood', inputsCount: 16,
               outputZatoshi: BigInt.from(1000000), feeZatoshi: BigInt.from(80000),
               remainingSpendableNoteCount: 40, needsMoreBatches: true,
               needsMoreAfterConfirmation: false,
             ),
-        executeSoftwareBatch: ({required accountUuid, int priorPendingOutputsCount = 0, int? targetNotesMax}) =>
+        executeSoftwareBatch: ({required accountUuid, int priorPendingOutputsCount = 0, int? targetNotesMax, nu9Approval}) =>
             throw UnimplementedError(),
         loadOwnUnifiedAddress: ({required accountUuid}) async => 'u1own',
         refreshAfterSend: () async {},
@@ -260,13 +400,13 @@ void main() {
                 batchesNeededCount: 2, notesToConsolidateCount: 32,
                 estimatedTotalFeeZatoshi: BigInt.from(160000), canConsolidate: true, poolName: 'orchard',
               ),
-          proposeBatch: ({required accountUuid, required sendFlowId, int priorPendingOutputsCount = 0, int? targetNotesMax}) =>
+          proposeBatch: ({required accountUuid, required sendFlowId, int priorPendingOutputsCount = 0, int? targetNotesMax, nu9Approval}) =>
               throw UnimplementedError(),
-          executeSoftwareBatch: ({required accountUuid, int priorPendingOutputsCount = 0, int? targetNotesMax}) =>
+          executeSoftwareBatch: ({required accountUuid, int priorPendingOutputsCount = 0, int? targetNotesMax, nu9Approval}) =>
               throw UnimplementedError(),
           loadOwnUnifiedAddress: ({required accountUuid}) async => 'u1own',
           refreshAfterSend: () async {},
-          prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async {
+          prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) async {
             await prepare.future;
             return rust_sync.KeystoneConsolidationRoundResult(
                 requestId: 'req-mob-1',

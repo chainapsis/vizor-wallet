@@ -27,6 +27,8 @@ class ShieldedReceiptView extends StatelessWidget {
     required this.txIdText,
     this.vault,
     this.isConsolidation = false,
+    this.consolidationInputCount,
+    this.submissionUnknown = false,
     this.spendableWait,
     this.status = ShieldedReceiptStatus.completed,
     this.feeText,
@@ -47,6 +49,8 @@ class ShieldedReceiptView extends StatelessWidget {
   final ShieldedReceiptStatus status;
   final VaultActivity? vault;
   final bool isConsolidation;
+  final int? consolidationInputCount;
+  final bool submissionUnknown;
   final ReceivedSpendableWait? spendableWait;
   final String? feeText;
   final String? feeLabel;
@@ -67,11 +71,16 @@ class ShieldedReceiptView extends StatelessWidget {
     final memo = memoText?.trim();
     final from = vault?.from ?? VaultBalance.transparent;
     final to = vault?.to ?? VaultBalance.shielded;
-    final title = isConsolidation
+    final title = submissionUnknown
+        ? l10n.activityConsolidationUnknown
+        : isConsolidation
         ? switch (status) {
             ShieldedReceiptStatus.inProgress =>
               l10n.sendConsolidateStatusInProgress,
-            ShieldedReceiptStatus.completed => l10n.activityTitleConsolidated,
+            ShieldedReceiptStatus.completed =>
+              spendableWait != null
+                  ? l10n.sendConsolidateStatusInProgress
+                  : l10n.activityTitleConsolidated,
             ShieldedReceiptStatus.failed => l10n.sendConsolidateStatusFailed,
           }
         : vault?.title(
@@ -164,7 +173,9 @@ class ShieldedReceiptView extends StatelessWidget {
           children: [
             ReviewListRow(
               label: l10n.activityReceiptStatus,
-              value: statusValue,
+              value: submissionUnknown
+                  ? l10n.activityConsolidationCheck
+                  : statusValue,
               valueColor: statusColor,
               leadingIconName: statusIconName,
             ),
@@ -179,6 +190,25 @@ class ShieldedReceiptView extends StatelessWidget {
                     memoText: memo,
                     expanded: memoExpanded,
                     onToggle: onExpandMemo,
+                  ),
+                if (isConsolidation &&
+                    status != ShieldedReceiptStatus.failed &&
+                    consolidationInputCount != null)
+                  ReviewListRow(
+                    label: status == ShieldedReceiptStatus.inProgress
+                        ? l10n.sendConsolidateNu9Notes
+                        : l10n.activityConsolidationInputs,
+                    value: consolidationInputCount.toString(),
+                  ),
+                if (isConsolidation &&
+                    status == ShieldedReceiptStatus.inProgress &&
+                    !submissionUnknown)
+                  ReviewListRow(
+                    label: l10n.activityReceiptConfirmations,
+                    value: l10n.activityReceiptConfirmationsProgress(
+                      '0',
+                      kNoteConsolidationConfirmations.toString(),
+                    ),
                   ),
                 if (status == ShieldedReceiptStatus.completed &&
                     spendableWait != null)

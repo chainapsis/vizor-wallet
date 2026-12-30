@@ -69,7 +69,8 @@ class HardwareReceivePrompt {
   }
 
   bool get needsVaultKey =>
-      signer == HardwareSignerKind.vault && error is VaultQuantumSafeKeyRequired;
+      signer == HardwareSignerKind.vault &&
+      error is VaultQuantumSafeKeyRequired;
   bool get _ledger => signer == HardwareSignerKind.ledger;
   bool get syncing => error is HardwareAddressSyncPending;
   bool get _busy => _ledger && (retry == null || syncing);
@@ -131,7 +132,8 @@ class HardwareReceivePrompt {
     );
   }
 
-  static const _height = kAppFormFactor == AppFormFactor.mobile ? 44.0 : 36.0;
+  static const _mobile = kAppFormFactor == AppFormFactor.mobile;
+  static const _height = _mobile ? 44.0 : 36.0;
 
   Widget primary(BuildContext context) {
     if (_setup && !_ledger) {
@@ -145,8 +147,18 @@ class HardwareReceivePrompt {
             ? 'receive_quantum_safe_ledger_retry'
             : 'receive_quantum_safe_keystone_retry',
       ),
+      size: _mobile ? AppButtonSize.large : AppButtonSize.mediumLarge,
       height: _height,
-      contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+      iconGap: _mobile ? null : 0,
+      contentPadding: _mobile
+          ? const EdgeInsets.symmetric(horizontal: AppSpacing.xs)
+          // Padding stands in for the 1.5px border a disabled button drops and
+          // for the 16px loader, so the button keeps its width throughout.
+          : _busy
+          ? const EdgeInsets.symmetric(horizontal: AppSpacing.s + 1.5)
+          : _setup
+          ? const EdgeInsets.symmetric(horizontal: AppSpacing.s + 8)
+          : null,
       constrainContent: true,
       growWithContent: true,
       leading: _busy

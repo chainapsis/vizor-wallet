@@ -179,7 +179,10 @@ class SyncState {
   /// independent Orchard changes while replacing the Ironwood leg.
   ({BigInt shielded, BigInt ironwood, BigInt? transparent, BigInt? vault})
   get homeBalances {
-    final rawIronwood = displayIronwoodBalance + displayIronwoodPendingBalance;
+    final rawIronwood =
+        displayIronwoodBalance +
+        displayIronwoodPendingBalance +
+        displayIronwoodLockedBalance;
     final ironwood = homeHoldings?.ironwood ?? rawIronwood;
     final transparent = switch (transparentAuthority) {
       rust_sync.TransparentBalanceAuthority.current =>
@@ -269,6 +272,7 @@ class SyncState {
   final BigInt orchardBalance;
   final BigInt ironwoodBalance;
   final BigInt orchardLockedBalance;
+  final BigInt ironwoodLockedBalance;
   final BigInt transparentPendingBalance;
 
   /// Transparent funds a pending spend holds. Like the other transparent
@@ -365,6 +369,10 @@ class SyncState {
   /// an incremental sync is reconciling pool balances.
   final BigInt displayIronwoodPendingBalance;
 
+  /// Stable locked Ironwood value kept in holdings surfaces while an
+  /// incremental sync is reconciling pool balances.
+  final BigInt displayIronwoodLockedBalance;
+
   /// Stable Orchard spendable and pending values used by migration progress
   /// surfaces while an incremental sync reconciles pool balances.
   final BigInt displayOrchardBalance;
@@ -380,8 +388,8 @@ class SyncState {
   /// Stable total-holdings value for account-level balance surfaces.
   final BigInt displayTotalBalance;
 
-  /// Stable shielded holdings, including pending value, for Home while an
-  /// incremental sync is reconciling individual pool balances.
+  /// Stable shielded holdings, including pending and locked value, for Home
+  /// while an incremental sync is reconciling individual pool balances.
   final BigInt displayShieldedBalance;
 
   /// Whether [displaySpendableBalance] is the current Rust value or the last
@@ -531,6 +539,7 @@ class SyncState {
       displaySpendableBalance: balance.spendable,
       displayIronwoodBalance: balance.ironwood,
       displayIronwoodPendingBalance: balance.ironwoodPending,
+      displayIronwoodLockedBalance: balance.ironwoodLocked,
       displayOrchardBalance: balance.orchard,
       displayOrchardPendingBalance: balance.orchardPending,
       displayOrchardLockedBalance: balance.orchardLocked,
@@ -538,7 +547,9 @@ class SyncState {
           balance.orchard +
           balance.ironwood +
           balance.orchardPending +
-          balance.ironwoodPending,
+          balance.ironwoodPending +
+          balance.orchardLocked +
+          balance.ironwoodLocked,
       displayTotalBalance: balance.total,
       // A persisted transparent amount never restores current authority.
       transparentAuthority: balance.transparentStop != null
@@ -654,6 +665,7 @@ class SyncState {
       orchardBalance: balance?.orchard,
       ironwoodBalance: balance?.ironwood,
       orchardLockedBalance: balance?.orchardLocked,
+      ironwoodLockedBalance: balance?.ironwoodLocked,
       transparentPendingBalance: balance?.transparentPending,
       transparentLockedBalance: balance?.transparentLocked,
       transparentAuthority: balance?.transparentAuthority,
@@ -684,6 +696,9 @@ class SyncState {
       displayIronwoodPendingBalance: preservePoolDisplay
           ? displayIronwoodPendingBalance
           : balance?.ironwoodPending,
+      displayIronwoodLockedBalance: preservePoolDisplay
+          ? displayIronwoodLockedBalance
+          : balance?.ironwoodLocked,
       displayOrchardBalance: preservePoolDisplay
           ? displayOrchardBalance
           : balance?.orchard,
@@ -705,7 +720,9 @@ class SyncState {
           : balance.orchard +
                 balance.ironwood +
                 balance.orchardPending +
-                balance.ironwoodPending,
+                balance.ironwoodPending +
+                balance.orchardLocked +
+                balance.ironwoodLocked,
       recentTransactions: fetchedRecentTransactions,
       activityRefreshRevision: activityRefreshRevision,
     );
@@ -741,6 +758,7 @@ class SyncState {
     BigInt? orchardBalance,
     BigInt? ironwoodBalance,
     BigInt? orchardLockedBalance,
+    BigInt? ironwoodLockedBalance,
     BigInt? transparentPendingBalance,
     BigInt? transparentLockedBalance,
     rust_sync.TransparentBalanceAuthority? transparentAuthority,
@@ -763,6 +781,7 @@ class SyncState {
     BigInt? displaySpendableBalance,
     BigInt? displayIronwoodBalance,
     BigInt? displayIronwoodPendingBalance,
+    BigInt? displayIronwoodLockedBalance,
     BigInt? displayOrchardBalance,
     BigInt? displayOrchardPendingBalance,
     BigInt? displayOrchardLockedBalance,
@@ -804,6 +823,7 @@ class SyncState {
        orchardBalance = orchardBalance ?? BigInt.zero,
        ironwoodBalance = ironwoodBalance ?? BigInt.zero,
        orchardLockedBalance = orchardLockedBalance ?? BigInt.zero,
+       ironwoodLockedBalance = ironwoodLockedBalance ?? BigInt.zero,
        transparentPendingBalance = transparentPendingBalance ?? BigInt.zero,
        transparentLockedBalance = transparentLockedBalance ?? BigInt.zero,
        transparentAuthority =
@@ -825,6 +845,8 @@ class SyncState {
            displayIronwoodPendingBalance ??
            ironwoodPendingBalance ??
            BigInt.zero,
+       displayIronwoodLockedBalance =
+           displayIronwoodLockedBalance ?? ironwoodLockedBalance ?? BigInt.zero,
        displayOrchardBalance =
            displayOrchardBalance ?? orchardBalance ?? BigInt.zero,
        displayOrchardPendingBalance =
@@ -837,7 +859,9 @@ class SyncState {
            (orchardBalance ?? BigInt.zero) +
                (ironwoodBalance ?? BigInt.zero) +
                (orchardPendingBalance ?? BigInt.zero) +
-               (ironwoodPendingBalance ?? BigInt.zero),
+               (ironwoodPendingBalance ?? BigInt.zero) +
+               (orchardLockedBalance ?? BigInt.zero) +
+               (ironwoodLockedBalance ?? BigInt.zero),
        totalBalance = totalBalance ?? BigInt.zero;
 
   SyncState copyWith({
@@ -876,6 +900,7 @@ class SyncState {
     BigInt? orchardBalance,
     BigInt? ironwoodBalance,
     BigInt? orchardLockedBalance,
+    BigInt? ironwoodLockedBalance,
     BigInt? transparentPendingBalance,
     BigInt? transparentLockedBalance,
     rust_sync.TransparentBalanceAuthority? transparentAuthority,
@@ -894,6 +919,7 @@ class SyncState {
     BigInt? displaySpendableBalance,
     BigInt? displayIronwoodBalance,
     BigInt? displayIronwoodPendingBalance,
+    BigInt? displayIronwoodLockedBalance,
     BigInt? displayOrchardBalance,
     BigInt? displayOrchardPendingBalance,
     BigInt? displayOrchardLockedBalance,
@@ -964,6 +990,8 @@ class SyncState {
       orchardBalance: orchardBalance ?? this.orchardBalance,
       ironwoodBalance: ironwoodBalance ?? this.ironwoodBalance,
       orchardLockedBalance: orchardLockedBalance ?? this.orchardLockedBalance,
+      ironwoodLockedBalance:
+          ironwoodLockedBalance ?? this.ironwoodLockedBalance,
       transparentPendingBalance:
           transparentPendingBalance ?? this.transparentPendingBalance,
       transparentLockedBalance:
@@ -1016,6 +1044,8 @@ class SyncState {
           displayIronwoodBalance ?? this.displayIronwoodBalance,
       displayIronwoodPendingBalance:
           displayIronwoodPendingBalance ?? this.displayIronwoodPendingBalance,
+      displayIronwoodLockedBalance:
+          displayIronwoodLockedBalance ?? this.displayIronwoodLockedBalance,
       displayOrchardBalance:
           displayOrchardBalance ?? this.displayOrchardBalance,
       displayOrchardPendingBalance:
@@ -2547,6 +2577,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       orchardLockedBalance: initialBelongsToActiveAccount
           ? initial.orchardLockedBalance
           : BigInt.zero,
+      ironwoodLockedBalance: initialBelongsToActiveAccount
+          ? (initial.ironwoodLockedBalance ?? BigInt.zero)
+          : BigInt.zero,
       transparentPendingBalance: initialBelongsToActiveAccount
           ? initial.transparentPendingBalance
           : BigInt.zero,
@@ -2958,6 +2991,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         orchardBalance: scopedPrev?.orchardBalance,
         ironwoodBalance: scopedPrev?.ironwoodBalance,
         orchardLockedBalance: scopedPrev?.orchardLockedBalance,
+        ironwoodLockedBalance: scopedPrev?.ironwoodLockedBalance,
         transparentPendingBalance: carried?.transparentPendingBalance,
         transparentLockedBalance: carried?.transparentLockedBalance,
         transparentAuthority: carried?.transparentAuthority,
@@ -2986,6 +3020,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         displayIronwoodPendingBalance: canPreserveCompletedSpendable
             ? scopedPrev?.displayIronwoodPendingBalance
             : scopedPrev?.ironwoodPendingBalance,
+        displayIronwoodLockedBalance: canPreserveCompletedSpendable
+            ? scopedPrev?.displayIronwoodLockedBalance
+            : scopedPrev?.ironwoodLockedBalance,
         displayOrchardBalance: canPreserveCompletedSpendable
             ? scopedPrev?.displayOrchardBalance
             : scopedPrev?.orchardBalance,
@@ -3009,7 +3046,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             : scopedPrev.orchardBalance +
                   scopedPrev.ironwoodBalance +
                   scopedPrev.orchardPendingBalance +
-                  scopedPrev.ironwoodPendingBalance,
+                  scopedPrev.ironwoodPendingBalance +
+                  scopedPrev.orchardLockedBalance +
+                  scopedPrev.ironwoodLockedBalance,
         recentTransactions: scopedPrev?.recentTransactions ?? const [],
         lastSyncStartedAt: startedAt,
         lastSyncCompletedAt: overtakenCompletionAt ?? prev?.lastSyncCompletedAt,
@@ -3407,6 +3446,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         orchardBalance: scopedPrev?.orchardBalance,
         ironwoodBalance: scopedPrev?.ironwoodBalance,
         orchardLockedBalance: scopedPrev?.orchardLockedBalance,
+        ironwoodLockedBalance: scopedPrev?.ironwoodLockedBalance,
         transparentPendingBalance: scopedPrev?.transparentPendingBalance,
         transparentLockedBalance: scopedPrev?.transparentLockedBalance,
         transparentAuthority: scopedPrev?.transparentAuthority,
@@ -3430,6 +3470,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         displayIronwoodBalance: scopedPrev?.displayIronwoodBalance,
         displayIronwoodPendingBalance:
             scopedPrev?.displayIronwoodPendingBalance,
+        displayIronwoodLockedBalance: scopedPrev?.displayIronwoodLockedBalance,
         displayOrchardBalance: scopedPrev?.displayOrchardBalance,
         displayOrchardPendingBalance: scopedPrev?.displayOrchardPendingBalance,
         displayOrchardLockedBalance: scopedPrev?.displayOrchardLockedBalance,
@@ -3581,6 +3622,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         orchardBalance: scopedPrev?.orchardBalance,
         ironwoodBalance: scopedPrev?.ironwoodBalance,
         orchardLockedBalance: scopedPrev?.orchardLockedBalance,
+        ironwoodLockedBalance: scopedPrev?.ironwoodLockedBalance,
         transparentPendingBalance: scopedPrev?.transparentPendingBalance,
         transparentLockedBalance: scopedPrev?.transparentLockedBalance,
         transparentAuthority: scopedPrev?.transparentAuthority,
@@ -3604,6 +3646,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         displayIronwoodBalance: scopedPrev?.displayIronwoodBalance,
         displayIronwoodPendingBalance:
             scopedPrev?.displayIronwoodPendingBalance,
+        displayIronwoodLockedBalance: scopedPrev?.displayIronwoodLockedBalance,
         displayOrchardBalance: scopedPrev?.displayOrchardBalance,
         displayOrchardPendingBalance: scopedPrev?.displayOrchardPendingBalance,
         displayOrchardLockedBalance: scopedPrev?.displayOrchardLockedBalance,
@@ -4716,6 +4759,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     BigInt? orchard;
     BigInt? ironwood;
     BigInt? orchardLocked;
+    BigInt? ironwoodLocked;
     BigInt? transparentPending;
     BigInt? transparentLocked;
     rust_sync.TransparentBalanceAuthority? transparentAuthority;
@@ -4802,6 +4846,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
           orchard = balance.orchard;
           ironwood = balance.ironwood;
           orchardLocked = balance.orchardLocked;
+          ironwoodLocked = balance.ironwoodLocked;
           transparentPending = balance.transparentPending;
           transparentLocked = balance.transparentLocked;
           transparentAuthority = balance.transparentAuthority;
@@ -5091,6 +5136,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         orchardLockedBalance: useFetchedBalance
             ? orchardLocked
             : carriedPrev?.orchardLockedBalance,
+        ironwoodLockedBalance: useFetchedBalance
+            ? ironwoodLocked
+            : carriedPrev?.ironwoodLockedBalance,
         transparentPendingBalance: useFetchedBalance
             ? transparentPending
             : carriedPrev?.transparentPendingBalance,
@@ -5159,6 +5207,11 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             : useFetchedBalance
             ? ironwoodPending
             : carriedPrev?.ironwoodPendingBalance,
+        displayIronwoodLockedBalance: preservePoolDisplay
+            ? carriedPrev?.displayIronwoodLockedBalance
+            : useFetchedBalance
+            ? ironwoodLocked
+            : carriedPrev?.ironwoodLockedBalance,
         displayOrchardBalance: preservePoolDisplay
             ? carriedPrev?.displayOrchardBalance
             : useFetchedBalance
@@ -5187,7 +5240,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             ? (orchard ?? BigInt.zero) +
                   (ironwood ?? BigInt.zero) +
                   (orchardPending ?? BigInt.zero) +
-                  (ironwoodPending ?? BigInt.zero)
+                  (ironwoodPending ?? BigInt.zero) +
+                  (orchardLocked ?? BigInt.zero) +
+                  (ironwoodLocked ?? BigInt.zero)
             : carriedPrev?.displayShieldedBalance,
         recentTransactions: useFetchedRecentTxs
             ? recentTxs

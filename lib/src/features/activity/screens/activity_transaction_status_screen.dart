@@ -36,6 +36,7 @@ import '../../send/widgets/send_recipient_resolver.dart';
 import '../../send/widgets/send_status_content_view.dart';
 import '../../send/widgets/send_verify_address_overlay.dart';
 import '../../swap/models/swap_fiat_value_formatting.dart';
+import '../consolidation_activity.dart';
 import '../activity_row_mapper.dart'
     show migrationSourceBalance, transactionShowsZeroAmount;
 import '../gift_card_activity_index.dart';
@@ -442,26 +443,33 @@ class _ActivityTransactionStatusScreenState
     final memo = detail?.memo?.trim();
     final hasMemo = memo != null && memo.isNotEmpty;
 
+    final consolidation = ConsolidationActivity.watch(ref, tx);
+    final hideFee =
+        tx.txKind == 'consolidation' &&
+        (tx.expiredUnmined || consolidation.unknown);
     return _ReceiptContentColumn(
       child: ShieldedReceiptView(
         status: _shieldedStatusFor(tx),
         isConsolidation: tx.txKind == 'consolidation',
+        consolidationInputCount: tx.consolidationInputCount,
+        submissionUnknown: consolidation.unknown,
         vault: VaultActivity.forTransaction(tx),
-        spendableWait: receivedSpendableWaitFor(
-          tx,
-          ref.watch(
-            tx.txKind == 'consolidation'
-                ? activeConsolidationWaitsProvider
-                : activeReceivedSpendableWaitsProvider,
-          ),
-        ),
+        spendableWait: tx.txKind == 'consolidation'
+            ? consolidation.wait
+            : receivedSpendableWaitFor(
+                tx,
+                ref.watch(activeReceivedSpendableWaitsProvider),
+              ),
         amountText: _amountText(tx, privacyModeEnabled: privacyModeEnabled),
         timestampText: _timestampText(tx),
         txIdText: _truncatedDisplayTxid(tx.txidHex),
         feeLabel: _feeLabel(tx),
         feeHelpText: _feeHelpText(tx),
-        feeText:
-            tx.fee > BigInt.zero || _showUnknownFee(tx) || _showsNetworkFee(tx)
+        feeText: hideFee
+            ? null
+            : tx.fee > BigInt.zero ||
+                  _showUnknownFee(tx) ||
+                  _showsNetworkFee(tx)
             ? _feeText(tx, privacyModeEnabled: privacyModeEnabled)
             : null,
         memoText: hasMemo ? memo : null,

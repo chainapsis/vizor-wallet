@@ -1,4 +1,8 @@
+import 'dart:ui' show Locale;
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/core/l10n/l10n.dart';
+import 'package:zcash_wallet/src/core/storage/png_save_location.dart';
 import 'package:zcash_wallet/src/features/payment_links/models/vizor_payment_link.dart';
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_batch_export.dart';
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_recovery_store.dart';
@@ -11,6 +15,28 @@ import '../../support/payment_links_screen_support.dart';
 void main() {
   setUpAll(() => RustLib.initMock(api: FakeGiftLinkRustApi()));
   tearDownAll(RustLib.dispose);
+
+  for (final (tag, csv, png) in [
+    ('en', 'CSV file', 'PNG image'),
+    ('ko', 'CSV 파일', 'PNG 이미지'),
+    ('zh', 'CSV 文件', 'PNG 图片'),
+  ]) {
+    test('desktop save filters use the active language ($tag)', () {
+      final l10n = lookupAppLocalizations(Locale(tag));
+      final image = pngSaveType(l10n);
+      final batch = giftCardCsvSaveType(l10n);
+      expect(image.label!.replaceAll('\u200d', ''), png);
+      expect(batch.label!.replaceAll('\u200d', ''), csv);
+      expect(image.extensions, ['png']);
+      expect(image.mimeTypes, ['image/png']);
+      expect(image.uniformTypeIdentifiers, ['public.png']);
+      expect(batch.extensions, ['csv']);
+      expect(batch.mimeTypes, ['text/csv']);
+      expect(batch.uniformTypeIdentifiers, [
+        'public.comma-separated-values-text',
+      ]);
+    });
+  }
 
   test('CSV has one ordered validated link per funded card', () async {
     final records = [_member(secondBatchLink, 2), _member(incomingLink, 1)];

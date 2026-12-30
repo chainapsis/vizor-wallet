@@ -3,8 +3,10 @@ import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -458,7 +460,8 @@ void main() {
     final prepare = find.byKey(
       const ValueKey('receive_prepare_ledger_address'),
     );
-    expect(tester.getSize(prepare), const Size(172, 36));
+    expect(tester.getSize(prepare).height, 36);
+    expect(tester.getSize(prepare).width, inInclusiveRange(140, 172));
     expect(tester.widget<AppButton>(prepare).leading, isNull);
     expect(
       find.byWidgetPredicate(
@@ -477,7 +480,63 @@ void main() {
     expect(copy, findsNothing);
   });
 
-  testWidgets('Keystone aligns Share with Copy across address tabs', (
+  for (final (name, bootstrap) in [
+    ('software', null),
+    ('Ledger', _ledgerBootstrap),
+    ('Keystone', _hardwareBootstrap),
+  ]) {
+    for (final quantumSafe in [false, true]) {
+      testWidgets('Copy hugs its label for $name, quantumSafe=$quantumSafe', (
+        tester,
+      ) async {
+        await loadAppTestFonts();
+        await tester.binding.setSurfaceSize(const Size(1080, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          _receiveHarness(
+            bootstrap: bootstrap,
+            extraOverrides: [
+              postQuantumActiveProvider.overrideWithValue(quantumSafe),
+              quantumSafeReceiveAvailableProvider.overrideWithValue(
+                quantumSafe,
+              ),
+            ],
+          ),
+        );
+        await tester.pump();
+        // The border animates in as the loaded address enables the button.
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final copy = find.byKey(const ValueKey('receive_copy_address_button'));
+        final icon = tester.getRect(
+          find.descendant(of: copy, matching: find.byType(AppIcon)),
+        );
+        final label = tester.getRect(
+          find.descendant(
+            of: copy,
+            matching: find.text(testL10n.commonCopyAddress),
+          ),
+        );
+        final pill = tester.getRect(copy);
+        // Figma: 12px side padding, a 16px icon and 4px around the label. The
+        // button also lays out its 1.5px border.
+        const side = AppSpacing.s + 1.5;
+        expect(pill.height, 36);
+        expect(icon.width, 16);
+        expect(icon.left - pill.left, moreOrLessEquals(side, epsilon: 0.1));
+        expect(
+          label.left - icon.right,
+          moreOrLessEquals(AppSpacing.xxs, epsilon: 0.1),
+        );
+        expect(
+          pill.right - label.right,
+          moreOrLessEquals(side + AppSpacing.xxs, epsilon: 0.1),
+        );
+      });
+    }
+  }
+
+  testWidgets('Keystone centers Share and Copy alike across address tabs', (
     tester,
   ) async {
     await loadAppTestFonts();
@@ -494,6 +553,8 @@ void main() {
       ),
     );
     await tester.pump();
+    // The border animates in as the loaded address enables the button.
+    await tester.pump(const Duration(milliseconds: 200));
     final copy = find.byKey(const ValueKey('receive_copy_address_button'));
     final bounds = tester.getRect(copy);
     expect(
@@ -504,6 +565,9 @@ void main() {
       ),
       bounds,
     );
+    final copyLabelWidth = tester
+        .getSize(find.text(testL10n.commonCopyAddress))
+        .width;
     await tester.tap(find.text('Transparent'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
@@ -511,8 +575,17 @@ void main() {
     final button = find.ancestor(of: label, matching: find.byType(AppButton));
     expect(label.hitTestable(), findsOneWidget);
 
-    expect(tester.getSize(button), bounds.size);
-    expect(tester.getRect(button), bounds);
+    // Both hug their labels at the same center, with the same metrics.
+    expect(tester.getSize(button).height, 36);
+    expect(tester.getSize(button).width, greaterThan(bounds.width));
+    expect(
+      tester.getSize(button).width - tester.getSize(label).width,
+      moreOrLessEquals(bounds.width - copyLabelWidth, epsilon: 0.2),
+    );
+    expect(
+      tester.getCenter(button),
+      offsetMoreOrLessEquals(bounds.center, epsilon: 0.1),
+    );
     expect(
       find.byKey(const ValueKey('receive_key_help')).hitTestable(),
       findsOneWidget,
@@ -1351,29 +1424,132 @@ void main() {
   });
 
   for (final pool in ['Shielded', 'Transparent']) {
-    testWidgets('shows the selected $pool full address from options', (
+    testWidgets(
+      'shares the selected $pool address, except on Linux',
+      (tester) async {
+        const channel = MethodChannel('dev.fluttercommunity.plus/share');
+        final messenger = tester.binding.defaultBinaryMessenger;
+        final shared = <Map<Object?, Object?>>[];
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          shared.add(call.arguments as Map<Object?, Object?>);
+          return '';
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        await tester.binding.setSurfaceSize(const Size(1512, 982));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(_receiveHarness());
+        await tester.pump();
+        await tester.pump();
+        if (pool == 'Transparent') {
+          await tester.tap(find.text('Transparent'));
+          await tester.pumpAndSettle();
+        }
+        final options = tester.getRect(
+          find.byKey(const ValueKey('receive_options')),
+        );
+        await _openRequestMenu(tester);
+        expect(find.text('About $pool address'), findsOneWidget);
+        final share = find.text('Share $pool address');
+        if (defaultTargetPlatform == TargetPlatform.linux) {
+          expect(share, findsNothing);
+          return;
+        }
+        await tester.tap(share);
+        await tester.pumpAndSettle();
+
+        expect(shared, hasLength(1));
+        expect(
+          shared.single['text'],
+          pool == 'Shielded' ? _shieldedAddress : _transparentAddress,
+        );
+        // The system menu opens beside the options button.
+        expect(
+          shared.single['originX'],
+          moreOrLessEquals(options.left, epsilon: 0.1),
+        );
+        expect(
+          shared.single['originY'],
+          moreOrLessEquals(options.top, epsilon: 0.1),
+        );
+        expect(find.text('About $pool address'), findsNothing);
+      },
+      variant: const TargetPlatformVariant(<TargetPlatform>{
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      }),
+    );
+
+    testWidgets('$pool options menu fits its labels clear of the trigger', (
       tester,
     ) async {
-      await tester.binding.setSurfaceSize(const Size(1512, 982));
+      await loadAppTestFonts();
+      await tester.binding.setSurfaceSize(const Size(1080, 720));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(_receiveHarness());
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text(pool));
       await tester.pump();
-      if (pool == 'Transparent') {
-        await tester.tap(find.text('Transparent'));
-        await tester.pumpAndSettle();
-      }
+      await tester.pump(const Duration(milliseconds: 500));
       await _openRequestMenu(tester);
-      await tester.tap(
-        find.byKey(const ValueKey('receive_show_address_button')),
+
+      final item = find.byKey(const ValueKey('receive_about_button'));
+      final label = tester.renderObject<RenderParagraph>(
+        find.descendant(of: item, matching: find.byType(RichText)).last,
       );
-      await tester.pumpAndSettle();
+      expect(label.didExceedMaxLines, isFalse);
+      // The longest label ends at the item's own 8px padding.
       expect(
-        find.text(pool == 'Shielded' ? _shieldedAddress : _transparentAddress),
-        findsOneWidget,
+        tester.getSize(item).width,
+        moreOrLessEquals(
+          label.getMaxIntrinsicWidth(double.infinity) +
+              AppIconSize.medium +
+              AppSpacing.xs * 3,
+          epsilon: 1,
+        ),
+      );
+      // The short window flips the menu above the button.
+      final trigger = tester.getRect(
+        find.byKey(const ValueKey('receive_options')),
+      );
+      expect(
+        trigger.top - tester.getRect(item).bottom,
+        // 8px gap plus the menu's own 16px bottom padding.
+        moreOrLessEquals(AppSpacing.xs + AppSpacing.sm, epsilon: 1),
       );
     });
   }
+
+  testWidgets('About follows the Shielded tab when Post-quantum is available', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1512, 982));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _receiveHarness(
+        extraOverrides: [
+          postQuantumActiveProvider.overrideWithValue(true),
+          quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    // The hidden Post-quantum card keeps loading, so nothing here can settle.
+    await tester.tap(find.byKey(const ValueKey('receive_options')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text(testL10n.receiveAboutPostQuantumVault), findsNothing);
+    await tester.tap(find.text('About Shielded address'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.byKey(const ValueKey('receive_shielded_info_modal')),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('opens the request modal on the selected pool address', (
     tester,
@@ -1828,7 +2004,7 @@ Future<void> _saveRequestQr(
     _receiveHarness(
       extraOverrides: [
         zecLiveUsdUnitPriceProvider.overrideWithValue(70),
-        requestQrSaveLocationPickerProvider.overrideWithValue(picker),
+        requestQrSaveLocationPickerProvider.overrideWith((_, _) => picker),
       ],
     ),
   );

@@ -26,6 +26,35 @@ class _Accounts extends AccountNotifier {
 void main() {
   final started = DateTime.utc(2026, 10, 6);
 
+  test(
+    'uncertain consolidation is scoped, superseded by observation and cleared on lock',
+    () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final controller = container.read(
+        pendingActivityEvidenceProvider.notifier,
+      );
+      final mark = controller.uncertainSubmissionObserver('a');
+      mark('Aa');
+      expect(
+        container.read(pendingActivityEvidenceProvider).uncertainSubmissions,
+        {('a', 'aa')},
+      );
+      controller.observe(accountUuid: 'a', txids: ['aa']);
+      mark('AA');
+      expect(
+        container.read(pendingActivityEvidenceProvider).uncertainSubmissions,
+        isEmpty,
+      );
+      controller.clear();
+      mark('bb');
+      expect(
+        container.read(pendingActivityEvidenceProvider).uncertainSubmissions,
+        isEmpty,
+      );
+    },
+  );
+
   test('late broadcast cannot restore cleared Activity evidence', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
@@ -34,10 +63,9 @@ void main() {
     evidence.clear();
     evidence.broadcastObserver('a')('current');
     lateResponse('old');
-    expect(
-      container.read(pendingActivityEvidenceProvider).observedAt.keys,
-      [('a', 'current')],
-    );
+    expect(container.read(pendingActivityEvidenceProvider).observedAt.keys, [
+      ('a', 'current'),
+    ]);
   });
 
   test('resume and repeated focus retain original freshness deadline', () {

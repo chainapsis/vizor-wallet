@@ -7,6 +7,9 @@ import '../../core/layout/app_form_factor.dart';
 import '../../core/privacy/privacy_mask.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_icon.dart';
+import '../../core/zcash/spendable_wait.dart'
+    show kNoteConsolidationConfirmations;
+import 'consolidation_activity.dart';
 import '../../providers/pending_activity_evidence_provider.dart'
     show ActivityEta;
 import '../../rust/api/sync.dart' as rust_sync;
@@ -36,6 +39,7 @@ Color inboundAmountColor(AppColors colors) =>
 
 ActivityRowData buildTransactionActivityRow({
   bool homeStyle = false,
+  ConsolidationActivity consolidation = const ConsolidationActivity(),
   required BuildContext context,
   required rust_sync.TransactionInfo transaction,
   GiftCardActivityKind? giftCardKind,
@@ -58,6 +62,16 @@ ActivityRowData buildTransactionActivityRow({
 }) {
   final colors = context.colors;
   final l10n = context.l10n;
+  if (transaction.txKind == 'consolidation' && giftCardKind == null) {
+    return _consolidationRow(
+      context,
+      transaction,
+      consolidation,
+      privacyModeEnabled: privacyModeEnabled,
+      dateOnlyTimestamp: dateOnlyTimestamp,
+      onTap: onTap,
+    );
+  }
   // A visible expired leg does not fail a multi-leg claim still being received.
   final isFailed = transaction.expiredUnmined && !giftCardClaimInFlight;
   final isPending =
@@ -70,7 +84,6 @@ ActivityRowData buildTransactionActivityRow({
   final isSent = kind == 'sent';
   final isShielded = kind == 'shielded';
   final isMigration = kind == 'migration';
-  final isConsolidation = kind == 'consolidation';
   final vault = VaultActivity.forTransaction(transaction);
   final isInbound = isReceived || isReceiving;
   final isPayment = isInbound || isSent;
@@ -88,7 +101,7 @@ ActivityRowData buildTransactionActivityRow({
   final replacesPool =
       showPendingEstimate &&
       isPending &&
-      (isInbound || isSent || isShielded || isConsolidation || vault != null);
+      (isInbound || isSent || isShielded || vault != null);
   final subtitle = replacesPool
       ? pendingEta?.label(l10n) ??
             pendingFallbackLabel ??
@@ -114,12 +127,7 @@ ActivityRowData buildTransactionActivityRow({
   // pending variant in the design.
   final isInFlight =
       isPending &&
-      (isInbound ||
-          isSent ||
-          isMigration ||
-          isShielded ||
-          isConsolidation ||
-          vault != null);
+      (isInbound || isSent || isMigration || isShielded || vault != null);
 
   return ActivityRowData(
     stableId: giftCardStableId ?? activityStableTransactionId(transaction),
@@ -133,12 +141,6 @@ ActivityRowData buildTransactionActivityRow({
           )
         : vault != null
         ? vault.title(l10n, failed: isFailed, pending: isPending)
-        : isConsolidation
-        ? isFailed
-              ? l10n.sendConsolidateStatusFailed
-              : isPending
-              ? _pendingTxTitle(l10n.activityTitleConsolidatingVerb)
-              : l10n.activityTitleConsolidated
         : isFailed && (isSent || isMigration)
         ? isMigration
               ? l10n.activityTitleMigrationFailed
@@ -173,8 +175,7 @@ ActivityRowData buildTransactionActivityRow({
         amount: amount,
         signedAmount: signedAmount,
         isFailed: isFailed,
-        isUnsignedAmount:
-            isShielded || isMigration || isConsolidation || vault != null,
+        isUnsignedAmount: isShielded || isMigration || vault != null,
         kind: kind,
         privacyModeEnabled: privacyModeEnabled,
       ),
@@ -215,6 +216,83 @@ ActivityRowData buildTransactionActivityRow({
     timestampText: formatActivityTimestamp(
       l10n,
       giftCardActivityTimestamp ?? _txTimestamp(transaction),
+      dateOnly: dateOnlyTimestamp,
+    ),
+    onTap: onTap,
+  );
+}
+
+ActivityRowData _consolidationRow(
+  BuildContext context,
+  rust_sync.TransactionInfo tx,
+  ConsolidationActivity evidence, {
+  required bool privacyModeEnabled,
+  required bool dateOnlyTimestamp,
+  VoidCallback? onTap,
+}) {
+  final l10n = context.l10n;
+  final colors = context.colors;
+  final failed = tx.expiredUnmined;
+  final unmined = tx.minedHeight == BigInt.zero;
+  final unknown = !failed && unmined && evidence.unknown;
+  final wait = evidence.wait;
+  final pending = !failed && (unmined || wait != null);
+  final count = tx.consolidationInputCount;
+  final title = failed
+      ? l10n.sendConsolidateStatusFailed
+      : unknown
+      ? l10n.activityConsolidationUnknown
+      : pending
+      ? _pendingTxTitle(l10n.activityTitleConsolidatingVerb)
+      : l10n.activityTitleConsolidated;
+  final subtitle = failed
+      ? null
+      : unknown
+      ? l10n.activityConsolidationCheck
+      : pending
+      ? l10n.activityConsolidationConfirmations(
+          wait?.confirmations ?? 0,
+          wait?.requiredConfirmations ?? kNoteConsolidationConfirmations,
+        )
+      : count != null && count >= 2 && tx.detailsComplete && !tx.provisional
+      ? l10n.activityConsolidationCombined(count)
+      : null;
+  return ActivityRowData(
+    stableId: activityStableTransactionId(tx),
+    title: title,
+    labelMaxLines: 2,
+    subtitle: subtitle,
+    leadingIconName: _txIcon(tx.txKind, isPending: pending),
+    leadingBackgroundColor: colors.background.neutralSubtleOpacity,
+    leadingIconColor: colors.icon.regular,
+    amountText: failed
+        ? '--'
+        : activityAmountTextForFormFactor(
+            _transactionAmountText(
+              amount: tx.displayAmount,
+              signedAmount: tx.displayAmount,
+              isFailed: failed,
+              isUnsignedAmount: true,
+              kind: tx.txKind,
+              privacyModeEnabled: privacyModeEnabled,
+            ),
+          ),
+    amountColor: outgoingAmountColor(colors),
+    statusText: failed
+        ? l10n.commonFailed
+        : pending
+        ? l10n.commonInProgress
+        : l10n.commonCompleted,
+    statusIsRoutine: !failed,
+    statusIconName: failed
+        ? AppIcons.skull
+        : pending
+        ? AppIcons.loader
+        : null,
+    statusColor: failed ? colors.text.destructive : colors.text.secondary,
+    timestampText: formatActivityTimestamp(
+      l10n,
+      _txTimestamp(tx),
       dateOnly: dateOnlyTimestamp,
     ),
     onTap: onTap,
@@ -379,7 +457,7 @@ String activityKindIconName(String kind) => switch (kind) {
   'sent' => AppIcons.plane,
   'shielded' => AppIcons.shieldKeyhole,
   'migration' => AppIcons.migrationFast,
-  'consolidation' => AppIcons.coins,
+  'consolidation' => AppIcons.consolidation,
   'vault_deposit' || 'vault_withdrawal' => AppIcons.postQuantum,
   _ => AppIcons.history,
 };

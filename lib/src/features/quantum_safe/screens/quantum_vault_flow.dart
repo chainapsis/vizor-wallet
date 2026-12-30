@@ -868,7 +868,7 @@ class _QuantumVaultBeforeMoveRouteState
     extends ConsumerState<QuantumVaultBeforeMoveRoute> {
   bool _understood = false;
   bool _proposing = false;
-  String? _error;
+  SendErrorMessage? _error;
 
   Future<void> _continue() async {
     if (_proposing ||
@@ -889,7 +889,10 @@ class _QuantumVaultBeforeMoveRouteState
     try {
       if (!await cleanup.reconcileAccount(draft.accountUuid)) {
         if (mounted) {
-          setState(() => _error = context.l10n.commonCancelFailedRetry);
+          setState(
+            () =>
+                _error = SendErrorMessage(context.l10n.commonCancelFailedRetry),
+          );
         }
         return;
       }
@@ -939,13 +942,7 @@ class _QuantumVaultBeforeMoveRouteState
           context.pop(error);
           return;
         }
-        setState(
-          () => _error = friendlyProposeSendError(
-            context.l10n,
-            error,
-            privacyModeEnabled: ref.read(privacyModeProvider),
-          ),
-        );
+        setState(() => _error = SendErrorMessage.proposal(context.l10n, error));
       }
     } finally {
       if (mounted) setState(() => _proposing = false);
@@ -956,7 +953,7 @@ class _QuantumVaultBeforeMoveRouteState
   Widget build(BuildContext context) => QuantumVaultBeforeMoveView(
     amountText: _amount(widget.draft.amountZatoshi, false),
     understood: _understood,
-    error: _error,
+    error: _error?.text(privacyModeEnabled: ref.watch(privacyModeProvider)),
     onUnderstoodChanged: _proposing
         ? null
         : () {
@@ -1042,14 +1039,8 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       if (mounted &&
           ownsReview() &&
           ModalRoute.of(context)?.isCurrent == true) {
-        showAppToast(
-          context,
-          friendlyProposeSendError(
-            context.l10n,
-            error,
-            privacyModeEnabled: ref.read(privacyModeProvider),
-          ),
-        );
+        final message = SendErrorMessage.proposal(context.l10n, error);
+        showAppToast(context, message.visible, hiddenMessage: message.hidden);
       }
     }
     final released = await _cleanup.release(args, _syncNotifier);

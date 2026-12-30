@@ -12,6 +12,7 @@ class PoolMigrationHomeCta {
     required this.crossing,
     required this.label,
     this.warns = false,
+    this.blocksNu9Preparation = true,
     this.route,
   });
 
@@ -20,6 +21,10 @@ class PoolMigrationHomeCta {
 
   /// Whether something keeps the funds from moving, as far as is known.
   final bool warns;
+
+  /// Only a hardware account's permanent Sapling signing limitation can
+  /// coexist with preparation. A refused or paused migration keeps priority.
+  final bool blocksNu9Preparation;
 
   /// Null when this account cannot move them, or not yet.
   final String? route;
@@ -30,9 +35,9 @@ class PoolMigrationHomeCta {
   Widget? get background => warns
       ? null
       : Image.asset(
-          crossing.scene.picture,
+          crossing.scene!.picture,
           fit: BoxFit.cover,
-          alignment: crossing.scene.banner,
+          alignment: crossing.scene!.banner,
           excludeFromSemantics: true,
         );
 }
@@ -54,6 +59,8 @@ List<PoolMigrationHomeCta> watchPoolMigrationHomeCtas(
             crossing: crossing,
             label: l10n.poolMigrationBlockedTitle(amount, crossing.from),
             warns: true,
+            blocksNu9Preparation:
+                offer != null || crossing != PoolCrossing.saplingToIronwood,
           )
         : PoolMigrationHomeCta(
             crossing: crossing,
@@ -65,5 +72,5 @@ List<PoolMigrationHomeCta> watchPoolMigrationHomeCtas(
           );
   }
 
-  return [for (final crossing in PoolCrossing.values) ?watch(crossing)];
+  return [for (final crossing in PoolCrossing.introduced) ?watch(crossing)];
 }

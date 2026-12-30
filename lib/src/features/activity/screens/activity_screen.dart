@@ -27,6 +27,7 @@ import '../../swap/models/swap_activity_navigation.dart';
 import '../../swap/providers/swap_activity_tracker.dart';
 import '../../swap/providers/swap_payout_discovery_provider.dart';
 import '../activity_eta_provider.dart';
+import '../consolidation_activity.dart';
 import '../activity_row_mapper.dart';
 import '../gift_card_activity_index.dart';
 import '../models/activity_row_data.dart';
@@ -377,6 +378,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
       GiftCardActivityMetadata? giftCard, {
       required bool privateCheckNoticeShown,
     }) => buildTransactionActivityRow(
+      consolidation: ConsolidationActivity.watch(ref, tx),
       context: context,
       transaction: tx,
       privateQueriesEnabled: ref.watch(privateDetailsMarkedProvider),
@@ -424,11 +426,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
               sourceOrder: sourceOrder++,
               giftCard: giftCard,
             ),
-            row: transactionRow(
-              tx,
-              giftCard,
-              privateCheckNoticeShown: false,
-            ),
+            row: transactionRow(tx, giftCard, privateCheckNoticeShown: false),
             transaction: tx,
             giftCard: giftCard,
           ),

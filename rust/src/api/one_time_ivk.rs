@@ -222,6 +222,7 @@ pub fn begin_receive_quote(
 ) -> Result<String, ReceiveError> {
     let network = parse_network_and_migrate(&db_path, &network_name)?;
     with_db(&db_path, network, &account_uuid, |db, a| {
+        one_time_ivk::require_private_swap_account(db, a)?;
         db.enable_one_time_recovery(a)?;
         Ok(db.begin_receive_operation(
             a,
@@ -292,6 +293,7 @@ pub fn record_swap_refund_quote(
 ) -> Result<(), ReceiveError> {
     let network = parse_network_and_migrate(&db_path, &network_name)?;
     with_db(&db_path, network, &account_uuid, |db, a| {
+        one_time_ivk::require_private_swap_account(db, a)?;
         Ok(db.record_refund_operation(
             a,
             refund_index,
@@ -689,6 +691,10 @@ pub fn get_swap_account_readiness(
     let account = keys::parse_account_uuid(&account_uuid)?;
     // A reset may delete the wallet after the existence check, so never create one.
     let db = open_existing_wallet_db_with_timeout(&db_path, network, WALLET_DB_BUSY_TIMEOUT)?;
+    // Recovery of historical Vault payments never blocks an ordinary quote.
+    if one_time_ivk::swap_access(&db, account)? != one_time_ivk::SwapAccess::Issue {
+        return Ok(READY);
+    }
     // Read at the end of time, so lookups waiting out a retry delay count too.
     let state = db
         .one_time_recovery(account, i64::MAX, None)

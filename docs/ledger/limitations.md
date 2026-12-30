@@ -111,12 +111,11 @@ with update copy naming 3.12.0. That check runs before the Orchard-into-Ironwood
 check, so an app older than 3.10.0 is also told to reach 3.12.0.
 
 Ledger accounts can therefore move Orchard funds with the Immediate migration,
-signed through the compact signer; an older app gets the same update copy.
+signed as an ordinary send is; an older app gets the same update copy.
 Private migration stays unavailable for Ledger: it signs in batches across
 several waves, which only Keystone supports. Immediate moves the largest spendable
-Orchard notes first. Each review covers up to 32 inputs on desktop or 31 on
-mobile, where the Ironwood output also counts against the prover's 32 actions.
-The remaining notes can be moved in a subsequent review.
+Orchard notes first, up to 30 per transaction. Two Ironwood actions count
+toward the 32-action limit. Each transaction needs its own approval.
 
 3.10.0 also refuses some shapes that 3.9.4 accepted: a signing path that does
 not have the shape of its key, more than six retained shielded outputs

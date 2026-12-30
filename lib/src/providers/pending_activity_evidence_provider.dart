@@ -52,6 +52,7 @@ class PendingActivityEvidence {
     this.foreground = true,
     this.connectionFailed = false,
     this.observedAt = const {},
+    this.uncertainSubmissions = const {},
     this.unavailableHistoryAccounts = const {},
   });
 
@@ -61,6 +62,7 @@ class PendingActivityEvidence {
   final bool foreground;
   final bool connectionFailed;
   final Map<(String, String), DateTime> observedAt;
+  final Set<(String, String)> uncertainSubmissions;
   final Set<String> unavailableHistoryAccounts;
 
   ActivityEta? etaFor(
@@ -131,6 +133,34 @@ class PendingActivityEvidenceController
     };
   }
 
+  /// Only record an explicit ambiguous response with a transaction ID.
+  /// A later mempool observation or successful retry supersedes the warning.
+  void Function(String) uncertainSubmissionObserver(String accountUuid) {
+    final session = _session;
+    return (txid) {
+      if (session != _session ||
+          !ref.mounted ||
+          accountUuid.isEmpty ||
+          txid.trim().isEmpty) {
+        return;
+      }
+      final key = (accountUuid, activityTxidKey(txid));
+      if (state.observedAt.containsKey(key)) return;
+      final pending = {...state.uncertainSubmissions, key};
+      if (pending.length > 512) pending.remove(pending.first);
+      state = PendingActivityEvidence(
+        now: _clock(),
+        observedAt: state.observedAt,
+        uncertainSubmissions: Set.unmodifiable(pending),
+        unavailableHistoryAccounts: state.unavailableHistoryAccounts,
+        networkCheckedAt: state.networkCheckedAt,
+        checkedTip: state.checkedTip,
+        foreground: state.foreground,
+        connectionFailed: state.connectionFailed,
+      );
+    };
+  }
+
   void observe({required String accountUuid, required Iterable<String> txids}) {
     final now = _clock();
     final observations = {...state.observedAt};
@@ -148,6 +178,9 @@ class PendingActivityEvidenceController
     state = PendingActivityEvidence(
       now: now,
       observedAt: Map.unmodifiable(observations),
+      uncertainSubmissions: Set.unmodifiable(
+        state.uncertainSubmissions.difference(observations.keys.toSet()),
+      ),
       unavailableHistoryAccounts: state.unavailableHistoryAccounts,
       networkCheckedAt: state.networkCheckedAt,
       checkedTip: state.checkedTip,
@@ -163,6 +196,7 @@ class PendingActivityEvidenceController
     state = PendingActivityEvidence(
       now: now,
       observedAt: state.observedAt,
+      uncertainSubmissions: state.uncertainSubmissions,
       unavailableHistoryAccounts: state.unavailableHistoryAccounts,
       networkCheckedAt: now,
       checkedTip: tip,
@@ -174,6 +208,7 @@ class PendingActivityEvidenceController
     state = PendingActivityEvidence(
       now: _clock(),
       observedAt: state.observedAt,
+      uncertainSubmissions: state.uncertainSubmissions,
       unavailableHistoryAccounts: state.unavailableHistoryAccounts,
       foreground: state.foreground,
       connectionFailed: connectionFailed,
@@ -184,6 +219,7 @@ class PendingActivityEvidenceController
     state = PendingActivityEvidence(
       now: _clock(),
       observedAt: state.observedAt,
+      uncertainSubmissions: state.uncertainSubmissions,
       unavailableHistoryAccounts: state.unavailableHistoryAccounts,
       foreground: foreground,
       networkCheckedAt: state.networkCheckedAt,
@@ -199,6 +235,7 @@ class PendingActivityEvidenceController
     state = PendingActivityEvidence(
       now: _clock(),
       observedAt: state.observedAt,
+      uncertainSubmissions: state.uncertainSubmissions,
       unavailableHistoryAccounts: Set.unmodifiable(unavailable),
       networkCheckedAt: state.networkCheckedAt,
       checkedTip: state.checkedTip,
@@ -226,6 +263,7 @@ class PendingActivityEvidenceController
       state = PendingActivityEvidence(
         now: _clock(),
         observedAt: state.observedAt,
+        uncertainSubmissions: state.uncertainSubmissions,
         unavailableHistoryAccounts: state.unavailableHistoryAccounts,
         networkCheckedAt: state.networkCheckedAt,
         checkedTip: state.checkedTip,

@@ -54,6 +54,7 @@ rust_sync.ConsolidationBatchProposalResult _proposal(int id) =>
 
 NoteConsolidationService _service({
   NoteConsolidationStatusLoader? loadStatus,
+  Nu9PreparationLoader? loadNu9Preparation,
   NoteConsolidationBatchProposer? proposeBatch,
   NoteConsolidationSoftwareBatchExecutor? executeSoftwareBatch,
   NoteConsolidationAddressLoader? loadOwnUnifiedAddress,
@@ -63,12 +64,13 @@ NoteConsolidationService _service({
   NoteConsolidationKeystoneRoundCompleter? completeKeystoneRound,
   NoteConsolidationKeystoneRoundDiscarder? discardKeystoneRound,
 }) => NoteConsolidationService(
+  loadNu9Preparation: loadNu9Preparation,
   loadStatus: loadStatus ?? ({required accountUuid, int? requiredActionReduction}) async => _status(),
   proposeBatch: proposeBatch ??
-      ({required accountUuid, required sendFlowId, int priorPendingOutputsCount = 0, int? targetNotesMax}) =>
+      ({required accountUuid, required sendFlowId, int priorPendingOutputsCount = 0, int? targetNotesMax, nu9Approval}) =>
           throw UnimplementedError(),
   executeSoftwareBatch: executeSoftwareBatch ??
-      ({required accountUuid, int priorPendingOutputsCount = 0, int? targetNotesMax}) =>
+      ({required accountUuid, int priorPendingOutputsCount = 0, int? targetNotesMax, nu9Approval}) =>
           throw UnimplementedError(),
   loadOwnUnifiedAddress: loadOwnUnifiedAddress ?? ({required accountUuid}) async => 'u1own',
   refreshAfterSend: () async {},
@@ -83,7 +85,7 @@ NoteConsolidationService _service({
 Future<void> _pumpDialog(
   WidgetTester tester, {
   Key? key,
-  TxLimitExceededInfo limitInfo = _consolidatableLimit,
+  TxLimitExceededInfo? limitInfo = _consolidatableLimit,
   HardwareSignerKind? hardwareSignerKind,
   required NoteConsolidationService service,
   ConsolidateNotesHardwareBatchHandler? onStartHardwareBatch,
@@ -117,7 +119,281 @@ Future<void> _pumpDialog(
   ),
 );
 
+Nu9PreparationQuote _preparation() => Nu9PreparationQuote(
+  status: _status(spendable: 40, target: 10),
+  approvals: const ['first', 'second'],
+);
+
 void main() {
+  group('Optional NU9 preparation', () {
+    testWidgets('reviews the plan without submitting and returns to Home', (tester) async {
+      final approved = <List<String>?>[];
+      ConsolidateNotesModalOutcome? outcome;
+      await _pumpDialog(
+        tester,
+        limitInfo: null,
+        service: _service(
+          loadNu9Preparation: ({required accountUuid}) async => _preparation(),
+          executeSoftwareBatch: ({
+            required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval,
+          }) async {
+            expect(priorPendingOutputsCount, approved.length);
+            expect(targetNotesMax, 10);
+            approved.add(nu9Approval);
+            return _batch('tx-${approved.length}', needsMoreBatches: approved.length == 1);
+          },
+        ),
+        onClose: (result) => outcome = result,
+      );
+      await tester.pumpAndSettle();
+      expect(approved, isEmpty);
+      expect(find.text('40 notes'), findsOneWidget);
+      expect(find.text('10 notes'), findsOneWidget);
+      expect(find.text('Estimated total fee'), findsOneWidget);
+      expect(find.textContaining('optional'), findsOneWidget);
+      expect(find.text('0.0016 ZEC'), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+      await tester.pumpAndSettle();
+      expect(approved, [['first', 'second'], ['second']]);
+      expect(find.textContaining('payment'), findsNothing);
+      expect(find.textContaining('2 confirmations'), findsOneWidget);
+      await tester.tap(find.text('Done'));
+      expect(outcome, ConsolidateNotesModalOutcome.completed);
+    });
+
+    testWidgets('NU9 Stop reports exactly the sent part of the reviewed plan', (tester) async {
+      final first = Completer<rust_sync.ConsolidationBatchResult>();
+      var calls = 0;
+      await _pumpDialog(tester, limitInfo: null, service: _service(
+        loadNu9Preparation: ({required accountUuid}) async => _preparation(),
+        executeSoftwareBatch: ({
+          required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval,
+        }) {
+          calls++;
+          return first.future;
+        },
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('consolidate_stop_button')));
+      first.complete(_batch('first', needsMoreBatches: true));
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(find.text('Consolidation stopped'), findsOneWidget);
+      expect(find.text('Sent 1 of 2 transactions.'), findsOneWidget);
+    });
+
+    testWidgets('never falls back to Send when the optional quote disappears', (tester) async {
+      await _pumpDialog(tester, limitInfo: null, service: _service());
+      await tester.pumpAndSettle();
+      expect(find.textContaining('no longer available'), findsOneWidget);
+      expect(find.byKey(const ValueKey('consolidate_confirm_button')), findsNothing);
+    });
+
+    testWidgets('a changed NU9 proposal reloads the review without signing', (tester) async {
+      var quotes = 0;
+      var proposals = 0;
+      await _pumpDialog(
+        tester, limitInfo: null, hardwareSignerKind: HardwareSignerKind.ledger,
+        service: _service(
+          loadNu9Preparation: ({required accountUuid}) async {
+            quotes++;
+            return _preparation();
+          },
+          proposeBatch: ({
+            required accountUuid, required sendFlowId,
+            priorPendingOutputsCount = 0, targetNotesMax, nu9Approval,
+          }) async {
+            proposals++;
+            throw StateError('NU9 preparation plan changed');
+          },
+        ),
+        onStartHardwareBatch: ({
+          required proposal, required sendFlowId, required ownUnifiedAddress,
+          required targetNotesMax, required priorPendingOutputsCount,
+        }) async => fail('A replaced plan must not sign'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('plan has changed'), findsOneWidget);
+      expect(quotes, 2);
+      expect(proposals, 1);
+    });
+
+    testWidgets('Keystone keeps the reviewed target across separate scans', (tester) async {
+      final approved = <List<String>?>[];
+      ConsolidateNotesModalOutcome? completed;
+      await _pumpDialog(
+        tester, limitInfo: null, hardwareSignerKind: HardwareSignerKind.keystone,
+        onClose: (value) => completed = value,
+        service: _service(
+          loadNu9Preparation: ({required accountUuid}) async => _preparation(),
+          prepareKeystoneRound: ({
+            required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval,
+          }) async {
+            expect(priorPendingOutputsCount, approved.length);
+            expect(targetNotesMax, 10);
+            approved.add(nu9Approval);
+            return rust_sync.KeystoneConsolidationRoundResult(
+              requestId: 'scan-${approved.length}', poolName: 'orchard',
+              batchCount: 1, totalInputsCount: 16,
+              totalOutputZatoshi: BigInt.from(1000000),
+              totalFeeZatoshi: BigInt.from(80000),
+              remainingSpendableNoteCount: 40 - 16 * approved.length,
+              needsMoreRounds: approved.length == 1,
+              urParts: const ['UR:ZCASH-SIGN-BATCH/TESTDATA'], messages: const [],
+            );
+          },
+          proveKeystoneRound: ({required requestId}) async {},
+          completeKeystoneRound: ({required accountUuid, required requestId, required responseCbor}) async =>
+              rust_sync.KeystoneConsolidationCompleteResult(
+                txids: [requestId], status: 'broadcasted',
+                broadcastedCount: 1, totalCount: 1, inputsConsolidatedCount: 16,
+                remainingSpendableNoteCount: 40 - 16 * approved.length,
+                needsMoreRounds: approved.length == 1, needsMoreAfterConfirmation: false,
+              ),
+        ),
+        onScanKeystoneBatchResponse: () async => const [0xa1, 0x01],
+      );
+      await tester.pumpAndSettle();
+      for (var round = 0; round < 2; round++) {
+        await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+        await tester.pump();
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('keystone_signing_primary_action')));
+        await tester.pumpAndSettle();
+      }
+      expect(approved, [['first', 'second'], ['second']]);
+      expect(completed, ConsolidateNotesModalOutcome.completed);
+    });
+
+    for (final signer in [HardwareSignerKind.ledger, HardwareSignerKind.vault]) {
+      testWidgets('$signer releases the reviewed proposal on Back without signing', (tester) async {
+        var releases = 0;
+        await _pumpDialog(
+          tester, limitInfo: null, hardwareSignerKind: signer,
+          service: _service(
+            loadNu9Preparation: ({required accountUuid}) async => _preparation(),
+            proposeBatch: ({
+              required accountUuid, required sendFlowId,
+              priorPendingOutputsCount = 0, targetNotesMax, nu9Approval,
+            }) async => _proposal(1),
+            discardProposal: ({required proposalId, required sendFlowId, required accountUuid, required logContext}) async {
+              releases++;
+            },
+          ),
+          onStartHardwareBatch: ({
+            required proposal, required sendFlowId, required ownUnifiedAddress,
+            required targetNotesMax, required priorPendingOutputsCount,
+          }) async => fail('Back must not sign'),
+        );
+        await tester.pumpAndSettle();
+        final review = find.byKey(const ValueKey('consolidate_confirm_button'));
+        await tester.tap(review);
+        await tester.pumpAndSettle();
+        expect(find.text('Notes to combine'), findsOneWidget);
+        if (signer == HardwareSignerKind.vault) {
+          expect(find.text('View Vizor Vault signing request'), findsOneWidget);
+        }
+        await tester.tap(find.byKey(const ValueKey('nu9_back_to_review')));
+        await tester.pumpAndSettle();
+        expect(releases, 1);
+        expect(review, findsOneWidget);
+      });
+
+      testWidgets('$signer stops at uncertain receipts and preserves Send guidance', (tester) async {
+        var approvals = 0;
+        await _pumpDialog(
+          tester, limitInfo: null, hardwareSignerKind: signer,
+          service: _service(
+            loadNu9Preparation: ({required accountUuid}) async => _preparation(),
+            proposeBatch: ({
+              required accountUuid, required sendFlowId,
+              priorPendingOutputsCount = 0, targetNotesMax, nu9Approval,
+            }) async => _proposal(++approvals),
+          ),
+          onStartHardwareBatch: ({
+            required proposal, required sendFlowId, required ownUnifiedAddress,
+            required targetNotesMax, required priorPendingOutputsCount,
+          }) async => ConsolidateNotesHardwareBatchResult(
+            status: ConsolidateNotesHardwareBatchStatus.broadcasted,
+            hasPendingBroadcast: true,
+            statusMessage: signer == HardwareSignerKind.vault
+                ? 'Check Activity before sending again.' : null,
+            needsMoreBatches: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Sign transaction 1 of 2'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('nu9_approve_transaction')));
+        await tester.pumpAndSettle();
+        expect(find.text(signer == HardwareSignerKind.vault
+            ? 'Check Activity before sending again.'
+            : 'The last transaction may have been sent. Check Activity before starting another consolidation.'), findsOneWidget);
+        expect(find.textContaining('retry automatically'), findsNothing);
+        expect(find.text('Sign next batch'), findsNothing);
+        expect(approvals, 1);
+        expect(find.text('Done'), findsOneWidget);
+      });
+
+      testWidgets('$signer signs each approved batch without replacing the quote', (tester) async {
+        var reviews = 0;
+        ConsolidateNotesModalOutcome? completed;
+        final approved = <List<String>?>[];
+        await _pumpDialog(
+          tester, limitInfo: null, hardwareSignerKind: signer,
+          onClose: (value) => completed = value,
+          service: _service(
+            loadNu9Preparation: ({required accountUuid}) async {
+              reviews++;
+              return _preparation();
+            },
+            proposeBatch: ({
+              required accountUuid, required sendFlowId,
+              priorPendingOutputsCount = 0, targetNotesMax, nu9Approval,
+            }) async {
+              expect(priorPendingOutputsCount, approved.length);
+              approved.add(nu9Approval);
+              return _proposal(approved.length);
+            },
+          ),
+          onStartHardwareBatch: ({
+            required proposal, required sendFlowId, required ownUnifiedAddress,
+            required targetNotesMax, required priorPendingOutputsCount,
+          }) async => const ConsolidateNotesHardwareBatchResult(
+            status: ConsolidateNotesHardwareBatchStatus.broadcasted,
+            inputsConsolidated: 16, needsMoreBatches: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final confirm = find.byKey(const ValueKey('consolidate_confirm_button'));
+        expect(find.textContaining('2 transactions'), findsOneWidget);
+        await tester.tap(confirm);
+        await tester.pumpAndSettle();
+        expect(find.text('Sign transaction 1 of 2'), findsOneWidget);
+        expect(find.text('0.0008 ZEC'), findsOneWidget);
+        final authorize = find.byKey(const ValueKey('nu9_approve_transaction'));
+        await tester.tap(authorize);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('1 transaction'), findsWidgets);
+        expect(find.text('Sign next transaction'), findsOneWidget);
+        expect(approved, [['first', 'second']]);
+        await tester.tap(confirm);
+        await tester.pumpAndSettle();
+        expect(find.text('Sign transaction 2 of 2'), findsOneWidget);
+        await tester.tap(authorize);
+        await tester.pumpAndSettle();
+        expect(approved.last, ['second']);
+        expect(reviews, 1);
+        expect(completed, ConsolidateNotesModalOutcome.completed);
+      });
+    }
+  });
   group('ConsolidateNotesDialog', () {
     testWidgets('software flow confirms, shows batch progress, and reaches 2-confirmation completion', (tester) async {
       var calls = 0;
@@ -128,7 +404,7 @@ void main() {
       await _pumpDialog(
         tester,
         service: _service(
-          executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) =>
+          executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) =>
               (++calls == 1 ? batch1 : batch2).future,
         ),
         onClose: (v) => outcome = v,
@@ -196,7 +472,7 @@ void main() {
         key: const ValueKey('dispose-dialog'),
         service: _service(
           loadStatus: ({required accountUuid, int? requiredActionReduction}) async => _status(batchesNeededCount: 3),
-          executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) =>
+          executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) =>
               ++batchCalls == 1 ? batch1.future : Future.value(_batch('tx-$batchCalls')),
         ),
       );
@@ -220,7 +496,7 @@ void main() {
         tester,
         hardwareSignerKind: HardwareSignerKind.ledger,
         service: _service(
-          proposeBatch: ({required accountUuid, required sendFlowId, priorPendingOutputsCount = 0, targetNotesMax}) async =>
+          proposeBatch: ({required accountUuid, required sendFlowId, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) async =>
               _proposal(42),
         ),
         onStartHardwareBatch: ({
@@ -248,7 +524,7 @@ void main() {
           key: ValueKey('hw-fail-$id'),
           hardwareSignerKind: HardwareSignerKind.ledger,
           service: _service(
-            proposeBatch: ({required accountUuid, required sendFlowId, priorPendingOutputsCount = 0, targetNotesMax}) async =>
+            proposeBatch: ({required accountUuid, required sendFlowId, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) async =>
                 _proposal(id),
             loadOwnUnifiedAddress: ({required accountUuid}) async => failUa ? throw StateError('UA') : 'u1own',
             discardProposal: ({required proposalId, required sendFlowId, required accountUuid, required logContext}) async =>
@@ -297,6 +573,7 @@ void main() {
                   required accountUuid,
                   priorPendingOutputsCount = 0,
                   targetNotesMax,
+                  nu9Approval,
                 }) async {
                   priors.add(priorPendingOutputsCount);
                   return rust_sync.KeystoneConsolidationRoundResult(
@@ -366,7 +643,7 @@ void main() {
         service: _service(
           loadStatus: ({required accountUuid, requiredActionReduction}) async =>
               _status(spendable: roundNum == 0 ? 80 : 49, target: 40),
-          prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async {
+          prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) async {
             seenPriors.add(priorPendingOutputsCount);
             roundNum += 1;
             return rust_sync.KeystoneConsolidationRoundResult(
@@ -469,7 +746,7 @@ void main() {
         key: const ValueKey('keystone-cleanup'),
         hardwareSignerKind: HardwareSignerKind.keystone,
         service: _service(
-          prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async =>
+          prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) async =>
               rust_sync.KeystoneConsolidationRoundResult(
                 requestId: 'req-clean-${++cleanupRound}',
                 poolName: 'orchard',
@@ -513,7 +790,7 @@ void main() {
         onClose: (value) => pending = value,
         service: _service(
           loadStatus: ({required accountUuid, int? requiredActionReduction}) async => _status(batchesNeededCount: 3),
-          executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async {
+          executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) async {
             rejCalls += 1;
             return _batch('tx-rej', status: 'pending_broadcast', broadcastFailureKind: 'rejected',
                 message: 'Broadcast rejected: invalid tx', needsMoreBatches: true);
@@ -536,7 +813,7 @@ void main() {
         tester,
         key: const ValueKey('partial-dialog'),
         service: _service(
-          executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async {
+          executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) async {
             if (++partCalls == 1) return _batch('tx-1', needsMoreBatches: true);
             throw Exception('grpc connect failed: connection refused');
           },
@@ -560,7 +837,7 @@ void main() {
         key: const ValueKey('hw-deferred-wave'),
         hardwareSignerKind: HardwareSignerKind.ledger,
         service: _service(
-          proposeBatch: ({required accountUuid, required sendFlowId, priorPendingOutputsCount = 0, targetNotesMax}) async =>
+          proposeBatch: ({required accountUuid, required sendFlowId, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) async =>
               rust_sync.ConsolidationBatchProposalResult(
                 proposalId: BigInt.from(99),
                 poolName: 'ironwood',
@@ -601,7 +878,7 @@ void main() {
           tester,
           hardwareSignerKind: HardwareSignerKind.keystone,
           service: _service(
-            prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async =>
+            prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) async =>
                 rust_sync.KeystoneConsolidationRoundResult(
                   requestId: 'stale', poolName: 'orchard', batchCount: 1, totalInputsCount: 16,
                   totalOutputZatoshi: BigInt.from(1000000), totalFeeZatoshi: BigInt.from(80000),
@@ -645,7 +922,7 @@ void main() {
           key: const ValueKey('ks-deferred-wave'),
           hardwareSignerKind: HardwareSignerKind.keystone,
           service: _service(
-            prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async =>
+            prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) async =>
                 rust_sync.KeystoneConsolidationRoundResult(
                   requestId: 'req-deferred',
                   poolName: 'ironwood',

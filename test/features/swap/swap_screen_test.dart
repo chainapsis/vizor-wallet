@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
+import 'package:zcash_wallet/src/features/swap/widgets/swap_skeleton_bar.dart';
 import 'package:zcash_wallet/src/features/swap/domain/near_intents_service_status.dart';
 import 'package:zcash_wallet/src/features/swap/providers/near_intents_service_status_provider.dart';
 
@@ -103,6 +104,7 @@ import '../../support/widget_test_viewport.dart';
 import 'package:zcash_wallet/src/core/zcash/network_upgrade_hold.dart';
 import 'package:zcash_wallet/src/providers/network_upgrade_window_provider.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
+import 'support/test_swap_rates.dart';
 
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:zcash_wallet/src/features/send/services/sapling_params.dart';
@@ -5943,6 +5945,113 @@ void main() {
     },
   );
 
+  testWidgets('the first price load shows skeletons only for unknown values', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    final swapProvider = _PendingPricesSwapProvider();
+    await tester.pumpWidget(
+      _routerHarness(
+        GoRouter(
+          initialLocation: '/swap',
+          routes: [_swapRoute(), _swapActivityRoute()],
+        ),
+        swapProvider: swapProvider,
+        seedSwapActivityFixtures: false,
+        priceRefreshInterval: const Duration(seconds: 1),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    // Nothing typed yet: only the rate is unknown.
+    expect(find.byType(SwapSkeletonBar), findsOneWidget);
+    expect(find.byKey(const ValueKey('swap_rate_skeleton')), findsOneWidget);
+    expect(find.text(r'$0'), findsNWidgets(2));
+
+    await tester.enterText(
+      find.byKey(const ValueKey('swap_amount_field')),
+      '1',
+    );
+    await tester.pump();
+    // Rate, receive amount and both dollar values.
+    expect(find.byType(SwapSkeletonBar), findsNWidgets(4));
+    expect(find.textContaining('--'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+
+    // Automatic refreshes leave a slow load alone, so its reply still counts.
+    await tester.pump(const Duration(seconds: 3));
+    expect(swapProvider.pricingRequests, 1);
+    swapProvider.prices.complete(
+      SwapPricingSnapshot(usdPrices: {SwapAsset.zec: 800, SwapAsset.usdc: 1}),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(SwapSkeletonBar), findsNothing);
+    expect(find.text('1 ZEC = 800.00 USDC'), findsOneWidget);
+    expect(_fieldText(tester, 'swap_receive_amount_field'), '800.00');
+  });
+
+  testWidgets('a failed first price load shows no rate until Retry works', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    final swapProvider = _InitialPricingFailureSwapProvider();
+    await tester.pumpWidget(
+      _routerHarness(
+        GoRouter(
+          initialLocation: '/swap',
+          routes: [_swapRoute(), _swapActivityRoute()],
+        ),
+        swapProvider: swapProvider,
+        seedSwapActivityFixtures: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byKey(const ValueKey('swap_amount_field'))),
+    );
+    final notifier = container.read(swapStateProvider.notifier);
+    notifier.selectExternalAsset(SwapAsset.usdt);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('swap_amount_field')),
+      '1',
+    );
+    await tester.pumpAndSettle();
+
+    expect(_fieldText(tester, 'swap_receive_amount_field'), isEmpty);
+    expect(find.text('--'), findsNWidgets(2));
+    expect(find.text(r'$--'), findsNWidgets(2));
+    expect(find.textContaining('1 ZEC ='), findsNothing);
+    expect(find.textContaining('Prices could not be loaded'), findsOneWidget);
+
+    // The unknown USDT amount is not carried over as "1".
+    notifier.toggleDirection();
+    expect(container.read(swapStateProvider).amountText, isEmpty);
+    notifier.toggleDirection();
+    notifier.updateAmount('1');
+
+    await tester.pumpAndSettle();
+    final retry = find.descendant(
+      of: find.byKey(const ValueKey('swap_review_button')),
+      matching: find.text('Retry'),
+    );
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Prices could not be loaded'), findsOneWidget);
+
+    swapProvider.failing = false;
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Prices could not be loaded'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.text('Add recipient address'), findsOneWidget);
+    expect(find.text('1 ZEC = 800.00 USDT'), findsOneWidget);
+    expect(_fieldText(tester, 'swap_receive_amount_field'), '800.00');
+  });
+
   testWidgets('turning Tor off retries after the direct route is ready', (
     tester,
   ) async {
@@ -8985,7 +9094,7 @@ void main() {
         ),
       ),
     );
-    expect(buttonLoaderRect.left - gettingQuoteRect.right, closeTo(4, 1));
+    expect(gettingQuoteRect.left - buttonLoaderRect.right, closeTo(4, 1));
     expect(
       tester
           .widget<GestureDetector>(
@@ -12715,7 +12824,6 @@ void main() {
     required _FakeSwapPersistenceStore sessionStore,
     required _FakeSwapProvider swapProvider,
     required VaultSigner signer,
-    ReserveSwapAddress? reserveSwapAddress,
   }) async {
     await _setDesktopViewport(tester);
     final router = GoRouter(
@@ -12727,10 +12835,8 @@ void main() {
         router,
         bootstrap: _vaultHardwareBootstrap,
         swapProvider: swapProvider,
-        reserveSwapAddress: reserveSwapAddress,
-        nearSwapPrivacy: reserveSwapAddress == null
-            ? null
-            : _OnNearSwapPrivacyNotifier.new,
+        useProductionStaging: true,
+        nearSwapPrivacy: _OnNearSwapPrivacyNotifier.new,
         ironwoodBalance: BigInt.from(100000000),
         depositSender: _FakeSwapDepositSender(),
         sessionStore: sessionStore,
@@ -12750,10 +12856,12 @@ void main() {
       '0x52908400098527886e0f7030069857d2e4169ee7',
     );
     await tester.pumpAndSettle();
+    expect(find.text('One-time address'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('swap_review_button')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('swap_start_button')));
     await tester.pumpAndSettle();
+    expect(find.text('One-time address'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('swap_start_button')));
     for (var i = 0; i < 30 && !service.settled; i++) {
       await tester.runAsync(
@@ -12775,8 +12883,6 @@ void main() {
       service: service,
       sessionStore: sessionStore,
       swapProvider: swapProvider,
-      reserveSwapAddress: ({required accountUuid, required direction}) async =>
-          SwapZecStagingAddress(address: 'u1refund', refundIndex: BigInt.one),
       signer:
           (ref, {required accountUuid, required open, valid, guidance}) async {
             savedWhenSigning = [...sessionStore.savedIntents];
@@ -12788,7 +12894,15 @@ void main() {
     // The intent is a recovery checkpoint before the QR round starts.
     expect(savedWhenSigning, hasLength(1));
     expect(savedWhenSigning!.single.id, 't1live-deposit');
-    expect(savedWhenSigning!.single.swapRefundIndex, BigInt.one);
+    expect(
+      swapProvider.requests.first.refundAddress,
+      'u1actualshieldedrecipient',
+    );
+    expect(savedWhenSigning!.single.swapRefundIndex, isNull);
+    expect(savedWhenSigning!.single.privateAddress, isFalse);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Swap in progress...'), findsOneWidget);
+    expect(find.text('One-time address'), findsNothing);
     expect(savedWhenSigning!.single.depositTxHash, isNull);
     expect(
       savedWhenSigning!.single.nextAction,
@@ -14557,6 +14671,7 @@ Widget _routerHarness(
   Duration? statusPollInterval,
   Duration? priceRefreshInterval,
   ReserveOrchardAddress? loadShieldedAddress,
+  bool useProductionStaging = false,
   ReserveSwapAddress? reserveSwapAddress,
   ReceiveReservationStore? reservationStore,
   bool seedSwapActivityFixtures = true,
@@ -14624,25 +14739,26 @@ Widget _routerHarness(
       receiveAddressServiceProvider.overrideWith(
         _FakeReceiveAddressService.new,
       ),
-      swapZecStagingAddressServiceProvider.overrideWith(
-        (ref) => SwapZecStagingAddressService(
-          reserveSwapAddress: reserveSwapAddress,
-          reserveFreshOrchardAddress:
-              loadShieldedAddress ??
-              ({required accountUuid}) {
-                final receiveAddressService = ref.read(
-                  receiveAddressServiceProvider,
-                );
-                return receiveAddressService.reserveOrchardAddress(
-                  accountUuid: accountUuid,
-                );
-              },
-          reservations: SwapReceiveReservationService(
-            store: (_) async =>
-                reservationStore ?? _FakeReceiveReservationStore(),
+      if (!useProductionStaging)
+        swapZecStagingAddressServiceProvider.overrideWith(
+          (ref) => SwapZecStagingAddressService(
+            reserveSwapAddress: reserveSwapAddress,
+            reserveFreshOrchardAddress:
+                loadShieldedAddress ??
+                ({required accountUuid}) {
+                  final receiveAddressService = ref.read(
+                    receiveAddressServiceProvider,
+                  );
+                  return receiveAddressService.reserveOrchardAddress(
+                    accountUuid: accountUuid,
+                  );
+                },
+            reservations: SwapReceiveReservationService(
+              store: (_) async =>
+                  reservationStore ?? _FakeReceiveReservationStore(),
+            ),
           ),
         ),
-      ),
       swapIntentProvider.overrideWithValue(swapProvider ?? _FakeSwapProvider()),
       swapDepositSenderProvider.overrideWithValue(
         depositSender ?? _FakeSwapDepositSender(),

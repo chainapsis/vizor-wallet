@@ -2897,6 +2897,30 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     builder: buildSwapReviewDefaultUseCase,
   ),
   FigmaCompareScenario(
+    id: 'swap-price-unavailable',
+    description: 'Desktop Swap when live prices could not be loaded',
+    builder: buildSwapPagePriceUnavailableUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-swap-price-unavailable',
+    description: 'Mobile Swap when live prices could not be loaded',
+    builder: buildMobileSwapPriceUnavailableUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pay-price-unavailable',
+    description: 'Desktop Pay amount when live prices could not be loaded',
+    builder: buildPayAmountPriceUnavailableUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-pay-price-unavailable',
+    description: 'Mobile Pay amount when live prices could not be loaded',
+    builder: buildMobilePayAmountPriceUnavailableUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
     id: 'swap-rate-composer-zec-btc',
     description: 'Desktop Swap rate line selling ZEC for BTC',
     builder: buildSwapRateComposerZecToBtcUseCase,
@@ -4556,19 +4580,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   FigmaCompareScenario(
     id: 'ironwood-migration-immediate-review',
     description: 'Ironwood immediate migration review screen',
-    builder: buildIronwoodMigrationImmediateReviewUseCase,
-  ),
-  FigmaCompareScenario(
-    id: 'ironwood-migration-immediate-keystone-request',
-    description: 'Immediate migration Keystone request modal',
-    builder: buildIronwoodMigrationImmediateKeystoneRequestUseCase,
-    allowPointer: true,
-    allowFocus: true,
-  ),
-  FigmaCompareScenario(
-    id: 'ironwood-migration-immediate-keystone-scanner',
-    description: 'Immediate migration Keystone signature scanner',
-    builder: buildIronwoodMigrationImmediateKeystoneScannerUseCase,
+    builder: buildOrchardMigrationReviewUseCase,
   ),
   FigmaCompareScenario(
     id: 'ironwood-migration-private-keystone-request',
@@ -4767,7 +4779,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   FigmaCompareScenario(
     id: 'mobile-ironwood-migration-fast-review',
     description: 'Mobile immediate Ironwood migration review screen',
-    builder: buildMobileIronwoodMigrationFastReviewUseCase,
+    builder: buildOrchardMigrationReviewUseCase,
     desktop: false,
     mobile: true,
   ),

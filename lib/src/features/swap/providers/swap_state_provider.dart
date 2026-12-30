@@ -205,6 +205,9 @@ class SwapNotifier extends Notifier<SwapState> {
     ref.onDispose(pollTimer.cancel);
     final priceRefreshInterval = ref.watch(swapPriceRefreshIntervalProvider);
     final priceRefreshTimer = Timer.periodic(priceRefreshInterval, (_) {
+      // A newer load drops the reply of the one before it, so on a slow
+      // network let the load in progress finish.
+      if (state.pricingLoading) return;
       unawaited(_loadSupportedExternalAssets(forceRefreshPrices: true));
     });
     ref.onDispose(priceRefreshTimer.cancel);
@@ -254,9 +257,13 @@ class SwapNotifier extends Notifier<SwapState> {
   void toggleDirection() {
     final currentQuote = state.quote;
     final nextDirection = state.direction.toggled;
-    final nextAmountText = currentQuote == null
-        ? state.quoteAmountText
-        : currentQuote.receiveAsset.formatAmount(currentQuote.receiveAmount);
+    // Without a price the receive side is unknown, and the amount to pay is in
+    // the other asset, so it can't be carried over.
+    final nextAmountText = currentQuote != null
+        ? currentQuote.receiveAsset.formatAmount(currentQuote.receiveAmount)
+        : state.quoteAmount != null && state.quoteMode.usesInputAmount
+        ? ''
+        : state.quoteAmountText;
 
     _clearReviewState();
     state = swapStateWithDerivedFiatTexts(
@@ -713,6 +720,12 @@ class SwapNotifier extends Notifier<SwapState> {
     }
   }
 
+  /// Loads the token list and prices again, for the Retry button.
+  void retryPricing() {
+    if (state.pricingLoading) return;
+    unawaited(_loadSupportedExternalAssets(forceRefreshPrices: true));
+  }
+
   Future<void> _loadSupportedExternalAssets({
     bool forceRefreshPrices = false,
   }) async {
@@ -741,6 +754,13 @@ class SwapNotifier extends Notifier<SwapState> {
           : catalog;
       if (generation != _pricingLoadGeneration) return;
       _hasResolvedSupportedAssets = true;
+      state = state.copyWith(
+        // An empty catalog is "not supported", which a retry can't fix.
+        pricingLoadFailed:
+            catalog.isNotEmpty &&
+            pricing != null &&
+            pricing.externalPerZec.isEmpty,
+      );
       _deprecatedAssetIdentityKeys = {
         for (final asset in catalog)
           if (asset.isDeprecated) asset.identityKey,
@@ -829,6 +849,7 @@ class SwapNotifier extends Notifier<SwapState> {
       );
     } catch (error) {
       if (generation != _pricingLoadGeneration) return;
+      state = state.copyWith(pricingLoadFailed: true);
       final torEnabled = ref.read(networkPrivacyProvider).torEnabled;
       final category = swapFailureCategory(
         SwapFailureOperation.tokenList,
@@ -1349,12 +1370,7 @@ class SwapNotifier extends Notifier<SwapState> {
         HardwareSignerKind.vault => SwapNextAction.signVaultDeposit,
         _ => SwapNextAction.signKeystoneDeposit,
       };
-      intent = intent.copyWith(
-        nextAction: nextAction.name,
-        swapRefundIndex: hardwareSignerKind == HardwareSignerKind.vault
-            ? quote.swapRefundIndex
-            : null,
-      );
+      intent = intent.copyWith(nextAction: nextAction.name);
     }
     // Only an incoming private quote holds a wallet reservation to start.
     if (quote.receiveRequestId != null &&

@@ -1862,6 +1862,107 @@ mod tests {
         );
     }
 
+    /// After an absence, scanning passes a payment's expiry height by more than
+    /// 100 blocks before the first status lookup can run. The backend offers
+    /// the lookup no more, so the checkpoint asks it anyway, until one answer.
+    #[tokio::test]
+    async fn a_status_the_backend_stopped_offering_is_asked_until_answered() {
+        use crate::wallet::sync_engine::test_lwd::CapturingLwd;
+        use zcash_client_backend::data_api::transparent_ledger::TransparentLedgerMode;
+
+        const TIP: u32 = 110;
+        for (mined, private) in [(true, false), (false, false), (true, true)] {
+            let (file, mut db, tx) =
+                scanned_transaction_missing_fee_test_db(BlockHeight::from_u32(TIP - 10), false);
+            let path = file.path().to_str().unwrap();
+            let conn = rusqlite::Connection::open(path).unwrap();
+            conn.execute(
+                "DELETE FROM tx_retrieval_queue WHERE txid = ?1",
+                [tx.txid().as_ref()],
+            )
+            .unwrap();
+            let txid = queue_created_status(file.path(), TIP - 105);
+            conn.execute("UPDATE tx_retrieval_queue SET reconfirm_mined = 0", [])
+                .unwrap();
+            for height in 1..=TIP {
+                conn.execute(
+                    "INSERT INTO blocks (height, hash, time, sapling_tree,
+                         sapling_commitment_tree_size, orchard_commitment_tree_size,
+                         ironwood_commitment_tree_size)
+                     VALUES (?1, ?2, 0, x'00', 0, 0, 0)",
+                    rusqlite::params![height, [height as u8; 32].as_slice()],
+                )
+                .unwrap();
+            }
+            conn.execute("DELETE FROM scan_queue", []).unwrap();
+            conn.execute(
+                "INSERT INTO scan_queue (block_range_start, block_range_end, priority)
+                 VALUES (1, ?1, 10)",
+                [TIP + 1],
+            )
+            .unwrap();
+            assert!(db.transaction_status_work().unwrap().is_empty(), "dormant");
+
+            let _mode = private.then(|| {
+                super::super::test_mode::set(path, TransparentLedgerMode::PrivateRequired)
+            });
+            let (_, raw) = expiring_test_tx(TIP - 105);
+            let served = if mined { *txid.as_ref() } else { [9; 32] };
+            let mut lwd =
+                CapturingLwd::start_serving(vec![(served, raw, 4)], TIP.into(), |_| {}).await;
+            let mut session = super::EnhancementSession::new(WalletNetwork::Regtest, path);
+            // A server that cannot answer does not fail the sync.
+            let channel =
+                tonic::transport::Endpoint::from_static("http://127.0.0.1:1").connect_lazy();
+            session
+                .run_checkpoint(
+                    &mut db,
+                    &mut CompactTxStreamerClient::new(channel),
+                    None,
+                    &|| false,
+                )
+                .await
+                .unwrap();
+            // The rest of this sync does not ask again; the next one does.
+            session
+                .run_checkpoint(&mut db, &mut lwd.client, None, &|| false)
+                .await
+                .unwrap();
+            assert_eq!(lwd.count("/GetTransaction"), 0, "deferred to the next sync");
+            let mut session = super::EnhancementSession::new(WalletNetwork::Regtest, path);
+            for _ in 0..2 {
+                session
+                    .run_checkpoint(&mut db, &mut lwd.client, None, &|| false)
+                    .await
+                    .unwrap();
+            }
+
+            let state: (Option<u32>, Option<u32>, bool) = conn
+                .query_row(
+                    "SELECT mined_height, confirmed_unmined_at_height,
+                         EXISTS (SELECT 1 FROM tx_retrieval_queue q
+                                 WHERE q.txid = t.txid AND q.query_type = 0)
+                     FROM transactions t WHERE txid = ?1",
+                    [txid.as_ref()],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .unwrap();
+            let case = format!("mined {mined}, private {private}");
+            if private {
+                assert_eq!(lwd.count("/GetTransaction"), 0, "{case}");
+                assert_eq!(state, (None, None, true), "{case}");
+            } else {
+                assert_eq!(lwd.count("/GetTransaction"), 1, "{case}: asked once");
+                let answer = if mined {
+                    (Some(4), None)
+                } else {
+                    (None, Some(TIP))
+                };
+                assert_eq!((state.0, state.1), answer, "{case}");
+            }
+        }
+    }
+
     /// Newly queued payload work is eligible without an artificial first-query delay.
     #[test]
     fn a_new_enhance_position_is_eligible_without_a_first_query_delay() {

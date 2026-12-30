@@ -11,6 +11,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/l10n/l10n.dart';
 import '../../../core/sharing/share_png.dart';
 import '../../../core/storage/png_save_location.dart';
 
@@ -31,10 +32,6 @@ typedef RequestQrSaveLocationPicker =
 typedef RequestShareHandler =
     Future<void> Function({required Uint8List png, required String fileName});
 
-/// The platform's own save panel, shared with the Gift Card QR export.
-Future<String?> defaultRequestQrSaveLocation({required String suggestedName}) =>
-    pickPngSaveLocation(suggestedName: suggestedName);
-
 Future<void> defaultRequestShare({
   required Uint8List png,
   required String fileName,
@@ -42,9 +39,12 @@ Future<void> defaultRequestShare({
   await sharePng(png: png, fileName: fileName);
 }
 
-final requestQrSaveLocationPickerProvider =
-    Provider<RequestQrSaveLocationPicker>(
-      (ref) => defaultRequestQrSaveLocation,
+/// Use the locale of the requesting screen, including in previews.
+final requestQrSaveLocationPickerProvider = Provider.autoDispose
+    .family<RequestQrSaveLocationPicker, AppLocalizations>(
+      (_, l10n) =>
+          ({required String suggestedName}) =>
+              pickPngSaveLocation(l10n, suggestedName: suggestedName),
     );
 
 final requestShareHandlerProvider = Provider<RequestShareHandler>(

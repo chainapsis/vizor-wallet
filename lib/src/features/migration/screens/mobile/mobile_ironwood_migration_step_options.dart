@@ -64,11 +64,3 @@ class _RecommendedBadge extends StatelessWidget {
     );
   }
 }
-
-const _mobileMigrationPlanFinalBarHeight = 20.0;
-const _mobileMigrationPlanBarGap = 8.0;
-const _mobileMigrationPartRowExtent = 48.0;
-const _mobileMigrationPartRowContentExtent = 24.0;
-const _mobileMigrationPartLabelWidth = 70.0;
-const _mobileMigrationPartValueWidth = 130.0;
-const _mobileMigrationPartStatusWidth = 130.0;
