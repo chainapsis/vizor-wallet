@@ -17207,6 +17207,10 @@
   "@vaultSelectCamera": {
     "description": "[security] On the Vizor Vault account connection surface, the control label in vault_scan_camera; retain the existing English meaning and punctuation."
   },
+  "vaultShieldedKeysLabel": "Post-quantum shielded keys",
+  "@vaultShieldedKeysLabel": {
+    "description": "[security] Single checked row on the Vault key update screen. The keys are for shielded addresses only."
+  },
   "vaultSignerTransactionSigningIsNotAvailable": "Vizor Vault cannot sign this transaction.",
   "@vaultSignerTransactionSigningIsNotAvailable": {
     "description": "[security] On the Vault payment review or signing flow surface, the status or error body in vault_send_error_copy; retain the existing English meaning and punctuation."
@@ -17239,9 +17243,25 @@
   "@vaultThisWalletNetworkDoesNotSupportVizor": {
     "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation."
   },
+  "vaultUpdateKeysAction": "Update keys",
+  "@vaultUpdateKeysAction": {
+    "description": "[security] Primary button confirming the shielded key update for an existing Vault account."
+  },
+  "vaultUpdateKeysHint": "Updates this account in place so you can receive at your new address and upgrade old funds.",
+  "@vaultUpdateKeysHint": {
+    "description": "[security] Hint below the Vault key update card. Updating the account enables a later upgrade of old funds."
+  },
+  "vaultUpdateKeysTitle": "Update Vault keys",
+  "@vaultUpdateKeysTitle": {
+    "description": "[security] Heading when a rescan updates only the shielded keys of an existing Vault account."
+  },
   "vaultUpdateVizorToReadThisQR": "Update Vizor to read this QR.",
   "@vaultUpdateVizorToReadThisQR": {
     "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing; retain the existing English meaning and punctuation."
+  },
+  "vaultUpdatingSection": "Updating",
+  "@vaultUpdatingSection": {
+    "description": "[security] Section heading above the shielded keys that the Vault account QR will update."
   },
   "vaultUseTheSameNetworkInVizorAnd": "Use the same network in Vizor and Vizor Vault, then scan again.",
   "@vaultUseTheSameNetworkInVizorAnd": {

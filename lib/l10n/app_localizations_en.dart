@@ -13502,6 +13502,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultSelectCamera => 'Select camera';
 
   @override
+  String get vaultShieldedKeysLabel => 'Post-quantum shielded keys';
+
+  @override
   String get vaultSignerTransactionSigningIsNotAvailable =>
       'Vizor Vault cannot sign this transaction.';
 
@@ -13532,7 +13535,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'This wallet network does not support Vizor Vault.';
 
   @override
+  String get vaultUpdateKeysAction => 'Update keys';
+
+  @override
+  String get vaultUpdateKeysHint =>
+      'Updates this account in place so you can receive at your new address and upgrade old funds.';
+
+  @override
+  String get vaultUpdateKeysTitle => 'Update Vault keys';
+
+  @override
   String get vaultUpdateVizorToReadThisQR => 'Update Vizor to read this QR.';
+
+  @override
+  String get vaultUpdatingSection => 'Updating';
 
   @override
   String get vaultUseTheSameNetworkInVizorAnd =>
