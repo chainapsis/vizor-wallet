@@ -1319,7 +1319,7 @@ class _NetworkAssetIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox.square(
       dimension: size,
-      child: ClipOval(child: Image.asset(network.assetPath, fit: BoxFit.cover)),
+      child: Image.asset(network.assetPath, fit: BoxFit.cover),
     );
   }
 }

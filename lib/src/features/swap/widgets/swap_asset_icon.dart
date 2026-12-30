@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/widgets.dart';
 
 import '../../../core/theme/app_theme.dart';
@@ -57,7 +59,11 @@ class SwapAssetIcon extends StatelessWidget {
               fallbackText: asset.symbol,
               selected: selected,
               notch: showChainBadge
-                  ? _ChainBadgeNotch(badgeSize: badgeSize, overhang: overhang)
+                  ? _ChainBadgeNotch(
+                      badgeSize: badgeSize,
+                      overhang: overhang,
+                      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+                    )
                   : null,
             ),
           ),
@@ -85,33 +91,36 @@ class SwapAssetIcon extends StatelessWidget {
 
 /// Cuts the badge ring out of the token logo so the backdrop shows through.
 /// A painted ring would mismatch non-ground surfaces, and its inner edge
-/// would meet the badge's edge and leak the logo underneath.
-class _ChainBadgeNotch extends CustomClipper<Path> {
-  const _ChainBadgeNotch({required this.badgeSize, required this.overhang});
+/// would meet the badge's edge and leak the logo underneath. A mask fades over
+/// one device pixel, where a clip path would leave visible steps.
+class _ChainBadgeNotch {
+  const _ChainBadgeNotch({
+    required this.badgeSize,
+    required this.overhang,
+    required this.devicePixelRatio,
+  });
 
   static const _ringWidth = 2.0;
 
   final double badgeSize;
   final double overhang;
+  final double devicePixelRatio;
 
-  @override
-  Path getClip(Size size) {
-    final center = Offset(
-      size.width + overhang - badgeSize / 2,
-      size.height + overhang - badgeSize / 2,
+  ui.Shader createShader(Rect bounds) {
+    final center = bounds.bottomRight.translate(
+      overhang - badgeSize / 2,
+      overhang - badgeSize / 2,
     );
-    return Path.combine(
-      PathOperation.difference,
-      Path()..addOval(Offset.zero & size),
-      Path()..addOval(
-        Rect.fromCircle(center: center, radius: badgeSize / 2 + _ringWidth),
-      ),
+    final radius = badgeSize / 2 + _ringWidth;
+    final pixel = 1 / devicePixelRatio;
+    final outer = radius + pixel / 2;
+    return ui.Gradient.radial(
+      center,
+      outer,
+      const [Color(0x00000000), Color(0x00000000), Color(0xFF000000)],
+      [0, (radius - pixel / 2) / outer, 1],
     );
   }
-
-  @override
-  bool shouldReclip(_ChainBadgeNotch oldClipper) =>
-      oldClipper.badgeSize != badgeSize || oldClipper.overhang != overhang;
 }
 
 class _RoundAssetImage extends StatelessWidget {
@@ -127,7 +136,7 @@ class _RoundAssetImage extends StatelessWidget {
   final String fallbackText;
   final bool selected;
   final bool small;
-  final CustomClipper<Path>? notch;
+  final _ChainBadgeNotch? notch;
 
   @override
   Widget build(BuildContext context) {
@@ -140,10 +149,15 @@ class _RoundAssetImage extends StatelessWidget {
         small: small,
       ),
     );
+    // The logo files are round with a soft edge (see swap_logo_assets_test).
+    // Clipping them to the same circle would thin that edge into steps.
     final notch = this.notch;
-    return notch == null
-        ? ClipOval(child: image)
-        : ClipPath(clipper: notch, child: image);
+    if (notch == null) return image;
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: notch.createShader,
+      child: image,
+    );
   }
 }
 
