@@ -107,6 +107,7 @@ impl Scan {
                     PoolType::Sapling as i32,
                     PoolType::Orchard as i32,
                     PoolType::Ironwood as i32,
+                    PoolType::IronwoodOpaquePayloads as i32,
                 ],
             })
             .await?
@@ -124,6 +125,10 @@ impl Scan {
                 "Inconsistent block at {}",
                 next.height
             );
+            if next.height >= u64::from(ACTIVATION) {
+                zcash_client_backend::sync::validate_ironwood_payloads(&next)
+                    .map_err(|e| anyhow::anyhow!("Missing Ironwood payloads: {e}"))?;
+            }
             blocks.push(next);
         }
         ensure!(
@@ -135,15 +140,19 @@ impl Scan {
         Ok(Self { blocks, prior })
     }
     pub fn restore(&self, seed: &Seed, index: u32, through: u32) -> Result<Wallet> {
-        let records = self
-            .blocks
-            .get(..=(through.checked_sub(BIRTHDAY).context("Before birthday")? as usize))
-            .context("Missing blocks")?;
-        let mut cache = BlockCache::new();
-        for record in records {
-            cache.insert(record);
-        }
-        let mut db = WalletDb::for_path(":memory:", Fork, SystemClock, UnwrapErr(SysRng))?;
+        let mut wallet = self.empty(seed, index, through, std::path::Path::new(":memory:"))?;
+        self.range(&mut wallet, &self.prior, through)?;
+        Ok(wallet)
+    }
+
+    fn empty(
+        &self,
+        seed: &Seed,
+        index: u32,
+        through: u32,
+        path: &std::path::Path,
+    ) -> Result<Wallet> {
+        let mut db = WalletDb::for_path(path, Fork, SystemClock, UnwrapErr(SysRng))?;
         init_wallet_db(&mut db, None)
             .map_err(|_| anyhow::anyhow!("Wallet initialization failed"))?;
         let birthday = AccountBirthday::from_parts(self.prior.clone(), None);
@@ -151,24 +160,43 @@ impl Scan {
             .import_account_hd("Devnet", seed, index.try_into()?, &birthday, None)?
             .0
             .id();
-        // Stored before the scan, so that it finds the notes this key receives.
-        let switched = keys(seed, index)?
-            .payment_viewing_key()
-            .context("Missing switched key")?;
-        db.set_switched_ironwood_key(account, &switched)?;
+        // A historical snapshot ending before activation has only the old keys.
+        // Register the switched key before any scan that includes NU9.
+        if through >= ACTIVATION {
+            let switched = keys(seed, index)?
+                .payment_viewing_key()
+                .context("Missing switched key")?;
+            db.set_switched_ironwood_key(account, &switched)?;
+        }
         let tip = BlockHeight::from_u32(through);
         db.update_chain_tip(tip)?;
+        Ok(Wallet { db, account, tip })
+    }
+
+    fn range(&self, wallet: &mut Wallet, prior: &ChainState, end: u32) -> Result<()> {
+        let start = u32::from(prior.block_height()) + 1;
+        let mut cache = BlockCache::new();
+        let records = self
+            .blocks
+            .get((start - BIRTHDAY) as usize..=(end - BIRTHDAY) as usize)
+            .context("Missing range")?;
+        for record in records {
+            cache.insert(record);
+        }
         let scan = scan_cached_blocks(
             &Fork,
             cache.block_source(),
-            &mut db,
-            BIRTHDAY.into(),
-            &self.prior,
+            &mut wallet.db,
+            start.into(),
+            prior,
             records.len(),
         )
         .map_err(|e| anyhow::anyhow!("Incomplete wallet scan: {e:?}"))?;
-        ensure!(scan.scanned_range().end == tip + 1, "Incomplete scan");
-        Ok(Wallet { db, account, tip })
+        ensure!(
+            scan.scanned_range().end == BlockHeight::from_u32(end) + 1,
+            "Incomplete scan"
+        );
+        Ok(())
     }
     pub fn tip(&self) -> u32 {
         self.blocks.last().unwrap().height as u32
@@ -218,5 +246,89 @@ impl Wallet {
             .collect();
         amounts.sort_unstable();
         Ok(amounts)
+    }
+}
+
+impl Scan {
+    /// Exercise reordering and rewinds only on local copies of mined blocks.
+    pub async fn exercise_recovery(
+        &self,
+        client: &mut Client,
+        seed: &Seed,
+        height: u32,
+        expected: &Wallet,
+    ) -> Result<()> {
+        use crate::invariant;
+        let last = &self.blocks[(height - BIRTHDAY) as usize];
+        let prior = client
+            .get_tree_state(at(u64::from(height - 1)))
+            .await?
+            .into_inner()
+            .to_chain_state()?;
+        ensure!(
+            prior.block_height() + 1 == expected.tip
+                && prior.block_hash().0.as_slice() == last.prev_hash,
+            "Fork changed"
+        );
+        let mut incomplete = last.clone();
+        let tx = incomplete
+            .vtx
+            .iter_mut()
+            .find(|tx| !tx.ironwood_opaque_payloads.is_empty())
+            .context("Missing hybrid transaction")?;
+        tx.ironwood_opaque_payloads.pop();
+        invariant(
+            "missing_payload",
+            zcash_client_backend::sync::validate_ironwood_payloads(&incomplete).is_err(),
+        )?;
+
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("restart.sqlite");
+        let mut restart = self.empty(seed, SOURCE, height, &path)?;
+        self.range(&mut restart, &self.prior, height - 1)?;
+        let account = restart.account;
+        drop(restart);
+        let mut restart = Wallet {
+            db: WalletDb::for_path(&path, Fork, SystemClock, UnwrapErr(SysRng))?,
+            account,
+            tip: expected.tip,
+        };
+        let original = restart.inventory()?;
+        self.range(&mut restart, &prior, height)?;
+        let target = expected.inventory()?;
+        invariant(
+            "restart",
+            original != target && restart.inventory()? == target,
+        )?;
+        restart.db.truncate_to_chain_state(prior.clone())?;
+        restart.db.update_chain_tip(expected.tip)?;
+        invariant("rewind", restart.inventory()? == original)?;
+        self.range(&mut restart, &prior, height)?;
+        invariant("replay", restart.inventory()? == target)?;
+
+        let mut reverse = self.empty(seed, SOURCE, height, std::path::Path::new(":memory:"))?;
+        self.range(&mut reverse, &prior, height)?;
+        self.range(&mut reverse, &self.prior, height - 1)?;
+        self.range(&mut reverse, &prior, height)?;
+        invariant("tip_first", reverse.inventory()? == target)?;
+        Ok(())
+    }
+}
+
+impl Wallet {
+    pub fn inventory(&self) -> Result<Vec<(String, u16, u64)>> {
+        let mut notes: Vec<_> = self
+            .switched_notes()?
+            .iter()
+            .map(|n| {
+                (
+                    n.txid().to_string(),
+                    n.output_index(),
+                    n.note().value().inner(),
+                )
+            })
+            .collect();
+        notes.sort();
+        Ok(notes)
     }
 }

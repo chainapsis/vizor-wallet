@@ -1,6 +1,7 @@
 //! One NU9 transfer at a time. The controller records a signed transaction's ID
 //! before broadcast and can later verify it without sending it a second time.
 mod coins;
+mod hybrid;
 mod inputs;
 mod operations;
 mod scan;
@@ -174,6 +175,19 @@ async fn run(request: Request) -> Result<()> {
                     .filter(|&v| v != 0)
                     .collect(),
             )
+        } else if let Some(step) = hybrid::step(&request.flow) {
+            hybrid::pay(
+                step,
+                &seed,
+                &scan,
+                channel,
+                &mut client,
+                request
+                    .parent
+                    .as_ref()
+                    .context("Missing previous payment")?,
+            )
+            .await?
         } else if let Some((_, receiver)) = switched::route(&request.flow) {
             let parent = switched::source(&request.flow, request.parent.as_ref())?;
             let mut wallet = scan.restore(&seed, SOURCE, scan.tip())?;

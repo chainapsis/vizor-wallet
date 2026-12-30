@@ -1,7 +1,7 @@
 # NU9 shared devnet transactions
 
 This opt-in suite runs the five wallet flows from [Vizor #1573](https://github.com/chainapsis/vizor-wallet/pull/1573)
-on the team's Testnet fork, then makes an Ironwood payment from each key switch. It uses the Rust wallet libraries with temporary
+on the team's Testnet fork, then makes an Ironwood payment from each key switch and eight hybrid payments. It uses the Rust wallet libraries with temporary
 SQLite databases. The Flutter UI, hardware signers and private recovery service
 are outside this check. The runner trusts the devnet Ztreamer for recovery roots
 and downloads compact data. It cannot mine or reset the fork.
@@ -35,12 +35,33 @@ for the PQ transparent receivers and the unshielding change, and two for
 shielding.
 
 A key switch pays the account that made it, so the two new payments also use
-index zero. The wallet library moves old Orchard and Ironwood notes together, into
-one note. The runner locks unrelated notes only in its temporary wallet before
-choosing inputs, so that each pool gets its own switch and its own payment. Each
+index zero. The runner selects the source pool for each switch and locks unrelated
+notes only in its temporary wallet when selecting payment inputs. Each
 payment spends the note from one switch, sends half to a fresh account (three for
 Orchard, four for Ironwood) and returns the rest as change. Separate scans check the spend identifiers, spent and untouched notes,
 and the exact amounts that the recipient and the sender hold afterwards.
+
+## Hybrid recovery
+
+The first hybrid payment spends ordinary change from the Ironwood flow. Two
+software wallets then take turns spending the last payment. Both use account
+zero and the first external hybrid address. The peer uses a separate mnemonic
+derived deterministically from the reserved fixture so the worker can resume
+after a restart. These are linked test identities. Anyone with the fixture
+can recover both. Never use real funds.
+
+Each transfer starts in a fresh process with empty wallet databases. The scan
+starts at the birthday checkpoint and requests Ironwood opaque payloads.
+The sender reconstructs outgoing history by looking up transactions identified
+by its own scan on the public devnet. These requests disclose transaction IDs.
+The test uses the previous receipt to select a note only after recovery.
+
+The driver checks the input nullifier, payment memo, recipient note and internal
+change. The controller independently accounts for every unspent switched
+Ironwood note in both wallets from the ordinary and hybrid receipts. The last
+transfer exercises SQLite restart, rewind, replay, tip-first scanning and
+missing payload rejection on local copies of live blocks. It never reorganizes
+the network. The dashboard reports the rescan checks under the last transfer.
 
 A node only accepts proofs made with the circuits it runs. When the devnet moves
 to a Common revision that changes them, move the Common and wallet-libraries pins

@@ -76,7 +76,9 @@ pub fn shape(
             )?;
             coins::PUBLIC_AMOUNT
         }
-        ("SpendOrchard" | "SpendIronwood", Some(Operation::Payment { pq, legacy, .. })) => {
+        (flow, Some(Operation::Payment { pq, legacy, .. }))
+            if switched::route(flow).is_some() || hybrid::step(flow).is_some() =>
+        {
             invariant("operation", true)?;
             invariant("private_only", pq.is_none() && legacy.is_none())?;
             0
@@ -173,7 +175,18 @@ pub async fn receipt(
             expected[0] != expected[1] && expected.iter().all(|nf| spent.contains(nf)),
         )?;
     }
-    if signed.flow != "Sapling" {
+    if hybrid::step(&signed.flow).is_some() {
+        hybrid::verify(
+            seed,
+            &scan,
+            &tx,
+            height,
+            signed,
+            parent.context("Missing previous payment")?,
+            client,
+        )
+        .await?;
+    } else if signed.flow != "Sapling" {
         let account = match switched::route(&signed.flow) {
             Some((_, destination)) => destination,
             None if signed.flow == "Shield" => SHIELDED,

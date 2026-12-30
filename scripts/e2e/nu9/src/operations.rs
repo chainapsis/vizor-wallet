@@ -50,14 +50,14 @@ pub fn proposal(seed: &Seed, wallet: &mut Wallet, pool: Pool) -> Result<Proposal
                 .db
                 .get_unspent_ironwood_notes_at_historical_height(account, tip)?;
             wallet.hide(ShieldedPool::Ironwood, other.iter())?;
-            Request::KeySwitch
+            Request::KeySwitch(pq_shielded::OldPool::Orchard)
         }
         Pool::Ironwood => {
             let other = wallet
                 .db
                 .get_unspent_orchard_notes_at_historical_height(account, tip)?;
             wallet.hide(ShieldedPool::Orchard, other.iter())?;
-            Request::KeySwitch
+            Request::KeySwitch(pq_shielded::OldPool::Ironwood)
         }
     };
     Ok(propose(
