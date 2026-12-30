@@ -172,8 +172,11 @@ fn eligible(
 
 /// Order ties by outpoint, independently of SQL row order. Indices remain
 /// local to this read and never cross the bridge.
-fn order_notes(spendable: &mut AuthoritativeSpendableNotes) {
+fn prepare_notes(spendable: &mut AuthoritativeSpendableNotes) {
     for notes in [&mut spendable.orchard, &mut spendable.ironwood] {
+        // Experimental NU9 old_notes skips swap receive/refund keys. Filter
+        // before indexing for both review and execution, only in this flow.
+        notes.retain(|note| note.one_time_key_id().is_none());
         notes.sort_unstable_by(|a, b| {
             a.txid()
                 .as_ref()
@@ -250,7 +253,7 @@ impl<'a> Quote<'a> {
         account: AccountUuid,
         spendable: &'a mut AuthoritativeSpendableNotes,
     ) -> Result<Self, String> {
-        order_notes(spendable);
+        prepare_notes(spendable);
         let marginal = crate::wallet::fees::marginal_fee(&network, spendable.target_height.into());
         let mut orchard = to_candidates(&spendable.orchard)?;
         let mut ironwood = to_candidates(&spendable.ironwood)?;

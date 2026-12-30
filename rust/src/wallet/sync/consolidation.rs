@@ -3038,6 +3038,41 @@ mod tests {
         }
 
         #[test]
+        fn nu9_approval_ignores_swap_receipts_without_changing_ordinary_selection() {
+            use zakura_one_time_ivk::{KeyId, Purpose};
+
+            let network = activate_nu8();
+            let (_dir, path, uuid, _, _) = seed_regtest_wallet(&[], &[1_000_000; 21], None);
+            let (status, tokens) = get_nu9_preparation_status(&path, network, &uuid)
+                .unwrap().unwrap();
+            let db = open_wallet_db_for_read(&path, network).unwrap();
+            let account = parse_account_uuid(&uuid).unwrap();
+            let mut notes = query_authoritative_consolidation_notes(&db, &path, network, account).unwrap();
+            // Model recovered notes at the SDK boundary. An additional receipt
+            // must neither change the reviewed counts nor shift input indexes.
+            for purpose in [Purpose::Receive, Purpose::Refund] {
+                let receipt = notes.ironwood[0].clone()
+                    .with_one_time_key_id(Some(KeyId::new(purpose, 0)));
+                notes.ironwood.insert(0, receipt);
+            }
+            assert_eq!(to_candidates(&notes.ironwood).unwrap().len(), 23);
+            let approve = |notes: &mut AuthoritativeSpendableNotes| {
+                nu9_preparation::approved_batches(
+                    &db, &path, network, account, notes, 0, Some(status.target_notes_max), &tokens,
+                )
+            };
+            let batches = approve(&mut notes).unwrap();
+            assert_eq!(notes.ironwood.len(), 21);
+            assert!(batches[0].plan.input_indices.iter().all(|&index|
+                notes.ironwood[index as usize].one_time_key_id().is_none()));
+            for note in &mut notes.ironwood {
+                *note = note.clone().with_one_time_key_id(Some(KeyId::new(Purpose::Receive, 1)));
+            }
+            assert!(approve(&mut notes).is_err());
+            assert!(notes.ironwood.is_empty());
+        }
+
+        #[test]
         fn do_not_suggest_batches_whose_fee_would_consume_half_the_inputs() {
             let network = activate_nu8();
             let (_dir, path, account, _, _) = seed_regtest_wallet(&[], &[2_000; 21], None);
