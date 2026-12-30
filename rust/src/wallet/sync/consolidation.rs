@@ -3073,10 +3073,29 @@ mod tests {
         }
 
         #[test]
-        fn do_not_suggest_batches_whose_fee_would_consume_half_the_inputs() {
+        fn nu9_skips_wallet_dust_before_planning() {
             let network = activate_nu8();
             let (_dir, path, account, _, _) = seed_regtest_wallet(&[], &[2_000; 21], None);
             assert!(get_nu9_preparation_status(&path, network, &account).unwrap().is_none());
+        }
+
+        #[test]
+        fn nu9_savings_must_survive_all_three_prices() {
+            let network = activate_nu8();
+            // A tail worth 150k buys another switch at 0.5x and 1x, but
+            // cannot cover it at 1.5x. Even exact coverage leaves no output.
+            for (large, tail, expected) in [
+                (6_000, 6_000, false),
+                (100_000, 10_000, false),
+                (200_000, 150_000, false),
+                (200_000, 180_000, false),
+                (200_000, 180_001, true),
+            ] {
+                let values = [[large; 20].as_slice(), &[tail]].concat();
+                let (_dir, path, account, _, _) = seed_regtest_wallet(&[], &values, None);
+                let quote = get_nu9_preparation_status(&path, network, &account).unwrap();
+                assert_eq!(quote.is_some(), expected, "tail {tail}");
+            }
         }
 
         #[test]
@@ -3088,7 +3107,7 @@ mod tests {
             let network = activate_nu8();
             for migration in [false, true] {
                 let (_dir, path, account, _, _) =
-                    seed_regtest_wallet(&[], &[100_000; 21], Some(HardwareSignerKind::Ledger));
+                    seed_regtest_wallet(&[], &[200_000; 21], Some(HardwareSignerKind::Ledger));
                 let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
                     .unwrap().unwrap();
                 if migration {
@@ -3162,7 +3181,7 @@ mod tests {
         fn keystone_preserves_the_reviewed_orchard_batch_including_change_action() {
             let network = activate_nu8();
             let (_dir, path, account, _, _) =
-                seed_regtest_wallet(&[100_000; 21], &[], Some(HardwareSignerKind::Keystone));
+                seed_regtest_wallet(&[300_000; 21], &[], Some(HardwareSignerKind::Keystone));
             let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
                 .unwrap()
                 .unwrap();
@@ -3188,9 +3207,9 @@ mod tests {
         #[test]
         fn software_excludes_dust_and_suppresses_pending_internal_change() {
             let network = activate_nu8();
-            let mut values = vec![100_000; 11];
+            let mut values = vec![400_000; 11];
             values.extend([999, 1_000]);
-            let (_dir, path, account, seed, _) = seed_regtest_wallet(&[100_000; 11], &values, None);
+            let (_dir, path, account, seed, _) = seed_regtest_wallet(&[400_000; 11], &values, None);
             let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
                 .unwrap()
                 .unwrap();

@@ -329,17 +329,33 @@ will still be necessary after NU9.
 
 The wallet checks the current branch reported by the selected server against
 the scanned tip and suppresses the card near the next upgrade. A local preview
-excludes dust and waits for pending change and migrations. No note identifiers,
-values or counts are sent to a server to decide whether to show the card.
+excludes dust and waits for pending change and migrations. A hardware account's
+unmovable Sapling balance alone does not block this offer. Preview and execution
+exclude one-time swap payout and refund keys until NU9 defines their handling.
+Ordinary Send, including its own consolidation, is unchanged. No note
+identifiers, values or counts are sent to a server to decide whether to show
+the card. Simultaneous upgrade checks share an in-flight public query.
+A matching report of active NU9 suppresses further preparation polling for
+that server while Home is watching, unless the tip rewinds below activation.
 
 The estimate in `rust/src/wallet/sync/consolidation/nu9_preparation.rs` uses
 groups of ten notes, up to two groups per pool and three in total per switch,
-with at least one Ironwood group. Revisit these assumptions when NU9 and
-hardware support are final. Only a reduction in estimated switch transactions
-qualifies. For example, with a 16-input cap, 21 Ironwood notes can become 10
+with at least one Ironwood group. These counts choose a candidate plan.
+For example, with a 16-input cap, 21 Ironwood notes can become 10
 in one transaction. For 26 notes the planner stops at 20 because reaching 10
 would cost an extra transaction. The planner leaves at least one eligible
 note outside the selected inputs and caps a review at 32 transactions.
+
+Before offering that plan, `nu9_preparation/estimate.rs` simulates switching
+the old notes largest first, then repeats with the untouched notes and the
+actual NU8 change outputs after fees. It follows the experimental
+[SDK selector](https://github.com/zakura-core/wallet-libraries/blob/19400dc20be91dd82c834e8696084740f43d027d/librustzcash/zcash_client_backend/src/pq_shielded.rs#L378-L417)
+and [Regtest weights](https://github.com/zakura-core/common/blob/58530c030c9015c6c52200d1ded110993e3af246/crates/zcash_primitives/src/transaction/v7/pq_shielded/fees.rs#L71-L102).
+At each of 200, 400 and 600 zatoshis per action, at least one switch must
+remain possible, the number of switches must decrease, and the net value
+switched must not decrease. Small tails may remain unswitched. These prices
+are internal scenarios only. Revisit the weights, selection, one-time keys
+and device limits when NU9 and hardware support are final.
 
 The review shows the original plan totals throughout signing. Each remaining
 batch is checked locally against the reviewed inputs and fees. Software signs

@@ -1,7 +1,10 @@
 //! Optional NU8 preparation. The group sizes below are a planning heuristic
 //! for NU9, never consensus rules, transaction limits or a future fee quote.
+mod estimate;
+
 use super::*;
 use crate::wallet::keys::HardwareSignerKind;
+use estimate::Estimates;
 use sha2::{Digest, Sha256};
 
 const GROUP: u32 = 10;
@@ -238,6 +241,10 @@ impl Shape {
     }
 }
 
+fn worthwhile_output(plan: &SingleBatchPlan) -> bool {
+    plan.output_value_zatoshi > plan.fee_zatoshi
+}
+
 struct Quote<'a> {
     network: WalletNetwork,
     account: AccountUuid,
@@ -275,6 +282,9 @@ impl<'a> Quote<'a> {
         target: u32,
         prior: u32,
     ) -> Option<(Vec<PlannedBatch>, Vec<String>)> {
+        // A continuation has already spent part of the original set. Its
+        // remaining input/fee commitments must still match the reviewed plan.
+        let before = (prior == 0).then(|| Estimates::new(&self.ironwood, &self.orchard, &[]));
         let mut batches = Vec::new();
         let mut tokens = Vec::new();
         for (index, shape) in shapes.iter().enumerate() {
@@ -305,9 +315,7 @@ impl<'a> Quote<'a> {
             )?;
             // Optional preparation must leave more value than it costs,
             // even when the individual notes clear the marginal dust rule.
-            if plan.input_indices.len() != shape.inputs as usize
-                || plan.output_value_zatoshi <= plan.fee_zatoshi
-            {
+            if plan.input_indices.len() != shape.inputs as usize || !worthwhile_output(&plan) {
                 return None;
             }
             hash.update(plan.fee_zatoshi.to_le_bytes());
@@ -328,6 +336,12 @@ impl<'a> Quote<'a> {
                 pool: shape.pool,
                 plan,
             });
+        }
+        if let Some(before) = before {
+            let after = Estimates::new(&self.ironwood, &self.orchard, &batches);
+            if !after.improves_on(&before) {
+                return None;
+            }
         }
         let remaining = self.orchard.len() + self.ironwood.len();
         (remaining > 0 && remaining + prior as usize + batches.len() == target as usize)
@@ -428,6 +442,21 @@ pub(super) fn approved_batches(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn check_half_fee_guard_after_input_selection() {
+        // Real wallet selection may exclude small notes before this guard.
+        for (value, expected) in [(1_999, false), (2_000, false), (2_001, true)] {
+            let notes: Vec<_> = (0..12)
+                .map(|index| ConsolidationCandidate {
+                    index,
+                    value_zatoshi: value,
+                })
+                .collect();
+            let plan = plan_single_consolidation_batch(&notes, 12, 1_000, false).unwrap();
+            assert_eq!(worthwhile_output(&plan), expected);
+        }
+    }
 
     #[test]
     fn skip_if_one_switch_already_fits_including_mixed_pools() {
