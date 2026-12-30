@@ -21,8 +21,8 @@ use zcash_client_backend::{
         Account as _, InputSource, MaxSpendMode, TargetValue, WalletRead,
     },
     pq_shielded::{
-        self, largest_key_switch_payment, largest_payment, plan_key_switches, Error, OldPool,
-        Payment, Proposal, Request, ReviewedTerms, SpendingKeys,
+        self, hybrid_ironwood, largest_key_switch_payment, largest_payment, plan_key_switches,
+        Error, OldPool, Payment, Proposal, Request, ReviewedTerms, SpendingKeys,
     },
 };
 use zcash_client_sqlite::AccountUuid;
@@ -89,7 +89,7 @@ pub(super) fn relay_limit(raw: &[u8]) -> Option<u32> {
 /// What to show for an `error` of the wallet library.
 fn message<E: std::fmt::Debug>(error: Error<E>) -> String {
     match error {
-        Error::NotScanned => MUST_SYNC.into(),
+        Error::NotScanned | Error::SenderHistoryPending => MUST_SYNC.into(),
         error => error.to_string(),
     }
 }
@@ -215,6 +215,41 @@ pub(crate) fn receive_address(
     let receiver = new.address_at(index, Scope::External);
     let address = UnifiedAddress::from_receivers(Some(receiver), None, None, None, None);
     Ok(address.map(|address| address.encode(&network)))
+}
+
+/// Fixed external index zero stays within the restored scanner's discovery window.
+/// The normal address and its rotation are independent of this opt-in receiver.
+pub(crate) fn hybrid_receive_address(
+    db_path: &str,
+    network: WalletNetwork,
+    account: AccountUuid,
+) -> Result<Option<String>, String> {
+    use zcash_client_backend::data_api::HybridAddressStore;
+    if network != WalletNetwork::Test || network.activation_height(NetworkUpgrade::Nu9).is_none() {
+        return Ok(None);
+    }
+    with_wallet_db_write_lock("key_switch.hybrid_receive_address", || {
+        let mut db = open_wallet_db(db_path, network)?;
+        if target_height(&db, network)?.is_none()
+            || (!has_switched(db_path, network, account)? && has_old_notes(db_path, account)?)
+        {
+            return Ok(None);
+        }
+        let Some(key) = db
+            .get_switched_ironwood_keys()
+            .map_err(|e| e.to_string())?
+            .remove(&account)
+        else {
+            return Ok(None);
+        };
+        db.retain_hybrid_addresses(account, 1)
+            .map_err(|e| e.to_string())?;
+        Ok(Some(
+            hybrid_ironwood::ViewingKey::new(key)
+                .receiver_at(0u32, Scope::External)
+                .encode(network.network_type()),
+        ))
+    })
 }
 
 /// Whether the account has unspent notes at old addresses.
@@ -356,13 +391,47 @@ pub(crate) fn propose(
     })
 }
 
-/// Refuses an `address` that the new keys can't pay. NU9's Bonsai payments make only Ironwood
-/// notes so far.
-fn check_recipient(network: WalletNetwork, address: &str) -> Result<(), WalletFailure> {
-    match Address::decode(&network, address).ok_or("Bad address")? {
-        Address::Unified(address) if address.orchard().is_some() => Ok(()),
-        _ => Err(shielded_recipient_only()),
+/// A hybrid receiver fixes the delivery method, including for fee estimates.
+/// Unknown schemes and mixed recipients must never fall back to plain ECDH.
+pub(super) fn hybrid_network(
+    network: WalletNetwork,
+    ua: &UnifiedAddress,
+) -> Result<Option<hybrid_ironwood::Network>, String> {
+    if ua
+        .unknown()
+        .iter()
+        .any(|(code, _)| *code == zcash_address::unified::hybrid::TYPECODE)
+    {
+        return Err("Unsupported PQ address format".into());
     }
+    if ua.pq_hybrid_ironwood().is_none() {
+        return Ok(None);
+    }
+    let domain = match network {
+        WalletNetwork::Test if network.activation_height(NetworkUpgrade::Nu9).is_some() => {
+            hybrid_ironwood::Network::TESTNET
+        }
+        #[cfg(test)]
+        WalletNetwork::Regtest => hybrid_ironwood::Network::regtest([0; 32]),
+        _ => return Err("PQ shielded addresses require the NU9 devnet".into()),
+    };
+    hybrid_ironwood::Address::parse(network.network_type(), &ua.encode(&network))
+        .ok_or("Invalid PQ shielded address")?;
+    Ok(Some(domain))
+}
+
+fn check_recipient(
+    network: WalletNetwork,
+    address: &str,
+) -> Result<Option<hybrid_ironwood::Network>, WalletFailure> {
+    let Address::Unified(ua) = Address::decode(&network, address).ok_or("Bad address")? else {
+        return Err(shielded_recipient_only());
+    };
+    let hybrid = hybrid_network(network, &ua)?;
+    if hybrid.is_none() && !ua.has_orchard() {
+        return Err(shielded_recipient_only());
+    }
+    Ok(hybrid)
 }
 
 /// Why an address without an Ironwood receiver can't be paid from new keys.
@@ -429,7 +498,16 @@ fn payment(
     amount: u64,
     memo: Option<&str>,
 ) -> Result<Proposal<AccountUuid>, WalletFailure> {
-    check_recipient(network, address)?;
+    let hybrid = check_recipient(network, address)?.is_some();
+    if hybrid {
+        let sender = db
+            .get_account(account)
+            .map_err(|e| e.to_string())?
+            .ok_or("Account not found")?;
+        if signer(&sender).is_some() {
+            return Err("PQ shielded payments require a software account".into());
+        }
+    }
     let memo = memo.map(|memo| Memo::from_bytes(memo.as_bytes()));
     let memo = memo.transpose().map_err(|e| format!("Bad memo: {e}"))?;
     let amount = Zatoshis::from_u64(amount).map_err(|_| "Bad amount")?;
@@ -443,7 +521,7 @@ fn payment(
     )
     .map_err(|e| format!("Bad payment: {e}"))?;
     let request = match largest_payments(db, network, account)? {
-        [new, switched] if new < Some(amount) && switched >= Some(amount) => {
+        [new, switched] if !hybrid && new < Some(amount) && switched >= Some(amount) => {
             Request::KeySwitchPayment(payment)
         }
         [Some(_), _] => Request::IronwoodPayment(payment),
@@ -511,10 +589,11 @@ pub(super) fn estimate_largest_payment(
     account: AccountUuid,
     to_address: &str,
 ) -> Result<SendMaxEstimateResult, WalletFailure> {
-    check_recipient(network, to_address)?;
+    let hybrid = check_recipient(network, to_address)?.is_some();
     let db = open_wallet_db_for_read(db_path, network)?;
     let largest = largest_payments(&db, network, account)?
         .into_iter()
+        .take(if hybrid { 1 } else { 2 })
         .flatten()
         .max();
     let amount_zatoshi = largest.ok_or(INSUFFICIENT)?.into_u64();

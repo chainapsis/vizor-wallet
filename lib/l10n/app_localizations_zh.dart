@@ -1379,6 +1379,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get commonCopyLink => '复制链接';
 
   @override
+  String get receiveCopyPqAddress => '复制 PQ 地址';
+
+  @override
   String get commonCopyShieldedAddress => '复制隐私地址';
 
   @override

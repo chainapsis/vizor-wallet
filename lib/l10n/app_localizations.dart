@@ -2429,6 +2429,12 @@ abstract class AppLocalizations {
   /// **'Copy link'**
   String get commonCopyLink;
 
+  /// NU9 devnet shielded receive menu action to copy the hybrid post-quantum address. Keep PQ uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy PQ Address'**
+  String get receiveCopyPqAddress;
+
   /// Button label and accessibility label that copies the shielded address. Shared by: receive, sidebar.
   ///
   /// In en, this message translates to:

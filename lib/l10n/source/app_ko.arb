@@ -386,6 +386,7 @@
   "commonCopy": "복사",
   "commonCopyAddress": "주소 복사",
   "commonCopyLink": "링크 복사",
+  "receiveCopyPqAddress": "PQ 주소 복사",
   "commonCopyShieldedAddress": "비공개 주소 복사",
   "commonCouldnTCloseTheCardTry": "카드를 닫지 못했어요. 다시 시도해 주세요.",
   "commonCreated": "생성됨",

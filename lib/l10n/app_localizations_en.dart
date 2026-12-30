@@ -1438,6 +1438,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commonCopyLink => 'Copy link';
 
   @override
+  String get receiveCopyPqAddress => 'Copy PQ Address';
+
+  @override
   String get commonCopyShieldedAddress => 'Copy shielded address';
 
   @override

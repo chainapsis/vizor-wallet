@@ -386,6 +386,7 @@
   "commonCopy": "复制",
   "commonCopyAddress": "复制地址",
   "commonCopyLink": "复制链接",
+  "receiveCopyPqAddress": "复制 PQ 地址",
   "commonCopyShieldedAddress": "复制隐私地址",
   "commonCouldnTCloseTheCardTry": "无法关闭卡片。请重试。",
   "commonCreated": "已创建",

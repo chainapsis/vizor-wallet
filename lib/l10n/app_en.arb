@@ -1941,6 +1941,10 @@
   "@commonCopyLink": {
     "description": "Button that copies the Gift Card link to the clipboard. Shared by: payment, receive."
   },
+  "receiveCopyPqAddress": "Copy PQ Address",
+  "@receiveCopyPqAddress": {
+    "description": "NU9 devnet shielded receive menu action to copy the hybrid post-quantum address. Keep PQ uppercase."
+  },
   "commonCopyShieldedAddress": "Copy shielded address",
   "@commonCopyShieldedAddress": {
     "description": "Button label and accessibility label that copies the shielded address. Shared by: receive, sidebar."

@@ -1418,6 +1418,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get commonCopyLink => '링‍크 복‍사';
 
   @override
+  String get receiveCopyPqAddress => 'PQ 주‍소 복‍사';
+
+  @override
   String get commonCopyShieldedAddress => '비‍공‍개 주‍소 복‍사';
 
   @override

@@ -20,8 +20,8 @@ use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, SeedPqSigner};
 use zcash_client_backend::{
     data_api::{Account as _, OutputLockStore, WalletRead},
     pq_shielded::{
-        draft, prepare, Approval, Draft, Error, OldPool, Proposal, Proven, Request, SpendingKeys,
-        Unsigned, ViewingKeys,
+        draft, hybrid_ironwood, prepare, Approval, Draft, Error, OldPool, Proposal, Proven,
+        Request, SpendingKeys, Unsigned, ViewingKeys,
     },
     pq_transparent::{export_pq_receivers, PqTransparentReceiver},
     recovery::{zakura_recovery_tree::Pool, RecoveryTreeRead},
@@ -616,6 +616,16 @@ impl Transfer {
             let (keys, index) = spending_keys(db_path, self.network, self.account, &seed)?;
             match &self.what {
                 What::Library(proposal) => {
+                    if let Request::IronwoodPayment(payment) = proposal.terms().request() {
+                        let address = payment.recipient_address().to_string();
+                        if let Some(domain) =
+                            super::check_recipient(self.network, &address).map_err(|e| e.message)?
+                        {
+                            return self
+                                .make_hybrid(db_path, lightwalletd_url, id, proposal, keys, domain)
+                                .await;
+                        }
+                    }
                     let viewing = keys.viewing_keys().ok_or("The seed has no new keys")?;
                     let network = self.network;
                     let unsigned = self.build(
@@ -653,6 +663,68 @@ impl Transfer {
         self.settle(db_path, lightwalletd_url, id, made).await
     }
 
+    async fn reserve_and_connect(
+        &self,
+        db_path: &str,
+        lightwalletd_url: &str,
+        id: u64,
+    ) -> Result<Channel, String> {
+        let network = self.network;
+        let expiry = live_context(lightwalletd_url, network, self.target_height)
+            .await?
+            .expiry_height;
+        with_wallet_db_write_lock("key_switch.keep_reserved", || {
+            let mut db = open_wallet_db(db_path, network)?;
+            self.keep_reserved(&mut db, db_path, id, expiry)
+        })?;
+        let channel = open_lwd_transport(lightwalletd_url)
+            .await
+            .map_err(|e| format!("Connect to the note tree server: {e}"))?;
+        Ok(channel)
+    }
+
+    /// Only the reviewed hybrid recipient takes this path. The library handles
+    /// encryption of both outputs, refuses overlapping payments, and stores the
+    /// signed transaction before the usual broadcast and retry path runs.
+    async fn make_hybrid(
+        &self,
+        db_path: &str,
+        lightwalletd_url: &str,
+        id: u64,
+        proposal: &Proposal<AccountUuid>,
+        keys: SpendingKeys,
+        domain: hybrid_ironwood::Network,
+    ) -> Result<TxId, String> {
+        let channel = self
+            .reserve_and_connect(db_path, lightwalletd_url, id)
+            .await?;
+        let (transfer, proposal, db_path) = (self.clone(), proposal.clone(), db_path.to_owned());
+        tokio::task::spawn_blocking(move || {
+            let network = transfer.network;
+            let mut db = open_wallet_db(&db_path, network)?;
+            let trees = Trees::new(network, channel);
+            let tree = trees.newest(&mut db, Pool::Ironwood, transfer.confirm_public.as_ref())?;
+            once_scanned(|| {
+                with_wallet_db_write_lock("key_switch.hybrid_payment", || {
+                    let _reservation = stored_proposal_lock(id, &transfer.send_flow_id)?;
+                    let birthday = db
+                        .get_wallet_birthday()
+                        .map_err(|e| e.to_string())?
+                        .ok_or(MUST_SYNC)?;
+                    let history = hybrid_ironwood::WalletHistory::restore(&db, domain, birthday)
+                        .map_err(message)?;
+                    if !history.sender_ready(transfer.account) {
+                        return Err(MUST_SYNC.into());
+                    }
+                    hybrid_ironwood::create(&mut db, &network, &keys, &proposal, &tree, &history)
+                        .map_err(message)
+                })
+            })
+        })
+        .await
+        .map_err(|e| format!("Make the hybrid payment: {e}"))?
+    }
+
     /// Has `step` build the transaction of `proposal`, up to its approval, and reserves its notes
     /// until it expires. It refers to the newest note trees that the server at `lightwalletd_url`
     /// and the wallet both have, the Ironwood tree and maybe one of a frozen pool.
@@ -672,16 +744,9 @@ impl Transfer {
             + 'static,
     ) -> Result<T, String> {
         let network = self.network;
-        let expiry = live_context(lightwalletd_url, network, self.target_height)
-            .await?
-            .expiry_height;
-        with_wallet_db_write_lock("key_switch.keep_reserved", || {
-            let mut db = open_wallet_db(db_path, network)?;
-            self.keep_reserved(&mut db, db_path, id, expiry)
-        })?;
-        let channel = open_lwd_transport(lightwalletd_url)
-            .await
-            .map_err(|e| format!("Connect to the note tree server: {e}"))?;
+        let channel = self
+            .reserve_and_connect(db_path, lightwalletd_url, id)
+            .await?;
         let (transfer, proposal) = (self.clone(), proposal.clone());
         let db_path = db_path.to_owned();
         let built = tokio::task::spawn_blocking(move || {
