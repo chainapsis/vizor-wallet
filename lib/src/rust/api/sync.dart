@@ -4473,6 +4473,9 @@ class TransactionInfo {
   final BigInt blockTime;
   final bool isTransparent;
   final String txKind;
+
+  /// Number of spent notes for a fully classified same-pool consolidation only.
+  final int? consolidationInputCount;
   final BigInt displayAmount;
   final String displayPool;
 
@@ -4525,6 +4528,7 @@ class TransactionInfo {
     required this.blockTime,
     required this.isTransparent,
     required this.txKind,
+    this.consolidationInputCount,
     required this.displayAmount,
     required this.displayPool,
     this.activityPool,
@@ -4551,6 +4555,7 @@ class TransactionInfo {
       blockTime.hashCode ^
       isTransparent.hashCode ^
       txKind.hashCode ^
+      consolidationInputCount.hashCode ^
       displayAmount.hashCode ^
       displayPool.hashCode ^
       activityPool.hashCode ^
@@ -4579,6 +4584,7 @@ class TransactionInfo {
           blockTime == other.blockTime &&
           isTransparent == other.isTransparent &&
           txKind == other.txKind &&
+          consolidationInputCount == other.consolidationInputCount &&
           displayAmount == other.displayAmount &&
           displayPool == other.displayPool &&
           activityPool == other.activityPool &&

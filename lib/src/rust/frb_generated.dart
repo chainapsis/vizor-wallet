@@ -22045,8 +22045,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TransactionInfo dco_decode_transaction_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 22)
-      throw Exception('unexpected arr length: expect 22 but see ${arr.length}');
+    if (arr.length != 23)
+      throw Exception('unexpected arr length: expect 23 but see ${arr.length}');
     return TransactionInfo(
       txidHex: dco_decode_String(arr[0]),
       minedHeight: dco_decode_u_64(arr[1]),
@@ -22057,19 +22057,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       blockTime: dco_decode_u_64(arr[6]),
       isTransparent: dco_decode_bool(arr[7]),
       txKind: dco_decode_String(arr[8]),
-      displayAmount: dco_decode_u_64(arr[9]),
-      displayPool: dco_decode_String(arr[10]),
-      activityPool: dco_decode_opt_String(arr[11]),
-      migrationSourcePool: dco_decode_opt_String(arr[12]),
-      fundingParentTxid: dco_decode_opt_String(arr[13]),
-      fundingParentMinedHeight: dco_decode_opt_box_autoadd_u_64(arr[14]),
-      fundingParentExpired: dco_decode_opt_box_autoadd_bool(arr[15]),
-      createdTime: dco_decode_u_64(arr[16]),
-      detailsComplete: dco_decode_bool(arr[17]),
-      provisional: dco_decode_bool(arr[18]),
-      awaitsPrivateCheck: dco_decode_bool(arr[19]),
-      effectsSettled: dco_decode_bool(arr[20]),
-      amountIncludesFee: dco_decode_bool(arr[21]),
+      consolidationInputCount: dco_decode_opt_box_autoadd_u_32(arr[9]),
+      displayAmount: dco_decode_u_64(arr[10]),
+      displayPool: dco_decode_String(arr[11]),
+      activityPool: dco_decode_opt_String(arr[12]),
+      migrationSourcePool: dco_decode_opt_String(arr[13]),
+      fundingParentTxid: dco_decode_opt_String(arr[14]),
+      fundingParentMinedHeight: dco_decode_opt_box_autoadd_u_64(arr[15]),
+      fundingParentExpired: dco_decode_opt_box_autoadd_bool(arr[16]),
+      createdTime: dco_decode_u_64(arr[17]),
+      detailsComplete: dco_decode_bool(arr[18]),
+      provisional: dco_decode_bool(arr[19]),
+      awaitsPrivateCheck: dco_decode_bool(arr[20]),
+      effectsSettled: dco_decode_bool(arr[21]),
+      amountIncludesFee: dco_decode_bool(arr[22]),
     );
   }
 
@@ -28877,6 +28878,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_blockTime = sse_decode_u_64(deserializer);
     var var_isTransparent = sse_decode_bool(deserializer);
     var var_txKind = sse_decode_String(deserializer);
+    var var_consolidationInputCount = sse_decode_opt_box_autoadd_u_32(
+      deserializer,
+    );
     var var_displayAmount = sse_decode_u_64(deserializer);
     var var_displayPool = sse_decode_String(deserializer);
     var var_activityPool = sse_decode_opt_String(deserializer);
@@ -28904,6 +28908,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       blockTime: var_blockTime,
       isTransparent: var_isTransparent,
       txKind: var_txKind,
+      consolidationInputCount: var_consolidationInputCount,
       displayAmount: var_displayAmount,
       displayPool: var_displayPool,
       activityPool: var_activityPool,
@@ -34852,6 +34857,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_64(self.blockTime, serializer);
     sse_encode_bool(self.isTransparent, serializer);
     sse_encode_String(self.txKind, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.consolidationInputCount, serializer);
     sse_encode_u_64(self.displayAmount, serializer);
     sse_encode_String(self.displayPool, serializer);
     sse_encode_opt_String(self.activityPool, serializer);

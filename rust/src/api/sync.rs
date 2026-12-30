@@ -4161,6 +4161,8 @@ pub struct TransactionInfo {
     pub block_time: u64,
     pub is_transparent: bool,
     pub tx_kind: String,
+    /// Number of spent notes for a fully classified same-pool consolidation only.
+    pub consolidation_input_count: Option<u32>,
     pub display_amount: u64,
     pub display_pool: String,
     /// Exact output pool for ordinary Activity labels. The legacy display pool
@@ -4437,6 +4439,7 @@ fn api_transaction_info(t: wallet_sync::TransactionInfo) -> TransactionInfo {
         block_time: t.block_time,
         is_transparent: t.is_transparent,
         tx_kind: t.tx_kind,
+        consolidation_input_count: t.consolidation_input_count,
         display_amount: t.display_amount,
         display_pool: t.display_pool,
         activity_pool: t.activity_pool,

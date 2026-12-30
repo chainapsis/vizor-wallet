@@ -20966,6 +20966,7 @@ impl SseDecode for crate::api::sync::TransactionInfo {
         let mut var_blockTime = <u64>::sse_decode(deserializer);
         let mut var_isTransparent = <bool>::sse_decode(deserializer);
         let mut var_txKind = <String>::sse_decode(deserializer);
+        let mut var_consolidationInputCount = <Option<u32>>::sse_decode(deserializer);
         let mut var_displayAmount = <u64>::sse_decode(deserializer);
         let mut var_displayPool = <String>::sse_decode(deserializer);
         let mut var_activityPool = <Option<String>>::sse_decode(deserializer);
@@ -20989,6 +20990,7 @@ impl SseDecode for crate::api::sync::TransactionInfo {
             block_time: var_blockTime,
             is_transparent: var_isTransparent,
             tx_kind: var_txKind,
+            consolidation_input_count: var_consolidationInputCount,
             display_amount: var_displayAmount,
             display_pool: var_displayPool,
             activity_pool: var_activityPool,
@@ -27609,6 +27611,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::TransactionInfo {
             self.block_time.into_into_dart().into_dart(),
             self.is_transparent.into_into_dart().into_dart(),
             self.tx_kind.into_into_dart().into_dart(),
+            self.consolidation_input_count.into_into_dart().into_dart(),
             self.display_amount.into_into_dart().into_dart(),
             self.display_pool.into_into_dart().into_dart(),
             self.activity_pool.into_into_dart().into_dart(),
@@ -32935,6 +32938,7 @@ impl SseEncode for crate::api::sync::TransactionInfo {
         <u64>::sse_encode(self.block_time, serializer);
         <bool>::sse_encode(self.is_transparent, serializer);
         <String>::sse_encode(self.tx_kind, serializer);
+        <Option<u32>>::sse_encode(self.consolidation_input_count, serializer);
         <u64>::sse_encode(self.display_amount, serializer);
         <String>::sse_encode(self.display_pool, serializer);
         <Option<String>>::sse_encode(self.activity_pool, serializer);
