@@ -452,6 +452,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                             network: AddressBookNetwork.tryFromChainTicker(
                               swapState.externalAsset.chainTicker,
                             ),
+                            acceptChainPrefix: true,
                           ),
                           onAddressScanned: (value) {
                             swapNotifier.updateDestination(value);

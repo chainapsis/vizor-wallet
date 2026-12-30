@@ -8,8 +8,13 @@ import 'mobile_address_scan_view.dart';
 MobileScanResolver addressScanResolver(
   AppLocalizations l10n, {
   required AddressBookNetwork? network,
+  bool acceptChainPrefix = false,
 }) {
-  return (raw) async => switch (resolveAddressScan(raw, network: network)) {
+  return (raw) async => switch (resolveAddressScan(
+    raw,
+    network: network,
+    acceptChainPrefix: acceptChainPrefix,
+  )) {
     AddressScanAccepted(:final address) => MobileScanOutcome.accepted(address),
     AddressScanRejected(
       :final reason,

@@ -249,6 +249,7 @@ class _MobileSwapScreenState extends ConsumerState<MobileSwapScreen> {
                 resolve: addressScanResolver(
                   context.l10n,
                   network: scanNetwork,
+                  acceptChainPrefix: true,
                 ),
                 onScanned: (value) {
                   _openAddressEditor(draftText: value);
