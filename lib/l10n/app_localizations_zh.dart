@@ -255,6 +255,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityBalanceTransparent => '公开余额';
 
   @override
+  String get activityConsolidationCheck => '重试前请先检查状态';
+
+  @override
+  String activityConsolidationCombined(int count) {
+    return '已合并 $count 个笔记';
+  }
+
+  @override
+  String activityConsolidationConfirmations(int current, int total) {
+    return '已确认 $current/$total 次';
+  }
+
+  @override
+  String get activityConsolidationInputs => '已合并的笔记';
+
+  @override
+  String get activityConsolidationUnknown => '提交状态未知';
+
+  @override
   String get activityDetailsGaveUp => '隐私查询未能查到';
 
   @override

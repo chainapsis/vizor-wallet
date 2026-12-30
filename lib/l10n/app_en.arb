@@ -332,6 +332,39 @@
   "@activityBalanceTransparent": {
     "description": "Value of the From row of a mobile shielding receipt: the transparent balance the funds came from."
   },
+  "activityConsolidationCheck": "Check status before retrying",
+  "@activityConsolidationCheck": {
+    "description": "[security] Guidance on the Activity row for an ambiguous submission."
+  },
+  "activityConsolidationCombined": "{count} notes combined",
+  "@activityConsolidationCombined": {
+    "description": "Completed consolidation row. The input count is always at least two.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "activityConsolidationConfirmations": "{current} of {total} confirmations",
+  "@activityConsolidationConfirmations": {
+    "description": "Consolidation row progress until the resulting change is spendable.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "activityConsolidationInputs": "Notes combined",
+  "@activityConsolidationInputs": {
+    "description": "Receipt row for the number of input notes in a confirmed consolidation."
+  },
+  "activityConsolidationUnknown": "Submission unknown",
+  "@activityConsolidationUnknown": {
+    "description": "An ambiguous submission with a matching transaction ID. Do not suggest success or rejection."
+  },
   "activityDetailsGaveUp": "Couldn't be looked up privately",
   "@activityDetailsGaveUp": {
     "description": "Value of the Details row when the private lookup of a transaction's transparent outputs was given up; no later sync retries it."

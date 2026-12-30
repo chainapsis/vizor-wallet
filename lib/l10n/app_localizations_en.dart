@@ -284,6 +284,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityBalanceTransparent => 'Transparent balance';
 
   @override
+  String get activityConsolidationCheck => 'Check status before retrying';
+
+  @override
+  String activityConsolidationCombined(int count) {
+    return '$count notes combined';
+  }
+
+  @override
+  String activityConsolidationConfirmations(int current, int total) {
+    return '$current of $total confirmations';
+  }
+
+  @override
+  String get activityConsolidationInputs => 'Notes combined';
+
+  @override
+  String get activityConsolidationUnknown => 'Submission unknown';
+
+  @override
   String get activityDetailsGaveUp => 'Couldn\'t be looked up privately';
 
   @override

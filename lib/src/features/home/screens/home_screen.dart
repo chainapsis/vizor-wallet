@@ -57,6 +57,7 @@ import '../../../rust/api/sync.dart' as rust_sync;
 import '../../activity/activity_feed_sections.dart';
 import '../../activity/gift_card_activity_index.dart';
 import '../../activity/activity_eta_provider.dart';
+import '../../activity/consolidation_activity.dart';
 import '../../activity/activity_row_mapper.dart';
 import '../../activity/models/activity_row_data.dart';
 import '../../activity/screens/activity_transaction_status_screen.dart';
@@ -758,6 +759,7 @@ class _HomePaneState extends ConsumerState<_HomePane> {
           giftCard?.activityTimestamp ??
           transactionActivityTimestamp(transaction),
       row: () => buildTransactionActivityRow(
+        consolidation: ConsolidationActivity.watch(ref, transaction),
         homeStyle: true,
         context: context,
         transaction: transaction,

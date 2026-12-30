@@ -556,6 +556,36 @@ abstract class AppLocalizations {
   /// **'Transparent balance'**
   String get activityBalanceTransparent;
 
+  /// [security] Guidance on the Activity row for an ambiguous submission.
+  ///
+  /// In en, this message translates to:
+  /// **'Check status before retrying'**
+  String get activityConsolidationCheck;
+
+  /// Completed consolidation row. The input count is always at least two.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} notes combined'**
+  String activityConsolidationCombined(int count);
+
+  /// Consolidation row progress until the resulting change is spendable.
+  ///
+  /// In en, this message translates to:
+  /// **'{current} of {total} confirmations'**
+  String activityConsolidationConfirmations(int current, int total);
+
+  /// Receipt row for the number of input notes in a confirmed consolidation.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes combined'**
+  String get activityConsolidationInputs;
+
+  /// An ambiguous submission with a matching transaction ID. Do not suggest success or rejection.
+  ///
+  /// In en, this message translates to:
+  /// **'Submission unknown'**
+  String get activityConsolidationUnknown;
+
   /// Value of the Details row when the private lookup of a transaction's transparent outputs was given up; no later sync retries it.
   ///
   /// In en, this message translates to:

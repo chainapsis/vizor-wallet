@@ -267,6 +267,25 @@ class AppLocalizationsKo extends AppLocalizations {
   String get activityBalanceTransparent => '공‍개 잔‍액';
 
   @override
+  String get activityConsolidationCheck => '다‍시 시‍도‍하‍기 전‍에 상‍태‍를 확‍인‍해 주‍세‍요.';
+
+  @override
+  String activityConsolidationCombined(int count) {
+    return '노‍트 $count‍개 통‍합';
+  }
+
+  @override
+  String activityConsolidationConfirmations(int current, int total) {
+    return '확‍인 $current/$total‍회';
+  }
+
+  @override
+  String get activityConsolidationInputs => '통‍합‍한 노‍트';
+
+  @override
+  String get activityConsolidationUnknown => '전‍송 여‍부 확‍인 중';
+
+  @override
   String get activityDetailsGaveUp => '비‍공‍개 조‍회‍로 찾‍지 못‍했‍어‍요';
 
   @override

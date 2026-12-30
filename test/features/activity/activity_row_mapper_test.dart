@@ -5,6 +5,8 @@ import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/features/activity/activity_amount_text.dart';
 import 'package:zcash_wallet/src/features/activity/activity_row_mapper.dart';
+import 'package:zcash_wallet/src/features/activity/consolidation_activity.dart';
+import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
 import 'package:zcash_wallet/src/features/activity/gift_card_activity_index.dart';
 import 'package:zcash_wallet/src/features/activity/models/activity_row_data.dart';
 import 'package:zcash_wallet/src/features/activity/transaction_completeness.dart';
@@ -32,6 +34,8 @@ void main() {
     String? giftCardDisplayPool,
     String? pendingLabel,
     bool showPendingEstimate = true,
+    bool hidden = false,
+    ConsolidationActivity consolidation = const ConsolidationActivity(),
   }) async {
     late ActivityRowData row;
     await tester.pumpWidget(
@@ -50,6 +54,8 @@ void main() {
                     ? pendingLabel
                     : null,
                 showPendingEstimate: showPendingEstimate,
+                privacyModeEnabled: hidden,
+                consolidation: consolidation,
                 giftCardKind: giftCardKind,
                 giftCardAmountZatoshi: giftCardAmountZatoshi,
                 giftCardBatchCount: giftCardBatchCount,
@@ -573,7 +579,7 @@ void main() {
   });
 
   testWidgets(
-    'consolidation is one unsigned internal movement in every phase',
+    'consolidation shows the network fee without treating the merged funds as a payment',
     (tester) async {
       for (final (mined, expired, title) in [
         (true, false, 'Notes consolidated'),
@@ -584,17 +590,64 @@ void main() {
           tester,
           _transaction(
             txKind: 'consolidation',
+            fee: BigInt.from(16000),
             minedHeight: mined ? BigInt.one : BigInt.zero,
             expiredUnmined: expired,
           ),
         );
         expect(row.title, title);
-        expect(row.amountText, '120 ZEC');
+        expect(row.amountText, expired ? '--' : '0.00016 ZEC');
+        expect(row.amountSubtitle, expired ? null : 'Network fee');
+        expect(
+          row.subtitle,
+          expired
+              ? null
+              : mined
+              ? '16 notes combined'
+              : '0 of 2 confirmations',
+        );
         expect(
           row.leadingIconName,
-          mined || expired ? AppIcons.coins : AppIcons.loader,
+          mined || expired ? AppIcons.consolidation : AppIcons.loader,
         );
       }
+    },
+  );
+
+  testWidgets(
+    'consolidation distinguishes a change wait from missing or ambiguous fee evidence',
+    (tester) async {
+      final tx = _transaction(txKind: 'consolidation', fee: BigInt.from(16000));
+      final hidden = await mapRow(
+        tester,
+        tx,
+        hidden: true,
+        consolidation: const ConsolidationActivity(
+          wait: (
+            confirmations: 1,
+            requiredConfirmations: 2,
+            wait: AvailableIn.underMinute(),
+          ),
+        ),
+      );
+      expect(hidden.subtitle, '1 of 2 confirmations');
+      expect(hidden.title, _pendingTitle('Consolidating notes'));
+      expect(hidden.amountText, isNot(contains('0.00016')));
+      final noFee = await mapRow(tester, _transaction(txKind: 'consolidation'));
+      expect(noFee.amountText, '--');
+      expect(noFee.amountSubtitle, isNull);
+      final uncertain = await mapRow(
+        tester,
+        _transaction(
+          txKind: 'consolidation',
+          fee: BigInt.from(16000),
+          minedHeight: BigInt.zero,
+        ),
+        consolidation: const ConsolidationActivity(unknown: true),
+      );
+      expect(uncertain.title, 'Submission unknown');
+      expect(uncertain.subtitle, 'Check status before retrying');
+      expect(uncertain.amountText, 'Pending');
     },
   );
 
@@ -1053,6 +1106,7 @@ rust_sync.TransactionInfo _transaction({
     blockTime: BigInt.from(1750000000),
     isTransparent: displayPool == 'transparent',
     txKind: txKind,
+    consolidationInputCount: txKind == 'consolidation' ? 16 : null,
     displayAmount: displayAmount ?? BigInt.from(12000000000),
     displayPool: displayPool,
     activityPool: activityPool,

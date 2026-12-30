@@ -68,6 +68,7 @@ import '../../../activity/activity_feed_sections.dart';
 import '../../../activity/gift_card_activity_index.dart';
 import '../../../activity/models/activity_row_data.dart';
 import '../../../activity/activity_eta_provider.dart';
+import '../../../activity/consolidation_activity.dart';
 import '../../../activity/activity_row_mapper.dart';
 import '../../../activity/screens/mobile/mobile_transaction_status_screen.dart';
 import '../../../activity/swap_activity_row_items_provider.dart';
@@ -826,6 +827,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
           giftCard?.activityTimestamp ??
           transactionActivityTimestamp(transaction),
       row: buildTransactionActivityRow(
+        consolidation: ConsolidationActivity.watch(ref, transaction),
         homeStyle: true,
         context: context,
         transaction: transaction,

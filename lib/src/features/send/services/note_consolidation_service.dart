@@ -19,16 +19,15 @@ import '../../../rust/api/wallet.dart' as rust_wallet;
 import '../../keystone/services/keystone_qr_config.dart';
 import 'send_flow.dart' show discardSendProposal, runSendBroadcast;
 
+export '../../../core/zcash/spendable_wait.dart'
+    show kNoteConsolidationConfirmations;
+
 /// Prefix emitted by Rust when a transaction proposal or serialized tx
 /// exceeds shielded action or byte limits.
 const kTxLimitExceededPrefix = 'TX_LIMIT_EXCEEDED:';
 
 /// Hard upper bound on consolidation batches per run (TigerStyle loop cap).
 const kNoteConsolidationMaxBatchesCap = 32;
-
-/// Number of confirmations consolidated notes require (`TRUSTED_CONFIRMATIONS`)
-/// before they can be spent in a fresh send proposal.
-const kNoteConsolidationConfirmations = 2;
 
 /// Progress for a single blocked payment. Every submitted batch
 /// replaces its inputs with one output, initially excluded by the wallet.
@@ -548,6 +547,9 @@ class NoteConsolidationService {
                     final observeBroadcast = ref
                         .read(pendingActivityEvidenceProvider.notifier)
                         .broadcastObserver(accountUuid);
+                    final uncertain = ref
+                        .read(pendingActivityEvidenceProvider.notifier)
+                        .uncertainSubmissionObserver(accountUuid);
                     late final rust_sync.ConsolidationBatchResult result;
                     if (Platform.isMacOS && !secretGuard.enabled) {
                       final password = ref
@@ -604,6 +606,10 @@ class NoteConsolidationService {
                     if (!ref.mounted ||
                         ref.read(appSecurityProvider).requiresUnlock) {
                       return result;
+                    }
+                    if (result.status == 'broadcast_unknown' &&
+                        result.broadcastFailureKind != 'rejected') {
+                      uncertain(result.txid);
                     }
                     if (result.status == 'broadcasted') {
                       observeBroadcast(result.txid);
@@ -687,6 +693,9 @@ class NoteConsolidationService {
             final dbPath = await getWalletDbPath();
             final endpoint = ref.read(rpcEndpointFailoverProvider).current;
             ensureActiveKeystoneAccount(accountUuid);
+            final evidence = ref.read(pendingActivityEvidenceProvider.notifier);
+            final uncertain = evidence.uncertainSubmissionObserver(accountUuid);
+            final observed = evidence.broadcastObserver(accountUuid);
             final result = await rust_sync.completeKeystoneConsolidationRound(
               dbPath: dbPath,
               lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
@@ -695,6 +704,15 @@ class NoteConsolidationService {
               requestId: requestId,
               responseCbor: responseCbor,
             );
+            // Rust returns an acknowledged prefix followed by at most one
+            // ambiguous transaction. Never attribute it to the whole round.
+            for (final id in result.txids.take(result.broadcastedCount)) {
+              observed(id);
+            }
+            if (result.status == 'broadcast_unknown' &&
+                result.txids.length == result.broadcastedCount + 1) {
+              uncertain(result.txids.last);
+            }
             if (result.status != 'broadcasted' &&
                 result.status != 'broadcasted_storage_failed' &&
                 result.status != 'partial_storage_failed' &&
