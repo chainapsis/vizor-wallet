@@ -39,6 +39,64 @@ struct Target {
     ironwood: u32,
 }
 
+const HEADROOM: u32 = 3;
+
+impl Target {
+    /// Sum the switch counts for every split of one to three new notes.
+    /// Each split gets one vote under both mixed and separate switches.
+    /// Future values are unknown, so only use counts to rank candidates.
+    fn growth_cost(self) -> u64 {
+        let mut cost = 0;
+        for added in 1..=HEADROOM {
+            for o in 0..=added {
+                let orchard = self.orchard.saturating_add(o);
+                let ironwood = self.ironwood.saturating_add(added - o);
+                let mixed = switch_cost(orchard, ironwood).0;
+                let separate = orchard.div_ceil(2 * GROUP) + ironwood.div_ceil(2 * GROUP);
+                cost += u64::from(mixed) + u64::from(separate);
+            }
+        }
+        cost
+    }
+
+    /// Extend only the final batch in each already selected pool. Keep
+    /// one original note liquid in addition to each new batch output.
+    fn buffered_targets(self, orchard: u32, ironwood: u32) -> Vec<Target> {
+        let spare = |count: u32, target: u32, cap: u32| {
+            let reduction = count - target;
+            let batches = reduction.div_ceil(cap - 1);
+            let unused = batches * (cap - 1) - reduction;
+            unused.min(target.saturating_sub(batches + 1))
+        };
+        let o = spare(
+            orchard,
+            self.orchard,
+            CONSOLIDATION_BATCH_INPUTS_MAX_ORCHARD_V3,
+        );
+        let i = spare(
+            ironwood,
+            self.ironwood,
+            CONSOLIDATION_BATCH_INPUTS_MAX_SHARED,
+        );
+        let baseline = self.growth_cost();
+        let mut ranked = Vec::new();
+        for extra in 1..=HEADROOM {
+            for from_orchard in extra.saturating_sub(i)..=extra.min(o) {
+                let target = Target {
+                    orchard: self.orchard - from_orchard,
+                    ironwood: self.ironwood - (extra - from_orchard),
+                };
+                let cost = target.growth_cost();
+                if cost < baseline {
+                    ranked.push(((cost, extra), target));
+                }
+            }
+        }
+        ranked.sort_by_key(|&(score, _)| score);
+        ranked.into_iter().map(|(_, target)| target).collect()
+    }
+}
+
 /// Search only bounded transaction counts, independently of wallet size.
 /// First avoid switches, then avoid current transactions. Within that budget
 /// reduce future groups, then minimize today's actions and linked inputs.
@@ -369,6 +427,34 @@ fn worthwhile_output(plan: &SingleBatchPlan) -> bool {
     plan.output_value_zatoshi > plan.fee_zatoshi
 }
 
+struct PreparedPlan {
+    batches: Vec<PlannedBatch>,
+    tokens: Vec<String>,
+    // A continuation cannot re-estimate the already spent original notes.
+    after: Option<Estimates>,
+}
+
+impl PreparedPlan {
+    fn total_fee(&self) -> u64 {
+        self.batches.iter().map(|b| b.plan.fee_zatoshi).sum()
+    }
+
+    fn fits_keystone_round(&self) -> bool {
+        let actions = |pool| {
+            self.batches
+                .iter()
+                .filter(|b| b.pool == pool)
+                .map(|b| b.plan.actions_count)
+                .sum()
+        };
+        super::super::tx_limits::keystone_consolidation_fits_one_round(
+            self.batches.len() as u32,
+            actions(ShieldedPool::Orchard),
+            actions(ShieldedPool::Ironwood),
+        )
+    }
+}
+
 struct Quote<'a> {
     network: WalletNetwork,
     account: AccountUuid,
@@ -430,12 +516,55 @@ impl<'a> Quote<'a> {
         None
     }
 
+    fn select_plan(&self, o: u32, i: u32, keystone: bool) -> Option<(Target, PreparedPlan)> {
+        let preferred = recommended_target(o, i)?;
+        if !self.before().can_reduce_switches() {
+            return None;
+        }
+        let preview = |target: Target| {
+            self.materialize(
+                &shapes(o, i, target),
+                target.orchard + target.ironwood,
+                History::new(self.spendable.anchor_height),
+            )
+        };
+        // Start with the fully validated recommendation or its fee-aware fallback.
+        let (base, original) = preview(preferred).map(|p| (preferred, p)).or_else(|| {
+            let budget = shapes(o, i, preferred).len() as u32;
+            let target = self.alternative(preferred, budget)?;
+            preview(target).map(|p| (target, p))
+        })?;
+        let after = original.after.as_ref()?;
+        // More inputs could split a packed Keystone QR round. Only extend
+        // plans that still fit a single request under conservative byte limits.
+        if keystone && !original.fits_keystone_round() {
+            return Some((base, original));
+        }
+        for target in base.buffered_targets(o, i) {
+            let Some(plan) = preview(target) else {
+                continue;
+            };
+            if keystone && !plan.fits_keystone_round() {
+                continue;
+            }
+            let extra_fee = plan.total_fee().saturating_sub(original.total_fee());
+            if plan
+                .after
+                .as_ref()
+                .is_some_and(|est| est.preserves_savings(after, extra_fee))
+            {
+                return Some((target, plan));
+            }
+        }
+        Some((base, original))
+    }
+
     fn materialize(
         &self,
         shapes: &[Shape],
         target: u32,
         mut history: History,
-    ) -> Option<(Vec<PlannedBatch>, Vec<String>)> {
+    ) -> Option<PreparedPlan> {
         let prior = history.batches.len() as u32;
         // A continuation has already spent part of the original set. Its
         // remaining input/fee commitments must still match the reviewed plan.
@@ -494,15 +623,21 @@ impl<'a> Quote<'a> {
                 plan,
             });
         }
-        if prior == 0 {
-            let after = Estimates::new(&ironwood, &orchard, &batches);
-            if !after.improves_on(self.before()) {
-                return None;
-            }
+        let after = (prior == 0).then(|| Estimates::new(&ironwood, &orchard, &batches));
+        if after
+            .as_ref()
+            .is_some_and(|estimate| !estimate.improves_on(self.before()))
+        {
+            return None;
         }
         let remaining = orchard.len() + ironwood.len();
-        (remaining > 0 && remaining + prior as usize + batches.len() == target as usize)
-            .then_some((batches, tokens))
+        (remaining > 0 && remaining + prior as usize + batches.len() == target as usize).then_some(
+            PreparedPlan {
+                batches,
+                tokens,
+                after,
+            },
+        )
     }
 }
 
@@ -534,26 +669,11 @@ pub(crate) fn get_nu9_preparation_status(
     let o = to_u32(quote.orchard.len(), "Orchard count")?;
     let i = to_u32(quote.ironwood.len(), "Ironwood count")?;
     let total = o.checked_add(i).ok_or("Total note count overflow")?;
-    let Some(preferred) = recommended_target(o, i) else {
+    let Some((target, plan)) = quote.select_plan(o, i, limits.is_keystone()) else {
         return Ok(None);
     };
-    if !quote.before().can_reduce_switches() {
-        return Ok(None);
-    }
-    let plan = shapes(o, i, preferred);
-    let preview = |target: Target, plan: &[Shape]| {
-        let count = target.orchard + target.ironwood;
-        quote
-            .materialize(plan, count, History::new(quote.spendable.anchor_height))
-            .map(|(batches, tokens)| (count, batches, tokens))
-    };
-    let Some((target_notes_max, batches, tokens)) = preview(preferred, &plan).or_else(|| {
-        let target = quote.alternative(preferred, plan.len() as u32)?;
-        preview(target, &shapes(o, i, target))
-    }) else {
-        return Ok(None);
-    };
-    let pool = batches[0].pool;
+    let target_notes_max = target.orchard + target.ironwood;
+    let pool = plan.batches[0].pool;
     Ok(Some((
         NoteConsolidationStatus {
             spendable_note_count: total,
@@ -568,13 +688,13 @@ pub(crate) fn get_nu9_preparation_status(
             ),
             target_notes_max,
             max_inputs_per_batch: max_inputs_per_batch_for_pool(pool, true),
-            batches_needed_count: batches.len() as u32,
-            notes_to_consolidate_count: total - target_notes_max + batches.len() as u32,
-            estimated_total_fee_zatoshi: batches.iter().map(|b| b.plan.fee_zatoshi).sum(),
+            batches_needed_count: plan.batches.len() as u32,
+            notes_to_consolidate_count: total - target_notes_max + plan.batches.len() as u32,
+            estimated_total_fee_zatoshi: plan.total_fee(),
             can_consolidate: true,
             pool_name: pool_name_str(Some(pool)).to_string(),
         },
-        tokens,
+        plan.tokens,
     )))
 }
 
@@ -602,13 +722,13 @@ pub(super) fn approved_batches(
         .collect::<Result<Vec<_>, _>>()?;
     let history = History::read(&approval[0])?;
     history.exclude_confirmed(db_path, account, spendable)?;
-    let (batches, actual) = Quote::new(network, account, spendable)?
+    let plan = Quote::new(network, account, spendable)?
         .materialize(&shapes, target, history)
         .ok_or(CHANGED)?;
-    if actual != approval {
+    if plan.tokens != approval {
         return Err(CHANGED.into());
     }
-    Ok(batches)
+    Ok(plan.batches)
 }
 #[cfg(test)]
 mod tests {
@@ -656,6 +776,36 @@ mod tests {
             let target = recommended_target(o, i).unwrap();
             assert_eq!((target.orchard, target.ironwood), (ot, it));
             assert_eq!(shapes(o, i, target).len(), batches);
+        }
+    }
+
+    #[test]
+    fn headroom_shares_three_inputs_across_pools_without_extra_batches() {
+        let mixed = recommended_target(21, 26).unwrap();
+        assert_eq!((mixed.orchard, mixed.ironwood), (10, 20));
+        let best = mixed.buffered_targets(21, 26)[0];
+        assert_eq!((best.orchard, best.ironwood), (9, 18));
+        // Neither split of a single new note increases the switch count.
+        assert_eq!(switch_cost(10, 18).0, 1);
+        assert_eq!(switch_cost(9, 19).0, 1);
+        for (o, i) in [(21, 26), (26, 21), (35, 21), (0, 51), (500, 500)] {
+            let base = recommended_target(o, i).unwrap();
+            let original = shapes(o, i, base);
+            for target in base.buffered_targets(o, i) {
+                let extra = base.orchard - target.orchard + base.ironwood - target.ironwood;
+                assert!((1..=3).contains(&extra));
+                assert!(target.growth_cost() < base.growth_cost());
+                let plan = shapes(o, i, target);
+                assert_eq!(plan.len(), original.len());
+                let mut left = [o, i];
+                for (new, old) in plan.iter().zip(&original) {
+                    assert_eq!(new.pool, old.pool);
+                    assert!(new.inputs >= old.inputs);
+                    left[usize::from(new.pool == ShieldedPool::Ironwood)] -= new.inputs;
+                }
+                assert!(o == 0 || left[0] > 0);
+                assert!(i == 0 || left[1] > 0);
+            }
         }
     }
 

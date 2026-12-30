@@ -3104,25 +3104,84 @@ mod tests {
         }
 
         #[test]
-        fn nu9_retries_with_the_smallest_viable_batch_and_binds_its_inputs() {
+        fn nu9_headroom_fits_the_original_keystone_round() {
+            let network = activate_nu8();
+            // (Orchard, Ironwood, target, original transaction count, Orchard batches)
+            for (orchard, ironwood, target, batches, orchard_batches) in [
+                (0, 21, 10, 1, 0),
+                (0, 26, 17, 1, 0),
+                (0, 32, 17, 1, 0),
+                (0, 33, 18, 1, 0),
+                (0, 34, 19, 1, 0),
+                (0, 35, 20, 1, 0),
+                (0, 50, 20, 2, 0),
+                (26, 0, 17, 1, 1),
+                // Share three inputs across both batches (10 + 20 -> 9 + 18).
+                (21, 26, 27, 2, 1),
+                // The conservative QR estimate permits only two extra inputs here.
+                (39, 0, 18, 2, 2),
+                (41, 0, 20, 2, 2),
+            ] {
+                let (_dir, path, account, _, _) = seed_regtest_wallet(
+                    &vec![600_000; orchard],
+                    &vec![600_000; ironwood],
+                    Some(HardwareSignerKind::Keystone),
+                );
+                let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(status.target_notes_max, target, "O={orchard}, I={ironwood}");
+                assert_eq!(tokens.len(), batches);
+                let inputs = (orchard + ironwood + batches) as u32 - target;
+                assert_eq!(status.notes_to_consolidate_count, inputs);
+                let fee = u64::from(inputs + orchard_batches) * 1_000;
+                assert_eq!(status.estimated_total_fee_zatoshi, fee);
+                let round = prepare_keystone_consolidation_round_at_live_tip(
+                    &path,
+                    network,
+                    &account,
+                    regtest_network(15),
+                    0,
+                    Some(target),
+                    400,
+                    Some(&tokens),
+                )
+                .unwrap();
+                assert_eq!(round.total_inputs_count, inputs);
+                assert_eq!(round.total_fee_zatoshi, status.estimated_total_fee_zatoshi);
+                assert!(!round.needs_more_rounds);
+                discard_keystone_consolidation_round(&round.request_id).unwrap();
+            }
+        }
+
+        #[test]
+        fn nu9_adds_only_missing_headroom_to_the_fee_aware_fallback() {
             let network = activate_nu8();
             // Seven inputs leave 20 notes, but the largest ten only cover
             // 489k of the fixed 500k fee. Eight inputs bring that to 519k.
+            // That fallback already has one slot, so add two inputs, not three.
             let (_dir, path, account, _, _) =
                 seed_regtest_wallet(&[], &[31_000; 26], Some(HardwareSignerKind::Ledger));
             let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
                 .unwrap()
                 .unwrap();
-            assert_eq!(status.target_notes_max, 19);
-            assert_eq!(status.notes_to_consolidate_count, 8);
-            assert_eq!(status.estimated_total_fee_zatoshi, 8_000);
+            assert_eq!(status.target_notes_max, 17);
+            assert_eq!(status.notes_to_consolidate_count, 10);
+            assert_eq!(status.estimated_total_fee_zatoshi, 10_000);
             assert_eq!(status.batches_needed_count, 1);
             assert_eq!(tokens.len(), 1);
             let built = propose_consolidation_batch_at_live_tip(
-                &path, network, &account, "fallback", 0, Some(19), Some(&tokens),
+                &path,
+                network,
+                &account,
+                "fallback",
+                0,
+                Some(17),
+                Some(&tokens),
                 Some(regtest_network(15)),
-            ).unwrap();
-            assert_eq!((built.inputs_count, built.fee_zatoshi), (8, 8_000));
+            )
+            .unwrap();
+            assert_eq!((built.inputs_count, built.fee_zatoshi), (10, 10_000));
             assert!(!built.needs_more_batches);
         }
 
@@ -3130,12 +3189,12 @@ mod tests {
         fn nu9_fallback_uses_values_before_limits_and_prefers_fewer_transactions() {
             let network = activate_nu8();
             // The rounded two-pool target fails. With 12 Orchard notes a
-            // single batch of six Ironwood inputs works despite unchanged
-            // group-based switch counts. With 14, the first valid two-batch
-            // target is beyond the old shortlist and needs no Orchard inputs.
+            // single batch of six Ironwood inputs works. With 14, the first
+            // valid two-batch target needs 16 + 2 inputs. Both can extend
+            // their last batch by three without touching any Orchard notes.
             for (orchard, ironwood, expected_inputs) in [
-                (vec![45_000; 12], 51_000, vec![6]),
-                (vec![50_000; 14], 150_000, vec![16, 2]),
+                (vec![45_000; 12], 51_000, vec![9]),
+                (vec![50_000; 14], 150_000, vec![16, 5]),
             ] {
                 let (_dir, path, account, _, _) = seed_regtest_wallet(
                     &orchard,
@@ -3301,7 +3360,7 @@ mod tests {
         #[test]
         fn software_excludes_dust_and_suppresses_pending_internal_change() {
             let network = activate_nu8();
-            // Spending 12 Ironwood inputs brings 21 down to 10. The 10
+            // Two extra Ironwood inputs protect against growth in both pools. The 10
             // Orchard notes stay untouched, even with separate switches.
             let mut values = vec![400_000; 21];
             values.extend([999, 1_000]);
@@ -3310,7 +3369,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
             assert_eq!(status.spendable_note_count, 31);
-            assert_eq!(status.target_notes_max, 20);
+            assert_eq!(status.target_notes_max, 18);
             let (_, built) = create_and_store_consolidation_tx(
                 &path,
                 network,
@@ -3324,7 +3383,7 @@ mod tests {
             .unwrap();
             assert_eq!(
                 (built.pool, built.inputs_count, built.fee_zatoshi),
-                (ShieldedPool::Ironwood, 12, 12_000)
+                (ShieldedPool::Ironwood, 14, 14_000)
             );
             let db = open_wallet_db_for_read(&path, network).unwrap();
             let id = parse_account_uuid(&account).unwrap();

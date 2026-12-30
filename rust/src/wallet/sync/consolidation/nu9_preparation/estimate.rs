@@ -160,6 +160,14 @@ impl Estimates {
         self.0.iter().all(|projection| projection.switches > 1)
     }
 
+    /// Headroom may cost additional NU8 actions, but must not add a
+    /// projected switch or lose any more value than those actions cost.
+    pub(super) fn preserves_savings(&self, base: &Self, extra_fee: u64) -> bool {
+        self.0.iter().zip(&base.0).all(|(new, old)| {
+            new.switches <= old.switches && new.net >= old.net.saturating_sub(extra_fee)
+        })
+    }
+
     pub(super) fn improves_on(&self, before: &Self) -> bool {
         self.0
             .iter()
@@ -257,6 +265,24 @@ mod tests {
         let [mixed, separate] = pool_scenarios(&[290_000], &[280_000], SwitchFees::Fixed);
         assert_eq!(mixed.net, 70_000);
         assert_eq!(separate, Projection::default());
+    }
+
+    #[test]
+    fn headroom_must_preserve_each_switch_and_value_estimate_except_the_added_fee() {
+        let base = Estimates(
+            [Projection {
+                switches: 2,
+                net: 500,
+            }; 4],
+        );
+        for scenario in 0..4 {
+            let mut plan = Estimates(base.0);
+            plan.0[scenario].net = 497;
+            assert!(plan.preserves_savings(&base, 3));
+            assert!(!plan.preserves_savings(&base, 2));
+            plan.0[scenario].switches = 3;
+            assert!(!plan.preserves_savings(&base, 3));
+        }
     }
 
     #[test]
