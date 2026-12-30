@@ -21,11 +21,18 @@ struct Prepared {
 }
 
 async fn funded(pool: Funding, notes: u32) -> Prepared {
+    funded_values(pool, &vec![1_000_000; notes as usize]).await
+}
+
+async fn funded_values(pool: Funding, values: &[u64]) -> Prepared {
     let file = tempfile::NamedTempFile::new().unwrap();
     let path = file.path().to_str().unwrap().to_owned();
-    let (uuid, tip) = fund_notes(&path, pool, notes);
+    let (uuid, tip) = fund_note_values(&path, pool, values);
     let plan = get_pool_migration_plan(&path, NET, &uuid, CROSSING).unwrap();
-    assert_eq!(plan.iter().map(|b| b.note_count).sum::<u32>(), notes);
+    assert_eq!(
+        plan.iter().map(|b| b.note_count).sum::<u32>() as usize,
+        values.len()
+    );
     Prepared {
         _file: file,
         path,
@@ -225,6 +232,22 @@ fn immediate_migration_leaves_notes_that_cannot_pay_the_padded_fee() {
     assert!(get_pool_migration_plan(path, NET, &uuid, CROSSING)
         .unwrap()
         .is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn vault_reviews_the_small_orchard_spend_as_part_of_its_own_ironwood_output() {
+    for pool in [Funding::Orchard, Funding::OrchardChange] {
+        let funded = funded_values(pool, &[10_000, 500]).await;
+        let mut migration = prepare(&funded, VaultRequestQrProfile::Mobile)
+            .await
+            .unwrap();
+        sign(&funded, &mut migration);
+        assert_eq!(
+            reviewed(&funded, &migration),
+            [(ReviewPool::Ironwood, OutputRole::OwnedInternal, 6_500)]
+        );
+        migration.cancel().unwrap();
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

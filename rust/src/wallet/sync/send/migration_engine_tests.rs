@@ -961,9 +961,11 @@ fn a_one_step_orchard_move_spends_every_note_in_one_transaction() {
     );
 }
 
-fn nu7_orchard_wallet(notes: &[u64], signer: Option<HardwareSignerKind>) -> Wallet {
+fn small_note_wallet(notes: &[u64], signer: Option<HardwareSignerKind>) -> Wallet {
     crate::wallet::network::configure_regtest_nu6_3_activation_height(2).unwrap();
     crate::wallet::network::configure_regtest_nu7_activation_height(3).unwrap();
+    #[cfg(feature = "bonsai-regtest")]
+    crate::wallet::network::configure_bonsai(4, 4).unwrap();
     wallet(Funds {
         orchard: notes,
         signer,
@@ -973,7 +975,7 @@ fn nu7_orchard_wallet(notes: &[u64], signer: Option<HardwareSignerKind>) -> Wall
 
 #[test]
 fn one_step_orchard_recovers_small_inputs_without_changing_the_balance() {
-    let wallet = nu7_orchard_wallet(&[4_000, 10_000, 5_000, 5_001, 1_001], None);
+    let wallet = small_note_wallet(&[4_000, 10_000, 5_000, 5_001, 1_001], None);
     let balance = super::super::get_wallet_balance(&wallet.db_path, NET, &wallet.account).unwrap();
     assert_eq!(balance.orchard, 15_001);
     let plan = wallet.one_step_plan();
@@ -991,8 +993,110 @@ fn one_step_orchard_recovers_small_inputs_without_changing_the_balance() {
     super::super::discard_proposal(proposal.proposal_id, "flow").unwrap();
     assert_eq!(wallet.one_step_plan(), plan);
 
-    let small_only = nu7_orchard_wallet(&[4_000, 4_000], None);
+    let small_only = small_note_wallet(&[4_000, 4_000], None);
     assert_eq!(small_only.status().phase, "no_orchard_funds");
+}
+
+#[test]
+fn one_step_orchard_rechecks_small_notes_at_the_current_tip() {
+    let mut wallet = small_note_wallet(&[10_000], None);
+    let original = wallet.one_step_plan();
+    // The small receipt shares the 10 ZEC transfer's four-confirmation tier.
+    // Skip action zero to give the new notes distinct nullifiers from funding.
+    let version = orchard::note::NoteVersion::V2;
+    let receipt = CompactTx {
+        txid: vec![71; 32],
+        actions: orchard_shaped_actions(&[0, 10 * ZEC, 4_000], version).split_off(1),
+        ..Default::default()
+    };
+    wallet.scan(1, &[receipt]);
+    assert_eq!(wallet.one_step_plan(), original);
+    wallet.scan(2, &[]);
+    assert_eq!(wallet.one_step_plan(), original);
+    wallet.scan(1, &[]);
+    let review = wallet.one_step_plan();
+    assert_eq!(review[0].input_zatoshi, 10 * ZEC + 14_000);
+
+    // A spend mined above the anchor is still present in the historical
+    // snapshot. The live check must reject the stale approval.
+    let small = orchard_shaped_note(2, 4_000, version);
+    let mut spend = orchard_shaped_actions(&[0], version).pop().unwrap();
+    spend.nullifier = small.nullifier(&orchard_fvk()).to_bytes().to_vec();
+    wallet.scan(
+        1,
+        &[CompactTx {
+            txid: vec![72; 32],
+            actions: vec![spend],
+            ..Default::default()
+        }],
+    );
+    assert_eq!(wallet.one_step_plan()[0].input_zatoshi, 10 * ZEC + 10_000);
+    assert_eq!(
+        wallet.propose_one_step(&review[0]).err().unwrap(),
+        super::super::pool_migration::one_step::PLAN_CHANGED
+    );
+    assert!(wallet.locks(ShieldedPool::Orchard).is_empty());
+}
+
+#[test]
+fn one_step_orchard_skips_a_small_note_without_a_witness_at_the_anchor() {
+    let wallet = small_note_wallet(&[10_000, 4_000], None);
+    let plan = wallet.one_step_plan();
+    assert_eq!(plan[0].note_count, 2);
+    // Simulate a position beyond the last leaf of the retained checkpoint.
+    wallet
+        .conn()
+        .execute(
+            "UPDATE orchard_received_notes SET commitment_tree_position = 2 WHERE action_index = 1",
+            [],
+        )
+        .unwrap();
+    let available = wallet.one_step_plan();
+    assert_eq!(available[0].input_zatoshi, 10_000);
+    assert_eq!(
+        wallet.propose_one_step(&plan[0]).err().unwrap(),
+        super::super::pool_migration::one_step::PLAN_CHANGED
+    );
+}
+
+#[test]
+fn one_step_orchard_builds_device_requests_for_a_padded_remainder_after_a_full_batch() {
+    for (signer, cap) in [
+        (HardwareSignerKind::Keystone, 28),
+        (HardwareSignerKind::Ledger, 30),
+    ] {
+        let mut notes = vec![100_000; cap];
+        notes.extend([10_000, 500]);
+        let wallet = small_note_wallet(&notes, Some(signer));
+        let plan = wallet.one_step_plan();
+        assert_eq!(plan.len(), 2);
+        assert_eq!(plan[0].note_count, cap as u32);
+        assert_eq!(
+            plan[1],
+            PoolMigrationBatch {
+                input_zatoshi: 10_500,
+                fee_zatoshi: 4_000,
+                note_count: 2,
+            }
+        );
+        let first = wallet.propose_one_step(&plan[0]).unwrap();
+        assert_eq!(wallet.one_step_plan(), plan[1..]);
+        let last = wallet.propose_one_step(&plan[1]).unwrap();
+        assert_eq!(last.remaining_batches, 0);
+        let pczt = wallet.pczt(last.proposal_id);
+        if signer == HardwareSignerKind::Keystone {
+            let request = super::super::pczt::prepare_pczt_for_keystone_batch(&pczt).unwrap();
+            assert_eq!(request.expected_signature_count, 2);
+        } else {
+            let request = super::super::pczt::redact_pczt_for_signer(&pczt).unwrap();
+            crate::wallet::ledger::build_pczt_signing_plan(
+                &request,
+                crate::wallet::ledger::LedgerAppSupport::NEWEST,
+            )
+            .unwrap();
+        }
+        super::super::discard_proposal(first.proposal_id, "flow").unwrap();
+    }
 }
 
 /// As many notes go in one transaction as a send could spend, for each signer.
