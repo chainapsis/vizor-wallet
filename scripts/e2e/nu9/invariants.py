@@ -17,6 +17,21 @@ FLOWS = {
     "SpendOrchard": "Spend the Orchard switch output",
     "SpendIronwood": "Spend the Ironwood switch output",
 }
+HYBRID = {
+    "HybridReceive": "Receive a hybrid payment from ordinary change",
+    "HybridSend": "Send back from a restored hybrid note",
+    "HybridChange": "Recover hybrid change alongside ordinary notes",
+    "HybridReturn": "Complete another hybrid round trip",
+    "HybridRepeat": "Repeat a payment to the same hybrid address",
+    "HybridRestore": "Restore the peer wallet from its mnemonic",
+    "HybridSpend": "Spend recovered hybrid funds after mnemonic restore",
+    "HybridAfter": "Receive again and replay interrupted sync",
+}
+previous = "SpendIronwood"
+for flow in HYBRID:
+    PARENTS[flow] = previous
+    previous = flow
+FLOWS.update(HYBRID)
 NETWORK = {
     "network": "The requested generation is synced on the NU9 Testnet fork.",
 }
@@ -59,6 +74,31 @@ def expected(flow):
             "inclusion": "The compact block contains the transaction exactly once.",
         }
     )
+    if flow in HYBRID:
+        checks.update(
+            {
+                "operation": "The transaction is an Ironwood payment.",
+                "private_only": "There are no public inputs or outputs.",
+                "recovered_input": "The mined spend consumes the recovered note and the wallet removes it.",
+                "hybrid_payment": "The peer decrypts the hybrid amount and memo and finds the note by scanning.",
+                "hybrid_change": "The sender decrypts internal hybrid change and finds it in a fresh scan.",
+                "inventory": "Both mnemonic restores match every unspent note in the independent payment ledger before and after the spend.",
+                "both_balances": "Both restored balances match the transfer and actual fee.",
+                "pending": "The sender waits while outgoing history is incomplete.",
+                "resume": "Both wallets rebuild their sending history using locally discovered transaction IDs.",
+            }
+        )
+        if flow == "HybridAfter":
+            checks.update(
+                {
+                    "missing_payload": "Removing a payload makes block validation fail.",
+                    "restart": "Closing and reopening SQLite mid-sync recovers the exact unspent notes.",
+                    "rewind": "A local rewind restores the preceding notes.",
+                    "replay": "Scanning the removed block again restores each note exactly once.",
+                    "tip_first": "Scanning the tip first then filling the gap and replaying yields the same notes.",
+                }
+            )
+        return {**checks, **CHAIN}
     if flow in ("Sapling", "Orchard", "Ironwood"):
         checks["source_value"] = f"The original {flow} notes match the input value."
         checks["original_notes"] = (

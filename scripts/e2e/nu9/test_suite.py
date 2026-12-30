@@ -6,7 +6,14 @@ from unittest.mock import patch
 
 from invariants import FLOWS, expected
 from report import render, verdict
-from suite import check_explorer, execute, network, node_block, request_for
+from suite import (
+    check_explorer,
+    check_inventories,
+    execute,
+    network,
+    node_block,
+    request_for,
+)
 
 TXID = "a" * 64
 HASH = "b" * 64
@@ -150,7 +157,7 @@ class DevnetTests(unittest.TestCase):
                 self.assertNotIn("test-phrase", (Path(directory) / name).read_text())
             page = render(run)
             self.assertNotIn("<script>", page)
-            self.assertIn("0 / 7", page)
+            self.assertIn("0 / 15", page)
             for name in FLOWS.values():
                 self.assertIn(name, page)
 
@@ -260,3 +267,48 @@ class DevnetTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             check_explorer(TX, BLOCK.replace(HASH, TXID), RECEIPT, results)
         self.assertEqual([k for k, v in results.items() if not v], ["block_hash"])
+
+    def test_restored_inventory_keeps_ordinary_change_and_detects_duplicate_notes(self):
+        def payment(txid, amount, change):
+            return {
+                "signed": {"id": txid, "input": amount, "outputs": [change, change]}
+            }
+
+        rows = {
+            "SpendOrchard": payment("old", 21, 10),
+            "SpendIronwood": payment("first", 23, 11),
+            "HybridReceive": payment("next", 11, 5),
+            "HybridSend": payment("return", 5, 2),
+        }
+        old = ["old", 1, 10]
+        change = ["next", 1, 5]
+        scans = [
+            [["next", 0, 5]],
+            [old, change],
+            [["return", 1, 2]],
+            [old, change, ["return", 0, 2]],
+        ]
+        self.assertTrue(check_inventories(rows, "HybridSend", scans))
+        scans[-1].remove(old)
+        self.assertFalse(check_inventories(rows, "HybridSend", scans))
+        scans[-1].extend([change, change])
+        self.assertFalse(check_inventories(rows, "HybridSend", scans))
+
+    def test_hybrid_replay_needs_every_recovery_check_and_cannot_resubmit(self):
+        for key in (
+            "inventory",
+            "restart",
+            "rewind",
+            "replay",
+            "tip_first",
+            "missing_payload",
+        ):
+            row = receipt_row("HybridAfter")
+            self.assertEqual(verdict(row), "passed")
+            del row["checks"][key]
+            self.assertNotEqual(verdict(row), "passed")
+        run = run_data()
+        run["rows"]["HybridAfter"] = row
+        request = request_for(run, "HybridAfter", "fixture")
+        self.assertFalse(request["broadcast"])
+        self.assertEqual(request["verify"], row["signed"])
