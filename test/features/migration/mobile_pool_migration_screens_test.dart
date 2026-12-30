@@ -381,19 +381,32 @@ void main() {
       expect(harness.location, orchard.optionsRoute);
     });
 
-    testWidgets('a final Orchard batch returns home without offering Private', (
+    testWidgets(
+      'a final Orchard batch returns to Settings without offering Private',
+      (tester) async {
+        harness.settingsAccount = 'account';
+        await pump(tester, location: orchard.reviewRoute);
+        expect(
+          find.textContaining('Consider choosing a Private Migration option.'),
+          findsNothing,
+        );
+        expect(find.text('Consider another option'), findsNothing);
+        await tester.tap(find.text('Back'));
+        await tester.pumpAndSettle();
+        expect(harness.location, '/settings');
+      },
+    );
+
+    testWidgets('a Settings review cannot sign for a different account', (
       tester,
     ) async {
-      harness.immediateOnly = true;
+      harness
+        ..settingsAccount = 'another-account'
+        ..signer = HardwareSignerKind.keystone;
       await pump(tester, location: orchard.reviewRoute);
-      expect(
-        find.textContaining('Consider choosing a Private Migration option.'),
-        findsNothing,
-      );
-      expect(find.text('Consider another option'), findsNothing);
-      await tester.tap(find.text('Back'));
-      await tester.pumpAndSettle();
-      expect(harness.location, '/home');
+      expect(find.text('Authorise anyway'), findsNothing);
+      expect(find.text('Return home'), findsOneWidget);
+      expect(harness.proposed, isEmpty);
     });
 
     testWidgets('Vault signs each Orchard batch without a Sapling download', (
@@ -479,6 +492,31 @@ void main() {
         expect(harness.discarded, isEmpty);
         expect(find.text('Migration submitted'), findsOneWidget);
         expect(find.byType(MobileTransactionProgressScreen), findsOneWidget);
+      });
+
+      testWidgets('keeps the Settings entry when ${signer.name} is cancelled', (
+        tester,
+      ) async {
+        harness.settingsAccount = 'account';
+        harness
+          ..signer = signer
+          ..signatures = [null];
+        await pump(tester, location: orchard.reviewRoute);
+        await tester.tap(confirm);
+        await tester.pumpAndSettle();
+        expect(harness.signed.single.proposalAccountUuid, 'account');
+        expect(harness.payloads, isEmpty);
+        expect(harness.discarded, [BigInt.one]);
+        expect(
+          find.textContaining(
+            'Moving your remaining Orchard balance is optional.',
+            findRichText: true,
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Back'));
+        await tester.pumpAndSettle();
+        expect(harness.location, '/settings');
       });
 
       testWidgets('returns to a new review when ${signer.name} is cancelled', (

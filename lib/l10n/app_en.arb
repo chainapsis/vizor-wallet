@@ -1263,9 +1263,9 @@
       }
     }
   },
-  "appLinuxUpdateAvailableTor": "Vizor {version} is available. The release page opens in your browser, outside Vizor’s Tor connection.",
+  "appLinuxUpdateAvailableTor": "Vizor {version} is available. Your browser won’t use Vizor’s Tor connection.",
   "@appLinuxUpdateAvailableTor": {
-    "description": "Snackbar on Linux announcing a new version when Tor is on; warns that the release page opens in the browser outside Tor.",
+    "description": "Linux update snackbar shown when Tor is on. Warns that the external browser does not use Vizor’s Tor connection.",
     "placeholders": {
       "version": {
         "type": "String"
@@ -1274,11 +1274,7 @@
   },
   "appLinuxUpdateOpenInBrowser": "Open in browser",
   "@appLinuxUpdateOpenInBrowser": {
-    "description": "Snackbar action on Linux that opens the release page in the browser (shown when Tor is on)."
-  },
-  "appLinuxUpdateViewRelease": "View release",
-  "@appLinuxUpdateViewRelease": {
-    "description": "Snackbar action on Linux that opens the release page."
+    "description": "Snackbar action on Linux that opens the release page in the user's browser."
   },
   "appOpenFailedTitle": "Unable to open Vizor",
   "@appOpenFailedTitle": {
@@ -1337,6 +1333,23 @@
   "appUpdateLater": "Later",
   "@appUpdateLater": {
     "description": "Button on the in-app update prompt that postpones the update."
+  },
+  "appUpdateNotes": "What’s new",
+  "@appUpdateNotes": {
+    "description": "Short button on the desktop update prompt and in Windows update settings that opens the release notes for the displayed version."
+  },
+  "appUpdateNotesTitle": "Release notes",
+  "@appUpdateNotesTitle": {
+    "description": "Heading of the desktop release notes dialog above the version number."
+  },
+  "appUpdateNotesVersion": "Vizor v{version}",
+  "@appUpdateNotesVersion": {
+    "description": "Product and release version in the release notes dialog.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
   },
   "appUpdateReadyMessage": "Restart when you are ready.",
   "@appUpdateReadyMessage": {
@@ -5408,6 +5421,10 @@
   "@migrationCompleteBody": {
     "description": "Body text of the migration-complete screen, split over two lines."
   },
+  "migrationCompleteRemainder": "You can move the remaining Orchard balance in Settings → Account.",
+  "@migrationCompleteRemainder": {
+    "description": "Shown after migration when a separate optional Orchard move is available in the Account section of Settings."
+  },
   "migrationCompleteTitle": "Your\n{amount} ZEC\nare on Ironwood!",
   "@migrationCompleteTitle": {
     "description": "Headline of the migration-complete screen, split over three lines; {amount} is the migrated ZEC amount.",
@@ -5675,6 +5692,10 @@
   "migrationImmediateFees": "Fees (estimate)",
   "@migrationImmediateFees": {
     "description": "Row label for the estimated network fee of the one-step migration."
+  },
+  "migrationImmediateOptional": "Moving your remaining Orchard balance is optional.",
+  "@migrationImmediateOptional": {
+    "description": "Additional note on the optional Immediate migration review opened from Settings."
   },
   "migrationImmediateRetryCalculation": "Retry calculation",
   "@migrationImmediateRetryCalculation": {
@@ -11369,7 +11390,7 @@
   "@receiveAboutAddressType": {
     "description": "Accessibility label of the help button that explains shielded versus transparent addresses."
   },
-  "receiveAboutPoolAddresses": "About {pool} addresses",
+  "receiveAboutPoolAddresses": "About {pool} address",
   "@receiveAboutPoolAddresses": {
     "description": "Receive overflow menu: receiveAboutPoolAddresses. Uses the selected address pool.",
     "placeholders": {
@@ -11738,6 +11759,15 @@
   "@receiveShareFailed": {
     "description": "Toast on the Receive screen when the system share sheet fails for an address."
   },
+  "receiveSharePoolAddress": "Share {pool} address",
+  "@receiveSharePoolAddress": {
+    "description": "Receive overflow menu on macOS and Windows: opens the system share menu with the address. Uses the selected address pool.",
+    "placeholders": {
+      "pool": {
+        "type": "String"
+      }
+    }
+  },
   "receiveSharePostQuantumAddress": "Share post-quantum address",
   "@receiveSharePostQuantumAddress": {
     "description": "Mobile Receive address options: share the selected Post-quantum address through the system share sheet."
@@ -11753,15 +11783,6 @@
   "receiveShieldedAddressLoadFailed": "Couldn’t load your shielded address. Try again in a moment.",
   "@receiveShieldedAddressLoadFailed": {
     "description": "Summary line of the inline Receive error when the shielded address could not be read; a technical details line follows."
-  },
-  "receiveShowPoolAddress": "Show {pool} address",
-  "@receiveShowPoolAddress": {
-    "description": "Receive overflow menu: receiveShowPoolAddress. Uses the selected address pool.",
-    "placeholders": {
-      "pool": {
-        "type": "String"
-      }
-    }
   },
   "receiveSyncingAddress": "Syncing your address…",
   "@receiveSyncingAddress": {
@@ -11868,6 +11889,18 @@
   "sendAvailableReceivedRow": "Just received",
   "@sendAvailableReceivedRow": {
     "description": "Row label in the Available now sheet (mobile) and popover (desktop) on Send: funds received from someone else that cannot be spent yet."
+  },
+  "sendAvailableReservedDetail": "Pending transaction",
+  "@sendAvailableReservedDetail": {
+    "description": "Short one-line subtitle under the Reserved row in the Available now sheet (mobile) and popover (desktop) on Send: explains why reserved notes cannot be spent right now."
+  },
+  "sendAvailableReservedFootnote": "Reserved funds unlock automatically if the transaction does not go through.",
+  "@sendAvailableReservedFootnote": {
+    "description": "Footnote of the Available now sheet (mobile) and popover (desktop) on Send when only reserved funds are held and none are waiting on confirmations."
+  },
+  "sendAvailableReservedRow": "Reserved",
+  "@sendAvailableReservedRow": {
+    "description": "Row label in the Available now sheet (mobile) and popover (desktop) on Send: notes locked by an active proposal or unconfirmed broadcast hold."
   },
   "sendAvailableTitle": "Available now",
   "@sendAvailableTitle": {
@@ -13402,6 +13435,16 @@
   "sendWaitingMoreInUnderMinute": "+{amount} in under 1 min",
   "@sendWaitingMoreInUnderMinute": {
     "description": "Same line as sendWaitingMoreInMinutes, when the wait is under a minute.",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "1.30 ZEC"
+      }
+    }
+  },
+  "sendWaitingReserved": "{amount} reserved",
+  "@sendWaitingReserved": {
+    "description": "Line under the spendable balance on the mobile send amount step when funds are reserved by a pending transaction and none are waiting on confirmations. Opens the Available now sheet. Keep it short; it shares a row with the Max button.",
     "placeholders": {
       "amount": {
         "type": "String",
@@ -16694,6 +16737,20 @@
   "vaultDesktopResponseTitle": "Scan the signed QR",
   "@vaultDesktopResponseTitle": {
     "description": "[security] Desktop Vizor Vault signing dialog. Title above the camera preview for the signed QR from Vizor Vault."
+  },
+  "vaultExistingHardwareAccount": "This account is connected through {device}. You can’t also connect it through Vizor Vault.",
+  "@vaultExistingHardwareAccount": {
+    "description": "[security] Explanation below the duplicate account notice on the Vizor Vault QR scanner when this account is already connected with a different hardware signer.",
+    "placeholders": {
+      "device": {
+        "type": "String",
+        "example": "Keystone"
+      }
+    }
+  },
+  "vaultExistingSoftwareAccount": "This is a software account. You can’t also connect it through Vizor Vault.",
+  "@vaultExistingSoftwareAccount": {
+    "description": "[security] Explanation below the duplicate account notice on the Vizor Vault QR scanner when this account is already a software account."
   },
   "vaultFoundSeeBody": "Balance, activity and messages",
   "@vaultFoundSeeBody": {

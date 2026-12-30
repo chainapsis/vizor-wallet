@@ -98,6 +98,8 @@ class _MigrationCompleteSurfaceState
   @override
   Widget build(BuildContext context) {
     return _MigrationCompleteView(
+      hasRemainder:
+          ref.watch(optionalOrchardMigrationProvider).asData?.value != null,
       amountText: hideAmountIfPrivacyMode(
         migrationCompletedAmountText(
           widget.status,
@@ -112,7 +114,13 @@ class _MigrationCompleteSurfaceState
 }
 
 class _MigrationCompleteView extends StatelessWidget {
-  const _MigrationCompleteView({required this.amountText, this.onDone});
+  const _MigrationCompleteView({
+    required this.amountText,
+    this.onDone,
+    this.hasRemainder = false,
+  });
+
+  final bool hasRemainder;
 
   /// Required, and never empty. A placeholder default here would be a sample
   /// amount rendered to a real user as their migration result; an empty one
@@ -171,7 +179,9 @@ class _MigrationCompleteView extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            context.l10n.migrationMobileCompleteBody,
+            hasRemainder
+                ? context.l10n.migrationCompleteRemainder
+                : context.l10n.migrationMobileCompleteBody,
             textAlign: TextAlign.center,
             style: AppTypography.bodyMedium.copyWith(
               color: const Color(0xFFFFFFFF),

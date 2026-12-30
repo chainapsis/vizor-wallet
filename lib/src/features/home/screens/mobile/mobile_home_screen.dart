@@ -983,10 +983,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
   void _openIronwoodMigration() {
     final cta = widget.ironwoodMigrationCta;
     final target = switch (cta.mode) {
-      IronwoodHomeMigrationCtaMode.start =>
-        cta.immediateOnly
-            ? PoolCrossing.orchardToIronwood.reviewRoute
-            : '/migration/intro',
+      IronwoodHomeMigrationCtaMode.start => '/migration/intro',
       IronwoodHomeMigrationCtaMode.resume ||
       IronwoodHomeMigrationCtaMode.stopped => '/migration/private/status',
       IronwoodHomeMigrationCtaMode.hidden => null,
@@ -1008,7 +1005,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     // button does.
     final sendDisabled = ref.watch(migrationSendGateProvider);
     final shieldedBalance = migrationRequired
-        ? sync.displayOrchardBalance + sync.displayOrchardPendingBalance
+        ? sync.displayOrchardHoldingsBalance
         : homeDisplayedBalance(sync, ironwoodOnly: false);
     final transparentBalance = TransparentBalanceDisplay.of(sync);
     final hasBalance =

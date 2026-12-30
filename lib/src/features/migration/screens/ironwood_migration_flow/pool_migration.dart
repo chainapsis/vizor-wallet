@@ -177,19 +177,27 @@ class _PoolMigrationReviewScreenState
     final l10n = context.l10n;
     final review = watchReview(l10n);
     final privateWay = review.privateWay;
-    final backToHome = stuck || review.immediateOnly;
-    void leave() => context.go(
-      backToHome
-          ? '/home'
-          : crossing.hasPrivateWay
-          ? crossing.optionsRoute
-          : crossing.introRoute,
-    );
+    void leave() {
+      if (review.immediateOnly && !stuck) {
+        OrchardSettingsEntry.back(context);
+        return;
+      }
+      context.go(
+        stuck
+            ? '/home'
+            : crossing.hasPrivateWay
+            ? crossing.optionsRoute
+            : crossing.introRoute,
+      );
+    }
+
     final page = _IronwoodMigrationFrame(
       toolbar: AppPaneToolbar(
         leading: AppBackLink(
-          label: backToHome
+          label: stuck
               ? l10n.navHome
+              : review.immediateOnly
+              ? l10n.navSettings
               : crossing.hasPrivateWay
               ? l10n.migrationBackOptions
               : l10n.migrationBackAbout,
@@ -212,7 +220,8 @@ class _PoolMigrationReviewScreenState
         tradeoffTitle: review.tradeoffTitle,
         tradeoff: review.tradeoff,
         tradeoffNote: switch (privateWay) {
-          PoolMigrationPrivateWay.none => '',
+          PoolMigrationPrivateWay.none =>
+            review.immediateOnly ? '\n${l10n.migrationImmediateOptional}' : '',
           PoolMigrationPrivateWay.offered =>
             l10n.migrationImmediateTradeoffPrivate,
           PoolMigrationPrivateWay.unsupported =>

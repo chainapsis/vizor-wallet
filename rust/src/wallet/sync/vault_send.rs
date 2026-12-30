@@ -57,8 +57,15 @@ impl Payment {
         profile: VaultRequestQrProfile,
     ) -> Result<Self, String> {
         #[cfg(feature = "bonsai-regtest")]
-        if let Some(round) =
-            super::bonsai::vault::V7Round::prepare(&path, id, &flow, network_name, &uuid)?
+        if let Some(round) = super::bonsai::vault::V7Round::prepare_for_signing(
+            &path,
+            url,
+            id,
+            &flow,
+            network_name,
+            &uuid,
+        )
+        .await?
         {
             return Ok(Self::V7(Box::new(round)));
         }

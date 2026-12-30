@@ -8,12 +8,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
+import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/storage/linux_keyring_coordinator.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
+import 'package:zcash_wallet/src/core/widgets/app_loading_icon.dart';
 import 'package:zcash_wallet/src/features/accounts/widgets/account_edit_modal.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/features/settings/screens/settings_screen.dart';
@@ -26,6 +29,8 @@ import 'package:zcash_wallet/src/features/settings/widgets/network_privacy_contr
 import 'package:zcash_wallet/src/features/settings/widgets/private_queries_turn_off.dart';
 import 'package:zcash_wallet/src/features/settings/settings_focus.dart';
 import 'package:zcash_wallet/src/features/payment_links/providers/payment_link_cards_provider.dart';
+import 'package:zcash_wallet/src/features/updates/release_notes.dart';
+import 'package:zcash_wallet/src/features/updates/release_notes_dialog.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/providers/hide_balance_on_unlock_provider.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
@@ -43,11 +48,17 @@ import '../../fakes/fake_sync_notifier.dart';
 import '../../fakes/fake_app_language_notifier.dart';
 import 'package:zcash_wallet/l10n/app_localizations.dart';
 import '../../support/test_l10n.dart';
+import 'orchard_settings_flow.dart';
 import 'pir_endpoint_flow.dart';
 
 final _en = lookupAppLocalizations(const Locale('en'));
 
 void main() {
+  runOrchardSettingsTests(
+    (overrides, locale) =>
+        _settingsHarness(extraOverrides: overrides, locale: locale),
+    const Size(1280, 900),
+  );
   runPirEndpointTests(
     (overrides) => _settingsHarness(extraOverrides: overrides),
   );
@@ -450,6 +461,54 @@ void main() {
 
       expect(find.text('Danger zone'), findsNothing);
       expect(find.text('Uninstall Vizor'), findsNothing);
+    } finally {
+      _resetPlatformOverride();
+    }
+  });
+
+  testWidgets('Settings opens the target release without starting a download', (
+    tester,
+  ) async {
+    _overridePlatform(TargetPlatform.windows);
+    final downloads = <String>[];
+    final response = Completer<ReleaseNotes?>();
+    try {
+      await tester.pumpWidget(
+        _settingsHarness(
+          extraOverrides: [
+            windowsUpdateProvider.overrideWith(
+              () => _RecordingWindowsUpdateNotifier(downloads),
+            ),
+            releaseNotesProvider.overrideWith(
+              (ref, version) => response.future,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Updates'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Updates'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final notes = find.widgetWithText(AppButton, 'What’s new');
+      expect(tester.widget<AppButton>(notes).onPressed, isNull);
+      expect(find.byType(AppLoadingIcon), findsOneWidget);
+      final download = find.widgetWithText(AppButton, 'Download update');
+      expect(tester.widget<AppButton>(download).onPressed, isNotNull);
+      response.complete(
+        ReleaseNotes.parse('9.9.9', '# Vizor Wallet v9.9.9\n\nChanges.'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AppLoadingIcon), findsNothing);
+      await tester.tap(find.text('What’s new'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ReleaseNotesDialog), findsOneWidget);
+      expect(find.text('Vizor v9.9.9'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(find.text('Download update'), findsOneWidget);
+      expect(downloads, isEmpty);
     } finally {
       _resetPlatformOverride();
     }
@@ -1918,6 +1977,7 @@ Future<void> _closeNearSwapPrivacyInfo(WidgetTester tester) async {
 }
 
 Widget _settingsHarness({
+  Locale locale = const Locale('en'),
   NetworkPrivacyState networkPrivacyState = const NetworkPrivacyState.off(),
   List<bool>? networkPrivacyCalls,
   List<Override> extraOverrides = const [],
@@ -1930,6 +1990,12 @@ Widget _settingsHarness({
     initialLocation: '/settings',
     routes: [
       pirEndpointRoute,
+      GoRoute(
+        path: PoolCrossing.orchardToIronwood.reviewRoute,
+        builder: (_, _) => const PoolMigrationReviewScreen(
+          crossing: PoolCrossing.orchardToIronwood,
+        ),
+      ),
       GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
       GoRoute(
         path: '/settings/secret-passphrase',
@@ -1973,6 +2039,8 @@ Widget _settingsHarness({
       ...extraOverrides,
     ],
     child: MaterialApp.router(
+      locale: locale,
+      supportedLocales: [locale],
       localizationsDelegates: appLocalizationsDelegates,
       routerConfig: router,
       builder: (_, child) => AppTheme(data: AppThemeData.light, child: child!),

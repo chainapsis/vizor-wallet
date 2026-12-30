@@ -6663,7 +6663,10 @@ Widget _migrationPrepareHarness({
       ),
       GoRoute(
         path: PoolCrossing.orchardToIronwood.reviewRoute,
-        builder: (_, _) => const Text('immediate-review-route'),
+        builder: (_, state) {
+          expect(state.extra, inputs?.statusRequest);
+          return const Text('immediate-review-route');
+        },
       ),
       GoRoute(
         path: '/migration/intro',

@@ -90,6 +90,7 @@ import '../src/features/home/screens/home_screen.dart';
 import '../src/features/home/screens/mobile/mobile_home_screen.dart';
 import '../src/features/home/services/transparent_shielding_service.dart';
 import '../src/features/migration/providers/ironwood_migration_announcement_provider.dart';
+import '../src/features/migration/providers/optional_orchard_migration_provider.dart';
 import '../src/features/migration/providers/ironwood_migration_coordinator_provider.dart';
 import '../src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import '../src/features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
@@ -834,6 +835,7 @@ Widget buildMobileSettingsMainUseCase(
 }) {
   return ProviderScope(
     overrides: [
+      optionalOrchardMigrationProvider.overrideWith((_) async => null),
       walletPirServerProvider.overrideWith(PreviewPirServers.new),
       postQuantumActiveProvider.overrideWithValue(false),
       hideBalanceOnUnlockProvider.overrideWith(
@@ -894,6 +896,7 @@ Widget buildMobileSettingsFooterUseCase(BuildContext context) =>
 Widget _buildMobileSettingsFooterUseCase({bool recoveryChanging = false}) {
   return ProviderScope(
     overrides: [
+      optionalOrchardMigrationProvider.overrideWith((_) async => null),
       hideBalanceOnUnlockProvider.overrideWith(
         () => _PreviewHideBalanceOnUnlockNotifier(false),
       ),
@@ -1107,6 +1110,7 @@ Widget _buildSettingsMainUseCase(
 }) {
   return ProviderScope(
     overrides: [
+      optionalOrchardMigrationProvider.overrideWith((_) async => null),
       ...PreviewPirServers().overrides(enabled: openPir ? true : null),
       if (bonsai) postQuantumActiveProvider.overrideWithValue(true),
       hideBalanceOnUnlockProvider.overrideWith(
@@ -1229,6 +1233,7 @@ Widget _buildMobileSettingsTargetUseCase({
 }) {
   return ProviderScope(
     overrides: [
+      optionalOrchardMigrationProvider.overrideWith((_) async => null),
       postQuantumActiveProvider.overrideWithValue(false),
       hideBalanceOnUnlockProvider.overrideWith(
         () => _PreviewHideBalanceOnUnlockNotifier(hideOnUnlock),

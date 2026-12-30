@@ -580,14 +580,11 @@ async fn legacy_deposit_keystone_reuses_the_input_while_ledger_protects_internal
             wrong.legacy_change = r.legacy_change;
             wrong.legacy[0].0 = TransparentKeyScope::INTERNAL;
             assert!(signing_checks::legacy_change(&db, &wrong, &pczt).is_err());
-            let qr = || {
-                keystone::sign_request(f.path(), id, "deposit", None)
-                    .unwrap()
-                    .unwrap()
-            };
-            assert_eq!(qr(), qr());
+            let server = serve_legacy_funding(&r).await;
+            let qr = || keystone::sign_request(f.path(), &server.url, id, "deposit", None);
+            let request = qr().await.unwrap().unwrap();
+            assert_eq!(request, qr().await.unwrap().unwrap());
             // The change pays the input's key, so the request names it for the device.
-            let request = qr();
             let (envelope, _) = postcard::take_from_bytes::<Vec<u8>>(&request[5..]).unwrap();
             let sent = Pczt::parse(&envelope, &bonsai_network(), 21.into()).unwrap();
             let derivations = sent.transparent().outputs()[0].bip32_derivation();
@@ -3032,6 +3029,39 @@ async fn tex_receipt_survives_rejection_of_either_leg() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn tex_handoff_resubmission_checks_relay_margin_on_the_sending_route() {
+    use crate::wallet::sync_engine::test_lwd::CapturingLwd;
+    let _route = crate::network_privacy::test_route_policy::lock_route_policy();
+    let server = CapturingLwd::start_for_bonsai_rejecting_payment(20).await;
+    let f = queued_tex_payment(&server, "", 1).await;
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let (a, b) = signed_tex_pair(&conn);
+    let expiry = u32::from(b.expiry_height());
+    // Funding is accounted for. Only the recipient transaction needs relay.
+    let excluded = std::collections::HashSet::from([a.txid().as_ref().to_vec()]);
+    for (wallet_tip, server_tip, sends) in [
+        (expiry - 4, expiry - 3, 0),
+        (expiry - 3, expiry - 4, 0),
+        (expiry - 4, expiry - 4, 1),
+    ] {
+        let route = CapturingLwd::start_for_bonsai(server_tip.into()).await;
+        let stats = crate::wallet::sync::resubmit_pending_transactions(
+            WalletNetwork::Regtest,
+            f.path(),
+            &route.url,
+            &mut route.client.clone(),
+            wallet_tip,
+            &excluded,
+            || false,
+        )
+        .await;
+        assert_eq!(stats.attempted, 1);
+        assert_eq!(route.count("/SendTransaction"), sends);
+        assert_eq!(stats.succeeded, sends);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn tex_receipt_survives_failed_hand_off_and_recovery() {
     let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
     let f = queued_tex_payment(
@@ -3045,7 +3075,33 @@ async fn tex_receipt_survives_failed_hand_off_and_recovery() {
     let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
     let (a, b) = signed_tex_pair(&conn);
     conn.execute_batch("DROP TRIGGER reject_hand_off").unwrap();
+
+    // The initial submission must have checked the channel again between legs.
+    let requests = server.requests();
+    let sends: Vec<_> = requests
+        .iter()
+        .enumerate()
+        .filter_map(|(i, path)| path.ends_with("/SendTransaction").then_some(i))
+        .collect();
+    assert!(requests[sends[0] + 1..sends[1]]
+        .iter()
+        .any(|path| path.ends_with("/GetLatestBlock")));
+
+    // The local wallet still has time, but this route is inside the relay
+    // margin. Do not send B or hand it to ordinary recovery on a failed check.
+    let late = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(u64::from(
+        u32::from(b.expiry_height()) - 3,
+    ))
+    .await;
+    rebroadcast_against(&f, &late.url).await;
+    assert!(late.count("/GetLatestBlock") > 0);
+    assert_eq!(late.count("/SendTransaction"), 0);
+    let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    assert!(db.get_transaction(b.txid()).unwrap().is_none());
+    drop(db);
+
     rebroadcast_against(&f, &server.url).await;
+    assert_eq!(server.count("/SendTransaction"), 3);
     for tx in [a, b] {
         assert_eq!(leg_status(&f, tx.txid()).0, None);
     }

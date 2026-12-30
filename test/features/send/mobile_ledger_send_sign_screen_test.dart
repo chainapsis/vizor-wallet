@@ -267,6 +267,7 @@ void main() {
       'checkpoint:[3]:[4]',
     ]);
     expect(result?.operationId, 'send:account-1:flow-1');
+    expect(result?.checkpointTxids, 'recipient');
     expect(result?.reviewArgs, same(_args));
   });
 
@@ -1205,11 +1206,13 @@ void main() {
       (tester) async {
         final events = <String>[];
         final operationService = _FakeOperationService(events: events);
+        LedgerBroadcastArgs? result;
         var signCalls = 0;
 
         await tester.pumpWidget(
           _app(
             args: args,
+            onResult: (value) => result = value,
             operationService: operationService,
             signer: (pczt) async {
               events.add('sign:$pczt');
@@ -1241,6 +1244,7 @@ void main() {
           ]),
         );
         expect(signCalls, 2);
+        expect(result?.checkpointTxids, 'funding,recipient');
         expect(operationService.checkpointCalls, 0);
         expect(operationService.batchCheckpointCalls, 1);
       },
@@ -1587,7 +1591,7 @@ class _FakeOperationService
   List<List<int>>? batchSignatures;
 
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -1601,10 +1605,11 @@ class _FakeOperationService
     if (failCheckpointOnce && checkpointCalls == 1) {
       throw StateError('temporary storage failure');
     }
+    return 'recipient';
   }
 
   @override
-  Future<void> checkpointBatch({
+  Future<String?> checkpointBatch({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -1620,6 +1625,7 @@ class _FakeOperationService
     if (failCheckpointOnce && batchCheckpointCalls == 1) {
       throw StateError('temporary storage failure');
     }
+    return 'funding,recipient';
   }
 
   @override

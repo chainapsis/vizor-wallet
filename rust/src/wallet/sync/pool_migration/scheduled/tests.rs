@@ -7758,7 +7758,7 @@ fn record_completed_private_migration(db_path: &str, account_uuid: &str) {
 }
 
 #[test]
-fn migration_status_prioritizes_an_immediate_remainder_over_a_completed_private_run() {
+fn completed_private_receipt_and_optional_immediate_remainder_coexist() {
     use super::super::super::{send, vault_send::tests::fund_orchard_account};
 
     let network = WalletNetwork::Test;
@@ -7783,9 +7783,10 @@ fn migration_status_prioritizes_an_immediate_remainder_over_a_completed_private_
     .is_empty());
 
     let status = migration_status(path, network, &uuid, remainder, 0, ZATOSHIS_PER_ZEC, 0).unwrap();
-    assert_eq!(status.phase, PHASE_READY_IMMEDIATE);
+    assert_eq!(status.phase, PHASE_COMPLETE);
     assert_eq!(status.active_run_id, None);
-    assert!(status.target_values_zatoshi.is_empty());
+    assert_eq!(status.target_values_zatoshi, vec![ZATOSHIS_PER_ZEC]);
+    assert_eq!(status.parts.len(), 1);
 }
 
 #[test]

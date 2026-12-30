@@ -425,9 +425,6 @@ class IronwoodHomeMigrationCtaState {
 
   bool get visible => mode != IronwoodHomeMigrationCtaMode.hidden;
 
-  bool get immediateOnly =>
-      status?.phase == kIronwoodMigrationReadyImmediatePhase;
-
   String buttonLabel(AppLocalizations l10n) => switch (mode) {
     IronwoodHomeMigrationCtaMode.start => l10n.migrationCtaStart,
     IronwoodHomeMigrationCtaMode.resume => l10n.migrationContinueMigration,
@@ -1173,9 +1170,8 @@ bool _shouldStartIronwoodMigration(
   IronwoodMigrationInputs inputs,
   String phase,
 ) {
-  if (phase == kIronwoodMigrationReadyImmediatePhase) {
-    return inputs.orchardBalance > BigInt.zero;
-  }
+  // An Immediate-only remainder is optional. Settings offers it separately,
+  // so the normal Home balance and completed-run presentation still apply.
   return inputs.hasOrchardFunds &&
       (kIronwoodMigrationStartPhases.contains(phase) ||
           phase == kIronwoodMigrationStoppedByUpgradePhase);

@@ -45,6 +45,7 @@ pub(crate) use transactions::has_recovered_status_work;
 #[cfg(test)]
 pub(crate) use transactions::private_shielding_tests;
 pub(crate) use transactions::resolve_recovered_nonmined_status;
+pub(crate) use transactions::unsettled_public_statuses;
 pub(crate) use transactions::ResubmittableTx;
 pub(crate) mod tx_limits;
 

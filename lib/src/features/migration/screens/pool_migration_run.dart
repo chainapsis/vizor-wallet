@@ -16,9 +16,10 @@ import '../../send/services/send_flow.dart';
 import '../../send/widgets/vault_sign_dialog.dart';
 import '../models/ironwood_migration_presentation.dart';
 import '../models/pool_crossing.dart';
-import '../providers/ironwood_migration_announcement_provider.dart';
+import '../providers/optional_orchard_migration_provider.dart';
 import '../providers/pool_migration_provider.dart';
 import '../services/pool_migration_service.dart';
+import '../widgets/optional_orchard_migration.dart';
 import '../widgets/pool_migration_text.dart';
 
 /// Sends one proposed transaction; `runSendBroadcast` outside tests.
@@ -105,8 +106,7 @@ class PoolMigrationReview {
 ///
 /// It stops at the first one a server does not take: that one may still be
 /// mined, and more would only tie up more notes. Leaving the screen stops it
-/// after the current one. What is left stays in the source pool, and Home
-/// offers it again.
+/// after the current one. Any unspent notes remain in the source pool.
 mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   PoolCrossing get crossing;
   PoolMigrationBroadcast get broadcast;
@@ -135,14 +135,22 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// Call from build.
   PoolMigrationReview watchReview(AppLocalizations l10n) {
     final provider = poolMigrationReviewPlanProvider(crossing);
-    final planAsync = ref.watch(provider);
+    final origin = crossing.hasPrivateWay
+        ? OrchardSettingsEntry.reviewAccount(context)
+        : null;
+    final planAsync = OrchardSettingsEntry.reviewPlan(
+      ref,
+      origin,
+      ref.watch(provider),
+    );
     final loaded = planAsync.isLoading ? null : planAsync.value;
     // A run keeps showing what was approved.
     final plan = switch (phase) {
       PoolMigrationPhase.review || PoolMigrationPhase.failed => loaded,
       _ => approved,
     };
-    final empty = plan != null && plan.batches.isEmpty;
+    final empty =
+        plan?.batches.isEmpty ?? (!planAsync.isLoading && !planAsync.hasError);
     final unreadable =
         plan == null && !planAsync.isLoading && planAsync.hasError;
     final placeholder = empty || unreadable
@@ -166,13 +174,7 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       accountProvider.select((state) => state.value?.activeAccount),
     );
     final hasPrivateWay = crossing.hasPrivateWay;
-    final immediateOnly =
-        hasPrivateWay &&
-        ref.watch(
-          ironwoodHomeMigrationPresentationProvider.select(
-            (cta) => cta.immediateOnly,
-          ),
-        );
+    final immediateOnly = origin != null;
     final privateAllowed =
         hasPrivateWay &&
         !immediateOnly &&
@@ -225,9 +227,22 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       action: action,
       onAction: switch (action) {
         PoolMigrationAction.wait => null,
-        PoolMigrationAction.reload => () => ref.invalidate(provider),
+        PoolMigrationAction.reload => () {
+          if (origin != null) ref.invalidate(optionalOrchardMigrationProvider);
+          ref.invalidate(provider);
+        },
         PoolMigrationAction.move =>
-          moving ? null : () => unawaited(_run(plan!)),
+          moving
+              ? null
+              : () {
+                  if (OrchardSettingsEntry.canStart(
+                    ref,
+                    origin,
+                    plan!.accountUuid,
+                  )) {
+                    unawaited(_run(plan));
+                  }
+                },
         PoolMigrationAction.leave => () => context.go('/home'),
       },
     );

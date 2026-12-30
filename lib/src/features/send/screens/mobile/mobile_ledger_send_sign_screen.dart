@@ -517,11 +517,12 @@ class _MobileLedgerSendSignScreenState
   Future<void> _checkpoint(int generation) async {
     final proofs = _pcztsWithProofs;
     if (proofs == null || !_signingComplete) return;
+    final String? checkpointTxids;
     try {
       final operationService = ref.read(ledgerSignedOperationServiceProvider);
       if (proofs.length == 1) {
         _checkpointStarted = true;
-        await operationService.checkpoint(
+        checkpointTxids = await operationService.checkpoint(
           operationId: _operationId,
           accountUuid: widget.args.proposalAccountUuid,
           kind: LedgerSignedOperationKind.send,
@@ -531,7 +532,7 @@ class _MobileLedgerSendSignScreenState
       } else if (operationService
           case final LedgerSignedOperationBatchCheckpointService batchService) {
         _checkpointStarted = true;
-        await batchService.checkpointBatch(
+        checkpointTxids = await batchService.checkpointBatch(
           operationId: _operationId,
           accountUuid: widget.args.proposalAccountUuid,
           kind: LedgerSignedOperationKind.send,
@@ -574,7 +575,11 @@ class _MobileLedgerSendSignScreenState
     _ownershipTransferred = true;
     if (!mounted) return;
     context.pop(
-      LedgerBroadcastArgs(reviewArgs: widget.args, operationId: _operationId),
+      LedgerBroadcastArgs(
+        reviewArgs: widget.args,
+        operationId: _operationId,
+        checkpointTxids: checkpointTxids,
+      ),
     );
   }
 

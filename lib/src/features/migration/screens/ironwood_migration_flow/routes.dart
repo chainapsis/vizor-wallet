@@ -64,7 +64,11 @@ class _IronwoodMigrationPrepareScreenState
     extends ConsumerState<IronwoodMigrationPrepareScreen> {
   bool _redirectScheduled = false;
 
-  void _go(String location, {String? toast}) {
+  void _go(
+    String location, {
+    String? toast,
+    IronwoodMigrationStatusRequest? extra,
+  }) {
     if (_redirectScheduled) return;
     _redirectScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -72,7 +76,7 @@ class _IronwoodMigrationPrepareScreenState
       if (toast != null) {
         showAppToast(context, toast, iconName: AppIcons.warning);
       }
-      context.go(location);
+      context.go(location, extra: extra);
     });
   }
 
@@ -120,7 +124,7 @@ class _IronwoodMigrationPrepareScreenState
           _go('/migration/private/status');
         } else if (status.phase == kIronwoodMigrationReadyImmediatePhase &&
             inputs.orchardBalance > BigInt.zero) {
-          _go(PoolCrossing.orchardToIronwood.reviewRoute);
+          _go(PoolCrossing.orchardToIronwood.reviewRoute, extra: request);
         } else if (inputs.hasOrchardFunds &&
             _routeShouldStartMigration(status.phase)) {
           _go('/migration/intro');

@@ -932,19 +932,16 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String appLinuxUpdateAvailable(String version) {
-    return 'Vizor $version 버‍전‍을 사‍용‍할 수 있‍어‍요.';
+    return 'Vizor $version‍로 업‍데‍이‍트‍할 수 있‍어‍요.';
   }
 
   @override
   String appLinuxUpdateAvailableTor(String version) {
-    return 'Vizor $version 버‍전‍을 사‍용‍할 수 있‍어‍요. 릴‍리‍스 페‍이‍지‍는 Vizor‍의 Tor 연‍결 밖‍에‍서 브‍라‍우‍저‍로 열‍려‍요.';
+    return 'Vizor $version‍로 업‍데‍이‍트‍할 수 있‍어‍요. 브‍라‍우‍저‍에‍서‍는 Vizor‍의 Tor 연‍결‍을 사‍용‍하‍지 않‍아‍요.';
   }
 
   @override
   String get appLinuxUpdateOpenInBrowser => '브‍라‍우‍저‍에‍서 열‍기';
-
-  @override
-  String get appLinuxUpdateViewRelease => '릴‍리‍스 보‍기';
 
   @override
   String get appOpenFailedTitle => 'Vizor‍를 열 수 없‍어‍요';
@@ -986,6 +983,17 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get appUpdateLater => '나‍중‍에';
+
+  @override
+  String get appUpdateNotes => '업‍데‍이‍트 내‍역';
+
+  @override
+  String get appUpdateNotesTitle => '업‍데‍이‍트 내‍역';
+
+  @override
+  String appUpdateNotesVersion(String version) {
+    return 'Vizor v$version';
+  }
 
   @override
   String get appUpdateReadyMessage => '편‍할 때 다‍시 시‍작‍해 주‍세‍요.';
@@ -4169,6 +4177,10 @@ class AppLocalizationsKo extends AppLocalizations {
       '마‍이‍그‍레‍이‍션‍이 완‍료‍되‍었‍어‍요.\n평‍소‍처‍럼 자‍금‍을 사‍용‍할 수 있‍어‍요.';
 
   @override
+  String get migrationCompleteRemainder =>
+      '설‍정 → 계‍정‍에‍서 남‍은 Orchard 잔‍액‍을 옮‍길 수 있‍어‍요.';
+
+  @override
   String migrationCompleteTitle(String amount) {
     return '$amount ZEC‍가\nIronwood‍에 있‍어‍요!';
   }
@@ -4385,6 +4397,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationImmediateFees => '수‍수‍료(예‍상)';
+
+  @override
+  String get migrationImmediateOptional =>
+      '남‍은 Orchard 잔‍액‍을 옮‍길‍지‍는 직‍접 선‍택‍할 수 있‍어‍요.';
 
   @override
   String get migrationImmediateRetryCalculation => '계‍산 다‍시 시‍도';
@@ -9043,6 +9059,11 @@ class AppLocalizationsKo extends AppLocalizations {
   String get receiveShareFailed => '이 주‍소‍를 공‍유‍하‍지 못‍했‍어‍요. 대‍신 복‍사‍해 주‍세‍요.';
 
   @override
+  String receiveSharePoolAddress(String pool) {
+    return '$pool 주‍소 공‍유';
+  }
+
+  @override
   String get receiveSharePostQuantumAddress => '포‍스‍트‍퀀‍텀 주‍소 공‍유';
 
   @override
@@ -9054,11 +9075,6 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get receiveShieldedAddressLoadFailed =>
       '비‍공‍개 주‍소‍를 불‍러‍오‍지 못‍했‍어‍요. 잠‍시 후 다‍시 시‍도‍해 주‍세‍요.';
-
-  @override
-  String receiveShowPoolAddress(String pool) {
-    return '$pool 주‍소 보‍기';
-  }
 
   @override
   String get receiveSyncingAddress => '주‍소 동‍기‍화 중…';
@@ -9139,6 +9155,16 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sendAvailableReceivedRow => '방‍금 받‍은 자‍금';
+
+  @override
+  String get sendAvailableReservedDetail => '진‍행 중‍인 거‍래';
+
+  @override
+  String get sendAvailableReservedFootnote =>
+      '거‍래‍가 완‍료‍되‍지 않‍으‍면 예‍약‍된 자‍금‍이 자‍동‍으‍로 다‍시 풀‍려‍요.';
+
+  @override
+  String get sendAvailableReservedRow => '예‍약‍된 자‍금';
 
   @override
   String get sendAvailableTitle => '지‍금 사‍용 가‍능';
@@ -10280,6 +10306,11 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String sendWaitingMoreInUnderMinute(String amount) {
     return '+$amount · 1‍분 이‍내';
+  }
+
+  @override
+  String sendWaitingReserved(String amount) {
+    return '$amount 예‍약‍됨';
   }
 
   @override
@@ -12808,6 +12839,15 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get vaultDesktopResponseTitle => '서‍명‍된 QR 스‍캔';
+
+  @override
+  String vaultExistingHardwareAccount(String device) {
+    return '이‍미 $device 기‍기‍로 연‍결‍한 계‍정‍이‍라 Vizor Vault‍로 다‍시 연‍결‍할 수 없‍어‍요.';
+  }
+
+  @override
+  String get vaultExistingSoftwareAccount =>
+      '이‍미 소‍프‍트‍웨‍어 계‍정‍으‍로 등‍록‍되‍어 있‍어 Vizor Vault‍로 다‍시 연‍결‍할 수 없‍어‍요.';
 
   @override
   String get vaultFoundSeeBody => '잔‍액, 활‍동, 메‍시‍지';

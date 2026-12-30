@@ -12,6 +12,7 @@ import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
+import 'package:zcash_wallet/src/features/migration/providers/optional_orchard_migration_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/migration/screens/pool_migration_run.dart';
 import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
@@ -22,7 +23,6 @@ import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
-import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 import '../fakes/fake_sync_notifier.dart';
@@ -69,7 +69,7 @@ class PoolMigrationHarness {
 
   /// What the phone's signing page answers, in order. One past the end stays.
   List<Object?> signatures = [];
-  bool immediateOnly = false;
+  String? settingsAccount;
   bool paused = false;
   bool offered = true;
   BigInt? unmovable;
@@ -188,7 +188,14 @@ class PoolMigrationHarness {
   Future<void> pump(WidgetTester tester, {String? location}) async {
     router = GoRouter(
       initialLocation: location ?? '/home',
+      initialExtra: settingsAccount == null
+          ? null
+          : IronwoodMigrationStatusRequest(
+              network: 'main',
+              accountUuid: settingsAccount!,
+            ),
       routes: [
+        GoRoute(path: '/settings', builder: (_, _) => const Text('settings')),
         GoRoute(
           path: '/home',
           builder: (_, _) => Consumer(
@@ -242,13 +249,16 @@ class PoolMigrationHarness {
             vaultSignerProvider.overrideWithValue(vaultSigner!),
           syncProvider.overrideWith(() => sync),
           ironwoodHomeMigrationPresentationProvider.overrideWithValue(
-            immediateOnly
-                ? IronwoodHomeMigrationCtaState.start(
-                    network: 'main',
-                    accountUuid: 'account',
-                    status: _ImmediateOnlyStatus(),
-                  )
-                : const IronwoodHomeMigrationCtaState.hidden(),
+            const IronwoodHomeMigrationCtaState.hidden(),
+          ),
+          optionalOrchardMigrationProvider.overrideWith(
+            (_) async => (
+              account: const IronwoodMigrationStatusRequest(
+                network: 'main',
+                accountUuid: 'account',
+              ),
+              orchardBalance: plan.inputZatoshi,
+            ),
           ),
           poolMigrationServiceProvider.overrideWithValue(_Service(this)),
           poolMigrationOfferProvider(poolMigrationTestCrossing).overrideWith(
@@ -278,11 +288,6 @@ class PoolMigrationHarness {
   }
 
   String get location => router.state.uri.path;
-}
-
-class _ImmediateOnlyStatus extends Fake implements rust_sync.MigrationStatus {
-  @override
-  String get phase => kIronwoodMigrationReadyImmediatePhase;
 }
 
 /// Stands in for the phone's signing pages.

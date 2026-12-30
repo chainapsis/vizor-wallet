@@ -956,14 +956,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String appLinuxUpdateAvailableTor(String version) {
-    return 'Vizor $version is available. The release page opens in your browser, outside Vizor’s Tor connection.';
+    return 'Vizor $version is available. Your browser won’t use Vizor’s Tor connection.';
   }
 
   @override
   String get appLinuxUpdateOpenInBrowser => 'Open in browser';
-
-  @override
-  String get appLinuxUpdateViewRelease => 'View release';
 
   @override
   String get appOpenFailedTitle => 'Unable to open Vizor';
@@ -1004,6 +1001,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appUpdateLater => 'Later';
+
+  @override
+  String get appUpdateNotes => 'What’s new';
+
+  @override
+  String get appUpdateNotesTitle => 'Release notes';
+
+  @override
+  String appUpdateNotesVersion(String version) {
+    return 'Vizor v$version';
+  }
 
   @override
   String get appUpdateReadyMessage => 'Restart when you are ready.';
@@ -4217,6 +4225,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Migration completed successfully and you can\nspend your funds as usual.';
 
   @override
+  String get migrationCompleteRemainder =>
+      'You can move the remaining Orchard balance in Settings → Account.';
+
+  @override
   String migrationCompleteTitle(String amount) {
     return 'Your\n$amount ZEC\nare on Ironwood!';
   }
@@ -4436,6 +4448,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationImmediateFees => 'Fees (estimate)';
+
+  @override
+  String get migrationImmediateOptional =>
+      'Moving your remaining Orchard balance is optional.';
 
   @override
   String get migrationImmediateRetryCalculation => 'Retry calculation';
@@ -8898,7 +8914,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String receiveAboutPoolAddresses(String pool) {
-    return 'About $pool addresses';
+    return 'About $pool address';
   }
 
   @override
@@ -9171,6 +9187,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t share this address. Copy it instead.';
 
   @override
+  String receiveSharePoolAddress(String pool) {
+    return 'Share $pool address';
+  }
+
+  @override
   String get receiveSharePostQuantumAddress => 'Share post-quantum address';
 
   @override
@@ -9182,11 +9203,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get receiveShieldedAddressLoadFailed =>
       'Couldn’t load your shielded address. Try again in a moment.';
-
-  @override
-  String receiveShowPoolAddress(String pool) {
-    return 'Show $pool address';
-  }
 
   @override
   String get receiveSyncingAddress => 'Syncing your address…';
@@ -9268,6 +9284,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendAvailableReceivedRow => 'Just received';
+
+  @override
+  String get sendAvailableReservedDetail => 'Pending transaction';
+
+  @override
+  String get sendAvailableReservedFootnote =>
+      'Reserved funds unlock automatically if the transaction does not go through.';
+
+  @override
+  String get sendAvailableReservedRow => 'Reserved';
 
   @override
   String get sendAvailableTitle => 'Available now';
@@ -10551,6 +10577,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String sendWaitingMoreInUnderMinute(String amount) {
     return '+$amount in under 1 min';
+  }
+
+  @override
+  String sendWaitingReserved(String amount) {
+    return '$amount reserved';
   }
 
   @override
@@ -13108,6 +13139,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultDesktopResponseTitle => 'Scan the signed QR';
+
+  @override
+  String vaultExistingHardwareAccount(String device) {
+    return 'This account is connected through $device. You can’t also connect it through Vizor Vault.';
+  }
+
+  @override
+  String get vaultExistingSoftwareAccount =>
+      'This is a software account. You can’t also connect it through Vizor Vault.';
 
   @override
   String get vaultFoundSeeBody => 'Balance, activity and messages';

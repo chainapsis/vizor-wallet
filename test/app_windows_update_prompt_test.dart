@@ -9,15 +9,29 @@ import 'package:zcash_wallet/app.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.dart';
+import 'package:zcash_wallet/src/core/theme/app_spacing.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/core/widgets/app_loading_icon.dart';
 import 'package:zcash_wallet/src/features/onboarding/unlock_screen.dart';
 import 'package:zcash_wallet/src/features/settings/screens/settings_seed_phrase_screen.dart';
+import 'package:zcash_wallet/src/features/updates/release_notes.dart';
+import 'package:zcash_wallet/src/features/updates/release_notes_dialog.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/windows_update_provider.dart';
 
 import 'fakes/fake_sync_notifier.dart';
+
+void _expectDownloadLayout(WidgetTester tester) {
+  final later = tester.getRect(find.widgetWithText(AppButton, 'Later'));
+  final notes = tester.getRect(find.widgetWithText(AppButton, 'What’s new'));
+  final download = tester.getRect(find.widgetWithText(AppButton, 'Download'));
+  expect(later.center.dy, download.center.dy);
+  expect(notes.center.dy, download.center.dy);
+  expect(notes.left - later.right, greaterThan(AppSpacing.xxs));
+  expect(download.left - notes.right, closeTo(AppSpacing.xxs, 0.01));
+}
 
 void main() {
   testWidgets(
@@ -52,6 +66,34 @@ void main() {
       expect(updates.restarts, 1);
     },
   );
+
+  testWidgets('missing notes disable only their button and then disappear', (
+    tester,
+  ) async {
+    final response = Completer<ReleaseNotes?>();
+    await tester.pumpWidget(
+      _appHarness(
+        extraOverrides: [
+          releaseNotesProvider.overrideWith((ref, version) => response.future),
+        ],
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    final notes = find.widgetWithText(AppButton, 'What’s new');
+    final download = find.widgetWithText(AppButton, 'Download');
+    _expectDownloadLayout(tester);
+    final later = find.widgetWithText(AppButton, 'Later');
+    final laterPosition = tester.getTopLeft(later);
+    expect(tester.widget<AppButton>(notes).onPressed, isNull);
+    expect(find.byType(AppLoadingIcon), findsOneWidget);
+    expect(tester.widget<AppButton>(download).onPressed, isNotNull);
+    response.complete(null);
+    await tester.pumpAndSettle();
+    expect(notes, findsNothing);
+    expect(tester.getTopLeft(later), laterPosition);
+    expect(find.byType(AppLoadingIcon), findsNothing);
+    expect(tester.widget<AppButton>(download).onPressed, isNotNull);
+  });
 
   for (final status in [
     WindowsUpdateStatus.available,
@@ -113,6 +155,51 @@ void main() {
     expect(find.text('Update 9.9.9 available'), findsOneWidget);
     expect(find.text('Download now or keep working.'), findsOneWidget);
   });
+
+  for (final status in [
+    WindowsUpdateStatus.available,
+    WindowsUpdateStatus.downloading,
+    WindowsUpdateStatus.ready,
+  ]) {
+    testWidgets(
+      'notes for ${status.name} hide the global prompt until closed',
+      (tester) async {
+        await tester.pumpWidget(
+          _appHarness(
+            windowsUpdateOverride: windowsUpdateProvider.overrideWith(
+              () => _AvailableWindowsUpdateNotifier(status: status),
+            ),
+            extraOverrides: [
+              releaseNotesProvider.overrideWith(
+                (ref, version) async => ReleaseNotes.parse(
+                  version,
+                  '# Vizor Wallet v9.9.9\n\nRead **this** first.',
+                ),
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (status == WindowsUpdateStatus.available) {
+          _expectDownloadLayout(tester);
+        }
+        await tester.tap(find.text('What’s new'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ReleaseNotesDialog), findsOneWidget);
+        expect(find.text('Vizor v9.9.9'), findsOneWidget);
+        expect(
+          find.text('Read this first.', findRichText: true),
+          findsOneWidget,
+        );
+        expect(find.text('What’s new'), findsNothing);
+        expect(find.byTooltip('Close'), findsNothing);
+        await tester.tap(find.widgetWithText(AppButton, 'Close'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ReleaseNotesDialog), findsNothing);
+        expect(find.text('What’s new'), findsOneWidget);
+      },
+    );
+  }
 
   testWidgets('setup rejects a restart captured on an eligible route', (
     tester,

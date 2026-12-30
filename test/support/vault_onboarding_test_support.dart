@@ -140,11 +140,13 @@ class Harness {
 Future<Harness> mount(
   WidgetTester tester, {
   Camera? camera,
-  Future<String?> Function(VaultAccountDraft)? existingAccountLookup,
+  Future<native.VaultAccountMatch?> Function(VaultAccountDraft)?
+  existingAccountLookup,
   Future<void> Function(String)? openExistingAccount,
   Future<String> Function(VaultAccountDraft)? quantumSafeKeysLookup,
   ScanApi? api,
   String network = 'test',
+  Locale? locale,
   Size size = const Size(1100, 1000),
   double textScale = 1,
   double pixelRatio = 1,
@@ -265,6 +267,7 @@ Future<Harness> mount(
       child: RepaintBoundary(
         key: const ValueKey('vault_scan_capture'),
         child: MaterialApp.router(
+          locale: locale,
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: appSupportedLocales(),
 

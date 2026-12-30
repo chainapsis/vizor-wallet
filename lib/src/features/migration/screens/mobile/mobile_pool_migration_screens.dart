@@ -176,11 +176,11 @@ class _MobilePoolMigrationReviewScreenState
         ? null
         : sent || stuck
         ? goHome
+        : review.immediateOnly
+        ? () => OrchardSettingsEntry.back(context)
         : () => _backToStep(
             context,
-            review.immediateOnly
-                ? '/home'
-                : crossing.hasPrivateWay
+            crossing.hasPrivateWay
                 ? crossing.optionsRoute
                 : crossing.introRoute,
           );
@@ -213,7 +213,8 @@ class _MobilePoolMigrationReviewScreenState
       tradeoffTitle: review.tradeoffTitle,
       tradeoff: review.tradeoff,
       tradeoffNote: switch (privateWay) {
-        PoolMigrationPrivateWay.none => null,
+        PoolMigrationPrivateWay.none =>
+          review.immediateOnly ? l10n.migrationImmediateOptional : null,
         PoolMigrationPrivateWay.offered =>
           l10n.migrationMobileFastPrivacyConsiderPrivate,
         PoolMigrationPrivateWay.unsupported =>

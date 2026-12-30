@@ -147,30 +147,17 @@ pub(crate) async fn await_authority_within(
     }
     let deadline = Instant::now() + wait;
     loop {
-        match authorize(db_path, network, tx, earlier, network_tip) {
+        match authorize(
+            db_path,
+            network,
+            tx,
+            earlier,
+            network_tip,
+            READ_DB_BUSY_TIMEOUT,
+        ) {
             Ok(_reservation) => return Ok(()),
             Err(refusal) if refusal.is_retryable() && Instant::now() < deadline => {}
             Err(refusal) => return Err(refusal),
-        }
-        tokio::time::sleep(CATCH_UP_POLL).await;
-    }
-}
-
-/// [`authorize`], retried while the wallet is [`DispatchRefusal::Unavailable`]
-/// until [`CATCH_UP_WAIT`] ends. Any other outcome returns at once: a
-/// reservation, or a refusal its caller already waited out.
-async fn reserve(
-    db_path: &str,
-    network: WalletNetwork,
-    tx: &Transaction,
-    earlier: &[&Transaction],
-    network_tip: u64,
-) -> Result<(ReservedWallet, Instant), DispatchRefusal> {
-    let deadline = Instant::now() + CATCH_UP_WAIT;
-    loop {
-        match authorize(db_path, network, tx, earlier, network_tip) {
-            Err(DispatchRefusal::Unavailable(_)) if Instant::now() < deadline => {}
-            reserved => return reserved,
         }
         tokio::time::sleep(CATCH_UP_POLL).await;
     }
@@ -200,7 +187,9 @@ where
     if inputs.is_empty() {
         return Ok(send(Dispatched::unobserved()).await);
     }
-    let (db, reserved) = reserve(db_path, network, tx, earlier, network_tip).await?;
+    // The caller has already checked the tip. A wait here would let that
+    // observation go stale. Return contention so it can repeat the lookup.
+    let (db, reserved) = authorize(db_path, network, tx, earlier, network_tip, Duration::ZERO)?;
 
     let (dispatched, signal) = Dispatched::new();
     let mut send = std::pin::pin!(send(dispatched));
@@ -245,12 +234,13 @@ fn authorize(
     tx: &Transaction,
     earlier: &[&Transaction],
     network_tip: u64,
+    timeout: Duration,
 ) -> Result<(ReservedWallet, Instant), DispatchRefusal> {
     let refused = |message: String| DispatchRefusal::Refused(message);
     // A long background write steps aside between its transactions while
     // this waits for the wallet's write lock.
     let waiting = WaitingWriter::new();
-    let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)
+    let conn = open_wallet_raw_conn_with_timeout(db_path, timeout)
         .map_err(DispatchRefusal::Unavailable)?;
     conn.execute_batch("BEGIN IMMEDIATE").map_err(|e| {
         let message = format!("Reserve transparent broadcast authority: {e}");
@@ -296,8 +286,8 @@ fn public_target(network_tip: u64) -> Result<BlockHeight, DispatchRefusal> {
 }
 
 /// Repeats the public input check for every unmined round of `batch` (each
-/// after its predecessors) against `network_tip`, a tip read after [`dispatch`]
-/// reserved the wallet for the first round. An input spent in a block that
+/// after its predecessors) against `network_tip`, the tip read immediately
+/// before [`dispatch`] reserved the wallet. An input spent in a block that
 /// landed since [`authorize`] checked it is then not sent, and no round goes
 /// out unless all can. It reads on its own connection: the reservation holds
 /// off every write, so it reads what was authorized. A private policy targets

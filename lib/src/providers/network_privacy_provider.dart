@@ -71,6 +71,14 @@ class NetworkPrivacyState {
 
   bool get isBusy => status == NetworkPrivacyConnectionStatus.connecting;
 
+  /// Whether foreground HTTP can use the selected route, independently
+  /// of the native desktop updater's proxy availability.
+  bool get hasSettledRoute => switch (status) {
+    NetworkPrivacyConnectionStatus.off => !torEnabled,
+    NetworkPrivacyConnectionStatus.connected => torEnabled,
+    _ => false,
+  };
+
   /// Whether the runtime is on Tor and not on its way off it: the only state
   /// in which `failed` means the Tor connection failed and a retry means a new
   /// bootstrap. An enable that never reached the runtime (`torEnabled` false,

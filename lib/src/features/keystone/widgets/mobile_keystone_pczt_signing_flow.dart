@@ -25,6 +25,7 @@ import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/scan_progress_caption.dart';
 import '../../../core/zcash/wallet_error_code.dart';
 import '../../../rust/api/keystone.dart' as rust_keystone;
+import '../../../rust/api/sync.dart' as rust_sync;
 import '../../../services/camera_permission_settings.dart';
 import '../../../services/qr_scanner.dart';
 import '../../address_scan/widgets/mobile_address_scan_view.dart'
@@ -187,6 +188,7 @@ class _MobileKeystonePcztSigningFlowState
     with WidgetsBindingObserver {
   var _stage = _SignStage.preparing;
   String? _error;
+  bool _canRetryRequest = false;
   List<String> _urParts = const [];
   KeystoneQrSizing? _qrSizing;
   List<int>? _pcztWithProofs;
@@ -246,6 +248,9 @@ class _MobileKeystonePcztSigningFlowState
       log('${widget.logTag}._preparePczt: ERROR: $e\n$st');
       if (!mounted) return;
       setState(() {
+        _canRetryRequest =
+            walletErrorCode(e) ==
+            rust_sync.ApiWalletErrorCode.retryAfterRecovery;
         _stage = _SignStage.failed;
         _error = widget.friendlyError(e);
       });
@@ -266,6 +271,16 @@ class _MobileKeystonePcztSigningFlowState
         _error = widget.friendlyError(e);
       });
     }
+  }
+
+  void _retryRequest() {
+    if (!_canRetryRequest) return;
+    setState(() {
+      _canRetryRequest = false;
+      _stage = _SignStage.preparing;
+      _error = null;
+    });
+    unawaited(_preparePczt());
   }
 
   void _startScanning() {
@@ -526,7 +541,12 @@ class _MobileKeystonePcztSigningFlowState
       keyPrefix: widget.keyPrefix,
       progress: _activeProgress,
       onCancel: _cancel,
-      onNext: actionEnabled ? _startScanning : null,
+      onNext: _canRetryRequest
+          ? _retryRequest
+          : actionEnabled
+          ? _startScanning
+          : null,
+      nextLabel: _canRetryRequest ? context.l10n.commonRetry : null,
       sizing: _qrSizing,
       qrBuilder: (size) => _buildQrFrame(frameSize: size),
       minimumQrModulePixels: widget.minimumQrModulePixels,
@@ -676,6 +696,7 @@ class MobileSigningRequest extends StatelessWidget {
     this.message,
     required this.isFailed,
     this.onNext,
+    this.nextLabel,
     this.sizing,
     required this.qrBuilder,
     this.minimumQrModulePixels,
@@ -696,6 +717,7 @@ class MobileSigningRequest extends StatelessWidget {
   final String? message;
   final bool isFailed;
   final VoidCallback? onNext;
+  final String? nextLabel;
   final KeystoneQrSizing? sizing;
   final Widget Function(double) qrBuilder;
   final Widget? qrAction;
@@ -887,7 +909,7 @@ class MobileSigningRequest extends StatelessWidget {
                         AppIcons.chevronForward,
                         size: 20,
                       ),
-                      child: Text(context.l10n.commonNextStep),
+                      child: Text(nextLabel ?? context.l10n.commonNextStep),
                     ),
                     if (requestAuxiliaryActionLabel != null &&
                         onRequestAuxiliaryAction != null) ...[

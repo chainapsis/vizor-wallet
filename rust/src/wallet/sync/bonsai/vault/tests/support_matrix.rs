@@ -238,9 +238,10 @@ async fn attempt(row: &Row, entry: &str) -> Result<(String, &'static str), Strin
         }
         other => panic!("unknown entry {other}"),
     };
+    let server = signing_server().await;
     let mut payment = Payment::prepare(
         path,
-        "",
+        &server.url,
         "test",
         uuid,
         proposal,
@@ -273,12 +274,6 @@ async fn attempt(row: &Row, entry: &str) -> Result<(String, &'static str), Strin
     }
     assert!(payment.accept(&response)?);
     if row.id == "ordinary-transparent-quantum-safe" {
-        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_on(
-            WalletNetwork::Test,
-            u64::from(TIP),
-            HASH,
-        )
-        .await;
         // Before the first submission the SDK rechecks the transparent UTXO
         // against the live index. The QR deliberately carries no funding tx.
         let funding = REQUESTS.lock().unwrap()[&proposal].funding.clone();
@@ -640,9 +635,10 @@ async fn wallet_signs_and_broadcasts_two_external_quantum_safe_recipients_with_c
         MaxScope::Signable,
     )
     .unwrap();
+    let server = signing_server().await;
     let mut payment = Payment::prepare(
         vault.path().to_owned(),
-        "",
+        &server.url,
         "test",
         vault.uuid.clone(),
         handle.unwrap(),
@@ -678,12 +674,7 @@ async fn wallet_signs_and_broadcasts_two_external_quantum_safe_recipients_with_c
     );
     let response = sign_frames(&vault, &bytes);
     assert!(payment.accept(&response).unwrap());
-    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_on(
-        network,
-        u64::from(TIP),
-        HASH,
-    )
-    .await;
+
     let result = payment.broadcast(&server.url, None, None).await.unwrap();
     assert_eq!(result.status, "broadcasted", "{:?}", result.message);
     assert_eq!(server.count("/SendTransaction"), 1);
@@ -841,9 +832,10 @@ async fn ironwood_payment(row: &Row) -> Result<(String, &'static str), String> {
         Some("ironwood".into()),
     )
     .map_err(|e| e.message)?;
+    let server = signing_server().await;
     let payment = crate::api::vault_send::prepare_vault_payment(
         path.into(),
-        String::new(),
+        server.url.clone(),
         "test".into(),
         uuid,
         proposal.proposal_id,
@@ -1004,9 +996,10 @@ async fn vault_ironwood_quotes_stay_within_one_vault_round() {
     )
     .map_err(|e| e.message)
     .unwrap();
+    let server = signing_server().await;
     let payment = crate::api::vault_send::prepare_vault_payment(
         path.into(),
-        String::new(),
+        server.url.clone(),
         "test".into(),
         uuid.clone(),
         proposal.proposal_id,
@@ -1040,9 +1033,10 @@ async fn vault_ironwood_quotes_stay_within_one_vault_round() {
     )
     .map_err(|e| e.message)
     .unwrap();
+    let server = signing_server().await;
     let payment = crate::api::vault_send::prepare_vault_payment(
         path.into(),
-        String::new(),
+        server.url.clone(),
         "test".into(),
         uuid,
         proposal.proposal_id,

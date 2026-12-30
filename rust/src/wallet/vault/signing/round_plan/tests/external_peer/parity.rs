@@ -134,7 +134,9 @@ impl Wallet {
         .unwrap()
         .account_uuid;
         assert_eq!(
-            find_existing_vault_account(path.clone(), chain.name.into(), qr.clone()).unwrap(),
+            find_existing_vault_account(path.clone(), chain.name.into(), qr.clone())
+                .unwrap()
+                .map(|m| m.account_uuid),
             Some(uuid.clone())
         );
         Self {

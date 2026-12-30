@@ -1944,7 +1944,7 @@ class _TrackingLedgerSignedOperationService
   final callOrder = <String>[];
 
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -1955,7 +1955,7 @@ class _TrackingLedgerSignedOperationService
     callOrder.add('checkpoint');
     checkpointCount++;
     lastOperationId = operationId;
-    await delegate.checkpoint(
+    return delegate.checkpoint(
       operationId: operationId,
       accountUuid: accountUuid,
       kind: kind,
@@ -1966,7 +1966,7 @@ class _TrackingLedgerSignedOperationService
   }
 
   @override
-  Future<void> checkpointBatch({
+  Future<String?> checkpointBatch({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -1978,7 +1978,7 @@ class _TrackingLedgerSignedOperationService
     checkpointCount++;
     batchCheckpointCount++;
     lastOperationId = operationId;
-    await (delegate as LedgerSignedOperationBatchCheckpointService)
+    return (delegate as LedgerSignedOperationBatchCheckpointService)
         .checkpointBatch(
           operationId: operationId,
           accountUuid: accountUuid,

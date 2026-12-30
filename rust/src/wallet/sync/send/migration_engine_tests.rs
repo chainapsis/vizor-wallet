@@ -1069,10 +1069,10 @@ fn assert_run_moved_scheduled_parts(wallet: &Wallet, parts: &[Vec<u8>]) {
     let balance = super::super::get_wallet_balance(&wallet.db_path, NET, &wallet.account).unwrap();
     assert_eq!(balance.orchard, 845_000);
     assert_eq!(balance.ironwood, 329_000_000);
-    // finish_run checked that the run itself completed. Its receipt must
-    // not hide spendable change that only an immediate move can take.
+    // Keep the completed receipt while Settings offers the remaining change.
     let status = wallet.status();
-    assert_eq!(status.phase, scheduled::PHASE_READY_IMMEDIATE);
+    assert_eq!(status.phase, scheduled::PHASE_COMPLETE);
+    assert!(!status.target_values_zatoshi.is_empty());
     assert_eq!(status.active_run_id, None);
     assert_eq!(wallet.one_step_plan()[0].input_zatoshi, balance.orchard);
 }

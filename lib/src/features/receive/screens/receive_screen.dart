@@ -3,11 +3,13 @@ import '../../onboarding/vault/vault_account_scan_screen.dart'
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart' show Colors, ScaffoldMessenger, SnackBar;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
 import '../widgets/hardware_receive_prompt.dart';
 import '../widgets/receive_key_help.dart';
@@ -401,6 +403,30 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     };
   }
 
+  /// Opens the system share menu beside [anchor], the options button.
+  Future<void> _shareSelectedAddress(BuildContext anchor) async {
+    final address = _selectedAddress;
+    if (address.isEmpty) return;
+    final box = anchor.findRenderObject()! as RenderBox;
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          text: address,
+          sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
+        ),
+      );
+    } catch (e) {
+      log('Receive: ERROR sharing address: $e');
+      if (!mounted) return;
+      showAppToast(
+        context,
+        context.l10n.receiveShareFailed,
+        iconName: AppIcons.cancel,
+        tone: AppToastTone.destructive,
+      );
+    }
+  }
+
   /// Opens the request modal against the address currently on screen.
   ///
   /// The address is snapshotted here rather than read live: renewing the
@@ -716,8 +742,13 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                               : null
                         : _transparentErrorDetails,
                     onCopy: _copySelectedAddress,
+                    // Linux has no system share menu; share_plus would open a
+                    // mail draft there.
+                    onShare: defaultTargetPlatform == TargetPlatform.linux
+                        ? null
+                        : _shareSelectedAddress,
                     onRequest: _openRequest,
-                    onAbout: () => quantumSafe
+                    onAbout: () => !isShielded && quantumSafe
                         ? unawaited(context.push(kQuantumSafeHowItWorksRoute))
                         : _showAddressInfo(_selectedType),
                   ),
