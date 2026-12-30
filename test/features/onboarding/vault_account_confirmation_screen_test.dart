@@ -76,7 +76,7 @@ Future<ProviderContainer> _mount(
         path: '/onboarding/vault/birthday',
         builder: (_, state) {
           onContinue(mobileOnboardingPayload(state.extra) as VaultBirthdayArgs);
-          return const Text('Birthday route');
+          return guardVaultPairing(args, const Text('Birthday route'));
         },
       ),
       GoRoute(
@@ -499,6 +499,7 @@ void main() {
       tester,
     ) async {
       final added = <List<int>>[];
+      late VaultAccountDraft submitted;
       final opened = <String>[];
       await _mount(
         tester,
@@ -506,7 +507,8 @@ void main() {
         onContinue: (_) => fail('An account Vizor has needs no birthday'),
         addKeys: (draft, uuid) async {
           expect(uuid, "existing");
-          added.add(draft.canonicalBytes);
+          submitted = draft;
+          added.add(draft.canonicalBytes.toList());
           return 'existing';
         },
         opened: opened,
@@ -525,6 +527,7 @@ void main() {
       expect(added, [
         [1, 2, 3],
       ]);
+      expect(submitted.canonicalBytes, [0, 0, 0]);
       expect(opened, ['existing']);
       expect(find.text('Receive route transparent'), findsOneWidget);
       final router = GoRouter.of(

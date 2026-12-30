@@ -370,7 +370,7 @@ fn vault_rescan_upgrades_in_place_and_finds_a_previously_scanned_switched_note()
     let context = vizor_vault_core::AccountContext::from_account_export(&export).unwrap();
     let encode = |qr| {
         vizor_vault_protocol::Message::AccountExport(qr)
-            .encode()
+            .encode_zeroizing()
             .unwrap()
     };
     let mut old = export.clone();
@@ -381,7 +381,7 @@ fn vault_rescan_upgrades_in_place_and_finds_a_previously_scanned_switched_note()
         path.into(),
         "test".into(),
         "Vault".into(),
-        encode(old),
+        encode(old).to_vec(),
         height.into(),
     )
     .unwrap();
@@ -427,9 +427,9 @@ fn vault_rescan_upgrades_in_place_and_finds_a_previously_scanned_switched_note()
     assert!(!queued(&db));
     let qr = encode(export);
     let status =
-        || vault::vault_account_quantum_safe_keys(path.into(), "test".into(), qr.clone()).unwrap();
+        || vault::vault_account_quantum_safe_keys(path.into(), "test".into(), qr.to_vec()).unwrap();
     let add = |target| {
-        vault::add_vault_account_quantum_safe_keys(target, path.into(), "test".into(), qr.clone())
+        vault::add_vault_account_quantum_safe_keys(target, path.into(), "test".into(), qr.to_vec())
     };
     assert_eq!(status(), "add_shielded");
     assert!(add(uuid::Uuid::new_v4().to_string()).is_err());

@@ -1585,6 +1585,9 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "hidapi"
@@ -4505,10 +4508,11 @@ dependencies = [
 [[package]]
 name = "vizor-vault-core"
 version = "0.1.0"
-source = "git+https://github.com/chainapsis/vizor-vault.git?rev=ec2165f6bbce7a45f94c7e33e9f36b51f9e1f508#ec2165f6bbce7a45f94c7e33e9f36b51f9e1f508"
+source = "git+https://github.com/chainapsis/vizor-vault.git?rev=255da5b62e09b127c73a4c428a9303e3c1bde96e#255da5b62e09b127c73a4c428a9303e3c1bde96e"
 dependencies = [
  "blake2b_simd",
  "postcard",
+ "rand_core 0.6.4",
  "secp256k1",
  "secrecy",
  "serde",
@@ -4541,7 +4545,7 @@ dependencies = [
 [[package]]
 name = "vizor-vault-protocol"
 version = "0.1.0"
-source = "git+https://github.com/chainapsis/vizor-vault.git?rev=ec2165f6bbce7a45f94c7e33e9f36b51f9e1f508#ec2165f6bbce7a45f94c7e33e9f36b51f9e1f508"
+source = "git+https://github.com/chainapsis/vizor-vault.git?rev=255da5b62e09b127c73a4c428a9303e3c1bde96e#255da5b62e09b127c73a4c428a9303e3c1bde96e"
 dependencies = [
  "crc",
  "sha2 0.10.9",
@@ -4551,7 +4555,7 @@ dependencies = [
 [[package]]
 name = "vizor-vault-store"
 version = "0.1.0"
-source = "git+https://github.com/chainapsis/vizor-vault.git?rev=ec2165f6bbce7a45f94c7e33e9f36b51f9e1f508#ec2165f6bbce7a45f94c7e33e9f36b51f9e1f508"
+source = "git+https://github.com/chainapsis/vizor-vault.git?rev=255da5b62e09b127c73a4c428a9303e3c1bde96e#255da5b62e09b127c73a4c428a9303e3c1bde96e"
 dependencies = [
  "argon2",
  "bip39",
@@ -5481,8 +5485,11 @@ dependencies = [
  "blake3",
  "ff",
  "maybe-rayon",
+ "postcard",
  "rand 0.10.3",
  "ruzstd",
+ "serde",
+ "spin",
  "zakura-halo2-proofs 8.0.0-alpha.10",
  "zakura-pasta-curves 8.0.0-alpha.10",
 ]
@@ -5659,6 +5666,7 @@ dependencies = [
  "once_cell",
  "proptest",
  "rand 0.10.3",
+ "ruzstd",
  "serde",
  "subtle",
  "tracing",
@@ -5745,9 +5753,11 @@ dependencies = [
  "cc",
  "ff",
  "group",
+ "hex",
  "maybe-rayon",
  "once_cell",
  "rand 0.10.3",
+ "serde",
  "static_assertions",
  "subtle",
 ]

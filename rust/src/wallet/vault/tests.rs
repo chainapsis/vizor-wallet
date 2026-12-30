@@ -39,7 +39,7 @@ struct AccountFields {
 fn current_account_protobuf_admits_the_same_native_identity() {
     for (network, bytes) in ACCOUNTS {
         let account = AccountExport::decode(bytes).unwrap();
-        assert!(account.encode() == bytes);
+        assert!(account.encode_zeroizing().unwrap().as_slice() == bytes);
         assert_eq!(account.validate_identity(network), Ok(()));
         let admitted = account.clone().admit(network).unwrap();
         let signing = admitted.account().signing_account_context().unwrap();
@@ -55,7 +55,10 @@ fn current_account_protobuf_admits_the_same_native_identity() {
             transparent.serialized_account_pubkey().as_slice(),
             viewing.p2pkh().unwrap().serialize()
         );
-        assert_eq!(AccountExport::decode(&account.encode()).unwrap(), account);
+        assert_eq!(
+            AccountExport::decode(&account.encode_zeroizing().unwrap()).unwrap(),
+            account
+        );
     }
 }
 
@@ -172,7 +175,7 @@ fn unknown_owned_account_kind_requires_update_and_retires_scan() {
 
 #[test]
 fn malformed_multi_source_frames_fail_closed() {
-    let cycles = account_density_cycles(&source().encode());
+    let cycles = account_density_cycles(&source().encode_zeroizing().unwrap());
     let first = &cycles[1][0];
     let bytes = first;
     for index in [4, 10, bytes.len() - 1] {
@@ -195,7 +198,7 @@ fn malformed_multi_source_frames_fail_closed() {
 #[test]
 fn clock_rollback_and_cancellation_do_not_affect_a_replacement_scan() {
     let account = source();
-    let frame = account_frame(&account.encode());
+    let frame = account_frame(&account.encode_zeroizing().unwrap());
     let mut old = AccountQrDecoder::new(Duration::from_secs(1));
     assert_eq!(
         old.receive(&frame, Duration::ZERO),
@@ -246,7 +249,7 @@ fn account_admission_requires_exactly_the_supported_viewing_key_components() {
         )
         .unwrap();
         let bytes = vizor_vault_protocol::Message::AccountExport(export)
-            .encode()
+            .encode_zeroizing()
             .unwrap();
         assert!(
             vizor_vault_protocol::Message::decode_for_kind(MessageKind::Account, &bytes).is_ok()
@@ -306,7 +309,7 @@ fn public_account_densities_complete_and_switch_at_every_partial_position() {
                     for frame in first[..k].iter().chain(next) {
                         match decoder.receive(frame, Duration::ZERO).unwrap() {
                             ScanStatus::Complete(account) => {
-                                assert!(account.encode() == bytes);
+                                assert!(account.encode_zeroizing().unwrap().as_slice() == bytes);
                                 assert_eq!(
                                     decoder.receive(frame, Duration::ZERO),
                                     Err(Error::Closed)
@@ -387,7 +390,7 @@ fn public_account_information_survives_every_density() {
                 .with_display_name(Some("Public density fixture".into()))
                 .unwrap(),
         );
-        let bytes = message.encode().unwrap();
+        let bytes = message.encode_zeroizing().unwrap();
         for cycle in account_density_cycles(&bytes) {
             let mut decoder = AccountQrDecoder::new(Duration::ZERO);
             let mut complete = None;
@@ -399,7 +402,7 @@ fn public_account_information_survives_every_density() {
                 }
             }
             let account = complete.unwrap();
-            assert_eq!(account.encode(), bytes);
+            assert!(account.encode_zeroizing().unwrap() == bytes);
             assert_eq!(account.display_name(), Some("Public density fixture"));
         }
     }
@@ -426,7 +429,7 @@ fn native_snapshot_rejects_truncation_noncanonical_data_and_cross_transport_use(
     let mut noncanonical = bytes.clone();
     noncanonical.splice(1..2, [0x82, 0x00]);
     assert!(AccountExport::decode_native_identity(&noncanonical).is_err());
-    assert!(AccountExport::decode_native_identity(&account.encode()).is_err());
+    assert!(AccountExport::decode_native_identity(&account.encode_zeroizing().unwrap()).is_err());
 }
 
 #[test]
@@ -448,7 +451,7 @@ fn account_qr_quantum_safe_keys_survive_decode_and_encode() {
                 complete = Some(account);
             }
         }
-        assert_eq!(complete.unwrap().encode(), bytes);
+        assert!(complete.unwrap().encode_zeroizing().unwrap().as_slice() == bytes);
     }
 }
 
@@ -462,7 +465,7 @@ fn connect_rejects_extended_key_windows_even_when_the_wire_format_allows_them() 
             .with_binding_signature([0; 64]);
         let bytes =
             vizor_vault_protocol::Message::AccountExport(account.clone().with_pq_keys(Some(keys)))
-                .encode()
+                .encode_zeroizing()
                 .unwrap();
         assert_eq!(
             AccountExport::decode(&bytes),
@@ -479,8 +482,9 @@ fn legacy_account_qr(network: NetworkId, public: bool) -> Vec<u8> {
     export.shielded_pq_keys = None;
     export.pq_keys = public.then(|| signer.pq_account_keys(None, &identity).unwrap());
     vizor_vault_protocol::Message::AccountExport(export)
-        .encode()
+        .encode_zeroizing()
         .unwrap()
+        .to_vec()
 }
 
 #[test]
@@ -497,7 +501,7 @@ fn unsigned_or_transplanted_quantum_safe_keys_are_rejected() {
         .account_export()
         .unwrap();
     let transplanted = vizor_vault_protocol::Message::AccountExport(other.with_pq_keys(Some(keys)))
-        .encode()
+        .encode_zeroizing()
         .unwrap();
     assert_eq!(
         AccountExport::decode(&transplanted),
@@ -726,7 +730,7 @@ fn upgrade_is_bound_to_the_selected_vault_and_never_replaces_keys() {
         hint[0] ^= 1;
         export.seed_fingerprint = vizor_vault_protocol::SeedFingerprint::new(hint);
         let rescan = vizor_vault_protocol::Message::AccountExport(export)
-            .encode()
+            .encode_zeroizing()
             .unwrap();
         let changed = AccountExport::decode(&rescan).unwrap();
         assert_eq!(changed, decoded);
@@ -776,12 +780,12 @@ fn shielded_pq_binding_rejects_tampering_high_s_and_wrong_domain() {
     let export = super::synthetic_signer().account_export().unwrap();
     let encode = |qr| {
         vizor_vault_protocol::Message::AccountExport(qr)
-            .encode()
+            .encode_zeroizing()
             .unwrap()
     };
     let bytes = encode(export.clone());
     let decoded = AccountExport::decode(&bytes).unwrap();
-    assert!(decoded.encode() == bytes);
+    assert!(decoded.encode_zeroizing().unwrap() == bytes);
     assert!(decoded.shielded_viewing_keys().unwrap().is_some());
 
     // Sign the same transcript with the fixture's child 0/0. Only the
@@ -837,6 +841,55 @@ fn shielded_pq_binding_rejects_tampering_high_s_and_wrong_domain() {
     assert!(AccountExport::decode(&wrong_commitment).is_err());
 }
 
+fn assert_no_shielded_keys(conn: &rusqlite::Connection) {
+    for table in ["switched_ironwood_keys", "ext_vizor_new_keys"] {
+        if conn.table_exists(None, table).unwrap() {
+            let count: u32 = conn
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(count, 0, "{table}");
+        }
+    }
+}
+
+#[test]
+fn mainnet_rescan_ignores_shielded_keys_and_refuses_to_store_them() {
+    use crate::api::vault;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().to_str().unwrap();
+    let account = vault::import_vault_account(
+        path.into(),
+        "main".into(),
+        "Vault".into(),
+        legacy_account_qr(NetworkId::Mainnet, false),
+        4_800_000,
+    )
+    .unwrap();
+    let qr = super::synthetic_account_qr(NetworkId::Mainnet, false);
+    assert!(AccountExport::decode(&qr)
+        .unwrap()
+        .shielded_viewing_keys()
+        .unwrap()
+        .is_some());
+    assert_eq!(
+        vault::vault_account_quantum_safe_keys(path.into(), "main".into(), qr.clone()).unwrap(),
+        "none"
+    );
+    assert_eq!(
+        vault::add_vault_account_quantum_safe_keys(
+            account.account_uuid,
+            path.into(),
+            "main".into(),
+            qr
+        )
+        .unwrap_err(),
+        "This account QR has no Quantum-Safe keys to add"
+    );
+    assert_no_shielded_keys(&rusqlite::Connection::open(path).unwrap());
+}
+
 #[test]
 fn shielded_pq_pairing_retains_the_profile_with_or_without_public_keys() {
     use crate::api::vault;
@@ -859,7 +912,7 @@ fn shielded_pq_pairing_retains_the_profile_with_or_without_public_keys() {
         for public in [None, Some(public_keys)] {
             let export = identity.account_export().unwrap().with_pq_keys(public);
             let bytes = vizor_vault_protocol::Message::AccountExport(export)
-                .encode()
+                .encode_zeroizing()
                 .unwrap();
             let mut decoder = AccountQrDecoder::new(Duration::ZERO);
             let ScanStatus::Complete(scanned) = decoder
@@ -868,9 +921,13 @@ fn shielded_pq_pairing_retains_the_profile_with_or_without_public_keys() {
             else {
                 panic!("incomplete Vault QR")
             };
-            let draft =
-                vault::validate_vault_account_export(scanned.encode(), name.into()).unwrap();
-            assert!(draft.canonical_bytes == bytes);
+            let draft = vault::validate_vault_account_export(
+                scanned.encode_zeroizing().unwrap().to_vec(),
+                name.into(),
+            )
+            .unwrap();
+            assert!(scanned.shielded_viewing_keys().unwrap().is_some());
+            assert!(draft.canonical_bytes == *bytes);
             let file = tempfile::NamedTempFile::new().unwrap();
             let path = file.path().to_str().unwrap();
             let account = vault::import_vault_account(
@@ -882,6 +939,24 @@ fn shielded_pq_pairing_retains_the_profile_with_or_without_public_keys() {
             )
             .unwrap();
             let conn = rusqlite::Connection::open(path).unwrap();
+            if network == WalletNetwork::Main {
+                assert_no_shielded_keys(&conn);
+                let status = if draft.quantum_safe_keys > 0 {
+                    "same"
+                } else {
+                    "none"
+                };
+                assert_eq!(
+                    vault::vault_account_quantum_safe_keys(
+                        path.into(),
+                        name.into(),
+                        bytes.to_vec()
+                    )
+                    .unwrap(),
+                    status
+                );
+                continue;
+            }
             let id = keys::parse_account_uuid(&account.account_uuid).unwrap();
             let stored: Vec<u8> = conn
                 .query_row(
@@ -892,14 +967,14 @@ fn shielded_pq_pairing_retains_the_profile_with_or_without_public_keys() {
                 .unwrap();
             assert!(stored == expected.to_bytes());
             assert_eq!(
-                vault::vault_account_quantum_safe_keys(path.into(), name.into(), bytes.clone())
+                vault::vault_account_quantum_safe_keys(path.into(), name.into(), bytes.to_vec())
                     .unwrap(),
                 "same"
             );
             conn.execute("UPDATE ext_vizor_new_keys SET profile=zeroblob(164)", [])
                 .unwrap();
             assert_eq!(
-                vault::vault_account_quantum_safe_keys(path.into(), name.into(), bytes.clone())
+                vault::vault_account_quantum_safe_keys(path.into(), name.into(), bytes.to_vec())
                     .unwrap(),
                 "different"
             );
@@ -907,7 +982,7 @@ fn shielded_pq_pairing_retains_the_profile_with_or_without_public_keys() {
                 account.account_uuid,
                 path.into(),
                 name.into(),
-                bytes
+                bytes.to_vec()
             )
             .is_err());
         }

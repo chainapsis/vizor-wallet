@@ -838,7 +838,7 @@ pub fn import_vault_account(
         KEY_SOURCE_VAULT,
         DUPLICATE_VAULT_ACCOUNT_MESSAGE,
         vault_quantum_safe_keys(account, network).map(|keys| (account.commitment(), keys)),
-        account.shielded_viewing_keys().map_err(|e| e.to_string())?,
+        vault_shielded_viewing_keys(account, network)?,
         None,
     )
 }
@@ -848,6 +848,16 @@ pub fn import_vault_account(
 pub(crate) const VAULT_KEYS_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS ext_vizor_bonsai_vault_keys(
     account_uuid BLOB NOT NULL, key_index INTEGER NOT NULL,
     public_key BLOB NOT NULL, account_commitment BLOB NOT NULL, PRIMARY KEY(account_uuid, key_index))";
+
+fn vault_shielded_viewing_keys(
+    account: &crate::wallet::vault::AccountExport,
+    network: WalletNetwork,
+) -> Result<Option<zcash_client_backend::pq_shielded::ViewingKeys>, String> {
+    if network != WalletNetwork::Test || account.network() != WalletNetwork::Test {
+        return Ok(None);
+    }
+    account.shielded_viewing_keys().map_err(|e| e.to_string())
+}
 
 /// Retain public keys at import, independently of when spending activates.
 pub(crate) fn vault_quantum_safe_keys(
@@ -1136,7 +1146,7 @@ pub(crate) fn vault_account_quantum_safe_keys(
 ) -> Result<Option<(String, VaultKeys)>, String> {
     let export = account.account();
     let transparent = vault_quantum_safe_keys(export, network);
-    let shielded = export.shielded_viewing_keys().map_err(|e| e.to_string())?;
+    let shielded = vault_shielded_viewing_keys(export, network)?;
     if transparent.is_none() && shielded.is_none() {
         return Ok(None);
     }

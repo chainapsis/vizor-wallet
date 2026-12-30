@@ -2628,10 +2628,11 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     if ((state.value?.accounts ?? const <AccountInfo>[]).isEmpty) {
       // First-wallet setup has no database yet. The scan/import boundaries
       // still validate the full canonical account before creating anything.
-      await rust_vault.validateVaultAccountExport(
+      final checked = await rust_vault.validateVaultAccountExport(
         canonicalBytes: canonicalBytes,
         walletNetwork: network,
       );
+      checked.canonicalBytes.fillRange(0, checked.canonicalBytes.length, 0);
       _requireVaultAccountNetwork(walletNetwork, await _getNetwork());
       return null;
     }
@@ -2686,19 +2687,23 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     required String walletNetwork,
     required int birthdayHeight,
     String profilePictureId = kDefaultProfilePictureId,
-  }) {
+  }) async {
     final bytes = Uint8List.fromList(canonicalBytes);
-    return ref
-        .read(linuxKeyringCoordinatorProvider)
-        .runMutation(
-          () => _importVaultAccount(
-            name: name,
-            canonicalBytes: bytes,
-            walletNetwork: walletNetwork,
-            birthdayHeight: birthdayHeight,
-            profilePictureId: profilePictureId,
-          ),
-        );
+    try {
+      await ref
+          .read(linuxKeyringCoordinatorProvider)
+          .runMutation(
+            () => _importVaultAccount(
+              name: name,
+              canonicalBytes: bytes,
+              walletNetwork: walletNetwork,
+              birthdayHeight: birthdayHeight,
+              profilePictureId: profilePictureId,
+            ),
+          );
+    } finally {
+      bytes.fillRange(0, bytes.length, 0);
+    }
   }
 
   Future<void> _importVaultAccount({
@@ -2708,6 +2713,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     required int birthdayHeight,
     required String profilePictureId,
   }) async {
+    Uint8List? validatedBytes;
     String? firstWalletDbPath;
     String? firstWalletNetwork;
     try {
@@ -2727,6 +2733,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         canonicalBytes: canonicalBytes,
         walletNetwork: network,
       );
+      validatedBytes = checked.canonicalBytes;
       final dbPath = await _getDbPath();
       _requireVaultAccountNetwork(walletNetwork, await _getNetwork());
       if (prev.accounts.isEmpty) {
@@ -2818,6 +2825,8 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         );
       }
       rethrow;
+    } finally {
+      validatedBytes?.fillRange(0, validatedBytes.length, 0);
     }
   }
 

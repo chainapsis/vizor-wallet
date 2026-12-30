@@ -42,9 +42,10 @@ pub(crate) fn synthetic_account_qr(
     let identity = signer.process_viewing_identity().unwrap();
     let keys = with_keys.then(|| signer.pq_account_keys(None, &identity).unwrap());
     let export = identity.account_export().unwrap().with_pq_keys(keys);
-    vizor_vault_protocol::Message::AccountExport(export)
-        .encode()
-        .unwrap()
+    let mut bytes = vizor_vault_protocol::Message::AccountExport(export)
+        .encode_zeroizing()
+        .unwrap();
+    std::mem::take(&mut *bytes)
 }
 
 #[cfg(test)]

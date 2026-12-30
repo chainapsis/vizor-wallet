@@ -452,6 +452,7 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
     String? detail,
   }) {
     if (!mounted) return;
+    _scan.state.draft?.clear();
     setState(() {
       _busy = false;
       _error = message;
@@ -461,13 +462,13 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
     });
   }
 
-  Future<bool> _stopCurrent() async {
+  Future<bool> _stopCurrent({bool keepDraft = false}) async {
     final camera = _camera;
     final frames = _frames;
     _camera = null;
     _frames = null;
     _acceptingFrames = false;
-    final cancel = _scan.cancel();
+    final cancel = keepDraft ? null : _scan.cancel();
     if (mounted) setState(() {});
     await frames?.cancel();
     if (camera != null) {
@@ -524,7 +525,9 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
       _checkingAccount = true;
     });
     await _serialize(() async {
-      final stopped = await _stopCurrent();
+      // Native completion already closed the owner. Keep the draft during
+      // preflight so cancellation or disposal can still erase it.
+      final stopped = await _stopCurrent(keepDraft: true);
       if (!_current(epoch) || !_foreground) return;
       if (!mounted) return;
       if (!stopped) {
@@ -602,7 +605,7 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
       if (!mounted) return;
       _leaving = true;
       final args = VaultBirthdayArgs(
-        draft: draft,
+        draft: _scan.takeDraft(),
         addQuantumSafeTo: addQuantumSafeTo,
         shieldedOnly: shieldedOnly,
       );

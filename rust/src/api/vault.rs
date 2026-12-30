@@ -24,9 +24,11 @@ pub struct VaultAccountExport {
     pub quantum_safe_keys: u32,
 }
 
-fn account_to_api(account: vault::AccountExport) -> VaultAccountExport {
-    VaultAccountExport {
-        canonical_bytes: account.encode(),
+fn account_to_api(account: vault::AccountExport) -> Result<VaultAccountExport, vault::Error> {
+    let mut bytes = account.encode_zeroizing()?;
+    Ok(VaultAccountExport {
+        // Transfer the original buffer to the bridge without copying field 25.
+        canonical_bytes: std::mem::take(&mut *bytes),
         ufvk: account.ufvk().to_owned(),
         account_index: account.account_index(),
         seed_fingerprint: account.seed_fingerprint().to_vec(),
@@ -34,19 +36,20 @@ fn account_to_api(account: vault::AccountExport) -> VaultAccountExport {
         display_name: account.display_name().map(str::to_owned),
         quantum_safe_keys: keys::vault_quantum_safe_keys(&account, account.network())
             .map_or(0, |keys| keys.len() as u32),
-    }
+    })
 }
 
 pub fn validate_vault_account_export(
     canonical_bytes: Vec<u8>,
     wallet_network: String,
 ) -> Result<VaultAccountExport, String> {
+    let canonical_bytes = zeroize::Zeroizing::new(canonical_bytes);
     let account =
         vault::AccountExport::decode(&canonical_bytes).map_err(|error| error.to_string())?;
     account
         .validate_identity(network(&wallet_network)?)
         .map_err(|error| error.to_string())?;
-    Ok(account_to_api(account))
+    account_to_api(account).map_err(|error| error.to_string())
 }
 
 pub struct VaultAccountScanResult {
@@ -122,7 +125,10 @@ fn account_scan_result(result: Result<vault::ScanStatus, vault::Error>) -> Vault
             unique_parts,
             source_parts,
         } => ("duplicate", unique_parts as u32, source_parts, None),
-        vault::ScanStatus::Complete(account) => ("complete", 0, 0, Some(account_to_api(account))),
+        vault::ScanStatus::Complete(account) => match account_to_api(account) {
+            Ok(account) => ("complete", 0, 0, Some(account)),
+            Err(_) => ("invalid_qr", 0, 0, None),
+        },
     };
     VaultAccountScanResult {
         status: status.to_string(),
@@ -147,6 +153,7 @@ pub fn import_vault_account(
     canonical_bytes: Vec<u8>,
     birthday_height: u64,
 ) -> Result<crate::api::wallet::AccountCreationResult, String> {
+    let canonical_bytes = zeroize::Zeroizing::new(canonical_bytes);
     let network = network(&wallet_network)?;
     let admitted = vault::AccountExport::decode(&canonical_bytes)
         .and_then(|account| account.admit(network))
@@ -172,6 +179,7 @@ pub fn find_existing_vault_account(
     wallet_network: String,
     canonical_bytes: Vec<u8>,
 ) -> Result<Option<VaultAccountMatch>, String> {
+    let canonical_bytes = zeroize::Zeroizing::new(canonical_bytes);
     let network = network(&wallet_network)?;
     let account = vault::AccountExport::decode(&canonical_bytes)
         .and_then(|account| account.admit(network))
@@ -194,6 +202,7 @@ pub fn vault_account_quantum_safe_keys(
     wallet_network: String,
     canonical_bytes: Vec<u8>,
 ) -> Result<String, String> {
+    let canonical_bytes = zeroize::Zeroizing::new(canonical_bytes);
     let (network, account) = admitted(&wallet_network, &canonical_bytes)?;
     Ok(
         match keys::vault_account_quantum_safe_keys(&db_path, network, &account, None)? {
@@ -215,6 +224,7 @@ pub fn add_vault_account_quantum_safe_keys(
     wallet_network: String,
     canonical_bytes: Vec<u8>,
 ) -> Result<String, String> {
+    let canonical_bytes = zeroize::Zeroizing::new(canonical_bytes);
     let (network, account) = admitted(&wallet_network, &canonical_bytes)?;
     match keys::vault_account_quantum_safe_keys(&db_path, network, &account, Some(&account_uuid))? {
         Some((
@@ -325,6 +335,30 @@ mod tests {
                 Err(vault::Error::Closed)
             );
         }
+    }
+
+    #[test]
+    fn tag_25_round_trips_through_scan_and_validation() {
+        use vizor_vault_protocol::{Message, QrFrameEncoder};
+
+        let export = vault::synthetic_signer().account_export().unwrap();
+        assert!(export.shielded_pq_keys.is_some());
+        let message = Message::AccountExport(export);
+        let bytes = message.encode_zeroizing().unwrap();
+        let frame = QrFrameEncoder::for_account(&message)
+            .unwrap()
+            .next_frame()
+            .unwrap();
+        let now = Instant::now();
+        let mut sessions = AccountScanSessions::default();
+        let owner = sessions.open(WalletNetwork::Test, now).unwrap();
+        let result = account_scan_result(sessions.receive(owner, &frame, now));
+        assert_eq!(result.status, "complete");
+        let scanned = result.account.unwrap();
+        assert!(scanned.canonical_bytes == *bytes);
+        let validated =
+            validate_vault_account_export(scanned.canonical_bytes, "test".into()).unwrap();
+        assert!(validated.canonical_bytes == *bytes);
     }
 
     #[test]

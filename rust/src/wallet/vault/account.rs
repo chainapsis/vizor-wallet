@@ -253,10 +253,10 @@ impl AccountExport {
     }
 
     /// This Protobuf account message is a transient import/export transport.
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode_zeroizing(&self) -> Result<Zeroizing<Vec<u8>>, Error> {
         vizor_vault_protocol::Message::AccountExport(self.as_protocol_export())
-            .encode()
-            .expect("validated semantic account encodes")
+            .encode_zeroizing()
+            .map_err(protocol_error)
     }
 
     pub(crate) fn as_protocol_export(&self) -> vizor_vault_protocol::AccountExport {
