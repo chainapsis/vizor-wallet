@@ -332,6 +332,39 @@
   "@activityBalanceTransparent": {
     "description": "Value of the From row of a mobile shielding receipt: the transparent balance the funds came from."
   },
+  "activityConsolidationCheck": "Check status before retrying",
+  "@activityConsolidationCheck": {
+    "description": "[security] Guidance on the Activity row for an ambiguous submission."
+  },
+  "activityConsolidationCombined": "{count} notes combined",
+  "@activityConsolidationCombined": {
+    "description": "Completed consolidation row. The input count is always at least two.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "activityConsolidationConfirmations": "{current} of {total} confirmations",
+  "@activityConsolidationConfirmations": {
+    "description": "Consolidation row progress until the resulting change is spendable.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "activityConsolidationInputs": "Notes combined",
+  "@activityConsolidationInputs": {
+    "description": "Receipt row for the number of input notes in a confirmed consolidation."
+  },
+  "activityConsolidationUnknown": "Submission unknown",
+  "@activityConsolidationUnknown": {
+    "description": "An ambiguous submission with a matching transaction ID. Do not suggest success or rejection."
+  },
   "activityDetailsGaveUp": "Couldn't be looked up privately",
   "@activityDetailsGaveUp": {
     "description": "Value of the Details row when the private lookup of a transaction's transparent outputs was given up; no later sync retries it."
@@ -3058,6 +3091,22 @@
         "example": "1.5 ZEC"
       }
     }
+  },
+  "homeNu9HardwareBody": "Fewer notes could save time during the NU9 key switch.",
+  "@homeNu9HardwareBody": {
+    "description": "Home reminder for hardware accounts. The benefit is an estimate."
+  },
+  "homeNu9Hide": "Hide suggestion",
+  "@homeNu9Hide": {
+    "description": "Secondary action on the optional Home reminder."
+  },
+  "homeNu9Review": "Review plan",
+  "@homeNu9Review": {
+    "description": "Opens the consolidation review from Home without submitting anything."
+  },
+  "homeNu9Title": "Consolidate notes",
+  "@homeNu9Title": {
+    "description": "Title of the optional Home reminder before NU9."
   },
   "homePasswordChangeUnverified": "We couldn't verify the previous password change. Try again or restart Vizor.",
   "@homePasswordChangeUnverified": {
@@ -12436,6 +12485,175 @@
   "@sendConsolidateNoEligibleGuidance": {
     "description": "Guidance in the note consolidation modal when status shows zero eligible notes to consolidate right now."
   },
+  "sendConsolidateNu9After": "After consolidation",
+  "@sendConsolidateNu9After": {
+    "description": "Label below the projected note count."
+  },
+  "sendConsolidateNu9Changed": "This plan is no longer available. Check Home for an updated suggestion.",
+  "@sendConsolidateNu9Changed": {
+    "description": "NU9 consolidation review when the quote expires or is no longer useful."
+  },
+  "sendConsolidateNu9Combine": "Combine {inputs} notes into {outputs, plural, =1{1 larger note} other{{outputs} larger notes}}.",
+  "@sendConsolidateNu9Combine": {
+    "description": "Plan review. Number of selected inputs and new outputs in the same wallet.",
+    "placeholders": {
+      "inputs": {
+        "type": "int"
+      },
+      "outputs": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9Count": "{count, plural, =1{1 note} other{{count} notes}}",
+  "@sendConsolidateNu9Count": {
+    "description": "Exact eligible note count in the before and after chart.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9Fee": "Estimated total fee",
+  "@sendConsolidateNu9Fee": {
+    "description": "Total network fee of the entire consolidation plan."
+  },
+  "sendConsolidateNu9Intro": "Consolidation is optional. You’ll still need to switch keys after NU9.",
+  "@sendConsolidateNu9Intro": {
+    "description": "Explains that preparing notes does not switch keys."
+  },
+  "sendConsolidateNu9Keystone": "View Keystone signing request",
+  "@sendConsolidateNu9Keystone": {
+    "description": "Opens the Keystone QR request from the plan."
+  },
+  "sendConsolidateNu9Ledger": "{count, plural, =1{Approve 1 transaction on Ledger.} other{Approve {count} transactions on Ledger, one at a time.}}",
+  "@sendConsolidateNu9Ledger": {
+    "description": "NU9 consolidation review on Ledger. Remaining approvals in this plan.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "sendConsolidateNu9LedgerHelp": "Approve on Ledger to submit this transaction.",
+  "@sendConsolidateNu9LedgerHelp": {
+    "description": "[security] Explains when Ledger submits the transaction."
+  },
+  "sendConsolidateNu9LedgerIndex": "Review Ledger transaction {current} of {total}",
+  "@sendConsolidateNu9LedgerIndex": {
+    "description": "Review button for the next Ledger transaction in a plan.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9LedgerReview": "Review Ledger transaction",
+  "@sendConsolidateNu9LedgerReview": {
+    "description": "Opens a single Ledger proposal without signing."
+  },
+  "sendConsolidateNu9Next": "Sign next transaction",
+  "@sendConsolidateNu9Next": {
+    "description": "Review the next individual transaction after submission."
+  },
+  "sendConsolidateNu9Notes": "Notes to combine",
+  "@sendConsolidateNu9Notes": {
+    "description": "Number of notes in the individual transaction to sign."
+  },
+  "sendConsolidateNu9Now": "Now",
+  "@sendConsolidateNu9Now": {
+    "description": "Label below the original note count."
+  },
+  "sendConsolidateNu9Progress": "{total, plural, =1{Sent 1 transaction.} other{Sent {completed} of {total} transactions.}}",
+  "@sendConsolidateNu9Progress": {
+    "description": "NU9 consolidation result showing submitted transactions out of the reviewed total.",
+    "placeholders": {
+      "completed": {
+        "type": "int",
+        "example": "1"
+      },
+      "total": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sendConsolidateNu9SignIndex": "Sign transaction {current} of {total}",
+  "@sendConsolidateNu9SignIndex": {
+    "description": "Heading of the current transaction in a multi-transaction plan.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9SignSend": "Sign and send",
+  "@sendConsolidateNu9SignSend": {
+    "description": "[security] Starts device approval and submits the signed transaction."
+  },
+  "sendConsolidateNu9Stop": "Stop for now",
+  "@sendConsolidateNu9Stop": {
+    "description": "Stop after at least one submission. Completed transactions are kept."
+  },
+  "sendConsolidateNu9Submitted": "{count, plural, =1{1 consolidation transaction submitted.} other{{count} consolidation transactions submitted.}}",
+  "@sendConsolidateNu9Submitted": {
+    "description": "Home toast after all consolidation transactions are submitted.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9TransactionFee": "Transaction fee",
+  "@sendConsolidateNu9TransactionFee": {
+    "description": "Network fee for this transaction only."
+  },
+  "sendConsolidateNu9Uncertain": "The last transaction may have been sent. Check Activity before starting another consolidation.",
+  "@sendConsolidateNu9Uncertain": {
+    "description": "[security] NU9 preparation paused after hardware signing without a definitive receipt. An automatic retry is not guaranteed."
+  },
+  "sendConsolidateNu9Updated": "Your consolidation plan has changed. Review the updated details before signing.",
+  "@sendConsolidateNu9Updated": {
+    "description": "[security] Warning on a refreshed plan before authorizing any transaction."
+  },
+  "sendConsolidateNu9Vault": "{count, plural, =1{Scan and approve 1 transaction with Vizor Vault.} other{Scan and approve {count} transactions one at a time with Vizor Vault.}}",
+  "@sendConsolidateNu9Vault": {
+    "description": "NU9 consolidation review on Vizor Vault. Remaining approvals in this plan.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "sendConsolidateNu9VaultHelp": "Sign with Vizor Vault, then scan the signature in Vizor to submit.",
+  "@sendConsolidateNu9VaultHelp": {
+    "description": "[security] Explains how to submit the Vizor Vault transaction."
+  },
+  "sendConsolidateNu9VaultRequest": "View Vizor Vault signing request",
+  "@sendConsolidateNu9VaultRequest": {
+    "description": "Opens the Vizor Vault signing request."
+  },
+  "sendConsolidateNu9VaultReview": "Review Vizor Vault transaction",
+  "@sendConsolidateNu9VaultReview": {
+    "description": "Review the first Vizor Vault consolidation transaction before opening the signing request."
+  },
+  "sendConsolidateNu9Wait": "Your combined ZEC becomes spendable after {confirmations} confirmations.",
+  "@sendConsolidateNu9Wait": {
+    "description": "Review callout for the spendability of internal change.",
+    "placeholders": {
+      "confirmations": {
+        "type": "int"
+      }
+    }
+  },
   "sendConsolidatePartialErrorGuidance": "Completed transactions remain valid and need {confirmations} confirmations before spending.",
   "@sendConsolidatePartialErrorGuidance": {
     "description": "Guidance under a partial note consolidation error reminding the user that earlier completed batches are still valid.",
@@ -12581,6 +12799,10 @@
   "sendConsolidateTransactionsLabel": "Transactions",
   "@sendConsolidateTransactionsLabel": {
     "description": "Summary row label in the note consolidation modal showing the number of transactions."
+  },
+  "sendConsolidateVaultGuidance": "Scan each transaction with Vizor Vault to approve it.",
+  "@sendConsolidateVaultGuidance": {
+    "description": "Guidance for signing consolidation transactions using Vizor Vault."
   },
   "sendConsolidateYourOwnWallet": "Your own wallet",
   "@sendConsolidateYourOwnWallet": {

@@ -9,8 +9,11 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../../main.dart' show log;
 import '../../../../core/l10n/l10n.dart';
+import '../../../../core/layout/app_form_factor.dart';
 import '../../../../core/layout/mobile/app_mobile_sheet.dart';
 import '../../../../core/storage/wallet_paths.dart';
+import '../../../../providers/account_provider.dart';
+import '../../../../providers/app_security_provider.dart';
 import '../../../../providers/rpc_endpoint_provider.dart';
 import '../../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../../rust/api/sync.dart' as rust_sync;
@@ -63,13 +66,25 @@ class _LedgerProofFailure {
   String toString() => cause.toString();
 }
 
-/// Mobile-native Ledger signing surface for a standard Send proposal.
+/// The consolidation modal owns release until Ledger starts its durable save.
+/// A navigation or lock during that save must leave the checkpoint recoverable.
+class LedgerConsolidationSession {
+  LedgerConsolidationSession(this.valid);
+
+  final bool Function() valid;
+  bool checkpointStarted = false;
+  bool checkpointTerminal = false;
+}
+
+/// Ledger signing surface for a Send proposal, or for an already reviewed
+/// consolidation presented above a root modal on either form factor.
 ///
 /// The proof-bearing PCZT and signer-redacted PCZT deliberately remain
 /// separate until the signed operation has been durably checkpointed.
 class MobileLedgerSendSignScreen extends ConsumerStatefulWidget {
   const MobileLedgerSendSignScreen({
     required this.args,
+    this.consolidation,
     this.loadWalletDbPath,
     this.loadSaplingParams,
     this.createPczt,
@@ -81,6 +96,7 @@ class MobileLedgerSendSignScreen extends ConsumerStatefulWidget {
   });
 
   final SendReviewArgs args;
+  final LedgerConsolidationSession? consolidation;
 
   @visibleForTesting
   final Future<String> Function()? loadWalletDbPath;
@@ -124,6 +140,7 @@ class _MobileLedgerSendSignScreenState
   var _attemptGeneration = 0;
   var _ownershipTransferred = false;
   var _checkpointStarted = false;
+  var _sessionInvalidated = false;
   Future<bool>? _discardFuture;
   var _releasing = false;
   var _cancelled = false;
@@ -136,7 +153,8 @@ class _MobileLedgerSendSignScreenState
   @override
   void initState() {
     super.initState();
-    _syncNotifier = widget.discardProposal == null
+    _syncNotifier =
+        widget.discardProposal == null && widget.consolidation == null
         ? ref.read(syncProvider.notifier)
         : null;
     _cancelOperation = ref.read(ledgerOperationCancellerProvider);
@@ -156,15 +174,32 @@ class _MobileLedgerSendSignScreenState
       }
       // Approval alone does not transfer the proposal. Preserve inputs only
       // once saving starts, because its native commit can outlive this screen.
-      if (!_checkpointStarted) {
+      if (!_checkpointStarted && widget.consolidation == null) {
         unawaited(_releaseProposal('MobileLedgerSendSign(dispose)'));
       }
     }
     super.dispose();
   }
 
-  bool _isCurrent(int generation) =>
-      mounted && generation == _attemptGeneration;
+  bool _isCurrent(int generation) {
+    if (!mounted || generation != _attemptGeneration) return false;
+    if (!_sessionInvalidated && widget.consolidation?.valid() != false) {
+      return true;
+    }
+    _leaveInvalidSession();
+    return false;
+  }
+
+  void _leaveInvalidSession() {
+    if (_checkpointStarted) {
+      // Let the native save finish, then leave even a failed save to
+      // recovery. The previous account can no longer approve a retry.
+      _ownershipTransferred = true;
+      _pop();
+    } else {
+      unawaited(_cancelAndPop(invalidated: true));
+    }
+  }
 
   bool get _signingComplete =>
       _basePczts != null &&
@@ -516,12 +551,13 @@ class _MobileLedgerSendSignScreenState
 
   Future<void> _checkpoint(int generation) async {
     final proofs = _pcztsWithProofs;
-    if (proofs == null || !_signingComplete) return;
+    if (proofs == null || !_signingComplete || !_isCurrent(generation)) return;
     final String? checkpointTxids;
     try {
       final operationService = ref.read(ledgerSignedOperationServiceProvider);
       if (proofs.length == 1) {
         _checkpointStarted = true;
+        widget.consolidation?.checkpointStarted = true;
         checkpointTxids = await operationService.checkpoint(
           operationId: _operationId,
           accountUuid: widget.args.proposalAccountUuid,
@@ -546,8 +582,9 @@ class _MobileLedgerSendSignScreenState
       }
     } catch (error, stackTrace) {
       log('MobileLedgerSendSign._checkpoint: ERROR: $error\n$stackTrace');
-      if (!_isCurrent(generation)) return;
       final terminal = isTerminalLedgerSignedOperationError(error);
+      widget.consolidation?.checkpointTerminal = terminal;
+      if (!_isCurrent(generation)) return;
       setState(() {
         _phase = LedgerSigningModalPhase.failed;
         _failure = LedgerSigningFailurePresentation(
@@ -574,13 +611,29 @@ class _MobileLedgerSendSignScreenState
     if (!_isCurrent(generation)) return;
     _ownershipTransferred = true;
     if (!mounted) return;
-    context.pop(
+    _pop(
       LedgerBroadcastArgs(
         reviewArgs: widget.args,
         operationId: _operationId,
         checkpointTxids: checkpointTxids,
       ),
     );
+  }
+
+  void _pop([LedgerBroadcastArgs? result]) {
+    if (widget.consolidation != null) {
+      final route = ModalRoute.of(context);
+      if (route == null || !route.isActive) return;
+      final navigator = Navigator.of(context);
+      if (route.isCurrent) {
+        navigator.pop(result);
+      } else {
+        // A lock may have covered this dialog while the operation drained.
+        navigator.removeRoute(route, result);
+      }
+    } else {
+      context.pop(result);
+    }
   }
 
   void _handleFailureAction() {
@@ -597,7 +650,13 @@ class _MobileLedgerSendSignScreenState
         });
         unawaited(_checkpoint(generation));
       case _LedgerSendRecoveryAction.createNewTransaction:
-        unawaited(_createNewTransaction());
+        // Re-enter the consolidation review. A replacement must never be
+        // proposed by the ordinary Send form.
+        unawaited(
+          widget.consolidation == null
+              ? _createNewTransaction()
+              : _cancelAndPop(),
+        );
       case null:
         return;
     }
@@ -633,8 +692,17 @@ class _MobileLedgerSendSignScreenState
     });
   }
 
-  Future<void> _cancelAndPop() async {
-    if (_signingComplete || _cancelled || _releasing || _drainingFailure) {
+  bool get _closedCheckpoint =>
+      widget.consolidation != null &&
+      _checkpointStarted &&
+      _phase == LedgerSigningModalPhase.failed &&
+      _recoveryAction == null;
+
+  Future<void> _cancelAndPop({bool invalidated = false}) async {
+    if ((_signingComplete && !invalidated && !_closedCheckpoint) ||
+        _cancelled ||
+        _releasing ||
+        _drainingFailure) {
       return;
     }
     setState(() => _cancelled = true);
@@ -652,7 +720,7 @@ class _MobileLedgerSendSignScreenState
     if (discard != null) await discard();
     if (!mounted) return;
     _ownershipTransferred = true;
-    context.pop();
+    _pop();
   }
 
   Future<void> _cancelOperationSafely() async {
@@ -691,30 +759,67 @@ class _MobileLedgerSendSignScreenState
 
   @override
   Widget build(BuildContext context) {
+    if (widget.consolidation != null) {
+      void checkSession() {
+        if (widget.consolidation!.valid() || _ownershipTransferred) return;
+        _sessionInvalidated = true;
+        if (!_checkpointStarted || _phase == LedgerSigningModalPhase.failed) {
+          _leaveInvalidSession();
+        }
+      }
+
+      ref.listen(
+        accountProvider.select((s) => s.asData?.value.activeAccount),
+        (_, _) => checkSession(),
+      );
+      ref.listen(
+        appSecurityProvider.select((s) => s.isUnlocked),
+        (_, _) => checkSession(),
+      );
+      ref.listen(
+        rpcEndpointProvider.select((s) => s.networkName),
+        (_, _) => checkSession(),
+      );
+    }
     final canLeave =
-        !_signingComplete && !_cancelled && !_releasing && !_drainingFailure;
+        (!_signingComplete || _closedCheckpoint) &&
+        !_cancelled &&
+        !_releasing &&
+        !_drainingFailure;
+    final modal = LedgerSigningModal(
+      connectionScope: _connectionScope,
+      cancelling: _cancelled || _releasing || _drainingFailure,
+      resumingApproval: _resumingApproval,
+      accountUuid: widget.args.proposalAccountUuid,
+      phase: _phase,
+      failure: _failure,
+      roundNumber: _round + 1,
+      roundCount: _basePczts?.length ?? 1,
+      onCancel: canLeave ? () => unawaited(_cancelAndPop()) : null,
+      onFailureAction:
+          !_cancelled &&
+              !_releasing &&
+              _phase == LedgerSigningModalPhase.failed &&
+              _recoveryAction != null
+          ? _handleFailureAction
+          : null,
+    );
+    if (widget.consolidation != null &&
+        kAppFormFactor == AppFormFactor.desktop) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && canLeave) unawaited(_cancelAndPop());
+        },
+        child: Center(child: modal),
+      );
+    }
     return MobileLedgerSigningSurface(
       key: const ValueKey('mobile_ledger_signing_surface'),
       title: context.l10n.sendSignConfirmTransaction,
       canLeave: canLeave,
       onBack: () => unawaited(_cancelAndPop()),
-      child: LedgerSigningModal(
-        cancelling: _cancelled || _releasing || _drainingFailure,
-        resumingApproval: _resumingApproval,
-        accountUuid: widget.args.proposalAccountUuid,
-        phase: _phase,
-        failure: _failure,
-        roundNumber: _round + 1,
-        roundCount: _basePczts?.length ?? 1,
-        onCancel: canLeave ? () => unawaited(_cancelAndPop()) : null,
-        onFailureAction:
-            !_cancelled &&
-                !_releasing &&
-                _phase == LedgerSigningModalPhase.failed &&
-                _recoveryAction != null
-            ? _handleFailureAction
-            : null,
-      ),
+      child: modal,
     );
   }
 }

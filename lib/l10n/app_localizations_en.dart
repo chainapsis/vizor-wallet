@@ -284,6 +284,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityBalanceTransparent => 'Transparent balance';
 
   @override
+  String get activityConsolidationCheck => 'Check status before retrying';
+
+  @override
+  String activityConsolidationCombined(int count) {
+    return '$count notes combined';
+  }
+
+  @override
+  String activityConsolidationConfirmations(int current, int total) {
+    return '$current of $total confirmations';
+  }
+
+  @override
+  String get activityConsolidationInputs => 'Notes combined';
+
+  @override
+  String get activityConsolidationUnknown => 'Submission unknown';
+
+  @override
   String get activityDetailsGaveUp => 'Couldn\'t be looked up privately';
 
   @override
@@ -2302,6 +2321,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String homeMigrationStillMigrating(String amount) {
     return '$amount still migrating';
   }
+
+  @override
+  String get homeNu9HardwareBody =>
+      'Fewer notes could save time during the NU9 key switch.';
+
+  @override
+  String get homeNu9Hide => 'Hide suggestion';
+
+  @override
+  String get homeNu9Review => 'Review plan';
+
+  @override
+  String get homeNu9Title => 'Consolidate notes';
 
   @override
   String get homePasswordChangeUnverified =>
@@ -9779,6 +9811,149 @@ class AppLocalizationsEn extends AppLocalizations {
       'No notes are eligible to consolidate right now. Try a smaller amount or wait for pending transactions to confirm.';
 
   @override
+  String get sendConsolidateNu9After => 'After consolidation';
+
+  @override
+  String get sendConsolidateNu9Changed =>
+      'This plan is no longer available. Check Home for an updated suggestion.';
+
+  @override
+  String sendConsolidateNu9Combine(int inputs, int outputs) {
+    String _temp0 = intl.Intl.pluralLogic(
+      outputs,
+      locale: localeName,
+      other: '$outputs larger notes',
+      one: '1 larger note',
+    );
+    return 'Combine $inputs notes into $_temp0.';
+  }
+
+  @override
+  String sendConsolidateNu9Count(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count notes',
+      one: '1 note',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sendConsolidateNu9Fee => 'Estimated total fee';
+
+  @override
+  String get sendConsolidateNu9Intro =>
+      'Consolidation is optional. You’ll still need to switch keys after NU9.';
+
+  @override
+  String get sendConsolidateNu9Keystone => 'View Keystone signing request';
+
+  @override
+  String sendConsolidateNu9Ledger(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Approve $count transactions on Ledger, one at a time.',
+      one: 'Approve 1 transaction on Ledger.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sendConsolidateNu9LedgerHelp =>
+      'Approve on Ledger to submit this transaction.';
+
+  @override
+  String sendConsolidateNu9LedgerIndex(int current, int total) {
+    return 'Review Ledger transaction $current of $total';
+  }
+
+  @override
+  String get sendConsolidateNu9LedgerReview => 'Review Ledger transaction';
+
+  @override
+  String get sendConsolidateNu9Next => 'Sign next transaction';
+
+  @override
+  String get sendConsolidateNu9Notes => 'Notes to combine';
+
+  @override
+  String get sendConsolidateNu9Now => 'Now';
+
+  @override
+  String sendConsolidateNu9Progress(int completed, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: 'Sent $completed of $total transactions.',
+      one: 'Sent 1 transaction.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String sendConsolidateNu9SignIndex(int current, int total) {
+    return 'Sign transaction $current of $total';
+  }
+
+  @override
+  String get sendConsolidateNu9SignSend => 'Sign and send';
+
+  @override
+  String get sendConsolidateNu9Stop => 'Stop for now';
+
+  @override
+  String sendConsolidateNu9Submitted(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count consolidation transactions submitted.',
+      one: '1 consolidation transaction submitted.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sendConsolidateNu9TransactionFee => 'Transaction fee';
+
+  @override
+  String get sendConsolidateNu9Uncertain =>
+      'The last transaction may have been sent. Check Activity before starting another consolidation.';
+
+  @override
+  String get sendConsolidateNu9Updated =>
+      'Your consolidation plan has changed. Review the updated details before signing.';
+
+  @override
+  String sendConsolidateNu9Vault(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Scan and approve $count transactions one at a time with Vizor Vault.',
+      one: 'Scan and approve 1 transaction with Vizor Vault.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sendConsolidateNu9VaultHelp =>
+      'Sign with Vizor Vault, then scan the signature in Vizor to submit.';
+
+  @override
+  String get sendConsolidateNu9VaultRequest =>
+      'View Vizor Vault signing request';
+
+  @override
+  String get sendConsolidateNu9VaultReview => 'Review Vizor Vault transaction';
+
+  @override
+  String sendConsolidateNu9Wait(int confirmations) {
+    return 'Your combined ZEC becomes spendable after $confirmations confirmations.';
+  }
+
+  @override
   String sendConsolidatePartialErrorGuidance(int confirmations) {
     return 'Completed transactions remain valid and need $confirmations confirmations before spending.';
   }
@@ -9888,6 +10063,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendConsolidateTransactionsLabel => 'Transactions';
+
+  @override
+  String get sendConsolidateVaultGuidance =>
+      'Scan each transaction with Vizor Vault to approve it.';
 
   @override
   String get sendConsolidateYourOwnWallet => 'Your own wallet';

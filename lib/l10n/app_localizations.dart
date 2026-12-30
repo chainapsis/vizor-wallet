@@ -556,6 +556,36 @@ abstract class AppLocalizations {
   /// **'Transparent balance'**
   String get activityBalanceTransparent;
 
+  /// [security] Guidance on the Activity row for an ambiguous submission.
+  ///
+  /// In en, this message translates to:
+  /// **'Check status before retrying'**
+  String get activityConsolidationCheck;
+
+  /// Completed consolidation row. The input count is always at least two.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} notes combined'**
+  String activityConsolidationCombined(int count);
+
+  /// Consolidation row progress until the resulting change is spendable.
+  ///
+  /// In en, this message translates to:
+  /// **'{current} of {total} confirmations'**
+  String activityConsolidationConfirmations(int current, int total);
+
+  /// Receipt row for the number of input notes in a confirmed consolidation.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes combined'**
+  String get activityConsolidationInputs;
+
+  /// An ambiguous submission with a matching transaction ID. Do not suggest success or rejection.
+  ///
+  /// In en, this message translates to:
+  /// **'Submission unknown'**
+  String get activityConsolidationUnknown;
+
   /// Value of the Details row when the private lookup of a transaction's transparent outputs was given up; no later sync retries it.
   ///
   /// In en, this message translates to:
@@ -3979,6 +4009,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{amount} still migrating'**
   String homeMigrationStillMigrating(String amount);
+
+  /// Home reminder for hardware accounts. The benefit is an estimate.
+  ///
+  /// In en, this message translates to:
+  /// **'Fewer notes could save time during the NU9 key switch.'**
+  String get homeNu9HardwareBody;
+
+  /// Secondary action on the optional Home reminder.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide suggestion'**
+  String get homeNu9Hide;
+
+  /// Opens the consolidation review from Home without submitting anything.
+  ///
+  /// In en, this message translates to:
+  /// **'Review plan'**
+  String get homeNu9Review;
+
+  /// Title of the optional Home reminder before NU9.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidate notes'**
+  String get homeNu9Title;
 
   /// [security] Notice on desktop Home when the outcome of an earlier wallet password change could not be confirmed.
   ///
@@ -15852,6 +15906,168 @@ abstract class AppLocalizations {
   /// **'No notes are eligible to consolidate right now. Try a smaller amount or wait for pending transactions to confirm.'**
   String get sendConsolidateNoEligibleGuidance;
 
+  /// Label below the projected note count.
+  ///
+  /// In en, this message translates to:
+  /// **'After consolidation'**
+  String get sendConsolidateNu9After;
+
+  /// NU9 consolidation review when the quote expires or is no longer useful.
+  ///
+  /// In en, this message translates to:
+  /// **'This plan is no longer available. Check Home for an updated suggestion.'**
+  String get sendConsolidateNu9Changed;
+
+  /// Plan review. Number of selected inputs and new outputs in the same wallet.
+  ///
+  /// In en, this message translates to:
+  /// **'Combine {inputs} notes into {outputs, plural, =1{1 larger note} other{{outputs} larger notes}}.'**
+  String sendConsolidateNu9Combine(int inputs, int outputs);
+
+  /// Exact eligible note count in the before and after chart.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 note} other{{count} notes}}'**
+  String sendConsolidateNu9Count(int count);
+
+  /// Total network fee of the entire consolidation plan.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated total fee'**
+  String get sendConsolidateNu9Fee;
+
+  /// Explains that preparing notes does not switch keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidation is optional. You’ll still need to switch keys after NU9.'**
+  String get sendConsolidateNu9Intro;
+
+  /// Opens the Keystone QR request from the plan.
+  ///
+  /// In en, this message translates to:
+  /// **'View Keystone signing request'**
+  String get sendConsolidateNu9Keystone;
+
+  /// NU9 consolidation review on Ledger. Remaining approvals in this plan.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Approve 1 transaction on Ledger.} other{Approve {count} transactions on Ledger, one at a time.}}'**
+  String sendConsolidateNu9Ledger(int count);
+
+  /// [security] Explains when Ledger submits the transaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve on Ledger to submit this transaction.'**
+  String get sendConsolidateNu9LedgerHelp;
+
+  /// Review button for the next Ledger transaction in a plan.
+  ///
+  /// In en, this message translates to:
+  /// **'Review Ledger transaction {current} of {total}'**
+  String sendConsolidateNu9LedgerIndex(int current, int total);
+
+  /// Opens a single Ledger proposal without signing.
+  ///
+  /// In en, this message translates to:
+  /// **'Review Ledger transaction'**
+  String get sendConsolidateNu9LedgerReview;
+
+  /// Review the next individual transaction after submission.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign next transaction'**
+  String get sendConsolidateNu9Next;
+
+  /// Number of notes in the individual transaction to sign.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes to combine'**
+  String get sendConsolidateNu9Notes;
+
+  /// Label below the original note count.
+  ///
+  /// In en, this message translates to:
+  /// **'Now'**
+  String get sendConsolidateNu9Now;
+
+  /// NU9 consolidation result showing submitted transactions out of the reviewed total.
+  ///
+  /// In en, this message translates to:
+  /// **'{total, plural, =1{Sent 1 transaction.} other{Sent {completed} of {total} transactions.}}'**
+  String sendConsolidateNu9Progress(int completed, int total);
+
+  /// Heading of the current transaction in a multi-transaction plan.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign transaction {current} of {total}'**
+  String sendConsolidateNu9SignIndex(int current, int total);
+
+  /// [security] Starts device approval and submits the signed transaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign and send'**
+  String get sendConsolidateNu9SignSend;
+
+  /// Stop after at least one submission. Completed transactions are kept.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop for now'**
+  String get sendConsolidateNu9Stop;
+
+  /// Home toast after all consolidation transactions are submitted.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 consolidation transaction submitted.} other{{count} consolidation transactions submitted.}}'**
+  String sendConsolidateNu9Submitted(int count);
+
+  /// Network fee for this transaction only.
+  ///
+  /// In en, this message translates to:
+  /// **'Transaction fee'**
+  String get sendConsolidateNu9TransactionFee;
+
+  /// [security] NU9 preparation paused after hardware signing without a definitive receipt. An automatic retry is not guaranteed.
+  ///
+  /// In en, this message translates to:
+  /// **'The last transaction may have been sent. Check Activity before starting another consolidation.'**
+  String get sendConsolidateNu9Uncertain;
+
+  /// [security] Warning on a refreshed plan before authorizing any transaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Your consolidation plan has changed. Review the updated details before signing.'**
+  String get sendConsolidateNu9Updated;
+
+  /// NU9 consolidation review on Vizor Vault. Remaining approvals in this plan.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Scan and approve 1 transaction with Vizor Vault.} other{Scan and approve {count} transactions one at a time with Vizor Vault.}}'**
+  String sendConsolidateNu9Vault(int count);
+
+  /// [security] Explains how to submit the Vizor Vault transaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign with Vizor Vault, then scan the signature in Vizor to submit.'**
+  String get sendConsolidateNu9VaultHelp;
+
+  /// Opens the Vizor Vault signing request.
+  ///
+  /// In en, this message translates to:
+  /// **'View Vizor Vault signing request'**
+  String get sendConsolidateNu9VaultRequest;
+
+  /// Review the first Vizor Vault consolidation transaction before opening the signing request.
+  ///
+  /// In en, this message translates to:
+  /// **'Review Vizor Vault transaction'**
+  String get sendConsolidateNu9VaultReview;
+
+  /// Review callout for the spendability of internal change.
+  ///
+  /// In en, this message translates to:
+  /// **'Your combined ZEC becomes spendable after {confirmations} confirmations.'**
+  String sendConsolidateNu9Wait(int confirmations);
+
   /// Guidance under a partial note consolidation error reminding the user that earlier completed batches are still valid.
   ///
   /// In en, this message translates to:
@@ -15989,6 +16205,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Transactions'**
   String get sendConsolidateTransactionsLabel;
+
+  /// Guidance for signing consolidation transactions using Vizor Vault.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan each transaction with Vizor Vault to approve it.'**
+  String get sendConsolidateVaultGuidance;
 
   /// Destination value shown in note consolidation summary, review, and status receipts.
   ///

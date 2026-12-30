@@ -7232,12 +7232,14 @@ NoteConsolidationService _softwareConsolidationService(
         required sendFlowId,
         int priorPendingOutputsCount = 0,
         int? targetNotesMax,
+        List<String>? nu9Approval,
       }) => throw UnimplementedError(),
   executeSoftwareBatch:
       ({
         required accountUuid,
         int priorPendingOutputsCount = 0,
         int? targetNotesMax,
+        List<String>? nu9Approval,
       }) => batch,
   loadOwnUnifiedAddress: ({required accountUuid}) async => 'u1own',
   refreshAfterSend: () async {},
@@ -7317,6 +7319,7 @@ Widget _hardwareConsolidationApp({
           required sendFlowId,
           int priorPendingOutputsCount = 0,
           int? targetNotesMax,
+          List<String>? nu9Approval,
         }) async {
           proposals.add((targetNotesMax, priorPendingOutputsCount));
           final remaining =
@@ -7342,6 +7345,7 @@ Widget _hardwareConsolidationApp({
           required accountUuid,
           int priorPendingOutputsCount = 0,
           int? targetNotesMax,
+          List<String>? nu9Approval,
         }) => throw UnimplementedError(),
     loadOwnUnifiedAddress: ({required accountUuid}) async => 'u1own',
     refreshAfterSend: () async {},

@@ -3,6 +3,7 @@ import '../../widgets/home_pool_action_label.dart';
 import '../../services/transparent_shielding_service.dart';
 import 'dart:math' as math;
 import '../../widgets/home_nu8_background.dart';
+import '../../widgets/nu9_preparation_card.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
 import '../../widgets/home_keystone_address_setup.dart';
 import '../../../migration/models/pool_crossing.dart';
@@ -67,6 +68,7 @@ import '../../../activity/activity_feed_sections.dart';
 import '../../../activity/gift_card_activity_index.dart';
 import '../../../activity/models/activity_row_data.dart';
 import '../../../activity/activity_eta_provider.dart';
+import '../../../activity/consolidation_activity.dart';
 import '../../../activity/activity_row_mapper.dart';
 import '../../../activity/screens/mobile/mobile_transaction_status_screen.dart';
 import '../../../activity/swap_activity_row_items_provider.dart';
@@ -825,6 +827,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
           giftCard?.activityTimestamp ??
           transactionActivityTimestamp(transaction),
       row: buildTransactionActivityRow(
+        consolidation: ConsolidationActivity.watch(ref, transaction),
         homeStyle: true,
         context: context,
         transaction: transaction,
@@ -1286,7 +1289,13 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
               ),
             ),
             const PostQuantumHomeBanner(),
-            const _MobileSetupCarousel(),
+            _MobileSetupCarousel(
+              preparationCard:
+                  !widget.ironwoodMigrationCta.visible &&
+                      !poolMigrationCtas.any((cta) => cta.blocksNu9Preparation)
+                  ? watchNu9PreparationCard(context, ref)
+                  : null,
+            ),
             const _MobileVotingEntry(),
             // First, as a closing pool leaves less time.
             for (final cta in poolMigrationCtas) ...[
@@ -1593,7 +1602,9 @@ class _MobileVotingEntryState extends ConsumerState<_MobileVotingEntry> {
 }
 
 class _MobileSetupCarousel extends ConsumerWidget {
-  const _MobileSetupCarousel();
+  const _MobileSetupCarousel({required this.preparationCard});
+
+  final Widget? preparationCard;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1642,6 +1653,11 @@ class _MobileSetupCarousel extends ConsumerWidget {
             ),
           ),
         ),
+      );
+    }
+    if (preparationCard != null) {
+      items.add(
+        MobileHomeCarouselItem(id: 'nu9-preparation', child: preparationCard!),
       );
     }
     if (items.isEmpty) return const SizedBox.shrink();

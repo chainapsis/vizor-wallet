@@ -42,10 +42,14 @@ class MobileKeystonePcztSigningPayload {
   const MobileKeystonePcztSigningPayload({
     required this.urParts,
     required this.pcztWithProofs,
+    this.requestSummary,
+    this.nextLabel,
   });
 
   final List<String> urParts;
   final Future<List<int>> pcztWithProofs;
+  final String? requestSummary;
+  final String? nextLabel;
 }
 
 typedef MobileKeystonePcztPrepare =
@@ -189,6 +193,8 @@ class _MobileKeystonePcztSigningFlowState
   var _stage = _SignStage.preparing;
   String? _error;
   bool _canRetryRequest = false;
+  String? _requestSummary;
+  String? _nextLabel;
   List<String> _urParts = const [];
   KeystoneQrSizing? _qrSizing;
   List<int>? _pcztWithProofs;
@@ -233,6 +239,8 @@ class _MobileKeystonePcztSigningFlowState
             ? _SignStage.scanning
             : _SignStage.showQr;
         _urParts = payload.urParts;
+        _requestSummary = payload.requestSummary;
+        _nextLabel = payload.nextLabel;
         _qrSizing =
             !widget.wholePixelModules && widget.minimumQrModulePixels == null
             ? null
@@ -546,14 +554,22 @@ class _MobileKeystonePcztSigningFlowState
           : actionEnabled
           ? _startScanning
           : null,
-      nextLabel: _canRetryRequest ? context.l10n.commonRetry : null,
+      nextLabel: _canRetryRequest ? context.l10n.commonRetry : _nextLabel,
       sizing: _qrSizing,
       qrBuilder: (size) => _buildQrFrame(frameSize: size),
       minimumQrModulePixels: widget.minimumQrModulePixels,
       wholePixelModules: widget.wholePixelModules,
       allowQrContentScrolling: widget.allowQrContentScrolling,
       signingContextLabel: widget.signingContextLabel,
-      requestDetails: widget.requestDetails,
+      requestDetails: _requestSummary != null && actionEnabled
+          ? Text(
+              _requestSummary!,
+              textAlign: TextAlign.center,
+              style: AppTypography.bodyMedium.copyWith(
+                color: context.colors.text.primary,
+              ),
+            )
+          : widget.requestDetails,
       requestAuxiliaryActionLabel: widget.requestAuxiliaryActionLabel,
       onRequestAuxiliaryAction: widget.onRequestAuxiliaryAction,
       showCancelAction: widget.showCancelAction,

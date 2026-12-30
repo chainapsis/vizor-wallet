@@ -28,6 +28,7 @@ import 'package:zcash_wallet/src/features/payment_links/services/payment_link_tr
 import 'package:zcash_wallet/src/features/payment_links/widgets/payment_link_gift_card.dart';
 import 'package:zcash_wallet/src/features/send/widgets/send_recipient_resolver.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
 import 'package:zcash_wallet/src/providers/spendable_wait_provider.dart';
@@ -119,6 +120,7 @@ rust_sync.TransactionInfo _tx({
     blockTime: blockTime ?? BigInt.from(1750000000),
     isTransparent: displayPool == 'transparent',
     txKind: kind,
+    consolidationInputCount: kind == 'consolidation' ? 16 : null,
     displayAmount: displayAmount ?? BigInt.from(12312000000),
     displayPool: displayPool,
     activityPool: activityPool,
@@ -1786,6 +1788,37 @@ void main() {
     expect(sourceY, lessThan(toY));
   });
 
+  testWidgets('an uncertain consolidation shows the full retry warning', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(_tx(kind: 'consolidation', minedHeight: BigInt.zero)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Notes to combine'), findsOneWidget);
+    expect(find.text('Notes combined'), findsNothing);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MobileTransactionStatusScreen)),
+      listen: false,
+    );
+    final evidence = container.read(pendingActivityEvidenceProvider.notifier);
+    evidence.uncertainSubmissionObserver('account-1')(_txid);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Submission unknown'), findsOneWidget);
+    final warning = tester.widget<Text>(
+      find.text('Check status before retrying'),
+    );
+    expect(warning.softWrap, isTrue);
+    expect(warning.maxLines, isNull);
+    expect(find.text('0.00015 ZEC'), findsNothing);
+    evidence.broadcastObserver('account-1')(_txid);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Submission unknown'), findsNothing);
+  });
+
   for (final hidden in [false, true]) {
     testWidgets(
       'consolidation shows only the internal destination, privacy $hidden',
@@ -1799,6 +1832,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Notes consolidated'), findsOneWidget);
+        expect(find.text('Notes combined'), findsOneWidget);
         expect(find.text('From'), findsNothing);
         expect(find.text('123.12 ZEC'), hidden ? findsNothing : findsOneWidget);
         expect(
