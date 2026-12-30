@@ -42,7 +42,6 @@ class _IronwoodMigrationShell extends ConsumerWidget {
     required this.step,
     required this.data,
     this.previewPrivatePlan,
-    this.previewImmediatePlan,
     this.previewReviewStage = IronwoodMigrationReviewPreviewStage.review,
     this.onOpenReleaseNotesOverride,
   });
@@ -50,7 +49,6 @@ class _IronwoodMigrationShell extends ConsumerWidget {
   final IronwoodMigrationFlowStep step;
   final IronwoodMigrationFlowData data;
   final rust_sync.OrchardMigrationPrivatePlan? previewPrivatePlan;
-  final rust_sync.OrchardMigrationImmediatePlan? previewImmediatePlan;
   final IronwoodMigrationReviewPreviewStage previewReviewStage;
   final VoidCallback? onOpenReleaseNotesOverride;
 
@@ -110,11 +108,6 @@ class _IronwoodMigrationShell extends ConsumerWidget {
               previewReviewStage ==
               IronwoodMigrationReviewPreviewStage.analyzing,
         ),
-      IronwoodMigrationFlowStep.immediateReview =>
-        _IronwoodMigrationImmediateReviewContent(
-          data: data,
-          previewPlan: previewImmediatePlan,
-        ),
     };
 
     return _IronwoodMigrationFrame(
@@ -142,9 +135,6 @@ Widget _toolbarFor(
   IronwoodMigrationFlowStep step, {
   bool movingRest = false,
 }) {
-  final fromSettings =
-      step == IronwoodMigrationFlowStep.immediateReview &&
-      OrchardSettingsEntry.reviewAccount(context) != null;
   return AppPaneToolbar(
     leading: AppBackLink(
       label: switch (step) {
@@ -159,10 +149,6 @@ Widget _toolbarFor(
               ? context.l10n.migrationFlowTitle
               : context.l10n.migrationBackAbout,
         IronwoodMigrationFlowStep.review => context.l10n.migrationBackOptions,
-        IronwoodMigrationFlowStep.immediateReview =>
-          fromSettings
-              ? context.l10n.navSettings
-              : context.l10n.migrationBackOptions,
       },
       onTap: () {
         switch (step) {
@@ -182,12 +168,6 @@ Widget _toolbarFor(
             );
           case IronwoodMigrationFlowStep.review:
             context.go('/migration/options');
-          case IronwoodMigrationFlowStep.immediateReview:
-            if (fromSettings) {
-              OrchardSettingsEntry.back(context);
-            } else {
-              context.go('/migration/options');
-            }
         }
       },
     ),
@@ -1191,7 +1171,7 @@ class _IronwoodMigrationOptionsContentState
                 context.go(
                   _selected == _MigrationMode.private
                       ? '/migration/private/review'
-                      : '/migration/immediate/review',
+                      : PoolCrossing.orchardToIronwood.reviewRoute,
                 );
               },
               height: 44,

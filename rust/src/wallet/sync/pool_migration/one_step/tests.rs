@@ -7,7 +7,7 @@ use sapling_crypto::{
     value::NoteValue,
     Rseed,
 };
-use secrecy::{ExposeSecret, SecretVec};
+use secrecy::SecretVec;
 use transparent::address::TransparentAddress;
 use zcash_client_backend::{
     data_api::{
@@ -346,7 +346,10 @@ fn batch(input_zatoshi: u64, note_count: u32) -> PoolMigrationBatch {
 #[test]
 fn batches_take_the_largest_notes_and_leave_what_is_not_worth_its_fee() {
     let plan = |values: &[u64], per_batch| {
-        plan_batches(values, per_batch, 1_000, |count| Ok(fee(count as u64))).unwrap()
+        plan_batches(CROSSING, values, per_batch, 1_000, |_, values| {
+            Ok(Some(batch(values.iter().sum(), values.len() as u32)))
+        })
+        .unwrap()
     };
 
     assert_eq!(plan(&[], 8), []);
@@ -369,6 +372,47 @@ fn batches_take_the_largest_notes_and_leave_what_is_not_worth_its_fee() {
     };
     assert_eq!(counts(24), vec![24, 1]);
     assert_eq!(counts(8), vec![8, 8, 8, 1]);
+}
+
+#[test]
+fn orchard_prices_each_batch_from_its_own_padded_actions() {
+    let plan = |values: &[u64]| {
+        plan_batches(
+            PoolCrossing::OrchardToIronwood,
+            values,
+            3,
+            1_000,
+            |_, values| Ok(Some(batch(values.iter().sum(), values.len() as u32))),
+        )
+        .unwrap()
+    };
+    for extra in [0, 1, 999, 1_000, 1_001, 5_000, 5_001] {
+        let second = [10_000, extra];
+        assert_eq!(
+            plan(&second),
+            [batch(10_000 + extra, if extra > 0 { 2 } else { 1 })]
+        );
+        let third = [10_000, 10_000, extra];
+        let expected = if extra > 1_000 {
+            batch(20_000 + extra, 3)
+        } else {
+            batch(20_000, 2)
+        };
+        assert_eq!(plan(&third), [expected]);
+        let mut split = vec![20_000; 3];
+        split.extend(second);
+        assert_eq!(
+            plan(&split),
+            [vec![batch(60_000, 3)], plan(&second)].concat()
+        );
+    }
+    // Net output must still be strictly greater than the current marginal fee.
+    assert!(plan(&[4_000, 1_000]).is_empty());
+    assert_eq!(plan(&[4_001, 1_000]), [batch(5_001, 2)]);
+    assert_eq!(
+        plan(&[20_000, 20_000, 20_000, 2_500, 2_500]),
+        [batch(60_000, 3)]
+    );
 }
 
 #[test]
@@ -434,12 +478,138 @@ fn a_large_move_goes_out_in_batches_with_nothing_left_behind() {
 }
 
 #[test]
-fn hardware_accounts_and_unknown_crossings_have_no_move() {
+fn hardware_accounts_cannot_move_sapling() {
     let wallet = wallet(&[1_000_000], &[], true);
     assert_eq!(wallet.plan(), []);
     assert!(wallet.propose(1_000_000, 4_000).is_err());
-    assert!(PoolCrossing::parse("orchard_to_ironwood").is_err());
-    assert_eq!(PoolCrossing::parse("sapling_to_ironwood"), Ok(CROSSING));
+}
+
+#[test]
+fn view_only_account_cannot_plan_or_propose_a_move() {
+    crate::wallet::network::configure_regtest_nu6_3_activation_height(2).unwrap();
+    crate::wallet::network::configure_regtest_nu7_activation_height(3).unwrap();
+    #[cfg(feature = "bonsai-regtest")]
+    crate::wallet::network::configure_bonsai(4, 4).unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("wallet.db").to_str().unwrap().to_string();
+    let mut db = open_wallet_db(&db_path, NET).unwrap();
+    init_wallet_db(&mut db, None).unwrap();
+    let birthday = AccountBirthday::from_treestate(
+        TreeState {
+            network: "regtest".into(),
+            height: 9,
+            hash: hex::encode([9u8; 32]),
+            time: 1_700_000_000,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let ufvk = usk().to_unified_full_viewing_key();
+    let account = db
+        .import_account_ufvk(
+            "WatchOnly",
+            &ufvk,
+            &birthday,
+            AccountPurpose::ViewOnly,
+            None,
+        )
+        .map(|account| zcash_client_backend::data_api::Account::id(&account))
+        .unwrap();
+    let dfvk = ufvk.sapling().unwrap();
+    let output = sapling_output(0, dfvk.default_address().1, 1_000_000);
+    let mut wallet = Wallet {
+        _dir: dir,
+        db_path,
+        account: account.expose_uuid().to_string(),
+        last_block: [9; 32],
+        sapling_tree: Frontier::empty(),
+    };
+    let received = CompactTx {
+        txid: vec![0xC3; 32],
+        outputs: vec![output],
+        ..Default::default()
+    };
+    wallet.scan(10, TIP, &[received]);
+
+    for crossing in PoolCrossing::ALL {
+        assert_eq!(
+            get_pool_migration_plan(&wallet.db_path, NET, &wallet.account, crossing).unwrap(),
+            []
+        );
+        let err = propose_pool_migration_batch(
+            &wallet.db_path,
+            NET,
+            &wallet.account,
+            crossing,
+            "view-only-flow",
+            1_000_000,
+            4_000,
+        )
+        .err()
+        .expect("view-only account must not propose a migration");
+        assert!(err.contains("View-only"), "{err}");
+    }
+}
+
+#[test]
+fn unavailable_signer_returns_empty_plan_for_orchard_migration() {
+    crate::wallet::network::configure_regtest_nu6_3_activation_height(2).unwrap();
+    crate::wallet::network::configure_regtest_nu7_activation_height(3).unwrap();
+    #[cfg(feature = "bonsai-regtest")]
+    crate::wallet::network::configure_bonsai(4, 4).unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("wallet.db").to_str().unwrap().to_string();
+    let mut db = open_wallet_db(&db_path, NET).unwrap();
+    init_wallet_db(&mut db, None).unwrap();
+    let birthday = AccountBirthday::from_treestate(
+        TreeState {
+            network: "regtest".into(),
+            height: 9,
+            hash: hex::encode([9u8; 32]),
+            time: 1_700_000_000,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let ufvk = usk().to_unified_full_viewing_key();
+    let account = db
+        .import_account_ufvk(
+            "FutureSigner",
+            &ufvk,
+            &birthday,
+            AccountPurpose::Spending { derivation: None },
+            Some("future-hardware-signer"),
+        )
+        .map(|account| zcash_client_backend::data_api::Account::id(&account))
+        .unwrap();
+    let account_uuid = account.expose_uuid().to_string();
+
+    assert_eq!(
+        get_pool_migration_plan(
+            &db_path,
+            NET,
+            &account_uuid,
+            PoolCrossing::OrchardToIronwood,
+        )
+        .unwrap(),
+        []
+    );
+    let err = propose_pool_migration_batch(
+        &db_path,
+        NET,
+        &account_uuid,
+        PoolCrossing::OrchardToIronwood,
+        "unavailable-flow",
+        1_000_000,
+        4_000,
+    )
+    .err()
+    .expect("unavailable signer must not propose a migration");
+    assert_eq!(err, crate::wallet::signer_capability::SIGNER_UNAVAILABLE);
 }
 
 #[test]

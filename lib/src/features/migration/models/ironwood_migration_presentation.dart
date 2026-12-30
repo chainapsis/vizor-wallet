@@ -585,23 +585,6 @@ String migrationPlanCompletionDurationLabel(
   return _formatMigrationDuration(l10n, blockTimes.secondsForBlocks(blocks));
 }
 
-String migrationPlanCompletionTimingLabel(
-  AppLocalizations l10n,
-  rust_sync.OrchardMigrationPrivatePlan plan, {
-  required BlockTimeEstimate blockTimes,
-  DateTime? now,
-  bool abbreviateMonth = true,
-}) {
-  final blocks = _migrationPlanCompletionBlocks(plan);
-  if (blocks <= 0) return l10n.migrationSchedulePending;
-  return _estimatedLocalCompletionTime(
-    l10n,
-    blockTimes.secondsForBlocks(blocks),
-    now: now,
-    abbreviateMonth: abbreviateMonth,
-  );
-}
-
 int _migrationPlanCompletionBlocks(rust_sync.OrchardMigrationPrivatePlan plan) {
   var scheduledBlocks = 0;
   for (final transfer in plan.scheduledTransfers) {
@@ -672,14 +655,6 @@ String _formatMigrationDuration(AppLocalizations l10n, int seconds) {
 String migrationBlockOffsetLabel(AppLocalizations l10n, int blocks) =>
     blocks > 0
     ? l10n.migrationBlocksEstimate(blocks.toString())
-    : l10n.migrationSchedulePending;
-
-String migrationBlockOffsetDurationLabel(
-  AppLocalizations l10n,
-  int blocks, {
-  required BlockTimeEstimate blockTimes,
-}) => blocks > 0
-    ? _formatMigrationDuration(l10n, blockTimes.secondsForBlocks(blocks))
     : l10n.migrationSchedulePending;
 
 String migrationScheduledBroadcastLabel(

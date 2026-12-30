@@ -10,7 +10,9 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
 import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
-import 'package:zcash_wallet/src/features/migration/services/ironwood_migration_service.dart';
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
+import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
+import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
 import 'package:zcash_wallet/src/features/migration/providers/optional_orchard_migration_provider.dart';
 import 'package:zcash_wallet/src/core/zcash/block_spacing.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
@@ -1378,28 +1380,33 @@ void main() {
   );
 }
 
-class _ImmediateService extends Fake implements IronwoodMigrationService {
+class _ImmediateService extends Fake implements PoolMigrationService {
   _ImmediateService(this.available);
   final bool available;
   @override
-  Future<rust_sync.OrchardMigrationImmediatePlan?> immediatePlan({
-    required String network,
-    required String accountUuid,
-  }) async {
+  Future<PoolMigrationPlan> readPlan(
+    String accountUuid,
+    PoolCrossing crossing,
+  ) async {
     expect(accountUuid, _accountUuid);
-    expect(network, 'main');
-    if (!available) return null;
-    return rust_sync.OrchardMigrationImmediatePlan(
-      totalInputZatoshi: BigInt.from(500_000),
-      feeZatoshi: BigInt.from(3000),
-      migratedZatoshi: BigInt.from(497_000),
-      inputNoteCount: 1,
+    expect(crossing, PoolCrossing.orchardToIronwood);
+    return PoolMigrationPlan(
+      accountUuid: accountUuid,
+      crossing: crossing,
+      batches: [
+        if (available)
+          rust_pool.PoolMigrationBatch(
+            inputZatoshi: BigInt.from(500_000),
+            feeZatoshi: BigInt.from(3000),
+            noteCount: 1,
+          ),
+      ],
     );
   }
 }
 
 ProviderContainer _container({
-  IronwoodMigrationService? immediateService,
+  PoolMigrationService? immediateService,
   bool ironwoodActiveAtTip = true,
   String migrationPhase = kIronwoodMigrationReadyPhase,
   String? migrationActiveRunId,
@@ -1417,7 +1424,7 @@ ProviderContainer _container({
   return ProviderContainer(
     overrides: [
       if (immediateService != null)
-        ironwoodMigrationServiceProvider.overrideWithValue(immediateService),
+        poolMigrationServiceProvider.overrideWithValue(immediateService),
       if (nu7ActivationHeight != null)
         blockSpacingProvider.overrideWithValue(
           BlockSpacing(

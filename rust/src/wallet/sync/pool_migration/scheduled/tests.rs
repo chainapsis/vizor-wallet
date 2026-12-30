@@ -19,7 +19,7 @@ fn init_fee_status_fixture_at(db_path: &str, target_height: u32) {
     )
     .unwrap();
     assert_eq!(
-        super::super::send::fee_policy_target(db_path, WalletNetwork::Test).unwrap(),
+        super::super::super::send::fee_policy_target(db_path, WalletNetwork::Test).unwrap(),
         target_height
     );
 }
@@ -38,8 +38,8 @@ fn terminal_phases_sql_lists_the_terminal_phases() {
 #[test]
 fn every_run_phase_writer_leaves_ended_runs_alone() {
     for (file, source) in [
-        ("migration.rs", include_str!("../migration.rs")),
-        ("migration/schema.rs", include_str!("schema.rs")),
+        ("scheduled.rs", include_str!("../scheduled.rs")),
+        ("scheduled/schema.rs", include_str!("schema.rs")),
     ] {
         let mut writers = 0;
         for (offset, _) in source.match_indices("SET phase") {
@@ -929,12 +929,12 @@ fn reservation_snapshot_keeps_false_terminal_visible_during_recovery() {
         PHASE_BROADCAST_SCHEDULED
     );
 
-    assert!(migration_reserves_orchard_inputs_in_snapshot(
-        &snapshot,
-        "account-1",
-        WalletNetwork::Test,
-    )
-    .unwrap());
+    let reserves = |crossing| {
+        migration_reserves_source_in_snapshot(&snapshot, "account-1", WalletNetwork::Test, crossing)
+            .unwrap()
+    };
+    assert!(reserves(PoolCrossing::OrchardToIronwood));
+    assert!(!reserves(PoolCrossing::SaplingToIronwood));
     snapshot.commit().unwrap();
 }
 
@@ -1653,6 +1653,99 @@ fn transactions_outside_a_run_expire_once_the_scan_passes_their_branch() {
         assert_eq!(expiry(tag), zip318_expiry, "transaction {tag}");
     }
     assert_eq!(expiry(4), activation - 1);
+}
+
+#[test]
+fn unmined_transaction_branches_reads_v5_v6_and_v7_headers() {
+    use zcash_primitives::transaction::{v7::V7Fields, Authorized, TransactionData};
+
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE transactions (
+             txid BLOB NOT NULL UNIQUE, mined_height INTEGER,
+             expiry_height INTEGER, raw BLOB
+         );",
+    )
+    .unwrap();
+    let serialize = |tx: zcash_primitives::transaction::Transaction| {
+        let mut raw = Vec::new();
+        tx.write(&mut raw).unwrap();
+        raw
+    };
+    let v4 = serialize(
+        TransactionData::<Authorized>::from_parts(
+            TxVersion::V4,
+            BranchId::Canopy,
+            0,
+            BlockHeight::from_u32(100),
+            None,
+            None,
+            None,
+            None,
+        )
+        .freeze()
+        .unwrap(),
+    );
+    let v5 = serialize(
+        TransactionData::<Authorized>::from_parts(
+            TxVersion::V5,
+            BranchId::Nu6_1,
+            0,
+            BlockHeight::from_u32(100),
+            None,
+            None,
+            None,
+            None,
+        )
+        .freeze()
+        .unwrap(),
+    );
+    let v6 = serialize(
+        TransactionData::<Authorized>::from_parts_v6(
+            BranchId::Nu7,
+            0,
+            BlockHeight::from_u32(100),
+            None,
+            None,
+            None,
+            None,
+        )
+        .freeze()
+        .unwrap(),
+    );
+    let v7 = serialize(
+        TransactionData::<Authorized>::from_parts_v7(
+            BranchId::Nu8,
+            0,
+            BlockHeight::from_u32(100),
+            None,
+            None,
+            None,
+            None,
+            V7Fields::default(),
+        )
+        .unwrap()
+        .freeze()
+        .unwrap(),
+    );
+    for (tag, raw) in [(4u8, v4), (5, v5), (6, v6), (7, v7)] {
+        conn.execute(
+            "INSERT INTO transactions (txid, mined_height, expiry_height, raw)
+             VALUES (?1, NULL, 100, ?2)",
+            params![vec![tag; 32], raw],
+        )
+        .unwrap();
+    }
+
+    let branches = unmined_transaction_branches(&conn, 50).unwrap();
+    assert_eq!(
+        branches,
+        vec![
+            (vec![5; 32], BranchId::Nu6_1),
+            (vec![6; 32], BranchId::Nu7),
+            (vec![7; 32], BranchId::Nu8),
+        ]
+    );
 }
 
 #[test]
@@ -7666,7 +7759,7 @@ fn record_completed_private_migration(db_path: &str, account_uuid: &str) {
 
 #[test]
 fn completed_private_receipt_and_optional_immediate_remainder_coexist() {
-    use super::super::{send, vault_send::tests::fund_orchard_account};
+    use super::super::super::{send, vault_send::tests::fund_orchard_account};
 
     let network = WalletNetwork::Test;
     let file = tempfile::NamedTempFile::new().unwrap();
@@ -7676,12 +7769,18 @@ fn completed_private_receipt_and_optional_immediate_remainder_coexist() {
     record_completed_private_migration(path, &uuid);
 
     let target = send::fee_policy_target(path, network).unwrap();
-    assert!(!orchard_balance_can_create_migration_output(remainder, network, target).unwrap());
     assert!(
-        send::get_orchard_migration_immediate_plan(path, network, &uuid)
+        !balance_can_start_run(PoolCrossing::OrchardToIronwood, remainder, network, target)
             .unwrap()
-            .is_some()
     );
+    assert!(!super::super::one_step::get_pool_migration_plan(
+        path,
+        network,
+        &uuid,
+        PoolCrossing::OrchardToIronwood
+    )
+    .unwrap()
+    .is_empty());
 
     let status = migration_status(path, network, &uuid, remainder, 0, ZATOSHIS_PER_ZEC, 0).unwrap();
     assert_eq!(status.phase, PHASE_COMPLETE);
@@ -8330,7 +8429,7 @@ fn confirmation_reconciliation_completes_run_and_releases_locks() {
 
     crate::wallet::network::configure_regtest_nu6_3_activation_height(2).unwrap();
     let mut wallet = TestBuilder::new()
-        .with_network(super::super::transactions::private_shielding_tests::regtest())
+        .with_network(super::super::super::transactions::private_shielding_tests::regtest())
         .with_data_store_factory(TestDbFactory::file_backed())
         .with_block_cache(BlockCache::new())
         .with_account_from_sapling_activation(BlockHash([0; 32]))
@@ -11565,35 +11664,6 @@ fn a_saved_schedule_without_a_spacing_was_drawn_at_one_block() {
             .unwrap_err(),
         network_upgrade::STALE_SCHEDULE_MESSAGE
     );
-}
-
-#[test]
-fn an_upgrade_hold_check_uses_the_later_of_the_wallet_and_server_tips() {
-    let temp_dir = tempfile::tempdir().unwrap();
-    let db_path = temp_dir.path().join("wallet.db");
-    let conn = rusqlite::Connection::open(&db_path).unwrap();
-    ensure_schema(&conn).unwrap();
-    let wallet_tip = TEST_NU7_ACTIVATION_HEIGHT - 20;
-    conn.execute_batch(&format!(
-        "CREATE TABLE scan_queue (block_range_end INTEGER NOT NULL);
-         INSERT INTO scan_queue (block_range_end) VALUES ({});",
-        wallet_tip + 1
-    ))
-    .unwrap();
-    drop(conn);
-    let held = |server_tip: u32| {
-        network_upgrade_holds_transaction_at(
-            &db_path.to_string_lossy(),
-            WalletNetwork::Test,
-            wallet_tip + 1,
-            server_tip,
-        )
-        .unwrap()
-    };
-
-    assert!(!held(wallet_tip - 5));
-    // Signing outlasted the wallet's last sync and the server is in the hold.
-    assert!(held(TEST_NU7_ACTIVATION_HEIGHT - 5));
 }
 
 #[test]

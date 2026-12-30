@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
@@ -1977,9 +1978,9 @@ Widget _settingsHarness({
     routes: [
       pirEndpointRoute,
       GoRoute(
-        path: '/migration/immediate/review',
-        builder: (_, _) => const IronwoodMigrationFlowScreen(
-          step: IronwoodMigrationFlowStep.immediateReview,
+        path: PoolCrossing.orchardToIronwood.reviewRoute,
+        builder: (_, _) => const PoolMigrationReviewScreen(
+          crossing: PoolCrossing.orchardToIronwood,
         ),
       ),
       GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),

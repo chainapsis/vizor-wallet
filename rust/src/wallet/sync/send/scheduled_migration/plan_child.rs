@@ -2,7 +2,7 @@ pub(crate) fn get_orchard_migration_private_plan(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    preparation_timing_policy: super::migration::PreparationTimingPolicy,
+    preparation_timing_policy: scheduled::PreparationTimingPolicy,
 ) -> Result<Option<OrchardMigrationPrivatePlan>, String> {
     get_orchard_migration_private_plan_for_targets(
         db_path,
@@ -17,7 +17,7 @@ fn get_orchard_migration_private_plan_for_targets(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    preparation_timing_policy: super::migration::PreparationTimingPolicy,
+    preparation_timing_policy: scheduled::PreparationTimingPolicy,
     target_values_zatoshi: Option<&[u64]>,
 ) -> Result<Option<OrchardMigrationPrivatePlan>, String> {
     let db = open_wallet_db_for_read(db_path, network)?;
@@ -30,7 +30,7 @@ fn get_orchard_migration_private_plan_for_targets(
     let orchard_fvk = ufvk.orchard().ok_or("Orchard viewing key not available")?;
 
     let (target_height, anchor_height) = db
-        .get_target_and_anchor_heights(super::migration::trusted_anchor_confirmations())
+        .get_target_and_anchor_heights(scheduled::trusted_anchor_confirmations())
         .map_err(|e| format!("Failed to read anchor height: {e}"))?
         .ok_or("Wallet must sync before estimating migration plan")?;
     let fee_rule = ConservativeZip317FeeRule::for_target(&network, BlockHeight::from(target_height));
@@ -71,19 +71,19 @@ fn get_orchard_migration_private_plan_for_targets(
             std::iter::empty::<usize>(),
             0,
             0,
-            super::migration::DENOMINATION_SPLIT_ACTIONS,
+            scheduled::DENOMINATION_SPLIT_ACTIONS,
             0,
         )
         .map_err(|e| format!("Failed to estimate padded denomination fee: {e}"))?;
     let padded_plan = match target_values_zatoshi {
-        Some(target_values) => super::migration::plan_padded_denominations_for_targets(
+        Some(target_values) => scheduled::plan_padded_denominations_for_targets(
             &input_values,
             target_values,
             u64::from(split_fee),
             u64::from(migration_fee_estimate),
             MIN_IRONWOOD_MIGRATION_OUTPUT_ZATOSHI,
         )?,
-        None => super::migration::plan_padded_denominations(
+        None => scheduled::plan_padded_denominations(
             &input_values,
             u64::from(split_fee),
             u64::from(migration_fee_estimate),
@@ -128,7 +128,7 @@ fn get_orchard_migration_private_plan_for_targets(
         u32::from(anchor_height),
         denomination_split_layer_count,
         &direct_note_mined_heights,
-        super::migration::latest_preparation_spacing_delay_blocks(
+        scheduled::latest_preparation_spacing_delay_blocks(
             network,
             preparation_timing_policy,
             denomination_split_stage_count,
@@ -143,13 +143,13 @@ fn get_orchard_migration_private_plan_for_targets(
         .checked_add(migration_fee_zatoshi)
         .ok_or("Migration total fee estimate overflow")?;
     let (schedule_mean_delay_blocks, schedule_max_delay_blocks) =
-        super::migration::schedule_delays_in_blocks(
+        scheduled::schedule_delays_in_blocks(
             network,
-            super::migration::configured_timing_policy(network),
+            scheduled::configured_timing_policy(network),
             planned_batch_count as usize,
             u32::from(target_height),
         );
-    let scheduled_transfers = super::migration::planned_transfer_schedule(
+    let scheduled_transfers = scheduled::planned_transfer_schedule(
         padded_plan.denominations.migration_outputs.iter().copied(),
         network,
         u32::from(target_height),
@@ -167,7 +167,7 @@ fn get_orchard_migration_private_plan_for_targets(
         planned_batch_count,
         denomination_split_stage_count,
         denomination_split_layer_count,
-        signing_batch_limit: super::migration::MIGRATION_KEYSTONE_BATCH_MAX_PARTS,
+        signing_batch_limit: scheduled::MIGRATION_KEYSTONE_BATCH_MAX_PARTS,
         schedule_mean_delay_blocks,
         schedule_max_delay_blocks,
         proof_readiness_delay_blocks,
@@ -185,7 +185,7 @@ impl OrchardMigrationPrivatePlan {
     pub(crate) fn ensure_first_part_precedes_upgrade_hold(
         &self,
         network: WalletNetwork,
-        schedule: &[super::migration::MigrationScheduleEntry],
+        schedule: &[scheduled::MigrationScheduleEntry],
     ) -> Result<(), String> {
         let Some(first_offset) = schedule.iter().map(|entry| entry.block_offset).min() else {
             return Ok(());
@@ -210,13 +210,13 @@ fn ensure_first_part_precedes_upgrade_hold(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    preparation_timing_policy: super::migration::PreparationTimingPolicy,
-    schedule: &[super::migration::MigrationScheduleEntry],
+    preparation_timing_policy: scheduled::PreparationTimingPolicy,
+    schedule: &[scheduled::MigrationScheduleEntry],
 ) -> Result<(), String> {
     if schedule.is_empty() {
         return Ok(());
     }
-    let target_values = super::migration::target_values_from_schedule(schedule)?;
+    let target_values = scheduled::target_values_from_schedule(schedule)?;
     match get_orchard_migration_private_plan_for_targets(
         db_path,
         network,
@@ -231,7 +231,7 @@ fn ensure_first_part_precedes_upgrade_hold(
 
 fn private_plan_proof_timing(
     network: WalletNetwork,
-    preparation_timing_policy: super::migration::PreparationTimingPolicy,
+    preparation_timing_policy: scheduled::PreparationTimingPolicy,
     target_height: u32,
     trusted_height: u32,
     stage_count: u32,
@@ -244,7 +244,7 @@ fn private_plan_proof_timing(
         trusted_height,
         layer_count,
         direct_note_mined_heights,
-        super::migration::estimated_preparation_spacing_delay_blocks(
+        scheduled::estimated_preparation_spacing_delay_blocks(
             network,
             preparation_timing_policy,
             stage_count,
@@ -269,19 +269,19 @@ fn plan_proof_timing_for_spacing(
         .checked_add(
             layer_count
                 .saturating_sub(1)
-                .checked_mul(super::migration::denomination_confirmations_required())
+                .checked_mul(scheduled::denomination_confirmations_required())
                 .ok_or("Migration preparation height overflow")?,
         )
         .ok_or("Migration preparation height overflow")?;
     let final_mined_height =
-        super::migration::zip318_advance(network, spacing_start_height, spacing_reference_blocks)?;
+        scheduled::zip318_advance(network, spacing_start_height, spacing_reference_blocks)?;
     let spacing_delay = final_mined_height - spacing_start_height;
     let confirmation_lag =
-        super::migration::denomination_confirmations_required().saturating_sub(1);
+        scheduled::denomination_confirmations_required().saturating_sub(1);
 
     let mut final_ready_height = direct_note_mined_heights
         .iter()
-        .map(|height| super::migration::estimated_proof_ready_height(network, *height))
+        .map(|height| scheduled::estimated_proof_ready_height(network, *height))
         .collect::<Result<Vec<_>, _>>()?
         .into_iter()
         .max();
@@ -289,7 +289,7 @@ fn plan_proof_timing_for_spacing(
         trusted_height
     } else {
         let generated_ready_height =
-            super::migration::estimated_proof_ready_height(network, final_mined_height)?;
+            scheduled::estimated_proof_ready_height(network, final_mined_height)?;
         final_ready_height = Some(final_ready_height.map_or(generated_ready_height, |height| {
             height.max(generated_ready_height)
         }));
@@ -310,185 +310,6 @@ fn plan_proof_timing_for_spacing(
     ))
 }
 
-fn immediate_migration_plan_for_values(
-    network: WalletNetwork,
-    target_height: BlockHeight,
-    input_values: impl IntoIterator<Item = u64>,
-) -> Result<Option<OrchardMigrationImmediatePlan>, String> {
-    let positive_values = input_values
-        .into_iter()
-        .filter(|value| *value > 0)
-        .collect::<Vec<_>>();
-    if positive_values.is_empty() {
-        return Ok(None);
-    }
-    let total_input_zatoshi = positive_values.iter().try_fold(0u64, |total, value| {
-        total
-            .checked_add(*value)
-            .ok_or_else(|| "Immediate migration input overflow".to_string())
-    })?;
-    let fee_zatoshi = u64::from(
-        ConservativeZip317FeeRule::for_target(&network, BlockHeight::from(target_height))
-            .fee_required(
-                &network,
-                target_height,
-                std::iter::empty::<TransparentInputSize>(),
-                std::iter::empty::<usize>(),
-                0,
-                0,
-                positive_values.len().max(MIGRATION_ORCHARD_ACTION_COUNT),
-                1,
-            )
-            .map_err(|e| format!("Estimate Immediate migration fee failed: {e}"))?,
-    );
-    let Some(migrated_zatoshi) = total_input_zatoshi.checked_sub(fee_zatoshi) else {
-        return Ok(None);
-    };
-    if migrated_zatoshi < MIN_IRONWOOD_MIGRATION_OUTPUT_ZATOSHI {
-        return Ok(None);
-    }
-    Ok(Some(OrchardMigrationImmediatePlan {
-        total_input_zatoshi,
-        fee_zatoshi,
-        migrated_zatoshi,
-        input_note_count: u32::try_from(positive_values.len())
-            .map_err(|_| "Immediate migration note count exceeds u32".to_string())?,
-    }))
-}
-
-pub(crate) fn get_orchard_migration_immediate_plan(
-    db_path: &str,
-    network: WalletNetwork,
-    account_uuid: &str,
-) -> Result<Option<OrchardMigrationImmediatePlan>, String> {
-    let db = open_wallet_db_for_read(db_path, network)?;
-    let account_id = parse_account_uuid(account_uuid)?;
-    let (target_height, anchor_height) = db
-        .get_target_and_anchor_heights(super::migration::trusted_anchor_confirmations())
-        .map_err(|e| format!("Failed to read anchor height: {e}"))?
-        .ok_or("Wallet must sync before estimating Immediate migration")?;
-    Ok(
-        immediate_migration_batch(&db, network, account_id, target_height, anchor_height)?
-            .map(|(plan, _)| plan),
-    )
-}
-
-/// Review and construction select the same next batch. Never reserve later
-/// batches: each needs its own review and can resume after a partial move.
-fn immediate_migration_batch(
-    db: &WalletDatabase,
-    network: WalletNetwork,
-    account_id: AccountUuid,
-    target_height: TargetHeight,
-    anchor_height: BlockHeight,
-) -> Result<Option<(OrchardMigrationImmediatePlan, Vec<OrchardReceivedNote>)>, String> {
-    use crate::wallet::{
-        keys::HardwareSignerKind,
-        signer_capability::{require, SignerCapability},
-    };
-
-    let account = db
-        .get_account(account_id)
-        .map_err(|e| format!("Read migration account: {e}"))?
-        .ok_or("Account not found")?;
-    let signer = crate::wallet::keys::hardware_signer_kind(account.source());
-    require(signer, SignerCapability::IronwoodMigrationImmediate)?;
-    let limit = super::tx_limits::immediate_orchard_input_limit(
-        cfg!(any(target_os = "ios", target_os = "android")),
-        signer,
-    );
-    let target = BlockHeight::from(target_height);
-    let marginal_fee = crate::wallet::fees::marginal_fee(&network, target);
-    let mut candidates = select_spendable_orchard_v2_notes(db, account_id, anchor_height)?;
-    candidates.sort_by_key(|note| {
-        (
-            std::cmp::Reverse(note.note().value().inner()),
-            *note.internal_note_id(),
-        )
-    });
-    let mut notes = Vec::new();
-    for note in candidates {
-        // The minimum Orchard actions are already paid for. Replacing
-        // padding with a positive input adds value without raising the fee.
-        let incremental_fee = if notes.len() < MIGRATION_ORCHARD_ACTION_COUNT {
-            0
-        } else {
-            marginal_fee
-        };
-        if notes.len() == limit || note.note().value().inner() <= incremental_fee {
-            break;
-        }
-        // The historical snapshot can still contain reserved or pending spends.
-        if db
-            .get_spendable_note(
-                note.txid(),
-                ShieldedPool::Orchard,
-                note.output_index() as u32,
-                target_height,
-                LockFilter::Policy(&LockedInputPolicy::Exclude),
-            )
-            .map_err(|e| format!("Revalidate Immediate migration input: {e}"))?
-            .is_some()
-        {
-            notes.push(note);
-        }
-    }
-    while let Some(plan) = immediate_migration_plan_for_values(
-        network,
-        target,
-        notes.iter().map(|note| note.note().value().inner()),
-    )? {
-        if signer != Some(HardwareSignerKind::Vault)
-            || vault_migration_fits(network, target, &notes, plan.migrated_zatoshi)?
-        {
-            return Ok(Some((plan, notes)));
-        }
-        notes.pop();
-    }
-    Ok(None)
-}
-
-/// An external Orchard spend leaves a sealed output in the compact request.
-/// Change and padding use less space. Ask the same SDK policy as ordinary sends.
-fn vault_migration_fits(
-    network: WalletNetwork,
-    target: BlockHeight,
-    notes: &[OrchardReceivedNote],
-    migrated: u64,
-) -> Result<bool, String> {
-    use vault_core::spend::{CompactSignerView, SpendShape, VarintBytes};
-
-    let (network_id, branch, _) = vault_payment_limit(network, target)?;
-    let orchard_actions = notes.len().max(MIGRATION_ORCHARD_ACTION_COUNT);
-    let actions = orchard_actions + MIGRATION_IRONWOOD_ACTION_COUNT;
-    let sealed = notes
-        .iter()
-        .filter(|note| note.spending_key_scope() == zip32::Scope::External)
-        .count();
-    let amounts = notes
-        .iter()
-        .map(|note| note.note().value().inner())
-        .chain([migrated])
-        .chain(std::iter::repeat_n(0, 2 * actions - notes.len() - 1));
-    let shape = SpendShape {
-        orchard_actions,
-        ironwood_actions: MIGRATION_IRONWOOD_ACTION_COUNT,
-        required_signatures: notes.len(),
-        ..Default::default()
-    };
-    let view = CompactSignerView {
-        actions,
-        recoverable_outputs: actions - sealed,
-        signed_spends: shape.required_signatures,
-        spend_key_paths_cleared: true,
-        amounts: VarintBytes::of(amounts),
-        ..Default::default()
-    };
-    Ok(crate::wallet::vault::signing::policy::admits_one_payment(
-        network_id, branch, shape, view,
-    ))
-}
-
 fn dummy_orchard_merkle_path() -> Result<orchard::tree::MerklePath, String> {
     let zero = Option::<orchard::tree::MerkleHashOrchard>::from(
         orchard::tree::MerkleHashOrchard::from_bytes(&[0; 32]),
@@ -506,7 +327,7 @@ pub(super) fn migration_child_builder<P: consensus::Parameters>(
 ) -> Result<Builder<P, ()>, String> {
     let scheduled_height_u32: u32 = scheduled_height.into();
     let expiry_height =
-        super::migration::zip318_canonical_migration_expiry_height(&network, scheduled_height_u32)?;
+        scheduled::zip318_canonical_migration_expiry_height(&network, scheduled_height_u32)?;
 
     Ok(Builder::new(
         network,
@@ -547,7 +368,7 @@ fn create_orchard_to_ironwood_pczt_from_predicted_note(
     let internal_ovk = Some(orchard_fvk.to_ovk(orchard::keys::Scope::Internal));
     let memo = MemoBytes::empty();
     let (current_target_height, _) = db
-        .get_target_and_anchor_heights(super::migration::trusted_anchor_confirmations())
+        .get_target_and_anchor_heights(scheduled::trusted_anchor_confirmations())
         .map_err(|e| format!("Failed to read target height: {e}"))?
         .ok_or("Wallet must sync before preparing migration")?;
     let (target_height, scheduled_height) = initial_migration_schedule_heights(
@@ -608,7 +429,7 @@ fn create_orchard_to_ironwood_pczt_from_predicted_note(
     }
     let migrated_amount: Zatoshis = (selected_value - fee_amount)
         .ok_or_else(|| "Predicted migration amount underflow".to_string())?;
-    if !super::migration::is_zip318_canonical_denomination(u64::from(migrated_amount)) {
+    if !scheduled::is_zip318_canonical_denomination(u64::from(migrated_amount)) {
         return Err(
             "Predicted migration amount is not a ZIP 318 canonical denomination".to_string(),
         );
@@ -640,7 +461,7 @@ fn create_orchard_to_ironwood_pczt_from_predicted_note(
         scheduled_height,
         fee_zatoshi: u64::from(fee_amount),
         migrated_zatoshi: u64::from(migrated_amount),
-        selected_note: super::migration::PreparedOrchardNoteRef {
+        selected_note: scheduled::PreparedOrchardNoteRef {
             txid_hex: predicted.txid_hex.clone(),
             output_index: predicted.output_index,
             value_zatoshi: predicted.value_zatoshi,
@@ -834,7 +655,7 @@ fn create_deferred_orchard_to_ironwood_pczt_from_prepared_note(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    note_ref: &super::migration::PreparedOrchardNoteRef,
+    note_ref: &scheduled::PreparedOrchardNoteRef,
     migration_index: u32,
     schedule_block_offset: u32,
     persisted_schedule_origin_height: Option<u32>,
@@ -917,11 +738,11 @@ fn create_orchard_to_ironwood_pczt_from_note(
     network: WalletNetwork,
     account_uuid: &str,
     run_id: &str,
-    note_ref: &super::migration::PreparedOrchardNoteRef,
+    note_ref: &scheduled::PreparedOrchardNoteRef,
     migration_index: u32,
     schedule_block_offset: u32,
     recovery_schedule_origin_height: Option<u32>,
-    timing_policy: super::migration::MigrationTimingPolicy,
+    timing_policy: scheduled::MigrationTimingPolicy,
     allow_replacing_local_spend: bool,
 ) -> Result<Option<CreatedMigrationPczt>, String> {
     if note_ref.note_version != 2 {
@@ -945,7 +766,7 @@ fn create_orchard_to_ironwood_pczt_from_note(
     let memo = MemoBytes::empty();
 
     let (target_height, anchor_height) = db
-        .get_target_and_anchor_heights(super::migration::trusted_anchor_confirmations())
+        .get_target_and_anchor_heights(scheduled::trusted_anchor_confirmations())
         .map_err(|e| format!("Failed to read anchor height: {e}"))?
         .ok_or("Wallet must sync before migrating denominations")?;
 
@@ -1074,7 +895,7 @@ fn create_orchard_to_ironwood_pczt_from_note(
     }
     let migrated_amount: Zatoshis = (selected_value - fee_amount)
         .ok_or_else(|| "Exact-note migration amount underflow".to_string())?;
-    if !super::migration::is_zip318_canonical_denomination(u64::from(migrated_amount)) {
+    if !scheduled::is_zip318_canonical_denomination(u64::from(migrated_amount)) {
         return Err(
             "Exact-note migration amount is not a ZIP 318 canonical denomination".to_string(),
         );

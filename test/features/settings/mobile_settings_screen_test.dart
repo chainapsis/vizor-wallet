@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 
@@ -351,9 +352,9 @@ Widget _routedApp({
         ],
       ),
       GoRoute(
-        path: '/migration/fast/review',
-        builder: (_, _) => const MobileIronwoodMigrationFlowScreen(
-          step: MobileIronwoodMigrationStep.fastReview,
+        path: PoolCrossing.orchardToIronwood.reviewRoute,
+        builder: (_, _) => const MobilePoolMigrationReviewScreen(
+          crossing: PoolCrossing.orchardToIronwood,
         ),
       ),
       GoRoute(path: '/voting', builder: (_, _) => const Text('voting route')),

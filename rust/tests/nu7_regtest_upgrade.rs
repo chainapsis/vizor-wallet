@@ -2,7 +2,15 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rust_lib_zcash_wallet::api::{simple as simple_api, sync as sync_api, wallet as wallet_api};
+use rust_lib_zcash_wallet::{
+    api::{
+        pool_migration as pool_api, simple as simple_api, sync as sync_api, wallet as wallet_api,
+    },
+    wallet::network::WalletNetwork,
+};
+use voting_crypto_deps::rand::rngs::OsRng;
+use zcash_keys::keys::UnifiedSpendingKey;
+use zip32::{fingerprint::SeedFingerprint, AccountId};
 
 const NETWORK: &str = "regtest";
 const MIGRATION_MNEMONIC: &str = "winter shiver fetch refuse absurd mail pistol eight market lounge manual roast miracle ethics found child scare curve congress renew salute pig better used";
@@ -215,13 +223,16 @@ fn migration_and_sends_cross_nu7_activation() {
         );
         assert_eq!(part.expiry_height % NU7_EXPIRY_MODULUS, 0);
     }
-    let last_scheduled = second_parts
-        .iter()
-        .map(|part| part.scheduled_height)
-        .max()
-        .unwrap_or_default();
+    let mut last_scheduled = 0;
     let mut phase = second.status;
     while phase != "complete" {
+        // The first schedule is not final: the last part can end up later.
+        last_scheduled = run_parts(&migrator_db, &second_run_id)
+            .iter()
+            .map(|part| part.scheduled_height)
+            .max()
+            .unwrap_or_default()
+            .max(last_scheduled);
         assert!(
             latest_height() <= last_scheduled + SCHEDULE_SLACK_BLOCKS,
             "second run still {phase} at {}",
@@ -402,14 +413,9 @@ fn an_immediate_migration_is_held_at_the_upgrade_and_sent_after_it() {
     mine_to(nu7 - 12);
     sync(&early_db);
     let sent = migrate_immediately(&early_db, &early.account_uuid, MIGRATION_MNEMONIC)
-        .expect("an Immediate migration one block before the hold is sent");
+        .expect("an Immediate migration before the hold is sent");
     let txid = sent.txids.split(',').next().expect("immediate txid");
-    // ZIP 318 canonical expiry, past NU7: only the hold's lead keeps it minable.
-    let early_expiry = expiry_height(txid);
-    assert!(
-        early_expiry > nu7 && early_expiry % PRE_NU7_EXPIRY_MODULUS == 0,
-        "expiry {early_expiry}"
-    );
+    assert_eq!(expiry_height(txid), nu7 - 1, "it expires with its branch");
     mine(1);
     sync(&early_db);
     let migrated = balance(&early_db, &early.account_uuid);
@@ -419,6 +425,8 @@ fn an_immediate_migration_is_held_at_the_upgrade_and_sent_after_it() {
         describe(&migrated)
     );
 
+    // A send is held from three blocks before the last one that can mine it.
+    mine_to(nu7 - 3);
     sync(&late_db);
     let before = balance(&late_db, &late.account_uuid);
     assert!(before.orchard > 0, "{}", describe(&before));
@@ -447,6 +455,148 @@ fn an_immediate_migration_is_held_at_the_upgrade_and_sent_after_it() {
         "mined after NU7: {}",
         describe(&migrated)
     );
+}
+
+/// A Keystone account's Orchard notes exceed one signing request, so the move
+/// is two transactions, each proved here and signed from the request alone.
+#[test]
+#[ignore = "requires the Dockerized NU7 regtest stack (scripts/nu7-regtest)"]
+fn a_keystone_account_moves_every_note_in_two_signed_transactions() {
+    const NOTES: u64 = 30;
+    let (nu6_3, nu7) = activation_heights(IMMEDIATE_NU7_GAP);
+    simple_api::configure_regtest_ironwood_activation_height(nu6_3 as u32)
+        .expect("configure wallet NU6.3 activation");
+    simple_api::configure_regtest_nu7_activation_height(nu7 as u32)
+        .expect("configure wallet NU7 activation");
+    run_harness("up.sh", &[]);
+    run_harness("mine.sh", &["1"]);
+
+    let seed = bip0039::Mnemonic::<bip0039::English>::from_phrase(MIGRATION_MNEMONIC)
+        .expect("valid mnemonic")
+        .to_seed("");
+    let usk = UnifiedSpendingKey::from_seed(&WalletNetwork::Regtest, &seed, AccountId::ZERO)
+        .expect("derive the device key");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = path_string(&dir.path().join("zcash_wallet.db"));
+    let account = wallet_api::import_hardware_account(
+        db.clone(),
+        NETWORK.to_string(),
+        "Keystone".to_string(),
+        usk.to_unified_full_viewing_key()
+            .encode(&WalletNetwork::Regtest)
+            .expect("encode the viewing key"),
+        SeedFingerprint::from_seed(&seed)
+            .expect("fingerprint")
+            .to_bytes()
+            .to_vec(),
+        0,
+        Some(latest_height()),
+        "keystone".to_string(),
+        None,
+    )
+    .expect("import the Keystone account");
+
+    run_harness("fund.sh", &[&account.unified_address, &NOTES.to_string()]);
+    mine(COINBASE_MATURITY + 10);
+    mine_to(nu7 + 1);
+    sync(&db);
+    let before = balance(&db, &account.account_uuid);
+
+    let plan = orchard_plan(&db, &account.account_uuid).expect("plan the migration");
+    assert_eq!(
+        plan.iter()
+            .map(|batch| batch.note_count)
+            .collect::<Vec<_>>(),
+        [28, 2]
+    );
+    for (index, batch) in plan.iter().enumerate() {
+        let flow = format!("keystone-{index}");
+        let proposal = propose_orchard_batch(&db, &account.account_uuid, &flow, batch)
+            .expect("propose the batch");
+        let pczt = sync_api::create_pczt_from_proposal(
+            db.clone(),
+            lightwalletd_url(),
+            NETWORK.to_string(),
+            proposal.proposal_id,
+            flow.clone(),
+        )
+        .map_err(|e| e.message)
+        .expect("create the PCZT");
+        let request = sync_api::prepare_pczt_for_keystone_batch(pczt.clone())
+            .map_err(|e| e.message)
+            .expect("prepare the signing request");
+        let signatures = sign_like_keystone(&request.redacted_pczt, usk.orchard());
+        assert_eq!(signatures.len(), request.expected_signature_count as usize);
+        let proved = sync_api::add_proofs_to_pczt(pczt, None, None).expect("prove");
+        let sent = tokio::runtime::Runtime::new()
+            .expect("runtime")
+            .block_on(
+                sync_api::store_and_broadcast_pczts_with_keystone_signatures_for_proposal(
+                    db.clone(),
+                    lightwalletd_url(),
+                    NETWORK.to_string(),
+                    proposal.proposal_id,
+                    flow,
+                    vec![proved],
+                    vec![compact_signatures(&signatures)],
+                    None,
+                    None,
+                ),
+            )
+            .map_err(|e| e.message)
+            .expect("broadcast the signed batch");
+        assert_eq!(sent.status, "broadcasted", "{:?}", sent.message);
+    }
+    mine(10);
+    sync(&db);
+    let after = balance(&db, &account.account_uuid);
+    assert_eq!(orchard_total(&after), 0, "{}", describe(&after));
+    let fees: u64 = plan.iter().map(|batch| batch.fee_zatoshi).sum();
+    assert_eq!(
+        after.ironwood,
+        before.orchard - fees,
+        "{}",
+        describe(&after)
+    );
+}
+
+/// The spend signatures a Keystone returns for `request`, which names no keys.
+fn sign_like_keystone(
+    request: &[u8],
+    key: &orchard::keys::SpendingKey,
+) -> Vec<pczt::roles::signer::SpendAuthSignature> {
+    use pczt::roles::{low_level_signer, signer};
+
+    let request = pczt::Pczt::parse(request).expect("parse the signing request");
+    let sighash = signer::Signer::new(request.clone())
+        .expect("read the request")
+        .shielded_sighash();
+    let key = orchard::keys::SpendAuthorizingKey::from(key);
+    let signed = low_level_signer::Signer::new(request)
+        .sign_orchard_with(|_, bundle, _| {
+            for action in bundle.actions_mut() {
+                // Padding spends carry no randomizer and stay unsigned.
+                let _ = action.sign(sighash, &key, OsRng);
+            }
+            Ok::<_, low_level_signer::OrchardParseError>(())
+        })
+        .expect("sign the request")
+        .finish();
+    signer::extract_orchard_spend_auth_signatures(&signed)
+}
+
+/// The form the app hands compact signatures back in.
+fn compact_signatures(signatures: &[pczt::roles::signer::SpendAuthSignature]) -> Vec<u8> {
+    let mut blob = (signatures.len() as u32).to_le_bytes().to_vec();
+    for signature in signatures {
+        blob.push(match signature.value_pool() {
+            orchard::ValuePool::Orchard => 0,
+            orchard::ValuePool::Ironwood => 1,
+        });
+        blob.extend_from_slice(&(signature.action_index() as u32).to_le_bytes());
+        blob.extend_from_slice(signature.signature());
+    }
+    blob
 }
 
 /// An Immediate migration the network never mines before NU7 cannot be mined
@@ -482,7 +632,7 @@ fn a_missed_immediate_migration_returns_its_inputs_after_the_upgrade() {
     let funded = orchard_total(&balance(&migrator_db, &migrator.account_uuid));
 
     let sent = migrate_immediately(&migrator_db, &migrator.account_uuid, MIGRATION_MNEMONIC)
-        .expect("an Immediate migration one block before the hold is sent");
+        .expect("an Immediate migration before the hold is sent");
     let txid = sent
         .txids
         .split(',')
@@ -520,28 +670,57 @@ fn a_missed_immediate_migration_returns_its_inputs_after_the_upgrade() {
     );
 }
 
+const ORCHARD_CROSSING: &str = "orchard_to_ironwood";
+
+fn orchard_plan(
+    db_path: &str,
+    account_uuid: &str,
+) -> Result<Vec<pool_api::PoolMigrationBatch>, String> {
+    pool_api::get_pool_migration_plan(
+        db_path.to_string(),
+        NETWORK.to_string(),
+        account_uuid.to_string(),
+        ORCHARD_CROSSING.to_string(),
+    )
+}
+
+fn propose_orchard_batch(
+    db_path: &str,
+    account_uuid: &str,
+    send_flow: &str,
+    batch: &pool_api::PoolMigrationBatch,
+) -> Result<pool_api::PoolMigrationBatchProposal, String> {
+    pool_api::propose_pool_migration_batch(
+        db_path.to_string(),
+        NETWORK.to_string(),
+        account_uuid.to_string(),
+        ORCHARD_CROSSING.to_string(),
+        send_flow.to_string(),
+        batch.input_zatoshi,
+        batch.fee_zatoshi,
+    )
+}
+
 fn migrate_immediately(
     db_path: &str,
     account_uuid: &str,
     mnemonic: &str,
-) -> Result<sync_api::IronwoodMigrationResult, String> {
-    let plan = sync_api::get_orchard_migration_immediate_plan(
-        db_path.to_string(),
-        NETWORK.to_string(),
-        account_uuid.to_string(),
-    )?
-    .ok_or_else(|| "no Immediate plan".to_string())?;
-    sync_api::migrate_orchard_to_ironwood_immediately(
+) -> Result<sync_api::ExecuteProposalResult, String> {
+    const SEND_FLOW: &str = "nu7-immediate";
+    let [batch] = &orchard_plan(db_path, account_uuid)?[..] else {
+        return Err("one transaction expected".to_string());
+    };
+    let proposal = propose_orchard_batch(db_path, account_uuid, SEND_FLOW, batch)?;
+    sync_api::execute_proposal(
         db_path.to_string(),
         lightwalletd_url(),
-        NETWORK.to_string(),
-        account_uuid.to_string(),
+        proposal.proposal_id,
+        SEND_FLOW.to_string(),
         mnemonic.as_bytes().to_vec(),
-        plan.total_input_zatoshi,
-        plan.fee_zatoshi,
-        plan.migrated_zatoshi,
-        plan.input_note_count,
+        None,
+        None,
     )
+    .map_err(|e| e.message)
 }
 
 fn describe(balance: &sync_api::WalletBalance) -> String {

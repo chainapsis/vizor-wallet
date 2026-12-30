@@ -58,7 +58,6 @@ import 'src/features/activity/screens/swap_activity_detail_screen.dart';
 import 'src/features/accounts/screens/accounts_screen.dart';
 import 'src/features/address_book/screens/address_book_screen.dart';
 import 'src/features/home/screens/home_screen.dart';
-import 'src/features/migration/widgets/optional_orchard_migration.dart';
 import 'src/features/migration/services/ironwood_migration_background_credential_store.dart';
 import 'src/features/donation/donation_config.dart';
 import 'src/features/donation/screens/donation_screen.dart';
@@ -1701,36 +1700,16 @@ List<RouteBase> _desktopRoutes(Ref ref) => [
       step: IronwoodMigrationFlowStep.review,
     ),
   ),
-  GoRoute(
-    path: '/migration/immediate/review',
-    builder: (_, _) => const IronwoodMigrationFlowScreen(
-      step: IronwoodMigrationFlowStep.immediateReview,
-    ),
-  ),
-  GoRoute(
-    path: '/migration/immediate/keystone/sign',
-    redirect: (_, state) =>
-        OrchardSettingsEntry.signingPlan(state.extra) != null
-        ? null
-        : '/migration/immediate/review',
-    builder: (_, state) => IronwoodMigrationKeystoneImmediateSignScreen(
-      approvedPlan: OrchardSettingsEntry.signingPlan(state.extra)!,
-    ),
-  ),
-  GoRoute(
-    path: '/migration/fast/review',
-    redirect: (_, _) => '/migration/immediate/review',
-  ),
-  for (final crossing in PoolCrossing.values) ...[
+  for (final crossing in PoolCrossing.introduced)
     GoRoute(
       path: crossing.introRoute,
       builder: (_, _) => PoolMigrationIntroScreen(crossing: crossing),
     ),
+  for (final crossing in PoolCrossing.values)
     GoRoute(
       path: crossing.reviewRoute,
       builder: (_, _) => PoolMigrationReviewScreen(crossing: crossing),
     ),
-  ],
   GoRoute(
     path: '/migration/private/status',
     builder: (_, _) => const IronwoodMigrationPrivateStatusScreen(),

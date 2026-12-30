@@ -18,12 +18,14 @@ use crate::wallet::network::WalletNetwork;
 use crate::wallet::sync_engine::enhancement::{status, EnhancementPolicy};
 use crate::wallet::sync_engine::{SyncError, TransparentLookupGate};
 use crate::wallet::transaction_data::TransactionObservation;
+use tonic::transport::Channel;
 use zakura_pir_client::status::policy::{
     DisabledSource, StatusError, StatusMode, StatusReader, StatusRequest,
 };
 use zcash_client_backend::data_api::status::{
     PublicTransactionStatusRequest, TransactionStatusRead, TransactionStatusWork,
 };
+use zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient;
 use zcash_primitives::transaction::TxId;
 use zcash_protocol::consensus::{NetworkUpgrade, Parameters};
 
@@ -119,6 +121,42 @@ fn lightwalletd_runtime() -> Result<tokio::runtime::Runtime, String> {
         .map_err(|error| format!("Create lightwalletd runtime: {error}"))
 }
 
+/// The connection of one native request. While the app is open it follows the
+/// route the user chose, over a Tor circuit of its own or not at all. A
+/// background pass has no Tor client to use, so it is pinned direct.
+async fn open_native_lwd_transport(
+    lightwalletd_url: &str,
+    follow_app_route: bool,
+) -> Result<Channel, SyncError> {
+    if follow_app_route {
+        ensure_app_route_is_up()?;
+        crate::wallet::sync_engine::open_isolated_lwd_transport(lightwalletd_url).await
+    } else {
+        crate::wallet::sync_engine::open_background_direct_lwd_transport(lightwalletd_url).await
+    }
+}
+
+/// Refuses a request while Tor is still starting. An outbox run holds up
+/// account changes until it ends, so it leaves the wait to its next run.
+fn ensure_app_route_is_up() -> Result<(), SyncError> {
+    crate::network_privacy::try_tor_client_for_route(true)
+        .map(|_| ())
+        .map_err(|blocked| SyncError::net(blocked.to_string()))
+}
+
+/// [`open_native_lwd_transport`] as a client.
+async fn open_native_lwd_client(
+    lightwalletd_url: &str,
+    follow_app_route: bool,
+) -> Result<CompactTxStreamerClient<Channel>, SyncError> {
+    if follow_app_route {
+        ensure_app_route_is_up()?;
+        crate::wallet::sync_engine::open_isolated_lwd_channel(lightwalletd_url).await
+    } else {
+        crate::wallet::sync_engine::open_background_direct_lwd_channel(lightwalletd_url).await
+    }
+}
+
 const LIGHTWALLETD_RESULT_CANCELLED: i32 = 3;
 /// No observation was made and none was sent; a later attempt may conclude.
 const STATUS_RESULT_INCONCLUSIVE: i32 = 4;
@@ -194,6 +232,7 @@ where
 #[no_mangle]
 pub extern "C" fn zcash_lightwalletd_latest_block_height(
     lightwalletd_url: *const c_char,
+    follow_app_route: bool,
     output: *mut u64,
     cancellation: *const CLightwalletdCancellation,
 ) -> i32 {
@@ -215,10 +254,7 @@ pub extern "C" fn zcash_lightwalletd_latest_block_height(
         match runtime.block_on(await_lightwalletd_request_or_cancellation(
             cancellation,
             async {
-                let mut client = crate::wallet::sync_engine::open_background_direct_lwd_channel(
-                    lightwalletd_url,
-                )
-                .await?;
+                let mut client = open_native_lwd_client(lightwalletd_url, follow_app_route).await?;
                 crate::wallet::sync_engine::get_latest_block(&mut client).await
             },
         )) {
@@ -262,6 +298,7 @@ pub extern "C" fn zcash_lightwalletd_latest_block_height(
 #[no_mangle]
 pub extern "C" fn zcash_lightwalletd_observe_transaction(
     lightwalletd_url: *const c_char,
+    follow_app_route: bool,
     db_path: *const c_char,
     network: *const c_char,
     private_preference: bool,
@@ -294,6 +331,7 @@ pub extern "C" fn zcash_lightwalletd_observe_transaction(
         );
         observe_public_transaction(
             lightwalletd_url,
+            follow_app_route,
             db_path,
             network,
             EnhancementPolicy::for_preference(network, private_preference),
@@ -314,8 +352,10 @@ pub extern "C" fn zcash_lightwalletd_observe_transaction(
 
 /// [`zcash_lightwalletd_observe_transaction`] under an explicit `policy`, so
 /// tests can select a transparent mode the preference would not.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn observe_public_transaction(
     lightwalletd_url: &str,
+    follow_app_route: bool,
     db_path: &str,
     network: WalletNetwork,
     policy: EnhancementPolicy,
@@ -341,12 +381,10 @@ pub(crate) fn observe_public_transaction(
     let observed = runtime.block_on(await_lightwalletd_request_or_cancellation(
         cancellation,
         async {
-            let transport = crate::wallet::sync_engine::open_background_direct_lwd_transport(
-                lightwalletd_url,
-            )
-            .await
-            .map_err(|_| StatusError::Unavailable)?;
-            let client = zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient::new(transport.clone());
+            let transport = open_native_lwd_transport(lightwalletd_url, follow_app_route)
+                .await
+                .map_err(|_| StatusError::Unavailable)?;
+            let client = CompactTxStreamerClient::new(transport.clone());
             let public_source = status::lightwalletd_source(
                 client,
                 gate.clone().with_transport(transport),
@@ -446,6 +484,7 @@ mod test_hooks {
 #[no_mangle]
 pub extern "C" fn zcash_lightwalletd_send_transaction(
     lightwalletd_url: *const c_char,
+    follow_app_route: bool,
     raw_transaction: *const u8,
     raw_transaction_len: usize,
     response_error_code: *mut i32,
@@ -479,11 +518,9 @@ pub extern "C" fn zcash_lightwalletd_send_transaction(
         match runtime.block_on(await_lightwalletd_request_or_cancellation(
             cancellation,
             async {
-                let mut client = crate::wallet::sync_engine::open_background_direct_lwd_channel(
-                    lightwalletd_url,
-                )
-                .await
-                .map_err(|error| error.to_string())?;
+                let mut client = open_native_lwd_client(lightwalletd_url, follow_app_route)
+                    .await
+                    .map_err(|error| error.to_string())?;
                 crate::wallet::sync_engine::send_transaction_with_status(
                     &mut client,
                     &raw_transaction,
@@ -822,6 +859,118 @@ pub extern "C" fn zcash_inspect_migration_proof_readiness(
 mod tests {
     use super::*;
 
+    /// The client is started on the app's runtime and used from the one a native
+    /// call builds for itself.
+    #[test]
+    #[ignore = "talks to the live Tor network and a public server"]
+    fn a_native_call_reaches_the_server_over_tor() {
+        let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+        let directory = tempfile::tempdir().unwrap();
+        let app = tokio::runtime::Runtime::new().unwrap();
+        let status = app
+            .block_on(crate::network_privacy::enable_tor(directory.path()))
+            .unwrap();
+        assert_eq!(status, crate::network_privacy::NetworkPrivacyStatus::Ready);
+
+        let url = std::ffi::CString::new("https://zec.rocks:443").unwrap();
+        for _ in 0..2 {
+            let mut height = 0;
+            let started = std::time::Instant::now();
+            let code = zcash_lightwalletd_latest_block_height(
+                url.as_ptr(),
+                true,
+                &mut height,
+                std::ptr::null(),
+            );
+            println!("height {height} in {:?}", started.elapsed());
+            assert_eq!(code, 0);
+            assert!(height > 3_543_405);
+        }
+    }
+
+    #[test]
+    fn requests_of_the_open_app_never_leave_tor_for_a_direct_connection() {
+        let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+        crate::network_privacy::begin_tor_enable();
+        native_requests_stay_on_the_route();
+        crate::network_privacy::fail_tor_enable();
+        native_requests_stay_on_the_route();
+    }
+
+    /// Tor is on but not up. A request of the open app must not go out or wait,
+    /// and one of a background pass still connects directly.
+    fn native_requests_stay_on_the_route() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let connected = || {
+            let mut connections = 0;
+            while listener.accept().is_ok() {
+                connections += 1;
+            }
+            connections > 0
+        };
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let url_c = std::ffi::CString::new(url.clone()).unwrap();
+        // Nothing answers, so a direct request ends when it is cancelled.
+        let cancelled_soon = |request: &dyn Fn(*const CLightwalletdCancellation) -> i32| {
+            let token = zcash_lightwalletd_cancellation_create();
+            let code = std::thread::scope(|scope| {
+                let address = token as usize;
+                scope.spawn(move || {
+                    std::thread::sleep(Duration::from_millis(500));
+                    zcash_lightwalletd_cancellation_cancel(
+                        address as *mut CLightwalletdCancellation,
+                    );
+                });
+                request(token)
+            });
+            zcash_lightwalletd_cancellation_destroy(token);
+            code
+        };
+        for follow_app_route in [true, false] {
+            let refused = if follow_app_route {
+                1
+            } else {
+                LIGHTWALLETD_RESULT_CANCELLED
+            };
+            let code = cancelled_soon(&|token| {
+                let mut height = 0;
+                zcash_lightwalletd_latest_block_height(
+                    url_c.as_ptr(),
+                    follow_app_route,
+                    &mut height,
+                    token,
+                )
+            });
+            assert_eq!((code, connected()), (refused, !follow_app_route), "tip");
+            let code = cancelled_soon(&|token| {
+                let (raw, mut error_code, mut message) = ([1u8; 8], 0, [0; 256]);
+                zcash_lightwalletd_send_transaction(
+                    url_c.as_ptr(),
+                    follow_app_route,
+                    raw.as_ptr(),
+                    raw.len(),
+                    &mut error_code,
+                    message.as_mut_ptr(),
+                    message.len(),
+                    token,
+                )
+            });
+            assert_eq!((code, connected()), (refused, !follow_app_route), "send");
+            let opened = lightwalletd_runtime().unwrap().block_on(async {
+                tokio::time::timeout(
+                    Duration::from_millis(500),
+                    open_native_lwd_transport(&url, follow_app_route),
+                )
+                .await
+            });
+            assert_eq!(connected(), !follow_app_route, "lookup");
+            if follow_app_route {
+                assert!(matches!(opened, Ok(Err(_))));
+            }
+        }
+    }
+
     #[test]
     fn nu7_activation_height_reads_the_network_schedule() {
         let main = std::ffi::CString::new("main").unwrap();
@@ -1038,6 +1187,7 @@ mod tests {
             let mut output = UNTOUCHED;
             let code = zcash_lightwalletd_observe_transaction(
                 url.as_ptr(),
+                false,
                 db_path
                     .as_ref()
                     .map_or(std::ptr::null(), |path| path.as_ptr()),
@@ -1092,6 +1242,7 @@ mod tests {
                     let mut output = UNTOUCHED;
                     let code = observe_public_transaction(
                         &url,
+                        false,
                         &main_path,
                         WalletNetwork::Main,
                         EnhancementPolicy::for_preference(WalletNetwork::Main, true),

@@ -15,10 +15,7 @@
 use super::{verify, *};
 use crate::api::{
     sync as api,
-    vault_send::{
-        prepare_vault_immediate_migration, prepare_vault_payment, retained_test_request,
-        VaultPayment,
-    },
+    vault_send::{prepare_vault_payment, retained_test_request, VaultPayment},
 };
 use crate::wallet::sync::bonsai::vault::public_funding;
 use crate::wallet::sync_engine::test_lwd::CapturingLwd;
@@ -656,16 +653,23 @@ both!(send_to_tex, send_tex);
 
 /// The wallet reserves Sapling for a move to its own Ironwood receiver.
 async fn migrate_sapling(chain: Chain) {
+    migrate_pool(chain, Pool::Sapling, "sapling_to_ironwood").await;
+}
+
+async fn migration(chain: Chain) {
+    migrate_pool(chain, Pool::Orchard, "orchard_to_ironwood").await;
+}
+
+async fn migrate_pool(chain: Chain, pool: Pool, crossing: &str) {
     use crate::api::pool_migration::{get_pool_migration_plan, propose_pool_migration_batch};
     ordinary(
         // The v1 peer pins the owned Ironwood destination for either source pool.
         "migration",
         chain,
-        Pool::Sapling,
+        pool,
         &[1_000_000],
-        true,
+        crossing == "sapling_to_ironwood",
         |w| {
-            let crossing = "sapling_to_ironwood";
             let plan = get_pool_migration_plan(
                 w.path.clone(),
                 chain.name.into(),
@@ -774,50 +778,6 @@ async fn shield(chain: Chain) {
 }
 both!(transparent_shielding, shield);
 
-/// Immediate Ironwood migration of Orchard-pool notes.
-async fn migration(chain: Chain) {
-    let _scope = chain.enter();
-    let mut peer = Peer::new(&format!("migration@{}", chain.name));
-    let w = Wallet::connect(&mut peer, chain, ordinary_birthday(chain));
-    let tip = fund_notes(&w, Pool::Orchard, &[1_000_000], chain.ordinary);
-    let server = CapturingLwd::start_for_broadcast_on(chain.n, u64::from(tip)).await;
-    let plan = api::get_orchard_migration_immediate_plan(
-        w.path.clone(),
-        chain.name.into(),
-        w.uuid.clone(),
-    )
-    .unwrap()
-    .expect("an Immediate plan");
-    let payment = prepare_vault_immediate_migration(
-        w.path.clone(),
-        chain.name.into(),
-        w.uuid.clone(),
-        plan.total_input_zatoshi,
-        plan.fee_zatoshi,
-        plan.migrated_zatoshi,
-        plan.input_note_count,
-        VaultRequestQrProfile::Mobile,
-    )
-    .unwrap();
-    sign(&mut peer, &payment);
-    peer.close();
-    // The app waits for proofs outside the account's operation queue.
-    crate::wallet::sync::vault_send::proofs_ready(&payment.migration_request_id().unwrap()).await;
-    let result = payment
-        .complete_migration(server.url.clone())
-        .await
-        .unwrap();
-    // The Immediate path reports a sent migration as broadcasting until mined.
-    assert_eq!(result.status, "broadcasting", "{:?}", result.message);
-    assert_eq!(result.migrated_zatoshi, plan.migrated_zatoshi);
-    let txids: Vec<String> = result.txids.split(',').map(str::to_owned).collect();
-    verify::all_sent(&server.sent_transactions(), &txids, None);
-    assert_eq!(server.count("/SendTransaction"), 1);
-    assert!(payment
-        .complete_migration(server.url.clone())
-        .await
-        .is_err());
-}
 both!(immediate_migration, migration);
 
 /// Feature 7: Ironwood to the account's own Quantum-Safe key.

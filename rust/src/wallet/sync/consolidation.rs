@@ -647,9 +647,13 @@ fn query_authoritative_consolidation_notes(
         .map_err(|e| format!("Read wallet heights for note consolidation: {e}"))?
         .ok_or("Wallet must sync before checking note consolidation")?;
     let canonical_uuid = account_id.expose_uuid().to_string();
-    let migration_locks = super::migration::locked_migration_note_refs(db_path, &canonical_uuid)?;
-    let orchard_reserved =
-        super::migration::migration_reserves_orchard_inputs(db_path, &canonical_uuid, network)?;
+    let migration_locks =
+        super::pool_migration::scheduled::locked_migration_note_refs(db_path, &canonical_uuid)?;
+    let orchard_reserved = super::pool_migration::scheduled::migration_reserves_orchard_inputs(
+        db_path,
+        &canonical_uuid,
+        network,
+    )?;
     let pools = consolidation_spend_pools(orchard_reserved);
     let reserved_set = BTreeSet::new();
     let reserved_db = ReservedInputSource {
@@ -3253,7 +3257,7 @@ mod tests {
 
         #[test]
         fn preparation_stops_if_a_migration_starts_or_scan_falls_behind() {
-            use crate::wallet::sync::migration::{
+            use crate::wallet::sync::pool_migration::scheduled::{
                 create_or_resume_private_migration_draft, planned_transfer_schedule, PreparationTimingPolicy,
             };
             use zcash_client_backend::data_api::WalletWrite;
@@ -3279,6 +3283,65 @@ mod tests {
                 ).err().unwrap();
                 assert_eq!(error, nu9_preparation::CHANGED);
             }
+        }
+
+        #[test]
+        fn nu9_preparation_and_immediate_migration_respect_each_others_orchard_locks() {
+            use crate::wallet::sync::{
+                pczt::discard_proposal,
+                pool_migration::{
+                    one_step::{
+                        get_pool_migration_plan, propose_pool_migration_batch, PLAN_CHANGED,
+                    },
+                    PoolCrossing::OrchardToIronwood,
+                },
+            };
+
+            let network = activate_nu8();
+            let (_dir, path, account, _, _) =
+                seed_regtest_wallet(&[1_000_000; 21], &[], Some(HardwareSignerKind::Ledger));
+            let plan =
+                || get_pool_migration_plan(&path, network, &account, OrchardToIronwood).unwrap();
+            let reviewed = plan();
+            let [batch] = reviewed.as_slice() else {
+                panic!("expected one migration batch")
+            };
+            let migrate = || {
+                propose_pool_migration_batch(
+                    &path,
+                    network,
+                    &account,
+                    OrchardToIronwood,
+                    "move",
+                    batch.input_zatoshi,
+                    batch.fee_zatoshi,
+                )
+            };
+            let quote = || get_nu9_preparation_status(&path, network, &account).unwrap();
+            let (status, approvals) = quote().unwrap();
+            let consolidate = || {
+                propose_consolidation_batch_at_live_tip(
+                    &path,
+                    network,
+                    &account,
+                    "prepare",
+                    0,
+                    Some(status.target_notes_max),
+                    Some(&approvals),
+                    Some(regtest_network(15)),
+                )
+            };
+
+            // Both reviews started before either flow reserved the notes.
+            let migration = migrate().unwrap();
+            assert!(quote().is_none());
+            assert_eq!(consolidate().err().unwrap(), nu9_preparation::CHANGED);
+            discard_proposal(migration.proposal_id, "move").unwrap();
+
+            let preparation = consolidate().unwrap();
+            assert_eq!(migrate().err().unwrap(), PLAN_CHANGED);
+            discard_proposal(preparation.proposal_id, "prepare").unwrap();
+            assert_eq!(plan(), reviewed);
         }
 
         #[test]

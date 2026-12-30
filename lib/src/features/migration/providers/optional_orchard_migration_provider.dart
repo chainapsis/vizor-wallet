@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../services/ironwood_migration_service.dart';
+import '../models/pool_crossing.dart';
+import '../services/pool_migration_service.dart';
 import 'ironwood_migration_announcement_provider.dart';
 
 typedef OptionalOrchardMigration = ({
@@ -40,12 +41,9 @@ final optionalOrchardMigrationProvider =
       if (status.phase == kIronwoodMigrationCompletePhase &&
           status.targetValuesZatoshi.isNotEmpty) {
         final plan = await ref
-            .watch(ironwoodMigrationServiceProvider)
-            .immediatePlan(
-              network: account.network,
-              accountUuid: account.accountUuid,
-            );
-        if (plan == null) return null;
+            .watch(poolMigrationServiceProvider)
+            .readPlan(account.accountUuid, PoolCrossing.orchardToIronwood);
+        if (plan.batches.isEmpty) return null;
       } else if (status.phase != kIronwoodMigrationReadyImmediatePhase) {
         return null;
       }

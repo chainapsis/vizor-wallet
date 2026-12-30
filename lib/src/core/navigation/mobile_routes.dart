@@ -25,7 +25,6 @@ import '../../features/home/widgets/mobile/shield/mobile_shield_backdrop.dart';
 import '../../features/keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../features/keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
 import 'external_action_guard_hold.dart';
-import '../../features/migration/widgets/optional_orchard_migration.dart';
 import '../../features/migration/models/pool_crossing.dart';
 import '../../features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
 import '../../features/migration/models/mobile_ironwood_migration_status_entry.dart';
@@ -33,7 +32,6 @@ import '../../features/migration/screens/ironwood_migration_flow_screen.dart'
     show
         MobileIronwoodMigrationKeystoneCombinedSignEntry,
         MobileIronwoodMigrationKeystoneCombinedSignScreen,
-        MobileIronwoodMigrationKeystoneImmediateSignScreen,
         MobileIronwoodMigrationKeystoneBatchSignScreen,
         MobileIronwoodMigrationKeystoneDenominationSignEntry,
         MobileIronwoodMigrationKeystoneDenominationSignScreen;
@@ -772,7 +770,7 @@ List<RouteBase> _walletRoutes() {
         key: state.pageKey,
         child: MobileIronwoodMigrationFlowScreen(
           step: MobileIronwoodMigrationStep.notifications,
-          previewPrivatePlan: switch (state.extra) {
+          approvedPlan: switch (state.extra) {
             rust_sync.OrchardMigrationPrivatePlan plan => plan,
             _ => null,
           },
@@ -802,7 +800,7 @@ List<RouteBase> _walletRoutes() {
         child: const MobileIronwoodMigrationCompleteScreen(),
       ),
     ),
-    for (final crossing in PoolCrossing.values) ...[
+    for (final crossing in PoolCrossing.introduced)
       GoRoute(
         path: crossing.introRoute,
         pageBuilder: (context, state) => _mobilePage(
@@ -810,6 +808,7 @@ List<RouteBase> _walletRoutes() {
           child: MobilePoolMigrationIntroScreen(crossing: crossing),
         ),
       ),
+    for (final crossing in PoolCrossing.values)
       GoRoute(
         path: crossing.reviewRoute,
         pageBuilder: (context, state) => _mobilePage(
@@ -817,7 +816,6 @@ List<RouteBase> _walletRoutes() {
           child: MobilePoolMigrationReviewScreen(crossing: crossing),
         ),
       ),
-    ],
     GoRoute(
       path: '/migration/private/status',
       pageBuilder: (context, state) {
@@ -899,30 +897,6 @@ List<RouteBase> _walletRoutes() {
       ),
     ),
     GoRoute(
-      path: '/migration/immediate/keystone/sign',
-      redirect: (_, state) =>
-          OrchardSettingsEntry.signingPlan(state.extra) != null
-          ? null
-          : '/migration/fast/review',
-      pageBuilder: (context, state) => _mobilePage(
-        key: state.pageKey,
-        child: MobileIronwoodMigrationKeystoneImmediateSignScreen(
-          approvedPlan: OrchardSettingsEntry.signingPlan(state.extra)!,
-        ),
-      ),
-    ),
-    // Immediate migration skips notification setup and opens its review
-    // directly from the production option picker.
-    GoRoute(
-      path: '/migration/fast/review',
-      pageBuilder: (context, state) => _mobilePage(
-        key: state.pageKey,
-        child: const MobileIronwoodMigrationFlowScreen(
-          step: MobileIronwoodMigrationStep.fastReview,
-        ),
-      ),
-    ),
-    GoRoute(
       path: '/about',
       pageBuilder: (context, state) =>
           _mobilePage(key: state.pageKey, child: const MobileAboutScreen()),
@@ -957,7 +931,9 @@ MobilePage<dynamic> _mobilePage({
 String? _redirectUnsupportedPrivateMigration(
   BuildContext context,
   GoRouterState state,
-) => supportsPrivateMobileIronwoodMigration() ? null : '/migration/fast/review';
+) => supportsPrivateMobileIronwoodMigration()
+    ? null
+    : PoolCrossing.orchardToIronwood.reviewRoute;
 
 class _MobileTab {
   const _MobileTab({

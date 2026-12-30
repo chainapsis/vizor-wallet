@@ -3,18 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/formatting/zec_amount.dart';
-import '../../../core/layout/app_form_factor.dart';
 import '../../../core/privacy/privacy_mask.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/privacy_mode_provider.dart';
-import '../../../rust/api/sync.dart' as rust_sync;
+import '../models/pool_crossing.dart';
 import '../providers/ironwood_migration_announcement_provider.dart';
 import '../providers/optional_orchard_migration_provider.dart';
-
-typedef OptionalOrchardSigningEntry = ({
-  IronwoodMigrationStatusRequest account,
-  rust_sync.OrchardMigrationImmediatePlan plan,
-});
+import '../services/pool_migration_service.dart';
 
 /// Pin the account in navigation state, never in the URL. Do not pass a plan
 /// from Settings: the review must read and approve a fresh batch.
@@ -39,42 +34,30 @@ class OrchardSettingsEntry {
   }
 
   void open(BuildContext context) {
-    context.push(
-      kAppFormFactor == AppFormFactor.mobile
-          ? '/migration/fast/review'
-          : '/migration/immediate/review',
-      extra: account,
-    );
+    context.push(PoolCrossing.orchardToIronwood.reviewRoute, extra: account);
   }
 
   static IronwoodMigrationStatusRequest? reviewAccount(BuildContext context) {
     if (GoRouter.maybeOf(context) == null) return null;
     final extra = GoRouterState.of(context).extra;
-    return switch (extra) {
-      IronwoodMigrationStatusRequest account => account,
-      OptionalOrchardSigningEntry entry => entry.account,
-      _ => null,
-    };
+    return extra is IronwoodMigrationStatusRequest ? extra : null;
   }
 
-  static rust_sync.OrchardMigrationImmediatePlan? signingPlan(Object? extra) =>
-      switch (extra) {
-        rust_sync.OrchardMigrationImmediatePlan plan => plan,
-        OptionalOrchardSigningEntry entry => entry.plan,
-        _ => null,
-      };
-
   // Keep loading and error states distinct from a confirmed missing plan.
-  static AsyncValue<T?> reviewPlan<T>(
+  static AsyncValue<PoolMigrationPlan?> reviewPlan(
     WidgetRef ref,
     IronwoodMigrationStatusRequest? origin,
-    AsyncValue<T?> plan,
+    AsyncValue<PoolMigrationPlan> plan,
   ) {
     if (origin == null) return plan;
     final offer = ref.watch(optionalOrchardMigrationProvider);
     if (offer.isLoading) return const AsyncLoading();
     if (offer.hasError) return AsyncError(offer.error!, offer.stackTrace!);
-    return offer.value?.account == origin ? plan : const AsyncData(null);
+    if (offer.value?.account != origin ||
+        (plan.hasValue && plan.value?.accountUuid != origin.accountUuid)) {
+      return const AsyncData(null);
+    }
+    return plan;
   }
 
   static bool canStart(

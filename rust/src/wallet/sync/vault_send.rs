@@ -12,16 +12,9 @@ use zcash_primitives::transaction::TxId;
 use zeroize::Zeroizing;
 
 pub(crate) mod deposit;
-mod migration;
-#[cfg(test)]
-pub(crate) use migration::proofs_ready;
-pub(crate) use migration::Migration;
 
 pub(crate) enum Payment {
     Ordinary(Ordinary),
-    /// An Immediate Ironwood migration; completed by
-    /// [`Migration::complete`], not [`Payment::broadcast`].
-    Migration(Migration),
     #[cfg(feature = "bonsai-regtest")]
     /// v7 spends retain the SDK reservation through signing, cancellation and broadcast.
     V7(Box<super::bonsai::vault::V7Round>),
@@ -155,7 +148,6 @@ impl Payment {
     pub(crate) fn request(&self) -> Result<Vec<u8>, String> {
         match self {
             Self::Ordinary(p) => p.request(),
-            Self::Migration(p) => p.request(),
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(p) => p.request(),
         }
@@ -165,7 +157,7 @@ impl Payment {
         match self {
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(p) => p.requires_bonsai(),
-            Self::Ordinary(_) | Self::Migration(_) => Ok(false),
+            Self::Ordinary(_) => Ok(false),
         }
     }
 
@@ -177,7 +169,6 @@ impl Payment {
                 p.plan.round_count() as u32,
                 p.originals.len() as u32,
             ),
-            Self::Migration(p) => p.progress(),
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(p) => (1, 1, p.original_count()),
         }
@@ -189,7 +180,6 @@ impl Payment {
                 p.accept(response)?;
                 Ok(p.plan.is_accepted())
             }
-            Self::Migration(p) => p.accept(response),
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(p) => p.accept(response).map(|()| true),
         }
@@ -210,9 +200,6 @@ impl Payment {
                     ))
                 })
                 .collect(),
-            // The Immediate migration request keeps its own recovery: its
-            // input lock is retained before the broadcast starts.
-            Self::Migration(_) => Err("A Vault migration records its own recovery".into()),
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(_) => Err("Quantum-Safe payments have no prepared transactions".into()),
         }
@@ -221,7 +208,6 @@ impl Payment {
     pub(crate) fn cancel(&self) -> Result<(), String> {
         match self {
             Self::Ordinary(p) => p.cancel(),
-            Self::Migration(p) => p.cancel(),
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(p) => p.cancel(),
         }
@@ -235,7 +221,6 @@ impl Payment {
     ) -> Result<super::StoreAndBroadcastPcztsResult, WalletFailure> {
         match self {
             Self::Ordinary(p) => p.broadcast(url, spend, output).await,
-            Self::Migration(_) => Err("Complete a Vault migration, do not broadcast it".into()),
             #[cfg(feature = "bonsai-regtest")]
             // SQLite's PQ funding check borrows a connection across awaits.
             // Poll it on this worker while retaining the bridge's busy guard.
@@ -255,7 +240,6 @@ impl Payment {
     ) -> Result<super::StoreAndBroadcastPcztsResult, WalletFailure> {
         match self {
             Self::Ordinary(p) => p.broadcast_deposit(url, spend, output, intent_id).await,
-            Self::Migration(_) => Err("A Vault migration is not a deposit".into()),
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(_) => Err("A Quantum-Safe payment is not a deposit".into()),
         }

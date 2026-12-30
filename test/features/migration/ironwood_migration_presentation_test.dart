@@ -48,23 +48,6 @@ void main() {
       ),
       '~7 hrs',
     );
-    expect(
-      migrationBlockOffsetDurationLabel(
-        testL10n,
-        148,
-        blockTimes: BlockTimeEstimate.preNu7,
-      ),
-      '~4 hrs',
-    );
-    expect(
-      migrationPlanCompletionTimingLabel(
-        testL10n,
-        plan,
-        blockTimes: BlockTimeEstimate.preNu7,
-        now: DateTime(2026, 7, 17, 12),
-      ),
-      'Jul 17, 18:11',
-    );
   });
 
   test('does not add a mean schedule delay to a single immediate part', () {
@@ -100,15 +83,6 @@ void main() {
         blockTimes: BlockTimeEstimate.preNu7,
       ),
       '~4 mins',
-    );
-    expect(
-      migrationPlanCompletionTimingLabel(
-        testL10n,
-        plan,
-        blockTimes: BlockTimeEstimate.preNu7,
-        now: DateTime(2026, 7, 17, 12),
-      ),
-      'Jul 17, 12:03',
     );
   });
 
@@ -482,12 +456,13 @@ void main() {
       '~in 16 minutes',
     );
     expect(
-      migrationBlockOffsetDurationLabel(
+      migrationHeightRemainingDurationLabel(
         testL10n,
-        100,
+        2_100,
         blockTimes: spacing.fromTip(2_000),
+        currentHeight: 2_000,
       ),
-      '~42 mins',
+      '~in 42 minutes',
     );
   });
 

@@ -18,8 +18,8 @@ class _MobileMigrationBatchProgress {
   final List<rust_sync.MigrationPartStatus> currentBatchParts;
 }
 
-class _MobileMigrationRedesignedStatus extends ConsumerStatefulWidget {
-  const _MobileMigrationRedesignedStatus({
+class _MobileMigrationStatusView extends ConsumerStatefulWidget {
+  const _MobileMigrationStatusView({
     required this.data,
     required this.status,
     required this.isHardware,
@@ -30,12 +30,12 @@ class _MobileMigrationRedesignedStatus extends ConsumerStatefulWidget {
   final bool isHardware;
 
   @override
-  ConsumerState<_MobileMigrationRedesignedStatus> createState() =>
-      _MobileMigrationRedesignedStatusState();
+  ConsumerState<_MobileMigrationStatusView> createState() =>
+      _MobileMigrationStatusViewState();
 }
 
-class _MobileMigrationRedesignedStatusState
-    extends ConsumerState<_MobileMigrationRedesignedStatus> {
+class _MobileMigrationStatusViewState
+    extends ConsumerState<_MobileMigrationStatusView> {
   static const _softwarePartsPerBatch = 8;
   static const _syncSurfaceRevealDelay = Duration(milliseconds: 800);
   static const _syncSurfaceMinimumDuration = Duration(milliseconds: 500);
@@ -114,7 +114,7 @@ class _MobileMigrationRedesignedStatusState
   }
 
   @override
-  void didUpdateWidget(covariant _MobileMigrationRedesignedStatus oldWidget) {
+  void didUpdateWidget(covariant _MobileMigrationStatusView oldWidget) {
     super.didUpdateWidget(oldWidget);
     final enteredAwaitingPreparation =
         oldWidget.status.phase != kIronwoodMigrationAwaitingPreparationPhase &&
@@ -665,7 +665,7 @@ class _MobileMigrationRedesignedStatusState
                   kIronwoodMigrationAwaitingPreparationPhase);
       final softwareResumeFailed =
           !widget.isHardware && _softwarePreparationResumeError != null;
-      return _MigrationPreparationPreview(
+      return _MigrationPreparationView(
         state: awaitingKeystoneSignature || softwareResumeFailed
             ? _MigrationPreparationState.paused
             : _MigrationPreparationState.active,
@@ -694,13 +694,13 @@ class _MobileMigrationRedesignedStatusState
         !actionInProgress) {
       if (widget.status.phase ==
           kIronwoodMigrationWaitingDenomConfirmationsPhase) {
-        return _MigrationPreparationPreview(
+        return _MigrationPreparationView(
           state: _MigrationPreparationState.syncing,
           onBack: () => context.go('/home'),
           onViewSchedule: viewPreparationSchedule,
         );
       }
-      return _MigrationProgressPreview(
+      return _MigrationProgressView(
         state: _MigrationProgressState.syncing,
         privacyModeEnabled: privacyModeEnabled,
         onBack: () => context.go('/home'),
@@ -728,7 +728,7 @@ class _MobileMigrationRedesignedStatusState
     if (coordinatorError != null &&
         widget.status.phase ==
             kIronwoodMigrationWaitingDenomConfirmationsPhase) {
-      return _MigrationPreparationPreview(
+      return _MigrationPreparationView(
         state: _MigrationPreparationState.paused,
         // A recorded failure, not backgrounding, is why this run stopped.
         pausedMessage: _mobilePrivateMigrationStartErrorMessage(
@@ -758,7 +758,7 @@ class _MobileMigrationRedesignedStatusState
           )
           ? context.l10n.migrationMobileActionResign
           : context.l10n.migrationMobileActionSign;
-      return _MigrationProgressPreview(
+      return _MigrationProgressView(
         state: _MigrationProgressState.needsInput,
         privacyModeEnabled: privacyModeEnabled,
         onBack: () => context.go('/home'),
@@ -827,7 +827,7 @@ class _MobileMigrationRedesignedStatusState
     if (durableActionPhase) {
       final batchProgress = _batchProgress(widget.status);
       final paused = widget.status.phase == kIronwoodMigrationPausedPhase;
-      return _MigrationProgressPreview(
+      return _MigrationProgressView(
         state: _MigrationProgressState.needsInput,
         privacyModeEnabled: privacyModeEnabled,
         onBack: () => context.go('/home'),
@@ -918,7 +918,7 @@ class _MobileMigrationRedesignedStatusState
           : needsManualResume
           ? _MigrationPreparationState.paused
           : _MigrationPreparationState.active;
-      return _MigrationPreparationPreview(
+      return _MigrationPreparationView(
         state: preparationState,
         // Without notifications the task cannot be armed at all, so the
         // generic "you left" pause copy would misname the cause.
@@ -984,7 +984,7 @@ class _MobileMigrationRedesignedStatusState
         widget.status.parts.any(
           (part) => part.state == rust_sync.MigrationPartState.needsInput,
         );
-    return _MigrationProgressPreview(
+    return _MigrationProgressView(
       state: state,
       privacyModeEnabled: privacyModeEnabled,
       isHardware: widget.isHardware,
@@ -1697,7 +1697,7 @@ class _MobileMigrationRedesignedStatusState
 
   List<int> _migrationRingPartOrder(rust_sync.MigrationStatus status) {
     final totalParts = _totalParts(status);
-    final orderedParts = _orderedMobileMigrationParts(status.parts);
+    final orderedParts = orderedMigrationParts(status.parts);
     final partIndices = orderedParts.map((part) => part.partIndex).toSet();
     final hasCompletePartOrder =
         orderedParts.length == totalParts &&

@@ -17,7 +17,6 @@ void main() {
     'shield',
     'swap',
     'gift',
-    'migration-immediate',
     'migration-private',
     'voting',
   ]) {
@@ -29,8 +28,6 @@ void main() {
         _ => '',
       };
       final id = switch (flow) {
-        'migration-immediate' =>
-          'ironwood-migration-immediate-keystone-request',
         'migration-private' => 'ironwood-migration-private-keystone-request',
         'voting' =>
           focus

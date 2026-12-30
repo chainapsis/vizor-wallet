@@ -35,9 +35,9 @@ class PoolMigrationHomeCta {
   Widget? get background => warns
       ? null
       : Image.asset(
-          crossing.scene.picture,
+          crossing.scene!.picture,
           fit: BoxFit.cover,
-          alignment: crossing.scene.banner,
+          alignment: crossing.scene!.banner,
           excludeFromSemantics: true,
         );
 }
@@ -72,5 +72,5 @@ List<PoolMigrationHomeCta> watchPoolMigrationHomeCtas(
           );
   }
 
-  return [for (final crossing in PoolCrossing.values) ?watch(crossing)];
+  return [for (final crossing in PoolCrossing.introduced) ?watch(crossing)];
 }

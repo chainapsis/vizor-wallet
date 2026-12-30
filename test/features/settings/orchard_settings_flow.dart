@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/l10n/app_localizations.dart';
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/optional_orchard_migration_provider.dart';
-import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
-import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
+import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
+import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
+import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
+
 import '../../support/app_test_fonts.dart';
 
 void runOrchardSettingsTests(
@@ -43,12 +46,19 @@ void runOrchardSettingsTests(
                   orchardBalance: BigInt.from(amount),
                 ),
               ),
-              ironwoodMigrationImmediatePlanProvider.overrideWith(
-                (_) async => rust_sync.OrchardMigrationImmediatePlan(
-                  totalInputZatoshi: BigInt.from(amount),
-                  feeZatoshi: BigInt.from(3000),
-                  migratedZatoshi: BigInt.from(amount - 3000),
-                  inputNoteCount: 1,
+              poolMigrationReviewPlanProvider(
+                PoolCrossing.orchardToIronwood,
+              ).overrideWith(
+                (_) async => PoolMigrationPlan(
+                  accountUuid: 'account-1',
+                  crossing: PoolCrossing.orchardToIronwood,
+                  batches: [
+                    rust_pool.PoolMigrationBatch(
+                      inputZatoshi: BigInt.from(amount),
+                      feeZatoshi: BigInt.from(3000),
+                      noteCount: 1,
+                    ),
+                  ],
                 ),
               ),
             ], locale),
