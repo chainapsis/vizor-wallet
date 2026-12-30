@@ -11,20 +11,21 @@
 
 use rusqlite::{params, OptionalExtension};
 use sha2::{Digest, Sha256};
+use shardtree::error::ShardTreeError;
 use std::collections::BTreeSet;
 
 use zcash_client_backend::{
     data_api::{
         wallet::{
             input_selection::{LockFilter, LockedInputPolicy, NonEmptyBTreeSet},
-            ConfirmationsPolicy,
+            ConfirmationsPolicy, TargetHeight,
         },
-        InputSource, OutputLockStore, WalletRead,
+        InputSource, OutputLockStore, WalletCommitmentTrees, WalletRead,
     },
-    wallet::{LockOwner, OutputRef, ReceivedNote},
+    wallet::{LockOwner, Note, OutputRef, ReceivedNote},
 };
-use zcash_client_sqlite::{AccountUuid, ReceivedNoteId};
-use zcash_primitives::transaction::TxId;
+use zcash_client_sqlite::{wallet::commitment_tree, AccountUuid, ReceivedNoteId};
+use zcash_primitives::transaction::{fees::zip317, TxId};
 use zcash_protocol::{consensus::BlockHeight, PoolType, ShieldedPool};
 
 use crate::wallet::{db::with_wallet_db_write_lock, network::WalletNetwork};
@@ -51,6 +52,78 @@ pub(in crate::wallet::sync) fn select_spendable_orchard_v2_notes(
                 .collect()
         })
         .map_err(|e| format!("Failed to select Orchard notes: {e}"))
+}
+
+/// Supplement the ordinary selection only for an Immediate Orchard move.
+/// The SDK leaves values up to ZIP 317's original marginal fee out of both
+/// MaxSpendable and the balance. The move prices them at its target height.
+pub(super) fn include_small_orchard_notes(
+    db: &mut WalletDatabase,
+    account_id: AccountUuid,
+    target: TargetHeight,
+    anchor: BlockHeight,
+    policy: ConfirmationsPolicy,
+    notes: &mut Vec<ReceivedNote<ReceivedNoteId, Note>>,
+) -> Result<(), String> {
+    let mut small = select_spendable_orchard_v2_notes(db, account_id, anchor)?
+        .into_iter()
+        .filter(|note| (1..=u64::from(zip317::MARGINAL_FEE)).contains(&note.note().value().inner()))
+        .peekable();
+    if small.peek().is_none() {
+        return Ok(());
+    }
+
+    let exposure = db
+        .pending_untrusted_exposure(account_id, target, policy)
+        .map_err(|e| format!("Read Orchard confirmation exposure: {e}"))?;
+    let mut candidates = Vec::new();
+    for historical in small {
+        // A spend or lock may have appeared since the anchor. Use the live
+        // note, including its shielding input height, for confirmation checks.
+        let Some(note) = db
+            .get_spendable_note(
+                historical.txid(),
+                ShieldedPool::Orchard,
+                historical.output_index().into(),
+                target,
+                LockFilter::Policy(&LockedInputPolicy::Exclude),
+            )
+            .map_err(|e| format!("Recheck small Orchard input: {e}"))?
+        else {
+            continue;
+        };
+        // Individual lookup does not expose trust overrides. Require the
+        // untrusted tier for external receipts and shielding inputs.
+        if policy.confirmations_until_spendable_with_exposure(
+            target,
+            PoolType::ORCHARD,
+            Some(note.spending_key_scope()),
+            note.mined_height(),
+            false,
+            note.max_shielding_input_height(),
+            false,
+            &exposure,
+            note.note().value(),
+        ) == 0
+        {
+            candidates.push(note);
+        }
+    }
+    // Check actual witnesses at the proposal anchor without caching writes.
+    // An incomplete witness must not prevent moving the other notes.
+    db.with_orchard_tree_mut(|tree| {
+        for note in candidates.drain(..) {
+            match tree.witness_at_checkpoint_id(note.note_commitment_tree_position(), &anchor) {
+                Ok(Some(_)) => notes.push(note),
+                Ok(None) | Err(ShardTreeError::Query(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    })
+    .map_err(|e: ShardTreeError<commitment_tree::Error>| {
+        format!("Check Orchard migration witnesses: {e:?}")
+    })
 }
 
 /// The wallet's tables for the notes of a run's source pool.

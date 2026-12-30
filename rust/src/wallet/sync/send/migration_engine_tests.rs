@@ -961,6 +961,40 @@ fn a_one_step_orchard_move_spends_every_note_in_one_transaction() {
     );
 }
 
+fn nu7_orchard_wallet(notes: &[u64], signer: Option<HardwareSignerKind>) -> Wallet {
+    crate::wallet::network::configure_regtest_nu6_3_activation_height(2).unwrap();
+    crate::wallet::network::configure_regtest_nu7_activation_height(3).unwrap();
+    wallet(Funds {
+        orchard: notes,
+        signer,
+        ..Default::default()
+    })
+}
+
+#[test]
+fn one_step_orchard_recovers_small_inputs_without_changing_the_balance() {
+    let wallet = nu7_orchard_wallet(&[4_000, 10_000, 5_000, 5_001, 1_001], None);
+    let balance = super::super::get_wallet_balance(&wallet.db_path, NET, &wallet.account).unwrap();
+    assert_eq!(balance.orchard, 15_001);
+    let plan = wallet.one_step_plan();
+    assert_eq!(
+        plan,
+        [PoolMigrationBatch {
+            input_zatoshi: 25_002,
+            fee_zatoshi: 7_000,
+            note_count: 5,
+        }]
+    );
+    let proposal = wallet.propose_one_step(&plan[0]).unwrap();
+    assert_eq!(wallet.locks(ShieldedPool::Orchard).len(), 5);
+    assert!(wallet.one_step_plan().is_empty());
+    super::super::discard_proposal(proposal.proposal_id, "flow").unwrap();
+    assert_eq!(wallet.one_step_plan(), plan);
+
+    let small_only = nu7_orchard_wallet(&[4_000, 4_000], None);
+    assert_eq!(small_only.status().phase, "no_orchard_funds");
+}
+
 /// As many notes go in one transaction as a send could spend, for each signer.
 #[test]
 fn a_one_step_orchard_move_is_split_only_by_the_limits_of_a_send() {

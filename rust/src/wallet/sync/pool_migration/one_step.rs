@@ -152,7 +152,7 @@ pub(crate) fn get_pool_migration_plan(
     account_uuid: &str,
     crossing: PoolCrossing,
 ) -> Result<Vec<PoolMigrationBatch>, String> {
-    let db = open_wallet_db_for_read(db_path, network)?;
+    let mut db = open_wallet_db_for_read(db_path, network)?;
     let account_id = parse_account_uuid(account_uuid)?;
     let limits = tx_limits_for_account(&db, account_id)?;
     if refusal(
@@ -168,7 +168,7 @@ pub(crate) fn get_pool_migration_plan(
     {
         return Ok(vec![]);
     }
-    let Some(source) = select_source_notes(&db, network, account_id, crossing)? else {
+    let Some(source) = select_source_notes(&mut db, network, account_id, crossing)? else {
         return Ok(vec![]);
     };
     plan_move(network, crossing, limits, &source, &db, account_id)
@@ -207,7 +207,7 @@ pub(crate) fn propose_pool_migration_batch(
             return Err(refusal);
         }
         let source =
-            select_source_notes(&db, network, account_id, crossing)?.ok_or(PLAN_CHANGED)?;
+            select_source_notes(&mut db, network, account_id, crossing)?.ok_or(PLAN_CHANGED)?;
         let plan = plan_move(network, crossing, limits, &source, &db, account_id)?;
         let batch = plan
             .first()
@@ -375,7 +375,7 @@ fn plan_batches(
 /// Every note the account can spend from the source pool now, or `None`
 /// before the destination pool exists or the wallet has synced.
 fn select_source_notes(
-    db: &WalletDatabase,
+    db: &mut WalletDatabase,
     network: WalletNetwork,
     account_id: AccountUuid,
     crossing: PoolCrossing,
@@ -402,6 +402,16 @@ fn select_source_notes(
         )
         .map_err(|e| format!("Select notes for pool migration: {e}"))?;
     let mut notes = received.into_vec(&RetainAllNotes);
+    if crossing == PoolCrossing::OrchardToIronwood {
+        super::wallet_ops::include_small_orchard_notes(
+            db,
+            account_id,
+            target_height,
+            anchor_height,
+            policy,
+            &mut notes,
+        )?;
+    }
     // Ties break on the note's position in the wallet, so the plan the user
     // reviewed and the one a batch is built from order notes the same way.
     notes.sort_by_key(|note| {
