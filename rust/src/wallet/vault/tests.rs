@@ -471,9 +471,21 @@ fn connect_rejects_extended_key_windows_even_when_the_wire_format_allows_them() 
     }
 }
 
+// Pre-NU9 wire layout for the tests of fields 23 and 24 in isolation.
+fn legacy_account_qr(network: NetworkId, public: bool) -> Vec<u8> {
+    let signer = super::synthetic_signer_for(network);
+    let identity = signer.process_viewing_identity().unwrap();
+    let mut export = identity.account_export().unwrap();
+    export.shielded_pq_keys = None;
+    export.pq_keys = public.then(|| signer.pq_account_keys(None, &identity).unwrap());
+    vizor_vault_protocol::Message::AccountExport(export)
+        .encode()
+        .unwrap()
+}
+
 #[test]
 fn unsigned_or_transplanted_quantum_safe_keys_are_rejected() {
-    let bytes = super::synthetic_account_qr(NetworkId::Testnet, true);
+    let bytes = legacy_account_qr(NetworkId::Testnet, true);
     let account = AccountExport::decode(&bytes).unwrap().as_protocol_export();
     let keys = account.pq_keys.clone().unwrap();
     // Field 24 is a two-byte tag, a one-byte length and a compact signature.
@@ -501,7 +513,7 @@ fn unsigned_or_transplanted_quantum_safe_keys_are_rejected() {
 
 #[test]
 fn a_malformed_quantum_safe_key_entry_refuses_the_whole_account_qr() {
-    let bytes = super::synthetic_account_qr(NetworkId::Testnet, true);
+    let bytes = legacy_account_qr(NetworkId::Testnet, true);
     // Field 23 carries a 44-byte PqKeys message. Zero profile and start
     // index are omitted, leaving scheme 1 and the single 40-byte key.
     let at = bytes.len() - 67 - 47;
@@ -672,12 +684,12 @@ fn upgrade_is_bound_to_the_selected_vault_and_never_replaces_keys() {
             path.clone(),
             network.into(),
             "Synthetic".into(),
-            super::synthetic_account_qr(id, false),
+            legacy_account_qr(id, false),
             3_500_001,
         )
         .unwrap();
         let uuid = account.account_uuid;
-        let qr = super::synthetic_account_qr(id, true);
+        let qr = legacy_account_qr(id, true);
         let check = |bytes: &[u8]| {
             vault_account_quantum_safe_keys(path.clone(), network.into(), bytes.to_vec())
         };
@@ -754,4 +766,216 @@ fn upgrade_is_bound_to_the_selected_vault_and_never_replaces_keys() {
         assert!(add(uuid, &qr).is_err());
         assert_eq!(check(&qr).unwrap(), "different");
     }
+}
+
+#[test]
+fn shielded_pq_binding_rejects_tampering_high_s_and_wrong_domain() {
+    use secp256k1::{ecdsa, Message, SecretKey};
+    use sha2::{Digest, Sha256};
+    use transparent::keys::{AccountPrivKey, NonHardenedChildIndex};
+    let export = super::synthetic_signer().account_export().unwrap();
+    let encode = |qr| {
+        vizor_vault_protocol::Message::AccountExport(qr)
+            .encode()
+            .unwrap()
+    };
+    let bytes = encode(export.clone());
+    let decoded = AccountExport::decode(&bytes).unwrap();
+    assert!(decoded.encode() == bytes);
+    assert!(decoded.shielded_viewing_keys().unwrap().is_some());
+
+    // Sign the same transcript with the fixture's child 0/0. Only the
+    // domain's final NUL differs in the negative case.
+    let seed = bip0039::Mnemonic::<bip0039::English>::from_entropy([0; 32])
+        .unwrap()
+        .to_seed("");
+    let child = AccountPrivKey::from_seed(&WalletNetwork::Test, &seed, zip32::AccountId::ZERO)
+        .unwrap()
+        .derive_external_secret_key(NonHardenedChildIndex::ZERO)
+        .unwrap();
+    let keys = export.shielded_pq_keys.as_ref().unwrap();
+    let sign = |domain: &[u8]| {
+        let digest = Sha256::new()
+            .chain_update(domain)
+            .chain_update(export.account_commitment.as_bytes())
+            .chain_update(export.seed_fingerprint.as_bytes())
+            .chain_update([1, 0])
+            .chain_update(keys.public_key)
+            .chain_update(&keys.trapdoor_secret[..])
+            .finalize();
+        ecdsa::sign(Message::from_digest(digest.into()), &child).serialize_compact()
+    };
+    assert!(sign(b"vizor-vault/account-shielded-pq-keys/v1\0") == keys.binding_signature);
+    for change in 0..6 {
+        let mut altered = export.clone();
+        let binding = altered.shielded_pq_keys.as_mut().unwrap();
+        match change {
+            0 => binding.public_key[0] ^= 1,
+            1 => binding.trapdoor_secret[31] ^= 1,
+            2 => binding.binding_signature[0] ^= 1,
+            3 => altered.seed_fingerprint = vizor_vault_protocol::SeedFingerprint::new([9; 32]),
+            4 => binding.binding_signature = sign(b"vizor-vault/account-shielded-pq-keys/v1"),
+            _ => {
+                let s = SecretKey::from_secret_bytes(
+                    binding.binding_signature[32..].try_into().unwrap(),
+                )
+                .unwrap();
+                binding.binding_signature[32..].copy_from_slice(&s.negate().to_secret_bytes());
+            }
+        }
+        assert_eq!(
+            AccountExport::decode(&encode(altered)),
+            Err(Error::CommitmentMismatch)
+        );
+    }
+    let mut wrong_commitment = bytes;
+    let start = wrong_commitment
+        .windows(32)
+        .position(|w| w == decoded.commitment())
+        .unwrap();
+    wrong_commitment[start] ^= 1;
+    assert!(AccountExport::decode(&wrong_commitment).is_err());
+}
+
+#[test]
+fn shielded_pq_pairing_retains_the_profile_with_or_without_public_keys() {
+    use crate::api::vault;
+    use crate::wallet::keys;
+    use zcash_client_backend::pq_shielded::SpendingKeys;
+    let seed = bip0039::Mnemonic::<bip0039::English>::from_entropy([0; 32])
+        .unwrap()
+        .to_seed("");
+    for (id, network, name) in [
+        (NetworkId::Mainnet, WalletNetwork::Main, "main"),
+        (NetworkId::Testnet, WalletNetwork::Test, "test"),
+    ] {
+        let signer = super::synthetic_signer_for(id);
+        let identity = signer.process_viewing_identity().unwrap();
+        let expected = SpendingKeys::from_seed(&network, &seed, zip32::AccountId::ZERO)
+            .unwrap()
+            .viewing_keys()
+            .unwrap();
+        let public_keys = signer.pq_account_keys(None, &identity).unwrap();
+        for public in [None, Some(public_keys)] {
+            let export = identity.account_export().unwrap().with_pq_keys(public);
+            let bytes = vizor_vault_protocol::Message::AccountExport(export)
+                .encode()
+                .unwrap();
+            let mut decoder = AccountQrDecoder::new(Duration::ZERO);
+            let ScanStatus::Complete(scanned) = decoder
+                .receive(&account_frame(&bytes), Duration::ZERO)
+                .unwrap()
+            else {
+                panic!("incomplete Vault QR")
+            };
+            let draft =
+                vault::validate_vault_account_export(scanned.encode(), name.into()).unwrap();
+            assert!(draft.canonical_bytes == bytes);
+            let file = tempfile::NamedTempFile::new().unwrap();
+            let path = file.path().to_str().unwrap();
+            let account = vault::import_vault_account(
+                path.into(),
+                name.into(),
+                "Vault".into(),
+                draft.canonical_bytes,
+                4_800_000,
+            )
+            .unwrap();
+            let conn = rusqlite::Connection::open(path).unwrap();
+            let id = keys::parse_account_uuid(&account.account_uuid).unwrap();
+            let stored: Vec<u8> = conn
+                .query_row(
+                    "SELECT profile FROM ext_vizor_new_keys WHERE account_uuid=?1",
+                    [id.expose_uuid()],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(stored == expected.to_bytes());
+            assert_eq!(
+                vault::vault_account_quantum_safe_keys(path.into(), name.into(), bytes.clone())
+                    .unwrap(),
+                "same"
+            );
+            conn.execute("UPDATE ext_vizor_new_keys SET profile=zeroblob(164)", [])
+                .unwrap();
+            assert_eq!(
+                vault::vault_account_quantum_safe_keys(path.into(), name.into(), bytes.clone())
+                    .unwrap(),
+                "different"
+            );
+            assert!(vault::add_vault_account_quantum_safe_keys(
+                account.account_uuid,
+                path.into(),
+                name.into(),
+                bytes
+            )
+            .is_err());
+        }
+    }
+}
+
+#[cfg(feature = "bonsai-regtest")]
+#[test]
+fn shielded_pq_upgrade_checks_the_stored_fingerprint_and_commits_both_key_sets_together() {
+    use crate::api::vault;
+    let network = NetworkId::Testnet;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().to_str().unwrap();
+    let legacy = legacy_account_qr(network, false);
+    let account = vault::import_vault_account(
+        path.into(),
+        "test".into(),
+        "Vault".into(),
+        legacy.clone(),
+        4_800_000,
+    )
+    .unwrap();
+    let qr = super::synthetic_account_qr(network, true);
+    let check =
+        |bytes: Vec<u8>| vault::vault_account_quantum_safe_keys(path.into(), "test".into(), bytes);
+    let add = || {
+        vault::add_vault_account_quantum_safe_keys(
+            account.account_uuid.clone(),
+            path.into(),
+            "test".into(),
+            qr.clone(),
+        )
+    };
+    let conn = rusqlite::Connection::open(path).unwrap();
+    let original = AccountExport::decode(&legacy).unwrap();
+    conn.execute_batch("UPDATE accounts SET hd_seed_fingerprint=zeroblob(32);")
+        .unwrap();
+    assert!(check(qr.clone()).is_err());
+    assert!(add().is_err());
+    conn.execute(
+        "UPDATE accounts SET hd_seed_fingerprint=?1",
+        [original.seed_fingerprint()],
+    )
+    .unwrap();
+    assert_eq!(check(qr.clone()).unwrap(), "add");
+
+    conn.execute_batch(crate::wallet::sync::key_switch::PROFILE_SCHEMA)
+        .unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER fail_profile BEFORE INSERT ON ext_vizor_new_keys
+        BEGIN SELECT RAISE(ABORT, 'profile write failed'); END;",
+    )
+    .unwrap();
+    assert!(add().is_err());
+    assert_eq!(check(legacy_account_qr(network, true)).unwrap(), "add");
+    assert_eq!(
+        check(super::synthetic_account_qr(network, false)).unwrap(),
+        "add_shielded"
+    );
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM switched_ironwood_keys", [], |row| row
+            .get::<_, u32>(0))
+            .unwrap(),
+        0
+    );
+    conn.execute_batch("DROP TRIGGER fail_profile").unwrap();
+    assert_eq!(add().unwrap(), account.account_uuid);
+    assert_eq!(check(qr.clone()).unwrap(), "same");
+    assert_eq!(check(legacy).unwrap(), "none");
+    assert_eq!(check(qr.clone()).unwrap(), "same");
 }

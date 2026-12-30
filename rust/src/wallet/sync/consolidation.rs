@@ -767,6 +767,7 @@ struct BuiltConsolidationBatch {
     remaining_spendable_note_count: u32,
     needs_more_batches: bool,
     needs_more_after_confirmation: bool,
+    #[cfg(test)]
     step_byte_estimates: Vec<u32>,
 }
 
@@ -829,7 +830,7 @@ fn build_consolidation_batch_proposal(
     } else {
         initial_tx_version
     };
-    let step_byte_estimates = validate_proposal_limits(&proposal, network, limits)?;
+    let _step_byte_estimates = validate_proposal_limits(&proposal, network, limits)?;
 
     let eligible_orchard_count = orchard_candidates
         .iter()
@@ -888,7 +889,8 @@ fn build_consolidation_batch_proposal(
         remaining_spendable_note_count,
         needs_more_batches,
         needs_more_after_confirmation,
-        step_byte_estimates,
+        #[cfg(test)]
+        step_byte_estimates: _step_byte_estimates,
     })
 }
 

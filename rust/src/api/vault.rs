@@ -186,25 +186,20 @@ pub fn find_existing_vault_account(
     )
 }
 
-/// What the QR's Quantum-Safe keys mean for the account the wallet already has
-/// for it: `add` when the account lacks them, `same` when it has them, `different`
-/// when it has other keys, and `none` when there is nothing to add.
+/// Compare the QR with the stored account. `add` includes a new public receiver,
+/// `add_shielded` only adds shielded viewing keys. Other results are `same`,
+/// `different` (conflicting keys) and `none` (no applicable keys or account).
 pub fn vault_account_quantum_safe_keys(
     db_path: String,
     wallet_network: String,
     canonical_bytes: Vec<u8>,
 ) -> Result<String, String> {
     let (network, account) = admitted(&wallet_network, &canonical_bytes)?;
-    #[cfg(not(feature = "bonsai-regtest"))]
-    {
-        let _ = (db_path, network, account);
-        Ok("none".to_owned())
-    }
-    #[cfg(feature = "bonsai-regtest")]
     Ok(
         match keys::vault_account_quantum_safe_keys(&db_path, network, &account, None)? {
             None => "none",
             Some((_, keys::VaultKeys::New)) => "add",
+            Some((_, keys::VaultKeys::NewShielded)) => "add_shielded",
             Some((_, keys::VaultKeys::Same)) => "same",
             Some((_, keys::VaultKeys::Different)) => "different",
         }
@@ -221,14 +216,11 @@ pub fn add_vault_account_quantum_safe_keys(
     canonical_bytes: Vec<u8>,
 ) -> Result<String, String> {
     let (network, account) = admitted(&wallet_network, &canonical_bytes)?;
-    #[cfg(not(feature = "bonsai-regtest"))]
-    {
-        let _ = (db_path, network, account, account_uuid);
-        Err("This build has no Quantum-Safe".into())
-    }
-    #[cfg(feature = "bonsai-regtest")]
     match keys::vault_account_quantum_safe_keys(&db_path, network, &account, Some(&account_uuid))? {
-        Some((uuid, keys::VaultKeys::New | keys::VaultKeys::Same)) => Ok(uuid),
+        Some((
+            uuid,
+            keys::VaultKeys::New | keys::VaultKeys::NewShielded | keys::VaultKeys::Same,
+        )) => Ok(uuid),
         Some((_, keys::VaultKeys::Different)) => {
             Err("These Quantum-Safe keys don't match the ones Vizor has for this account".into())
         }

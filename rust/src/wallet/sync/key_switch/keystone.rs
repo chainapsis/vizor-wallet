@@ -41,19 +41,14 @@ pub(crate) fn store_keys(
         db.set_switched_ironwood_key(account, keys.payment_viewing_key())
             .map_err(|e| format!("Store the account's new keys: {e}"))?;
         let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS ext_vizor_new_keys (
-                account_uuid BLOB PRIMARY KEY REFERENCES accounts(uuid) ON DELETE CASCADE,
-                profile BLOB NOT NULL
-            );",
-        )
-        .and_then(|()| {
-            conn.execute(
-                "INSERT OR REPLACE INTO ext_vizor_new_keys VALUES (?1, ?2)",
-                params![account.expose_uuid(), keys.to_bytes()],
-            )
-        })
-        .map_err(|e| format!("Store the account's new keys: {e}"))?;
+        conn.execute_batch(PROFILE_SCHEMA)
+            .and_then(|()| {
+                conn.execute(
+                    "INSERT OR REPLACE INTO ext_vizor_new_keys VALUES (?1, ?2)",
+                    params![account.expose_uuid(), keys.to_bytes()],
+                )
+            })
+            .map_err(|e| format!("Store the account's new keys: {e}"))?;
         Ok(())
     })
 }
@@ -64,13 +59,18 @@ pub(super) fn viewing_keys(
     account: AccountUuid,
 ) -> Result<Option<ViewingKeys>, String> {
     let conn = open_readonly_conn(db_path)?;
+    const READ_PROFILE: &str = "SELECT k.profile FROM ext_vizor_new_keys k
+        JOIN accounts a ON a.uuid = k.account_uuid WHERE a.uuid = ?1 AND a.key_source = ?2";
     let read = || {
         if !conn.table_exists(None, "ext_vizor_new_keys")? {
             return Ok(None);
         }
         conn.query_row(
-            "SELECT profile FROM ext_vizor_new_keys WHERE account_uuid = ?1",
-            [account.expose_uuid()],
+            READ_PROFILE,
+            params![
+                account.expose_uuid(),
+                crate::wallet::keys::KEY_SOURCE_KEYSTONE
+            ],
             |row| row.get::<_, Vec<u8>>(0),
         )
         .optional()

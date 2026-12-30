@@ -1,8 +1,9 @@
 use std::fmt;
 
 use prost::Message as _;
-use vizor_vault_protocol::pq_keys::{AccountPqKeys, ACCOUNT_QR_PQ_KEYS};
+use vizor_vault_protocol::pq_keys::{AccountPqKeys, ShieldedPqKeys, ACCOUNT_QR_PQ_KEYS};
 use vizor_vault_protocol::{MAX_ACCOUNT_BODY_BYTES, MAX_UFVK_BYTES};
+use zcash_client_backend::pq_shielded::ViewingKeys;
 use zcash_keys::keys::UnifiedFullViewingKey;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -76,6 +77,7 @@ pub struct AccountExport {
     display_name: Option<String>,
     /// Verified against this account before either import or rescan.
     pq_keys: Option<AccountPqKeys>,
+    shielded_pq_keys: Option<Box<ShieldedPqKeys>>,
 }
 
 // QR account equality follows the commitment. Key 4 is a derivation hint;
@@ -138,19 +140,29 @@ impl AccountExport {
             &source.canonical_ufvk,
         )?;
         account.display_name = source.display_name.clone();
-        if let Some(keys) = &source.pq_keys {
-            // Field 23 can encode a larger list, but this Connect version
-            // authorizes only the ZIP 333 external receiver at index zero.
-            if keys.public_keys().len() != usize::from(ACCOUNT_QR_PQ_KEYS) {
-                return Err(Error::UnsupportedRequest);
+        if source
+            .pq_keys
+            .as_ref()
+            .is_some_and(|keys| keys.public_keys().len() != usize::from(ACCOUNT_QR_PQ_KEYS))
+        {
+            return Err(Error::UnsupportedRequest);
+        }
+        if source.pq_keys.is_some() || source.shielded_pq_keys.is_some() {
+            // Core verifies field 25 against transparent 0/0 (including the
+            // commitment and fingerprint) even without the public receiver.
+            let context =
+                vizor_vault_core::signing_account::SigningAccountContext::from_account_export(
+                    &source,
+                )
+                .map_err(|_| Error::CommitmentMismatch)?;
+            if source.pq_keys.is_some() {
+                context
+                    .verified_quantum_safe_key()
+                    .map_err(|_| Error::CommitmentMismatch)?
+                    .ok_or(Error::CommitmentMismatch)?;
             }
-            // Verify the original export before admitting any receiving key.
-            vizor_vault_core::signing_account::SigningAccountContext::from_account_export(&source)
-                .map_err(|_| Error::InvalidViewingKey)?
-                .verified_quantum_safe_key()
-                .map_err(|_| Error::CommitmentMismatch)?
-                .ok_or(Error::CommitmentMismatch)?;
-            account.pq_keys = Some(keys.clone());
+            account.pq_keys = source.pq_keys.clone();
+            account.shielded_pq_keys = source.shielded_pq_keys.clone();
         }
         Ok(account)
     }
@@ -173,12 +185,32 @@ impl AccountExport {
             commitment: compute_commitment(network, account_index, ufvk)?,
             display_name: None,
             pq_keys: None,
+            shielded_pq_keys: None,
         })
     }
 
     /// The Quantum-Safe public keys the account QR carries, from key 0.
     pub(crate) fn pq_keys(&self) -> Option<&[[u8; 40]]> {
         self.pq_keys.as_ref().map(AccountPqKeys::public_keys)
+    }
+
+    /// Wallet-library profile, in the same order as ViewingKeys::to_bytes.
+    pub(crate) fn shielded_viewing_keys(&self) -> Result<Option<ViewingKeys>, Error> {
+        let Some(keys) = &self.shielded_pq_keys else {
+            return Ok(None);
+        };
+        let ufvk = UnifiedFullViewingKey::decode(&self.network, &self.ufvk)
+            .map_err(|_| Error::InvalidViewingKey)?;
+        let legacy = ufvk.orchard().ok_or(Error::InvalidViewingKey)?.to_bytes();
+        let mut profile = Zeroizing::new([0; ViewingKeys::BYTES]);
+        let (fvk, rest) = profile.split_at_mut(legacy.len());
+        let (secret, public) = rest.split_at_mut(keys.trapdoor_secret.len());
+        fvk.copy_from_slice(&legacy);
+        secret.copy_from_slice(&keys.trapdoor_secret[..]);
+        public.copy_from_slice(&keys.public_key);
+        ViewingKeys::from_bytes(&profile)
+            .map(Some)
+            .ok_or(Error::InvalidViewingKey)
     }
 
     pub(crate) fn display_name(&self) -> Option<&str> {
@@ -228,7 +260,7 @@ impl AccountExport {
     }
 
     pub(crate) fn as_protocol_export(&self) -> vizor_vault_protocol::AccountExport {
-        vizor_vault_protocol::AccountExport::new(
+        let mut export = vizor_vault_protocol::AccountExport::new(
             self.protocol_network(),
             self.account_index,
             vizor_vault_protocol::SeedFingerprint::new(self.seed_fingerprint),
@@ -237,7 +269,9 @@ impl AccountExport {
         .expect("checked native hardware identity")
         .with_display_name(self.display_name.clone())
         .expect("validated informational name")
-        .with_pq_keys(self.pq_keys.clone())
+        .with_pq_keys(self.pq_keys.clone());
+        export.shielded_pq_keys = self.shielded_pq_keys.clone();
+        export
     }
 
     pub(crate) fn protocol_network(&self) -> vizor_vault_protocol::NetworkId {

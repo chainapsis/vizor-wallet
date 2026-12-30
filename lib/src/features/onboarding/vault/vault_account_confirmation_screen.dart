@@ -71,6 +71,10 @@ class _VaultAccountConfirmationScreenState
       );
       await ref.read(vaultExistingAccountOpenProvider)(account);
       if (!mounted) return;
+      if (args.shieldedOnly) {
+        context.go('/receive');
+        return;
+      }
       // A Receive page left open under the scan still holds the old answer.
       ref.invalidate(bonsaiReceiveAddressProvider(account));
       showAppToast(context, l10n.vaultQuantumSafeAdded);
@@ -92,8 +96,11 @@ class _VaultAccountConfirmationScreenState
     final l10n = context.l10n;
     final adding = args.addQuantumSafeTo != null;
     final available = ref.watch(vaultQuantumSafeAvailableProvider);
-    final quantumSafe = args.draft.quantumSafeKeys > 0;
-    final title = adding ? l10n.vaultAddQuantumSafe : l10n.vaultFoundTitle;
+    final quantumSafe = !args.shieldedOnly && args.draft.quantumSafeKeys > 0;
+    final addingPublic = adding && quantumSafe;
+    final title = addingPublic
+        ? l10n.vaultAddQuantumSafe
+        : l10n.vaultFoundTitle;
     final cards = [
       _VaultCard(args.draft),
       if (adding || available) ...[
@@ -101,9 +108,9 @@ class _VaultAccountConfirmationScreenState
         _Connected(
           adding: adding,
           quantumSafe: quantumSafe,
-          hint: adding
+          hint: addingPublic
               ? l10n.vaultAddQuantumSafeHint
-              : quantumSafe
+              : adding || quantumSafe
               ? null
               : l10n.vaultQuantumSafeLaterHint,
         ),
@@ -150,7 +157,9 @@ class _VaultAccountConfirmationScreenState
       trailing: mobile && !adding
           ? const AppIcon(AppIcons.chevronForward)
           : null,
-      child: Text(adding ? l10n.vaultAddQuantumSafe : l10n.commonContinue),
+      child: Text(
+        addingPublic ? l10n.vaultAddQuantumSafe : l10n.commonContinue,
+      ),
     );
     if (mobile) {
       return MobileOnboardingStepScaffold(
@@ -269,7 +278,7 @@ class _Connected extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (!adding) pool(quantumSafe: false),
+              if (!adding || !quantumSafe) pool(quantumSafe: false),
               if (quantumSafe) pool(quantumSafe: true),
             ],
           ),

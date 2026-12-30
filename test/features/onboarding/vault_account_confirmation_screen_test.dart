@@ -390,6 +390,34 @@ void main() {
       });
     }
 
+    testWidgets(
+      'a shielded upgrade opens Receive without promising a public address',
+      (tester) async {
+        final opened = <String>[];
+        await _mount(
+          tester,
+          args: VaultBirthdayArgs(
+            draft: _args('test', 'Public Vault account').draft,
+            addQuantumSafeTo: 'existing',
+            shieldedOnly: true,
+          ),
+          onContinue: (_) => fail('An upgrade has no birthday'),
+          addKeys: (_, uuid) async => uuid,
+          opened: opened,
+        );
+        expect(find.text('Adding'), findsOneWidget);
+        expect(find.text('Shielded'), findsOneWidget);
+        expect(find.text('Quantum-Safe'), findsNothing);
+        expect(find.text(_publicNote), findsNothing);
+        expect(find.text(_laterHint), findsNothing);
+        await _capture(tester, 'shielded-upgrade');
+        await tester.tap(find.byKey(_continue));
+        await tester.pumpAndSettle();
+        expect(opened, ['existing']);
+        expect(find.text('Receive route null'), findsOneWidget);
+      },
+    );
+
     testWidgets('adds the keys to the account and lands on Receive', (
       tester,
     ) async {

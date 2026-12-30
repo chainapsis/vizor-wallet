@@ -219,10 +219,13 @@ pub(crate) fn capture_and_decorate(
     }
     let blind = Zeroizing::new(queries::load_van_comm_rand(&tx, id, wallet_id, index)?);
     context.0.van_blinding = fixed(&blind)?;
+    // The voting SDK still uses Common 7. Validate its canonical FVK in Common 8.
+    let fvk =
+        orchard::keys::FullViewingKey::from_bytes(&fvk.to_bytes()).ok_or_else(invalid_context)?;
     let bindings = ScopedBindings(
         context
             .0
-            .derive_bindings(fvk, hotkey)
+            .derive_bindings(&fvk, hotkey)
             .map_err(|_| invalid_context())?,
     );
     let stored_padding = Zeroizing::new(queries::load_padded_cmx(&tx, id, wallet_id, index)?);

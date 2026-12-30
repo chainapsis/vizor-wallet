@@ -769,7 +769,7 @@ pub(super) static PROPOSAL_STORE: std::sync::LazyLock<Mutex<ProposalStore>> =
 pub(super) struct ProposalStore {
     pub proposals: HashMap<u64, StoredProposal>,
     /// Key switches and payments from new keys, which no ordinary proposal can describe.
-    pub transfers: HashMap<u64, key_switch::Transfer>,
+    transfers: HashMap<u64, key_switch::Transfer>,
     pub locks: HashMap<u64, StoredProposalLock>,
     /// Proposals a [`ProposalBroadcast`] owns.
     broadcasting: std::collections::HashSet<u64>,

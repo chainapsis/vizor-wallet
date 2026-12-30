@@ -83,6 +83,7 @@ class VaultBirthdayArgs {
     required this.draft,
     this.initialBirthdayHeight,
     this.addQuantumSafeTo,
+    this.shieldedOnly = false,
   });
 
   final VaultAccountDraft draft;
@@ -90,6 +91,9 @@ class VaultBirthdayArgs {
   /// The account Vizor already has for this QR, when the scan only adds its
   /// Quantum-Safe keys. There is then no birthday or setup step.
   final String? addQuantumSafeTo;
+
+  /// A rescan can add switched shielded keys without a new public receiver.
+  final bool shieldedOnly;
 
   /// The height confirmed on an earlier visit, restored by Back.
   final int? initialBirthdayHeight;

@@ -555,6 +555,7 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
         return;
       }
       String? addQuantumSafeTo;
+      var shieldedOnly = false;
       if (existing != null) {
         // Matching viewing keys do not imply that Vault signs for this account.
         final signer = HardwareSignerKind.fromJson(existing.hardwareSignerKind);
@@ -575,21 +576,19 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
           );
           return;
         }
-        // A rescan may add the Quantum-Safe keys the account lacks; it never
-        // replaces keys Vizor already has.
-        var status = 'none';
-        if (draft.quantumSafeKeys > 0) {
-          try {
-            status = await ref.read(vaultQuantumSafeKeysLookupProvider)(draft);
-          } catch (_) {
-            if (_current(epoch)) {
-              _showError(l10n.vaultCouldNotCheckThisAccountStartA);
-            }
-            return;
+        // Field 25 is independent of the number of public receivers.
+        final String status;
+        try {
+          status = await ref.read(vaultQuantumSafeKeysLookupProvider)(draft);
+        } catch (_) {
+          if (_current(epoch)) {
+            _showError(l10n.vaultCouldNotCheckThisAccountStartA);
           }
-          if (!_current(epoch) || !_foreground) return;
+          return;
         }
-        if (status != 'add') {
+        if (!_current(epoch) || !_foreground) return;
+        shieldedOnly = status == 'add_shielded';
+        if (status != 'add' && !shieldedOnly) {
           _showError(
             status == 'different'
                 ? l10n.vaultQuantumSafeKeysDiffer
@@ -605,6 +604,7 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
       final args = VaultBirthdayArgs(
         draft: draft,
         addQuantumSafeTo: addQuantumSafeTo,
+        shieldedOnly: shieldedOnly,
       );
       if (kAppFormFactor == AppFormFactor.mobile) {
         await context.pushOnboarding('/onboarding/vault/account', extra: args);

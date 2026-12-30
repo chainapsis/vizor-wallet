@@ -185,18 +185,6 @@ pub(crate) fn cached_bonsai_receive_address(
     Ok(issued)
 }
 
-/// What an account QR's Quantum-Safe keys mean for an account the wallet has.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum VaultKeys {
-    /// The account is missing some of them.
-    New,
-    /// The account already has every one.
-    Same,
-    /// The account has a different key at one of their indices. Stored keys are
-    /// never replaced.
-    Different,
-}
-
 /// Compares `keys`, which start at index 0, with the account's stored keys: those
 /// waiting from a QR and those discovery already uses.
 pub(crate) fn compare_vault_keys(
