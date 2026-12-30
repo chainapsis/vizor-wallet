@@ -963,6 +963,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text(testL10n.homeNu9HardwareBody), findsOneWidget);
+    final card = find.byKey(const ValueKey('home_nu9_preparation'));
+    expect(tester.widget(card), isA<MobileSurfaceCard>());
     final open = find.byKey(const ValueKey('home_nu9_open'));
     await Scrollable.ensureVisible(tester.element(open), alignment: 0.5);
     await tester.pumpAndSettle();
