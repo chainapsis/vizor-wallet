@@ -3,6 +3,7 @@ import '../../widgets/home_pool_action_label.dart';
 import '../../services/transparent_shielding_service.dart';
 import 'dart:math' as math;
 import '../../widgets/home_nu8_background.dart';
+import '../../widgets/nu9_preparation_card.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
 import '../../widgets/home_keystone_address_setup.dart';
 import '../../../migration/models/pool_crossing.dart';
@@ -1287,7 +1288,13 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
               ),
             ),
             const PostQuantumHomeBanner(),
-            const _MobileSetupCarousel(),
+            _MobileSetupCarousel(
+              preparationCard:
+                  !widget.ironwoodMigrationCta.visible &&
+                      poolMigrationCtas.isEmpty
+                  ? watchNu9PreparationCard(context, ref)
+                  : null,
+            ),
             const _MobileVotingEntry(),
             // First, as a closing pool leaves less time.
             for (final cta in poolMigrationCtas) ...[
@@ -1594,7 +1601,9 @@ class _MobileVotingEntryState extends ConsumerState<_MobileVotingEntry> {
 }
 
 class _MobileSetupCarousel extends ConsumerWidget {
-  const _MobileSetupCarousel();
+  const _MobileSetupCarousel({required this.preparationCard});
+
+  final Widget? preparationCard;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1643,6 +1652,11 @@ class _MobileSetupCarousel extends ConsumerWidget {
             ),
           ),
         ),
+      );
+    }
+    if (preparationCard != null) {
+      items.add(
+        MobileHomeCarouselItem(id: 'nu9-preparation', child: preparationCard!),
       );
     }
     if (items.isEmpty) return const SizedBox.shrink();

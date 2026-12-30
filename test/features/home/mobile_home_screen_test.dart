@@ -10,6 +10,9 @@ import '../../support/home_keystone_address_checks.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:zcash_wallet/src/features/home/widgets/home_activity_skeleton.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:zcash_wallet/src/features/home/providers/nu9_preparation_provider.dart';
+import 'package:zcash_wallet/src/features/home/services/nu9_preparation_dismissal.dart';
 import 'package:zcash_wallet/src/features/activity/swap_activity_row_items_provider.dart';
 import 'dart:convert';
 
@@ -38,6 +41,7 @@ import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
+import 'package:zcash_wallet/src/core/widgets/app_tappable.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_action_card.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/mobile/receive_options_sheet.dart';
@@ -844,6 +848,66 @@ void main() {
     expect(find.text('Est. 1–3 min'), findsOneWidget);
     expect(find.text('Shielded'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('NU9 follows backup and only opens one review at a time', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final dismissal = Nu9PreparationDismissal('main', 'account-1');
+    final status = Completer<bool>();
+    var opens = 0;
+    await tester.pumpWidget(
+      _app(
+        _syncedState(),
+        accountState: _accountState.copyWith(
+          accounts: [_accountState.accounts.first.copyWith(setupPending: true)],
+        ),
+        showVoting: false,
+        overrides: [
+          nu9PreparationAccountProvider.overrideWithValue('account-1'),
+          nu9PreparationReminderProvider.overrideWith(
+            (ref) async => (
+              accountUuid: 'account-1',
+              hardware: false,
+              dismissal: dismissal,
+            ),
+          ),
+          nu9PreparationWindowProvider.overrideWith((ref) {
+            opens++;
+            return status.future;
+          }),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mobile_home_backup')), findsOneWidget);
+    expect(find.text(testL10n.homeNu9Title), findsNothing);
+    final indicator = find.byKey(
+      const ValueKey('mobile_home_carousel_indicator_1'),
+    );
+    await tester.ensureVisible(indicator);
+    await tester.tap(indicator);
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.homeNu9Body), findsOneWidget);
+    final open = find.byKey(const ValueKey('home_nu9_open'));
+    await Scrollable.ensureVisible(tester.element(open), alignment: 0.5);
+    await tester.pumpAndSettle();
+    final repeat = tester.widget<AppTappable>(open).onTap!;
+    await tester.tap(open);
+    // A second event already queued when the sheet appeared.
+    repeat();
+    expect(opens, 1);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    final cancel = find.byKey(const ValueKey('consolidate_cancel_button'));
+    expect(cancel, findsOneWidget);
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    expect(cancel, findsNothing);
+    status.complete(true);
+    await tester.pumpAndSettle();
+    expect(await dismissal.isDismissed(), isFalse);
   });
 
   testWidgets('Home offers only pending backup and opens its account route', (

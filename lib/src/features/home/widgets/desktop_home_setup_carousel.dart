@@ -27,17 +27,21 @@ final showDesktopHomeSetupCarouselProvider = Provider.autoDispose<bool>(
 
 /// Actionable setup reminders using the shared desktop carousel geometry.
 class DesktopHomeSetupCarousel extends ConsumerWidget {
-  const DesktopHomeSetupCarousel({super.key});
+  const DesktopHomeSetupCarousel({this.preparationCard, super.key});
+
+  final Widget? preparationCard;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final account = ref.watch(accountProvider).value?.activeAccount;
-    if (account == null || !ref.watch(showDesktopHomeSetupCarouselProvider)) {
+    if (account == null || ref.watch(appSecurityProvider).requiresUnlock) {
       return const SizedBox.shrink();
     }
     final backup = !account.isHardware && ref.watch(showBackupReminderProvider);
     final education = account.giftEducationPending;
-    if (!backup && !education) return const SizedBox.shrink();
+    if (!backup && !education && preparationCard == null) {
+      return const SizedBox.shrink();
+    }
     return AppCarousel(
       key: ValueKey('desktop_setup_carousel_${account.uuid}'),
       showAdjacentCards: false,
@@ -61,6 +65,8 @@ class DesktopHomeSetupCarousel extends ConsumerWidget {
             onTap: () =>
                 context.push('/setup/education/intro', extra: account.uuid),
           ),
+        if (preparationCard != null)
+          AppCarouselItem.custom(child: preparationCard!),
       ],
     );
   }

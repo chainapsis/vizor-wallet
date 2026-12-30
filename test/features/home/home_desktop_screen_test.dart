@@ -6,6 +6,10 @@ import '../../support/home_initialization_checks.dart';
 import '../../support/home_keystone_address_checks.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:zcash_wallet/src/features/home/widgets/home_activity_skeleton.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:zcash_wallet/src/features/send/services/note_consolidation_service.dart';
+import 'package:zcash_wallet/src/features/home/providers/nu9_preparation_provider.dart';
+import 'package:zcash_wallet/src/features/home/services/nu9_preparation_dismissal.dart';
 import 'package:zcash_wallet/src/features/activity/swap_activity_row_items_provider.dart';
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
@@ -67,6 +71,33 @@ import '../../fakes/fake_zec_market_data_cache.dart';
 import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
 import '../../support/test_l10n.dart';
 
+class _PreparationPreview extends Fake implements NoteConsolidationService {
+  final requests = <String>[];
+
+  @override
+  Future<Nu9PreparationQuote?> loadNu9Preparation({
+    required String accountUuid,
+  }) async {
+    requests.add(accountUuid);
+    return Nu9PreparationQuote(
+      status: rust_sync.NoteConsolidationStatus(
+        spendableNoteCount: 40,
+        orchardSpendableNoteCount: 0,
+        ironwoodSpendableNoteCount: 40,
+        txActionsCountMax: 50,
+        targetNotesMax: 10,
+        maxInputsPerBatch: 31,
+        batchesNeededCount: 1,
+        notesToConsolidateCount: 31,
+        estimatedTotalFeeZatoshi: BigInt.from(155000),
+        canConsolidate: true,
+        poolName: 'ironwood',
+      ),
+      approvals: const ['preview'],
+    );
+  }
+}
+
 void main() {
   registerHomeKeystoneAddressChecks(
     (signer, active, funded, overrides) => _appHarness(
@@ -109,6 +140,106 @@ void main() {
       }
       await loader.load();
     }
+  });
+
+  testWidgets('NU9 opens a review and Later keeps the Home invitation', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final preview = _PreparationPreview();
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        syncState: SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          isSyncComplete: true,
+          scannedHeight: 100,
+          chainTipHeight: 100,
+          ironwoodBalance: BigInt.from(200000000),
+        ),
+        overrides: [
+          nu9PreparationWindowProvider.overrideWith((ref) async => true),
+          noteConsolidationServiceProvider.overrideWithValue(preview),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.homeNu9Body), findsOneWidget);
+    final open = find.byKey(const ValueKey('home_nu9_open'));
+    await Scrollable.ensureVisible(tester.element(open), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.sendConsolidateNu9Intro), findsOneWidget);
+    final later = find.text(testL10n.sendConsolidateNu9Later);
+    await tester.ensureVisible(later);
+    await tester.tap(later);
+    await tester.pumpAndSettle();
+    expect(later, findsNothing);
+    expect(find.text(testL10n.homeNu9Title), findsOneWidget);
+    expect(
+      await Nu9PreparationDismissal('main', 'account-1').isDismissed(),
+      isFalse,
+    );
+    expect(preview.requests, everyElement('account-1'));
+  });
+
+  testWidgets('NU9 lets a hardware owner dismiss the only setup card', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final dismissal = Nu9PreparationDismissal('main', 'account-1');
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        hardwareSignerKind: HardwareSignerKind.ledger,
+        overrides: [
+          nu9PreparationReminderProvider.overrideWith(
+            (ref) async => await dismissal.isDismissed()
+                ? null
+                : (
+                    accountUuid: 'account-1',
+                    hardware: true,
+                    dismissal: dismissal,
+                  ),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.homeNu9HardwareBody), findsOneWidget);
+    expect(find.text(testL10n.sendConsolidateAction), findsOneWidget);
+    final close = find.byKey(const ValueKey('home_nu9_dismiss'));
+    await tester.ensureVisible(close);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(await dismissal.isDismissed(), isTrue);
+    expect(find.text(testL10n.homeNu9Title), findsNothing);
+  });
+
+  testWidgets('NU9 defers to a migration action', (tester) async {
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        ironwoodHomeMigrationCtaState:
+            const IronwoodHomeMigrationCtaState.start(
+              network: 'main',
+              accountUuid: 'account-1',
+            ),
+        overrides: [
+          nu9PreparationReminderProvider.overrideWith(
+            (ref) async => (
+              accountUuid: 'account-1',
+              hardware: false,
+              dismissal: Nu9PreparationDismissal('main', 'account-1'),
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.homeNu9Title), findsNothing);
   });
 
   testWidgets(

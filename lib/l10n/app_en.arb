@@ -3059,6 +3059,18 @@
       }
     }
   },
+  "homeNu9Body": "Combine notes now for an easier key switch later.",
+  "@homeNu9Body": {
+    "description": "Home card for software accounts. The key switch happens after NU9."
+  },
+  "homeNu9HardwareBody": "Combine notes now to reduce device approvals later.",
+  "@homeNu9HardwareBody": {
+    "description": "Home card for hardware accounts including Vizor Vault."
+  },
+  "homeNu9Title": "Get ready for NU9",
+  "@homeNu9Title": {
+    "description": "Title of the optional Home card for pre-upgrade note consolidation."
+  },
   "homePasswordChangeUnverified": "We couldn't verify the previous password change. Try again or restart Vizor.",
   "@homePasswordChangeUnverified": {
     "description": "[security] Notice on desktop Home when the outcome of an earlier wallet password change could not be confirmed."
@@ -12428,6 +12440,22 @@
   "@sendConsolidateNoEligibleGuidance": {
     "description": "Guidance in the note consolidation modal when status shows zero eligible notes to consolidate right now."
   },
+  "sendConsolidateNu9Changed": "This plan is no longer available. Check Home for an updated suggestion.",
+  "@sendConsolidateNu9Changed": {
+    "description": "NU9 consolidation review when the quote expires or is no longer useful."
+  },
+  "sendConsolidateNu9Intro": "Consolidating notes is optional. It can make switching keys easier, but you’ll still need to switch keys after NU9.",
+  "@sendConsolidateNu9Intro": {
+    "description": "Introduction to the optional NU9 preparation review, before any signing."
+  },
+  "sendConsolidateNu9Later": "Later",
+  "@sendConsolidateNu9Later": {
+    "description": "Closes the review without dismissing the Home card."
+  },
+  "sendConsolidateNu9Notes": "Eligible notes",
+  "@sendConsolidateNu9Notes": {
+    "description": "Label for the eligible note count before and after consolidation."
+  },
   "sendConsolidatePartialErrorGuidance": "Completed transactions remain valid and need {confirmations} confirmations before spending.",
   "@sendConsolidatePartialErrorGuidance": {
     "description": "Guidance under a partial note consolidation error reminding the user that earlier completed batches are still valid.",
@@ -12573,6 +12601,10 @@
   "sendConsolidateTransactionsLabel": "Transactions",
   "@sendConsolidateTransactionsLabel": {
     "description": "Summary row label in the note consolidation modal showing the number of transactions."
+  },
+  "sendConsolidateVaultGuidance": "Scan each transaction with Vizor Vault to approve it.",
+  "@sendConsolidateVaultGuidance": {
+    "description": "Guidance for signing consolidation transactions using Vizor Vault."
   },
   "sendConsolidateYourOwnWallet": "Your own wallet",
   "@sendConsolidateYourOwnWallet": {

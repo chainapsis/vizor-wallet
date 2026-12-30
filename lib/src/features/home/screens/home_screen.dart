@@ -68,6 +68,7 @@ import '../../swap/models/swap_fiat_value_formatting.dart';
 import '../../swap/providers/swap_activity_tracker.dart';
 import '../../swap/providers/swap_payout_discovery_provider.dart';
 import '../widgets/desktop_home_setup_carousel.dart';
+import '../widgets/nu9_preparation_card.dart';
 import '../../swap/providers/swap_state_provider.dart';
 import '../services/home_displayed_balance.dart';
 import '../services/transparent_balance_display.dart';
@@ -598,7 +599,14 @@ class _HomePaneState extends ConsumerState<_HomePane> {
             ],
           );
 
+    final poolMigrationCtas = watchPoolMigrationHomeCtas(ref, context.l10n);
     final content = _HomeDesktopPane(
+      preparationCard:
+          !isImporting &&
+              !widget.ironwoodMigrationCta.visible &&
+              poolMigrationCtas.isEmpty
+          ? watchNu9PreparationCard(context, ref)
+          : null,
       hasSetupReminders: ref.watch(showDesktopHomeSetupCarouselProvider),
       isImporting: isImporting,
       importingAccountName: activeAccountName,
@@ -633,7 +641,7 @@ class _HomePaneState extends ConsumerState<_HomePane> {
       onPay: payAvailable ? _openPay : null,
       onActivity: () => context.push('/activity'),
       ironwoodMigrationCta: widget.ironwoodMigrationCta,
-      poolMigrationCtas: watchPoolMigrationHomeCtas(ref, context.l10n),
+      poolMigrationCtas: poolMigrationCtas,
       animateMigrationCta: animateMigrationCta,
       onIronwoodMigrationCta: widget.onIronwoodMigrationCta,
     );
@@ -1151,6 +1159,7 @@ class _HomeDesktopPane extends StatelessWidget {
   const _HomeDesktopPane({
     required this.isImporting,
     required this.hasSetupReminders,
+    required this.preparationCard,
     required this.importingAccountName,
     required this.hasBalance,
     this.hasVaultBalance = false,
@@ -1187,6 +1196,7 @@ class _HomeDesktopPane extends StatelessWidget {
 
   final bool isImporting;
   final bool hasSetupReminders;
+  final Widget? preparationCard;
   final String? importingAccountName;
   final bool hasBalance;
 
@@ -1319,11 +1329,15 @@ class _HomeDesktopPane extends StatelessWidget {
                     child: _HomeNoticeCard(data: notice!),
                   ),
                 ],
-                if (hasSetupReminders)
-                  const SliverToBoxAdapter(
+                if (hasSetupReminders || preparationCard != null)
+                  SliverToBoxAdapter(
                     child: Padding(
-                      padding: EdgeInsets.only(top: AppSpacing.xs),
-                      child: Center(child: DesktopHomeSetupCarousel()),
+                      padding: const EdgeInsets.only(top: AppSpacing.xs),
+                      child: Center(
+                        child: DesktopHomeSetupCarousel(
+                          preparationCard: preparationCard,
+                        ),
+                      ),
                     ),
                   ),
                 SliverPadding(

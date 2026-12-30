@@ -3980,6 +3980,24 @@ abstract class AppLocalizations {
   /// **'{amount} still migrating'**
   String homeMigrationStillMigrating(String amount);
 
+  /// Home card for software accounts. The key switch happens after NU9.
+  ///
+  /// In en, this message translates to:
+  /// **'Combine notes now for an easier key switch later.'**
+  String get homeNu9Body;
+
+  /// Home card for hardware accounts including Vizor Vault.
+  ///
+  /// In en, this message translates to:
+  /// **'Combine notes now to reduce device approvals later.'**
+  String get homeNu9HardwareBody;
+
+  /// Title of the optional Home card for pre-upgrade note consolidation.
+  ///
+  /// In en, this message translates to:
+  /// **'Get ready for NU9'**
+  String get homeNu9Title;
+
   /// [security] Notice on desktop Home when the outcome of an earlier wallet password change could not be confirmed.
   ///
   /// In en, this message translates to:
@@ -15840,6 +15858,30 @@ abstract class AppLocalizations {
   /// **'No notes are eligible to consolidate right now. Try a smaller amount or wait for pending transactions to confirm.'**
   String get sendConsolidateNoEligibleGuidance;
 
+  /// NU9 consolidation review when the quote expires or is no longer useful.
+  ///
+  /// In en, this message translates to:
+  /// **'This plan is no longer available. Check Home for an updated suggestion.'**
+  String get sendConsolidateNu9Changed;
+
+  /// Introduction to the optional NU9 preparation review, before any signing.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidating notes is optional. It can make switching keys easier, but you’ll still need to switch keys after NU9.'**
+  String get sendConsolidateNu9Intro;
+
+  /// Closes the review without dismissing the Home card.
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get sendConsolidateNu9Later;
+
+  /// Label for the eligible note count before and after consolidation.
+  ///
+  /// In en, this message translates to:
+  /// **'Eligible notes'**
+  String get sendConsolidateNu9Notes;
+
   /// Guidance under a partial note consolidation error reminding the user that earlier completed batches are still valid.
   ///
   /// In en, this message translates to:
@@ -15977,6 +16019,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Transactions'**
   String get sendConsolidateTransactionsLabel;
+
+  /// Guidance for signing consolidation transactions using Vizor Vault.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan each transaction with Vizor Vault to approve it.'**
+  String get sendConsolidateVaultGuidance;
 
   /// Destination value shown in note consolidation summary, review, and status receipts.
   ///

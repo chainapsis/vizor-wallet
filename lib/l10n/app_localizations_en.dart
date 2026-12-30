@@ -2304,6 +2304,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get homeNu9Body => 'Combine notes now for an easier key switch later.';
+
+  @override
+  String get homeNu9HardwareBody =>
+      'Combine notes now to reduce device approvals later.';
+
+  @override
+  String get homeNu9Title => 'Get ready for NU9';
+
+  @override
   String get homePasswordChangeUnverified =>
       'We couldn\'t verify the previous password change. Try again or restart Vizor.';
 
@@ -9771,6 +9781,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'No notes are eligible to consolidate right now. Try a smaller amount or wait for pending transactions to confirm.';
 
   @override
+  String get sendConsolidateNu9Changed =>
+      'This plan is no longer available. Check Home for an updated suggestion.';
+
+  @override
+  String get sendConsolidateNu9Intro =>
+      'Consolidating notes is optional. It can make switching keys easier, but you’ll still need to switch keys after NU9.';
+
+  @override
+  String get sendConsolidateNu9Later => 'Later';
+
+  @override
+  String get sendConsolidateNu9Notes => 'Eligible notes';
+
+  @override
   String sendConsolidatePartialErrorGuidance(int confirmations) {
     return 'Completed transactions remain valid and need $confirmations confirmations before spending.';
   }
@@ -9880,6 +9904,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendConsolidateTransactionsLabel => 'Transactions';
+
+  @override
+  String get sendConsolidateVaultGuidance =>
+      'Scan each transaction with Vizor Vault to approve it.';
 
   @override
   String get sendConsolidateYourOwnWallet => 'Your own wallet';

@@ -64,6 +64,7 @@ class ConsolidateNotesHardwareBatchResult {
   const ConsolidateNotesHardwareBatchResult({
     required this.status,
     this.inputsConsolidated = 0,
+    this.proposalConsumed = false,
     this.needsMoreBatches = false,
     this.needsMoreAfterConfirmation = false,
     this.hasPendingBroadcast = false,
@@ -84,6 +85,7 @@ class ConsolidateNotesHardwareBatchResult {
 
   final ConsolidateNotesHardwareBatchStatus status;
   final int inputsConsolidated;
+  final bool proposalConsumed;
   final bool needsMoreBatches;
   final bool needsMoreAfterConfirmation;
   final bool hasPendingBroadcast;
@@ -107,7 +109,8 @@ typedef ConsolidateNotesKeystoneBatchScanner = Future<List<int>?> Function();
 Future<ConsolidateNotesModalOutcome> showConsolidateNotesModal({
   required BuildContext context,
   required String accountUuid,
-  required TxLimitExceededInfo limitInfo,
+  required TxLimitExceededInfo? limitInfo,
+  Future<bool>? nu9Window,
   HardwareSignerKind? hardwareSignerKind,
   HardwareConsolidationProgress? progress,
   NoteConsolidationService? service,
@@ -123,6 +126,7 @@ Future<ConsolidateNotesModalOutcome> showConsolidateNotesModal({
       builder: (sheetContext) => ConsolidateNotesDialog(
         accountUuid: accountUuid,
         limitInfo: limitInfo,
+        nu9Window: nu9Window,
         hardwareSignerKind: hardwareSignerKind,
         progress: progress,
         service: service,
@@ -156,6 +160,7 @@ Future<ConsolidateNotesModalOutcome> showConsolidateNotesModal({
           child: ConsolidateNotesDialog(
             accountUuid: accountUuid,
             limitInfo: limitInfo,
+            nu9Window: nu9Window,
             hardwareSignerKind: hardwareSignerKind,
             progress: progress,
             service: service,
@@ -199,6 +204,7 @@ class ConsolidateNotesDialog extends ConsumerStatefulWidget {
   const ConsolidateNotesDialog({
     required this.accountUuid,
     required this.limitInfo,
+    this.nu9Window,
     required this.onClose,
     this.hardwareSignerKind,
     this.progress,
@@ -211,7 +217,11 @@ class ConsolidateNotesDialog extends ConsumerStatefulWidget {
   });
 
   final String accountUuid;
-  final TxLimitExceededInfo limitInfo;
+
+  /// A null limit opens the optional NU9 review, with a distinct planner
+  /// and no payment to resume. Send always supplies the original limit.
+  final TxLimitExceededInfo? limitInfo;
+  final Future<bool>? nu9Window;
   final HardwareSignerKind? hardwareSignerKind;
   final HardwareConsolidationProgress? progress;
   final NoteConsolidationService? service;
@@ -250,6 +260,12 @@ class _ConsolidateNotesDialogState
 
   late _DialogStage _stage;
   rust_sync.NoteConsolidationStatus? _status;
+  List<String>? _approvals;
+  bool get _isNu9 => widget.limitInfo == null;
+  bool get _canPlan => widget.limitInfo?.consolidatable ?? true;
+  List<String>? get _remainingApprovals =>
+      _isNu9 ? _approvals!.sublist(_completedBatches) : null;
+
   int? _initialTargetNotesMax;
   String? _statusLoadError;
   NoteConsolidationCancelToken? _cancelToken;
@@ -261,6 +277,7 @@ class _ConsolidateNotesDialogState
   int _priorPendingOutputsCount = 0;
   HardwareConsolidationProgress? _keystoneProgress;
   int? _reservedRemainingSpendable;
+  bool _closing = false;
   bool _stoppedEarly = false;
   bool _capReached = false;
   bool _needsMoreAfterConfirmation = false;
@@ -295,9 +312,9 @@ class _ConsolidateNotesDialogState
   int? get _remainingRequiredActionReduction {
     final progress = widget.progress ?? _keystoneProgress;
     if (progress != null) return progress.remainingReduction;
-    if (!widget.limitInfo.exceedsActionLimit) return null;
-    final initialReduction =
-        widget.limitInfo.actionsRequired - widget.limitInfo.actionsMax;
+    final limit = widget.limitInfo;
+    if (limit == null || !limit.exceedsActionLimit) return null;
+    final initialReduction = limit.actionsRequired - limit.actionsMax;
     final netReducedSoFar = (_inputsConsolidated - _completedBatches).clamp(
       0,
       initialReduction,
@@ -309,7 +326,7 @@ class _ConsolidateNotesDialogState
   @override
   void initState() {
     super.initState();
-    if (!widget.limitInfo.consolidatable) {
+    if (!_canPlan) {
       _stage = _DialogStage.intro;
     } else {
       _stage = _DialogStage.loadingStatus;
@@ -340,6 +357,7 @@ class _ConsolidateNotesDialogState
         accountUuid: accountUuid,
         priorPendingOutputsCount: priorPendingOutputsCount,
         targetNotesMax: targetNotesMax,
+        nu9Approval: _remainingApprovals,
       );
       final reservation = _KeystoneReservation(
         service,
@@ -349,7 +367,7 @@ class _ConsolidateNotesDialogState
       if (mounted) {
         _keystoneReservation = reservation;
         if (round.totalInputsCount + round.remainingSpendableNoteCount !=
-            _status?.spendableNoteCount) {
+            _status!.spendableNoteCount - (_isNu9 ? _inputsConsolidated : 0)) {
           return null;
         }
         _reservedRemainingSpendable = round.remainingSpendableNoteCount;
@@ -387,7 +405,9 @@ class _ConsolidateNotesDialogState
   }
 
   Future<void> _finishKeystoneCancellation({bool requote = false}) async {
-    if (!await _discardActiveKeystoneRound(requote: requote) || !mounted) return;
+    if (!await _discardActiveKeystoneRound(requote: requote) || !mounted) {
+      return;
+    }
     if (requote) {
       _closeStaleQuote();
       return;
@@ -409,6 +429,31 @@ class _ConsolidateNotesDialogState
 
   Future<void> _loadStatus() async {
     try {
+      if (_isNu9) {
+        final window = widget.nu9Window;
+        if (window != null && !await window) {
+          throw StateError('NU9 preparation plan changed');
+        }
+        if (!mounted || _closing) return;
+        final quote = await _service.loadNu9Preparation(
+          accountUuid: widget.accountUuid,
+        );
+        if (!mounted || _closing) return;
+        if (quote == null ||
+            !quote.status.canConsolidate ||
+            quote.approvals.isEmpty ||
+            quote.approvals.length > kNoteConsolidationMaxBatchesCap ||
+            quote.approvals.length != quote.status.batchesNeededCount) {
+          throw StateError('NU9 preparation plan changed');
+        }
+        setState(() {
+          _approvals = List.unmodifiable(quote.approvals);
+          _status = quote.status;
+          _initialTargetNotesMax = quote.status.targetNotesMax;
+          _stage = _DialogStage.intro;
+        });
+        return;
+      }
       final status = await _service.loadStatus(
         accountUuid: widget.accountUuid,
         requiredActionReduction: _remainingRequiredActionReduction,
@@ -437,7 +482,7 @@ class _ConsolidateNotesDialogState
         }
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || _closing) return;
       setState(() {
         _status = null;
         _statusLoadError = friendlyConsolidationError(context.l10n, error);
@@ -448,6 +493,7 @@ class _ConsolidateNotesDialogState
   }
 
   Future<void> _startConsolidation() async {
+    if (_stage != _DialogStage.intro) return;
     final status = _status;
     if (status == null ||
         !status.canConsolidate ||
@@ -471,7 +517,7 @@ class _ConsolidateNotesDialogState
       return;
     }
 
-    if (_isLedger) {
+    if (_isHardware) {
       await _startHardwareBatch(status);
       return;
     }
@@ -499,6 +545,7 @@ class _ConsolidateNotesDialogState
       l10n: l10n,
       accountUuid: widget.accountUuid,
       initialStatus: status,
+      nu9Approval: _remainingApprovals,
       cancelToken: cancelToken,
       onProgress: (progress) {
         if (!mounted) return;
@@ -571,6 +618,7 @@ class _ConsolidateNotesDialogState
 
     final sendFlowId = newSendFlowId();
     rust_sync.ConsolidationBatchProposalResult? proposal;
+    var cancelled = false;
     var handedOff = false;
     var requote = false;
 
@@ -580,6 +628,7 @@ class _ConsolidateNotesDialogState
         sendFlowId: sendFlowId,
         priorPendingOutputsCount: priorPendingOutputsCount,
         targetNotesMax: targetNotesMax,
+        nu9Approval: _remainingApprovals,
       );
       if (!mounted) return;
       if (widget.progress != null &&
@@ -601,7 +650,8 @@ class _ConsolidateNotesDialogState
         targetNotesMax: targetNotesMax,
         priorPendingOutputsCount: priorPendingOutputsCount,
       );
-      if (outcome.status == ConsolidateNotesHardwareBatchStatus.handedOff ||
+      if (outcome.proposalConsumed ||
+          outcome.status == ConsolidateNotesHardwareBatchStatus.handedOff ||
           outcome.status == ConsolidateNotesHardwareBatchStatus.broadcasted) {
         handedOff = true;
       }
@@ -612,12 +662,8 @@ class _ConsolidateNotesDialogState
           widget.onClose(ConsolidateNotesModalOutcome.handedOffToHardware);
           return;
         case ConsolidateNotesHardwareBatchStatus.cancelled:
-          setState(() {
-            _stage = _completedBatches > 0
-                ? _DialogStage.done
-                : _DialogStage.intro;
-            _stoppedEarly = _completedBatches > 0;
-          });
+          // Retrying before discard completes would race the input locks.
+          cancelled = true;
           return;
         case ConsolidateNotesHardwareBatchStatus.broadcasted:
           setState(() {
@@ -628,7 +674,13 @@ class _ConsolidateNotesDialogState
             _hasPendingBroadcast =
                 _hasPendingBroadcast || outcome.hasPendingBroadcast;
           });
-          if (outcome.needsMoreBatches && !outcome.hasPendingBroadcast) {
+          if (_isNu9 && !outcome.hasPendingBroadcast) {
+            setState(
+              () => _stage = _remainingApprovals!.isEmpty
+                  ? _DialogStage.done
+                  : _DialogStage.intro,
+            );
+          } else if (outcome.needsMoreBatches && !outcome.hasPendingBroadcast) {
             setState(() => _stage = _DialogStage.loadingStatus);
             await _loadStatus();
           } else {
@@ -661,6 +713,17 @@ class _ConsolidateNotesDialogState
           syncNotifier: syncNotifier,
           logContext: 'ConsolidateNotesDialog(hardware-cleanup)',
         );
+        if (mounted && cancelled) {
+          setState(() {
+            if (!released) {
+              _errorMessage = l10n.commonCancellationFailed;
+              _stage = _DialogStage.error;
+            } else {
+              _stoppedEarly = _completedBatches > 0;
+              _stage = _stoppedEarly ? _DialogStage.done : _DialogStage.intro;
+            }
+          });
+        }
         if (mounted && requote) {
           if (released) {
             widget.onClose(ConsolidateNotesModalOutcome.requote);
@@ -942,7 +1005,9 @@ class _ConsolidateNotesDialogState
             // A late preparation can abort while the page is sliding out.
             // Never let its dismissal pop the sheet underneath.
             onCancel: () {
-              if (flowCancelled || !mounted || gen != _keystoneSessionGen) return;
+              if (flowCancelled || !mounted || gen != _keystoneSessionGen) {
+                return;
+              }
               flowCancelled = true;
               context.pop();
             },
@@ -1026,6 +1091,18 @@ class _ConsolidateNotesDialogState
       return;
     }
 
+    if (_isNu9 && result.broadcastedCount > 0) {
+      // Reuse only the remaining approved batches. A fresh Home quote
+      // deliberately excludes accounts with pending change.
+      setState(() {
+        _keystoneRound = null;
+        _keystoneError = null;
+        _stage = _remainingApprovals!.isEmpty
+            ? _DialogStage.done
+            : _DialogStage.intro;
+      });
+      return;
+    }
     if (result.needsMoreRounds && result.broadcastedCount > 0) {
       // The reservation and pending count refer to the same snapshot. Stop
       // here if the target was met, even if the continuation flag is stale.
@@ -1062,10 +1139,15 @@ class _ConsolidateNotesDialogState
   }
 
   String _title(AppLocalizations l10n) {
+    if (_isNu9 &&
+        (_stage == _DialogStage.intro ||
+            _stage == _DialogStage.loadingStatus)) {
+      return l10n.sendConsolidateAction;
+    }
     return switch (_stage) {
       _DialogStage.loadingStatus => l10n.sendConsolidateCtaFirst,
       _DialogStage.intro =>
-        widget.limitInfo.consolidatable
+        _canPlan
             ? l10n.sendConsolidateCtaFirst
             : l10n.sendConsolidateTitleTooLarge,
       _DialogStage.inProgress => l10n.sendConsolidateTitleInProgress,
@@ -1093,11 +1175,12 @@ class _ConsolidateNotesDialogState
       _stage != _DialogStage.keystoneSigning;
 
   void _handleClose() {
-    if (!_canDismiss || _keystoneCancelling) return;
+    if (_closing || !_canDismiss || _keystoneCancelling) return;
     if (_keystoneReservation != null) {
       unawaited(_finishKeystoneCancellation(requote: _requoteAfterCleanup));
       return;
     }
+    _closing = true;
     final outcome = _hasPendingBroadcast
         ? ConsolidateNotesModalOutcome.pendingBroadcast
         : _completedBatches > 0
@@ -1108,6 +1191,7 @@ class _ConsolidateNotesDialogState
 
   String _introBodyText(AppLocalizations l10n) {
     final info = widget.limitInfo;
+    if (info == null) return l10n.sendConsolidateNu9Intro;
     if (!info.consolidatable) {
       return l10n.sendConsolidateIntroTooLargeBody;
     }
@@ -1186,7 +1270,7 @@ class _ConsolidateNotesDialogState
       case _DialogStage.intro:
         final status = _status;
         final canConsolidateNow =
-            widget.limitInfo.consolidatable &&
+            _canPlan &&
             status != null &&
             status.canConsolidate &&
             status.batchesNeededCount > 0;
@@ -1206,7 +1290,7 @@ class _ConsolidateNotesDialogState
                 color: colors.text.secondary,
               ),
             ),
-            if (widget.limitInfo.consolidatable && status != null) ...[
+            if (_canPlan && status != null) ...[
               const SizedBox(height: AppSpacing.sm),
               if (canConsolidateNow) ...[
                 if (_completedBatches > 0 && _isHardware) ...[
@@ -1224,8 +1308,13 @@ class _ConsolidateNotesDialogState
                   ),
                   const SizedBox(height: AppSpacing.xs),
                 ],
+                if (_isNu9 && _completedBatches > 0)
+                  Text(l10n.commonTotal, style: guidanceStyle),
                 _ConsolidationSummaryCard(
                   isMobile: isMobile,
+                  notesText: _isNu9
+                      ? '${status.spendableNoteCount} → ${status.spendableNoteCount - status.notesToConsolidateCount + status.batchesNeededCount}'
+                      : null,
                   transactionsText: '${status.batchesNeededCount}',
                   networkFeeText: feeText,
                   destinationText: l10n.sendConsolidateYourOwnWallet,
@@ -1243,6 +1332,10 @@ class _ConsolidateNotesDialogState
                     l10n.sendConsolidateLedgerGuidance,
                     style: guidanceStyle,
                   ),
+                ] else if (widget.hardwareSignerKind ==
+                    HardwareSignerKind.vault) ...[
+                  const SizedBox(height: AppSpacing.xxs),
+                  Text(l10n.sendConsolidateVaultGuidance, style: guidanceStyle),
                 ] else if (_isKeystone) ...[
                   const SizedBox(height: AppSpacing.xxs),
                   Text(
@@ -1268,6 +1361,8 @@ class _ConsolidateNotesDialogState
                     : l10n.sendConsolidateAction,
                 secondaryLabel: _completedBatches > 0
                     ? l10n.sendConsolidateDoneForNow
+                    : _isNu9
+                    ? l10n.sendConsolidateNu9Later
                     : l10n.commonCancel,
               )
             else
@@ -1345,6 +1440,10 @@ class _ConsolidateNotesDialogState
                           _completedBatches,
                         )
                       : l10n.sendConsolidateDonePendingBroadcastUnknown
+                : _isNu9
+                ? _completedBatches == 0
+                      ? l10n.sendConsolidateNu9Changed
+                      : '${l10n.sendConsolidateRoundProgressSummary(_inputsConsolidated, _completedBatches)} ${l10n.sendConsolidateConfirmGuidance(kNoteConsolidationConfirmations)}'
                 : _completedBatches == 0
                 ? l10n.sendConsolidateDoneNoneNeeded
                 : _capReached
@@ -1391,7 +1490,9 @@ class _ConsolidateNotesDialogState
               onPressed: _handleClose,
               variant: AppButtonVariant.primary,
               expand: true,
-              child: Text(l10n.sendConsolidateBackToSend),
+              child: Text(
+                _isNu9 ? l10n.commonDone : l10n.sendConsolidateBackToSend,
+              ),
             ),
           ],
         );
@@ -1437,7 +1538,9 @@ class _ConsolidateNotesDialogState
               variant: AppButtonVariant.primary,
               expand: true,
               child: Text(
-                _keystoneReservation != null ? l10n.commonRetry : l10n.commonDone,
+                _keystoneReservation != null
+                    ? l10n.commonRetry
+                    : l10n.commonDone,
               ),
             ),
           ],
@@ -1491,8 +1594,8 @@ class _ConsolidateNotesDialogState
     final isReady = _keystoneDesktopPhase == _KeystoneDesktopPhase.ready;
     final isFailed = _keystoneDesktopPhase == _KeystoneDesktopPhase.failed;
     final modalPhase = switch (_keystoneDesktopPhase) {
-      _KeystoneDesktopPhase.preparing ||
-      _KeystoneDesktopPhase.broadcasting => AirgappedSigningModalPhase.preparing,
+      _KeystoneDesktopPhase.preparing || _KeystoneDesktopPhase.broadcasting =>
+        AirgappedSigningModalPhase.preparing,
       _KeystoneDesktopPhase.ready => AirgappedSigningModalPhase.ready,
       _KeystoneDesktopPhase.failed => AirgappedSigningModalPhase.failed,
     };
@@ -1620,12 +1723,14 @@ class _ConsolidateNotesDialogState
 class _ConsolidationSummaryCard extends StatelessWidget {
   const _ConsolidationSummaryCard({
     required this.isMobile,
+    this.notesText,
     required this.transactionsText,
     required this.networkFeeText,
     required this.destinationText,
   });
 
   final bool isMobile;
+  final String? notesText;
   final String transactionsText;
   final String networkFeeText;
   final String destinationText;
@@ -1637,6 +1742,14 @@ class _ConsolidationSummaryCard extends StatelessWidget {
     final rows = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (notesText != null) ...[
+          _SummaryRow(
+            isMobile: isMobile,
+            label: l10n.sendConsolidateNu9Notes,
+            value: notesText!,
+          ),
+          const SizedBox(height: AppSpacing.xs),
+        ],
         _SummaryRow(
           isMobile: isMobile,
           label: l10n.sendConsolidateTransactionsLabel,

@@ -319,6 +319,34 @@ Call `dismiss()` when closed to skip that sequence and all earlier ones on
 that network across all accounts on subsequent launches. An interrupted
 presentation can be retried on the next launch.
 
+## Optional note consolidation before NU9
+
+During NU8, Home can offer the active account a review of same-pool
+consolidation transactions. This is independent of announcement history.
+Closing the card saves a local preference scoped to the network and account.
+Choosing Later in the review leaves that preference unchanged. A key switch
+will still be necessary after NU9.
+
+The wallet checks the current branch reported by the selected server against
+the scanned tip and suppresses the card near the next upgrade. A local preview
+excludes dust and waits for pending change and migrations. No note identifiers,
+values or counts are sent to a server to decide whether to show the card.
+
+The estimate in `rust/src/wallet/sync/consolidation/nu9_preparation.rs` uses
+groups of ten notes, up to two groups per pool and three in total per switch,
+with at least one Ironwood group. Revisit these assumptions when NU9 and
+hardware support are final. Only a reduction in estimated switch transactions
+qualifies. For example, with a 16-input cap, 21 Ironwood notes can become 10
+in one transaction. For 26 notes the planner stops at 20 because reaching 10
+would cost an extra transaction. The planner leaves at least one eligible
+note outside the selected inputs and caps a review at 32 transactions.
+
+The review shows the original plan totals throughout signing. Each remaining
+batch is checked locally against the reviewed inputs and fees. Software signs
+sequentially, Keystone can sign several transactions per QR request, and
+Ledger and Vizor Vault approve one transaction at a time. The normal Send
+flow retains its separate payment-based trigger and target.
+
 ## When the next upgrade is scheduled
 
 The hold, stop, expiry cap and copy use the activation heights from

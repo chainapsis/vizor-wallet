@@ -2204,6 +2204,15 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get homeNu9Body => '现在合并笔记，方便之后切换密钥。';
+
+  @override
+  String get homeNu9HardwareBody => '现在合并笔记，可减少之后在设备上批准的次数。';
+
+  @override
+  String get homeNu9Title => '为 NU9 做准备';
+
+  @override
   String get homePasswordChangeUnverified => '无法确认之前的密码更改。请重试或重新启动 Vizor。';
 
   @override
@@ -8969,6 +8978,18 @@ class AppLocalizationsZh extends AppLocalizations {
       '当前没有符合条件的笔记可供合并。请尝试较小金额，或等待处理中的交易确认。';
 
   @override
+  String get sendConsolidateNu9Changed => '此方案已不可用。请返回主页查看最新建议。';
+
+  @override
+  String get sendConsolidateNu9Intro => '合并笔记是可选操作，可以简化密钥切换。NU9 升级后仍需切换密钥。';
+
+  @override
+  String get sendConsolidateNu9Later => '稍后';
+
+  @override
+  String get sendConsolidateNu9Notes => '符合条件的笔记';
+
+  @override
   String sendConsolidatePartialErrorGuidance(int confirmations) {
     return '已完成的交易仍然有效，需要 $confirmations 次确认后才能花费。';
   }
@@ -9051,6 +9072,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendConsolidateTransactionsLabel => '交易笔数';
+
+  @override
+  String get sendConsolidateVaultGuidance => '使用 Vizor Vault 扫描并批准每笔交易。';
 
   @override
   String get sendConsolidateYourOwnWallet => '自己的钱包';

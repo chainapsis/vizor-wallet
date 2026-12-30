@@ -2277,6 +2277,16 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String get homeNu9Body => '노‍트‍를 미‍리 통‍합‍하‍면 나‍중‍에 키‍를 더 쉽‍게 전‍환‍할 수 있‍어‍요.';
+
+  @override
+  String get homeNu9HardwareBody =>
+      '노‍트‍를 미‍리 통‍합‍하‍면 나‍중‍에 기‍기 승‍인 횟‍수‍를 줄‍일 수 있‍어‍요.';
+
+  @override
+  String get homeNu9Title => 'NU9 준‍비‍하‍기';
+
+  @override
   String get homePasswordChangeUnverified =>
       '이‍전 비‍밀‍번‍호 변‍경‍을 확‍인‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍하‍거‍나 Vizor‍를 다‍시 시‍작‍해 주‍세‍요.';
 
@@ -9559,6 +9569,20 @@ class AppLocalizationsKo extends AppLocalizations {
       '지‍금 통‍합‍할 수 있‍는 노‍트‍가 없‍어‍요. 더 작‍은 금‍액‍으‍로 시‍도‍하‍거‍나 대‍기 중‍인 거‍래‍가 확‍인‍될 때‍까‍지 기‍다‍려 주‍세‍요.';
 
   @override
+  String get sendConsolidateNu9Changed =>
+      '이 계‍획‍은 더 이‍상 사‍용‍할 수 없‍어‍요. 홈‍에‍서 새 제‍안‍을 확‍인‍해 주‍세‍요.';
+
+  @override
+  String get sendConsolidateNu9Intro =>
+      '노‍트 통‍합‍은 선‍택 사‍항‍이‍에‍요. 미‍리 통‍합‍하‍면 키 전‍환‍이 더 간‍편‍해‍지‍지‍만, NU9 이‍후‍에 키‍를 전‍환‍해‍야 해‍요.';
+
+  @override
+  String get sendConsolidateNu9Later => '나‍중‍에';
+
+  @override
+  String get sendConsolidateNu9Notes => '통‍합 대‍상 노‍트';
+
+  @override
   String sendConsolidatePartialErrorGuidance(int confirmations) {
     return '완‍료‍된 거‍래‍는 유‍효‍하‍며 사‍용‍하‍기 전‍에 $confirmations‍회 확‍인‍이 필‍요‍해‍요.';
   }
@@ -9642,6 +9666,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sendConsolidateTransactionsLabel => '거‍래 수';
+
+  @override
+  String get sendConsolidateVaultGuidance =>
+      'Vizor Vault‍로 각 거‍래‍를 스‍캔‍해 승‍인‍하‍세‍요.';
 
   @override
   String get sendConsolidateYourOwnWallet => '내 지‍갑';

@@ -259,6 +259,14 @@ class VaultSignedReview extends SendReviewArgs {
          memo: review.memo,
          fundingPool: review.fundingPool,
          flowKind: review.flowKind,
+         consolidationTargetNotesMax: review.consolidationTargetNotesMax,
+         consolidationRemainingSpendable:
+             review.consolidationRemainingSpendable,
+         consolidationPriorPendingOutputsCount:
+             review.consolidationPriorPendingOutputsCount,
+         consolidationNeedsMoreBatches: review.consolidationNeedsMoreBatches,
+         consolidationNeedsMoreAfterConfirmation:
+             review.consolidationNeedsMoreAfterConfirmation,
          isPaymentRequest: review.isPaymentRequest,
          requestedBy: review.requestedBy,
          requestedAmountZatoshi: review.requestedAmountZatoshi,
@@ -305,8 +313,9 @@ SignerCapability? sendCapability({
   }
 
   return switch (flowKind) {
-    SendFlowKind.consolidation => null,
-    SendFlowKind.poolMigration =>
+    // Internal transfers have no Send funding selection. Rust builds the
+    // consolidation from the approved notes, with only an internal output.
+    SendFlowKind.consolidation || SendFlowKind.poolMigration =>
       addressType == 'unified' &&
               fundingPool == null &&
               !requiresTransparentInputs
@@ -1361,6 +1370,21 @@ Future<SendBroadcastOutcome> runSendBroadcast({
   try {
     return await ref.read(ledgerOperationLifecycleProvider).run(execute);
   } catch (error) {
+    // A lock/reset may stop the lifecycle from taking a lease after device
+    // approval. Its saved operation can still be sent by outbox recovery.
+    if (args.flowKind == SendFlowKind.consolidation) {
+      await retainSendProposalLockUntilExpiry(
+        proposalId: args.proposalId,
+        sendFlowId: args.sendFlowId,
+        logContext:
+            'SendBroadcast(ledger-consolidation)', // l10n-ignore: diagnostic label
+      );
+      return SendBroadcastOutcome(
+        phase: SendBroadcastPhase.pendingBroadcast,
+        proposalConsumed: true,
+        statusMessage: l10n.sendBroadcastLocalRetry,
+      );
+    }
     return SendBroadcastOutcome(
       phase: SendBroadcastPhase.failed,
       proposalConsumed: true,
