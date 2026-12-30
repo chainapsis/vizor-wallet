@@ -4508,7 +4508,7 @@ dependencies = [
 [[package]]
 name = "vizor-vault-core"
 version = "0.1.0"
-source = "git+https://github.com/chainapsis/vizor-vault.git?rev=255da5b62e09b127c73a4c428a9303e3c1bde96e#255da5b62e09b127c73a4c428a9303e3c1bde96e"
+source = "git+https://github.com/chainapsis/vizor-vault.git?rev=8e4848f669559c0c4a24d9b9e5f890a5941c44d5#8e4848f669559c0c4a24d9b9e5f890a5941c44d5"
 dependencies = [
  "blake2b_simd",
  "postcard",
@@ -4545,7 +4545,7 @@ dependencies = [
 [[package]]
 name = "vizor-vault-protocol"
 version = "0.1.0"
-source = "git+https://github.com/chainapsis/vizor-vault.git?rev=255da5b62e09b127c73a4c428a9303e3c1bde96e#255da5b62e09b127c73a4c428a9303e3c1bde96e"
+source = "git+https://github.com/chainapsis/vizor-vault.git?rev=8e4848f669559c0c4a24d9b9e5f890a5941c44d5#8e4848f669559c0c4a24d9b9e5f890a5941c44d5"
 dependencies = [
  "crc",
  "sha2 0.10.9",
@@ -4555,7 +4555,7 @@ dependencies = [
 [[package]]
 name = "vizor-vault-store"
 version = "0.1.0"
-source = "git+https://github.com/chainapsis/vizor-vault.git?rev=255da5b62e09b127c73a4c428a9303e3c1bde96e#255da5b62e09b127c73a4c428a9303e3c1bde96e"
+source = "git+https://github.com/chainapsis/vizor-vault.git?rev=8e4848f669559c0c4a24d9b9e5f890a5941c44d5#8e4848f669559c0c4a24d9b9e5f890a5941c44d5"
 dependencies = [
  "argon2",
  "bip39",
