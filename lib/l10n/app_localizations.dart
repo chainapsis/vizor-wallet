@@ -3341,7 +3341,7 @@ abstract class AppLocalizations {
   /// **'{symbol} refund address'**
   String commonSymbolRefundAddress(String symbol);
 
-  /// Value of the estimated completion row while the migration progress is syncing. Shared by: migration, settings.
+  /// Value of the estimated completion row while the migration progress is syncing, and the sidebar's Home item while homeFindingFundsTitle shows. Shared by: home, migration, settings.
   ///
   /// In en, this message translates to:
   /// **'Syncing'**
@@ -3812,13 +3812,19 @@ abstract class AppLocalizations {
   /// **'Learn about Zcash'**
   String get homeEducationTitle;
 
+  /// Two-line title on Home in place of homeImportingTitle after keySwitchScanKeys: the wallet scans the chain for funds at the account's new keys.
+  ///
+  /// In en, this message translates to:
+  /// **'We\'re finding\nyour funds...'**
+  String get homeFindingFundsTitle;
+
   /// Body of the mobile Home import-progress screen asking the user to keep the app open.
   ///
   /// In en, this message translates to:
   /// **'Hang tight ... It might take some time. Keep Vizor open & running.'**
   String get homeImportingBodyMobile;
 
-  /// Two-line detail on desktop Home while an imported wallet scans and the account has no name.
+  /// Two-line detail on desktop Home while an imported wallet scans and the account has no name, or under homeFindingFundsTitle.
   ///
   /// In en, this message translates to:
   /// **'It might take some time.\nKeep Vizor open & running.'**
@@ -4496,11 +4502,11 @@ abstract class AppLocalizations {
   /// **'Finish or cancel your current task to open this payment request.'**
   String get incomingLinkPaymentBusy;
 
-  /// [security] Key switch introduction, under the picture: where the funds are and why no new backup is needed. {amount} is a ZEC amount with its ticker.
+  /// [security] Key switch introduction, under the picture: where the funds are and why no new backup is needed. {amount} is a ZEC amount with its ticker. {from} is Orchard or Ironwood.
   ///
   /// In en, this message translates to:
-  /// **'Your {amount} is still held by your old keys. Your new quantum-safe keys come from the same secret passphrase, so there\'s nothing new to back up. You\'ll review the migration plan before any funds move.'**
-  String keySwitchBody(String amount);
+  /// **'Your {amount} in {from} is still held by your old keys. Your new quantum-safe keys come from the same secret passphrase, so there\'s nothing new to back up. You\'ll review the migration plan before any funds move.'**
+  String keySwitchBody(String amount, String from);
 
   /// Title of an activity row or receipt for funds moved from the account's old keys to its new ones.
   ///
@@ -4508,11 +4514,23 @@ abstract class AppLocalizations {
   /// **'Migrated to new keys'**
   String get keySwitchDone;
 
-  /// Fills {from} in the poolMigration messages for a key switch, such as "Migrate 3 ZEC from old keys".
+  /// Fills {from} in the poolMigration messages for a key switch of Ironwood funds, such as "Retry 3 ZEC from old keys".
   ///
   /// In en, this message translates to:
   /// **'old keys'**
   String get keySwitchFrom;
+
+  /// Line under keySwitchTitle, in place of keySwitchIronwoodTagline, for an account that already has funds at its new keys. Someone paid an old address since, or the first upgrade did not take everything.
+  ///
+  /// In en, this message translates to:
+  /// **'You already use new keys for other funds.'**
+  String get keySwitchIronwoodSwitchedTagline;
+
+  /// Line under keySwitchTitle. Sending the funds does the upgrade in the same transaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Do it now, or with your next payment.'**
+  String get keySwitchIronwoodTagline;
 
   /// Where a key switch moves funds: a name under its picture, in its history row and in its receipt.
   ///
@@ -4550,11 +4568,23 @@ abstract class AppLocalizations {
   /// **'Private Ironwood recovery is unavailable'**
   String get keySwitchPublicRecoveryTitle;
 
-  /// Home banner for a Keystone account whose new keys Vizor doesn't have yet. Tapping it shows a QR code for the Keystone. Until then Vizor can't see funds at the new keys.
+  /// Home banner for a Keystone account whose new keys Vizor doesn't have yet. Tapping it opens the camera. Until then Vizor can't see funds at the new keys, so the balance above can be 0. One line on a phone.
   ///
   /// In en, this message translates to:
-  /// **'Share your Keystone\'s new keys'**
-  String get keySwitchShareKeys;
+  /// **'Scan Keystone to see full balance'**
+  String get keySwitchScanKeys;
+
+  /// Camera page opened from keySwitchScanKeys: which QR code to show. The names are those on the Keystone, as in keystoneStepOpenSoftwareWallet. Two short lines at most on a phone.
+  ///
+  /// In en, this message translates to:
+  /// **'On your Keystone, tap •••, then Connect software wallet and Vizor.'**
+  String get keySwitchScanKeysHint;
+
+  /// Camera page opened from keySwitchScanKeys, after it read a code from another wallet or from a Keystone with older firmware. The user can scan again.
+  ///
+  /// In en, this message translates to:
+  /// **'This code has no new keys for this account. Use this account\'s Keystone with its latest firmware.'**
+  String get keySwitchScanKeysMismatch;
 
   /// Mobile page shown once a key switch was sent. {amount} is a ZEC amount with its ticker.
   ///
@@ -4562,17 +4592,17 @@ abstract class AppLocalizations {
   /// **'{amount} is on its way to your new keys.'**
   String keySwitchSubmittedBody(String amount);
 
-  /// Line under keySwitchTitle.
+  /// Title of the key switch introduction. Home opens it, and so does Send after sendMigrateOldKeysFirst, so use the same words for the funds.
   ///
   /// In en, this message translates to:
-  /// **'Move your funds to keep using them.'**
-  String get keySwitchTagline;
-
-  /// Title of the key switch introduction.
-  ///
-  /// In en, this message translates to:
-  /// **'Zcash has new keys'**
+  /// **'Upgrade your old funds'**
   String get keySwitchTitle;
+
+  /// Home banner for Ironwood funds still held by the account's old keys. Tapping it starts the key switch. {amount} is a ZEC amount with its ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade {amount} in Ironwood'**
+  String keySwitchUpgradeIronwood(String amount);
 
   /// [security] Body of the Linux keyring screen when the system keyring is locked; mentions the keyring password prompt.
   ///
@@ -11666,6 +11696,12 @@ abstract class AppLocalizations {
   /// **'Import wallet'**
   String get onboardingWelcomeImportWallet;
 
+  /// Heading of the introduction to moving funds out of the Orchard pool, from the NU9 network upgrade on. The line under it is saplingMigrationTagline.
+  ///
+  /// In en, this message translates to:
+  /// **'The Orchard pool is closing'**
+  String get orchardMigrationTitle;
+
   /// [security] Title of the step that repeats a new 6-digit passcode.
   ///
   /// In en, this message translates to:
@@ -14234,7 +14270,7 @@ abstract class AppLocalizations {
   /// **'The amounts and times of {count} transactions are visible on the blockchain and may be linked to your wallet.'**
   String poolMigrationPublicBodyMany(String count);
 
-  /// [security] Note on the migration review, only when funds leave an older pool. {amount} is what leaves it and includes the ticker, which can be less than the whole move. {pool} is the pool's name, Orchard or Sapling.
+  /// [security] Note on the migration review, only when funds leave an older pool. {amount} is what leaves it and includes the ticker. {pool} is the pool's name, Orchard or Sapling.
   ///
   /// In en, this message translates to:
   /// **'{amount} leaves the {pool} pool, so that amount is public.'**
@@ -15314,7 +15350,7 @@ abstract class AppLocalizations {
   /// **'Your {amount} is currently in Sapling. The pool no longer takes new funds, and withdrawals may be paused soon, so your balance leaves it out. You\'ll review the migration plan before any funds move.'**
   String saplingMigrationBody(String amount);
 
-  /// Line under saplingMigrationTitle.
+  /// Line under saplingMigrationTitle and orchardMigrationTitle.
   ///
   /// In en, this message translates to:
   /// **'Move to Ironwood to keep using your funds.'**
@@ -16553,10 +16589,10 @@ abstract class AppLocalizations {
   /// **'Whitespace only'**
   String get sendMemoWhitespaceOnly;
 
-  /// Shown on Send in place of a shortfall after the NU9 network upgrade, when the account's old keys still hold funds, which can't be sent from there. Home has the migration. On mobile this is a button label, so keep it short. Uses the words of poolMigrationBannerTitle and keySwitchFrom.
+  /// Shown on Send in place of a shortfall after the NU9 network upgrade, when the payment would fit if the funds at the account's old keys were moved first. Home has the migration. On mobile this is a button label, so keep it short.
   ///
   /// In en, this message translates to:
-  /// **'Migrate from old keys first'**
+  /// **'Upgrade your old funds first'**
   String get sendMigrateOldKeysFirst;
 
   /// Accessibility label of the control that opens the contact picker.
@@ -17051,6 +17087,12 @@ abstract class AppLocalizations {
   /// **'Finishing wallet sync...'**
   String get sendReviewFinishingSyncButton;
 
+  /// Send review row label for the part of the user's own funds that a payment moves to the account's new keys along the way; the amount sits next to it. The Keystone shows a row with the same words.
+  ///
+  /// In en, this message translates to:
+  /// **'Moved to new keys'**
+  String get sendReviewMovedToNewKeys;
+
   /// Line under the amount on the payment-request review screen showing the amount the requester asked for; {amount} is a formatted amount with currency.
   ///
   /// In en, this message translates to:
@@ -17063,13 +17105,13 @@ abstract class AppLocalizations {
   /// **'Requested by'**
   String get sendReviewRequestedBy;
 
-  /// Desktop send review card. Row label for how long the hardware wallet takes to sign this Quantum-Safe payment, including scanning its signed QR.
+  /// Row label for how long the hardware wallet takes to sign the transactions under review, including scanning its signed QR. Shared by: the desktop and mobile send reviews, migration review.
   ///
   /// In en, this message translates to:
   /// **'Signing time'**
   String get sendReviewSigningTime;
 
-  /// Desktop send review card. Signing time row value in whole minutes.
+  /// Signing time row value in whole minutes, next to sendReviewSigningTime.
   ///
   /// In en, this message translates to:
   /// **'{minutes, plural, =1{About 1 min} other{About {minutes} min}}'**
@@ -17410,6 +17452,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.'**
   String get sendTxLimitExceededTooLarge;
+
+  /// Button in place of Review on the desktop send form when sendMigrateOldKeysFirst shows. It opens the upgrade, and the payment is still filled in afterwards. Keep it short, the button is narrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade old funds'**
+  String get sendUpgradeOldFunds;
 
   /// Button label that fills the amount field with the maximum spendable balance.
   ///

@@ -23,7 +23,9 @@ import 'package:zcash_wallet/src/core/widgets/decimal_amount_input_formatter.dar
 import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
 import 'package:zcash_wallet/src/features/address_book/models/address_book_contact.dart';
 import 'package:zcash_wallet/src/features/address_book/providers/address_book_provider.dart';
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
+import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_screen.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
@@ -42,6 +44,7 @@ import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 import '../../support/leading_decimal_input.dart';
+import '../../support/pool_migration_harness.dart';
 import '../../support/test_l10n.dart';
 
 void main() {
@@ -107,7 +110,12 @@ void main() {
       displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
       transparentBalance: BigInt.zero,
     );
-    await tester.pumpWidget(_sendHarness(syncNotifier: sync));
+    await tester.pumpWidget(
+      _sendHarness(
+        syncNotifier: sync,
+        keySwitch: PoolMigrationOffer.of(poolMigrationTestPlan([2324600000])),
+      ),
+    );
     await tester.pumpAndSettle();
     sync.setOldKeys(2324600000);
     await tester.enterText(_editableIn('send_address_field'), _shieldedAddress);
@@ -115,6 +123,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(testL10n.sendMigrateOldKeysFirst), findsOneWidget);
     expect(find.text('Insufficient shielded balance'), findsNothing);
+
+    // The payment waits while the user makes the migration.
+    await tester.tap(find.text(testL10n.sendUpgradeOldFunds));
+    await tester.pumpAndSettle();
+    expect(find.text('upgrade'), findsOneWidget);
+    tester.element(find.text('upgrade')).pop();
+    await tester.pumpAndSettle();
+    expect(_fieldText(tester, 'send_address_field'), _shieldedAddress);
+    expect(_fieldText(tester, 'send_amount_field'), '1');
 
     // What the new keys hold can still be sent.
     await tester.enterText(_editableIn('send_amount_field'), '0.01');
@@ -2731,6 +2748,7 @@ Widget _sendHarness({
   NotifierProvider<_SpendableWaitSource, SpendableWait?>? spendableWaitSource,
   bool privacyModeEnabled = false,
   bool donation = false,
+  PoolMigrationOffer? keySwitch,
 }) {
   final router = GoRouter(
     initialLocation: donation ? '/donation' : '/send',
@@ -2755,12 +2773,20 @@ Widget _sendHarness({
           return const SizedBox.shrink();
         },
       ),
+      GoRoute(
+        path: PoolCrossing.ironwoodToNewKeys.introRoute,
+        builder: (_, _) => const Text('upgrade'),
+      ),
     ],
   );
 
   return ProviderScope(
     overrides: [
       appBootstrapProvider.overrideWithValue(bootstrap ?? _bootstrap),
+      poolMigrationOfferProvider.overrideWith(
+        (ref, crossing) =>
+            crossing == PoolCrossing.ironwoodToNewKeys ? keySwitch : null,
+      ),
       if (bonsaiHardware) bonsaiHardwareEnabledProvider.overrideWithValue(true),
       if (postQuantumActive != null)
         postQuantumActiveProvider.overrideWithValue(postQuantumActive),

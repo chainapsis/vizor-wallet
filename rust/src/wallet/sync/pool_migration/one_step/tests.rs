@@ -385,7 +385,7 @@ async fn preparation_opens_a_connection_only_for_the_pool_with_notes() {
             panic!("an invalid endpoint cannot deliver blocks")
         })
     };
-    check(key_switch::MIGRATION).await.unwrap();
+    check("orchard_to_new_keys").await.unwrap();
     assert!(check("sapling_to_ironwood").await.is_err());
     // An unavailable recovery server has no effect on the pre-NU9 plan.
     assert!(!wallet.plan()[0].needs_note_recovery);

@@ -1,12 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../main.dart' show log;
 import '../../../core/l10n/l10n.dart';
-import '../../../core/widgets/app_icon.dart';
-import '../../../core/widgets/app_toast.dart';
-import '../../../providers/account_provider.dart';
-import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import '../../keystone/widgets/keystone_new_keys.dart';
 import '../models/pool_crossing.dart';
 import '../providers/pool_migration_provider.dart';
 import 'pool_migration_text.dart';
@@ -59,23 +55,6 @@ class PoolMigrationHomeCta {
         );
 }
 
-/// Asks the active account's Keystone for its new keys.
-Future<void> _shareNewKeys(BuildContext context) async {
-  final accounts = ProviderScope.containerOf(context).read(accountProvider);
-  try {
-    await shareKeystoneNewKeys(context, accounts.value!.activeAccountUuid!);
-  } catch (error) {
-    log('KeySwitch: the Keystone could not share its new keys: $error');
-    if (!context.mounted) return;
-    showAppToast(
-      context,
-      context.l10n.keystoneBonsaiKeysFailed,
-      iconName: AppIcons.warningCircle,
-      tone: AppToastTone.destructive,
-    );
-  }
-}
-
 /// One for each closing pool that still holds funds. Call from build.
 List<PoolMigrationHomeCta> watchPoolMigrationHomeCtas(
   WidgetRef ref,
@@ -85,22 +64,14 @@ List<PoolMigrationHomeCta> watchPoolMigrationHomeCtas(
     final offer = ref.watch(poolMigrationOfferProvider(crossing));
     final held =
         offer?.amount ?? ref.watch(unmovablePoolBalanceProvider(crossing));
-    if (held == null) {
-      return crossing == PoolCrossing.oldKeysToNewKeys &&
-              ref.watch(keystoneNewKeysMissingProvider)
-          ? PoolMigrationHomeCta(
-              crossing: crossing,
-              label: l10n.keySwitchShareKeys,
-              action: _shareNewKeys,
-            )
-          : null;
-    }
+    if (held == null) return null;
     final amount = poolMigrationAmountText(ref, held);
     final paused = offer?.paused ?? false;
+    final funds = watchPoolCrossingFunds(ref, crossing);
     return offer?.plan == null
         ? PoolMigrationHomeCta(
             crossing: crossing,
-            label: l10n.poolMigrationBlockedTitle(amount, crossing.from(l10n)),
+            label: l10n.poolMigrationBlockedTitle(amount, funds.from(l10n)),
             warns: true,
             blocksNu9Preparation:
                 offer != null || crossing != PoolCrossing.saplingToIronwood,
@@ -108,12 +79,25 @@ List<PoolMigrationHomeCta> watchPoolMigrationHomeCtas(
         : PoolMigrationHomeCta(
             crossing: crossing,
             label: paused
-                ? l10n.poolMigrationRetryTitle(amount, crossing.from(l10n))
-                : l10n.poolMigrationBannerTitle(amount, crossing.from(l10n)),
+                ? l10n.poolMigrationRetryTitle(amount, funds.from(l10n))
+                : funds.offer(l10n, amount),
             warns: paused,
             route: crossing.introRoute,
           );
   }
 
-  return [for (final crossing in PoolCrossing.introduced) ?watch(crossing)];
+  final moves = [
+    for (final crossing in PoolCrossing.introduced) ?watch(crossing),
+  ];
+  // Either key switch gets the new keys from the Keystone along the way.
+  final switches = moves.any((move) => move.crossing.switchesKeys);
+  return [
+    ...moves,
+    if (!switches && ref.watch(keystoneNewKeysMissingProvider))
+      PoolMigrationHomeCta(
+        crossing: PoolCrossing.ironwoodToNewKeys,
+        label: l10n.keySwitchScanKeys,
+        action: scanKeystoneNewKeys,
+      ),
+  ];
 }

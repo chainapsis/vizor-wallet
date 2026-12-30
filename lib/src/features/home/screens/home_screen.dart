@@ -1392,6 +1392,9 @@ class _HomeDesktopPane extends StatelessWidget {
                       builder: (context, ref, _) => _HomeImportingContent(
                         progress: ref.watch(syncDisplayPercentageProvider),
                         accountName: importingAccountName,
+                        findingFunds: ref
+                            .watch(homeInitializationPresentationProvider)
+                            .findingFunds,
                         height: hasSetupReminders ? 520 : 624,
                       ),
                     ),
@@ -1437,11 +1440,13 @@ class _HomeImportingContent extends StatelessWidget {
   const _HomeImportingContent({
     required this.progress,
     this.accountName,
+    this.findingFunds = false,
     this.height = 624,
   });
 
   final double progress;
   final String? accountName;
+  final bool findingFunds;
   final double height;
 
   @override
@@ -1450,7 +1455,9 @@ class _HomeImportingContent extends StatelessWidget {
     final pct = (progress.clamp(0.0, 0.99) * 100).round();
     final normalizedAccountName = accountName?.trim();
     final detailText =
-        normalizedAccountName != null && normalizedAccountName.isNotEmpty
+        !findingFunds &&
+            normalizedAccountName != null &&
+            normalizedAccountName.isNotEmpty
         ? context.l10n.homeImportingDetailNamed(normalizedAccountName)
         : context.l10n.homeImportingDetail;
     return SizedBox(
@@ -1493,7 +1500,9 @@ class _HomeImportingContent extends StatelessWidget {
                   width: 246,
                   height: 60,
                   child: Text(
-                    context.l10n.homeImportingTitle,
+                    findingFunds
+                        ? context.l10n.homeFindingFundsTitle
+                        : context.l10n.homeImportingTitle,
                     textAlign: TextAlign.center,
                     style: AppTypography.headlineMedium.copyWith(
                       color: colors.text.accent,

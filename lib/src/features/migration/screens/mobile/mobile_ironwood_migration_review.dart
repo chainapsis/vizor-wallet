@@ -45,6 +45,7 @@ class _MobileImmediateReviewLayout extends StatelessWidget {
     required this.busy,
     required this.onConfirm,
     this.warns = true,
+    this.signingTime,
     this.tradeoffTitle,
     this.tradeoffNote,
   });
@@ -52,6 +53,9 @@ class _MobileImmediateReviewLayout extends StatelessWidget {
   final String amount;
   final String fee;
   final String completion;
+
+  /// How long the hardware wallet takes, when that is worth a row.
+  final String? signingTime;
 
   /// What the move gives away, if anything. The highlighted words stand out in it.
   final String? tradeoffTitle;
@@ -83,6 +87,7 @@ class _MobileImmediateReviewLayout extends StatelessWidget {
     final tradeoffTitle = this.tradeoffTitle;
     final tradeoff = this.tradeoff;
     final tradeoffNote = this.tradeoffNote;
+    final signingTime = this.signingTime;
     return _MobileMigrationReviewScaffold(
       onBack: onBack,
       bottom: Column(
@@ -154,6 +159,14 @@ class _MobileImmediateReviewLayout extends StatelessWidget {
                     value: completion,
                     height: 32,
                   ),
+                  if (signingTime != null) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    _ReviewRow(
+                      label: l10n.sendReviewSigningTime,
+                      value: signingTime,
+                      height: 32,
+                    ),
+                  ],
                 ],
               ),
             ),

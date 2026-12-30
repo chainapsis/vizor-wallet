@@ -2581,7 +2581,7 @@
   },
   "commonSyncing": "Syncing",
   "@commonSyncing": {
-    "description": "Value of the estimated completion row while the migration progress is syncing. Shared by: migration, settings."
+    "description": "Value of the estimated completion row while the migration progress is syncing, and the sidebar's Home item while homeFindingFundsTitle shows. Shared by: home, migration, settings."
   },
   "commonThisQRCodeCouldNotBe": "This QR code could not be decoded as a Keystone signature.",
   "@commonThisQRCodeCouldNotBe": {
@@ -2924,13 +2924,17 @@
   "@homeEducationTitle": {
     "description": "Title of the mobile Home card that opens the Zcash introduction."
   },
+  "homeFindingFundsTitle": "We're finding\nyour funds...",
+  "@homeFindingFundsTitle": {
+    "description": "Two-line title on Home in place of homeImportingTitle after keySwitchScanKeys: the wallet scans the chain for funds at the account's new keys."
+  },
   "homeImportingBodyMobile": "Hang tight ... It might take some time. Keep Vizor open & running.",
   "@homeImportingBodyMobile": {
     "description": "Body of the mobile Home import-progress screen asking the user to keep the app open."
   },
   "homeImportingDetail": "It might take some time.\nKeep Vizor open & running.",
   "@homeImportingDetail": {
-    "description": "Two-line detail on desktop Home while an imported wallet scans and the account has no name."
+    "description": "Two-line detail on desktop Home while an imported wallet scans and the account has no name, or under homeFindingFundsTitle."
   },
   "homeImportingDetailNamed": "Importing {name}\nKeep Vizor open & running.",
   "@homeImportingDetailNamed": {
@@ -3440,11 +3444,14 @@
   "@incomingLinkPaymentBusy": {
     "description": "Toast shown when a payment request link is opened while the user is in the middle of a task."
   },
-  "keySwitchBody": "Your {amount} is still held by your old keys. Your new quantum-safe keys come from the same secret passphrase, so there's nothing new to back up. You'll review the migration plan before any funds move.",
+  "keySwitchBody": "Your {amount} in {from} is still held by your old keys. Your new quantum-safe keys come from the same secret passphrase, so there's nothing new to back up. You'll review the migration plan before any funds move.",
   "@keySwitchBody": {
-    "description": "[security] Key switch introduction, under the picture: where the funds are and why no new backup is needed. {amount} is a ZEC amount with its ticker.",
+    "description": "[security] Key switch introduction, under the picture: where the funds are and why no new backup is needed. {amount} is a ZEC amount with its ticker. {from} is Orchard or Ironwood.",
     "placeholders": {
       "amount": {
+        "type": "String"
+      },
+      "from": {
         "type": "String"
       }
     }
@@ -3455,7 +3462,15 @@
   },
   "keySwitchFrom": "old keys",
   "@keySwitchFrom": {
-    "description": "Fills {from} in the poolMigration messages for a key switch, such as \"Migrate 3 ZEC from old keys\"."
+    "description": "Fills {from} in the poolMigration messages for a key switch of Ironwood funds, such as \"Retry 3 ZEC from old keys\"."
+  },
+  "keySwitchIronwoodSwitchedTagline": "You already use new keys for other funds.",
+  "@keySwitchIronwoodSwitchedTagline": {
+    "description": "Line under keySwitchTitle, in place of keySwitchIronwoodTagline, for an account that already has funds at its new keys. Someone paid an old address since, or the first upgrade did not take everything."
+  },
+  "keySwitchIronwoodTagline": "Do it now, or with your next payment.",
+  "@keySwitchIronwoodTagline": {
+    "description": "Line under keySwitchTitle. Sending the funds does the upgrade in the same transaction."
   },
   "keySwitchNewKeys": "New keys",
   "@keySwitchNewKeys": {
@@ -3481,9 +3496,17 @@
   "@keySwitchPublicRecoveryTitle": {
     "description": "[security] Title of the warning when the wallet cannot reach a private recovery server."
   },
-  "keySwitchShareKeys": "Share your Keystone's new keys",
-  "@keySwitchShareKeys": {
-    "description": "Home banner for a Keystone account whose new keys Vizor doesn't have yet. Tapping it shows a QR code for the Keystone. Until then Vizor can't see funds at the new keys."
+  "keySwitchScanKeys": "Scan Keystone to see full balance",
+  "@keySwitchScanKeys": {
+    "description": "Home banner for a Keystone account whose new keys Vizor doesn't have yet. Tapping it opens the camera. Until then Vizor can't see funds at the new keys, so the balance above can be 0. One line on a phone."
+  },
+  "keySwitchScanKeysHint": "On your Keystone, tap •••, then Connect software wallet and Vizor.",
+  "@keySwitchScanKeysHint": {
+    "description": "Camera page opened from keySwitchScanKeys: which QR code to show. The names are those on the Keystone, as in keystoneStepOpenSoftwareWallet. Two short lines at most on a phone."
+  },
+  "keySwitchScanKeysMismatch": "This code has no new keys for this account. Use this account's Keystone with its latest firmware.",
+  "@keySwitchScanKeysMismatch": {
+    "description": "Camera page opened from keySwitchScanKeys, after it read a code from another wallet or from a Keystone with older firmware. The user can scan again."
   },
   "keySwitchSubmittedBody": "{amount} is on its way to your new keys.",
   "@keySwitchSubmittedBody": {
@@ -3494,13 +3517,18 @@
       }
     }
   },
-  "keySwitchTagline": "Move your funds to keep using them.",
-  "@keySwitchTagline": {
-    "description": "Line under keySwitchTitle."
-  },
-  "keySwitchTitle": "Zcash has new keys",
+  "keySwitchTitle": "Upgrade your old funds",
   "@keySwitchTitle": {
-    "description": "Title of the key switch introduction."
+    "description": "Title of the key switch introduction. Home opens it, and so does Send after sendMigrateOldKeysFirst, so use the same words for the funds."
+  },
+  "keySwitchUpgradeIronwood": "Upgrade {amount} in Ironwood",
+  "@keySwitchUpgradeIronwood": {
+    "description": "Home banner for Ironwood funds still held by the account's old keys. Tapping it starts the key switch. {amount} is a ZEC amount with its ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
   },
   "keyringLockedBody": "Vizor cannot access your system keyring. Unlock the keyring, then choose Retry. A system prompt may ask for your keyring password.",
   "@keyringLockedBody": {
@@ -9074,6 +9102,10 @@
   "@onboardingWelcomeImportWallet": {
     "description": "Button on the welcome screen that starts importing an existing wallet."
   },
+  "orchardMigrationTitle": "The Orchard pool is closing",
+  "@orchardMigrationTitle": {
+    "description": "Heading of the introduction to moving funds out of the Orchard pool, from the NU9 network upgrade on. The line under it is saplingMigrationTagline."
+  },
   "passcodeConfirmTitle": "Confirm Passcode",
   "@passcodeConfirmTitle": {
     "description": "[security] Title of the step that repeats a new 6-digit passcode."
@@ -11112,7 +11144,7 @@
   },
   "poolMigrationPublicNote": "{amount} leaves the {pool} pool, so that amount is public.",
   "@poolMigrationPublicNote": {
-    "description": "[security] Note on the migration review, only when funds leave an older pool. {amount} is what leaves it and includes the ticker, which can be less than the whole move. {pool} is the pool's name, Orchard or Sapling.",
+    "description": "[security] Note on the migration review, only when funds leave an older pool. {amount} is what leaves it and includes the ticker. {pool} is the pool's name, Orchard or Sapling.",
     "placeholders": {
       "amount": {
         "type": "String"
@@ -11983,7 +12015,7 @@
   },
   "saplingMigrationTagline": "Move to Ironwood to keep using your funds.",
   "@saplingMigrationTagline": {
-    "description": "Line under saplingMigrationTitle."
+    "description": "Line under saplingMigrationTitle and orchardMigrationTitle."
   },
   "saplingMigrationTitle": "The Sapling pool is closing",
   "@saplingMigrationTitle": {
@@ -13069,9 +13101,9 @@
   "@sendMemoWhitespaceOnly": {
     "description": "Muted value shown in place of a message that consists only of spaces or blank lines."
   },
-  "sendMigrateOldKeysFirst": "Migrate from old keys first",
+  "sendMigrateOldKeysFirst": "Upgrade your old funds first",
   "@sendMigrateOldKeysFirst": {
-    "description": "Shown on Send in place of a shortfall after the NU9 network upgrade, when the account's old keys still hold funds, which can't be sent from there. Home has the migration. On mobile this is a button label, so keep it short. Uses the words of poolMigrationBannerTitle and keySwitchFrom."
+    "description": "Shown on Send in place of a shortfall after the NU9 network upgrade, when the payment would fit if the funds at the account's old keys were moved first. Home has the migration. On mobile this is a button label, so keep it short."
   },
   "sendOpenContacts": "Open contacts",
   "@sendOpenContacts": {
@@ -13436,6 +13468,10 @@
   "@sendReviewFinishingSyncButton": {
     "description": "Label of the disabled review button while the wallet finishes syncing."
   },
+  "sendReviewMovedToNewKeys": "Moved to new keys",
+  "@sendReviewMovedToNewKeys": {
+    "description": "Send review row label for the part of the user's own funds that a payment moves to the account's new keys along the way; the amount sits next to it. The Keystone shows a row with the same words."
+  },
   "sendReviewRequestedAmount": "Requested {amount}",
   "@sendReviewRequestedAmount": {
     "description": "Line under the amount on the payment-request review screen showing the amount the requester asked for; {amount} is a formatted amount with currency.",
@@ -13451,11 +13487,11 @@
   },
   "sendReviewSigningTime": "Signing time",
   "@sendReviewSigningTime": {
-    "description": "Desktop send review card. Row label for how long the hardware wallet takes to sign this Quantum-Safe payment, including scanning its signed QR."
+    "description": "Row label for how long the hardware wallet takes to sign the transactions under review, including scanning its signed QR. Shared by: the desktop and mobile send reviews, migration review."
   },
   "sendReviewSigningTimeMinutes": "{minutes, plural, =1{About 1 min} other{About {minutes} min}}",
   "@sendReviewSigningTimeMinutes": {
-    "description": "Desktop send review card. Signing time row value in whole minutes.",
+    "description": "Signing time row value in whole minutes, next to sendReviewSigningTime.",
     "placeholders": {
       "minutes": {
         "type": "int"
@@ -13725,6 +13761,10 @@
   "sendTxLimitExceededTooLarge": "This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.",
   "@sendTxLimitExceededTooLarge": {
     "description": "Error message shown when a transaction exceeds shielded action or size limits and cannot be resolved by consolidating notes."
+  },
+  "sendUpgradeOldFunds": "Upgrade old funds",
+  "@sendUpgradeOldFunds": {
+    "description": "Button in place of Review on the desktop send form when sendMigrateOldKeysFirst shows. It opens the upgrade, and the payment is still filled in afterwards. Keep it short, the button is narrow."
   },
   "sendUseMax": "Use Max",
   "@sendUseMax": {

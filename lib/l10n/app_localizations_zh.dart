@@ -2111,6 +2111,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeEducationTitle => '了解 Zcash';
 
   @override
+  String get homeFindingFundsTitle => '正在查找\n你的资金...';
+
+  @override
   String get homeImportingBodyMobile => '请稍候...这可能需要一些时间。请保持 Vizor 打开并运行。';
 
   @override
@@ -2480,8 +2483,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get incomingLinkPaymentBusy => '请先完成或取消当前操作，再打开此收款请求。';
 
   @override
-  String keySwitchBody(String amount) {
-    return '你的 $amount 仍由旧密钥持有。新的抗量子密钥来自同一助记词，无需重新备份。资金转移前，你会先查看迁移计划。';
+  String keySwitchBody(String amount, String from) {
+    return '你在 $from 中的 $amount 仍由旧密钥持有。新的抗量子密钥来自同一助记词，无需重新备份。资金转移前，你会先查看迁移计划。';
   }
 
   @override
@@ -2489,6 +2492,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get keySwitchFrom => '旧密钥';
+
+  @override
+  String get keySwitchIronwoodSwitchedTagline => '你的其他资金已在使用新密钥。';
+
+  @override
+  String get keySwitchIronwoodTagline => '可以现在升级，也可以在下次付款时一并完成。';
 
   @override
   String get keySwitchNewKeys => '新密钥';
@@ -2510,7 +2519,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get keySwitchPublicRecoveryTitle => 'Ironwood 隐私恢复暂不可用';
 
   @override
-  String get keySwitchShareKeys => '共享 Keystone 的新密钥';
+  String get keySwitchScanKeys => '扫描 Keystone 以查看全部余额';
+
+  @override
+  String get keySwitchScanKeysHint =>
+      '在 Keystone 上依次点按 •••、Connect software wallet 和 Vizor。';
+
+  @override
+  String get keySwitchScanKeysMismatch =>
+      '此二维码中没有该账户的新密钥。请使用该账户的 Keystone，并更新到最新固件。';
 
   @override
   String keySwitchSubmittedBody(String amount) {
@@ -2518,10 +2535,12 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get keySwitchTagline => '转移资金后即可继续使用。';
+  String get keySwitchTitle => '升级你的旧资金';
 
   @override
-  String get keySwitchTitle => 'Zcash 启用了新密钥';
+  String keySwitchUpgradeIronwood(String amount) {
+    return '升级 Ironwood 中的 $amount';
+  }
 
   @override
   String get keyringLockedBody =>
@@ -6578,6 +6597,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingWelcomeImportWallet => '导入钱包';
 
   @override
+  String get orchardMigrationTitle => 'Orchard 资金池正在关闭';
+
+  @override
   String get passcodeConfirmTitle => '确认数字密码';
 
   @override
@@ -9381,7 +9403,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendMemoWhitespaceOnly => '仅含空白字符';
 
   @override
-  String get sendMigrateOldKeysFirst => '请先从旧密钥迁移';
+  String get sendMigrateOldKeysFirst => '请先升级旧资金';
 
   @override
   String get sendOpenContacts => '打开联系人';
@@ -9648,6 +9670,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendReviewFinishingSyncButton => '正在完成钱包同步...';
 
   @override
+  String get sendReviewMovedToNewKeys => '转入新密钥';
+
+  @override
   String sendReviewRequestedAmount(String amount) {
     return '请求金额 $amount';
   }
@@ -9846,6 +9871,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendTxLimitExceededTooLarge => '此笔付款超出单笔交易限制。请分几次发送，每次发送较小的金额。';
+
+  @override
+  String get sendUpgradeOldFunds => '升级旧资金';
 
   @override
   String get sendUseMax => '最大';

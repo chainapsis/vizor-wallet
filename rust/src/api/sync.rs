@@ -1032,7 +1032,8 @@ pub struct WalletBalance {
     pub value_pending_spendability: u64,
     /// Notes at or below the ZIP-317 marginal fee, excluded from normal spendability.
     pub uneconomic_value: u64,
-    /// The shielded balance an ordinary send can spend. Use this for
+    /// The shielded balance an ordinary send can spend, which from NU9 on is the larger of
+    /// what the account's new keys and its old Ironwood notes can pay. Use this for
     /// "available to send".
     pub spendable: u64,
     /// The funds that need a key switch, part of `orchard` and `ironwood`. Null
@@ -1054,7 +1055,8 @@ pub struct WalletBalance {
     pub pending_spendable_tip_height: u32,
 }
 
-/// The funds at an account's old addresses once NU9 has replaced their keys.
+/// The Ironwood funds at an account's old addresses once NU9 has replaced their keys. All of its
+/// Orchard funds are at old addresses too.
 pub struct OldKeysBalance {
     pub spendable: u64,
     pub pending: u64,
@@ -5195,35 +5197,50 @@ pub fn bonsai_keystone_sign_request(
     })
 }
 
-/// The `zcash-pczt` payload that asks a Keystone for the account's new keys, which its key
-/// switches and later payments need, or `None` when the wallet has them.
-pub fn keystone_new_keys_request(
+/// Whether the wallet lacks the new keys of a Keystone account, and so can't see what the
+/// account holds at its new addresses.
+pub fn keystone_new_keys_missing(
     db_path: String,
     network: String,
     account_uuid: String,
-) -> Result<Option<Vec<u8>>, String> {
+) -> Result<bool, String> {
     catch(|| {
         parse_network_and_migrate(&db_path, &network)?;
-        wallet_sync::key_switch::keys_request(&db_path, &account_uuid)
+        wallet_sync::key_switch::keys_missing(&db_path, &account_uuid)
     })
 }
 
-/// Stores the new keys from the Keystone's reply to [`keystone_new_keys_request`].
+/// Stores the account's new keys from the `accounts` in its Keystone's connect code. Returns
+/// false if the code has none for this account.
 pub fn store_keystone_new_keys(
     db_path: String,
     network: String,
     account_uuid: String,
-    reply: Vec<u8>,
-) -> Result<(), String> {
+    accounts: Vec<crate::wallet::keystone::KeystoneAccountInfo>,
+) -> Result<bool, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
-        wallet_sync::key_switch::store_keys(&db_path, network, &account_uuid, &reply)
+        wallet_sync::key_switch::store_keys(&db_path, network, &account_uuid, &accounts)
     })
 }
 
-/// How long a Keystone takes over a reviewed Quantum-Safe payment.
+/// Checks a Keystone's scanned `reply` to the payload of a key switch or a payment from new
+/// keys, and keeps it for [`bonsai_keystone_finish`]. After an error the same payload can be
+/// answered again. Other replies are only checked at the end.
+pub fn bonsai_keystone_check_reply(
+    proposal_id: u64,
+    send_flow_id: String,
+    reply: Vec<u8>,
+) -> Result<(), String> {
+    catch(|| {
+        wallet_sync::key_switch::read_reply(proposal_id, &send_flow_id, &reply)?;
+        Ok(())
+    })
+}
+
+/// How long a Keystone takes over a reviewed Quantum-Safe payment or key switch.
 pub struct ApiKeystoneSigningTime {
-    /// The coins the payment spends.
+    /// The coins a Quantum-Safe payment spends.
     pub coins: u32,
     /// About how many seconds the Keystone takes to sign them.
     pub sign_seconds: u32,
@@ -5231,15 +5248,65 @@ pub struct ApiKeystoneSigningTime {
     pub scan_seconds: u32,
 }
 
-/// How long the Keystone takes to sign a reviewed Quantum-Safe proposal and Vizor to scan
-/// its reply, or `None` when the proposal is an ordinary one or not a Keystone account's,
-/// as every proposal is without `bonsai-hardware`.
+/// About how long a Keystone takes over a key switch, whatever the transaction spends.
+pub(super) const KEY_SWITCH_TIME: ApiKeystoneSigningTime = ApiKeystoneSigningTime {
+    coins: 0,
+    sign_seconds: 105,
+    scan_seconds: 60,
+};
+
+/// A payment from an account's old keys, which switches them too.
+pub struct ApiPaymentKeySwitch {
+    /// What the payment leaves, which moves to the account's new keys.
+    pub moved_zatoshi: u64,
+    /// How long it takes if a Keystone approves it.
+    pub keystone_time: ApiKeystoneSigningTime,
+}
+
+/// The key switch that a payment which isn't reserved yet makes along the way, if any.
+pub fn estimate_payment_key_switch(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    to_address: String,
+    amount_zatoshi: u64,
+) -> Result<Option<ApiPaymentKeySwitch>, ApiWalletError> {
+    catch(|| {
+        let network = crate::wallet::keys::parse_network(&network)?;
+        let moved = wallet_sync::key_switch::estimate_moved_by_payment(
+            &db_path,
+            network,
+            &account_uuid,
+            &to_address,
+            amount_zatoshi,
+        )?;
+        Ok(moved.map(|moved_zatoshi| ApiPaymentKeySwitch {
+            moved_zatoshi,
+            keystone_time: KEY_SWITCH_TIME,
+        }))
+    })
+}
+
+/// What a reviewed payment moves to the account's new keys, or `None` if it doesn't switch them.
+pub fn payment_moved_to_new_keys(
+    proposal_id: u64,
+    send_flow_id: String,
+) -> Result<Option<u64>, String> {
+    catch(|| wallet_sync::key_switch::moved_by_payment(proposal_id, &send_flow_id))
+}
+
+/// How long the Keystone takes to approve a reviewed key switch or Quantum-Safe proposal and
+/// Vizor to scan its reply, or `None` for any other proposal, or one that is not a Keystone
+/// account's.
 pub fn bonsai_keystone_signing_time(
     db_path: String,
     proposal_id: u64,
     send_flow_id: String,
 ) -> Result<Option<ApiKeystoneSigningTime>, String> {
     catch(|| {
+        if wallet_sync::key_switch::switches_keys(proposal_id, &send_flow_id)? {
+            return Ok(Some(KEY_SWITCH_TIME));
+        }
         #[cfg(feature = "bonsai-hardware")]
         {
             let to_u32 = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);

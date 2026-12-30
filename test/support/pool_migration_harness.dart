@@ -10,7 +10,6 @@ import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
-import 'package:zcash_wallet/src/features/keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/optional_orchard_migration_provider.dart';
@@ -24,7 +23,8 @@ import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
-import 'package:zcash_wallet/src/rust/api/sync.dart' show OldKeysBalance;
+import 'package:zcash_wallet/src/rust/api/sync.dart'
+    show ApiKeystoneSigningTime, OldKeysBalance;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 import 'package:zcash_wallet/src/features/migration/providers/note_recovery_provider.dart';
@@ -34,10 +34,11 @@ import 'wallet_path_read_blocker.dart';
 
 const poolMigrationTestCrossing = PoolCrossing.saplingToIronwood;
 
-/// Batches of [zatoshi], each for a fee of 4,000.
+/// Batches of [zatoshi], each for a fee of 4,000 and, on a Keystone, after [signingTime].
 PoolMigrationPlan poolMigrationTestPlan(
   List<int> zatoshi, {
   PoolCrossing crossing = poolMigrationTestCrossing,
+  ApiKeystoneSigningTime? signingTime,
 }) => PoolMigrationPlan(
   crossing: crossing,
   accountUuid: 'account',
@@ -49,6 +50,7 @@ PoolMigrationPlan poolMigrationTestPlan(
         noteCount: 1,
         needsNoteRecovery: false,
         publicZatoshi: BigInt.from(value - 4000),
+        keystoneSigningTime: signingTime,
       ),
   ],
 );
@@ -71,8 +73,7 @@ class PoolMigrationHarness {
   ], crossing: crossing);
   NoteRecovery? recovery;
 
-  /// The device that signs for the account. [vaultSigner] and [keystoneKeys]
-  /// each imply theirs.
+  /// The device that signs for the account. [vaultSigner] implies its own.
   HardwareSignerKind? signer;
 
   /// What the phone's signing page answers, in order. One past the end stays.
@@ -100,15 +101,8 @@ class PoolMigrationHarness {
   /// Holds back the next proposal until completed.
   Completer<void>? proposeGate;
 
-  /// Makes the account a Keystone. Completes with the request for its new
-  /// keys, or null when the wallet has them.
-  Completer<List<int>?>? keystoneKeys;
-
-  HardwareSignerKind? get _accountSigner => vaultSigner != null
-      ? HardwareSignerKind.vault
-      : keystoneKeys != null
-      ? HardwareSignerKind.keystone
-      : signer;
+  HardwareSignerKind? get _accountSigner =>
+      vaultSigner != null ? HardwareSignerKind.vault : signer;
 
   final proposed = <rust_pool.PoolMigrationBatch>[];
   final reportedPauses = <PoolPause>[];
@@ -247,6 +241,7 @@ class PoolMigrationHarness {
             ),
           ),
         ),
+        GoRoute(path: '/send', builder: (_, _) => const Text('payment')),
         GoRoute(path: crossing.introRoute, builder: (_, _) => intro),
         if (crossing.hasPrivateWay)
           GoRoute(
@@ -269,10 +264,6 @@ class PoolMigrationHarness {
       ProviderScope(
         overrides: [
           appBootstrapProvider.overrideWithValue(_bootstrap(this)),
-          if (keystoneKeys case final keys?)
-            keystoneNewKeysRequestProvider(
-              'account',
-            ).overrideWith((_) => keys.future),
           if (vaultSigner != null)
             vaultSignerProvider.overrideWithValue(vaultSigner!),
           syncProvider.overrideWith(() => sync),
@@ -315,6 +306,14 @@ class PoolMigrationHarness {
     );
     await tester.pump();
     await tester.pump();
+  }
+
+  /// Opens the move from a payment that needs it first.
+  Future<void> openFromPayment(WidgetTester tester) async {
+    unawaited(router.push('/send'));
+    await tester.pumpAndSettle();
+    unawaited(router.push(poolMigrationTestCrossing.introRoute));
+    await tester.pumpAndSettle();
   }
 
   String get location => router.state.uri.path;

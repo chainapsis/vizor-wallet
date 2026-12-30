@@ -275,6 +275,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiMempoolTxEvent dco_decode_api_mempool_tx_event(dynamic raw);
 
   @protected
+  ApiPaymentKeySwitch dco_decode_api_payment_key_switch(dynamic raw);
+
+  @protected
   ApiPendingShareRound dco_decode_api_pending_share_round(dynamic raw);
 
   @protected
@@ -405,6 +408,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiKeystoneSigningTime dco_decode_box_autoadd_api_keystone_signing_time(
+    dynamic raw,
+  );
+
+  @protected
+  ApiPaymentKeySwitch dco_decode_box_autoadd_api_payment_key_switch(
     dynamic raw,
   );
 
@@ -1234,6 +1242,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiKeystoneSigningTime? dco_decode_opt_box_autoadd_api_keystone_signing_time(
+    dynamic raw,
+  );
+
+  @protected
+  ApiPaymentKeySwitch? dco_decode_opt_box_autoadd_api_payment_key_switch(
     dynamic raw,
   );
 
@@ -2086,6 +2099,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ApiPaymentKeySwitch sse_decode_api_payment_key_switch(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ApiPendingShareRound sse_decode_api_pending_share_round(
     SseDeserializer deserializer,
   );
@@ -2266,6 +2284,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiKeystoneSigningTime sse_decode_box_autoadd_api_keystone_signing_time(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ApiPaymentKeySwitch sse_decode_box_autoadd_api_payment_key_switch(
     SseDeserializer deserializer,
   );
 
@@ -3327,6 +3350,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiKeystoneSigningTime? sse_decode_opt_box_autoadd_api_keystone_signing_time(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ApiPaymentKeySwitch? sse_decode_opt_box_autoadd_api_payment_key_switch(
     SseDeserializer deserializer,
   );
 
@@ -4422,6 +4450,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_api_payment_key_switch(
+    ApiPaymentKeySwitch self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_api_pending_share_round(
     ApiPendingShareRound self,
     SseSerializer serializer,
@@ -4646,6 +4680,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_api_keystone_signing_time(
     ApiKeystoneSigningTime self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_api_payment_key_switch(
+    ApiPaymentKeySwitch self,
     SseSerializer serializer,
   );
 
@@ -5939,6 +5979,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_api_keystone_signing_time(
     ApiKeystoneSigningTime? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_api_payment_key_switch(
+    ApiPaymentKeySwitch? self,
     SseSerializer serializer,
   );
 

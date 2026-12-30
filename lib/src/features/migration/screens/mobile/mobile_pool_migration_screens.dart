@@ -37,7 +37,9 @@ class MobilePoolMigrationIntroScreen extends ConsumerWidget {
                   ),
                   child: plan == null
                       ? Text(
-                          l10n.poolMigrationNothing(crossing.from(l10n)),
+                          l10n.poolMigrationNothing(
+                            watchPoolCrossingFunds(ref, crossing).from(l10n),
+                          ),
                           textAlign: TextAlign.center,
                           style: AppTypography.bodyMedium.copyWith(
                             color: colors.text.primary,
@@ -79,10 +81,11 @@ class MobilePoolMigrationIntroScreen extends ConsumerWidget {
   ) {
     final colors = context.colors;
     final amount = poolMigrationAmountText(ref, plan.inputZatoshi);
-    final text = crossing.introduction(
+    final text = watchPoolCrossingIntroduction(
+      ref,
       context.l10n,
+      crossing,
       amount,
-      vault: watchEndsInVault(ref, crossing),
     );
     return Column(
       children: [
@@ -174,12 +177,14 @@ class _MobilePoolMigrationReviewScreenState
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final review = watchReview(l10n);
-    void goHome() => context.go('/home');
+    void close() => closePoolMigration(context);
     final sent = phase == PoolMigrationPhase.sent;
     final leave = moving
         ? null
-        : sent || stuck
-        ? goHome
+        : sent
+        ? close
+        : stuck
+        ? () => context.go('/home')
         : review.immediateOnly
         ? () => OrchardSettingsEntry.back(context)
         : () => _backToStep(
@@ -197,7 +202,7 @@ class _MobilePoolMigrationReviewScreenState
                 key: const ValueKey('pool_migration_submitted'),
                 crossing: crossing,
                 amount: review.amount,
-                onDone: goHome,
+                onDone: close,
               )
             : _reviewPage(l10n, review, leave),
       ),
@@ -214,6 +219,7 @@ class _MobilePoolMigrationReviewScreenState
       amount: review.amount,
       fee: review.fee,
       completion: review.completion,
+      signingTime: review.signingTime,
       tradeoffTitle: review.tradeoffTitle,
       tradeoff: review.tradeoff,
       tradeoffNote: switch (privateWay) {
@@ -348,11 +354,10 @@ class _MobilePoolMigrationSentPage extends ConsumerWidget {
                   ),
                   const SizedBox(height: AppSpacing.s),
                   Text(
-                    crossing.submitted(
-                      l10n,
-                      amount,
-                      vault: watchEndsInVault(ref, crossing),
-                    ),
+                    watchPoolCrossingFunds(
+                      ref,
+                      crossing,
+                    ).submitted(l10n, amount),
                     textAlign: TextAlign.center,
                     style: AppTypography.bodyMedium.copyWith(
                       color: colors.text.primary,

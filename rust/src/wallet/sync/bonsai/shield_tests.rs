@@ -118,33 +118,31 @@ fn only_a_software_account_shields_and_only_to_itself() {
     }
 }
 
-/// From NU9 on nodes refuse a payment of notes at old addresses, so nothing offers one.
+/// From NU9 on a payment of notes at old addresses is a key switch, which can't pay the vault.
 #[test]
-fn funds_at_old_addresses_cannot_be_sent_from_nu9_on() {
+fn funds_at_old_addresses_pay_only_shielded_addresses_from_nu9_on() {
     let f = ironwood_fixture(2);
     let someone = Fixture::with_coins(false, 1).ironwood_address();
     let shielded = "shielded_only";
     let spendable = || {
-        let balance = transactions::get_wallet_balance(f.path(), WalletNetwork::Regtest, &f.uuid).unwrap();
+        let balance =
+            transactions::get_wallet_balance(f.path(), WalletNetwork::Regtest, &f.uuid).unwrap();
         (balance.spendable, balance.ironwood)
     };
     assert_eq!(spendable(), (2_000_000, 2_000_000));
     let (most, fee) = quote_move(&f, &someone, shielded, None);
     assert_eq!(most + fee, 2_000_000);
-    let (id, _) = review(&f, &someone, shielded, 500_000).unwrap();
-    sync::discard_proposal(id, "move".into()).unwrap();
     shielded::quote(f.path(), &f.uuid, &f.address, Some(500_000)).unwrap();
 
     let next = target(&open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap()).unwrap();
     REGTEST_NU9_ACTIVATION_HEIGHT.set(Some(next.into()));
-    assert_eq!(spendable(), (0, 2_000_000));
-    let refusal = review(&f, &someone, shielded, 500_000).unwrap_err();
-    assert!(refusal.message.starts_with("Insufficient"), "{refusal:?}");
-    let (path, network) = (f.path().to_string(), "regtest".to_string());
-    let most = sync::estimate_send_max(path, network, f.uuid.clone(), someone, None, None);
-    assert!(most.err().unwrap().message.starts_with("Insufficient"));
+    assert_eq!(spendable(), (2_000_000, 2_000_000));
+    let (most, fee) = quote_move(&f, &someone, shielded, None);
+    assert_eq!((most + fee, fee), (2_000_000, 120_000));
+    let (id, reviewed) = review(&f, &someone, shielded, most).unwrap();
+    assert_eq!(reviewed, fee);
+    sync::discard_proposal(id, "move".into()).unwrap();
 
-    // Nor a vault deposit, which the new keys can't make yet.
     let code = Some(FailureCode::NewKeysNeedShieldedRecipient);
     let quote = shielded::quote(f.path(), &f.uuid, &f.address, Some(500_000));
     assert_eq!(quote.unwrap_err().code, code);

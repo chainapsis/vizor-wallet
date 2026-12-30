@@ -20,7 +20,8 @@ use zcash_protocol::local_consensus::LocalNetwork;
 use super::*;
 use crate::wallet::{
     addresses::receive_address_request,
-    keys,
+    balance_cache, keys,
+    keystone::KeystoneAccountInfo,
     network::{
         configure_regtest_nu6_3_activation_height, configure_regtest_nu7_activation_height,
         REGTEST_NU9_ACTIVATION_HEIGHT,
@@ -30,7 +31,7 @@ use crate::wallet::{
         pool_migration::{one_step::get_pool_migration_plan, PoolCrossing},
         send::{execute_proposal_with_seed_loader, resubmit_pending_transactions},
         vault_send::tests::local_network,
-        ExecuteProposalResult,
+        ExecuteProposalResult, WalletBalance,
     },
     sync_engine::test_lwd::CapturingLwd,
 };
@@ -45,8 +46,10 @@ fn activate() {
     REGTEST_NU9_ACTIVATION_HEIGHT.set(Some(8));
 }
 
-/// Runs `test` after [`activate`] on each of its threads.
+/// Runs `test` after [`activate`] on each of its threads. No other test changes the network route
+/// meanwhile, which would fail its requests.
 fn run(test: impl Future<Output = ()>) {
+    let _route = crate::network_privacy::test_route_policy::lock_route_policy();
     activate();
     let mut runtime = tokio::runtime::Builder::new_multi_thread();
     let runtime = runtime.enable_all().on_thread_start(activate).build();
@@ -63,11 +66,21 @@ fn spending_keys(seed: u8) -> SpendingKeys {
     SpendingKeys::from_seed(&NETWORK, &[seed; 64], zip32::AccountId::ZERO).unwrap()
 }
 
+/// Who holds the keys of an account.
+#[derive(Clone, Copy, PartialEq)]
+enum Signer {
+    Software,
+    /// Connected with the account's new keys.
+    Keystone,
+    /// Connected by a wallet or firmware that knew nothing of them.
+    OldKeystone,
+}
+
 /// An account and the chain that its server has.
 struct Fixture {
     dir: tempfile::TempDir,
     account: String,
-    hardware: bool,
+    signer: Signer,
     chain: TestState<BlockCache, TestDb, LocalNetwork>,
     /// The chain after the last block that the wallet scanned.
     scanned: ChainState,
@@ -76,14 +89,18 @@ struct Fixture {
 
 impl Fixture {
     /// An account with an Orchard note of 500,000 zatoshi and `ironwood` Ironwood notes of
-    /// 1,000,000 each at old addresses, whose keys are on a Keystone if `hardware`.
-    async fn new(hardware: bool, ironwood: usize) -> Self {
+    /// 1,000,000 each at old addresses.
+    async fn new(signer: Signer, ironwood: usize) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("wallet.db").display().to_string();
         let ufvk = usk(7).to_unified_full_viewing_key();
         let birthday = Some(1);
-        let (account, _) = if hardware {
-            keys::import_hardware_account(
+        let (account, _) = if signer == Signer::Software {
+            let seed = SecretVec::new(vec![7; 64]);
+            keys::init_db_and_create_account(&path, NETWORK, &seed, birthday, "Software")
+        } else {
+            let shared = spending_keys(7).keystone_shares();
+            keys::import_hardware_account_with_key(
                 &path,
                 NETWORK,
                 "Keystone",
@@ -92,16 +109,14 @@ impl Fixture {
                 0,
                 birthday,
                 HardwareSignerKind::Keystone,
+                None,
+                (signer == Signer::Keystone).then_some(&shared),
             )
-        } else {
-            let seed = SecretVec::new(vec![7; 64]);
-            keys::init_db_and_create_account(&path, NETWORK, &seed, birthday, "Software")
         }
         .unwrap();
-        if hardware {
-            assert_eq!(get_plan(&path, NETWORK, &account).unwrap(), []);
-            let reply = spending_keys(7).keystone_keys_reply();
-            store_keys(&path, NETWORK, &account, &reply).unwrap();
+        if signer != Signer::Software {
+            let missing = keys_missing(&path, &account).unwrap();
+            assert_eq!(missing, signer == Signer::OldKeystone);
         }
 
         let genesis = ChainState::empty(0.into(), BlockHash([0; 32]));
@@ -129,7 +144,7 @@ impl Fixture {
         let mut fixture = Self {
             dir,
             account,
-            hardware,
+            signer,
             chain,
             scanned: genesis,
             server: CapturingLwd::start_for_key_switch().await,
@@ -147,9 +162,12 @@ impl Fixture {
         self.chain.latest_cached_block().unwrap().height().into()
     }
 
+    fn balance(&self) -> WalletBalance {
+        get_wallet_balance(&self.path(), NETWORK, &self.account).unwrap()
+    }
+
     fn spendable(&self) -> u64 {
-        let balance = get_wallet_balance(&self.path(), NETWORK, &self.account);
-        balance.unwrap().spendable
+        self.balance().spendable
     }
 
     /// Mines `tx` and then `empty` blocks, which the wallet doesn't scan yet.
@@ -182,18 +200,18 @@ impl Fixture {
         self.scanned = tip.chain_state().clone();
     }
 
-    /// Reserves a payment to `to`.
-    fn pay(&self, to: &str) -> Result<ProposalResult, WalletFailure> {
+    /// Reserves a payment of `amount` to [`someone`].
+    fn pay(&self, amount: u64) -> Result<ProposalResult, WalletFailure> {
         let account = parse_account_uuid(&self.account).unwrap();
-        propose_payment(
-            &self.path(),
-            NETWORK,
-            account,
-            FLOW,
-            to,
-            200_000,
-            Some("Lunch"),
-        )
+        let (path, to) = (self.path(), someone());
+        propose_payment(&path, NETWORK, account, FLOW, &to, amount, Some("Lunch"))
+    }
+
+    /// The largest payment and its fee.
+    fn largest(&self) -> (u64, u64) {
+        let account = parse_account_uuid(&self.account).unwrap();
+        let max = estimate_largest_payment(&self.path(), NETWORK, account, &someone()).unwrap();
+        (max.amount_zatoshi, max.fee_zatoshi)
     }
 
     /// Approves the reserved transaction `id` with the account's keys, and sends it. Also
@@ -202,19 +220,23 @@ impl Fixture {
         &self,
         id: u64,
     ) -> impl Future<Output = Result<(ExecuteProposalResult, Vec<u8>), WalletFailure>> {
-        let (path, url, hardware) = (self.path(), self.server.url.clone(), self.hardware);
+        let (path, url, signer) = (self.path(), self.server.url.clone(), self.signer);
         async move {
-            if !hardware {
+            if signer == Signer::Software {
                 let seed = |_, _| Ok(SecretVec::new(vec![7; 64]));
                 let sent =
                     execute_proposal_with_seed_loader(&path, &url, id, FLOW, seed, None, None);
                 return Ok((sent.await?, vec![]));
             }
             let request = sign_request(&path, &url, id, FLOW).await?.unwrap();
-            let unsigned = transfer::peek(id, FLOW)?.unwrap().unsigned.unwrap();
-            let reply = spending_keys(7).keystone_approval_reply(&unsigned);
-            drop(unsigned);
-            let reply = reply.map_err(message)?;
+            assert_eq!(sign_request(&path, &url, id, FLOW).await?.unwrap(), request);
+            let reply = answer(id);
+            let mut damaged = reply.clone();
+            *damaged.last_mut().unwrap() ^= 1;
+            // Neither of these ends the wait for the right reply.
+            assert!(read_reply(id, FLOW, &reply[..reply.len() - 1]).is_err());
+            assert!(read_reply(id, FLOW, &damaged).is_err());
+            assert!(read_reply(id, FLOW, &reply)?);
             let sent = finish(&path, &url, id, FLOW, &reply).await?.unwrap();
             Ok((sent, request))
         }
@@ -227,30 +249,55 @@ impl Fixture {
     }
 }
 
-/// Switches the funds of an account and pays from its new keys. The reply to the first
+/// An address of another wallet.
+fn someone() -> String {
+    let ufvk = usk(9).to_unified_full_viewing_key();
+    let (address, _) = ufvk.default_address(receive_address_request()).unwrap();
+    address.encode(&NETWORK)
+}
+
+/// The reply of the account's Keystone to the request of the reserved transaction `id`.
+fn answer(id: u64) -> Vec<u8> {
+    let transfer = transfer::peek(id, FLOW).unwrap().unwrap();
+    let Some(transfer::Device::Asked(draft)) = transfer.device else {
+        panic!("not asked");
+    };
+    spending_keys(7).keystone_approval_reply(&draft).unwrap()
+}
+
+/// Switches the Orchard funds of an account and pays from its new keys. The reply to the first
 /// transaction gets lost, so the next sync sends it again. A block arrives while the account
 /// approves the second one.
-async fn switch_and_pay(hardware: bool) {
-    let mut f = Fixture::new(hardware, 1).await;
+async fn switch_and_pay(signer: Signer) {
+    let mut f = Fixture::new(signer, 1).await;
     let path = f.path();
-    let plan = get_plan(&path, NETWORK, &f.account).unwrap();
-    let [batch] = &plan[..] else {
-        panic!("{plan:?}");
-    };
-    assert_eq!((batch.input_zatoshi, batch.note_count), (1_500_000, 2));
+    let plan = |f: &Fixture, pool| get_plan(&path, NETWORK, &f.account, pool).unwrap();
+    // Each pool moves alone, and only what leaves Orchard is public.
+    let [ironwood, orchard] = [OldPool::Ironwood, OldPool::Orchard].map(|pool| {
+        let [batch] = &plan(&f, pool)[..] else {
+            panic!("One key switch moves the note");
+        };
+        batch.clone()
+    });
+    let public = |batch: &PoolMigrationBatch| (batch.public_zatoshi, batch.needs_note_recovery);
     assert_eq!(
-        (batch.public_zatoshi, batch.needs_note_recovery),
-        (500_000, true)
+        (ironwood.input_zatoshi, ironwood.note_count),
+        (1_000_000, 1)
     );
+    assert_eq!(public(&ironwood), (0, false));
+    assert_eq!((orchard.input_zatoshi, orchard.note_count), (500_000, 1));
+    assert_eq!(public(&orchard), (500_000, true));
     // The same Orchard note has no other way out.
-    let orchard = PoolCrossing::OrchardToIronwood;
-    let other = get_pool_migration_plan(&path, NETWORK, &f.account, orchard);
+    let main = PoolCrossing::OrchardToIronwood;
+    let other = get_pool_migration_plan(&path, NETWORK, &f.account, main);
     assert_eq!(other.unwrap(), []);
-    let (value, fee) = (batch.input_zatoshi, batch.fee_zatoshi);
-    let changed = propose(&path, NETWORK, &f.account, FLOW, value, fee - 1);
+
+    let (value, fee) = (orchard.input_zatoshi, orchard.fee_zatoshi);
+    let pool = OldPool::Orchard;
+    let changed = propose(&path, NETWORK, &f.account, pool, FLOW, value, fee - 1);
     assert_eq!(changed.err().as_deref(), Some(PLAN_CHANGED));
-    let proposal = propose(&path, NETWORK, &f.account, FLOW, value, fee).unwrap();
-    assert_eq!((&proposal.batch, proposal.remaining_batches), (batch, 0));
+    let proposal = propose(&path, NETWORK, &f.account, pool, FLOW, value, fee).unwrap();
+    assert_eq!((&proposal.batch, proposal.remaining_batches), (&orchard, 0));
 
     let (result, _) = f.approve(proposal.proposal_id).await.unwrap();
     assert_eq!(result.status, "pending_broadcast");
@@ -268,40 +315,154 @@ async fn switch_and_pay(hardware: bool) {
 
     f.mine(Some(&f.sent()), 3);
     f.scan();
-    assert_eq!(f.spendable(), value - fee);
-    assert_eq!(get_plan(&path, NETWORK, &f.account).unwrap(), []);
+    assert_eq!(f.balance().ironwood, 1_000_000 + value - fee);
+    assert_eq!(plan(&f, OldPool::Orchard), []);
+    assert_eq!(plan(&f, OldPool::Ironwood), [ironwood.clone()]);
 
-    let someone = usk(9).to_unified_full_viewing_key();
-    let (someone, _) = someone.default_address(receive_address_request()).unwrap();
-    let to = someone.encode(&NETWORK);
-    let payment = f.pay(&to).unwrap();
+    let payment = f.pay(200_000).unwrap();
+    assert!(!switches_keys(payment.proposal_id, FLOW).unwrap());
     f.mine(None, 1);
     let approved = f.approve(payment.proposal_id);
     let scanned = async {
-        assert_eq!(f.pay(&to).err().unwrap().message, MUST_SYNC);
+        assert_eq!(f.pay(200_000).err().unwrap().message, MUST_SYNC);
         tokio::time::sleep(Duration::from_secs(2)).await;
         f.scan();
     };
     let (approved, ()) = tokio::join!(approved, scanned);
     let (result, request) = approved.unwrap();
     assert_eq!(result.status, "broadcasted");
-    if hardware {
-        let has = |text: &str| request.windows(text.len()).any(|part| part == text.as_bytes());
-        assert!(has(&to) && has("Lunch"));
+    if signer != Signer::Software {
+        let has = |text: &str| {
+            request
+                .windows(text.len())
+                .any(|part| part == text.as_bytes())
+        };
+        assert!(has(&someone()) && has("Lunch"));
     }
     f.mine(Some(&f.sent()), 3);
     f.scan();
-    assert_eq!(f.spendable(), value - fee - 200_000 - payment.fee_zatoshi);
+    let left = value - fee - 200_000 - payment.fee_zatoshi;
+    assert_eq!(f.balance().ironwood, 1_000_000 + left);
 }
 
 #[test]
 fn a_software_account_switches_and_pays() {
-    run(switch_and_pay(false));
+    run(switch_and_pay(Signer::Software));
 }
 
 #[test]
 fn a_keystone_switches_and_pays() {
-    run(switch_and_pay(true));
+    run(switch_and_pay(Signer::Keystone));
+}
+
+/// Pays someone from old notes, which moves the change to the account's new keys. An account that
+/// was connected without those gets them with the Keystone's approval.
+async fn pay_from_old_keys(signer: Signer) {
+    let mut f = Fixture::new(signer, 2).await;
+    let path = f.path();
+    // Never the Orchard note, whose amount would be public.
+    assert_eq!(f.spendable(), 2_000_000);
+    let (largest, fee) = f.largest();
+    assert_eq!(largest + fee, 2_000_000);
+    assert_eq!(f.pay(largest + 1).err().unwrap().message, INSUFFICIENT);
+
+    let moves = |f: &Fixture, amount| {
+        estimate_moved_by_payment(&path, NETWORK, &f.account, &someone(), amount).unwrap()
+    };
+    let estimate = moves(&f, 1_200_000);
+    let payment = f.pay(1_200_000).unwrap();
+    assert!(switches_keys(payment.proposal_id, FLOW).unwrap());
+    let left = 800_000 - payment.fee_zatoshi;
+    assert_eq!(estimate, Some(left));
+    assert_eq!(
+        moved_by_payment(payment.proposal_id, FLOW).unwrap(),
+        estimate
+    );
+    let (result, _) = f.approve(payment.proposal_id).await.unwrap();
+    assert_eq!(result.status, "pending_broadcast");
+    if signer != Signer::Software {
+        assert!(!keys_missing(&path, &f.account).unwrap());
+    }
+    f.mine(Some(&f.sent()), 3);
+    f.scanned = ChainState::empty(0.into(), BlockHash([0; 32]));
+    f.scan();
+    assert_eq!(f.spendable(), left);
+
+    // The change pays the next one without a key switch, and only the Orchard note is left.
+    assert_eq!(moves(&f, 100_000), None);
+    let next = f.pay(100_000).unwrap();
+    assert!(!switches_keys(next.proposal_id, FLOW).unwrap());
+    assert_eq!(moved_by_payment(next.proposal_id, FLOW).unwrap(), None);
+    let plan = |pool| get_plan(&path, NETWORK, &f.account, pool).unwrap();
+    assert_eq!(plan(OldPool::Ironwood), []);
+    assert_eq!(plan(OldPool::Orchard)[0].input_zatoshi, 500_000);
+}
+
+#[test]
+fn a_software_account_pays_from_old_keys() {
+    run(pay_from_old_keys(Signer::Software));
+}
+
+#[test]
+fn a_keystone_pays_from_old_keys_before_it_shared_the_new_ones() {
+    run(pay_from_old_keys(Signer::OldKeystone));
+}
+
+/// A wallet that falls behind while the Keystone works keeps the finished transaction, and the
+/// same reply sends it later.
+#[test]
+fn a_finished_transaction_waits_for_the_wallet_to_scan() {
+    run(async {
+        let mut f = Fixture::new(Signer::Keystone, 1).await;
+        let (path, url) = (f.path(), f.server.url.clone());
+        let id = f.pay(200_000).unwrap().proposal_id;
+        sign_request(&path, &url, id, FLOW).await.unwrap().unwrap();
+        let reply = answer(id);
+        f.mine(None, 1);
+        let late = finish(&path, &url, id, FLOW, &reply).await.err().unwrap();
+        assert_eq!(late.code, Some(FailureCode::RetryAfterRecovery));
+        assert!(f.server.sent_transactions().is_empty());
+        f.scan();
+        finish(&path, &url, id, FLOW, &reply)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(f.server.sent_transactions().len(), 1);
+    });
+}
+
+/// A second wallet finds what the account holds at its new addresses once it has read the
+/// connect code again.
+#[test]
+fn the_connect_code_fills_in_missing_keys() {
+    activate();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wallet.db").display().to_string();
+    let shown = |seed, new_keys| KeystoneAccountInfo {
+        name: "Keystone".into(),
+        ufvk: (usk(seed).to_unified_full_viewing_key().encode(&NETWORK)).unwrap(),
+        index: 0,
+        seed_fingerprint: vec![1; 32],
+        new_keys,
+    };
+    let kind = HardwareSignerKind::Keystone;
+    let ufvk = shown(7, None).ufvk;
+    let (account, _) =
+        keys::import_hardware_account(&path, NETWORK, "Old", &ufvk, &[1; 32], 0, Some(1), kind)
+            .unwrap();
+    let store = |shown| store_keys(&path, NETWORK, &account, &[shown]);
+    let shares = |seed| Some(spending_keys(seed).keystone_shares().to_vec());
+
+    assert!(!store(shown(9, shares(9))).unwrap(), "another account");
+    assert!(!store(shown(7, None)).unwrap(), "older firmware");
+    assert!(store(shown(7, Some(vec![7; 67]))).is_err());
+    assert!(keys_missing(&path, &account).unwrap());
+    let saved_balance = || balance_cache::load(&path, "test", &account).unwrap();
+    balance_cache::save(&path, "test", &account, "nothing").unwrap();
+    assert!(saved_balance().is_some());
+    assert!(store(shown(7, shares(7))).unwrap());
+    assert!(!keys_missing(&path, &account).unwrap());
+    assert_eq!(saved_balance(), None);
 }
 
 /// A wallet with more old notes than one key switch takes sends another one, before the first is
@@ -309,20 +470,21 @@ fn a_keystone_switches_and_pays() {
 #[test]
 fn many_notes_take_two_key_switches() {
     run(async {
-        let mut f = Fixture::new(false, 25).await;
+        let mut f = Fixture::new(Signer::Software, 25).await;
         let path = f.path();
-        let plan = get_plan(&path, NETWORK, &f.account).unwrap();
+        let pool = OldPool::Ironwood;
+        let plan = get_plan(&path, NETWORK, &f.account, pool).unwrap();
         assert_eq!(plan.len(), 2, "{plan:?}");
-        assert_eq!(plan.iter().map(|batch| batch.note_count).sum::<u32>(), 26);
+        assert_eq!(plan.iter().map(|batch| batch.note_count).sum::<u32>(), 25);
         for (index, batch) in plan.iter().enumerate() {
-            let left = get_plan(&path, NETWORK, &f.account).unwrap();
+            let left = get_plan(&path, NETWORK, &f.account, pool).unwrap();
             assert_eq!(left, plan[index..]);
             let (value, fee) = (batch.input_zatoshi, batch.fee_zatoshi);
-            let proposal = propose(&path, NETWORK, &f.account, FLOW, value, fee).unwrap();
+            let proposal = propose(&path, NETWORK, &f.account, pool, FLOW, value, fee).unwrap();
             assert_eq!(proposal.remaining_batches as usize, plan.len() - index - 1);
             f.approve(proposal.proposal_id).await.unwrap();
         }
-        assert_eq!(get_plan(&path, NETWORK, &f.account).unwrap(), []);
+        assert_eq!(get_plan(&path, NETWORK, &f.account, pool).unwrap(), []);
         for raw in f.server.sent_transactions() {
             let tx = read_history_transaction(&raw[..], BranchId::Nu9).unwrap();
             f.mine(Some(&tx), 0);
@@ -331,7 +493,7 @@ fn many_notes_take_two_key_switches() {
         f.scan();
         let moved: u64 = plan.iter().map(|b| b.input_zatoshi - b.fee_zatoshi).sum();
         assert_eq!(f.spendable(), moved);
-        assert_eq!(get_plan(&path, NETWORK, &f.account).unwrap(), []);
+        assert_eq!(get_plan(&path, NETWORK, &f.account, pool).unwrap(), []);
     });
 }
 

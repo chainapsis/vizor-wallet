@@ -32,7 +32,7 @@ class PoolMigrationScene extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final colors = context.colors;
-    final sides = crossing.sides(l10n, vault: watchEndsInVault(ref, crossing));
+    final sides = watchPoolCrossingFunds(ref, crossing).sides(l10n);
     Widget side(String name, Color color, CrossAxisAlignment align) => Flexible(
       child: Column(
         crossAxisAlignment: align,

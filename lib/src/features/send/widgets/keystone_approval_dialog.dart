@@ -11,6 +11,7 @@ import '../../../core/navigation/external_action_guard_hold.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../rust/api/keystone.dart' as rust_keystone;
+import '../../../rust/api/sync.dart' as rust_sync;
 import '../../keystone/services/keystone_qr_config.dart';
 import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../screens/keystone_send_scan_screen.dart';
@@ -52,7 +53,14 @@ Future<KeystoneBroadcastArgs?> approveWithKeystone(
   final reply = await showDialog<List<int>>(
     context: ref.context,
     barrierDismissible: false,
-    builder: (_) => KeystoneApprovalDialog(urParts: urParts),
+    builder: (_) => KeystoneApprovalDialog(
+      urParts: urParts,
+      check: (reply) => rust_sync.bonsaiKeystoneCheckReply(
+        proposalId: args.proposalId,
+        sendFlowId: args.sendFlowId,
+        reply: reply,
+      ),
+    ),
   );
   return reply == null
       ? null
@@ -64,17 +72,22 @@ Future<KeystoneBroadcastArgs?> approveWithKeystone(
         );
 }
 
-/// Shows a request on desktop, and pops with the Keystone's scanned reply, or
-/// null if the user cancels.
+/// Shows a request on desktop, and pops with the Keystone's scanned reply that
+/// passes [check], or null if the user cancels.
 class KeystoneApprovalDialog extends StatelessWidget {
-  const KeystoneApprovalDialog({required this.urParts, super.key});
+  const KeystoneApprovalDialog({
+    required this.urParts,
+    required this.check,
+    super.key,
+  });
 
   final List<String> urParts;
+  final Future<void> Function(Uint8List reply) check;
 
   Future<void> _scan(BuildContext context) async {
     final reply = await context.push<List<int>>(
       '/send/keystone/scan',
-      extra: const KeystoneSendScanArgs(),
+      extra: KeystoneSendScanArgs(check: check),
     );
     if (reply != null && context.mounted) Navigator.of(context).pop(reply);
   }

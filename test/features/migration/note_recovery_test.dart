@@ -31,7 +31,8 @@ class _Recovery extends NoteRecovery {
 }
 
 void main() {
-  const orchard = PoolCrossing.oldKeysToNewKeys;
+  const orchard = PoolCrossing.orchardToNewKeys;
+  const ironwood = PoolCrossing.ironwoodToNewKeys;
   const sapling = PoolCrossing.saplingToIronwood;
   late ProviderContainer container;
   late _Recovery jobs;
@@ -74,8 +75,8 @@ void main() {
     expect(container.read(noteRecoveryProvider)[orchard], 500);
     await jobs.downloads[orchard]!.close();
     await review;
-    expect(jobs.starts, 2);
-    expect(container.read(noteRecoveryProvider), {sapling: 0});
+    expect(jobs.starts, 3);
+    expect(container.read(noteRecoveryProvider), {sapling: 0, ironwood: 0});
     await jobs.stop();
   });
 
@@ -86,7 +87,7 @@ void main() {
     jobs.afterScan();
     await jobs.downloads[sapling]!.close();
     await container.pump();
-    expect(jobs.starts, 3);
+    expect(jobs.starts, 4);
     await jobs.downloads[sapling]!.close();
     await review;
     await jobs.stop();
@@ -104,7 +105,7 @@ void main() {
         throwsA(isA<NoteRecoveryUnavailable>()),
       );
       await container.pump();
-      expect(jobs.starts, 3);
+      expect(jobs.starts, 4);
       await jobs.stop();
       await retry;
       expect(container.read(noteRecoveryProvider), isEmpty);

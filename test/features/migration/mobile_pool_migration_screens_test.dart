@@ -1,8 +1,6 @@
 @Tags(['mobile'])
 library;
 
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +14,8 @@ import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_screen
     show MobileSaplingParamsSheet;
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart'
+    show ApiKeystoneSigningTime;
 import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
@@ -128,6 +128,23 @@ void main() {
       find.text('3.00 ZEC is on its way to your post-quantum vault.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('returns to the payment that waited for the move', (
+    tester,
+  ) async {
+    harness.outcomes = [
+      PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+    ];
+    await pump(tester);
+    await harness.openFromPayment(tester);
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('payment'), findsOneWidget);
   });
 
   testWidgets('Back steps through the pages', (tester) async {
@@ -314,6 +331,21 @@ void main() {
     expect(find.text('Migration submitted'), findsOneWidget);
   });
 
+  testWidgets('says how long a Keystone takes over all of it', (tester) async {
+    const time = ApiKeystoneSigningTime(
+      coins: 0,
+      signSeconds: 150,
+      scanSeconds: 60,
+    );
+    harness
+      ..signer = HardwareSignerKind.keystone
+      ..plan = poolMigrationTestPlan([300004000, 200004000], signingTime: time);
+    await pump(tester, location: _crossing.reviewRoute);
+    await tester.pumpAndSettle();
+    expect(find.text('Signing time'), findsOneWidget);
+    expect(find.text('About 7 min'), findsOneWidget);
+  });
+
   testWidgets('grows with large text instead of clipping', (tester) async {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -327,7 +359,7 @@ void main() {
   });
 
   testWidgets('a Keystone signs a key switch', (tester) async {
-    const keys = PoolCrossing.oldKeysToNewKeys;
+    const keys = PoolCrossing.ironwoodToNewKeys;
     rust.harness = harness = PoolMigrationHarness(
       crossing: keys,
       intro: const SizedBox(),
@@ -350,7 +382,7 @@ void main() {
       pcztWithSignatures: const [],
     );
     harness
-      ..keystoneKeys = (Completer()..complete(null))
+      ..signer = HardwareSignerKind.keystone
       ..signatures = [null, signed]
       ..outcomes = [PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded)];
     await pump(tester, location: keys.reviewRoute);

@@ -14,18 +14,10 @@ class PoolMigrationIntroScreen extends ConsumerWidget {
     final amount = plan == null
         ? ''
         : poolMigrationAmountText(ref, plan.inputZatoshi);
-    final text = crossing.introduction(
-      l10n,
-      amount,
-      vault: watchEndsInVault(ref, crossing),
-    );
+    final funds = watchPoolCrossingFunds(ref, crossing);
+    final text = watchPoolCrossingIntroduction(ref, l10n, crossing, amount);
     return _IronwoodMigrationFrame(
-      toolbar: AppPaneToolbar(
-        leading: AppBackLink(
-          label: l10n.navHome,
-          onTap: () => context.go('/home'),
-        ),
-      ),
+      toolbar: const AppPaneToolbar(leading: AppRouteBackLink()),
       disableSidebarActions: false,
       child: SizedBox(
         width: 420,
@@ -33,7 +25,7 @@ class PoolMigrationIntroScreen extends ConsumerWidget {
         child: plan == null
             ? Center(
                 child: Text(
-                  l10n.poolMigrationNothing(crossing.from(l10n)),
+                  l10n.poolMigrationNothing(funds.from(l10n)),
                   textAlign: TextAlign.center,
                   style: AppTypography.bodyMedium.copyWith(
                     color: colors.text.primary,
@@ -90,7 +82,7 @@ class PoolMigrationIntroScreen extends ConsumerWidget {
                     width: 230,
                     child: AppButton(
                       key: const ValueKey('pool_migration_continue'),
-                      onPressed: () => context.go(crossing.reviewRoute),
+                      onPressed: () => context.push(crossing.reviewRoute),
                       height: 44,
                       minWidth: 230,
                       expand: true,
@@ -166,7 +158,7 @@ class _PoolMigrationReviewScreenState
 
   @override
   void runEnded() {
-    if (phase == PoolMigrationPhase.sent) context.go('/home');
+    if (phase == PoolMigrationPhase.sent) closePoolMigration(context);
   }
 
   @override
@@ -184,6 +176,10 @@ class _PoolMigrationReviewScreenState
     void leave() {
       if (review.immediateOnly && !stuck) {
         OrchardSettingsEntry.back(context);
+        return;
+      }
+      if (!stuck && context.canPop()) {
+        context.pop();
         return;
       }
       context.go(
@@ -221,6 +217,7 @@ class _PoolMigrationReviewScreenState
         amount: review.amount,
         fee: review.fee,
         completion: review.completion,
+        signingTime: review.signingTime,
         tradeoffTitle: review.tradeoffTitle,
         tradeoff: review.tradeoff,
         tradeoffNote: switch (privateWay) {

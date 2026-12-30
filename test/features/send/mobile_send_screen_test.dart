@@ -39,7 +39,9 @@ import 'package:zcash_wallet/src/features/address_book/models/address_book_conta
 import 'package:zcash_wallet/src/features/address_book/providers/address_book_provider.dart';
 import 'package:zcash_wallet/src/features/address_scan/widgets/mobile_address_scan_view.dart'
     show MobileScanOutcome;
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
+import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/donation/donation_config.dart';
 import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
 import 'package:zcash_wallet/src/features/send/models/send_scan_result.dart';
@@ -67,6 +69,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import '../../fakes/fake_zec_market_data_cache.dart';
 
 import '../../support/leading_decimal_input.dart';
+import '../../support/pool_migration_harness.dart';
 import '../../support/test_l10n.dart';
 
 const _shieldedAddress =
@@ -379,6 +382,8 @@ class _FundingSyncNotifier extends _FakeSyncNotifier {
   void setOldKeys(int zatoshi) {
     state = AsyncData(
       state.requireValue.copyWith(
+        ironwoodBalance:
+            state.requireValue.ironwoodBalance + BigInt.from(zatoshi),
         oldKeys: OldKeysBalance(
           spendable: BigInt.from(zatoshi),
           pending: BigInt.zero,
@@ -662,6 +667,7 @@ Widget _app({
   PaymentRequestPrecheck? precheck,
   ValueChanged<Object?>? onLedgerRoute,
   AppThemeData? theme,
+  PoolMigrationOffer? keySwitch,
 }) {
   final router = GoRouter(
     initialLocation: '/send',
@@ -699,6 +705,10 @@ Widget _app({
         },
       ),
       GoRoute(path: '/home', builder: (_, _) => const Text('home')),
+      GoRoute(
+        path: PoolCrossing.ironwoodToNewKeys.introRoute,
+        builder: (_, _) => const Text('upgrade'),
+      ),
       GoRoute(path: '/settings', builder: (_, _) => const Text('settings')),
       GoRoute(
         path: '/send/status',
@@ -726,6 +736,10 @@ Widget _app({
       if (postQuantumActive != null)
         postQuantumActiveProvider.overrideWithValue(postQuantumActive),
       syncProvider.overrideWith(syncNotifier ?? _FakeSyncNotifier.new),
+      poolMigrationOfferProvider.overrideWith(
+        (ref, crossing) =>
+            crossing == PoolCrossing.ironwoodToNewKeys ? keySwitch : null,
+      ),
       ironwoodHomeMigrationPresentationProvider.overrideWithValue(migrationCta),
       zecMarketDataSourceProvider.overrideWithValue(
         const _FakeMarketDataSource(),
@@ -5920,15 +5934,36 @@ void main() {
     tester,
   ) async {
     final sync = _FundingSyncNotifier();
-    await tester.pumpWidget(_app(syncNotifier: () => sync));
+    await tester.pumpWidget(
+      _app(
+        syncNotifier: () => sync,
+        keySwitch: PoolMigrationOffer.of(poolMigrationTestPlan([2324600000])),
+      ),
+    );
     await tester.pumpAndSettle();
     sync.setOldKeys(2324600000);
     await _toAmountStep(tester, _shieldedAddress);
 
     // 9 ZEC > the 5 ZEC spendable fixture.
     await _enterAmount(tester, '9');
-    expect(find.text(testL10n.sendMigrateOldKeysFirst), findsOneWidget);
     expect(find.text('Not enough ZEC'), findsNothing);
+
+    // The payment waits while the user makes the migration.
+    await tester.tap(find.text(testL10n.sendMigrateOldKeysFirst));
+    await tester.pumpAndSettle();
+    expect(find.text('upgrade'), findsOneWidget);
+    tester.element(find.text('upgrade')).pop();
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.sendMigrateOldKeysFirst), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey('mobile_send_amount_input')),
+          )
+          .controller!
+          .text,
+      '9',
+    );
 
     await _enterAmount(tester, '1.5');
     expect(find.text(testL10n.sendMigrateOldKeysFirst), findsNothing);

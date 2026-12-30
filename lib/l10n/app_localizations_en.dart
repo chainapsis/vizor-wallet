@@ -2196,6 +2196,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeEducationTitle => 'Learn about Zcash';
 
   @override
+  String get homeFindingFundsTitle => 'We\'re finding\nyour funds...';
+
+  @override
   String get homeImportingBodyMobile =>
       'Hang tight ... It might take some time. Keep Vizor open & running.';
 
@@ -2608,8 +2611,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'Finish or cancel your current task to open this payment request.';
 
   @override
-  String keySwitchBody(String amount) {
-    return 'Your $amount is still held by your old keys. Your new quantum-safe keys come from the same secret passphrase, so there\'s nothing new to back up. You\'ll review the migration plan before any funds move.';
+  String keySwitchBody(String amount, String from) {
+    return 'Your $amount in $from is still held by your old keys. Your new quantum-safe keys come from the same secret passphrase, so there\'s nothing new to back up. You\'ll review the migration plan before any funds move.';
   }
 
   @override
@@ -2617,6 +2620,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get keySwitchFrom => 'old keys';
+
+  @override
+  String get keySwitchIronwoodSwitchedTagline =>
+      'You already use new keys for other funds.';
+
+  @override
+  String get keySwitchIronwoodTagline =>
+      'Do it now, or with your next payment.';
 
   @override
   String get keySwitchNewKeys => 'New keys';
@@ -2639,7 +2650,15 @@ class AppLocalizationsEn extends AppLocalizations {
       'Private Ironwood recovery is unavailable';
 
   @override
-  String get keySwitchShareKeys => 'Share your Keystone\'s new keys';
+  String get keySwitchScanKeys => 'Scan Keystone to see full balance';
+
+  @override
+  String get keySwitchScanKeysHint =>
+      'On your Keystone, tap •••, then Connect software wallet and Vizor.';
+
+  @override
+  String get keySwitchScanKeysMismatch =>
+      'This code has no new keys for this account. Use this account\'s Keystone with its latest firmware.';
 
   @override
   String keySwitchSubmittedBody(String amount) {
@@ -2647,10 +2666,12 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get keySwitchTagline => 'Move your funds to keep using them.';
+  String get keySwitchTitle => 'Upgrade your old funds';
 
   @override
-  String get keySwitchTitle => 'Zcash has new keys';
+  String keySwitchUpgradeIronwood(String amount) {
+    return 'Upgrade $amount in Ironwood';
+  }
 
   @override
   String get keyringLockedBody =>
@@ -7082,6 +7103,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingWelcomeImportWallet => 'Import wallet';
 
   @override
+  String get orchardMigrationTitle => 'The Orchard pool is closing';
+
+  @override
   String get passcodeConfirmTitle => 'Confirm Passcode';
 
   @override
@@ -10282,7 +10306,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendMemoWhitespaceOnly => 'Whitespace only';
 
   @override
-  String get sendMigrateOldKeysFirst => 'Migrate from old keys first';
+  String get sendMigrateOldKeysFirst => 'Upgrade your old funds first';
 
   @override
   String get sendOpenContacts => 'Open contacts';
@@ -10586,6 +10610,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendReviewFinishingSyncButton => 'Finishing wallet sync...';
 
   @override
+  String get sendReviewMovedToNewKeys => 'Moved to new keys';
+
+  @override
   String sendReviewRequestedAmount(String amount) {
     return 'Requested $amount';
   }
@@ -10808,6 +10835,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sendTxLimitExceededTooLarge =>
       'This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.';
+
+  @override
+  String get sendUpgradeOldFunds => 'Upgrade old funds';
 
   @override
   String get sendUseMax => 'Use Max';

@@ -49,6 +49,7 @@ class MobileQrScanCard extends StatefulWidget {
     this.unavailableDescription,
     this.permissionBuilder,
     this.cameraHeight,
+    this.captionBelowViewfinder = false,
     super.key,
   });
 
@@ -90,6 +91,9 @@ class MobileQrScanCard extends StatefulWidget {
   /// Optional height override for in-page scanner placements. The default
   /// keeps the send/swap bottom-sheet geometry.
   final double? cameraHeight;
+
+  /// Gives [caption] and [error] the width of the card, for longer texts.
+  final bool captionBelowViewfinder;
 
   @override
   State<MobileQrScanCard> createState() => _MobileQrScanCardState();
@@ -220,6 +224,7 @@ class _MobileQrScanCardState extends State<MobileQrScanCard>
               : null,
           permissionBuilder: widget.permissionBuilder,
           cameraHeight: widget.cameraHeight,
+          captionBelowViewfinder: widget.captionBelowViewfinder,
           closeEnabled: widget.closeEnabled,
           onTorch: () => unawaited(_controller.toggleTorch()),
           onClose: widget.onClose,

@@ -73,7 +73,7 @@ void main() {
           );
           await tapAppWidget(tester, banner);
           await tapAppButton(tester, const ValueKey('pool_migration_continue'));
-        case PoolCrossing.oldKeysToNewKeys:
+        case PoolCrossing.orchardToNewKeys || PoolCrossing.ironwoodToNewKeys:
           fail('This chain stops before NU9');
       }
 

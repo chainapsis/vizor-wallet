@@ -13,6 +13,8 @@ import 'package:zcash_wallet/src/features/send/widgets/sapling_params_prompt.dar
 import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
+import 'package:zcash_wallet/src/rust/api/sync.dart'
+    show ApiKeystoneSigningTime;
 import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
@@ -248,6 +250,22 @@ void main() {
     expect(harness.location, '/home');
   });
 
+  testWidgets('returns to the payment that waited for the move', (
+    tester,
+  ) async {
+    harness.outcomes = [
+      PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+    ];
+    await pump(tester);
+    await harness.openFromPayment(tester);
+    await tester.tap(find.byKey(const ValueKey('pool_migration_continue')));
+    await tester.pumpAndSettle();
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(harness.sent, 1);
+    expect(find.text('payment'), findsOneWidget);
+  });
+
   group('the review', () {
     Future<void> approve(WidgetTester tester) async {
       await pump(tester, location: _crossing.reviewRoute);
@@ -316,6 +334,26 @@ void main() {
       await pump(tester, location: _crossing.reviewRoute);
       expect(find.text('3.49812 ZEC'), findsOneWidget);
       expect(find.textContaining('is public'), findsNothing);
+    });
+
+    testWidgets('says how long a Keystone takes over all of it', (
+      tester,
+    ) async {
+      const time = ApiKeystoneSigningTime(
+        coins: 0,
+        signSeconds: 150,
+        scanSeconds: 60,
+      );
+      harness
+        ..signer = HardwareSignerKind.keystone
+        ..plan = poolMigrationTestPlan([
+          300004000,
+          200004000,
+        ], signingTime: time);
+      await pump(tester, location: _crossing.reviewRoute);
+      await tester.pumpAndSettle();
+      expect(find.text('Signing time'), findsOneWidget);
+      expect(find.text('About 7 min'), findsOneWidget);
     });
 
     testWidgets('shows which transaction it is on', (tester) async {
@@ -453,25 +491,6 @@ void main() {
     }
   });
 
-  testWidgets('a key switch waits for the Keystone\'s keys', (tester) async {
-    const keys = PoolCrossing.oldKeysToNewKeys;
-    rust.harness = harness = PoolMigrationHarness(
-      crossing: keys,
-      intro: const SizedBox(),
-      review: (broadcast) =>
-          PoolMigrationReviewScreen(crossing: keys, broadcast: broadcast),
-    );
-    final request = harness.keystoneKeys = Completer();
-    await pump(tester, location: keys.reviewRoute);
-    await tester.tap(confirm);
-    await tester.pump();
-    expect(harness.proposed, isEmpty);
-    request.complete(null);
-    await tester.pump();
-    await tester.pump();
-    expect(harness.proposed, harness.plan.batches);
-  });
-
   group('the review of a move out of Orchard', () {
     const orchard = PoolCrossing.orchardToIronwood;
 
@@ -488,15 +507,6 @@ void main() {
       harness.signer = signer;
       return pump(tester, location: orchard.reviewRoute);
     }
-
-    testWidgets('asks a Keystone for no new keys', (tester) async {
-      harness.keystoneKeys = Completer();
-      await open(tester);
-      await tester.tap(confirm);
-      await tester.pump();
-      await tester.pump();
-      expect(harness.proposed, harness.plan.batches);
-    });
 
     testWidgets('points to the more private way', (tester) async {
       await open(tester);

@@ -68,6 +68,23 @@ final poolMigrationOfferProvider =
           : PoolMigrationOffer.of(plan, paused: pause != null);
     });
 
+/// The move to open for a payment of this amount that needs a key switch
+/// first, or null when the account can't make it now.
+final keySwitchBeforePaymentProvider = Provider.autoDispose
+    .family<PoolCrossing?, BigInt>((ref, amount) {
+      final account = _watchActiveAccount(ref);
+      final crossing = ref.watch(
+        syncProvider.select(
+          (value) => PoolCrossing.keySwitchBefore(
+            amount,
+            (value.value ?? SyncState()).scopedToAccount(account),
+          ),
+        ),
+      );
+      final offer = ref.watch(poolMigrationOfferProvider(crossing));
+      return offer?.plan == null ? null : crossing;
+    });
+
 /// What the active account holds in the source when its hardware wallet can't
 /// sign the move, so the funds can only be named.
 final unmovablePoolBalanceProvider = Provider.family<BigInt?, PoolCrossing>((

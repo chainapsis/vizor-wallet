@@ -482,9 +482,10 @@ class _AppMainSidebarState extends ConsumerState<AppMainSidebar> {
     final sync = ref.watch(syncProvider).value ?? SyncState();
     final networkPrivacy = ref.watch(networkPrivacyProvider);
     final accountSync = sync.scopedToAccount(activeAccountUuid);
-    final showImporting = ref
-        .watch(homeInitializationPresentationProvider)
-        .showImporting;
+    final initialPresentation = ref.watch(
+      homeInitializationPresentationProvider,
+    );
+    final showImporting = initialPresentation.showImporting;
     final isImporting =
         showImporting ||
         (activeAccountUuid != null && accountSync.isImportingAccount);
@@ -596,9 +597,11 @@ class _AppMainSidebarState extends ConsumerState<AppMainSidebar> {
                     else
                       AppSidebarItem(
                         key: const ValueKey('sidebar_home_button'),
-                        label: showImporting
-                            ? context.l10n.commonImporting
-                            : context.l10n.navHome,
+                        label: !showImporting
+                            ? context.l10n.navHome
+                            : initialPresentation.findingFunds
+                            ? context.l10n.commonSyncing
+                            : context.l10n.commonImporting,
                         iconName: showImporting
                             ? AppIcons.loader
                             : AppIcons.home,

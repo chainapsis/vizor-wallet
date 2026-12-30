@@ -1482,9 +1482,13 @@ change. The subsections below this list carry the detailed rules.
 
 **Pool migrations**
 
+- A move takes the funds of one pool and has its own card on Home: Sapling,
+  then Orchard, then Ironwood. Only the Ironwood upgrade can also happen along
+  with a payment.
 - Every migration shares its steps, buttons and layouts; what sets one apart is
   its scene. A `PoolCrossing` has one 16:9 picture with the pool the funds leave
-  on the left and the one they reach on the right. The picture is the
+  on the left and the one they reach on the right; two moves into the same pool
+  can share it. The picture is the
   introduction's diagram (`PoolMigrationScene`), its strip backs Home's banner,
   and its right side ends the flow (`PoolMigrationArrival`).
 - The introduction says what is happening in a heading, one line and one

@@ -11,7 +11,8 @@ import '../../../providers/account_provider.dart';
 import '../../../providers/block_spacing_provider.dart';
 import '../../../providers/signer_capabilities.dart';
 import '../../../providers/sync_provider.dart';
-import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import '../../send/screens/keystone_send_scan_screen.dart'
+    show keystoneSigningTimeText;
 import '../../send/services/sapling_params.dart';
 import '../../send/services/send_flow.dart';
 import '../../send/widgets/keystone_approval_dialog.dart';
@@ -46,6 +47,14 @@ enum PoolMigrationPrivateWay {
   unsupported,
 }
 
+/// Leaves the pages of a move that is out for the page that opened them, Home
+/// or a payment that waited for it.
+void closePoolMigration(BuildContext context) {
+  // The review, and then its introduction.
+  if (context.canPop()) context.pop();
+  context.canPop() ? context.pop() : context.go('/home');
+}
+
 enum PoolMigrationPhase {
   /// Nothing was sent yet, or the user cancelled on the device's screen.
   review,
@@ -73,6 +82,7 @@ class PoolMigrationReview {
     required this.amount,
     required this.fee,
     required this.completion,
+    required this.signingTime,
     required this.tradeoffTitle,
     required this.tradeoff,
     required this.privateWay,
@@ -86,6 +96,9 @@ class PoolMigrationReview {
   final String amount;
   final String fee;
   final String completion;
+
+  /// How long approving it takes, or null when that takes no while.
+  final String? signingTime;
 
   /// What the move makes public, or null when it is no amount. A crossing with
   /// a private way puts a title over it.
@@ -159,6 +172,7 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     };
     final empty =
         plan?.batches.isEmpty ?? (!planAsync.isLoading && !planAsync.hasError);
+    final funds = watchPoolCrossingFunds(ref, crossing);
     final unreadable =
         plan == null && !planAsync.isLoading && planAsync.hasError;
     final placeholder = empty || unreadable
@@ -168,6 +182,12 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       syncProvider.select((sync) => sync.value?.chainTipHeight ?? 0),
     );
     final total = plan?.batches.length ?? 0;
+    final signingTime = plan?.batches.firstOrNull?.keystoneSigningTime;
+    final signer = ref.watch(
+      accountProvider.select(
+        (accounts) => accounts.value?.activeAccount?.hardwareSignerKind,
+      ),
+    );
     final action = stuck || empty
         ? PoolMigrationAction.leave
         : unreadable
@@ -203,6 +223,9 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         l10n,
         ref.watch(blockSpacingProvider).fromTip(tip),
       ),
+      signingTime: signingTime == null || signer != HardwareSignerKind.keystone
+          ? null
+          : keystoneSigningTimeText(l10n, signingTime, approvals: total),
       tradeoffTitle: hasPrivateWay
           ? l10n.migrationImmediateTradeoffTitle
           : null,
@@ -217,7 +240,7 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           ? null
           : l10n.poolMigrationPublicNote(
               poolMigrationAmountText(ref, plan.publicZatoshi),
-              crossing.publicPool,
+              funds.from(l10n),
             ),
       immediateOnly: immediateOnly,
       privateWay: !hasPrivateWay || immediateOnly
@@ -230,10 +253,10 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       message: switch (phase) {
         PoolMigrationPhase.queued => l10n.poolMigrationQueued,
         PoolMigrationPhase.paused => l10n.poolMigrationRefused(
-          crossing.from(l10n),
+          funds.from(l10n),
         ),
         PoolMigrationPhase.failed when _reason != null => _reason,
-        _ when empty => l10n.poolMigrationNothing(crossing.from(l10n)),
+        _ when empty => l10n.poolMigrationNothing(funds.from(l10n)),
         _ when unreadable && planAsync.error is NoteRecoveryUnavailable =>
           l10n.poolMigrationRecoveryUnavailable,
         _ when planAsync.isLoading && blocks != null && plan == null =>
@@ -280,22 +303,6 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     final service = ref.read(poolMigrationServiceProvider);
     final sync = ref.read(syncProvider.notifier);
     final l10n = context.l10n;
-    if (crossing == PoolCrossing.oldKeysToNewKeys &&
-        ref
-            .read(accountProvider.notifier)
-            .isKeystoneAccount(plan.accountUuid)) {
-      // The move pays the new keys, so the wallet has to know them first.
-      try {
-        if (!await shareKeystoneNewKeys(context, plan.accountUuid)) {
-          _end(PoolMigrationPhase.review);
-          return;
-        }
-      } catch (error) {
-        log('PoolMigration: the Keystone could not share its keys: $error');
-        _end(PoolMigrationPhase.failed, poolMigrationErrorText(l10n, error));
-        return;
-      }
-    }
     for (final batch in plan.batches) {
       final SendReviewArgs args;
       try {
@@ -366,7 +373,7 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           return;
         }
       } else if (signer != null) {
-        final switchesKeys = crossing == PoolCrossing.oldKeysToNewKeys;
+        final switchesKeys = crossing.switchesKeys;
         try {
           deviceResult = switchesKeys
               ? await approveWithKeystone(ref, args)
@@ -389,15 +396,26 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           return;
         }
       }
-      final outcome = await broadcast(
-        ref: ref,
-        l10n: l10n,
-        args: signed ?? args,
-        keystone: deviceResult is KeystoneBroadcastArgs ? deviceResult : null,
-        ledger: deviceResult is LedgerBroadcastArgs ? deviceResult : null,
-        confirmSaplingParamsDownload: confirmSaplingParamsDownload,
-        shouldAbort: () async => !current(),
-      );
+      var keystone = deviceResult is KeystoneBroadcastArgs
+          ? deviceResult
+          : null;
+      SendBroadcastOutcome outcome;
+      for (var attempts = 5; ; attempts--) {
+        outcome = await broadcast(
+          ref: ref,
+          l10n: l10n,
+          args: signed ?? args,
+          keystone: keystone,
+          ledger: deviceResult is LedgerBroadcastArgs ? deviceResult : null,
+          confirmSaplingParamsDownload: confirmSaplingParamsDownload,
+          shouldAbort: () async => !current(),
+        );
+        if (!outcome.canRetryBroadcast || attempts == 1) break;
+        // What the Keystone took minutes to approve is finished, but the wallet
+        // has to scan the newest blocks before it can save and send it.
+        sync.startSync();
+        keystone = keystone?.forRecoveryRetry();
+      }
       if (!outcome.proposalConsumed) await release();
       if (!mounted) return;
       switch (outcome.phase) {

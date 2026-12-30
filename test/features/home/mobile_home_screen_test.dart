@@ -320,9 +320,13 @@ Widget _app(
       ),
       GoRoute(
         path: '/keystone/share-keys',
-        builder: (_, state) => KeystoneBonsaiKeysDialog(
-          args: state.extra! as KeystoneKeyRequestArgs,
-        ),
+        builder: (_, state) {
+          final args = state.extra! as KeystoneKeyRequestArgs;
+          return KeystoneBonsaiKeysDialog(
+            accountUuid: args.accountUuid,
+            first: args.first,
+          );
+        },
       ),
       GoRoute(path: '/receive', builder: (_, _) => const Text('receive route')),
       GoRoute(

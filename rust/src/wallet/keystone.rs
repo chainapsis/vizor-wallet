@@ -24,6 +24,9 @@ pub struct KeystoneAccountInfo {
     pub ufvk: String,
     pub index: u32,
     pub seed_fingerprint: Vec<u8>,
+    /// What the wallet needs for the account's key switches and later payments, see
+    /// `docs/key-switch.md`. `None` from older firmware.
+    pub new_keys: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone)]
@@ -224,14 +227,19 @@ pub fn decode_ur_to_pczt(ur_string: &str) -> Result<Vec<u8>, String> {
 }
 
 /// Decode a single-part UR string containing ZcashAccounts.
-pub fn decode_accounts_ur(ur_string: &str) -> Result<(Vec<u8>, Vec<KeystoneAccountInfo>), String> {
-    let cbor = decode_single_part_ur(ur_string)?;
+pub fn decode_accounts_ur(ur_string: &str) -> Result<Vec<KeystoneAccountInfo>, String> {
+    decode_accounts_cbor(decode_single_part_ur(ur_string)?)
+}
+
+/// The accounts in the QR code that connects a Keystone.
+pub fn decode_accounts_cbor(cbor: Vec<u8>) -> Result<Vec<KeystoneAccountInfo>, String> {
     let accounts: ZcashAccounts = cbor
         .try_into()
-        .map_err(|e: ur_registry::error::URError| format!("CBOR decode failed: {e:?}"))?;
-
-    let seed_fp = accounts.get_seed_fingerprint();
-    let infos: Vec<KeystoneAccountInfo> = accounts
+        .map_err(|e: ur_registry::error::URError| format!("CBOR decode: {e:?}"))?;
+    let seed_fingerprint = accounts.get_seed_fingerprint();
+    // One for each account, in the same order, or none from older firmware.
+    let mut new_keys = accounts.get_hardware_wallet_keys().into_iter();
+    Ok(accounts
         .get_accounts()
         .iter()
         .map(|a| KeystoneAccountInfo {
@@ -240,11 +248,10 @@ pub fn decode_accounts_ur(ur_string: &str) -> Result<(Vec<u8>, Vec<KeystoneAccou
                 .unwrap_or_else(|| format!("Keystone {}", a.get_index())),
             ufvk: a.get_ufvk(),
             index: a.get_index(),
-            seed_fingerprint: seed_fp.clone(),
+            seed_fingerprint: seed_fingerprint.clone(),
+            new_keys: new_keys.next(),
         })
-        .collect();
-
-    Ok((seed_fp, infos))
+        .collect())
 }
 
 /// Return the shielded input nullifiers used by a PCZT.

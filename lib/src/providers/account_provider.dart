@@ -2882,12 +2882,16 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
   /// account exists yet, this can create a wallet DB containing only `Imported`
   /// accounts. That future seed-requiring migration risk is a product tradeoff
   /// we accept for Keystone-first onboarding.
+  ///
+  /// [newKeys] are the account's keys from NU9 on, when its connect code has
+  /// them.
   Future<void> importKeystoneAccount({
     required String name,
     required String ufvk,
     required List<int> seedFingerprint,
     required int zip32Index,
     required int birthdayHeight,
+    Uint8List? newKeys,
     String profilePictureId = kDefaultProfilePictureId,
   }) => ref
       .read(linuxKeyringCoordinatorProvider)
@@ -2898,6 +2902,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
           seedFingerprint: seedFingerprint,
           zip32Index: zip32Index,
           birthdayHeight: birthdayHeight,
+          newKeys: newKeys,
           profilePictureId: profilePictureId,
         ),
       );
@@ -2908,6 +2913,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     required List<int> seedFingerprint,
     required int zip32Index,
     required int birthdayHeight,
+    Uint8List? newKeys,
     String profilePictureId = kDefaultProfilePictureId,
   }) async {
     String? firstWalletDbPath;
@@ -2952,6 +2958,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         zip32Index: zip32Index,
         birthdayHeight: BigInt.from(birthdayHeight),
         hardwareSignerKind: HardwareSignerKind.keystone.name,
+        keystoneNewKeys: newKeys,
       );
       final accountUuid = result.accountUuid;
       final address = result.unifiedAddress;

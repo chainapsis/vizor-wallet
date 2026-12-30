@@ -21,29 +21,36 @@ const _sapling = PoolCrossing.saplingToIronwood;
 const _mobile = kAppFormFactor == AppFormFactor.mobile;
 
 /// 3.067 ZEC, in one transaction or three.
-PoolMigrationPlan _plan(
-  int batches, [
-  PoolCrossing crossing = _sapling,
-]) => PoolMigrationPlan(
-  crossing: crossing,
-  accountUuid: 'preview-account-1',
-  batches: [
-    for (final zatoshi
-        in batches == 1
-            ? const [306700000]
-            : const [250000000, 51200000, 5500000])
-      rust_pool.PoolMigrationBatch(
-        inputZatoshi: BigInt.from(zatoshi),
-        feeZatoshi: BigInt.from(6000),
-        noteCount: 4,
-        needsNoteRecovery: false,
-        // Orchard notes give their amount away in a key switch, Ironwood's don't.
-        publicZatoshi: crossing == PoolCrossing.oldKeysToNewKeys
-            ? BigInt.zero
-            : BigInt.from(zatoshi - 6000),
-      ),
-  ],
-);
+PoolMigrationPlan _plan(int batches, [PoolCrossing crossing = _sapling]) =>
+    PoolMigrationPlan(
+      crossing: crossing,
+      accountUuid: 'preview-account-1',
+      batches: [
+        for (final zatoshi
+            in batches == 1
+                ? const [306700000]
+                : const [250000000, 51200000, 5500000])
+          rust_pool.PoolMigrationBatch(
+            inputZatoshi: BigInt.from(zatoshi),
+            feeZatoshi: BigInt.from(6000),
+            noteCount: 4,
+            needsNoteRecovery: false,
+            publicZatoshi: switch (crossing) {
+              PoolCrossing.orchardToIronwood ||
+              PoolCrossing.saplingToIronwood => BigInt.from(zatoshi - 6000),
+              PoolCrossing.orchardToNewKeys => BigInt.from(zatoshi),
+              PoolCrossing.ironwoodToNewKeys => BigInt.zero,
+            },
+            keystoneSigningTime: crossing.switchesKeys
+                ? const rust_sync.ApiKeystoneSigningTime(
+                    coins: 0,
+                    signSeconds: 105,
+                    scanSeconds: 60,
+                  )
+                : null,
+          ),
+      ],
+    );
 
 Widget buildPoolMigrationHomeUseCase(BuildContext context) => _scope();
 
@@ -73,18 +80,38 @@ Widget buildSaplingVaultSentUseCase(BuildContext context) =>
     _review(const [SendBroadcastPhase.succeeded], batches: 1, nu9: true);
 
 Widget buildKeySwitchHomeUseCase(BuildContext context) =>
-    _scope(crossing: PoolCrossing.oldKeysToNewKeys);
+    _scope(crossing: PoolCrossing.ironwoodToNewKeys);
+
+/// The same while the account holds Orchard funds too.
+Widget buildOrchardKeySwitchHomeUseCase(BuildContext context) => _scope(
+  crossing: PoolCrossing.orchardToNewKeys,
+  alsoOffered: PoolCrossing.ironwoodToNewKeys,
+);
 
 Widget buildKeySwitchIntroUseCase(BuildContext context) =>
-    _intro(PoolCrossing.oldKeysToNewKeys);
+    _intro(PoolCrossing.ironwoodToNewKeys);
+
+Widget buildOrchardKeySwitchIntroUseCase(BuildContext context) =>
+    _intro(PoolCrossing.orchardToNewKeys);
 
 Widget buildKeySwitchReviewUseCase(BuildContext context) =>
-    _review(null, batches: 1, crossing: PoolCrossing.oldKeysToNewKeys);
+    _review(null, batches: 1, crossing: PoolCrossing.ironwoodToNewKeys);
+
+Widget buildOrchardKeySwitchReviewUseCase(BuildContext context) =>
+    _review(null, batches: 1, crossing: PoolCrossing.orchardToNewKeys);
+
+/// The review on a Keystone account, which takes minutes to approve it.
+Widget buildKeystoneKeySwitchReviewUseCase(BuildContext context) => _review(
+  null,
+  batches: 1,
+  crossing: PoolCrossing.orchardToNewKeys,
+  keystone: true,
+);
 
 Widget buildKeySwitchSentUseCase(BuildContext context) => _review(
   const [SendBroadcastPhase.succeeded],
   batches: 1,
-  crossing: PoolCrossing.oldKeysToNewKeys,
+  crossing: PoolCrossing.ironwoodToNewKeys,
 );
 
 Widget _intro(PoolCrossing crossing, {bool nu9 = false}) => _scope(
@@ -131,6 +158,7 @@ Widget _review(
   int batches = 3,
   String? frozenPool,
   bool nu9 = false,
+  bool keystone = false,
 }) {
   var sent = 0;
   Future<SendBroadcastOutcome> broadcast({
@@ -163,6 +191,7 @@ Widget _review(
     crossing: crossing,
     batches: batches,
     nu9: nu9,
+    keystone: keystone,
     screen: outcomes == null ? screen : _Approve(child: screen),
   );
 }
@@ -215,14 +244,17 @@ Widget _scope({
   bool leavesOrchard = false,
   bool saplingOnly = false,
   bool nu9 = false,
+  bool keystone = false,
+  PoolCrossing? alsoOffered,
   Widget? screen,
 }) => buildHomeCaptureScope(
   child: screen == null ? null : _PreviewRouter(child: screen),
   leavesOrchard: leavesOrchard,
+  keystone: keystone,
   saplingOnly: saplingOnly ? _plan(batches).inputZatoshi : null,
   oldKeys: nu9
       ? rust_sync.OldKeysBalance(
-          spendable: BigInt.zero,
+          spendable: _plan(batches, crossing).inputZatoshi,
           pending: BigInt.zero,
           switched: false,
         )
@@ -233,6 +265,10 @@ Widget _scope({
           ? null
           : PoolMigrationOffer.of(_plan(batches, crossing), paused: paused),
     ),
+    if (alsoOffered != null)
+      poolMigrationOfferProvider(
+        alsoOffered,
+      ).overrideWithValue(PoolMigrationOffer.of(_plan(1, alsoOffered))),
     unmovablePoolBalanceProvider(
       crossing,
     ).overrideWithValue(blocked ? BigInt.from(306700000) : null),

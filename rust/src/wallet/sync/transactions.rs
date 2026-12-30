@@ -141,7 +141,8 @@ pub(crate) struct WalletBalance {
     pub sapling_pending: u64,
     pub orchard_pending: u64,
     pub ironwood_pending: u64,
-    /// What an ordinary send can spend.
+    /// What an ordinary send can spend. From NU9 on that is the larger of the funds at new
+    /// addresses and the Ironwood funds at old ones, which one transaction can't combine.
     pub spendable: u64,
     /// The funds at old addresses that a key switch moves, from NU9 on. Part of `orchard`
     /// and `ironwood`.
@@ -151,7 +152,8 @@ pub(crate) struct WalletBalance {
     pub uneconomic_value: u64,
 }
 
-/// What a key switch can move now, and what it can once that is confirmed.
+/// The Ironwood funds at the account's old addresses from NU9 on, which a key switch can move
+/// now, or once they are confirmed. All of its Orchard funds are at old addresses too.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct OldKeysBalance {
     pub spendable: u64,
@@ -494,11 +496,15 @@ fn read_wallet_balances_with_pending(
                         [target_id.expose_uuid()],
                         |row| row.get(0),
                     )?;
-                    let old = orchard.plus(old_ironwood);
-                    balance.spendable = new_ironwood.spendable;
+                    // A key switch can pay someone from old Ironwood notes.
+                    let account = db.get_account(*target_id)?;
+                    let pays_from_old =
+                        account.is_some_and(|a| super::key_switch::approves_key_switches(&a));
+                    let old_spendable = pays_from_old.then_some(old_ironwood.spendable);
+                    balance.spendable = new_ironwood.spendable.max(old_spendable.unwrap_or(0));
                     balance.old_keys = Some(OldKeysBalance {
-                        spendable: old.spendable,
-                        pending: old.change + old.pending,
+                        spendable: old_ironwood.spendable,
+                        pending: old_ironwood.change + old_ironwood.pending,
                         switched,
                     });
                 }
@@ -2968,7 +2974,12 @@ fn classify_history_tx(
     if summary.consolidation.amount > 0 {
         let batch = &summary.consolidation;
         let mut row = build_classified_tx(
-            base, "consolidation", batch.amount, batch.display_pool(), false, 1,
+            base,
+            "consolidation",
+            batch.amount,
+            batch.display_pool(),
+            false,
+            1,
         );
         row.info.activity_pool = Some(batch.activity_pool().to_string());
         row.outputs = batch.outputs.clone();
@@ -3222,12 +3233,12 @@ impl TxBase {
     }
 
     /// The pool the account's funds left if this turns out to be a move into
-    /// Ironwood, or `old_keys` for a move to the account's new keys.
+    /// Ironwood, or `old_keys` for a move within Ironwood to the account's new keys.
     fn migration_source_pool(&self) -> Option<&'static str> {
-        if self.is_key_switch {
-            Some("old_keys")
-        } else if self.spent_orchard_note {
+        if self.spent_orchard_note {
             Some("orchard")
+        } else if self.is_key_switch {
+            Some("old_keys")
         } else if self.spent_sapling_note {
             Some("sapling")
         } else {
@@ -3527,7 +3538,10 @@ pub(crate) fn get_resubmittable_txs_excluding(
     }
     let candidate_metadata = {
         let mut stmt = conn
-            .prepare(&resubmission_candidate_sql(&conn, "v.txid, v.expiry_height")?)
+            .prepare(&resubmission_candidate_sql(
+                &conn,
+                "v.txid, v.expiry_height",
+            )?)
             .map_err(|e| format!("SQL error: {e}"))?;
         let rows = stmt
             .query_map([current_height], |row| {
