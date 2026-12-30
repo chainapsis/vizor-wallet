@@ -55,7 +55,7 @@ class NoteRecovery extends Notifier<Map<PoolCrossing, int>> {
   Future<String> walletPath() => getWalletDbPath();
 
   void afterScan() {
-    for (final crossing in PoolCrossing.values) {
+    for (final crossing in PoolCrossing.introduced) {
       if (_running.containsKey(crossing)) {
         // Another scan may have found an older note or rewound the tree.
         _again.add(crossing);

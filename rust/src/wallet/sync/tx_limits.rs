@@ -301,34 +301,27 @@ pub(crate) fn tx_limits_for_account(
     Ok(TxLimits::for_current_platform(hardware_signer))
 }
 
-/// Immediate migration has one unpadded internal Ironwood output and no
-/// address or memo. Ledger limits each pool separately, while the prover
-/// counts both pools. Vault also checks the selected notes' compact view.
-pub(super) fn immediate_orchard_input_limit(
-    mobile: bool,
-    signer: Option<HardwareSignerKind>,
-) -> usize {
-    let platform = TxLimits::for_platform(mobile, None);
-    let inputs = platform.tx_actions_count_max() - 1;
-    match signer {
-        Some(HardwareSignerKind::Ledger) => {
-            (inputs as usize).min(crate::wallet::ledger::limits::MAX_SHIELDED_ACTIONS_PER_POOL)
-        }
-        Some(HardwareSignerKind::Keystone) => {
-            let compact = (ZCASH_SIGN_BATCH_MAX_COMPACT_CBOR_BYTES as u32
-                - KEYSTONE_BATCH_CBOR_FRAMING_BYTES_UPPER
-                - KEYSTONE_V6_IRONWOOD_ACTION_CBOR_BYTES_UPPER)
-                / KEYSTONE_V6_ORCHARD_ACTION_CBOR_BYTES_UPPER;
-            let resolved = (ZCASH_SIGN_BATCH_MAX_RESOLVED_TOTAL_BYTES as u32
-                - KEYSTONE_RESOLVED_FRAMING_BYTES_UPPER)
-                / KEYSTONE_RESOLVED_ORCHARD_ACTION_BYTES_UPPER;
-            inputs
-                .min(compact)
-                .min(resolved - 1)
-                .min(ZCASH_SIGN_BATCH_MAX_SIGNATURES as u32 - 1) as usize
-        }
-        _ => inputs as usize,
-    }
+/// Conservative upper bound for a round of internal, memo-free transfers.
+/// Use the larger V5 Orchard representation until the PCZTs are built.
+pub(super) fn keystone_consolidation_fits_one_round(
+    batches: u32,
+    orchard_actions: u32,
+    ironwood_actions: u32,
+) -> bool {
+    let actions = orchard_actions.saturating_add(ironwood_actions);
+    let compact = batches
+        .saturating_mul(KEYSTONE_BATCH_CBOR_FRAMING_BYTES_UPPER)
+        .saturating_add(orchard_actions.saturating_mul(KEYSTONE_V5_ORCHARD_ACTION_CBOR_BYTES_UPPER))
+        .saturating_add(
+            ironwood_actions.saturating_mul(KEYSTONE_V6_IRONWOOD_ACTION_CBOR_BYTES_UPPER),
+        );
+    let resolved = batches
+        .saturating_mul(KEYSTONE_RESOLVED_FRAMING_BYTES_UPPER)
+        .saturating_add(actions.saturating_mul(KEYSTONE_RESOLVED_ORCHARD_ACTION_BYTES_UPPER));
+    batches as usize <= crate::wallet::keystone::ZCASH_SIGN_BATCH_MAX_MESSAGES
+        && compact as usize <= ZCASH_SIGN_BATCH_MAX_COMPACT_CBOR_BYTES
+        && resolved as usize <= ZCASH_SIGN_BATCH_MAX_RESOLVED_TOTAL_BYTES
+        && actions as usize <= ZCASH_SIGN_BATCH_MAX_SIGNATURES
 }
 
 /// Conservative Keystone firmware 3.1.4+ `zcash-sign-batch` budget metrics for

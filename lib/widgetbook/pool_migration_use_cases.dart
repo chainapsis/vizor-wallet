@@ -17,13 +17,13 @@ import '../src/rust/api/pool_migration.dart' as rust_pool;
 import '../src/rust/api/sync.dart' as rust_sync;
 import 'screen_use_cases.dart' show buildHomeCaptureScope;
 
-const _crossing = PoolCrossing.saplingToIronwood;
+const _sapling = PoolCrossing.saplingToIronwood;
 const _mobile = kAppFormFactor == AppFormFactor.mobile;
 
 /// 3.067 ZEC, in one transaction or three.
 PoolMigrationPlan _plan(
   int batches, [
-  PoolCrossing crossing = _crossing,
+  PoolCrossing crossing = _sapling,
 ]) => PoolMigrationPlan(
   crossing: crossing,
   accountUuid: 'preview-account-1',
@@ -36,11 +36,11 @@ PoolMigrationPlan _plan(
         inputZatoshi: BigInt.from(zatoshi),
         feeZatoshi: BigInt.from(6000),
         noteCount: 4,
-        // Orchard notes give their amount away in a key switch, Ironwood's don't.
         needsNoteRecovery: false,
-        publicZatoshi: crossing == _crossing
-            ? BigInt.from(zatoshi - 6000)
-            : BigInt.zero,
+        // Orchard notes give their amount away in a key switch, Ironwood's don't.
+        publicZatoshi: crossing == PoolCrossing.oldKeysToNewKeys
+            ? BigInt.zero
+            : BigInt.from(zatoshi - 6000),
       ),
   ],
 );
@@ -62,13 +62,12 @@ Widget buildPoolMigrationHomePausedUseCase(BuildContext context) =>
 Widget buildPoolMigrationHomeBlockedUseCase(BuildContext context) =>
     _scope(blocked: true);
 
-Widget buildPoolMigrationIntroUseCase(BuildContext context) =>
-    _intro(_crossing);
+Widget buildPoolMigrationIntroUseCase(BuildContext context) => _intro(_sapling);
 
 /// The introduction and the sent page from NU9 on, when the move ends in the
 /// post-quantum vault.
 Widget buildSaplingVaultIntroUseCase(BuildContext context) =>
-    _intro(_crossing, nu9: true);
+    _intro(_sapling, nu9: true);
 
 Widget buildSaplingVaultSentUseCase(BuildContext context) =>
     _review(const [SendBroadcastPhase.succeeded], batches: 1, nu9: true);
@@ -103,6 +102,9 @@ Widget buildPoolMigrationReviewUseCase(BuildContext context) =>
 Widget buildPoolMigrationReviewManyUseCase(BuildContext context) =>
     _review(null);
 
+Widget buildOrchardMigrationReviewUseCase(BuildContext context) =>
+    _review(null, crossing: PoolCrossing.orchardToIronwood, batches: 1);
+
 Widget buildPoolMigrationMovingUseCase(BuildContext context) =>
     _review(const [SendBroadcastPhase.succeeded]);
 
@@ -115,7 +117,7 @@ Widget buildPoolMigrationQueuedUseCase(BuildContext context) =>
 Widget buildPoolMigrationPausedUseCase(BuildContext context) => _review(
   const [SendBroadcastPhase.pendingBroadcast],
   batches: 1,
-  frozenPool: _crossing.sourcePool,
+  frozenPool: _sapling.sourcePool,
 );
 
 Widget buildPoolMigrationFailedUseCase(BuildContext context) =>
@@ -125,9 +127,9 @@ Widget buildPoolMigrationFailedUseCase(BuildContext context) =>
 /// [outcomes] say; one past the end never finishes.
 Widget _review(
   List<SendBroadcastPhase>? outcomes, {
+  PoolCrossing crossing = _sapling,
   int batches = 3,
   String? frozenPool,
-  PoolCrossing crossing = _crossing,
   bool nu9 = false,
 }) {
   var sent = 0;
@@ -135,6 +137,8 @@ Widget _review(
     required WidgetRef ref,
     required AppLocalizations l10n,
     required SendReviewArgs args,
+    KeystoneBroadcastArgs? keystone,
+    LedgerBroadcastArgs? ledger,
     required Future<bool> Function() confirmSaplingParamsDownload,
     Future<bool> Function()? shouldAbort,
   }) async {
@@ -156,8 +160,8 @@ Widget _review(
         )
       : PoolMigrationReviewScreen(crossing: crossing, broadcast: broadcast);
   return _scope(
-    batches: batches,
     crossing: crossing,
+    batches: batches,
     nu9: nu9,
     screen: outcomes == null ? screen : _Approve(child: screen),
   );
@@ -204,13 +208,13 @@ class _ApproveState extends State<_Approve> {
 }
 
 Widget _scope({
+  PoolCrossing crossing = _sapling,
   int batches = 1,
   bool paused = false,
   bool blocked = false,
   bool leavesOrchard = false,
   bool saplingOnly = false,
   bool nu9 = false,
-  PoolCrossing crossing = _crossing,
   Widget? screen,
 }) => buildHomeCaptureScope(
   child: screen == null ? null : _PreviewRouter(child: screen),

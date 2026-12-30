@@ -332,6 +332,39 @@
   "@activityBalanceTransparent": {
     "description": "Value of the From row of a mobile shielding receipt: the transparent balance the funds came from."
   },
+  "activityConsolidationCheck": "Check status before retrying",
+  "@activityConsolidationCheck": {
+    "description": "[security] Guidance on the Activity row for an ambiguous submission."
+  },
+  "activityConsolidationCombined": "{count} notes combined",
+  "@activityConsolidationCombined": {
+    "description": "Completed consolidation row. The input count is always at least two.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "activityConsolidationConfirmations": "{current} of {total} confirmations",
+  "@activityConsolidationConfirmations": {
+    "description": "Consolidation row progress until the resulting change is spendable.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "activityConsolidationInputs": "Notes combined",
+  "@activityConsolidationInputs": {
+    "description": "Receipt row for the number of input notes in a confirmed consolidation."
+  },
+  "activityConsolidationUnknown": "Submission unknown",
+  "@activityConsolidationUnknown": {
+    "description": "An ambiguous submission with a matching transaction ID. Do not suggest success or rejection."
+  },
   "activityDetailsGaveUp": "Couldn't be looked up privately",
   "@activityDetailsGaveUp": {
     "description": "Value of the Details row when the private lookup of a transaction's transparent outputs was given up; no later sync retries it."
@@ -893,10 +926,6 @@
   "activityTitleTransaction": "Transaction",
   "@activityTitleTransaction": {
     "description": "Title of a receipt or activity row for a transaction of unknown kind."
-  },
-  "activityToastHashCopiedMobile": "Transaction Hash Copied",
-  "@activityToastHashCopiedMobile": {
-    "description": "Toast on the mobile receipt after the transaction hash was copied."
   },
   "activityVaultDepositFailed": "Deposit failed",
   "@activityVaultDepositFailed": {
@@ -2600,7 +2629,7 @@
   },
   "commonTransactionHashCopied": "Transaction hash copied",
   "@commonTransactionHashCopied": {
-    "description": "Toast on the desktop receipt after the transaction hash was copied. Shared by: activity, send."
+    "description": "Toast on the desktop and mobile receipts after the transaction hash was copied. Shared by: activity, send."
   },
   "commonTransparentAddress": "Transparent address",
   "@commonTransparentAddress": {
@@ -2851,6 +2880,14 @@
   "@enhancePirUnchanged": {
     "description": "Status line under the Private queries switch when the setting could not be changed at all."
   },
+  "fileTypeCsv": "CSV file",
+  "@fileTypeCsv": {
+    "description": "File type filter in the desktop save dialog for a Gift Card group export. Keep CSV uppercase."
+  },
+  "fileTypePng": "PNG image",
+  "@fileTypePng": {
+    "description": "File type filter in the desktop save dialog for a payment request or Gift Card QR image. Keep PNG uppercase."
+  },
   "homeActivityEmpty": "No activity, yet...",
   "@homeActivityEmpty": {
     "description": "Empty-state title on Home when the wallet has no transactions."
@@ -3054,6 +3091,22 @@
         "example": "1.5 ZEC"
       }
     }
+  },
+  "homeNu9HardwareBody": "Fewer notes could save time during the NU9 key switch.",
+  "@homeNu9HardwareBody": {
+    "description": "Home reminder for hardware accounts. The benefit is an estimate."
+  },
+  "homeNu9Hide": "Hide suggestion",
+  "@homeNu9Hide": {
+    "description": "Secondary action on the optional Home reminder."
+  },
+  "homeNu9Review": "Review plan",
+  "@homeNu9Review": {
+    "description": "Opens the consolidation review from Home without submitting anything."
+  },
+  "homeNu9Title": "Consolidate notes",
+  "@homeNu9Title": {
+    "description": "Title of the optional Home reminder before NU9."
   },
   "homePasswordChangeUnverified": "We couldn't verify the previous password change. Try again or restart Vizor.",
   "@homePasswordChangeUnverified": {
@@ -5483,6 +5536,10 @@
   "@migrationCompleteBody": {
     "description": "Body text of the migration-complete screen, split over two lines."
   },
+  "migrationCompleteRemainder": "You can move the remaining Orchard balance in Settings → Account.",
+  "@migrationCompleteRemainder": {
+    "description": "Shown after migration when a separate optional Orchard move is available in the Account section of Settings."
+  },
   "migrationCompleteTitle": "Your\n{amount} ZEC\nare on Ironwood!",
   "@migrationCompleteTitle": {
     "description": "Headline of the migration-complete screen, split over three lines; {amount} is the migrated ZEC amount.",
@@ -5551,10 +5608,6 @@
   "migrationErrorContinue": "Couldn't continue migration. Try again.",
   "@migrationErrorContinue": {
     "description": "Error shown when continuing the migration failed for an unknown reason."
-  },
-  "migrationErrorKeystonePrepare": "Couldn't prepare Keystone signing.",
-  "@migrationErrorKeystonePrepare": {
-    "description": "[security] Error shown when the transaction could not be prepared for signing on Keystone."
   },
   "migrationErrorLedgerExcluded": "Ledger private migration is excluded because the current flow requires batched signing.",
   "@migrationErrorLedgerExcluded": {
@@ -5755,13 +5808,9 @@
   "@migrationImmediateFees": {
     "description": "Row label for the estimated network fee of the one-step migration."
   },
-  "migrationImmediateNoBalance": "No spendable Orchard balance is available for Immediate migration.",
-  "@migrationImmediateNoBalance": {
-    "description": "Message shown when there is no spendable Orchard balance to move with the one-step migration."
-  },
-  "migrationImmediatePlanFailed": "Couldn't calculate the Immediate migration plan. Sync and try again.",
-  "@migrationImmediatePlanFailed": {
-    "description": "Error shown when the plan for the one-step (\"Immediate\") migration could not be calculated."
+  "migrationImmediateOptional": "Moving your remaining Orchard balance is optional.",
+  "@migrationImmediateOptional": {
+    "description": "Additional note on the optional Immediate migration review opened from Settings."
   },
   "migrationImmediateRetryCalculation": "Retry calculation",
   "@migrationImmediateRetryCalculation": {
@@ -5961,10 +6010,6 @@
   "@migrationKeystoneQrBodyCombined": {
     "description": "[security] Instruction under the request QR: Keystone signs the preparation transactions and migration batches together."
   },
-  "migrationKeystoneQrBodyImmediate": "Scan the QR code with your Keystone wallet to confirm migration.",
-  "@migrationKeystoneQrBodyImmediate": {
-    "description": "[security] Instruction under the request QR: scan it with Keystone to confirm the migration."
-  },
   "migrationKeystoneQrBodyRound": "Scan this request QR with Keystone. Keystone will show a new signed QR when it finishes.",
   "@migrationKeystoneQrBodyRound": {
     "description": "[security] Instruction under the request QR: after signing, Keystone shows a new signed QR code."
@@ -5980,10 +6025,6 @@
   "migrationKeystoneRequestQr": "Request QR",
   "@migrationKeystoneRequestQr": {
     "description": "Toolbar label while the request QR code for Keystone is shown."
-  },
-  "migrationKeystoneRequestUnusable": "This Keystone signing request can no longer be used. Prepare it again.",
-  "@migrationKeystoneRequestUnusable": {
-    "description": "[security] Error: the Keystone signing request is no longer valid and must be prepared again."
   },
   "migrationKeystoneRound": "Round {current} of {total}",
   "@migrationKeystoneRound": {
@@ -6029,18 +6070,6 @@
   "migrationKeystoneScanSignature": "Scan Keystone signature",
   "@migrationKeystoneScanSignature": {
     "description": "[security] Heading and button for scanning the signed QR shown on Keystone."
-  },
-  "migrationKeystoneSignBatch": "Sign Ironwood batch",
-  "@migrationKeystoneSignBatch": {
-    "description": "[security] Title of the Keystone signing step that signs one batch of Ironwood migration transfers."
-  },
-  "migrationKeystoneSignMigration": "Sign migration",
-  "@migrationKeystoneSignMigration": {
-    "description": "[security] Title of the Keystone signing step that signs the whole migration."
-  },
-  "migrationKeystoneSignPrivateSplit": "Sign private split",
-  "@migrationKeystoneSignPrivateSplit": {
-    "description": "[security] Title of the Keystone signing step that signs the note-splitting transactions."
   },
   "migrationKeystoneSignsAll": "Signs {transactions}",
   "@migrationKeystoneSignsAll": {
@@ -6112,38 +6141,6 @@
   "migrationKeystoneWrongRound": "This signed QR is from another round. Go back, scan the current request with Keystone, then scan its new signed QR.",
   "@migrationKeystoneWrongRound": {
     "description": "[security] Error shown when the scanned signed QR belongs to a different signing round."
-  },
-  "migrationLedgerBroadcast": "The migration transaction could not be broadcast.",
-  "@migrationLedgerBroadcast": {
-    "description": "Error shown when the signed migration transaction could not be sent to the network."
-  },
-  "migrationLedgerConnect": "Connect and unlock your Ledger, then open the Zcash app.",
-  "@migrationLedgerConnect": {
-    "description": "[security] Error shown when the Ledger is not reachable; asks the user to connect, unlock and open the Zcash app."
-  },
-  "migrationLedgerFailed": "Ledger migration could not be completed.",
-  "@migrationLedgerFailed": {
-    "description": "Error shown when the migration with a Ledger failed for an unknown reason."
-  },
-  "migrationLedgerFailedTitle": "Ledger migration failed",
-  "@migrationLedgerFailedTitle": {
-    "description": "Title of the Ledger signing dialog after the migration failed."
-  },
-  "migrationLedgerPlanChanged": "The amount or fee changed. Return and review the updated plan.",
-  "@migrationLedgerPlanChanged": {
-    "description": "Error shown when the migration amount or fee changed while the Ledger was signing."
-  },
-  "migrationLedgerProofs": "Vizor could not finish preparing migration proofs.",
-  "@migrationLedgerProofs": {
-    "description": "Error shown when the local proofs for the Ledger migration could not be prepared."
-  },
-  "migrationLedgerRejected": "The migration transaction was rejected on your Ledger.",
-  "@migrationLedgerRejected": {
-    "description": "[security] Error shown when the user rejected the migration transaction on the Ledger device."
-  },
-  "migrationLedgerTitle": "Migrate with Ledger",
-  "@migrationLedgerTitle": {
-    "description": "Title of the mobile screen where the migration is signed with a Ledger."
   },
   "migrationLeftToTransfer": "Left to transfer: {amount}",
   "@migrationLeftToTransfer": {
@@ -6349,10 +6346,6 @@
       }
     }
   },
-  "migrationMobileCanLeave": "You can leave this screen.",
-  "@migrationMobileCanLeave": {
-    "description": "First line on the mobile migration progress screens saying the user may leave the screen."
-  },
   "migrationMobileCompleteBody": "Migration completed successfully and you can spend your funds as usual.",
   "@migrationMobileCompleteBody": {
     "description": "Body of the migration complete screen."
@@ -6378,14 +6371,6 @@
   "@migrationMobileCredentialsRestore": {
     "description": "[security] Message on the migration progress screen when the saved migration credentials must be restored first."
   },
-  "migrationMobileFastPlanError": "Couldn't calculate the Immediate migration fee. Sync and try again.",
-  "@migrationMobileFastPlanError": {
-    "description": "Error under the Immediate migration review when the plan or fee could not be calculated."
-  },
-  "migrationMobileFastPlanUnavailable": "Unavailable",
-  "@migrationMobileFastPlanUnavailable": {
-    "description": "Placeholder value of the amount and fee rows on the Immediate migration review when no plan could be made."
-  },
   "migrationMobileFastPrivacyConsiderPrivate": "Consider choosing a Private Migration option.",
   "@migrationMobileFastPrivacyConsiderPrivate": {
     "description": "Last sentence of the privacy warning card suggesting the Private migration option."
@@ -6403,17 +6388,9 @@
       }
     }
   },
-  "migrationMobileFastSubmittedNotTracked": "The network accepted this migration, but Vizor couldn't record it on this device. Sync will recover it.",
-  "@migrationMobileFastSubmittedNotTracked": {
-    "description": "Warning on the Immediate migration success screen when the network accepted the transaction but storing it on the device failed. Raw details follow on the next line."
-  },
   "migrationMobileFastSubmittedTitle": "Migration submitted",
   "@migrationMobileFastSubmittedTitle": {
     "description": "Heading of the success screen after the Immediate migration was broadcast."
-  },
-  "migrationMobileFastSubmittedUnconfirmed": "Vizor couldn't confirm that the network received this migration. It may already be on the network, so don't start it again until sync shows the result.",
-  "@migrationMobileFastSubmittedUnconfirmed": {
-    "description": "Warning on the Immediate migration success screen when the broadcast response was lost, so the transaction may or may not be on the network. Raw details follow on the next line."
   },
   "migrationMobileFastTitle": "Fast Migration",
   "@migrationMobileFastTitle": {
@@ -6439,14 +6416,6 @@
   "migrationMobileIntroTitle": "Zcash Network Update",
   "@migrationMobileIntroTitle": {
     "description": "Title-case top bar title of the first mobile Ironwood migration screen, which announces the network update."
-  },
-  "migrationMobileKeepOpenUnlocked": "Keep Vizor open & unlocked.",
-  "@migrationMobileKeepOpenUnlocked": {
-    "description": "[security] First line on the mobile migration progress screen telling the user to keep the app open and unlocked so a step needing input can proceed."
-  },
-  "migrationMobileKeepRunning": "But keep Vizor open & running.",
-  "@migrationMobileKeepRunning": {
-    "description": "[security] Second line on the mobile migration progress screens telling the user to keep the app open and running so the migration continues."
   },
   "migrationMobileKeystoneConfirmPrepSemantics": "Confirm migration preparation with Keystone",
   "@migrationMobileKeystoneConfirmPrepSemantics": {
@@ -6722,47 +6691,6 @@
   "@migrationMobileOptionsTitleRest": {
     "description": "Title-case heading of the migration options screen when part of the balance has already been migrated and the rest remains."
   },
-  "migrationMobilePartConfirming": "Confirming · {count}/{target}",
-  "@migrationMobilePartConfirming": {
-    "description": "Status of a migration part waiting for network confirmations. {count} is the confirmations so far and {target} the number needed.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "target": {
-        "type": "int"
-      }
-    }
-  },
-  "migrationMobilePartLabel": "Part {number}",
-  "@migrationMobilePartLabel": {
-    "description": "Label of one migration part (one transaction of the split migration) in the progress list. {number} starts at 1.",
-    "placeholders": {
-      "number": {
-        "type": "int"
-      }
-    }
-  },
-  "migrationMobilePartProgress": "{part} progress {percent}%",
-  "@migrationMobilePartProgress": {
-    "description": "Screen reader label of a migration part's progress bar. {part} is the part label such as Part 2; {percent} is a whole number.",
-    "placeholders": {
-      "part": {
-        "type": "String"
-      },
-      "percent": {
-        "type": "int"
-      }
-    }
-  },
-  "migrationMobilePartQueued": "Queued",
-  "@migrationMobilePartQueued": {
-    "description": "Status of a migration part that is waiting for its turn and has no time estimate yet."
-  },
-  "migrationMobilePartsPlaceholder": "Migration parts will appear as transactions are prepared.",
-  "@migrationMobilePartsPlaceholder": {
-    "description": "Placeholder on the mobile migration progress screen while the list of migration parts is empty."
-  },
   "migrationMobilePrepAdvancing": "Preparing the next transactions. Keep Vizor open.",
   "@migrationMobilePrepAdvancing": {
     "description": "[security] Text inside the preparation ring while the next preparation transactions are being made; the app must stay open."
@@ -6814,10 +6742,6 @@
   "migrationMobilePrepSyncingWallet": "Syncing your wallet…",
   "@migrationMobilePrepSyncingWallet": {
     "description": "Text inside the preparation ring while the wallet syncs before preparation continues."
-  },
-  "migrationMobilePreparingBody": "Preparing your balance for migration. This step usually takes 10-20 mins.",
-  "@migrationMobilePreparingBody": {
-    "description": "Subtitle on the mobile migration preparation status screen while the balance is split into parts."
   },
   "migrationMobilePreparingTitle": "Preparing your migration",
   "@migrationMobilePreparingTitle": {
@@ -6925,21 +6849,9 @@
   "@migrationMobileRecovering": {
     "description": "Label of the Recover button while the migration is being rebuilt."
   },
-  "migrationMobileRecoveryRequired": "Migration recovery required.",
-  "@migrationMobileRecoveryRequired": {
-    "description": "First line on the mobile migration progress screen when saved transactions must be rebuilt."
-  },
   "migrationMobileResuming": "Resuming...",
   "@migrationMobileResuming": {
     "description": "Label of the action button on the migration progress screen while a paused migration resumes."
-  },
-  "migrationMobileRetryAutomatically": "Vizor will retry automatically.",
-  "@migrationMobileRetryAutomatically": {
-    "description": "Second line on the mobile migration progress screen saying the app retries on its own."
-  },
-  "migrationMobileSavedTxError": "Two saved transactions couldn't be reopened.",
-  "@migrationMobileSavedTxError": {
-    "description": "Second line on the mobile migration progress screen explaining why recovery is required."
   },
   "migrationMobileScheduleChange": "Change",
   "@migrationMobileScheduleChange": {
@@ -7035,10 +6947,6 @@
   "@migrationMobileScheduleUnavailableBody": {
     "description": "Body of the error state of the migration schedule screen."
   },
-  "migrationMobileSpendableBalance": "Currently spendable balance",
-  "@migrationMobileSpendableBalance": {
-    "description": "Label of the row showing the balance that can be spent right now while a migration is running."
-  },
   "migrationMobileStartErrorFallback": "Try again when you are ready.",
   "@migrationMobileStartErrorFallback": {
     "description": "Body of the error state of the private migration preparation screen when there is no specific error message."
@@ -7063,24 +6971,6 @@
   "@migrationMobileStartReadyBody": {
     "description": "[security] Body explaining that the user will sign the preparation transactions and all migration batches in one Keystone signing step."
   },
-  "migrationMobileStatusNotesCount": "{count} notes",
-  "@migrationMobileStatusNotesCount": {
-    "description": "Muted number of notes (migration parts) after the word Migration in the heading row of the progress screens.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "migrationMobileStatusNotesTitle": "Migration {notes}",
-  "@migrationMobileStatusNotesTitle": {
-    "description": "Heading row above the migration parts. {notes} is the muted note count such as '3 notes' and can be moved anywhere.",
-    "placeholders": {
-      "notes": {
-        "type": "String"
-      }
-    }
-  },
   "migrationMobileSyncingProgress": "Syncing the migration progress.",
   "@migrationMobileSyncingProgress": {
     "description": "Message under the loading indicator while the migration progress is syncing."
@@ -7092,30 +6982,6 @@
   "migrationMobileViewSchedule": "View schedule",
   "@migrationMobileViewSchedule": {
     "description": "Small button and its screen reader label that opens the migration schedule."
-  },
-  "migrationMobileWaitAutoStart": "Migration will start automatically once note split is complete.",
-  "@migrationMobileWaitAutoStart": {
-    "description": "Note under the note split card for software accounts: the migration starts by itself."
-  },
-  "migrationMobileWaitBlocks": "{count}/{target} blocks",
-  "@migrationMobileWaitBlocks": {
-    "description": "Progress of the confirmation wait. {count} is confirmed blocks and {target} the number needed.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "target": {
-        "type": "int"
-      }
-    }
-  },
-  "migrationMobileWaitConfirmation": "Wait for confirmation",
-  "@migrationMobileWaitConfirmation": {
-    "description": "Second step of the note split card: wait for blocks to confirm the split."
-  },
-  "migrationMobileWaitKeystoneAgain": "Another Keystone approval will be needed after these confirmations.",
-  "@migrationMobileWaitKeystoneAgain": {
-    "description": "Note under the note split card for Keystone accounts: another signing on the device is required afterwards."
   },
   "migrationMobileWaitLoopCaption": "Repeat several times,\nwaiting could take 2–10\nhours",
   "@migrationMobileWaitLoopCaption": {
@@ -7144,23 +7010,6 @@
     "placeholders": {
       "highlight": {
         "type": "String"
-      }
-    }
-  },
-  "migrationMobileWaitNoteSplit": "Note Split",
-  "@migrationMobileWaitNoteSplit": {
-    "description": "Title-case heading of the card on the preparation screen that shows the note split steps."
-  },
-  "migrationMobileWaitSafeBlock": "Waiting for a safe block to continue.",
-  "@migrationMobileWaitSafeBlock": {
-    "description": "First line on the mobile migration progress screen while the next step waits for a block that is safe to use."
-  },
-  "migrationMobileWaitSplitInto": "Split Notes into {count} Migration Parts",
-  "@migrationMobileWaitSplitInto": {
-    "description": "Title-case first step of the note split card. {count} is the number of migration parts.",
-    "placeholders": {
-      "count": {
-        "type": "int"
       }
     }
   },
@@ -11252,6 +11101,15 @@
       }
     }
   },
+  "poolMigrationPublicBodyMany": "The amounts and times of {count} transactions are visible on the blockchain and may be linked to your wallet.",
+  "@poolMigrationPublicBodyMany": {
+    "description": "[security] Privacy note on the migration review when the move takes several transactions. {count} is the number of transactions.",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
   "poolMigrationPublicNote": "{amount} leaves the {pool} pool, so that amount is public.",
   "@poolMigrationPublicNote": {
     "description": "[security] Note on the migration review, only when funds leave an older pool. {amount} is what leaves it and includes the ticker, which can be less than the whole move. {pool} is the pool's name, Orchard or Sapling.",
@@ -12523,6 +12381,175 @@
   "@sendConsolidateNoEligibleGuidance": {
     "description": "Guidance in the note consolidation modal when status shows zero eligible notes to consolidate right now."
   },
+  "sendConsolidateNu9After": "After consolidation",
+  "@sendConsolidateNu9After": {
+    "description": "Label below the projected note count."
+  },
+  "sendConsolidateNu9Changed": "This plan is no longer available. Check Home for an updated suggestion.",
+  "@sendConsolidateNu9Changed": {
+    "description": "NU9 consolidation review when the quote expires or is no longer useful."
+  },
+  "sendConsolidateNu9Combine": "Combine {inputs} notes into {outputs, plural, =1{1 larger note} other{{outputs} larger notes}}.",
+  "@sendConsolidateNu9Combine": {
+    "description": "Plan review. Number of selected inputs and new outputs in the same wallet.",
+    "placeholders": {
+      "inputs": {
+        "type": "int"
+      },
+      "outputs": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9Count": "{count, plural, =1{1 note} other{{count} notes}}",
+  "@sendConsolidateNu9Count": {
+    "description": "Exact eligible note count in the before and after chart.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9Fee": "Estimated total fee",
+  "@sendConsolidateNu9Fee": {
+    "description": "Total network fee of the entire consolidation plan."
+  },
+  "sendConsolidateNu9Intro": "Consolidation is optional. You’ll still need to switch keys after NU9.",
+  "@sendConsolidateNu9Intro": {
+    "description": "Explains that preparing notes does not switch keys."
+  },
+  "sendConsolidateNu9Keystone": "View Keystone signing request",
+  "@sendConsolidateNu9Keystone": {
+    "description": "Opens the Keystone QR request from the plan."
+  },
+  "sendConsolidateNu9Ledger": "{count, plural, =1{Approve 1 transaction on Ledger.} other{Approve {count} transactions on Ledger, one at a time.}}",
+  "@sendConsolidateNu9Ledger": {
+    "description": "NU9 consolidation review on Ledger. Remaining approvals in this plan.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "sendConsolidateNu9LedgerHelp": "Approve on Ledger to submit this transaction.",
+  "@sendConsolidateNu9LedgerHelp": {
+    "description": "[security] Explains when Ledger submits the transaction."
+  },
+  "sendConsolidateNu9LedgerIndex": "Review Ledger transaction {current} of {total}",
+  "@sendConsolidateNu9LedgerIndex": {
+    "description": "Review button for the next Ledger transaction in a plan.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9LedgerReview": "Review Ledger transaction",
+  "@sendConsolidateNu9LedgerReview": {
+    "description": "Opens a single Ledger proposal without signing."
+  },
+  "sendConsolidateNu9Next": "Sign next transaction",
+  "@sendConsolidateNu9Next": {
+    "description": "Review the next individual transaction after submission."
+  },
+  "sendConsolidateNu9Notes": "Notes to combine",
+  "@sendConsolidateNu9Notes": {
+    "description": "Number of notes in the individual transaction to sign."
+  },
+  "sendConsolidateNu9Now": "Now",
+  "@sendConsolidateNu9Now": {
+    "description": "Label below the original note count."
+  },
+  "sendConsolidateNu9Progress": "{total, plural, =1{Sent 1 transaction.} other{Sent {completed} of {total} transactions.}}",
+  "@sendConsolidateNu9Progress": {
+    "description": "NU9 consolidation result showing submitted transactions out of the reviewed total.",
+    "placeholders": {
+      "completed": {
+        "type": "int",
+        "example": "1"
+      },
+      "total": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sendConsolidateNu9SignIndex": "Sign transaction {current} of {total}",
+  "@sendConsolidateNu9SignIndex": {
+    "description": "Heading of the current transaction in a multi-transaction plan.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9SignSend": "Sign and send",
+  "@sendConsolidateNu9SignSend": {
+    "description": "[security] Starts device approval and submits the signed transaction."
+  },
+  "sendConsolidateNu9Stop": "Stop for now",
+  "@sendConsolidateNu9Stop": {
+    "description": "Stop after at least one submission. Completed transactions are kept."
+  },
+  "sendConsolidateNu9Submitted": "{count, plural, =1{1 consolidation transaction submitted.} other{{count} consolidation transactions submitted.}}",
+  "@sendConsolidateNu9Submitted": {
+    "description": "Home toast after all consolidation transactions are submitted.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9TransactionFee": "Transaction fee",
+  "@sendConsolidateNu9TransactionFee": {
+    "description": "Network fee for this transaction only."
+  },
+  "sendConsolidateNu9Uncertain": "The last transaction may have been sent. Check Activity before starting another consolidation.",
+  "@sendConsolidateNu9Uncertain": {
+    "description": "[security] NU9 preparation paused after hardware signing without a definitive receipt. An automatic retry is not guaranteed."
+  },
+  "sendConsolidateNu9Updated": "Your consolidation plan has changed. Review the updated details before signing.",
+  "@sendConsolidateNu9Updated": {
+    "description": "[security] Warning on a refreshed plan before authorizing any transaction."
+  },
+  "sendConsolidateNu9Vault": "{count, plural, =1{Scan and approve 1 transaction with Vizor Vault.} other{Scan and approve {count} transactions one at a time with Vizor Vault.}}",
+  "@sendConsolidateNu9Vault": {
+    "description": "NU9 consolidation review on Vizor Vault. Remaining approvals in this plan.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "sendConsolidateNu9VaultHelp": "Sign with Vizor Vault, then scan the signature in Vizor to submit.",
+  "@sendConsolidateNu9VaultHelp": {
+    "description": "[security] Explains how to submit the Vizor Vault transaction."
+  },
+  "sendConsolidateNu9VaultRequest": "View Vizor Vault signing request",
+  "@sendConsolidateNu9VaultRequest": {
+    "description": "Opens the Vizor Vault signing request."
+  },
+  "sendConsolidateNu9VaultReview": "Review Vizor Vault transaction",
+  "@sendConsolidateNu9VaultReview": {
+    "description": "Review the first Vizor Vault consolidation transaction before opening the signing request."
+  },
+  "sendConsolidateNu9Wait": "Your combined ZEC becomes spendable after {confirmations} confirmations.",
+  "@sendConsolidateNu9Wait": {
+    "description": "Review callout for the spendability of internal change.",
+    "placeholders": {
+      "confirmations": {
+        "type": "int"
+      }
+    }
+  },
   "sendConsolidatePartialErrorGuidance": "Completed transactions remain valid and need {confirmations} confirmations before spending.",
   "@sendConsolidatePartialErrorGuidance": {
     "description": "Guidance under a partial note consolidation error reminding the user that earlier completed batches are still valid.",
@@ -12668,6 +12695,10 @@
   "sendConsolidateTransactionsLabel": "Transactions",
   "@sendConsolidateTransactionsLabel": {
     "description": "Summary row label in the note consolidation modal showing the number of transactions."
+  },
+  "sendConsolidateVaultGuidance": "Scan each transaction with Vizor Vault to approve it.",
+  "@sendConsolidateVaultGuidance": {
+    "description": "Guidance for signing consolidation transactions using Vizor Vault."
   },
   "sendConsolidateYourOwnWallet": "Your own wallet",
   "@sendConsolidateYourOwnWallet": {

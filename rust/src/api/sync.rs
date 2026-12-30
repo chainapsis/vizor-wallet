@@ -1808,13 +1808,6 @@ pub struct OrchardMigrationPrivatePlan {
     pub scheduled_transfers: Vec<MigrationScheduledTransfer>,
 }
 
-pub struct OrchardMigrationImmediatePlan {
-    pub total_input_zatoshi: u64,
-    pub fee_zatoshi: u64,
-    pub migrated_zatoshi: u64,
-    pub input_note_count: u32,
-}
-
 fn to_wallet_migration_schedule(
     schedule: Vec<MigrationScheduledTransfer>,
 ) -> Vec<wallet_sync::MigrationScheduleEntry> {
@@ -2595,7 +2588,13 @@ pub fn get_note_consolidation_status(
             &account_uuid,
             required_action_reduction,
         )?;
-        Ok(NoteConsolidationStatus {
+        Ok(status.into())
+    })
+}
+
+impl From<wallet_sync::consolidation::NoteConsolidationStatus> for NoteConsolidationStatus {
+    fn from(status: wallet_sync::consolidation::NoteConsolidationStatus) -> Self {
+        Self {
             spendable_note_count: status.spendable_note_count,
             orchard_spendable_note_count: status.orchard_spendable_note_count,
             ironwood_spendable_note_count: status.ironwood_spendable_note_count,
@@ -2607,7 +2606,101 @@ pub fn get_note_consolidation_status(
             estimated_total_fee_zatoshi: status.estimated_total_fee_zatoshi,
             can_consolidate: status.can_consolidate,
             pool_name: status.pool_name,
-        })
+        }
+    }
+}
+
+/// A local preview. The opaque approvals bind each reviewed batch to its inputs and fee.
+pub struct Nu9PreparationQuote {
+    pub status: NoteConsolidationStatus,
+    pub approvals: Vec<String>,
+}
+
+/// Only suggest preparation while the observed chain and local rules both say NU8.
+/// A successor may not yet be in this SDK's schedule.
+#[frb(sync)]
+pub fn is_nu8_preparation_window(
+    network: String,
+    tip_height: u64,
+    consensus_branch_id: String,
+    upgrade_height: u64,
+) -> bool {
+    use crate::wallet::network::{highest_known_activation_before, RPC_UPGRADE_ALLOWLIST};
+    use crate::wallet::network_upgrade::{hold_heights, BROADCAST_HOLD_BLOCKS};
+    use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters};
+    let (Ok(network), Ok(tip), Ok(upgrade)) = (
+        keys::parse_network(&network),
+        u32::try_from(tip_height),
+        u32::try_from(upgrade_height),
+    ) else {
+        return false;
+    };
+    let raw = consensus_branch_id.trim();
+    let hex = raw
+        .strip_prefix("0x")
+        .or_else(|| raw.strip_prefix("0X"))
+        .unwrap_or(raw);
+    // Mainnet may learn the NU8 activation via RPC before a compiled-in
+    // schedule ships. No funds move until the payment resolver verifies it.
+    let local_nu8 = match network.activation_height(NetworkUpgrade::Nu8) {
+        Some(_) => BranchId::for_height(&network, BlockHeight::from_u32(tip)) == BranchId::Nu8,
+        None => {
+            RPC_UPGRADE_ALLOWLIST.contains(&NetworkUpgrade::Nu8)
+                && highest_known_activation_before(network, NetworkUpgrade::Nu8)
+                    .is_some_and(|floor| tip > floor)
+        }
+    };
+    tip > 0
+        && hex.len() == 8
+        && u32::from_str_radix(hex, 16) == Ok(u32::from(BranchId::Nu8))
+        && local_nu8
+        && !hold_heights(&network, tip).is_some_and(|h| h.holds_migrations_at(tip))
+        && (upgrade <= tip || upgrade > tip.saturating_add(1 + BROADCAST_HOLD_BLOCKS))
+}
+
+#[cfg(test)]
+mod nu9_window_tests {
+    use super::is_nu8_preparation_window;
+    use crate::wallet::network::WalletNetwork;
+    use zcash_protocol::consensus::{BranchId, NetworkUpgrade, Parameters};
+
+    #[test]
+    fn nu9_requires_nu8_at_tip_and_respects_the_broadcast_hold() {
+        let tip = u64::from(u32::from(
+            WalletNetwork::Test
+                .activation_height(NetworkUpgrade::Nu8)
+                .unwrap(),
+        ));
+        let nu8 = format!("0x{:08X}", u32::from(BranchId::Nu8));
+        let check = |height, branch: &str, next| {
+            is_nu8_preparation_window("test".into(), height, branch.into(), next)
+        };
+        assert!(check(tip, &nu8, 0));
+        assert!(check(tip, &nu8, tip + 12));
+        assert!(!check(tip, &nu8, tip + 11));
+        assert!(!check(tip - 1, &nu8, 0));
+        assert!(!check(tip, "", 0));
+        assert!(!check(tip, "ffffffff", 0));
+        assert!(!check(u64::MAX, &nu8, 0));
+    }
+}
+
+/// Inspect the selected account locally. This never reserves inputs or creates a payment.
+pub fn get_nu9_preparation_status(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+) -> Result<Option<Nu9PreparationQuote>, String> {
+    catch(|| {
+        let network = keys::parse_network(&network)?;
+        Ok(
+            wallet_sync::get_nu9_preparation_status(&db_path, network, &account_uuid)?.map(
+                |(status, approvals)| Nu9PreparationQuote {
+                    status: status.into(),
+                    approvals,
+                },
+            ),
+        )
     })
 }
 
@@ -2620,17 +2713,22 @@ pub fn propose_consolidation_batch(
     send_flow_id: String,
     prior_pending_outputs_count: u32,
     target_notes_max: Option<u32>,
+    nu9_approval: Option<Vec<String>>,
+    lightwalletd_url: Option<String>,
 ) -> Result<ConsolidationBatchProposalResult, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
-        let result = wallet_sync::propose_consolidation_batch(
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        let result = rt.block_on(wallet_sync::propose_consolidation_batch(
             &db_path,
             network,
             &account_uuid,
             &send_flow_id,
             prior_pending_outputs_count,
             target_notes_max,
-        )?;
+            nu9_approval.as_deref(),
+            lightwalletd_url.as_deref(),
+        ))?;
         Ok(ConsolidationBatchProposalResult {
             proposal_id: result.proposal_id,
             pool_name: result.pool_name,
@@ -2653,6 +2751,7 @@ pub fn execute_consolidation_batch(
     mnemonic_bytes: Vec<u8>,
     prior_pending_outputs_count: u32,
     target_notes_max: Option<u32>,
+    nu9_approval: Option<Vec<String>>,
 ) -> Result<ConsolidationBatchResult, String> {
     catch(|| {
         let mnemonic_bytes = Zeroizing::new(mnemonic_bytes);
@@ -2669,6 +2768,7 @@ pub fn execute_consolidation_batch(
             seed,
             prior_pending_outputs_count,
             target_notes_max,
+            nu9_approval.as_deref(),
         ))?;
         Ok(ConsolidationBatchResult {
             txid: r.txid,
@@ -2694,6 +2794,7 @@ pub fn execute_consolidation_batch_with_macos_stored_mnemonic(
     password: String,
     prior_pending_outputs_count: u32,
     target_notes_max: Option<u32>,
+    nu9_approval: Option<Vec<String>>,
 ) -> Result<ConsolidationBatchResult, String> {
     catch(|| {
         let password = Zeroizing::new(password.into_bytes());
@@ -2706,6 +2807,7 @@ pub fn execute_consolidation_batch_with_macos_stored_mnemonic(
             &account_uuid,
             prior_pending_outputs_count,
             target_notes_max,
+            nu9_approval.as_deref(),
             move |network, account_id| {
                 secret_store::seed_from_macos_stored_mnemonic(
                     network,
@@ -2737,6 +2839,7 @@ pub fn prepare_keystone_consolidation_round(
     account_uuid: String,
     prior_pending_outputs_count: u32,
     target_notes_max: Option<u32>,
+    nu9_approval: Option<Vec<String>>,
     max_fragment_len: usize,
 ) -> Result<KeystoneConsolidationRoundResult, String> {
     catch(|| {
@@ -2750,6 +2853,7 @@ pub fn prepare_keystone_consolidation_round(
             prior_pending_outputs_count,
             target_notes_max,
             max_fragment_len,
+            nu9_approval.as_deref(),
         ))?;
         Ok(KeystoneConsolidationRoundResult {
             request_id: r.request_id,
@@ -2867,139 +2971,6 @@ pub fn migrate_orchard_to_ironwood(
             fee_zatoshi: r.fee_zatoshi,
             migrated_zatoshi: r.migrated_zatoshi,
         })
-    })
-}
-
-/// User-attended Immediate migration. This directly spends Orchard notes into
-/// Ironwood and intentionally does not create a staged migration run.
-pub fn migrate_orchard_to_ironwood_immediately(
-    db_path: String,
-    lightwalletd_url: String,
-    network: String,
-    account_uuid: String,
-    mnemonic_bytes: Vec<u8>,
-    approved_total_input_zatoshi: u64,
-    approved_fee_zatoshi: u64,
-    approved_migrated_zatoshi: u64,
-    approved_input_note_count: u32,
-) -> Result<IronwoodMigrationResult, String> {
-    catch(|| {
-        let mnemonic_bytes = Zeroizing::new(mnemonic_bytes);
-        let network = parse_network_and_migrate(&db_path, &network)?;
-        let seed = keys::mnemonic_bytes_to_seed(mnemonic_bytes.as_slice())?;
-        drop(mnemonic_bytes);
-        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
-        let r = rt.block_on(wallet_sync::migrate_orchard_to_ironwood_immediately(
-            &db_path,
-            &lightwalletd_url,
-            network,
-            &account_uuid,
-            seed,
-            wallet_sync::OrchardMigrationImmediatePlan {
-                total_input_zatoshi: approved_total_input_zatoshi,
-                fee_zatoshi: approved_fee_zatoshi,
-                migrated_zatoshi: approved_migrated_zatoshi,
-                input_note_count: approved_input_note_count,
-            },
-        ))?;
-        Ok(IronwoodMigrationResult {
-            txids: r.txids,
-            status: r.status,
-            broadcasted_count: r.broadcasted_count,
-            total_count: r.total_count,
-            message: r.message,
-            fee_zatoshi: r.fee_zatoshi,
-            migrated_zatoshi: r.migrated_zatoshi,
-        })
-    })
-}
-
-pub fn prepare_orchard_migration_immediate_pczt(
-    db_path: String,
-    network: String,
-    account_uuid: String,
-    approved_total_input_zatoshi: u64,
-    approved_fee_zatoshi: u64,
-    approved_migrated_zatoshi: u64,
-    approved_input_note_count: u32,
-    keystone_batch: bool,
-) -> Result<KeystoneMigrationSigningRequest, String> {
-    catch(|| {
-        let network = parse_network_and_migrate(&db_path, &network)?;
-        let request = wallet_sync::prepare_orchard_migration_immediate_pczt(
-            &db_path,
-            network,
-            &account_uuid,
-            wallet_sync::OrchardMigrationImmediatePlan {
-                total_input_zatoshi: approved_total_input_zatoshi,
-                fee_zatoshi: approved_fee_zatoshi,
-                migrated_zatoshi: approved_migrated_zatoshi,
-                input_note_count: approved_input_note_count,
-            },
-            keystone_batch,
-        )?;
-        Ok(KeystoneMigrationSigningRequest {
-            request_id: request.request_id,
-            signing_batch_limit: request.signing_batch_limit,
-            messages: request
-                .messages
-                .into_iter()
-                .map(|message| KeystoneMigrationMessage {
-                    id: message.id,
-                    redacted_pczt: message.redacted_pczt,
-                    expected_signature_count: message.expected_signature_count,
-                })
-                .collect(),
-        })
-    })
-}
-
-pub async fn complete_orchard_migration_immediate_pczt(
-    db_path: String,
-    lightwalletd_url: String,
-    network: String,
-    account_uuid: String,
-    request_id: String,
-    signed_messages: Vec<KeystoneSignedMigrationMessage>,
-) -> Result<IronwoodMigrationResult, String> {
-    let network = parse_network_and_migrate(&db_path, &network)?;
-    let r = wallet_sync::complete_orchard_migration_immediate_pczt(
-        &db_path,
-        &lightwalletd_url,
-        network,
-        &account_uuid,
-        &request_id,
-        to_wallet_signed_messages(signed_messages)?,
-    )
-    .await?;
-    Ok(IronwoodMigrationResult {
-        txids: r.txids,
-        status: r.status,
-        broadcasted_count: r.broadcasted_count,
-        total_count: r.total_count,
-        message: r.message,
-        fee_zatoshi: r.fee_zatoshi,
-        migrated_zatoshi: r.migrated_zatoshi,
-    })
-}
-
-pub fn get_orchard_migration_immediate_plan(
-    db_path: String,
-    network: String,
-    account_uuid: String,
-) -> Result<Option<OrchardMigrationImmediatePlan>, String> {
-    catch(|| {
-        let network = parse_network_and_migrate(&db_path, &network)?;
-        wallet_sync::get_orchard_migration_immediate_plan(&db_path, network, &account_uuid).map(
-            |plan| {
-                plan.map(|plan| OrchardMigrationImmediatePlan {
-                    total_input_zatoshi: plan.total_input_zatoshi,
-                    fee_zatoshi: plan.fee_zatoshi,
-                    migrated_zatoshi: plan.migrated_zatoshi,
-                    input_note_count: plan.input_note_count,
-                })
-            },
-        )
     })
 }
 
@@ -4081,6 +4052,8 @@ pub struct TransactionInfo {
     pub block_time: u64,
     pub is_transparent: bool,
     pub tx_kind: String,
+    /// Number of spent notes for a fully classified same-pool consolidation only.
+    pub consolidation_input_count: Option<u32>,
     pub display_amount: u64,
     pub display_pool: String,
     /// Exact output pool for ordinary Activity labels. The legacy display pool
@@ -4357,6 +4330,7 @@ fn api_transaction_info(t: wallet_sync::TransactionInfo) -> TransactionInfo {
         block_time: t.block_time,
         is_transparent: t.is_transparent,
         tx_kind: t.tx_kind,
+        consolidation_input_count: t.consolidation_input_count,
         display_amount: t.display_amount,
         display_pool: t.display_pool,
         activity_pool: t.activity_pool,

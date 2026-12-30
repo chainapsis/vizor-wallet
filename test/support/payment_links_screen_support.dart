@@ -158,7 +158,7 @@ Future<void> pumpPaymentLinksScreen(
         if (marketDataNotifier != null)
           zecHomeMarketDataStateProvider.overrideWith(() => marketDataNotifier),
         if (qrImageSaver != null)
-          paymentLinkQrImageSaverProvider.overrideWithValue(qrImageSaver),
+          paymentLinkQrImageSaverProvider.overrideWith((_, _) => qrImageSaver),
         if (qrShareHandler != null)
           paymentLinkQrShareHandlerProvider.overrideWithValue(qrShareHandler),
         giftClaimImportStoreProvider.overrideWithValue(

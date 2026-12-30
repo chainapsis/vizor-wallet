@@ -33,7 +33,9 @@ use zcash_protocol::{
 use super::super::{
     finish_stored_proposal,
     hardware_authority::CATCH_UP_WAIT,
-    open_wallet_db, open_wallet_db_for_read, proposal_locks, reserve_proposal_inputs,
+    open_wallet_db, open_wallet_db_for_read,
+    pool_migration::PoolCrossing,
+    proposal_locks, reserve_proposal_inputs,
     send::{
         broadcast_created_transactions, ensure_send_outside_upgrade_edge, live_context,
         send_proposal_lock_expiry, ExecuteProposalResult,
@@ -191,10 +193,11 @@ pub(crate) async fn prepare_note_recovery(
     crossing: &str,
     report: impl Fn(u32) + Sync,
 ) -> Result<(), String> {
-    let (pool, prepared) = if crossing == super::MIGRATION {
+    let orchard = crossing == super::MIGRATION
+        || PoolCrossing::from_stored(crossing)? == PoolCrossing::OrchardToIronwood;
+    let (pool, prepared) = if orchard {
         (Pool::Orchard, &PREPARED_ORCHARD)
     } else {
-        super::super::pool_migration::PoolCrossing::parse(crossing)?;
         (Pool::Sapling, &PREPARED_SAPLING)
     };
     proposal_locks::require_active_session()?;

@@ -57,7 +57,6 @@ void main() {
       SignerCapability.quantumSafeToOwnTransparent,
       SignerCapability.donation,
       SignerCapability.swapDeposit,
-      SignerCapability.privateSwap,
       SignerCapability.giftCard,
       SignerCapability.giftCardBatch,
       SignerCapability.voting,

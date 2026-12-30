@@ -71,8 +71,7 @@ class _MobileMigrationScheduleLoaderState
         return;
       }
       if (choice == _MobileMigrationManageChoice.fast) {
-        ref.invalidate(ironwoodMigrationImmediatePlanProvider);
-        context.go('/migration/fast/review');
+        context.go(PoolCrossing.orchardToIronwood.reviewRoute);
       } else {
         context.go('/home');
       }

@@ -8,7 +8,7 @@ use super::{
 };
 use crate::wallet::failure::WalletFailure;
 use crate::wallet::{
-    sync::vault_send::{deposit, Migration, Payment},
+    sync::vault_send::{deposit, Payment},
     vault::qr_transport::VaultRequestQrProfile,
 };
 use tokio::sync::Mutex;
@@ -146,75 +146,7 @@ pub async fn prepare_vault_payment(
     })
 }
 
-/// Builds the one Immediate Ironwood migration transaction for the approved
-/// plan and hands it to Vault as an ordinary round. Proofs start now; the
-/// signed migration is sent with [`VaultPayment::complete_migration`].
-pub fn prepare_vault_immediate_migration(
-    db_path: String,
-    network: String,
-    account_uuid: String,
-    approved_total_input_zatoshi: u64,
-    approved_fee_zatoshi: u64,
-    approved_migrated_zatoshi: u64,
-    approved_input_note_count: u32,
-    qr_profile: VaultRequestQrProfile,
-) -> Result<VaultPayment, String> {
-    let network = super::sync::parse_network_and_migrate(&db_path, &network)?;
-    let migration = Migration::prepare_immediate(
-        db_path,
-        network,
-        account_uuid,
-        crate::wallet::sync::OrchardMigrationImmediatePlan {
-            total_input_zatoshi: approved_total_input_zatoshi,
-            fee_zatoshi: approved_fee_zatoshi,
-            migrated_zatoshi: approved_migrated_zatoshi,
-            input_note_count: approved_input_note_count,
-        },
-        qr_profile,
-    )?;
-    Ok(VaultPayment {
-        preparation: std::sync::Mutex::new(()),
-        inner: Mutex::new(Some(Payment::Migration(migration))),
-        profile: qr_profile,
-    })
-}
-
 impl VaultPayment {
-    /// Sends a signed Immediate migration once its proofs are ready.
-    pub async fn complete_migration(
-        &self,
-        lightwalletd_url: String,
-    ) -> Result<super::sync::IronwoodMigrationResult, String> {
-        let mut owner = self.inner.try_lock().map_err(|_| BUSY)?;
-        let Some(Payment::Migration(migration)) = owner.as_ref() else {
-            return Err("Not a Vault migration".into());
-        };
-        let r = migration.complete(&lightwalletd_url).await?;
-        owner.take();
-        Ok(super::sync::IronwoodMigrationResult {
-            txids: r.txids,
-            status: r.status,
-            broadcasted_count: r.broadcasted_count,
-            total_count: r.total_count,
-            message: r.message,
-            fee_zatoshi: r.fee_zatoshi,
-            migrated_zatoshi: r.migrated_zatoshi,
-        })
-    }
-
-    /// The Immediate migration request this payment signs, for its proof
-    /// status (`get_keystone_proof_status`).
-    #[flutter_rust_bridge::frb(sync)]
-    pub fn migration_request_id(&self) -> Result<String, String> {
-        let _preparing = self.preparation.try_lock().map_err(|_| BUSY)?;
-        let owner = self.inner.try_lock().map_err(|_| BUSY)?;
-        match owner.as_ref() {
-            Some(Payment::Migration(migration)) => Ok(migration.request_id().to_string()),
-            Some(_) => Err("Not a Vault migration".into()),
-            None => Err(CLOSED.into()),
-        }
-    }
-
     pub fn request(&self) -> Result<VaultRoundPlan, String> {
         let _preparing = self.preparation.try_lock().map_err(|_| BUSY)?;
         let slot = self.inner.try_lock().map_err(|_| BUSY)?;

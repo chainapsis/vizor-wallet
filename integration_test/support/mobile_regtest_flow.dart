@@ -457,7 +457,9 @@ Future<void> startMobilePrivateMigration(WidgetTester tester) async {
     timeout: const Duration(minutes: 2),
   );
 
-  final notifications = find.byKey(const ValueKey('migration_preview_not_now'));
+  final notifications = find.byKey(
+    const ValueKey('mobile_ironwood_notifications_not_now'),
+  );
   final loading = find.byKey(
     const ValueKey('mobile_ironwood_migration_start_loading'),
   );
@@ -481,7 +483,10 @@ Future<void> startMobilePrivateMigration(WidgetTester tester) async {
   );
 
   if (tester.any(notifications)) {
-    await tapAppButton(tester, const ValueKey('migration_preview_not_now'));
+    await tapAppButton(
+      tester,
+      const ValueKey('mobile_ironwood_notifications_not_now'),
+    );
     final continueWithoutNotifications = find.widgetWithText(
       AppButton,
       'Continue without notifications',

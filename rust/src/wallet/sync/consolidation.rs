@@ -75,6 +75,9 @@ use super::{
     StoredOvkPolicy, WalletDatabase,
 };
 
+mod nu9_preparation;
+pub(crate) use nu9_preparation::get_nu9_preparation_status;
+
 /// Pre-NU7 marginal fee per logical ZIP-317 action in zatoshi (`5_000` zats).
 #[cfg(test)]
 pub const ZIP317_MARGINAL_FEE_ZATOSHI: u64 = 5_000;
@@ -369,7 +372,7 @@ pub fn plan_consolidation_summary(
     let mut notes_to_consolidate_count = 0u32;
     let mut total_estimated_fee_zatoshi = 0u64;
     for _ in 0..max_iterations {
-        if working.len() <= target_notes_max as usize {
+        if working.len() + batches_needed_count as usize <= target_notes_max as usize {
             break;
         }
         let Some(batch) = plan_single_consolidation_batch(
@@ -380,7 +383,7 @@ pub fn plan_consolidation_summary(
         ) else {
             break;
         };
-        apply_simulated_batch(&mut working, &batch)?;
+        remove_spent_inputs(&mut working, &batch);
         batches_needed_count = batches_needed_count.saturating_add(1);
         let batch_inputs = to_u32(batch.input_indices.len(), "Batch input count")?;
         notes_to_consolidate_count = notes_to_consolidate_count.saturating_add(batch_inputs);
@@ -399,28 +402,13 @@ pub fn plan_consolidation_summary(
     })
 }
 
-fn apply_simulated_batch(
-    working: &mut Vec<ConsolidationCandidate>,
-    batch: &SingleBatchPlan,
-) -> Result<(), String> {
-    // Source indices predate dust filtering, so the count can be a live ID.
-    // Allocate before removing the inputs, independently in each pool.
-    let index = working
-        .iter()
-        .map(|note| note.index)
-        .max()
-        .unwrap_or(0)
-        .checked_add(1)
-        .ok_or("Consolidation candidate index overflow")?;
+/// Pending change counts toward the target, but cannot be selected as an
+/// input or used to break ties between pools until it has confirmed.
+fn remove_spent_inputs(working: &mut Vec<ConsolidationCandidate>, batch: &SingleBatchPlan) {
     let spent: HashSet<u32> = batch.input_indices.iter().copied().collect();
     let before_len = working.len();
     working.retain(|note| !spent.contains(&note.index));
     assert_eq!(before_len - working.len(), batch.input_indices.len());
-    working.push(ConsolidationCandidate {
-        index,
-        value_zatoshi: batch.output_value_zatoshi,
-    });
-    Ok(())
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -453,7 +441,10 @@ fn pick_next_pool(
 
     match (orchard_plan, ironwood_plan) {
         (Some(o_plan), Some(i_plan)) => {
-            if orchard_working.len() > ironwood_working.len() {
+            let eligible = |notes: &[ConsolidationCandidate]| {
+                notes.iter().filter(|n| n.value_zatoshi > marginal_fee_zatoshi).count()
+            };
+            if eligible(orchard_working) > eligible(ironwood_working) {
                 Some((
                     PoolBatchSelection {
                         pool: ShieldedPool::Orchard,
@@ -588,7 +579,7 @@ fn plan_multi_pool_status(
             .len()
             .checked_add(ironwood_working.len())
             .ok_or("Combined spendable note count overflow")?;
-        if combined_len <= target_notes_max as usize {
+        if combined_len + batches_needed_count as usize <= target_notes_max as usize {
             break;
         }
         let Some((selection, batch)) = pick_next_pool(
@@ -601,10 +592,10 @@ fn plan_multi_pool_status(
         };
         match selection.pool {
             ShieldedPool::Orchard => {
-                apply_simulated_batch(&mut orchard_working, &batch)?;
+                remove_spent_inputs(&mut orchard_working, &batch);
             }
             ShieldedPool::Ironwood => {
-                apply_simulated_batch(&mut ironwood_working, &batch)?;
+                remove_spent_inputs(&mut ironwood_working, &batch);
             }
             ShieldedPool::Sapling => unreachable!("Sapling is excluded from consolidation"),
         }
@@ -636,6 +627,7 @@ pub(crate) fn consolidation_spend_pools(orchard_reserved_for_migration: bool) ->
 }
 
 struct AuthoritativeSpendableNotes {
+    orchard_reserved: bool,
     target_height: TargetHeight,
     anchor_height: BlockHeight,
     orchard: Vec<ReceivedNote<ReceivedNoteId, orchard::Note>>,
@@ -655,7 +647,8 @@ fn query_authoritative_consolidation_notes(
         .map_err(|e| format!("Read wallet heights for note consolidation: {e}"))?
         .ok_or("Wallet must sync before checking note consolidation")?;
     let canonical_uuid = account_id.expose_uuid().to_string();
-    let migration_locks = super::migration::locked_migration_note_refs(db_path, &canonical_uuid)?;
+    let migration_locks =
+        super::pool_migration::scheduled::locked_migration_note_refs(db_path, &canonical_uuid)?;
     let orchard_reserved = super::send::orchard_is_reserved(db, db_path, &canonical_uuid, network)?;
     let pools = consolidation_spend_pools(orchard_reserved);
     let reserved_set = BTreeSet::new();
@@ -679,6 +672,7 @@ fn query_authoritative_consolidation_notes(
     let is_orchard_v3 = is_orchard_v3_at_height(network, BlockHeight::from(target_height));
 
     Ok(AuthoritativeSpendableNotes {
+        orchard_reserved,
         target_height,
         anchor_height,
         orchard: notes.orchard().to_vec(),
@@ -778,22 +772,35 @@ fn build_consolidation_batch_proposal(
     limits: TxLimits,
     prior_pending_outputs_count: u32,
     target_notes_max: Option<u32>,
+    nu9_approval: Option<&[String]>,
 ) -> Result<BuiltConsolidationBatch, String> {
-    let spendable =
+    let mut spendable =
         query_authoritative_consolidation_notes(db, db_path, network, account_id)?;
+    let approved = nu9_approval.map(|approval| {
+        nu9_preparation::approved_batches(
+            db, db_path, network, account_id, &mut spendable, prior_pending_outputs_count,
+            target_notes_max, approval,
+        )
+    }).transpose()?;
     let orchard_candidates = to_candidates(&spendable.orchard)?;
     let ironwood_candidates = to_candidates(&spendable.ironwood)?;
     let marginal_fee_zatoshi =
         crate::wallet::fees::marginal_fee(&network, BlockHeight::from(spendable.target_height));
-    let (selection, batch) = pick_next_pool(
-        &orchard_candidates,
-        &ironwood_candidates,
-        spendable.is_orchard_v3,
-        marginal_fee_zatoshi,
-    )
-    .ok_or_else(|| "No eligible notes are available to consolidate".to_string())?;
+    let (pool, batch) = if let Some(batches) = approved {
+        let first = batches.into_iter().next().ok_or(nu9_preparation::CHANGED)?;
+        (first.pool, first.plan)
+    } else {
+        let (selection, batch) = pick_next_pool(
+            &orchard_candidates,
+            &ironwood_candidates,
+            spendable.is_orchard_v3,
+            marginal_fee_zatoshi,
+        )
+        .ok_or_else(|| "No eligible notes are available to consolidate".to_string())?;
+        (selection.pool, batch)
+    };
 
-    let source_notes = match selection.pool {
+    let source_notes = match pool {
         ShieldedPool::Orchard => &spendable.orchard,
         ShieldedPool::Ironwood => &spendable.ironwood,
         ShieldedPool::Sapling => return Err("Sapling consolidation is unsupported".to_string()),
@@ -813,7 +820,7 @@ fn build_consolidation_batch_proposal(
         network,
         spendable.target_height,
         spendable.anchor_height,
-        selection.pool,
+        pool,
         selected_notes,
         &batch,
     )?;
@@ -854,6 +861,7 @@ fn build_consolidation_batch_proposal(
         BlockHeight::from(spendable.target_height),
     );
     let effective_target_notes_max = match target_notes_max {
+        Some(target) if nu9_approval.is_some() => target,
         Some(target) => target.clamp(1, effective_actions_max),
         None => effective_consolidation_target_notes(
             total_eligible,
@@ -870,7 +878,7 @@ fn build_consolidation_batch_proposal(
     ) = remaining_after_batch(
         &orchard_candidates,
         &ironwood_candidates,
-        selection.pool,
+        pool,
         &batch.input_indices,
         spendable.is_orchard_v3,
         effective_target_notes_max,
@@ -881,7 +889,7 @@ fn build_consolidation_batch_proposal(
     Ok(BuiltConsolidationBatch {
         proposal,
         proposed_tx_version,
-        pool: selection.pool,
+        pool,
         inputs_count: to_u32(batch.input_indices.len(), "Consolidation input count")?,
         output_zatoshi: batch.output_value_zatoshi,
         fee_zatoshi: batch.fee_zatoshi,
@@ -1015,13 +1023,39 @@ fn build_change_only_consolidation_proposal(
 /// Proposes one single-transaction consolidation batch and stores it in
 /// `PROPOSAL_STORE` so existing hardware PCZT (Ledger & Keystone) or software
 /// execution flows can sign and broadcast it without a new batch protocol.
-pub(crate) fn propose_consolidation_batch(
+pub(crate) async fn propose_consolidation_batch(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
     send_flow_id: &str,
     prior_pending_outputs_count: u32,
     target_notes_max: Option<u32>,
+    nu9_approval: Option<&[String]>,
+    lightwalletd_url: Option<&str>,
+) -> Result<ConsolidationBatchProposalResult, String> {
+    let resolved = if nu9_approval.is_some() {
+        super::proposal_locks::require_active_session()?;
+        let url = lightwalletd_url.ok_or(nu9_preparation::CHANGED)?;
+        Some(resolve_internal_transfer_network(db_path, url, network).await
+            .map_err(|e| format!("Resolve network before note consolidation: {e}"))?)
+    } else {
+        None
+    };
+    propose_consolidation_batch_at_live_tip(
+        db_path, network, account_uuid, send_flow_id, prior_pending_outputs_count,
+        target_notes_max, nu9_approval, resolved,
+    )
+}
+
+fn propose_consolidation_batch_at_live_tip(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+    send_flow_id: &str,
+    prior_pending_outputs_count: u32,
+    target_notes_max: Option<u32>,
+    nu9_approval: Option<&[String]>,
+    resolved: Option<sync_engine::ResolvedSendNetwork>,
 ) -> Result<ConsolidationBatchProposalResult, String> {
     if send_flow_id.is_empty() {
         return Err("Send flow id is required".to_string());
@@ -1040,7 +1074,13 @@ pub(crate) fn propose_consolidation_batch(
             limits,
             prior_pending_outputs_count,
             target_notes_max,
+            nu9_approval,
         )?;
+        if nu9_approval.is_some() {
+            let live = resolved.ok_or(nu9_preparation::CHANGED)?;
+            nu9_preparation::check_live_branch(&live)?;
+            checked_internal_transfer_expiry(live, built.proposal.min_target_height().into())?;
+        }
         let proposal_id = lock_and_store_proposal(
             &mut db,
             db_path,
@@ -1074,6 +1114,7 @@ pub(crate) async fn consolidate_one_batch(
     seed: SecretVec<u8>,
     prior_pending_outputs_count: u32,
     target_notes_max: Option<u32>,
+    nu9_approval: Option<&[String]>,
 ) -> Result<ConsolidationBatchResult, String> {
     super::proposal_locks::require_active_session()?;
     let resolved = resolve_internal_transfer_network(db_path, lightwalletd_url, network)
@@ -1087,6 +1128,7 @@ pub(crate) async fn consolidate_one_batch(
         resolved,
         prior_pending_outputs_count,
         target_notes_max,
+        nu9_approval,
     )?;
 
     let broadcast =
@@ -1123,6 +1165,7 @@ pub(crate) async fn consolidate_one_batch_with_seed_loader<F>(
     account_uuid: &str,
     prior_pending_outputs_count: u32,
     target_notes_max: Option<u32>,
+    nu9_approval: Option<&[String]>,
     load_seed: F,
 ) -> Result<ConsolidationBatchResult, String>
 where
@@ -1139,6 +1182,7 @@ where
         seed,
         prior_pending_outputs_count,
         target_notes_max,
+        nu9_approval,
     )
     .await
 }
@@ -1151,7 +1195,11 @@ fn create_and_store_consolidation_tx(
     resolved: sync_engine::ResolvedSendNetwork,
     prior_pending_outputs_count: u32,
     target_notes_max: Option<u32>,
+    nu9_approval: Option<&[String]>,
 ) -> Result<(TxId, BuiltConsolidationBatch), String> {
+    if nu9_approval.is_some() {
+        nu9_preparation::check_live_branch(&resolved)?;
+    }
     with_wallet_db_write_lock("consolidation.execute_batch", move || {
         super::proposal_locks::require_active_session()?;
         let mut db = open_wallet_db(db_path, network)?;
@@ -1178,6 +1226,7 @@ fn create_and_store_consolidation_tx(
             limits,
             prior_pending_outputs_count,
             target_notes_max,
+            nu9_approval,
         )?;
         let proposal = built
             .proposal
@@ -1355,7 +1404,7 @@ fn new_keystone_consolidation_request_id() -> String {
     format!("consolidate-{:016x}", u64::from_le_bytes(bytes))
 }
 
-struct PlannedKeystoneBatch {
+struct PlannedBatch {
     pool: ShieldedPool,
     plan: SingleBatchPlan,
 }
@@ -1432,7 +1481,7 @@ fn plan_disjoint_keystone_batches(
     marginal_fee_zatoshi: u64,
     prior_pending_outputs_count: u32,
     effective_target_notes_max: u32,
-) -> Result<Vec<PlannedKeystoneBatch>, String> {
+) -> Result<Vec<PlannedBatch>, String> {
     let mut rem_orchard: Vec<ConsolidationCandidate> = orchard_candidates
         .iter()
         .copied()
@@ -1499,7 +1548,7 @@ fn plan_disjoint_keystone_batches(
             }
             ShieldedPool::Sapling => unreachable!("Sapling is excluded from consolidation"),
         }
-        planned.push(PlannedKeystoneBatch {
+        planned.push(PlannedBatch {
             pool: selection.pool,
             plan: batch,
         });
@@ -1518,7 +1567,7 @@ fn build_keystone_candidate_batches(
     live_expiry_height: BlockHeight,
     runtime_network: &crate::wallet::network::RuntimeNetwork,
     lock_owner: LockOwner,
-    planned: Vec<PlannedKeystoneBatch>,
+    planned: Vec<PlannedBatch>,
 ) -> Result<Vec<BuiltKeystoneCandidateBatch>, String> {
     let initial_tx_version = proposed_tx_version_for_send(network, spendable.target_height);
     let mut seen_output_refs = BTreeSet::new();
@@ -1758,6 +1807,7 @@ pub(crate) async fn prepare_keystone_consolidation_round(
     prior_pending_outputs_count: u32,
     target_notes_max: Option<u32>,
     max_fragment_len: usize,
+    nu9_approval: Option<&[String]>,
 ) -> Result<KeystoneConsolidationRoundResult, String> {
     super::proposal_locks::require_active_session()?;
     let resolved = resolve_internal_transfer_network(db_path, lightwalletd_url, network)
@@ -1772,6 +1822,7 @@ pub(crate) async fn prepare_keystone_consolidation_round(
         prior_pending_outputs_count,
         target_notes_max,
         max_fragment_len,
+        nu9_approval,
     )
 }
 
@@ -1783,7 +1834,11 @@ fn prepare_keystone_consolidation_round_at_live_tip(
     prior_pending_outputs_count: u32,
     target_notes_max: Option<u32>,
     max_fragment_len: usize,
+    nu9_approval: Option<&[String]>,
 ) -> Result<KeystoneConsolidationRoundResult, String> {
+    if nu9_approval.is_some() {
+        nu9_preparation::check_live_branch(&resolved)?;
+    }
     super::proposal_locks::require_active_session()?;
     if max_fragment_len == 0 {
         return Err("Keystone QR max_fragment_len must be positive".to_string());
@@ -1795,7 +1850,7 @@ fn prepare_keystone_consolidation_round_at_live_tip(
         let mut db = open_wallet_db(db_path, network)?;
         let account_id = parse_account_uuid(account_uuid)?;
         let limits = tx_limits_for_account(&db, account_id)?;
-        let spendable = query_authoritative_consolidation_notes(
+        let mut spendable = query_authoritative_consolidation_notes(
             &db,
             db_path,
             network,
@@ -1804,6 +1859,12 @@ fn prepare_keystone_consolidation_round_at_live_tip(
         let target_height = BlockHeight::from(spendable.target_height);
         let live_expiry_height = checked_internal_transfer_expiry(resolved, target_height)?;
 
+        let approved = nu9_approval.map(|approval| {
+            nu9_preparation::approved_batches(
+                &db, db_path, network, account_id, &mut spendable, prior_pending_outputs_count,
+                target_notes_max, approval,
+            )
+        }).transpose()?;
         let orchard_candidates = to_candidates(&spendable.orchard)?;
         let ironwood_candidates = to_candidates(&spendable.ironwood)?;
         let marginal_fee_zatoshi = crate::wallet::fees::marginal_fee(&network, target_height);
@@ -1830,6 +1891,7 @@ fn prepare_keystone_consolidation_round_at_live_tip(
         );
         let has_legacy_orchard_v3 = spendable.is_orchard_v3 && eligible_orchard_count > 0;
         let effective_target_notes_max = match target_notes_max {
+            Some(target) if nu9_approval.is_some() => target,
             Some(target) => target.clamp(1, effective_actions_max),
             None => effective_consolidation_target_notes(
                 total_eligible,
@@ -1839,14 +1901,17 @@ fn prepare_keystone_consolidation_round_at_live_tip(
             ),
         };
 
-        let planned = plan_disjoint_keystone_batches(
-            &orchard_candidates,
-            &ironwood_candidates,
-            spendable.is_orchard_v3,
-            marginal_fee_zatoshi,
-            prior_pending_outputs_count,
-            effective_target_notes_max,
-        )?;
+        let planned = match approved {
+            Some(batches) => batches,
+            None => plan_disjoint_keystone_batches(
+                &orchard_candidates,
+                &ironwood_candidates,
+                spendable.is_orchard_v3,
+                marginal_fee_zatoshi,
+                prior_pending_outputs_count,
+                effective_target_notes_max,
+            )?,
+        };
         if planned.is_empty() {
             return Err("No eligible notes are available to consolidate".to_string());
         }
@@ -2707,8 +2772,24 @@ mod tests {
         let mut notes = uniform_candidates(2, 100_000);
         notes[1].index = u32::MAX;
         let batch = plan_single_consolidation_batch(&notes, 16, 5_000, false).unwrap();
-        assert!(apply_simulated_batch(&mut notes, &batch).is_err());
-        assert_eq!(notes.len(), 2);
+        remove_spent_inputs(&mut notes, &batch);
+        assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn mixed_pool_quotes_match_disjoint_execution_before_change_confirms() {
+        for (o, i, expected_batches, fee) in [(15, 30, 2, 160_000), (22, 37, 3, 240_000)] {
+            let orchard = uniform_candidates(o, 100_000);
+            let ironwood = uniform_candidates(i, 100_000);
+            let quote = plan_multi_pool_status(&orchard, &ironwood, true, 32, 5_000, None).unwrap();
+            let batches = plan_disjoint_keystone_batches(
+                &orchard, &ironwood, true, 5_000, 0, quote.target_notes_max,
+            ).unwrap();
+            assert_eq!(quote.batches_needed_count, expected_batches);
+            assert_eq!(quote.estimated_total_fee_zatoshi, fee);
+            assert_eq!(batches.len(), expected_batches as usize);
+            assert_eq!(batches.iter().map(|b| b.plan.fee_zatoshi).sum::<u64>(), fee);
+        }
     }
 
     #[test]
@@ -2946,6 +3027,441 @@ mod tests {
         assert!(detail.outputs[0].address.is_none());
     }
 
+    #[cfg(feature = "bonsai-regtest")]
+    mod nu9_preparation_tests {
+        mod continuation;
+
+        use super::*;
+        use crate::wallet::keys::HardwareSignerKind;
+
+        fn activate_nu8() -> WalletNetwork {
+            crate::wallet::network::configure_regtest_nu6_3_activation_height(2).unwrap();
+            crate::wallet::network::configure_regtest_nu7_activation_height(11).unwrap();
+            crate::wallet::network::configure_bonsai(12, 12).unwrap();
+            WalletNetwork::Regtest
+        }
+
+        #[test]
+        fn nu9_approval_ignores_swap_receipts_without_changing_ordinary_selection() {
+            use zakura_one_time_ivk::{KeyId, Purpose};
+
+            let network = activate_nu8();
+            let (_dir, path, uuid, _, _) = seed_regtest_wallet(&[], &[1_000_000; 21], None);
+            let (status, tokens) = get_nu9_preparation_status(&path, network, &uuid)
+                .unwrap().unwrap();
+            let db = open_wallet_db_for_read(&path, network).unwrap();
+            let account = parse_account_uuid(&uuid).unwrap();
+            let mut notes = query_authoritative_consolidation_notes(&db, &path, network, account).unwrap();
+            // Model recovered notes at the SDK boundary. An additional receipt
+            // must neither change the reviewed counts nor shift input indexes.
+            for purpose in [Purpose::Receive, Purpose::Refund] {
+                let receipt = notes.ironwood[0].clone()
+                    .with_one_time_key_id(Some(KeyId::new(purpose, 0)));
+                notes.ironwood.insert(0, receipt);
+            }
+            assert_eq!(to_candidates(&notes.ironwood).unwrap().len(), 23);
+            let approve = |notes: &mut AuthoritativeSpendableNotes| {
+                nu9_preparation::approved_batches(
+                    &db, &path, network, account, notes, 0, Some(status.target_notes_max), &tokens,
+                )
+            };
+            let batches = approve(&mut notes).unwrap();
+            assert_eq!(notes.ironwood.len(), 21);
+            assert!(batches[0].plan.input_indices.iter().all(|&index|
+                notes.ironwood[index as usize].one_time_key_id().is_none()));
+            for note in &mut notes.ironwood {
+                *note = note.clone().with_one_time_key_id(Some(KeyId::new(Purpose::Receive, 1)));
+            }
+            assert!(approve(&mut notes).is_err());
+            assert!(notes.ironwood.is_empty());
+        }
+
+        #[test]
+        fn nu9_skips_wallet_dust_before_planning() {
+            let network = activate_nu8();
+            let (_dir, path, account, _, _) = seed_regtest_wallet(&[], &[2_000; 21], None);
+            assert!(get_nu9_preparation_status(&path, network, &account).unwrap().is_none());
+        }
+
+        #[test]
+        fn nu9_savings_must_survive_sdk_and_fixed_switch_fees() {
+            let network = activate_nu8();
+            for (large, tail, expected) in [
+                (6_000, 6_000, false),
+                (100_000, 10_000, false),
+                // The fixed fee splits the first 20 into two switches. The
+                // SDK can already move them together and ignores the tail.
+                (40_000, 10_000, false),
+                // The previous upper scenario allowed this tail.
+                (200_000, 180_001, false),
+                // A single Ironwood group must leave a positive output.
+                (400_000, 300_000, false),
+                (400_000, 300_001, true),
+            ] {
+                let values = [[large; 20].as_slice(), &[tail]].concat();
+                let (_dir, path, account, _, _) = seed_regtest_wallet(&[], &values, None);
+                let quote = get_nu9_preparation_status(&path, network, &account).unwrap();
+                assert_eq!(quote.is_some(), expected, "large {large}, tail {tail}");
+            }
+        }
+
+        #[test]
+        fn nu9_headroom_fits_the_original_keystone_round() {
+            let network = activate_nu8();
+            // (Orchard, Ironwood, target, original transaction count, Orchard batches)
+            for (orchard, ironwood, target, batches, orchard_batches) in [
+                (0, 21, 10, 1, 0),
+                (0, 26, 17, 1, 0),
+                (0, 32, 17, 1, 0),
+                (0, 33, 18, 1, 0),
+                (0, 34, 19, 1, 0),
+                (0, 35, 20, 1, 0),
+                (0, 50, 20, 2, 0),
+                (26, 0, 17, 1, 1),
+                // Share three inputs across both batches (10 + 20 -> 9 + 18).
+                (21, 26, 27, 2, 1),
+                // The conservative QR estimate permits only two extra inputs here.
+                (39, 0, 18, 2, 2),
+                (41, 0, 20, 2, 2),
+            ] {
+                let (_dir, path, account, _, _) = seed_regtest_wallet(
+                    &vec![600_000; orchard],
+                    &vec![600_000; ironwood],
+                    Some(HardwareSignerKind::Keystone),
+                );
+                let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(status.target_notes_max, target, "O={orchard}, I={ironwood}");
+                assert_eq!(tokens.len(), batches);
+                let inputs = (orchard + ironwood + batches) as u32 - target;
+                assert_eq!(status.notes_to_consolidate_count, inputs);
+                let fee = u64::from(inputs + orchard_batches) * 1_000;
+                assert_eq!(status.estimated_total_fee_zatoshi, fee);
+                let round = prepare_keystone_consolidation_round_at_live_tip(
+                    &path,
+                    network,
+                    &account,
+                    regtest_network(15),
+                    0,
+                    Some(target),
+                    400,
+                    Some(&tokens),
+                )
+                .unwrap();
+                assert_eq!(round.total_inputs_count, inputs);
+                assert_eq!(round.total_fee_zatoshi, status.estimated_total_fee_zatoshi);
+                assert!(!round.needs_more_rounds);
+                discard_keystone_consolidation_round(&round.request_id).unwrap();
+            }
+        }
+
+        #[test]
+        fn nu9_adds_only_missing_headroom_to_the_fee_aware_fallback() {
+            let network = activate_nu8();
+            // Seven inputs leave 20 notes, but the largest ten only cover
+            // 489k of the fixed 500k fee. Eight inputs bring that to 519k.
+            // That fallback already has one slot, so add two inputs, not three.
+            let (_dir, path, account, _, _) =
+                seed_regtest_wallet(&[], &[31_000; 26], Some(HardwareSignerKind::Ledger));
+            let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
+                .unwrap()
+                .unwrap();
+            assert_eq!(status.target_notes_max, 17);
+            assert_eq!(status.notes_to_consolidate_count, 10);
+            assert_eq!(status.estimated_total_fee_zatoshi, 10_000);
+            assert_eq!(status.batches_needed_count, 1);
+            assert_eq!(tokens.len(), 1);
+            let built = propose_consolidation_batch_at_live_tip(
+                &path,
+                network,
+                &account,
+                "fallback",
+                0,
+                Some(17),
+                Some(&tokens),
+                Some(regtest_network(15)),
+            )
+            .unwrap();
+            assert_eq!((built.inputs_count, built.fee_zatoshi), (10, 10_000));
+            assert!(!built.needs_more_batches);
+        }
+
+        #[test]
+        fn nu9_fallback_uses_values_before_limits_and_prefers_fewer_transactions() {
+            let network = activate_nu8();
+            // The rounded two-pool target fails. With 12 Orchard notes a
+            // single batch of six Ironwood inputs works. With 14, the first
+            // valid two-batch target needs 16 + 2 inputs. Both can extend
+            // their last batch by three without touching any Orchard notes.
+            for (orchard, ironwood, expected_inputs) in [
+                (vec![45_000; 12], 51_000, vec![9]),
+                (vec![50_000; 14], 150_000, vec![16, 5]),
+            ] {
+                let (_dir, path, account, _, _) = seed_regtest_wallet(
+                    &orchard,
+                    &[ironwood; 26],
+                    Some(HardwareSignerKind::Ledger),
+                );
+                let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
+                    .unwrap()
+                    .expect("a verified Ironwood-only alternative exists");
+                let inputs = expected_inputs.iter().sum::<u32>();
+                assert_eq!(tokens.len(), expected_inputs.len());
+                assert_eq!(status.batches_needed_count, tokens.len() as u32);
+                assert_eq!(status.notes_to_consolidate_count, inputs);
+                assert_eq!(
+                    status.estimated_total_fee_zatoshi,
+                    u64::from(inputs) * 1_000
+                );
+                assert_eq!(
+                    status.target_notes_max,
+                    orchard.len() as u32 + 26 - inputs + tokens.len() as u32
+                );
+                let db = open_wallet_db_for_read(&path, network).unwrap();
+                let id = parse_account_uuid(&account).unwrap();
+                let mut notes =
+                    query_authoritative_consolidation_notes(&db, &path, network, id).unwrap();
+                let approved = nu9_preparation::approved_batches(
+                    &db,
+                    &path,
+                    network,
+                    id,
+                    &mut notes,
+                    0,
+                    Some(status.target_notes_max),
+                    &tokens,
+                )
+                .unwrap();
+                assert_eq!(approved.len(), expected_inputs.len());
+                for (batch, expected) in approved.iter().zip(expected_inputs) {
+                    assert_eq!(batch.pool, ShieldedPool::Ironwood);
+                    assert_eq!(batch.plan.input_indices.len(), expected as usize);
+                }
+            }
+        }
+
+        #[test]
+        fn nu9_skips_a_reduction_that_only_helps_mixed_switches() {
+            let network = activate_nu8();
+            // Even with ample funds, 11 + 11 becoming 10 + 11 still
+            // needs one switch per pool if the pools are switched separately.
+            let notes = [1_000_000; 11];
+            let (_dir, path, account, _, _) = seed_regtest_wallet(&notes, &notes, None);
+            assert!(get_nu9_preparation_status(&path, network, &account)
+                .unwrap()
+                .is_none());
+        }
+
+        #[test]
+        fn preparation_stops_if_a_migration_starts_or_scan_falls_behind() {
+            use crate::wallet::sync::pool_migration::scheduled::{
+                create_or_resume_private_migration_draft, planned_transfer_schedule, PreparationTimingPolicy,
+            };
+            use zcash_client_backend::data_api::WalletWrite;
+            let network = activate_nu8();
+            for migration in [false, true] {
+                let (_dir, path, account, _, _) =
+                    seed_regtest_wallet(&[], &[400_000; 21], Some(HardwareSignerKind::Ledger));
+                let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
+                    .unwrap().unwrap();
+                if migration {
+                    create_or_resume_private_migration_draft(
+                        &path, &account, network, &[100_000],
+                        &planned_transfer_schedule([100_000], network, 16, &mut rand::rngs::OsRng),
+                        PreparationTimingPolicy::Immediate,
+                    ).unwrap();
+                } else {
+                    open_wallet_db(&path, network).unwrap().update_chain_tip(16.into()).unwrap();
+                }
+                assert!(get_nu9_preparation_status(&path, network, &account).unwrap().is_none());
+                let error = propose_consolidation_batch_at_live_tip(
+                    &path, network, &account, "stale", 0, Some(status.target_notes_max),
+                    Some(&tokens), Some(regtest_network(16)),
+                ).err().unwrap();
+                assert_eq!(error, nu9_preparation::CHANGED);
+            }
+        }
+
+        #[test]
+        fn nu9_preparation_and_immediate_migration_respect_each_others_orchard_locks() {
+            use crate::wallet::sync::{
+                pczt::discard_proposal,
+                pool_migration::{
+                    one_step::{
+                        get_pool_migration_plan, propose_pool_migration_batch, PLAN_CHANGED,
+                    },
+                    PoolCrossing::OrchardToIronwood,
+                },
+            };
+
+            let network = activate_nu8();
+            let (_dir, path, account, _, _) =
+                seed_regtest_wallet(&[1_000_000; 21], &[], Some(HardwareSignerKind::Ledger));
+            let plan =
+                || get_pool_migration_plan(&path, network, &account, OrchardToIronwood).unwrap();
+            let reviewed = plan();
+            let [batch] = reviewed.as_slice() else {
+                panic!("expected one migration batch")
+            };
+            let migrate = || {
+                propose_pool_migration_batch(
+                    &path,
+                    network,
+                    &account,
+                    OrchardToIronwood,
+                    "move",
+                    batch.input_zatoshi,
+                    batch.fee_zatoshi,
+                )
+            };
+            let quote = || get_nu9_preparation_status(&path, network, &account).unwrap();
+            let (status, approvals) = quote().unwrap();
+            let consolidate = || {
+                propose_consolidation_batch_at_live_tip(
+                    &path,
+                    network,
+                    &account,
+                    "prepare",
+                    0,
+                    Some(status.target_notes_max),
+                    Some(&approvals),
+                    Some(regtest_network(15)),
+                )
+            };
+
+            // Both reviews started before either flow reserved the notes.
+            let migration = migrate().unwrap();
+            assert!(quote().is_none());
+            assert_eq!(consolidate().err().unwrap(), nu9_preparation::CHANGED);
+            discard_proposal(migration.proposal_id, "move").unwrap();
+
+            let preparation = consolidate().unwrap();
+            assert_eq!(migrate().err().unwrap(), PLAN_CHANGED);
+            discard_proposal(preparation.proposal_id, "prepare").unwrap();
+            assert_eq!(plan(), reviewed);
+        }
+
+        #[test]
+        fn ledger_validates_the_whole_suffix_and_never_falls_back_to_send() {
+            let network = activate_nu8();
+            let (_dir, path, account, _, _) =
+                seed_regtest_wallet(&[], &[100_000; 36], Some(HardwareSignerKind::Ledger));
+            let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
+                .unwrap()
+                .unwrap();
+            assert_eq!(status.target_notes_max, 10);
+            assert_eq!(status.batches_needed_count, 2);
+            assert_eq!(status.notes_to_consolidate_count, 28);
+            assert_eq!(status.estimated_total_fee_zatoshi, 28_000);
+            assert_eq!(tokens.len(), 2);
+            let propose = |flow: &str, prior, target, approval: &[String]| {
+                propose_consolidation_batch_at_live_tip(
+                    &path,
+                    network,
+                    &account,
+                    flow,
+                    prior,
+                    Some(target),
+                    Some(approval),
+                    Some(regtest_network(15)),
+                )
+            };
+            let mut stale = tokens.clone();
+            stale[1] = stale[0].clone();
+            for (prior, target, approvals) in [
+                (0, 10, &tokens[..0]),
+                (0, 10, &tokens[..1]),
+                (0, 10, &stale[..]),
+                (0, 9, &tokens[..]),
+                (1, 10, &tokens[..]),
+            ] {
+                let error = propose("reject", prior, target, approvals).err().unwrap();
+                assert_eq!(error, nu9_preparation::CHANGED);
+            }
+            let first = propose("first", 0, 10, &tokens).unwrap();
+            assert_eq!((first.inputs_count, first.fee_zatoshi), (16, 16_000));
+            assert!(first.needs_more_batches);
+            assert!(propose("stale", 0, 10, &tokens).is_err());
+            let last = propose("last", 1, 10, &tokens[1..]).unwrap();
+            assert_eq!((last.inputs_count, last.fee_zatoshi), (12, 12_000));
+            assert!(!last.needs_more_batches);
+            assert_eq!(last.remaining_spendable_note_count, 8);
+            super::super::super::pczt::discard_proposal(first.proposal_id, "first").unwrap();
+            super::super::super::pczt::discard_proposal(last.proposal_id, "last").unwrap();
+        }
+
+        #[test]
+        fn keystone_preserves_the_reviewed_orchard_batch_including_change_action() {
+            let network = activate_nu8();
+            let (_dir, path, account, _, _) =
+                seed_regtest_wallet(&[600_000; 21], &[], Some(HardwareSignerKind::Keystone));
+            let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
+                .unwrap()
+                .unwrap();
+            assert_eq!(status.pool_name, "orchard");
+            assert_eq!(status.estimated_total_fee_zatoshi, 13_000);
+            let round = prepare_keystone_consolidation_round_at_live_tip(
+                &path,
+                network,
+                &account,
+                regtest_network(15),
+                0,
+                Some(status.target_notes_max),
+                400,
+                Some(&tokens),
+            )
+            .unwrap();
+            assert_eq!(round.total_inputs_count, 12);
+            assert_eq!(round.total_fee_zatoshi, status.estimated_total_fee_zatoshi);
+            assert!(!round.needs_more_rounds);
+            discard_keystone_consolidation_round(&round.request_id).unwrap();
+        }
+
+        #[test]
+        fn software_excludes_dust_and_suppresses_pending_internal_change() {
+            let network = activate_nu8();
+            // Two extra Ironwood inputs protect against growth in both pools. The 10
+            // Orchard notes stay untouched, even with separate switches.
+            let mut values = vec![400_000; 21];
+            values.extend([999, 1_000]);
+            let (_dir, path, account, seed, _) = seed_regtest_wallet(&[400_000; 10], &values, None);
+            let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
+                .unwrap()
+                .unwrap();
+            assert_eq!(status.spendable_note_count, 31);
+            assert_eq!(status.target_notes_max, 18);
+            let (_, built) = create_and_store_consolidation_tx(
+                &path,
+                network,
+                &account,
+                seed,
+                regtest_network(15),
+                0,
+                Some(status.target_notes_max),
+                Some(&tokens),
+            )
+            .unwrap();
+            assert_eq!(
+                (built.pool, built.inputs_count, built.fee_zatoshi),
+                (ShieldedPool::Ironwood, 14, 14_000)
+            );
+            let db = open_wallet_db_for_read(&path, network).unwrap();
+            let id = parse_account_uuid(&account).unwrap();
+            let notes = query_authoritative_consolidation_notes(&db, &path, network, id).unwrap();
+            assert!(nu9_preparation::pending_change(
+                &path,
+                id,
+                notes.target_height.into(),
+                notes.anchor_height
+            )
+            .unwrap());
+            assert!(get_nu9_preparation_status(&path, network, &account)
+                .unwrap()
+                .is_none());
+        }
+    }
+
     #[test]
     fn consolidation_rechecks_pending_upgrade_before_storing_a_batch() {
         let (_dir, path, account, seed, _) = seed_regtest_wallet(&[], &[100_000; 16], None);
@@ -2957,7 +3473,7 @@ mod tests {
             ..regtest_network(14)
         };
         let error = create_and_store_consolidation_tx(
-            &path, network, &account, seed, resolved, 0, Some(1),
+            &path, network, &account, seed, resolved, 0, Some(1), None,
         )
         .err()
         .expect("must not sign across the pending branch change");
@@ -2984,14 +3500,14 @@ mod tests {
         assert!(super::super::send::propose_send(&db_path, net, &acct, "flow-oversized", &taddr, 6_200_000, None).err().unwrap().message.starts_with("TX_LIMIT_EXCEEDED:"));
 
         // Hardware proposal locks 16 notes and discards cleanly; stale tip (>= 40 blocks behind) is rejected.
-        let prop = propose_consolidation_batch(&db_path, net, &acct, "flow-hw-1", 0, Some(status.target_notes_max)).unwrap();
+        let prop = propose_consolidation_batch_at_live_tip(&db_path, net, &acct, "flow-hw-1", 0, Some(status.target_notes_max), None, None).unwrap();
         assert_eq!((prop.inputs_count, prop.fee_zatoshi, prop.output_zatoshi, prop.remaining_spendable_note_count, prop.needs_more_batches, prop.needs_more_after_confirmation), (16, 80_000, 1_520_000, 50, false, false));
         super::super::pczt::discard_proposal(prop.proposal_id, "flow-hw-1").unwrap();
-        assert!(create_and_store_consolidation_tx(&db_path, net, &acct, SecretVec::new(vec![0x5Au8; 32]), regtest_network(60), 0, Some(status.target_notes_max))
+        assert!(create_and_store_consolidation_tx(&db_path, net, &acct, SecretVec::new(vec![0x5Au8; 32]), regtest_network(60), 0, Some(status.target_notes_max), None)
             .err().unwrap().contains("behind the live chain tip"));
 
         // Software batch proves, verifies wire size <= estimate <= 240 KB, and stores V6 tx (66 -> 50 notes).
-        let (txid, built) = create_and_store_consolidation_tx(&db_path, net, &acct, seed, regtest_network(15), 0, Some(status.target_notes_max)).unwrap();
+        let (txid, built) = create_and_store_consolidation_tx(&db_path, net, &acct, seed, regtest_network(15), 0, Some(status.target_notes_max), None).unwrap();
         assert_eq!((built.inputs_count, built.fee_zatoshi, built.output_zatoshi), (16, 80_000, 1_520_000));
         assert_eq!(get_note_consolidation_status(&db_path, net, &acct, None).unwrap().spendable_note_count, 50);
         let tx = open_wallet_db_for_read(&db_path, net).unwrap().get_transaction(txid).unwrap().unwrap();
@@ -3011,7 +3527,7 @@ mod tests {
         assert_eq!((lstatus.tx_actions_count_max, lstatus.target_notes_max, lstatus.batches_needed_count), (32, 32, 3));
         let lerr = super::super::send::estimate_send_max(&ldb, net, &lacct, &ltaddr, None).err().unwrap();
         assert!(lerr.message.starts_with("TX_LIMIT_EXCEEDED:actions_required=63:actions_max=32:") && lerr.message.contains(":consolidatable=true "));
-        let lprop = propose_consolidation_batch(&ldb, net, &lacct, "flow-ledger-1", 0, Some(lstatus.target_notes_max)).unwrap();
+        let lprop = propose_consolidation_batch_at_live_tip(&ldb, net, &lacct, "flow-ledger-1", 0, Some(lstatus.target_notes_max), None, None).unwrap();
         assert_eq!((lprop.inputs_count, lprop.remaining_spendable_note_count, lprop.needs_more_batches, lprop.needs_more_after_confirmation), (16, 47, true, false));
         super::super::pczt::discard_proposal(lprop.proposal_id, "flow-ledger-1").unwrap();
     }
@@ -3025,7 +3541,7 @@ mod tests {
         assert_eq!((status.orchard_spendable_note_count, status.max_inputs_per_batch, status.can_consolidate), (17, 15, true));
         assert_eq!(status.pool_name, "orchard");
 
-        let (txid, built) = create_and_store_consolidation_tx(&db_path, net, &acct, seed, regtest_network(15), 0, None).unwrap();
+        let (txid, built) = create_and_store_consolidation_tx(&db_path, net, &acct, seed, regtest_network(15), 0, None, None).unwrap();
         assert_eq!((built.inputs_count, built.fee_zatoshi, built.output_zatoshi, built.proposed_tx_version), (15, 80_000, 1_420_000, Some(TxVersion::V5)));
 
         let tx = open_wallet_db_for_read(&db_path, net).unwrap().get_transaction(txid).unwrap().unwrap();
@@ -3193,6 +3709,7 @@ mod tests {
             4,
             Some(32),
             400,
+            None,
         )
         .unwrap();
         assert_eq!(request.batch_count, 4);
@@ -3236,7 +3753,7 @@ mod tests {
             crate::wallet::network::configure_regtest_nu6_3_activation_height(2).unwrap();
             start.wait();
             prepare_keystone_consolidation_round_at_live_tip(
-                &path, net, &account, regtest_network(15), 0, Some(18), 400,
+                &path, net, &account, regtest_network(15), 0, Some(18), 400, None,
             ).unwrap()
         };
         let requests = std::thread::scope(|scope| {
@@ -3270,7 +3787,7 @@ mod tests {
             Some(crate::wallet::keys::HardwareSignerKind::Keystone),
         );
         let round_i = prepare_keystone_consolidation_round_at_live_tip(
-            &db_i, net, &acct_i, regtest_network(15), 0, Some(18), 400,
+            &db_i, net, &acct_i, regtest_network(15), 0, Some(18), 400, None,
         ).unwrap();
         assert_eq!(
             (
@@ -3318,7 +3835,7 @@ mod tests {
             Some(crate::wallet::keys::HardwareSignerKind::Keystone),
         );
         let round_o = prepare_keystone_consolidation_round_at_live_tip(
-            &db_o, net, &acct_o, regtest_network(15), 0, Some(21), 400,
+            &db_o, net, &acct_o, regtest_network(15), 0, Some(21), 400, None,
         ).unwrap();
         assert_eq!(
             (
@@ -3384,6 +3901,7 @@ mod tests {
                 0,
                 Some(5),
                 400,
+                None,
             )
         };
         let id = prepare().unwrap().request_id;
@@ -3428,7 +3946,7 @@ mod tests {
             Some(crate::wallet::keys::HardwareSignerKind::Keystone),
         );
         let round = prepare_keystone_consolidation_round_at_live_tip(
-            &db_path, net, &acct, regtest_network(15), 0, Some(5), 400,
+            &db_path, net, &acct, regtest_network(15), 0, Some(5), 400, None,
         ).unwrap();
         assert_eq!((round.batch_count, round.total_inputs_count), (2, 32));
 

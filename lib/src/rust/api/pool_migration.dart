@@ -42,8 +42,9 @@ Future<void> setIronwoodRecoveryPrompt({
 
 /// The transactions that move the account's spendable balance now, in the
 /// order they are sent. Empty when nothing it holds in the source pool can be
-/// moved. That includes Sapling funds of a hardware account, and a key switch on
-/// a Ledger. `crossing` is "sapling_to_ironwood" or "old_keys_to_new_keys".
+/// moved now: also while a scheduled run holds the pool, and on a hardware
+/// account whose device cannot sign the spend. `crossing` is
+/// "orchard_to_ironwood", "sapling_to_ironwood" or "old_keys_to_new_keys".
 Future<List<PoolMigrationBatch>> getPoolMigrationPlan({
   required String dbPath,
   required String network,
@@ -125,12 +126,14 @@ class PoolMigrationBatchProposal {
 
   /// Batches the plan still holds after this one.
   final int remainingBatches;
+  final bool needsSaplingParams;
 
   const PoolMigrationBatchProposal({
     required this.proposalId,
     required this.inputZatoshi,
     required this.feeZatoshi,
     required this.remainingBatches,
+    required this.needsSaplingParams,
   });
 
   @override
@@ -138,7 +141,8 @@ class PoolMigrationBatchProposal {
       proposalId.hashCode ^
       inputZatoshi.hashCode ^
       feeZatoshi.hashCode ^
-      remainingBatches.hashCode;
+      remainingBatches.hashCode ^
+      needsSaplingParams.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -148,5 +152,6 @@ class PoolMigrationBatchProposal {
           proposalId == other.proposalId &&
           inputZatoshi == other.inputZatoshi &&
           feeZatoshi == other.feeZatoshi &&
-          remainingBatches == other.remainingBatches;
+          remainingBatches == other.remainingBatches &&
+          needsSaplingParams == other.needsSaplingParams;
 }

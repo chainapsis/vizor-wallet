@@ -510,11 +510,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NextStepView dco_decode_box_autoadd_next_step_view(dynamic raw);
 
   @protected
-  OldKeysBalance dco_decode_box_autoadd_old_keys_balance(dynamic raw);
+  Nu9PreparationQuote dco_decode_box_autoadd_nu_9_preparation_quote(
+    dynamic raw,
+  );
 
   @protected
-  OrchardMigrationImmediatePlan
-  dco_decode_box_autoadd_orchard_migration_immediate_plan(dynamic raw);
+  OldKeysBalance dco_decode_box_autoadd_old_keys_balance(dynamic raw);
 
   @protected
   OrchardMigrationPrivatePlan
@@ -1217,6 +1218,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NoteConsolidationStatus dco_decode_note_consolidation_status(dynamic raw);
 
   @protected
+  Nu9PreparationQuote dco_decode_nu_9_preparation_quote(dynamic raw);
+
+  @protected
   OldKeysBalance dco_decode_old_keys_balance(dynamic raw);
 
   @protected
@@ -1327,11 +1331,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NextStepView? dco_decode_opt_box_autoadd_next_step_view(dynamic raw);
 
   @protected
-  OldKeysBalance? dco_decode_opt_box_autoadd_old_keys_balance(dynamic raw);
+  Nu9PreparationQuote? dco_decode_opt_box_autoadd_nu_9_preparation_quote(
+    dynamic raw,
+  );
 
   @protected
-  OrchardMigrationImmediatePlan?
-  dco_decode_opt_box_autoadd_orchard_migration_immediate_plan(dynamic raw);
+  OldKeysBalance? dco_decode_opt_box_autoadd_old_keys_balance(dynamic raw);
 
   @protected
   OrchardMigrationPrivatePlan?
@@ -1448,6 +1453,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<String>? dco_decode_opt_list_String(dynamic raw);
+
+  @protected
   List<MigrationPreparationTransactionStatus>?
   dco_decode_opt_list_migration_preparation_transaction_status(dynamic raw);
 
@@ -1456,11 +1464,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
-
-  @protected
-  OrchardMigrationImmediatePlan dco_decode_orchard_migration_immediate_plan(
-    dynamic raw,
-  );
 
   @protected
   OrchardMigrationPrivatePlan dco_decode_orchard_migration_private_plan(
@@ -2392,13 +2395,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  OldKeysBalance sse_decode_box_autoadd_old_keys_balance(
+  Nu9PreparationQuote sse_decode_box_autoadd_nu_9_preparation_quote(
     SseDeserializer deserializer,
   );
 
   @protected
-  OrchardMigrationImmediatePlan
-  sse_decode_box_autoadd_orchard_migration_immediate_plan(
+  OldKeysBalance sse_decode_box_autoadd_old_keys_balance(
     SseDeserializer deserializer,
   );
 
@@ -3303,6 +3305,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  Nu9PreparationQuote sse_decode_nu_9_preparation_quote(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   OldKeysBalance sse_decode_old_keys_balance(SseDeserializer deserializer);
 
   @protected
@@ -3437,13 +3444,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  OldKeysBalance? sse_decode_opt_box_autoadd_old_keys_balance(
+  Nu9PreparationQuote? sse_decode_opt_box_autoadd_nu_9_preparation_quote(
     SseDeserializer deserializer,
   );
 
   @protected
-  OrchardMigrationImmediatePlan?
-  sse_decode_opt_box_autoadd_orchard_migration_immediate_plan(
+  OldKeysBalance? sse_decode_opt_box_autoadd_old_keys_balance(
     SseDeserializer deserializer,
   );
 
@@ -3590,6 +3596,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
+
+  @protected
   List<MigrationPreparationTransactionStatus>?
   sse_decode_opt_list_migration_preparation_transaction_status(
     SseDeserializer deserializer,
@@ -3602,11 +3611,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
-
-  @protected
-  OrchardMigrationImmediatePlan sse_decode_orchard_migration_immediate_plan(
-    SseDeserializer deserializer,
-  );
 
   @protected
   OrchardMigrationPrivatePlan sse_decode_orchard_migration_private_plan(
@@ -4789,14 +4793,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_old_keys_balance(
-    OldKeysBalance self,
+  void sse_encode_box_autoadd_nu_9_preparation_quote(
+    Nu9PreparationQuote self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_box_autoadd_orchard_migration_immediate_plan(
-    OrchardMigrationImmediatePlan self,
+  void sse_encode_box_autoadd_old_keys_balance(
+    OldKeysBalance self,
     SseSerializer serializer,
   );
 
@@ -5908,6 +5912,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_nu_9_preparation_quote(
+    Nu9PreparationQuote self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_old_keys_balance(
     OldKeysBalance self,
     SseSerializer serializer,
@@ -6058,14 +6068,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_old_keys_balance(
-    OldKeysBalance? self,
+  void sse_encode_opt_box_autoadd_nu_9_preparation_quote(
+    Nu9PreparationQuote? self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_orchard_migration_immediate_plan(
-    OrchardMigrationImmediatePlan? self,
+  void sse_encode_opt_box_autoadd_old_keys_balance(
+    OldKeysBalance? self,
     SseSerializer serializer,
   );
 
@@ -6229,6 +6239,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_list_migration_preparation_transaction_status(
     List<MigrationPreparationTransactionStatus>? self,
     SseSerializer serializer,
@@ -6243,12 +6256,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_list_prim_u_8_strict(
     Uint8List? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_orchard_migration_immediate_plan(
-    OrchardMigrationImmediatePlan self,
     SseSerializer serializer,
   );
 

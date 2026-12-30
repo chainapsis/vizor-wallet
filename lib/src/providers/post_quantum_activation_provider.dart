@@ -35,7 +35,7 @@ final postQuantumRuntimeActiveProvider = FutureProvider.autoDispose<bool>((
   );
   final timer = Timer(const Duration(minutes: 1), ref.invalidateSelf);
   ref.onDispose(timer.cancel);
-  final status = await ref.watch(chainUpgradeStatusGetterProvider)(
+  final status = await ref.watch(liveChainUpgradeGetterProvider)(
     lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
     network: endpoint.networkName,
   );

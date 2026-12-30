@@ -40,7 +40,7 @@ pub(crate) use transfer::{finish, prepare_note_recovery, set_recovery_prompt, si
 
 use super::{
     open_readonly_conn, open_wallet_db, open_wallet_db_for_read,
-    pool_migration::{PoolMigrationBatch, PoolMigrationBatchProposal, PLAN_CHANGED},
+    pool_migration::one_step::{PoolMigrationBatch, PoolMigrationBatchProposal, PLAN_CHANGED},
     proposal_locks,
     tx_limits::format_tx_limit_exceeded_error,
     wallet_target_height, ProposalResult, SendMaxEstimateResult, WalletDatabase,
@@ -333,6 +333,7 @@ pub(crate) fn propose(
             proposal_id: transfer.reserve(&mut db, db_path)?,
             batch,
             remaining_batches: plan.len() as u32 - 1,
+            needs_sapling_params: false,
         })
     })
 }

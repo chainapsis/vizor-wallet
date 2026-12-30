@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import '../../../../../core/l10n/l10n.dart';
+import '../../../../../core/l10n/locale_typography.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../../../core/layout/mobile/mobile_sticky_bottom_action.dart';
 import '../../../../../core/widgets/app_button.dart';
@@ -42,9 +43,13 @@ class KeystoneShieldFooter extends StatelessWidget {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
+          final labelStyle = withLocaleFontFallback(
+            context,
+            AppTypography.labelLarge,
+          );
           Size measure(String text, double width) {
             final painter = TextPainter(
-              text: TextSpan(text: text, style: AppTypography.labelLarge),
+              text: TextSpan(text: text, style: labelStyle),
               textDirection: Directionality.of(context),
               textScaler: MediaQuery.textScalerOf(context),
             )..layout(maxWidth: math.max(1, width));

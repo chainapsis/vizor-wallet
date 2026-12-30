@@ -10,6 +10,9 @@ import '../../support/home_keystone_address_checks.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:zcash_wallet/src/features/home/widgets/home_activity_skeleton.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:zcash_wallet/src/features/home/providers/nu9_preparation_provider.dart';
+import 'package:zcash_wallet/src/features/home/services/nu9_preparation_dismissal.dart';
 import 'package:zcash_wallet/src/features/activity/swap_activity_row_items_provider.dart';
 import 'dart:convert';
 
@@ -38,6 +41,7 @@ import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
+import 'package:zcash_wallet/src/core/widgets/app_toast.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_action_card.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/mobile/receive_options_sheet.dart';
@@ -47,6 +51,7 @@ import 'package:zcash_wallet/src/features/activity/gift_card_activity_index.dart
 import 'package:zcash_wallet/src/features/activity/widgets/activity_feed.dart';
 import 'package:zcash_wallet/src/features/activity/screens/mobile/mobile_transaction_status_screen.dart';
 import 'package:zcash_wallet/src/features/migration/models/mobile_ironwood_migration_attention_state.dart';
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_coordinator_provider.dart';
@@ -250,7 +255,7 @@ Widget _app(
   Future<void> Function()? refreshVoting,
   List<bool Function()>? participationGuards,
   RpcEndpointNotifier? rpcNotifier,
-  IronwoodHomeMigrationCtaState migrationCta =
+  IronwoodHomeMigrationCtaState? migrationCta =
       const IronwoodHomeMigrationCtaState.hidden(),
   IronwoodHomeMigrationCtaState? migrationPresentationCta,
   AsyncValue<IronwoodMigrationCompletionState>? migrationCompletion,
@@ -361,7 +366,7 @@ Widget _app(
         ),
       ),
       GoRoute(
-        path: '/migration/fast/review',
+        path: PoolCrossing.orchardToIronwood.reviewRoute,
         builder: (_, _) => const Text('immediate review route'),
       ),
       GoRoute(
@@ -449,12 +454,14 @@ Widget _app(
       ),
       if (swapEnabled != null)
         swapFeatureEnabledProvider.overrideWithValue(swapEnabled),
-      ironwoodHomeMigrationCtaProvider.overrideWith(
-        (ref) async => migrationCta,
-      ),
-      ironwoodHomeMigrationPresentationProvider.overrideWithValue(
-        migrationPresentationCta ?? migrationCta,
-      ),
+      if (migrationCta != null) ...[
+        ironwoodHomeMigrationCtaProvider.overrideWith(
+          (ref) async => migrationCta,
+        ),
+        ironwoodHomeMigrationPresentationProvider.overrideWithValue(
+          migrationPresentationCta ?? migrationCta,
+        ),
+      ],
       mobileSidebarRouteObserverProvider.overrideWithValue(popupObserver),
       if (migrationCoordinator != null)
         ironwoodMigrationCoordinatorProvider.overrideWith(migrationCoordinator),
@@ -840,6 +847,204 @@ void main() {
     expect(find.text('Est. 1–3 min'), findsOneWidget);
     expect(find.text('Shielded'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  for (final blocked in [false, true]) {
+    testWidgets(
+      'NU9 coexists only with an unmovable hardware balance (paused: $blocked)',
+      (tester) async {
+        await tester.pumpWidget(
+          _app(
+            _syncedState(),
+            showVoting: false,
+            overrides: [
+              poolMigrationOfferProvider(
+                poolMigrationTestCrossing,
+              ).overrideWithValue(
+                blocked
+                    ? PoolMigrationOffer(
+                        amount: BigInt.one,
+                        plan: null,
+                        paused: true,
+                      )
+                    : null,
+              ),
+              unmovablePoolBalanceProvider(
+                poolMigrationTestCrossing,
+              ).overrideWithValue(BigInt.one),
+              nu9PreparationReminderProvider.overrideWith(
+                (ref) async => (
+                  accountUuid: 'account-1',
+                  dismissal: Nu9PreparationDismissal('main', 'account-1'),
+                ),
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(
+            const ValueKey('pool_migration_banner_sapling_to_ironwood'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(testL10n.homeNu9Title),
+          blocked ? findsNothing : findsOneWidget,
+        );
+      },
+    );
+  }
+
+  testWidgets('software Home skips the NU9 check and keeps backup', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    var checks = 0;
+    await tester.pumpWidget(
+      _app(
+        _syncedState(
+          scannedHeight: 100,
+          chainTipHeight: 100,
+          ironwoodBalance: BigInt.from(200000000),
+        ).copyWith(isSyncComplete: true),
+        accountState: _accountState.copyWith(
+          accounts: [_accountState.accounts.first.copyWith(setupPending: true)],
+        ),
+        showVoting: false,
+        overrides: [
+          nu9PreparationWindowProvider.overrideWith((ref) async {
+            checks++;
+            return true;
+          }),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mobile_home_backup')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_nu9_open')), findsNothing);
+    expect(checks, 0);
+  });
+
+  testWidgets('NU9 guidance and action wrap at mobile text sizes', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 852));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.4;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(
+      _app(
+        _syncedState(),
+        showVoting: false,
+        overrides: [
+          nu9PreparationReminderProvider.overrideWith(
+            (ref) async => (
+              accountUuid: 'account-1',
+              dismissal: Nu9PreparationDismissal('main', 'account-1'),
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final card = find.byKey(const ValueKey('home_nu9_preparation'));
+    for (final (label, style) in [
+      (testL10n.homeNu9HardwareBody, AppTypography.bodyMedium),
+      (testL10n.homeNu9Review, AppTypography.labelLarge),
+    ]) {
+      final text = find.descendant(of: card, matching: find.text(label));
+      final paragraph = tester.renderObject<RenderParagraph>(text);
+      expect(paragraph.text.style?.fontSize, style.fontSize, reason: label);
+      expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+      final bounds = tester.getRect(text);
+      expect(tester.getRect(card).intersect(bounds), bounds, reason: label);
+    }
+  });
+
+  testWidgets('NU9 silently hides the Home suggestion', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final dismissal = Nu9PreparationDismissal('main', 'account-1');
+    await tester.pumpWidget(
+      _app(
+        _syncedState(),
+        showVoting: false,
+        overrides: [
+          nu9PreparationReminderProvider.overrideWith(
+            (ref) async => await dismissal.isDismissed()
+                ? null
+                : (accountUuid: 'account-1', dismissal: dismissal),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final hide = find.byKey(const ValueKey('home_nu9_dismiss'));
+    await tester.ensureVisible(hide);
+    await tester.tap(hide);
+    await tester.pumpAndSettle();
+    expect(await dismissal.isDismissed(), isTrue);
+    expect(find.byKey(const ValueKey('home_nu9_preparation')), findsNothing);
+    expect(find.byType(AppToast), findsNothing);
+  });
+
+  testWidgets('NU9 only opens one hardware review at a time', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final dismissal = Nu9PreparationDismissal('main', 'account-1');
+    final status = Completer<bool>();
+    var opens = 0;
+    await tester.pumpWidget(
+      _app(
+        _syncedState(
+          ironwoodBalance: BigInt.from(200000000),
+          scannedHeight: 100,
+          chainTipHeight: 100,
+        ).copyWith(isSyncComplete: true),
+        accountState: _accountState.copyWith(
+          accounts: const [
+            AccountInfo(
+              uuid: 'account-1',
+              name: 'Keystone',
+              order: 0,
+              isHardware: true,
+            ),
+          ],
+        ),
+        showVoting: false,
+        overrides: [
+          nu9PreparationReminderProvider.overrideWith(
+            (ref) async => (accountUuid: 'account-1', dismissal: dismissal),
+          ),
+          nu9PreparationWindowProvider.overrideWith((ref) {
+            opens++;
+            return status.future;
+          }),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.homeNu9HardwareBody), findsOneWidget);
+    final card = find.byKey(const ValueKey('home_nu9_preparation'));
+    expect(tester.widget(card), isA<MobileSurfaceCard>());
+    final open = find.byKey(const ValueKey('home_nu9_open'));
+    await Scrollable.ensureVisible(tester.element(open), alignment: 0.5);
+    await tester.pumpAndSettle();
+    final repeat = tester.widget<AppButton>(open).onPressed!;
+    await tester.tap(open);
+    // A second event already queued when the sheet appeared.
+    repeat();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(opens, 1);
+    final cancel = find.byKey(const ValueKey('consolidate_cancel_button'));
+    expect(cancel, findsOneWidget);
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    expect(cancel, findsNothing);
+    status.complete(true);
+    await tester.pumpAndSettle();
+    expect(await dismissal.isDismissed(), isFalse);
   });
 
   testWidgets('Home offers only pending backup and opens its account route', (
@@ -1856,37 +2061,39 @@ void main() {
     expect(find.text('sapling intro route'), findsOneWidget);
   });
 
-  for (final entry in [
-    'mobile_home_ironwood_migration_required_pill',
-    'mobile_home_ironwood_migration_banner',
-  ]) {
-    testWidgets('a final Orchard batch opens Immediate review from $entry', (
-      tester,
-    ) async {
-      await tester.binding.setSurfaceSize(const Size(393, 852));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(
-        _app(
-          _syncedState(
-            orchardBalance: BigInt.from(500000),
-            ironwoodBalance: BigInt.from(30000000),
-          ),
-          migrationCta: IronwoodHomeMigrationCtaState.start(
-            network: 'main',
-            accountUuid: 'account-1',
-            status: _migrationStatusForPhase(
-              kIronwoodMigrationReadyImmediatePhase,
+  testWidgets('a small Orchard remainder keeps the regular Home card', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(393, 852));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _app(
+        _syncedState(
+          orchardBalance: BigInt.from(500000),
+          ironwoodBalance: BigInt.from(30000000),
+        ),
+        migrationCta: null,
+        overrides: [
+          ironwoodPostMigrationStateProvider.overrideWith(
+            (ref) async => IronwoodPostMigrationState.complete(
+              network: 'main',
+              accountUuid: 'account-1',
+              status: _migrationStatusForPhase(
+                kIronwoodMigrationReadyImmediatePhase,
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pump();
-      await tester.pump();
-      await tester.tap(find.byKey(ValueKey(entry)));
-      await tester.pumpAndSettle();
-      expect(find.text('immediate review route'), findsOneWidget);
-    });
-  }
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Migration required'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('mobile_home_ironwood_migration_banner')),
+      findsNothing,
+    );
+    expect(find.text('Send'), findsOneWidget);
+  });
 
   testWidgets('shows the Ironwood home card state without hiding actions', (
     tester,
@@ -3279,6 +3486,15 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 70));
     expect(tester.getSize(stripFinder).height, lessThan(expandedHeight));
+
+    // The fading tray still shows the last amount, but hiding is immediate.
+    expect(find.textContaining('2.42'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'2\.42')), findsWidgets);
+    await tester.tap(find.bySemanticsLabel('Hide balance'));
+    await tester.pump();
+    expect(find.textContaining('2.42'), findsNothing);
+    expect(find.bySemanticsLabel(RegExp(r'2\.42')), findsNothing);
+    expect(find.text('Transparent: •••••• ZEC'), findsOneWidget);
 
     await tester.pumpAndSettle();
     expect(stripFinder, findsNothing);

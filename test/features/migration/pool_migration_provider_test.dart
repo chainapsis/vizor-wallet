@@ -371,17 +371,6 @@ void main() {
     expect(missing(), isFalse);
   });
 
-  test('takes the Sapling parameters only before NU9', () {
-    const crossing = PoolCrossing.saplingToIronwood;
-    final oldKeys = rust_sync.OldKeysBalance(
-      spendable: BigInt.zero,
-      pending: BigInt.zero,
-      switched: false,
-    );
-    expect(crossing.needsSaplingParams(_state()), isTrue);
-    expect(crossing.needsSaplingParams(_state(oldKeys: oldKeys)), isFalse);
-  });
-
   test('knows which signers can make each move', () {
     Set<HardwareSignerKind?> movers(PoolCrossing crossing, SyncState sync) => {
       for (final signer in [null, ...HardwareSignerKind.values])
@@ -389,6 +378,7 @@ void main() {
     };
     const vault = HardwareSignerKind.vault;
     const keystone = HardwareSignerKind.keystone;
+    const ledger = HardwareSignerKind.ledger;
     final nu9 = _state(
       oldKeys: rust_sync.OldKeysBalance(
         spendable: BigInt.one,
@@ -396,6 +386,12 @@ void main() {
         switched: false,
       ),
     );
+    expect(movers(PoolCrossing.orchardToIronwood, _state()), {
+      null,
+      keystone,
+      ledger,
+      vault,
+    });
     expect(movers(PoolCrossing.saplingToIronwood, _state()), {null, vault});
     expect(movers(PoolCrossing.saplingToIronwood, nu9), {null});
     expect(movers(PoolCrossing.oldKeysToNewKeys, nu9), {null, keystone});

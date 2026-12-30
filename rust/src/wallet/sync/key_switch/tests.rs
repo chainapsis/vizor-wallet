@@ -27,6 +27,7 @@ use crate::wallet::{
     },
     sync::{
         get_wallet_balance,
+        pool_migration::{one_step::get_pool_migration_plan, PoolCrossing},
         send::{execute_proposal_with_seed_loader, resubmit_pending_transactions},
         vault_send::tests::local_network,
         ExecuteProposalResult,
@@ -241,6 +242,10 @@ async fn switch_and_pay(hardware: bool) {
         (batch.public_zatoshi, batch.needs_note_recovery),
         (500_000, true)
     );
+    // The same Orchard note has no other way out.
+    let orchard = PoolCrossing::OrchardToIronwood;
+    let other = get_pool_migration_plan(&path, NETWORK, &f.account, orchard);
+    assert_eq!(other.unwrap(), []);
     let (value, fee) = (batch.input_zatoshi, batch.fee_zatoshi);
     let changed = propose(&path, NETWORK, &f.account, FLOW, value, fee - 1);
     assert_eq!(changed.err().as_deref(), Some(PLAN_CHANGED));

@@ -560,7 +560,9 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
       final saved = await saveRequestQrPng(
         png: png,
         amountZec: amountZec,
-        pickSaveLocation: ref.read(requestQrSaveLocationPickerProvider),
+        pickSaveLocation: ref.read(
+          requestQrSaveLocationPickerProvider(context.l10n),
+        ),
       );
       // Cancelling the save dialog is not an outcome worth a toast.
       if (saved == null) return;
@@ -688,8 +690,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                 ),
                 Expanded(
                   child: PostQuantumReceiveContent(
-                    onScanVaultAccount:
-                        prompt?.needsVaultKey == true
+                    onScanVaultAccount: prompt?.needsVaultKey == true
                         ? () {
                             if (ref
                                     .read(accountProvider)

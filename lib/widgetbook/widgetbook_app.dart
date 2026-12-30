@@ -36,6 +36,7 @@ import 'payment_link_use_cases.dart';
 import 'receive_use_cases.dart';
 import 'received_receipt_use_cases.dart';
 import 'review_components_use_cases.dart';
+import 'pool_migration_use_cases.dart';
 import 'screen_use_cases.dart';
 import 'send_review_status_use_cases.dart';
 import 'send_use_cases.dart';
@@ -674,7 +675,7 @@ class WidgetbookApp extends StatelessWidget {
                     ),
                     WidgetbookUseCase(
                       name: 'Migration type - Fast',
-                      builder: buildMobileIronwoodMigrationFastReviewUseCase,
+                      builder: buildOrchardMigrationReviewUseCase,
                     ),
                     WidgetbookUseCase(
                       name: 'Notifications - Enable',
