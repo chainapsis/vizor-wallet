@@ -3063,7 +3063,7 @@
   "@homeNu9Body": {
     "description": "Home card for software accounts. The key switch happens after NU9."
   },
-  "homeNu9HardwareBody": "Combine notes now to reduce device approvals later.",
+  "homeNu9HardwareBody": "Combining notes now may save device approvals later.",
   "@homeNu9HardwareBody": {
     "description": "Home card for hardware accounts including Vizor Vault."
   },
@@ -12444,7 +12444,7 @@
   "@sendConsolidateNu9Changed": {
     "description": "NU9 consolidation review when the quote expires or is no longer useful."
   },
-  "sendConsolidateNu9Intro": "Consolidating notes is optional. It can make switching keys easier, but you’ll still need to switch keys after NU9.",
+  "sendConsolidateNu9Intro": "Consolidation is optional. It may reduce the number of key switch transactions after NU9. You’ll still need to switch keys.",
   "@sendConsolidateNu9Intro": {
     "description": "Introduction to the optional NU9 preparation review, before any signing."
   },
@@ -12452,9 +12452,47 @@
   "@sendConsolidateNu9Later": {
     "description": "Closes the review without dismissing the Home card."
   },
+  "sendConsolidateNu9Ledger": "{count, plural, =1{Approve 1 transaction on Ledger.} other{Approve {count} transactions on Ledger, one at a time.}}",
+  "@sendConsolidateNu9Ledger": {
+    "description": "NU9 consolidation review on Ledger. Remaining approvals in this plan.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
   "sendConsolidateNu9Notes": "Eligible notes",
   "@sendConsolidateNu9Notes": {
     "description": "Label for the eligible note count before and after consolidation."
+  },
+  "sendConsolidateNu9Progress": "{total, plural, =1{Sent 1 transaction.} other{Sent {completed} of {total} transactions.}}",
+  "@sendConsolidateNu9Progress": {
+    "description": "NU9 consolidation result showing submitted transactions out of the reviewed total.",
+    "placeholders": {
+      "completed": {
+        "type": "int",
+        "example": "1"
+      },
+      "total": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sendConsolidateNu9Uncertain": "The last transaction may have been sent. Check Activity before starting another consolidation.",
+  "@sendConsolidateNu9Uncertain": {
+    "description": "[security] NU9 preparation paused after hardware signing without a definitive receipt. An automatic retry is not guaranteed."
+  },
+  "sendConsolidateNu9Vault": "{count, plural, =1{Scan and approve 1 transaction with Vizor Vault.} other{Scan and approve {count} transactions one at a time with Vizor Vault.}}",
+  "@sendConsolidateNu9Vault": {
+    "description": "NU9 consolidation review on Vizor Vault. Remaining approvals in this plan.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
   },
   "sendConsolidatePartialErrorGuidance": "Completed transactions remain valid and need {confirmations} confirmations before spending.",
   "@sendConsolidatePartialErrorGuidance": {

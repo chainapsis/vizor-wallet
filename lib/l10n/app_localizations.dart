@@ -3989,7 +3989,7 @@ abstract class AppLocalizations {
   /// Home card for hardware accounts including Vizor Vault.
   ///
   /// In en, this message translates to:
-  /// **'Combine notes now to reduce device approvals later.'**
+  /// **'Combining notes now may save device approvals later.'**
   String get homeNu9HardwareBody;
 
   /// Title of the optional Home card for pre-upgrade note consolidation.
@@ -15867,7 +15867,7 @@ abstract class AppLocalizations {
   /// Introduction to the optional NU9 preparation review, before any signing.
   ///
   /// In en, this message translates to:
-  /// **'Consolidating notes is optional. It can make switching keys easier, but you’ll still need to switch keys after NU9.'**
+  /// **'Consolidation is optional. It may reduce the number of key switch transactions after NU9. You’ll still need to switch keys.'**
   String get sendConsolidateNu9Intro;
 
   /// Closes the review without dismissing the Home card.
@@ -15876,11 +15876,35 @@ abstract class AppLocalizations {
   /// **'Later'**
   String get sendConsolidateNu9Later;
 
+  /// NU9 consolidation review on Ledger. Remaining approvals in this plan.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Approve 1 transaction on Ledger.} other{Approve {count} transactions on Ledger, one at a time.}}'**
+  String sendConsolidateNu9Ledger(int count);
+
   /// Label for the eligible note count before and after consolidation.
   ///
   /// In en, this message translates to:
   /// **'Eligible notes'**
   String get sendConsolidateNu9Notes;
+
+  /// NU9 consolidation result showing submitted transactions out of the reviewed total.
+  ///
+  /// In en, this message translates to:
+  /// **'{total, plural, =1{Sent 1 transaction.} other{Sent {completed} of {total} transactions.}}'**
+  String sendConsolidateNu9Progress(int completed, int total);
+
+  /// [security] NU9 preparation paused after hardware signing without a definitive receipt. An automatic retry is not guaranteed.
+  ///
+  /// In en, this message translates to:
+  /// **'The last transaction may have been sent. Check Activity before starting another consolidation.'**
+  String get sendConsolidateNu9Uncertain;
+
+  /// NU9 consolidation review on Vizor Vault. Remaining approvals in this plan.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Scan and approve 1 transaction with Vizor Vault.} other{Scan and approve {count} transactions one at a time with Vizor Vault.}}'**
+  String sendConsolidateNu9Vault(int count);
 
   /// Guidance under a partial note consolidation error reminding the user that earlier completed batches are still valid.
   ///

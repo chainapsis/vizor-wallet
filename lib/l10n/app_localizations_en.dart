@@ -2308,7 +2308,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeNu9HardwareBody =>
-      'Combine notes now to reduce device approvals later.';
+      'Combining notes now may save device approvals later.';
 
   @override
   String get homeNu9Title => 'Get ready for NU9';
@@ -9786,13 +9786,51 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendConsolidateNu9Intro =>
-      'Consolidating notes is optional. It can make switching keys easier, but you’ll still need to switch keys after NU9.';
+      'Consolidation is optional. It may reduce the number of key switch transactions after NU9. You’ll still need to switch keys.';
 
   @override
   String get sendConsolidateNu9Later => 'Later';
 
   @override
+  String sendConsolidateNu9Ledger(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Approve $count transactions on Ledger, one at a time.',
+      one: 'Approve 1 transaction on Ledger.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get sendConsolidateNu9Notes => 'Eligible notes';
+
+  @override
+  String sendConsolidateNu9Progress(int completed, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: 'Sent $completed of $total transactions.',
+      one: 'Sent 1 transaction.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sendConsolidateNu9Uncertain =>
+      'The last transaction may have been sent. Check Activity before starting another consolidation.';
+
+  @override
+  String sendConsolidateNu9Vault(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Scan and approve $count transactions one at a time with Vizor Vault.',
+      one: 'Scan and approve 1 transaction with Vizor Vault.',
+    );
+    return '$_temp0';
+  }
 
   @override
   String sendConsolidatePartialErrorGuidance(int confirmations) {

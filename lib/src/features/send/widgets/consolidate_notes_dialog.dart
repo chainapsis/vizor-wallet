@@ -673,9 +673,10 @@ class _ConsolidateNotesDialogState
             // A checkpoint or an uncertain receipt does not confirm a batch.
             // Keep Send's guidance, including tracking failures and refusals.
             setState(() {
-              _hardwareNotice =
-                  outcome.statusMessage ??
-                  l10n.sendConsolidateDonePendingBroadcastUnknown;
+              final notice = outcome.statusMessage?.trim();
+              _hardwareNotice = notice == null || notice.isEmpty
+                  ? l10n.sendConsolidateNu9Uncertain
+                  : notice;
               _hasPendingBroadcast = true;
               _stage = _DialogStage.done;
             });
@@ -1099,6 +1100,9 @@ class _ConsolidateNotesDialogState
       setState(() {
         _keystoneRound = null;
         _keystoneError = null;
+        if (_isNu9) {
+          _hardwareNotice = l10n.sendConsolidateNu9Uncertain;
+        }
         _hasPendingBroadcast = true;
         _stoppedEarly = true;
         _stage = _DialogStage.done;
@@ -1172,6 +1176,10 @@ class _ConsolidateNotesDialogState
         l10n.sendConsolidateStatusSent,
       _DialogStage.done when _storageFailure != null =>
         l10n.sendConsolidateTitlePaused,
+      _DialogStage.done when _isNu9 && _hasPendingBroadcast =>
+        l10n.sendConsolidateTitlePaused,
+      _DialogStage.done when _isNu9 && _stoppedEarly =>
+        l10n.sendConsolidateTitleStopped,
       _DialogStage.done =>
         _capReached || _needsMoreAfterConfirmation
             ? l10n.sendConsolidateTitleMoreNeeded
@@ -1218,6 +1226,7 @@ class _ConsolidateNotesDialogState
     final (String icon, Color iconColor) = switch (_stage) {
       _DialogStage.done
           when _storageFailure != null ||
+              (_isNu9 && _stoppedEarly) ||
               _capReached ||
               _needsMoreAfterConfirmation ||
               _hasPendingBroadcast =>
@@ -1344,13 +1353,24 @@ class _ConsolidateNotesDialogState
                 if (_isLedger) ...[
                   const SizedBox(height: AppSpacing.xxs),
                   Text(
-                    l10n.sendConsolidateLedgerGuidance,
+                    _isNu9
+                        ? l10n.sendConsolidateNu9Ledger(
+                            _remainingApprovals!.length,
+                          )
+                        : l10n.sendConsolidateLedgerGuidance,
                     style: guidanceStyle,
                   ),
                 ] else if (widget.hardwareSignerKind ==
                     HardwareSignerKind.vault) ...[
                   const SizedBox(height: AppSpacing.xxs),
-                  Text(l10n.sendConsolidateVaultGuidance, style: guidanceStyle),
+                  Text(
+                    _isNu9
+                        ? l10n.sendConsolidateNu9Vault(
+                            _remainingApprovals!.length,
+                          )
+                        : l10n.sendConsolidateVaultGuidance,
+                    style: guidanceStyle,
+                  ),
                 ] else if (_isKeystone) ...[
                   const SizedBox(height: AppSpacing.xxs),
                   Text(
@@ -1459,7 +1479,9 @@ class _ConsolidateNotesDialogState
                 : _isNu9
                 ? _completedBatches == 0
                       ? l10n.sendConsolidateNu9Changed
-                      : '${l10n.sendConsolidateRoundProgressSummary(_inputsConsolidated, _completedBatches)} ${l10n.sendConsolidateConfirmGuidance(kNoteConsolidationConfirmations)}'
+                      : l10n.sendConsolidateConfirmGuidance(
+                          kNoteConsolidationConfirmations,
+                        )
                 : _completedBatches == 0
                 ? l10n.sendConsolidateDoneNoneNeeded
                 : _capReached
@@ -1489,6 +1511,18 @@ class _ConsolidateNotesDialogState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (_isNu9 &&
+                _completedBatches > 0 &&
+                (!_hasPendingBroadcast || _isHardware)) ...[
+              Text(
+                l10n.sendConsolidateNu9Progress(
+                  _completedBatches,
+                  _approvals!.length,
+                ),
+                style: guidanceStyle,
+              ),
+              const SizedBox(height: AppSpacing.xs),
+            ],
             Text(
               summaryText,
               key: const ValueKey('consolidate_done_summary'),
@@ -1520,10 +1554,15 @@ class _ConsolidateNotesDialogState
           children: [
             if (_completedBatches > 0) ...[
               Text(
-                l10n.sendConsolidatePartialErrorSummary(
-                  _inputsConsolidated,
-                  _completedBatches,
-                ),
+                _isNu9
+                    ? l10n.sendConsolidateNu9Progress(
+                        _completedBatches,
+                        _approvals!.length,
+                      )
+                    : l10n.sendConsolidatePartialErrorSummary(
+                        _inputsConsolidated,
+                        _completedBatches,
+                      ),
                 key: const ValueKey('consolidate_partial_summary'),
                 style: AppTypography.bodyMedium.copyWith(
                   color: colors.text.accent,

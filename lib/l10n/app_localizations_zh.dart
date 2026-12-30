@@ -8981,13 +8981,32 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendConsolidateNu9Changed => '此方案已不可用。请返回主页查看最新建议。';
 
   @override
-  String get sendConsolidateNu9Intro => '合并笔记是可选操作，可以简化密钥切换。NU9 升级后仍需切换密钥。';
+  String get sendConsolidateNu9Intro =>
+      '合并笔记是可选操作。NU9 升级后仍需切换密钥，提前合并可能减少切换所需的交易笔数。';
 
   @override
   String get sendConsolidateNu9Later => '稍后';
 
   @override
+  String sendConsolidateNu9Ledger(int count) {
+    return '请在 Ledger 上逐笔批准 $count 笔交易。';
+  }
+
+  @override
   String get sendConsolidateNu9Notes => '符合条件的笔记';
+
+  @override
+  String sendConsolidateNu9Progress(int completed, int total) {
+    return '共 $total 笔交易，已发送 $completed 笔。';
+  }
+
+  @override
+  String get sendConsolidateNu9Uncertain => '最后一笔交易可能已发送。再次合并前，请先查看活动记录。';
+
+  @override
+  String sendConsolidateNu9Vault(int count) {
+    return '请用 Vizor Vault 逐笔扫描并批准 $count 笔交易。';
+  }
 
   @override
   String sendConsolidatePartialErrorGuidance(int confirmations) {

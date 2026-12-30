@@ -160,6 +160,29 @@ void main() {
       expect(outcome, ConsolidateNotesModalOutcome.completed);
     });
 
+    testWidgets('NU9 Stop reports exactly the sent part of the reviewed plan', (tester) async {
+      final first = Completer<rust_sync.ConsolidationBatchResult>();
+      var calls = 0;
+      await _pumpDialog(tester, limitInfo: null, service: _service(
+        loadNu9Preparation: ({required accountUuid}) async => _preparation(),
+        executeSoftwareBatch: ({
+          required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval,
+        }) {
+          calls++;
+          return first.future;
+        },
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('consolidate_stop_button')));
+      first.complete(_batch('first', needsMoreBatches: true));
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(find.text('Consolidation stopped'), findsOneWidget);
+      expect(find.text('Sent 1 of 2 transactions.'), findsOneWidget);
+    });
+
     testWidgets('never falls back to Send when the optional quote disappears', (tester) async {
       await _pumpDialog(tester, limitInfo: null, service: _service());
       await tester.pumpAndSettle();
@@ -227,17 +250,20 @@ void main() {
           onStartHardwareBatch: ({
             required proposal, required sendFlowId, required ownUnifiedAddress,
             required targetNotesMax, required priorPendingOutputsCount,
-          }) async => const ConsolidateNotesHardwareBatchResult(
+          }) async => ConsolidateNotesHardwareBatchResult(
             status: ConsolidateNotesHardwareBatchStatus.broadcasted,
             hasPendingBroadcast: true,
-            statusMessage: 'Check Activity before sending again.',
+            statusMessage: signer == HardwareSignerKind.vault
+                ? 'Check Activity before sending again.' : null,
             needsMoreBatches: true,
           ),
         );
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
         await tester.pumpAndSettle();
-        expect(find.text('Check Activity before sending again.'), findsOneWidget);
+        expect(find.text(signer == HardwareSignerKind.vault
+            ? 'Check Activity before sending again.'
+            : 'The last transaction may have been sent. Check Activity before starting another consolidation.'), findsOneWidget);
         expect(find.textContaining('retry automatically'), findsNothing);
         expect(find.text('Sign next batch'), findsNothing);
         expect(approvals, 1);
@@ -273,8 +299,10 @@ void main() {
         );
         await tester.pumpAndSettle();
         final confirm = find.byKey(const ValueKey('consolidate_confirm_button'));
+        expect(find.textContaining('2 transactions'), findsOneWidget);
         await tester.tap(confirm);
         await tester.pumpAndSettle();
+        expect(find.textContaining('1 transaction'), findsWidgets);
         expect(find.text('Sign next batch'), findsOneWidget);
         expect(approved, [['first', 'second']]);
         await tester.tap(confirm);
