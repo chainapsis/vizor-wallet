@@ -50,4 +50,15 @@ void main() {
   test('does not treat a leading colon as a prefix separator', () {
     expect(detectSwapPrefixedAddress(':TAbc123'), isNull);
   });
+
+  test('an address field checks a prefixed address against its chain', () {
+    expect(swapAddressToCheck(' usdttron:TAbc123 ', fieldChainTicker: 'eth'), (
+      'TAbc123',
+      'tron',
+    ));
+    expect(swapAddressToCheck(' 0xAbc ', fieldChainTicker: 'eth'), (
+      '0xAbc',
+      'eth',
+    ));
+  });
 }

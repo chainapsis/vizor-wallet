@@ -136,6 +136,9 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
   Future<void> _rememberSwapAddress(String value, SwapState swapState) async {
     final address = value.trim();
     if (address.isEmpty) return;
+    // Still prefixed means the asset switch is waiting on the live asset list,
+    // so the chain to save it under isn't known yet.
+    if (detectSwapPrefixedAddress(address) != null) return;
     final network = addressBookNetworkForSwapDestination(swapState);
     if (network == null) return;
 

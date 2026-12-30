@@ -43,3 +43,16 @@ SwapPrefixedAddressMatch? detectSwapPrefixedAddress(String input) {
     address: address,
   );
 }
+
+/// The address and chain ticker an address field should check [input] against.
+/// A chain-prefixed address is checked against the chain its prefix names,
+/// not [fieldChainTicker], because submitting it switches to that chain.
+(String address, String chainTicker) swapAddressToCheck(
+  String input, {
+  required String fieldChainTicker,
+}) {
+  final prefixed = detectSwapPrefixedAddress(input);
+  return prefixed == null
+      ? (input.trim(), fieldChainTicker)
+      : (prefixed.address, prefixed.chainTicker);
+}

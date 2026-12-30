@@ -118,27 +118,29 @@ class _MobileSwapAddressEditModalState
   bool get _canSubmit => _formatError == null;
 
   String? get _formatError {
-    final trimmed = _controller.text.trim();
-    if (trimmed.isEmpty) return null;
-    final network = AddressBookNetwork.tryFromChainTicker(
-      widget.state.externalAsset.chainTicker,
+    if (_controller.text.trim().isEmpty) return null;
+    final (address, chainTicker) = swapAddressToCheck(
+      _controller.text,
+      fieldChainTicker: widget.state.externalAsset.chainTicker,
     );
+    final network = AddressBookNetwork.tryFromChainTicker(chainTicker);
     if (network == null) return null;
-    return addressFormatIssue(network, trimmed)?.localizedMessage(context.l10n);
+    return addressFormatIssue(network, address)?.localizedMessage(context.l10n);
   }
 
   /// Saved contact matching the entered address on the destination chain.
   AddressBookContact? get _matchedContact {
-    final trimmed = _controller.text.trim();
-    if (trimmed.isEmpty) return null;
-    final network = AddressBookNetwork.tryFromChainTicker(
-      widget.state.externalAsset.chainTicker,
+    if (_controller.text.trim().isEmpty) return null;
+    final (address, chainTicker) = swapAddressToCheck(
+      _controller.text,
+      fieldChainTicker: widget.state.externalAsset.chainTicker,
     );
+    final network = AddressBookNetwork.tryFromChainTicker(chainTicker);
     if (network == null) return null;
     return addressBookContactFor(
       contacts: widget.contacts,
       network: network,
-      address: trimmed,
+      address: address,
     );
   }
 
