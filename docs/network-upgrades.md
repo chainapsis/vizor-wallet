@@ -326,8 +326,8 @@ of same-pool consolidation transactions. Software accounts skip the Home
 check and the local quote. This is independent of announcement history.
 Hiding the card saves a 72-hour deadline scoped to the network and account.
 Undo clears it. On expiry the wallet checks eligibility again.
-Choosing Later in the review leaves that preference unchanged. A key switch
-will still be necessary after NU9.
+Cancel closes the review without hiding the card. Home is the only entry
+point for this optional flow. A key switch will still be necessary after NU9.
 
 The wallet checks the current branch reported by the selected server against
 the scanned tip and suppresses the card near the next upgrade. A local preview
@@ -391,6 +391,14 @@ uses only the wallet database and the in-memory approval tokens. Software signs
 sequentially, Keystone can sign several transactions per QR request, and
 Ledger and Vizor Vault approve one transaction at a time. The normal Send
 flow retains its separate payment-based trigger and target.
+
+Before the first submission, a changed plan requires a fresh review. After
+any submission, the wallet stops if the remaining plan changes. Home reports
+how many transactions were submitted. Activity tracks each transaction
+separately, including its fee and the wait for spendable change. Only an
+explicitly uncertain submission with a transaction ID triggers the retry
+warning. This evidence lasts for the session and clears on observation.
+An unmined transaction alone does not imply a submission error.
 
 ## When the next upgrade is scheduled
 
