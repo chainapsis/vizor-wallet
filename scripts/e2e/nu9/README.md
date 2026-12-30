@@ -35,10 +35,11 @@ for the PQ transparent receivers and the unshielding change, and two for
 shielding.
 
 A key switch pays the account that made it, so the two new payments also use
-index zero. The runner locks unrelated notes only in its temporary wallet before
-choosing inputs. Each payment spends both notes from one switch, sends half to a
-fresh account (three for Orchard, four for Ironwood) and returns the rest as
-change. Separate scans check the spend identifiers, spent and untouched notes,
+index zero. The wallet library moves old Orchard and Ironwood notes together, into
+one note. The runner locks unrelated notes only in its temporary wallet before
+choosing inputs, so that each pool gets its own switch and its own payment. Each
+payment spends the note from one switch, sends half to a fresh account (three for
+Orchard, four for Ironwood) and returns the rest as change. Separate scans check the spend identifiers, spent and untouched notes,
 and the exact amounts that the recipient and the sender hold afterwards.
 
 A node only accepts proofs made with the circuits it runs. When the devnet moves

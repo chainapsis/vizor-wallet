@@ -14,8 +14,8 @@ FLOWS = {
     "Ironwood": "Ironwood key switch",
     "Shield": "Shield the withdrawal coin",
     "Unshield": "Unshield to a new PQ transparent receiver",
-    "SpendOrchard": "Spend the Orchard switch outputs",
-    "SpendIronwood": "Spend the Ironwood switch outputs",
+    "SpendOrchard": "Spend the Orchard switch output",
+    "SpendIronwood": "Spend the Ironwood switch output",
 }
 NETWORK = {
     "network": "The requested generation is synced on the NU9 Testnet fork.",
@@ -90,17 +90,34 @@ def expected(flow):
         checks["public_amount"] = "The public output pays exactly 100,000 zatoshis."
     if flow in ("SpendOrchard", "SpendIronwood"):
         checks["private_only"] = "The Ironwood payment has no public inputs or outputs."
-    if flow in ("Unshield", "SpendOrchard", "SpendIronwood"):
+    if flow == "Unshield":
         checks.update(
             {
                 "parent_pair": "Both notes from the linked transfer were unspent before this block.",
                 "parent_value": "Their combined value funds this payment exactly.",
                 "payment_inputs": "Both notes’ distinct spend identifiers appear in this payment.",
                 "consumed": "Neither input note remains unspent after mining.",
-                "unrelated": "All unrelated Ironwood notes in the sender account remain unspent.",
             }
         )
-    if flow != "Sapling":
+    if flow in ("SpendOrchard", "SpendIronwood"):
+        checks.update(
+            {
+                "parent_note": "The key switch’s only note was unspent before this block.",
+                "parent_value": "Its value funds this payment exactly.",
+                "payment_inputs": "The note’s spend identifier appears in this payment.",
+                "consumed": "The input note does not remain unspent after mining.",
+            }
+        )
+    if flow in ("Unshield", "SpendOrchard", "SpendIronwood"):
+        checks["unrelated"] = (
+            "All unrelated Ironwood notes in the sender account remain unspent."
+        )
+    if flow in ("Orchard", "Ironwood"):
+        checks["one_output"] = (
+            "A fresh wallet scan finds exactly one Ironwood note under the new key."
+        )
+        checks["restored"] = "The recovered amount matches the expected output."
+    elif flow != "Sapling":
         checks["two_outputs"] = (
             "A fresh wallet scan finds two Ironwood notes under the intended key."
         )

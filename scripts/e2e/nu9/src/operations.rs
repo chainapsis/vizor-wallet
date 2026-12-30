@@ -12,7 +12,7 @@ use zcash_client_backend::{
     pq_transparent::{PqTransparentReceiver, export_pq_receivers},
 };
 use zcash_client_sqlite::AccountUuid;
-use zcash_protocol::{TxId, consensus::BlockHeight};
+use zcash_protocol::{ShieldedPool, TxId, consensus::BlockHeight};
 
 pub fn transparent_receiver(seed: &Seed) -> Result<PqTransparentReceiver> {
     Ok(transparent_key(seed, 0)?.receiver)
@@ -39,11 +39,26 @@ pub fn transparent_key(
     receivers.into_iter().next().context("Missing PQ receiver")
 }
 
-pub fn proposal(seed: &Seed, wallet: &Wallet, pool: Pool) -> Result<Proposal<AccountUuid>> {
+/// Move the notes of one pool. A key switch takes old Orchard and Ironwood notes together, so
+/// hide those of the other pool to give each its own receipt.
+pub fn proposal(seed: &Seed, wallet: &mut Wallet, pool: Pool) -> Result<Proposal<AccountUuid>> {
+    let (account, tip) = (wallet.account, wallet.tip);
     let request = match pool {
         Pool::Sapling => Request::SaplingWithdrawal(transparent_receiver(seed)?),
-        Pool::Orchard => Request::OrchardKeySwitch,
-        Pool::Ironwood => Request::IronwoodKeySwitch,
+        Pool::Orchard => {
+            let other = wallet
+                .db
+                .get_unspent_ironwood_notes_at_historical_height(account, tip)?;
+            wallet.hide(ShieldedPool::Ironwood, other.iter())?;
+            Request::KeySwitch
+        }
+        Pool::Ironwood => {
+            let other = wallet
+                .db
+                .get_unspent_orchard_notes_at_historical_height(account, tip)?;
+            wallet.hide(ShieldedPool::Orchard, other.iter())?;
+            Request::KeySwitch
+        }
     };
     Ok(propose(
         &wallet.db,
@@ -60,7 +75,6 @@ pub async fn create(
     wallet: &mut Wallet,
     reviewed: &ReviewedTerms,
 ) -> Result<TxId> {
-    let pool = reviewed.pool();
     let live = propose(
         &wallet.db,
         &Fork,
@@ -76,15 +90,13 @@ pub async fn create(
             && current.fee() == reviewed.fee(),
         "Inputs or amounts changed since review"
     );
-    let iw = if pool == Pool::Sapling {
-        None
-    } else {
-        Some(tree(channel.clone(), wallet, Pool::Ironwood).await?)
+    let iw = match reviewed.request() {
+        Request::SaplingWithdrawal(_) => None,
+        _ => Some(tree(channel.clone(), wallet, Pool::Ironwood).await?),
     };
-    let frozen = if pool == Pool::Ironwood {
-        None
-    } else {
-        Some(tree(channel, wallet, pool).await?)
+    let frozen = match reviewed.released() {
+        Some((pool, _)) => Some(tree(channel, wallet, pool).await?),
+        None => None,
     };
     let db = &mut wallet.db;
     let params = Fork;
