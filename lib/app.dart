@@ -58,6 +58,7 @@ import 'src/features/activity/screens/swap_activity_detail_screen.dart';
 import 'src/features/accounts/screens/accounts_screen.dart';
 import 'src/features/address_book/screens/address_book_screen.dart';
 import 'src/features/home/screens/home_screen.dart';
+import 'src/features/migration/widgets/optional_orchard_migration.dart';
 import 'src/features/migration/services/ironwood_migration_background_credential_store.dart';
 import 'src/features/donation/donation_config.dart';
 import 'src/features/donation/screens/donation_screen.dart';
@@ -1709,11 +1710,11 @@ List<RouteBase> _desktopRoutes(Ref ref) => [
   GoRoute(
     path: '/migration/immediate/keystone/sign',
     redirect: (_, state) =>
-        state.extra is rust_sync.OrchardMigrationImmediatePlan
+        OrchardSettingsEntry.signingPlan(state.extra) != null
         ? null
         : '/migration/immediate/review',
     builder: (_, state) => IronwoodMigrationKeystoneImmediateSignScreen(
-      approvedPlan: state.extra! as rust_sync.OrchardMigrationImmediatePlan,
+      approvedPlan: OrchardSettingsEntry.signingPlan(state.extra)!,
     ),
   ),
   GoRoute(

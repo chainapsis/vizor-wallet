@@ -25,6 +25,7 @@ import '../../features/home/widgets/mobile/shield/mobile_shield_backdrop.dart';
 import '../../features/keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../features/keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
 import 'external_action_guard_hold.dart';
+import '../../features/migration/widgets/optional_orchard_migration.dart';
 import '../../features/migration/models/pool_crossing.dart';
 import '../../features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
 import '../../features/migration/models/mobile_ironwood_migration_status_entry.dart';
@@ -900,13 +901,13 @@ List<RouteBase> _walletRoutes() {
     GoRoute(
       path: '/migration/immediate/keystone/sign',
       redirect: (_, state) =>
-          state.extra is rust_sync.OrchardMigrationImmediatePlan
+          OrchardSettingsEntry.signingPlan(state.extra) != null
           ? null
           : '/migration/fast/review',
       pageBuilder: (context, state) => _mobilePage(
         key: state.pageKey,
         child: MobileIronwoodMigrationKeystoneImmediateSignScreen(
-          approvedPlan: state.extra! as rust_sync.OrchardMigrationImmediatePlan,
+          approvedPlan: OrchardSettingsEntry.signingPlan(state.extra)!,
         ),
       ),
     ),

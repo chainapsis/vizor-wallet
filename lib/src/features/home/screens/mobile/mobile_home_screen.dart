@@ -983,8 +983,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
   void _openIronwoodMigration() {
     final cta = widget.ironwoodMigrationCta;
     final target = switch (cta.mode) {
-      IronwoodHomeMigrationCtaMode.start =>
-        cta.immediateOnly ? '/migration/fast/review' : '/migration/intro',
+      IronwoodHomeMigrationCtaMode.start => '/migration/intro',
       IronwoodHomeMigrationCtaMode.resume ||
       IronwoodHomeMigrationCtaMode.stopped => '/migration/private/status',
       IronwoodHomeMigrationCtaMode.hidden => null,

@@ -3952,6 +3952,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationCompleteBody => '迁移已成功完成，\n你可以像往常一样使用资金。';
 
   @override
+  String get migrationCompleteRemainder => '你可以在“设置 → 账户”中迁移剩余的 Orchard 余额。';
+
+  @override
   String migrationCompleteTitle(String amount) {
     return '你的 $amount ZEC\n已在 Ironwood 上！';
   }
@@ -4159,6 +4162,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationImmediateNoBalance => '没有可用于即时迁移的可花费 Orchard 余额。';
+
+  @override
+  String get migrationImmediateOptional => '是否迁移剩余的 Orchard 余额由你决定。';
 
   @override
   String get migrationImmediatePlanFailed => '无法计算即时迁移计划，请同步后重试。';

@@ -142,6 +142,9 @@ Widget _toolbarFor(
   IronwoodMigrationFlowStep step, {
   bool movingRest = false,
 }) {
+  final fromSettings =
+      step == IronwoodMigrationFlowStep.immediateReview &&
+      OrchardSettingsEntry.reviewAccount(context) != null;
   return AppPaneToolbar(
     leading: AppBackLink(
       label: switch (step) {
@@ -157,7 +160,9 @@ Widget _toolbarFor(
               : context.l10n.migrationBackAbout,
         IronwoodMigrationFlowStep.review => context.l10n.migrationBackOptions,
         IronwoodMigrationFlowStep.immediateReview =>
-          context.l10n.migrationBackOptions,
+          fromSettings
+              ? context.l10n.navSettings
+              : context.l10n.migrationBackOptions,
       },
       onTap: () {
         switch (step) {
@@ -178,7 +183,11 @@ Widget _toolbarFor(
           case IronwoodMigrationFlowStep.review:
             context.go('/migration/options');
           case IronwoodMigrationFlowStep.immediateReview:
-            context.go('/migration/options');
+            if (fromSettings) {
+              OrchardSettingsEntry.back(context);
+            } else {
+              context.go('/migration/options');
+            }
         }
       },
     ),

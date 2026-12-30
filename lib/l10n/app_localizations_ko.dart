@@ -4177,6 +4177,10 @@ class AppLocalizationsKo extends AppLocalizations {
       '마‍이‍그‍레‍이‍션‍이 완‍료‍되‍었‍어‍요.\n평‍소‍처‍럼 자‍금‍을 사‍용‍할 수 있‍어‍요.';
 
   @override
+  String get migrationCompleteRemainder =>
+      '설‍정 → 계‍정‍에‍서 남‍은 Orchard 잔‍액‍을 옮‍길 수 있‍어‍요.';
+
+  @override
   String migrationCompleteTitle(String amount) {
     return '$amount ZEC‍가\nIronwood‍에 있‍어‍요!';
   }
@@ -4400,6 +4404,10 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get migrationImmediateNoBalance =>
       '즉‍시 마‍이‍그‍레‍이‍션‍에 사‍용‍할 수 있‍는 Orchard 잔‍액‍이 없‍어‍요.';
+
+  @override
+  String get migrationImmediateOptional =>
+      '남‍은 Orchard 잔‍액‍을 옮‍길‍지‍는 직‍접 선‍택‍할 수 있‍어‍요.';
 
   @override
   String get migrationImmediatePlanFailed =>

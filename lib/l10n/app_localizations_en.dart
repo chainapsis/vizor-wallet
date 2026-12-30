@@ -4225,6 +4225,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Migration completed successfully and you can\nspend your funds as usual.';
 
   @override
+  String get migrationCompleteRemainder =>
+      'You can move the remaining Orchard balance in Settings → Account.';
+
+  @override
   String migrationCompleteTitle(String amount) {
     return 'Your\n$amount ZEC\nare on Ironwood!';
   }
@@ -4452,6 +4456,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get migrationImmediateNoBalance =>
       'No spendable Orchard balance is available for Immediate migration.';
+
+  @override
+  String get migrationImmediateOptional =>
+      'Moving your remaining Orchard balance is optional.';
 
   @override
   String get migrationImmediatePlanFailed =>

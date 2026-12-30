@@ -5421,6 +5421,10 @@
   "@migrationCompleteBody": {
     "description": "Body text of the migration-complete screen, split over two lines."
   },
+  "migrationCompleteRemainder": "You can move the remaining Orchard balance in Settings → Account.",
+  "@migrationCompleteRemainder": {
+    "description": "Shown after migration when a separate optional Orchard move is available in the Account section of Settings."
+  },
   "migrationCompleteTitle": "Your\n{amount} ZEC\nare on Ironwood!",
   "@migrationCompleteTitle": {
     "description": "Headline of the migration-complete screen, split over three lines; {amount} is the migrated ZEC amount.",
@@ -5696,6 +5700,10 @@
   "migrationImmediateNoBalance": "No spendable Orchard balance is available for Immediate migration.",
   "@migrationImmediateNoBalance": {
     "description": "Message shown when there is no spendable Orchard balance to move with the one-step migration."
+  },
+  "migrationImmediateOptional": "Moving your remaining Orchard balance is optional.",
+  "@migrationImmediateOptional": {
+    "description": "Additional note on the optional Immediate migration review opened from Settings."
   },
   "migrationImmediatePlanFailed": "Couldn't calculate the Immediate migration plan. Sync and try again.",
   "@migrationImmediatePlanFailed": {

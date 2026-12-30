@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:zcash_wallet/src/features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 
 import 'package:flutter/foundation.dart'
@@ -56,6 +57,7 @@ import '../../fakes/fake_app_language_notifier.dart';
 import 'package:zcash_wallet/l10n/app_localizations.dart';
 
 import '../../support/test_l10n.dart';
+import 'orchard_settings_flow.dart';
 import 'pir_endpoint_flow.dart';
 
 final _en = lookupAppLocalizations(const Locale('en'));
@@ -309,6 +311,7 @@ class _Feedback extends EnhancePirTransitionNotifier {
 }
 
 Widget _routedApp({
+  Locale locale = const Locale('en'),
   PaymentLinkCardsLoader? cardsLoader,
   List<Override> extraOverrides = const [],
 }) {
@@ -347,6 +350,12 @@ Widget _routedApp({
           ),
         ],
       ),
+      GoRoute(
+        path: '/migration/fast/review',
+        builder: (_, _) => const MobileIronwoodMigrationFlowScreen(
+          step: MobileIronwoodMigrationStep.fastReview,
+        ),
+      ),
       GoRoute(path: '/voting', builder: (_, _) => const Text('voting route')),
       GoRoute(
         path: '/accounts',
@@ -376,6 +385,8 @@ Widget _routedApp({
       ),
     ],
     child: MaterialApp.router(
+      locale: locale,
+      supportedLocales: [locale],
       localizationsDelegates: appLocalizationsDelegates,
       routerConfig: router,
       builder: (context, child) =>
@@ -402,6 +413,11 @@ class _FakeNetworkPrivacyNotifier extends NetworkPrivacyNotifier {
 }
 
 void main() {
+  runOrchardSettingsTests(
+    (overrides, locale) =>
+        _routedApp(extraOverrides: overrides, locale: locale),
+    const Size(393, 852),
+  );
   runPirEndpointTests((overrides) => _routedApp(extraOverrides: overrides));
   testWidgets(
     'hide on unlock toggles independently of current balance visibility',
