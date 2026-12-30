@@ -238,11 +238,6 @@ ActivityRowData _consolidationRow(
   final wait = evidence.wait;
   final pending = !failed && (unmined || wait != null);
   final count = tx.consolidationInputCount;
-  final hasFee =
-      !failed &&
-      !unknown &&
-      tx.feeState == rust_sync.TransactionFeeState.known &&
-      tx.fee > BigInt.zero;
   final title = failed
       ? l10n.sendConsolidateStatusFailed
       : unknown
@@ -270,16 +265,18 @@ ActivityRowData _consolidationRow(
     leadingIconName: _txIcon(tx.txKind, isPending: pending),
     leadingBackgroundColor: colors.background.neutralSubtleOpacity,
     leadingIconColor: colors.icon.regular,
-    amountText: unknown
-        ? l10n.commonPending
-        : hasFee
-        ? hideAmountIfPrivacyMode(
-            ZecAmount.fromZatoshi(tx.fee).fee.toString(),
-            privacyModeEnabled: privacyModeEnabled,
-            maskLength: _activityAmountPrivacyMaskLength,
-          )
-        : '--',
-    amountSubtitle: hasFee ? l10n.commonNetworkFee : null,
+    amountText: failed
+        ? '--'
+        : activityAmountTextForFormFactor(
+            _transactionAmountText(
+              amount: tx.displayAmount,
+              signedAmount: tx.displayAmount,
+              isFailed: failed,
+              isUnsignedAmount: true,
+              kind: tx.txKind,
+              privacyModeEnabled: privacyModeEnabled,
+            ),
+          ),
     amountColor: outgoingAmountColor(colors),
     statusText: failed
         ? l10n.commonFailed

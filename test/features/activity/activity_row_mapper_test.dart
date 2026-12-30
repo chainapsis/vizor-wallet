@@ -10,6 +10,7 @@ import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
 import 'package:zcash_wallet/src/features/activity/gift_card_activity_index.dart';
 import 'package:zcash_wallet/src/features/activity/models/activity_row_data.dart';
 import 'package:zcash_wallet/src/features/activity/transaction_completeness.dart';
+import 'package:zcash_wallet/src/features/activity/widgets/activity_feed.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
 import '../../fixtures/private_shielding_activity.dart';
@@ -579,7 +580,7 @@ void main() {
   });
 
   testWidgets(
-    'consolidation shows the network fee without treating the merged funds as a payment',
+    'consolidation shows the unsigned output and time unless expired',
     (tester) async {
       for (final (mined, expired, title) in [
         (true, false, 'Notes consolidated'),
@@ -596,8 +597,11 @@ void main() {
           ),
         );
         expect(row.title, title);
-        expect(row.amountText, expired ? '--' : '0.00016 ZEC');
-        expect(row.amountSubtitle, expired ? null : 'Network fee');
+        expect(row.amountText, expired ? '--' : '120 ZEC');
+        expect(row.amountSubtitle, isNull);
+        expect(row.statusIsRoutine, !expired);
+        if (expired) expect(row.statusText, 'Failed');
+        expect(row.timestampText, isNotEmpty);
         expect(
           row.subtitle,
           expired
@@ -615,13 +619,12 @@ void main() {
   );
 
   testWidgets(
-    'consolidation distinguishes a change wait from missing or ambiguous fee evidence',
+    'consolidation keeps the output amount while waiting or submission is unknown',
     (tester) async {
       final tx = _transaction(txKind: 'consolidation', fee: BigInt.from(16000));
-      final hidden = await mapRow(
+      final waiting = await mapRow(
         tester,
         tx,
-        hidden: true,
         consolidation: const ConsolidationActivity(
           wait: (
             confirmations: 1,
@@ -630,11 +633,13 @@ void main() {
           ),
         ),
       );
-      expect(hidden.subtitle, '1 of 2 confirmations');
-      expect(hidden.title, _pendingTitle('Consolidating notes'));
-      expect(hidden.amountText, isNot(contains('0.00016')));
+      expect(waiting.subtitle, '1 of 2 confirmations');
+      expect(waiting.title, _pendingTitle('Consolidating notes'));
+      expect(waiting.amountText, '120 ZEC');
+      expect(waiting.amountSubtitle, isNull);
+      expect(waiting.statusIsRoutine, isTrue);
       final noFee = await mapRow(tester, _transaction(txKind: 'consolidation'));
-      expect(noFee.amountText, '--');
+      expect(noFee.amountText, '120 ZEC');
       expect(noFee.amountSubtitle, isNull);
       final uncertain = await mapRow(
         tester,
@@ -647,7 +652,40 @@ void main() {
       );
       expect(uncertain.title, 'Submission unknown');
       expect(uncertain.subtitle, 'Check status before retrying');
-      expect(uncertain.amountText, 'Pending');
+      expect(uncertain.amountText, '120 ZEC');
+      expect(uncertain.amountSubtitle, isNull);
+      expect(uncertain.statusIsRoutine, isTrue);
+    },
+  );
+
+  testWidgets(
+    'consolidation keeps the timestamp and masks the amount in text and semantics',
+    (tester) async {
+      final tx = _transaction(
+        txKind: 'consolidation',
+        displayAmount: BigInt.from(105000000),
+        fee: BigInt.from(80000),
+      );
+      for (final hidden in [false, true]) {
+        final row = await mapRow(tester, tx, hidden: hidden);
+        await tester.pumpWidget(
+          AppTheme(
+            data: AppThemeData.light,
+            child: LocalizedTestScope(
+              child: Center(child: ActivityFeedRow(row: row)),
+            ),
+          ),
+        );
+        expect(find.text(row.timestampText), findsOneWidget);
+        expect(find.text('1.05 ZEC'), hidden ? findsNothing : findsOneWidget);
+        expect(
+          find.bySemanticsLabel(RegExp(r'1\.05 ZEC')),
+          hidden ? findsNothing : findsWidgets,
+        );
+        expect(find.text('0.0008 ZEC'), findsNothing);
+        expect(find.text('Network fee'), findsNothing);
+        if (hidden) expect(find.text('••• ZEC'), findsOneWidget);
+      }
     },
   );
 
