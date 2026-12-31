@@ -48,6 +48,7 @@ final hybridReceiveAddressProvider = FutureProvider.autoDispose
         dbPath: await getWalletDbPath(),
         network: 'test',
         accountUuid: account,
+        requestDiscoveryTags: false,
       );
     });
 
