@@ -6107,6 +6107,7 @@ fn wire__crate__api__wallet__get_hybrid_receive_address_impl(
             let api_db_path = <String>::sse_decode(&mut deserializer);
             let api_network = <String>::sse_decode(&mut deserializer);
             let api_account_uuid = <String>::sse_decode(&mut deserializer);
+            let api_request_discovery_tags = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -6114,6 +6115,7 @@ fn wire__crate__api__wallet__get_hybrid_receive_address_impl(
                         api_db_path,
                         api_network,
                         api_account_uuid,
+                        api_request_discovery_tags,
                     )?;
                     Ok(output_ok)
                 })())

@@ -71,12 +71,12 @@ fn hybrid_receive_address_uses_the_active_accounts_switched_key_only_on_nu9() {
             .unwrap();
     };
     set_tip(height - 2);
-    assert!(hybrid_receive_address(&path, network, id)
+    assert!(hybrid_receive_address(&path, network, id, false)
         .unwrap()
         .is_none());
     set_tip(height);
     let standard = keys::get_address_from_db(&path, network, Some(&uuid)).unwrap();
-    let address = hybrid_receive_address(&path, network, id).unwrap().unwrap();
+    let address = hybrid_receive_address(&path, network, id, false).unwrap().unwrap();
     let key = SpendingKeys::from_seed(&network, seed.expose_secret(), zip32::AccountId::ZERO)
         .unwrap()
         .payment_viewing_key()
@@ -87,7 +87,17 @@ fn hybrid_receive_address_uses_the_active_accounts_switched_key_only_on_nu9() {
             .receiver_at(0u32, zip32::Scope::External)
             .encode(network.network_type())
     );
-    assert!(Address::parse(network.network_type(), &address).is_some());
+    let scanning = Address::parse(network.network_type(), &address).unwrap();
+    assert!(!scanning.pir_discovery());
+    // Asking for a tag changes nothing else, so payments to either address reach this account.
+    let tagged = hybrid_receive_address(&path, network, id, true)
+        .unwrap()
+        .unwrap();
+    assert_ne!(tagged, address);
+    assert!(check_recipient(network, &tagged).unwrap().is_some());
+    let tagged = Address::parse(network.network_type(), &tagged).unwrap();
+    assert!(tagged.pir_discovery());
+    assert_eq!(tagged.with_pir_discovery(false), scanning);
     assert_ne!(standard, address);
     assert!(check_recipient(network, &standard).unwrap().is_none());
     assert!(check_recipient(network, &address).unwrap().is_some());
@@ -115,7 +125,7 @@ fn hybrid_receive_address_uses_the_active_accounts_switched_key_only_on_nu9() {
         keys::get_address_from_db(&path, network, Some(&uuid)).unwrap(),
         standard
     );
-    assert!(hybrid_receive_address(&path, WalletNetwork::Main, id)
+    assert!(hybrid_receive_address(&path, WalletNetwork::Main, id, false)
         .unwrap()
         .is_none());
 }
