@@ -332,65 +332,64 @@ point for this optional flow. A key switch will still be necessary after NU9.
 The wallet checks the current branch reported by the selected server against
 the scanned tip and suppresses the card near the next upgrade. A local preview
 excludes dust and waits for pending change and migrations. A hardware account's
-unmovable Sapling balance alone does not block this offer. Preview and execution
-exclude one-time swap payout and refund keys until NU9 defines their handling.
+unmovable Sapling balance alone does not block this offer. For NU9 preparation,
+Vizor excludes one-time IVK notes (including swap payouts and refunds) from
+both preview and execution.
 Ordinary Send, including its own consolidation, is unchanged. No note
 identifiers, values or counts are sent to a server to decide whether to show
 the card. Simultaneous upgrade checks share an in-flight public query.
 A matching report of active NU9 suppresses further preparation polling for
 that server while Home is watching, unless the tip rewinds below activation.
 
-The estimate in `rust/src/wallet/sync/consolidation/nu9_preparation.rs` uses
-groups of ten notes, up to two groups per pool and three in total per switch,
-with at least one Ironwood group. These counts choose a candidate plan.
-For example, with a 16-input cap, 21 Ironwood notes can become 10
-in one transaction. For 26 notes the initial target is 20 because reaching
-10 would require a second transaction. The planner leaves at least one
-eligible note untouched in each affected pool and caps a review at 32
-transactions.
+The planner in `rust/src/wallet/sync/consolidation/nu9_preparation.rs` models
+[separate key switches](https://github.com/zakura-core/wallet-libraries/pull/703)
+for Orchard and Ironwood. Each switch takes up to two groups of ten notes
+from one pool. These are planning assumptions for NU9. Today's NU8
+consolidation transactions take up to 15 Orchard or 16 Ironwood inputs.
 
-Before offering that plan, `nu9_preparation/estimate.rs` simulates switching
-the old notes largest first, then repeats with the untouched notes and the
-actual NU8 change outputs after fees. It follows the experimental
-[SDK selector](https://github.com/zakura-core/wallet-libraries/blob/19400dc20be91dd82c834e8696084740f43d027d/librustzcash/zcash_client_backend/src/pq_shielded.rs#L378-L417)
-and [Regtest weights](https://github.com/zakura-core/common/blob/58530c030c9015c6c52200d1ded110993e3af246/crates/zcash_primitives/src/transaction/v7/pq_shielded/fees.rs#L71-L102).
-The SDK model uses 400 zatoshis per logical action. A separate conservative
-model budgets a fixed 0.003, 0.005 or 0.007 ZEC per switch for one, two or
-three proofs respectively, counting each Ironwood JoinSplit and each Orchard
-proof. An Orchard-only switch includes one Ironwood JoinSplit for its output.
+The initial target minimizes the sum of the two pools' switch counts, then
+the number of consolidation transactions, then proof count and input costs.
+It reserves an original note in each affected pool and caps a review at 32
+transactions. With 19 Orchard and 31 Ironwood notes, the initial target is
+19 and 20. Consolidating Orchard would still leave one Orchard switch.
 
-For each fee model we check both mixed switches and the
-[proposed separate switches](https://github.com/zakura-core/wallet-libraries/pull/703).
-In the latter case each pool pays its own fees. For all four comparisons,
-at least one switch must remain possible, the switch count must decrease,
-and the net value switched must not decrease. With well-funded notes,
-reducing 11 Ironwood and 11 Orchard notes to 10 and 11 saves a mixed
-switch but still needs two separate switches, so Home skips the offer.
+Before offering the plan, `nu9_preparation/estimate.rs` simulates switching
+each pool's old notes largest first, then repeats with the untouched notes
+and actual NU8 outputs after fees. The first Ironwood JoinSplit must cover
+the entire switch fee. An Orchard switch has an Ironwood output JoinSplit
+funded by the Orchard withdrawal. Both Orchard groups may contribute to the
+fee. Neither pool can use the other's balance.
 
-If the preferred plan fails, Home tries other pool splits and batch sizes
-starting at one transaction and stopping at the preferred transaction count.
-For a given count it prefers fewer inputs, then lower fees. It reuses each
-pool's estimates across candidates and checks the selected plan again with
-the actual inputs and outputs. All four checks still apply. Group counts
-alone cannot rule out a saving when fees affect which notes can switch.
-For example, with 26 Ironwood notes of 31,000 zatoshis
-each, combining seven leaves the first ten notes short of the fixed fee.
-Combining eight leaves 19 notes and passes all four checks.
+The [SDK Regtest weights](https://github.com/zakura-core/common/blob/58530c030c9015c6c52200d1ded110993e3af246/crates/zcash_primitives/src/transaction/v7/pq_shielded/fees.rs#L71-L102)
+use 400 zatoshis per logical action. A conservative model budgets 0.003,
+0.005 or 0.007 ZEC per switch for one, two or three proofs respectively,
+counting the Ironwood output JoinSplit on an Orchard switch. Under both
+fee models, **each pool being consolidated** must independently retain a
+positive switch count, reduce that count and preserve or increase its net
+switched value. Savings in one pool cannot justify spending in the other.
 
-Once a plan passes, the wallet considers up to three more inputs across
-both pools without adding transactions. It ranks candidates by the total
-projected switch count across every split of one to three new notes between
-Orchard and Ironwood, weighting mixed and separate switches equally. Ties
-favor fewer inputs. For example, combining ten of 26 Ironwood notes leaves
-17, so three more Ironwood notes still fit in one switch by count. This applies
-to the 19-note fallback above, which needs only two more inputs.
+If the initial plan fails, the wallet keeps any valid side and searches
+the other pool in order of increasing input count, reusing full batches.
+It checks actual amounts even for reductions that leave the same number of
+groups. For example, with 26 Ironwood notes of 31,000 zatoshis each, combining
+seven leaves the first group short of the fixed fee. Combining eight leaves
+19 notes and passes both checks. The wallet combines eligible plans if they
+fit the original transaction budget. Otherwise it prefers fewer transactions,
+then fewer inputs and lower fees. It rechecks the resulting plan with the
+actual notes and outputs.
 
-All four checks still apply. Compared with the original plan, no projection
-may add a switch or lose more value than the additional NU8 fees. For
-Keystone, the expanded plan must also fit the estimated budget for one QR
-signing round. If no candidate improves the count estimates within these
-limits, the original plan stands. Signing uses only the reviewed plan and
-never searches for a replacement.
+The wallet may include up to three extra inputs **in total** in the selected
+pools' final batches. It ranks candidates by the sum of independent switch
+counts over every split of one to three future notes between the pools. Ties
+favor fewer extra inputs. In the 19 and 31 example, reducing Ironwood to 17
+leaves room for three more Ironwood notes. Orchard stays untouched.
+
+Both fee checks still apply. Compared with the original plan, each pool
+must avoid adding a switch and may lose at most its own additional NU8
+fees. No extra consolidation transaction is allowed. For Keystone, the
+expanded plan must also fit one estimated QR signing round. If no candidate
+improves the count estimates within these limits, the original plan stands.
+Signing uses only the reviewed plan and never searches for a replacement.
 
 Small tails may remain unswitched. The review shows only the actual NU8
 consolidation fees. Revisit the estimates, selection, one-time keys and

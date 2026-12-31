@@ -3120,7 +3120,7 @@ mod tests {
                 (0, 35, 20, 1, 0),
                 (0, 50, 20, 2, 0),
                 (26, 0, 17, 1, 1),
-                // Share three inputs across both batches (10 + 20 -> 9 + 18).
+                // Only Ironwood needs room for three more notes (10 + 20 -> 10 + 17).
                 (21, 26, 27, 2, 1),
                 // The conservative QR estimate permits only two extra inputs here.
                 (39, 0, 18, 2, 2),
@@ -3190,36 +3190,29 @@ mod tests {
         }
 
         #[test]
-        fn nu9_fallback_uses_values_before_limits_and_prefers_fewer_transactions() {
+        fn nu9_only_includes_pools_with_their_own_savings() {
+            use ShieldedPool::{Ironwood, Orchard};
             let network = activate_nu8();
-            // The rounded two-pool target fails. With 12 Orchard notes a
-            // single batch of six Ironwood inputs works. With 14, the first
-            // valid two-batch target needs 16 + 2 inputs. Both can extend
-            // their last batch by three without touching any Orchard notes.
-            for (orchard, ironwood, expected_inputs) in [
-                (vec![45_000; 12], 51_000, vec![9]),
-                (vec![50_000; 14], 150_000, vec![16, 5]),
+            // The first two used to require different reductions to fit mixed switches.
+            // A pool with 6k notes cannot fund even one switch in these examples.
+            for (o, i, pool, inputs, fee) in [
+                (vec![45_000; 12], vec![51_000; 26], Ironwood, 10, 10_000),
+                (vec![50_000; 14], vec![150_000; 26], Ironwood, 10, 10_000),
+                (vec![6_000; 21], vec![600_000; 26], Ironwood, 10, 10_000),
+                (vec![600_000; 21], vec![6_000; 26], Orchard, 12, 13_000),
+                (vec![600_000; 19], vec![600_000; 31], Ironwood, 15, 15_000),
+                (vec![400_000; 10], vec![400_000; 21], Ironwood, 12, 12_000),
             ] {
-                let (_dir, path, account, _, _) = seed_regtest_wallet(
-                    &orchard,
-                    &[ironwood; 26],
-                    Some(HardwareSignerKind::Ledger),
-                );
+                let (_dir, path, account, _, _) =
+                    seed_regtest_wallet(&o, &i, Some(HardwareSignerKind::Ledger));
                 let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
                     .unwrap()
-                    .expect("a verified Ironwood-only alternative exists");
-                let inputs = expected_inputs.iter().sum::<u32>();
-                assert_eq!(tokens.len(), expected_inputs.len());
-                assert_eq!(status.batches_needed_count, tokens.len() as u32);
+                    .expect("one eligible pool");
+                assert_eq!(tokens.len(), 1);
+                assert_eq!(status.batches_needed_count, 1);
                 assert_eq!(status.notes_to_consolidate_count, inputs);
-                assert_eq!(
-                    status.estimated_total_fee_zatoshi,
-                    u64::from(inputs) * 1_000
-                );
-                assert_eq!(
-                    status.target_notes_max,
-                    orchard.len() as u32 + 26 - inputs + tokens.len() as u32
-                );
+                assert_eq!(status.estimated_total_fee_zatoshi, fee);
+                assert_eq!(status.target_notes_max, (o.len() + i.len()) as u32 + 1 - inputs);
                 let db = open_wallet_db_for_read(&path, network).unwrap();
                 let id = parse_account_uuid(&account).unwrap();
                 let mut notes =
@@ -3235,12 +3228,49 @@ mod tests {
                     &tokens,
                 )
                 .unwrap();
-                assert_eq!(approved.len(), expected_inputs.len());
-                for (batch, expected) in approved.iter().zip(expected_inputs) {
-                    assert_eq!(batch.pool, ShieldedPool::Ironwood);
-                    assert_eq!(batch.plan.input_indices.len(), expected as usize);
-                }
+                assert_eq!(approved.len(), 1);
+                assert_eq!(approved[0].pool, pool);
+                assert_eq!(approved[0].plan.input_indices.len(), inputs as usize);
+                assert_eq!(approved[0].plan.fee_zatoshi, fee);
             }
+        }
+
+        #[test]
+        fn nu9_combines_a_valid_orchard_plan_with_an_ironwood_fallback() {
+            let network = activate_nu8();
+            // Ironwood needs eight inputs to fund its fixed fee and two more
+            // for headroom. Its fallback must keep Orchard's 21 -> 10 plan.
+            let (_dir, path, account, _, _) = seed_regtest_wallet(
+                &[600_000; 21],
+                &[31_000; 26],
+                Some(HardwareSignerKind::Ledger),
+            );
+            let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
+                .unwrap()
+                .unwrap();
+            assert_eq!(status.target_notes_max, 10 + 17);
+            assert_eq!(status.estimated_total_fee_zatoshi, 13_000 + 10_000);
+            assert_eq!(tokens.len(), 2);
+            let db = open_wallet_db_for_read(&path, network).unwrap();
+            let id = parse_account_uuid(&account).unwrap();
+            let mut notes =
+                query_authoritative_consolidation_notes(&db, &path, network, id).unwrap();
+            let approved = nu9_preparation::approved_batches(
+                &db,
+                &path,
+                network,
+                id,
+                &mut notes,
+                0,
+                Some(status.target_notes_max),
+                &tokens,
+            )
+            .unwrap();
+            assert_eq!(approved.len(), 2);
+            assert_eq!(approved[0].pool, ShieldedPool::Ironwood);
+            assert_eq!(approved[0].plan.input_indices.len(), 10);
+            assert_eq!(approved[1].pool, ShieldedPool::Orchard);
+            assert_eq!(approved[1].plan.input_indices.len(), 12);
         }
 
         #[test]
@@ -3423,8 +3453,7 @@ mod tests {
         #[test]
         fn software_excludes_dust_and_suppresses_pending_internal_change() {
             let network = activate_nu8();
-            // Two extra Ironwood inputs protect against growth in both pools. The 10
-            // Orchard notes stay untouched, even with separate switches.
+            // Both pools end at ten notes, so neither needs more headroom.
             let mut values = vec![400_000; 21];
             values.extend([999, 1_000]);
             let (_dir, path, account, seed, _) = seed_regtest_wallet(&[400_000; 10], &values, None);
@@ -3432,7 +3461,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
             assert_eq!(status.spendable_note_count, 31);
-            assert_eq!(status.target_notes_max, 18);
+            assert_eq!(status.target_notes_max, 20);
             let (_, built) = create_and_store_consolidation_tx(
                 &path,
                 network,
@@ -3446,7 +3475,7 @@ mod tests {
             .unwrap();
             assert_eq!(
                 (built.pool, built.inputs_count, built.fee_zatoshi),
-                (ShieldedPool::Ironwood, 14, 14_000)
+                (ShieldedPool::Ironwood, 12, 12_000)
             );
             let db = open_wallet_db_for_read(&path, network).unwrap();
             let id = parse_account_uuid(&account).unwrap();
