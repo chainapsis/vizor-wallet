@@ -194,6 +194,10 @@ impl AccountExport {
         self.pq_keys.as_ref().map(AccountPqKeys::public_keys)
     }
 
+    pub(crate) fn has_shielded_keys(&self) -> bool {
+        self.shielded_pq_keys.is_some()
+    }
+
     /// Wallet-library profile, in the same order as ViewingKeys::to_bytes.
     pub(crate) fn shielded_viewing_keys(&self) -> Result<Option<ViewingKeys>, Error> {
         let Some(keys) = &self.shielded_pq_keys else {

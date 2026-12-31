@@ -1,25 +1,29 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
-import 'package:zcash_wallet/src/features/migration/providers/note_recovery_provider.dart';
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
+import 'package:zcash_wallet/src/features/migration/providers/note_recovery_provider.dart';
 import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart'
     show SendReviewScreen;
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/features/send/widgets/sapling_params_prompt.dart';
 import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
+import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
 import 'package:zcash_wallet/src/rust/api/sync.dart'
     show ApiKeystoneSigningTime;
 import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
+import 'package:zcash_wallet/src/rust/wallet/vault/qr_transport.dart';
 
 import '../../support/app_test_fonts.dart';
 import '../../support/pool_migration_harness.dart';
+import '../../support/test_l10n.dart';
 import '../../support/widget_test_viewport.dart';
 
 const _crossing = poolMigrationTestCrossing;
@@ -55,8 +59,40 @@ PoolMigrationPlan _planLeaving(int public, {bool recover = false}) =>
       ],
     );
 
+class _RecoveryApi extends PoolMigrationRustApi {
+  FutureOr<bool> Function()? confirm;
+  bool? allowed;
+
+  @override
+  Future<void> crateApiPoolMigrationSetIronwoodRecoveryPrompt({
+    required BigInt proposalId,
+    required String sendFlowId,
+    required FutureOr<bool> Function() confirmPublic,
+  }) async {
+    expect((proposalId, sendFlowId), (BigInt.one, 'flow-1'));
+    confirm = confirmPublic;
+  }
+
+  @override
+  Future<VaultPayment> crateApiVaultSendPrepareVaultPayment({
+    required String dbPath,
+    required String lightwalletdUrl,
+    required String network,
+    required String accountUuid,
+    required BigInt proposalId,
+    required String sendFlowId,
+    required VaultRequestQrProfile qrProfile,
+    String? depositIntentId,
+  }) async {
+    expect((network, accountUuid), ('test', 'account'));
+    expect((proposalId, sendFlowId), (BigInt.one, 'flow-1'));
+    allowed = await confirm!();
+    throw StateError('Recovery unavailable');
+  }
+}
+
 void main() {
-  final rust = PoolMigrationRustApi();
+  final rust = _RecoveryApi();
   late PoolMigrationHarness harness;
 
   setUpAll(() async {
@@ -82,6 +118,81 @@ void main() {
 
   final next = find.byKey(const ValueKey('pool_migration_continue'));
   final confirm = find.byKey(const ValueKey('pool_migration_confirm'));
+
+  testWidgets('review passes the signed Vault payment to broadcast', (
+    tester,
+  ) async {
+    const crossing = PoolCrossing.ironwoodToNewKeys;
+    final payment = _Payment();
+    harness =
+        PoolMigrationHarness(
+            crossing: crossing,
+            intro: const PoolMigrationIntroScreen(crossing: crossing),
+            review: (broadcast) => PoolMigrationReviewScreen(
+              crossing: crossing,
+              broadcast: broadcast,
+            ),
+          )
+          ..nu9 = true
+          ..plan = poolMigrationTestPlan([300004000], crossing: crossing)
+          ..vaultSigner =
+              (
+                ref, {
+                required accountUuid,
+                required open,
+                valid,
+                guidance,
+              }) async {
+                expect(accountUuid, 'account');
+                expect(valid!(), isTrue);
+                return payment;
+              }
+          ..outcomes = [
+            PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+          ];
+    rust.harness = harness;
+    await pump(tester, location: crossing.reviewRoute);
+    await tester.tap(confirm);
+    await harness.settleVault(tester, () => harness.broadcasts.isNotEmpty);
+    final signed = harness.broadcasts.single as VaultSignedReview;
+    expect(signed.payment, same(payment));
+    expect(signed.needsSaplingParams, isFalse);
+  });
+
+  testWidgets(
+    'declining public recovery while opening Vault returns to review',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      const crossing = PoolCrossing.ironwoodToNewKeys;
+      harness =
+          PoolMigrationHarness(
+              crossing: crossing,
+              intro: const PoolMigrationIntroScreen(crossing: crossing),
+              review: (broadcast) => PoolMigrationReviewScreen(
+                crossing: crossing,
+                broadcast: broadcast,
+              ),
+            )
+            ..nu9 = true
+            ..plan = poolMigrationTestPlan([300004000], crossing: crossing)
+            ..vaultSigner = signWithVault
+            ..installParams();
+      rust.harness = harness;
+      await pump(tester, location: crossing.reviewRoute);
+      await tester.tap(confirm);
+      final prompt = find.text(testL10n.keySwitchPublicRecoveryTitle);
+      await harness.settleVault(tester, () => prompt.evaluate().isNotEmpty);
+      expect(prompt, findsOneWidget);
+      await tester.tap(find.text(testL10n.commonCancel).last);
+      await harness.settleVault(tester, () => harness.discarded.isNotEmpty);
+      expect(rust.allowed, isFalse);
+      expect(harness.discarded, [BigInt.one]);
+      expect(harness.broadcasts, isEmpty);
+      expect(find.byType(VaultSigningPage), findsNothing);
+      expect(harness.location, crossing.reviewRoute);
+      expect(confirm.hitTestable(), findsOneWidget);
+    },
+  );
 
   testWidgets('waiting for paths refreshes review without proposing a spend', (
     tester,

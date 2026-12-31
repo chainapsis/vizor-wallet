@@ -24,6 +24,7 @@ import '../shared/onboarding_flow_args.dart';
 import 'vault_account_scan_controller.dart';
 import 'vault_desktop_widgets.dart';
 import 'vault_account_scan_screen.dart';
+import 'vault_new_keys_provider.dart';
 
 /// The vault whose account QR was scanned, and what connecting it allows. For an
 /// existing account, confirm the keys to update from the QR.
@@ -71,6 +72,12 @@ class _VaultAccountConfirmationScreenState
       );
       await ref.read(vaultExistingAccountOpenProvider)(account);
       if (!mounted) return;
+      ref.invalidate(vaultShieldedKeysMissingProvider(account));
+      if (args.fromHome) {
+        ref.invalidate(bonsaiReceiveAddressProvider(account));
+        context.go('/home');
+        return;
+      }
       if (args.shieldedOnly) {
         context.go('/receive');
         return;
@@ -97,7 +104,7 @@ class _VaultAccountConfirmationScreenState
     final adding = args.addQuantumSafeTo != null;
     final available = ref.watch(vaultQuantumSafeAvailableProvider);
     final quantumSafe = !args.shieldedOnly && args.draft.quantumSafeKeys > 0;
-    final updatingShielded = adding && args.shieldedOnly;
+    final updatingShielded = adding && (args.shieldedOnly || args.fromHome);
     final addingPublic = adding && quantumSafe;
     final (title, actionLabel, hint) = switch ((
       updatingShielded,
@@ -199,7 +206,9 @@ class _VaultAccountConfirmationScreenState
       overlay: const VaultDesktopBrandOverlay(),
       backTarget: OnboardingBackTarget.route(
         label: l10n.vaultScanAccountQR,
-        routePath: adding
+        routePath: args.fromHome
+            ? kVaultHomeScanLocation
+            : adding
             ? kVaultQuantumSafeScanLocation
             : desktopImportLocation(context, '/onboarding/vault/scan'),
       ),
@@ -259,7 +268,7 @@ class _Connected extends StatelessWidget {
                       emphasized: true,
                       isShielded: !quantumSafe,
                       isQuantumSafe: quantumSafe,
-                      label: updatingShielded
+                      label: updatingShielded && !quantumSafe
                           ? l10n.vaultShieldedKeysLabel
                           : quantumSafe
                           ? l10n.vaultQuantumSafeLabel
@@ -307,7 +316,8 @@ class _Connected extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (!adding || !quantumSafe) pool(quantumSafe: false),
+              if (!adding || !quantumSafe || updatingShielded)
+                pool(quantumSafe: false),
               if (quantumSafe) pool(quantumSafe: true),
             ],
           ),

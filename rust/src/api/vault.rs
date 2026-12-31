@@ -22,6 +22,7 @@ pub struct VaultAccountExport {
     pub display_name: Option<String>,
     /// How many Quantum-Safe keys the QR carries that this build will use.
     pub quantum_safe_keys: u32,
+    pub has_shielded_keys: bool,
 }
 
 fn account_to_api(account: vault::AccountExport) -> Result<VaultAccountExport, vault::Error> {
@@ -34,6 +35,7 @@ fn account_to_api(account: vault::AccountExport) -> Result<VaultAccountExport, v
         seed_fingerprint: account.seed_fingerprint().to_vec(),
         account_commitment: account.commitment().to_vec(),
         display_name: account.display_name().map(str::to_owned),
+        has_shielded_keys: account.network() == WalletNetwork::Test && account.has_shielded_keys(),
         quantum_safe_keys: keys::vault_quantum_safe_keys(&account, account.network())
             .map_or(0, |keys| keys.len() as u32),
     })
@@ -247,6 +249,16 @@ fn admitted(
     Ok((network, account))
 }
 
+/// Whether this Testnet Vault account needs another export with shielded keys.
+pub fn vault_new_keys_missing(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+) -> Result<bool, String> {
+    let network = super::sync::parse_network_and_migrate(&db_path, &network)?;
+    crate::wallet::sync::key_switch::vault_new_keys_missing(&db_path, network, &account_uuid)
+}
+
 pub fn vault_account_identity_matches(
     db_path: String,
     wallet_network: String,
@@ -353,9 +365,11 @@ mod tests {
         let result = account_scan_result(sessions.receive(owner, &frame, now));
         assert_eq!(result.status, "complete");
         let scanned = result.account.unwrap();
+        assert!(scanned.has_shielded_keys);
         assert!(scanned.canonical_bytes == *bytes);
         let validated =
             validate_vault_account_export(scanned.canonical_bytes, "test".into()).unwrap();
+        assert!(validated.has_shielded_keys);
         assert!(validated.canonical_bytes == *bytes);
     }
 

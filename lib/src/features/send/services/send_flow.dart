@@ -1995,7 +1995,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                 inlinePicker: true,
               );
         }
-        await _registerRecoveryPrompt(
+        await registerIronwoodRecoveryPrompt(
           ref,
           proposalId: args.proposalId,
           sendFlowId: args.sendFlowId,
@@ -2348,7 +2348,7 @@ class PublicRecoveryCancelled implements Exception {
 
 /// Only Rust knows whether this proposal needs the Ironwood tree. It retains the
 /// callback only then and invokes it only when PIR is unavailable.
-Future<void> _registerRecoveryPrompt(
+Future<void> registerIronwoodRecoveryPrompt(
   WidgetRef ref, {
   required BigInt proposalId,
   required String sendFlowId,
@@ -2393,7 +2393,7 @@ Future<Uint8List?> prepareKeystoneSignRequest(
   required String lightwalletdUrl,
 }) async {
   var declined = false;
-  await _registerRecoveryPrompt(
+  await registerIronwoodRecoveryPrompt(
     ref,
     proposalId: proposalId,
     sendFlowId: sendFlowId,

@@ -541,5 +541,6 @@ fn external_stale() {
 }
 
 mod dynamic;
+mod nu9;
 mod parity;
 mod verify;

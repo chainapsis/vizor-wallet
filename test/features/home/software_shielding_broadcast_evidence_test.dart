@@ -122,7 +122,7 @@ void main() {
         String? guidance,
       }) {
         signings++;
-        return open(VaultRequestQrProfile.desktop);
+        return open(VaultRequestQrProfile.desktop, ref);
       }
 
       final sync = FakeSyncNotifier(
@@ -185,7 +185,7 @@ void main() {
       required VaultPaymentOpener open,
       bool Function()? valid,
       String? guidance,
-    }) => open(VaultRequestQrProfile.desktop);
+    }) => open(VaultRequestQrProfile.desktop, ref);
 
     late WidgetRef widgetRef;
     await tester.pumpWidget(

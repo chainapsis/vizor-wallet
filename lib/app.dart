@@ -1322,6 +1322,7 @@ List<RouteBase> appDesktopOnboardingRoutes(Ref ref) => [
     builder: (context, state, child) => VaultOnboardingShell(
       location: state.matchedLocation,
       showPasswordStep: !ref.read(appSecurityProvider).isPasswordConfigured,
+      updatingKeys: state.uri.queryParameters['entry'] == 'home',
       addingQuantumSafe: state.uri.queryParameters['entry'] == 'receive',
       child: child,
     ),

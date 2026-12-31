@@ -554,10 +554,16 @@ class RustPaymentLinkHardwareSigningService
 
   @override
   VaultPaymentOpener vaultOpener(PaymentLinkHardwarePcztDraft draft) =>
-      (profile) async {
-        final endpoint = _ref.read(rpcEndpointFailoverProvider).current;
+      (profile, _) async {
+        final dbPath = await getWalletDbPath();
+        final endpoint = await _ref
+            .read(rpcEndpointFailoverProvider.notifier)
+            .ensureReady();
+        if (endpoint.networkName != draft.link.network) {
+          throw StateError('Vault funding network changed');
+        }
         final payment = await prepareVaultPayment(
-          dbPath: await getWalletDbPath(),
+          dbPath: dbPath,
           lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
           network: endpoint.networkName,
           accountUuid: draft.sourceAccountUuid!,

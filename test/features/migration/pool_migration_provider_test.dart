@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -13,6 +15,7 @@ import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
 import 'package:zcash_wallet/src/features/migration/widgets/pool_migration_home_cta.dart';
+import 'package:zcash_wallet/src/features/onboarding/vault/vault_new_keys_provider.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
@@ -33,6 +36,7 @@ void main() {
   late FakeSyncNotifier sync;
   late ProviderContainer container;
   var keysMissing = false;
+  var vaultMissing = false;
 
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
@@ -50,6 +54,7 @@ void main() {
     SyncState state, {
     String account = _software,
     bool listen = true,
+    Future<bool>? vaultLookup,
   }) async {
     container = ProviderContainer(
       overrides: [
@@ -57,6 +62,9 @@ void main() {
         accountProvider.overrideWith(_Accounts.new),
         syncProvider.overrideWith(() => sync = FakeSyncNotifier(state)),
         poolMigrationServiceProvider.overrideWithValue(service),
+        vaultShieldedKeysMissingProvider.overrideWith(
+          (_, _) => vaultLookup ?? Future.value(vaultMissing),
+        ),
         keystoneNewKeysLookupProvider.overrideWith((_, _) async => keysMissing),
         poolPauseProvider.overrideWith2(
           (crossing) => PoolPauseNotifier(
@@ -414,6 +422,86 @@ void main() {
     expect(missing(), isFalse);
   });
 
+  test('Vault asks for shielded keys at NU9 until rescan', () async {
+    await launch(_state(account: _vault), account: _vault);
+    vaultMissing = true;
+    bool? missing() => container.read(vaultNewKeysMissingProvider);
+    container.listen(vaultNewKeysMissingProvider, (_, _) {});
+    await settle();
+    expect(missing(), isFalse);
+    sync.emit(
+      _state(
+        account: _vault,
+        oldKeys: rust_sync.OldKeysBalance(
+          spendable: BigInt.one,
+          pending: BigInt.zero,
+          switched: false,
+        ),
+      ),
+    );
+    await settle();
+    expect(missing(), isTrue);
+    vaultMissing = false;
+    container.invalidate(vaultShieldedKeysMissingProvider(_vault));
+    await settle();
+    expect(missing(), isFalse);
+  });
+
+  testWidgets('Home keeps the old-keys move after a Vault lookup error', (
+    tester,
+  ) async {
+    final lookup = Completer<bool>();
+    const crossing = PoolCrossing.ironwoodToNewKeys;
+    await tester.runAsync(
+      () => launch(
+        _state(
+          account: _vault,
+          oldKeys: rust_sync.OldKeysBalance(
+            spendable: BigInt.from(300),
+            pending: BigInt.zero,
+            switched: false,
+          ),
+        ),
+        account: _vault,
+        vaultLookup: lookup.future,
+      ),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          home: AppTheme(
+            data: AppThemeData.light,
+            child: Consumer(
+              builder: (context, ref, _) => Column(
+                children: [
+                  for (final cta in watchPoolMigrationHomeCtas(
+                    ref,
+                    context.l10n,
+                  ))
+                    Text(cta.label, key: ValueKey(cta.route)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final move = find.byKey(ValueKey<String?>(crossing.introRoute));
+    expect(container.read(vaultNewKeysMissingProvider), isNull);
+    expect(move, findsNothing);
+    lookup.completeError(StateError('Profile unavailable'));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(vaultShieldedKeysMissingProvider(_vault)).hasError,
+      isTrue,
+    );
+    expect(container.read(vaultNewKeysMissingProvider), isFalse);
+    expect(move, findsOneWidget);
+  });
+
   test('knows which signers can make each move', () {
     Set<HardwareSignerKind?> movers(PoolCrossing crossing, SyncState sync) => {
       for (final signer in [null, ...HardwareSignerKind.values])
@@ -437,8 +525,12 @@ void main() {
     });
     expect(movers(PoolCrossing.saplingToIronwood, _state()), {null, vault});
     expect(movers(PoolCrossing.saplingToIronwood, nu9), {null});
-    expect(movers(PoolCrossing.orchardToNewKeys, nu9), {null, keystone});
-    expect(movers(PoolCrossing.ironwoodToNewKeys, nu9), {null, keystone});
+    expect(movers(PoolCrossing.orchardToNewKeys, nu9), {null, keystone, vault});
+    expect(movers(PoolCrossing.ironwoodToNewKeys, nu9), {
+      null,
+      keystone,
+      vault,
+    });
   });
 
   test('moves the Orchard and the Ironwood funds of old keys apart', () {

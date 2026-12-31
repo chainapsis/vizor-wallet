@@ -134,9 +134,14 @@ VaultBirthdayArgs _args(
   int keys = 0,
   String? addTo,
   bool shieldedOnly = false,
+  bool fromHome = false,
 }) {
   final account = scan
-      .complete(displayName: name, quantumSafeKeys: keys)
+      .complete(
+        displayName: name,
+        quantumSafeKeys: keys,
+        hasShieldedKeys: shieldedOnly || fromHome,
+      )
       .account!;
   return VaultBirthdayArgs(
     draft: VaultAccountDraft.fromNative(
@@ -145,6 +150,7 @@ VaultBirthdayArgs _args(
     ),
     addQuantumSafeTo: addTo,
     shieldedOnly: shieldedOnly,
+    fromHome: fromHome,
   );
 }
 
@@ -392,6 +398,34 @@ void main() {
         expect(forwarded, isNotNull);
       });
     }
+
+    testWidgets('Home rescan updates both sets of keys and returns home', (
+      tester,
+    ) async {
+      final opened = <String>[];
+      await _mount(
+        tester,
+        args: _args(
+          'test',
+          'Main Vault',
+          keys: 1,
+          addTo: 'existing',
+          fromHome: true,
+        ),
+        onContinue: (_) => fail('An upgrade has no birthday'),
+        addKeys: (_, uuid) async => uuid,
+        opened: opened,
+        quantumSafeAvailable: true,
+      );
+      expect(find.text('Update Vault keys'), findsOneWidget);
+      expect(find.text('Post-quantum shielded keys'), findsOneWidget);
+      expect(find.text('Quantum-Safe'), findsOneWidget);
+      await _capture(tester, 'home-update');
+      await tester.ensureVisible(find.byKey(_continue));
+      await tester.tap(find.byKey(_continue));
+      await tester.pumpAndSettle();
+      expect(find.text('Home route'), findsOneWidget);
+    });
 
     testWidgets(
       'a shielded upgrade opens Receive without promising a public address',

@@ -1,4 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show ExternalLibrary;
+import 'package:zcash_wallet/src/rust/frb_generated.dart' show RustLib;
 
 import 'package:zcash_wallet/src/rust/wallet/vault/qr_transport.dart';
 
@@ -17,6 +23,7 @@ import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/core/widgets/scan_progress_caption.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/sync_keep_awake_native_host.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/services/native_screen_awake.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_pczt_qr_stage.dart';
@@ -114,6 +121,38 @@ class _Transport implements VaultRoundTransport {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _NativeReceiptTransport extends _Transport {
+  @override
+  Future<VaultRoundResponseProgress> receiveResponseFrame({
+    required List<int> frame,
+  }) async {
+    received.add(frame.single);
+    return const VaultRoundResponseProgress(
+      uniqueFragments: 1,
+      expectedFragments: 1,
+      nativeReceipt: true,
+      response: null,
+    );
+  }
+}
+
+class _NativeReceiptPayment extends _Payment {
+  final transport = _NativeReceiptTransport();
+  final approvals = <(VaultRoundTransport, Uint8List?)>[];
+
+  @override
+  Future<VaultRoundPlan> request() async => _plan(transport);
+
+  @override
+  Future<bool> accept({
+    required VaultRoundTransport transport,
+    Uint8List? response,
+  }) async {
+    approvals.add((transport, response));
+    return true;
+  }
 }
 
 class _ErrorResponseTransport extends _Transport {
@@ -1437,6 +1476,107 @@ void main() {
       expect(transport.closed, isTrue);
     },
   );
+  final input = Platform.environment['VIZOR_NU9_WIDGET_INPUT'];
+  final library = Platform.environment['VIZOR_WALLET_FFI'];
+  if (input != null && library != null) {
+    testWidgets('NU9 native 65-frame Key Switch scan completes once', (
+      tester,
+    ) async {
+      final data = jsonDecode(File(input).readAsStringSync()) as Map;
+      final frames = data['frames'] as List;
+      expect(frames, hasLength(65));
+      final transport = (await tester.runAsync(() async {
+        await RustLib.init(externalLibrary: ExternalLibrary.open(library));
+        return vaultRoundTransport(
+          request: Uint8List.fromList((data['request'] as List).cast<int>()),
+          qrProfile: _mobile
+              ? VaultRequestQrProfile.mobile
+              : VaultRequestQrProfile.desktop,
+        );
+      }))!;
+      addTearDown(RustLib.dispose);
+      tester.view.physicalSize = _mobile
+          ? const Size(390, 844)
+          : const Size(1080, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          builder: (_, child) =>
+              AppTheme(data: AppThemeData.light, child: child!),
+          home: const Scaffold(),
+        ),
+      );
+      final camera = _Camera()..isRunning = true;
+      final payment = _Payment();
+      var accepts = 0;
+      final result = showVaultSigningPage(
+        context: tester.element(find.byType(Scaffold)),
+        builder: (_) => VaultSigningPage(
+          valid: () => true,
+          camera: () => camera,
+          prepare: (_) async => _plan(transport),
+          accept: (received, progress) async {
+            expect(received, same(transport));
+            expect(progress.response, hasLength(data['responseLength'] as int));
+            accepts++;
+            return payment;
+          },
+        ),
+      );
+      // Native port messages arrive outside the fake widget clock.
+      Future<void> waitUntil(bool Function() ready) async {
+        for (var i = 0; i < 200 && !ready(); i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+          await tester.pump(const Duration(milliseconds: 10));
+        }
+        expect(ready(), isTrue);
+      }
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final stage = find.byType(KeystonePcztQrStage);
+      await waitUntil(
+        () =>
+            stage.evaluate().isNotEmpty &&
+            tester.widget<KeystonePcztQrStage>(stage).liveImage != null,
+      );
+      await tester.tap(find.text(_next(testL10n)));
+      camera.startup.complete();
+      await tester.pump();
+      int? percent() {
+        if (_mobile) {
+          final caption = find.byType(ScanProgressCaption);
+          return caption.evaluate().isEmpty
+              ? null
+              : tester.widget<ScanProgressCaption>(caption).percent;
+        }
+        return tester
+            .widget<VaultDesktopScanner>(find.byType(VaultDesktopScanner))
+            .percent;
+      }
+
+      for (var index = 0; index < frames.length; index++) {
+        expect(accepts, 0);
+        camera.source.add(
+          Uint8List.fromList((frames[index] as List).cast<int>()),
+        );
+        await tester.pump();
+        if (index < 64) {
+          await waitUntil(() => percent() == ((index + 1) / 65 * 100).floor());
+        }
+      }
+      await waitUntil(() => accepts == 1);
+      await tester.pumpAndSettle();
+      expect(await result, same(payment));
+      expect(camera.stopped, isTrue);
+      expect(accepts, 1);
+    });
+  }
+
   for (final interruptedBy in ['background', 'camera failure']) {
     testWidgets('Vault keeps the round after $interruptedBy', (tester) async {
       final awake = <bool>[];
@@ -1674,6 +1814,69 @@ void main() {
     hardwareSignerKind: HardwareSignerKind.vault,
     zip32AccountIndex: 0,
   );
+  testWidgets(
+    'Sapling native receipt accepts the scanning transport without Dart response bytes',
+    (tester) async {
+      final camera = _Camera()..isRunning = true;
+      final payment = _NativeReceiptPayment();
+      late WidgetRef host;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appBootstrapProvider.overrideWithValue(
+              AppBootstrapState(
+                initialLocation: '/home',
+                initialAccountState: const AccountState(
+                  accounts: [account],
+                  activeAccountUuid: 'a',
+                ),
+                initialSyncSnapshot: AppSyncSnapshot.empty,
+                network: 'main',
+                rpcEndpointConfig: defaultRpcEndpointConfig('main'),
+                themeMode: ThemeMode.light,
+                privacyModeEnabled: false,
+                isPasswordConfigured: true,
+                isUnlocked: true,
+                passwordRotationRecoveryFailed: false,
+              ),
+            ),
+            syncProvider.overrideWith(FakeSyncNotifier.new),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            builder: (_, child) =>
+                AppTheme(data: AppThemeData.light, child: child!),
+            home: Consumer(
+              builder: (_, ref, _) {
+                host = ref;
+                ref.watch(accountProvider);
+                return const Scaffold();
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final result = signWithVault(
+        host,
+        accountUuid: account.uuid,
+        open: (_, _) async => payment,
+        camera: () => camera,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text(_next(testL10n)));
+      camera.startup.complete();
+      await tester.pump();
+      camera.source.add(Uint8List.fromList([1]));
+      await tester.pumpAndSettle();
+      expect(camera.stopped, isTrue);
+      expect(payment.transport.received, [1]);
+      expect(payment.approvals, [(payment.transport, null)]);
+      expect(await result, same(payment));
+    },
+  );
+
   void check(
     SendFunding funding,
     String type, {

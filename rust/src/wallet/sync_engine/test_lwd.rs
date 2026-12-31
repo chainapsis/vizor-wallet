@@ -516,7 +516,7 @@ impl CapturingLwd {
                                         _ => {
                                             let block = recovery::Block::decode(body).unwrap();
                                             let block = block.selector.unwrap();
-                                            grpc_frame(&tree_state(&blocks, block))
+                                            grpc_frame(&tree_state(network, &blocks, block))
                                         }
                                     };
                                     return Ok(hyper::Response::builder()
@@ -881,7 +881,11 @@ fn chain_state(blocks: &[CompactBlock], id: BlockId) -> TreeState {
 }
 
 /// The note trees after the selected one of `blocks`.
-fn tree_state(blocks: &[CompactBlock], selector: Selector) -> recovery::TreeState {
+fn tree_state(
+    network: WalletNetwork,
+    blocks: &[CompactBlock],
+    selector: Selector,
+) -> recovery::TreeState {
     let last = blocks.iter().position(|block| match &selector {
         Selector::Height(height) => block.height == u64::from(*height),
         Selector::Hash(hash) => block.hash == *hash,
@@ -922,7 +926,12 @@ fn tree_state(blocks: &[CompactBlock], selector: Selector) -> recovery::TreeStat
     });
     let tip = blocks.last().unwrap();
     recovery::TreeState {
-        network: "Regtest".into(),
+        network: match network {
+            WalletNetwork::Test => "Testnet",
+            WalletNetwork::Regtest => "Regtest",
+            WalletNetwork::Main => "Mainnet",
+        }
+        .into(),
         height: tip.height as u32,
         hash: tip.hash.clone(),
         sapling: state(Pool::Sapling, sapling.collect()),

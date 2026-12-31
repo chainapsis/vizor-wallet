@@ -79,7 +79,7 @@ pub(in super::super) struct Transfer {
     pub(super) network: WalletNetwork,
     pub(super) send_flow_id: String,
     pub(super) target_height: BlockHeight,
-    what: What,
+    pub(super) what: What,
     /// Who gets the Quantum-Safe coins that it spends, and how much. Activity shows that.
     pub(super) withdraws: Option<(String, u64)>,
     /// How far a Keystone's approval is. `None` until [`sign_request`].
@@ -101,7 +101,7 @@ pub(super) enum Device {
 }
 
 /// A transaction with everything that its account signs, the scripts of its coins included.
-type Approved = (Unsigned<AccountUuid>, Approval, Vec<Script>);
+pub(super) type Approved = (Unsigned<AccountUuid>, Approval, Vec<Script>);
 
 /// A complete transaction that the wallet has yet to store.
 pub(super) struct Made {
@@ -711,7 +711,7 @@ impl Transfer {
     /// and reserves its inputs until it expires. It refers to the newest note trees that the
     /// server at `lightwalletd_url` and the wallet both have, the Ironwood tree and maybe one of a
     /// frozen pool.
-    async fn draft(
+    pub(super) async fn draft(
         &self,
         db_path: &str,
         lightwalletd_url: &str,
@@ -817,7 +817,12 @@ impl Transfer {
     }
 
     /// Stores a complete transaction, with the account's new keys if its Keystone shared them.
-    async fn store(&self, db_path: &str, id: u64, made: Arc<Made>) -> Result<TxId, String> {
+    pub(super) async fn store(
+        &self,
+        db_path: &str,
+        id: u64,
+        made: Arc<Made>,
+    ) -> Result<TxId, String> {
         let (transfer, db_path) = (self.clone(), db_path.to_owned());
         let stored = tokio::task::spawn_blocking(move || {
             let What::Library(proposal) = &transfer.what else {
@@ -884,7 +889,7 @@ impl Transfer {
     }
 
     /// Sends the transaction that was `made` and stored, or frees its notes if it wasn't.
-    async fn settle(
+    pub(super) async fn settle(
         &self,
         db_path: &str,
         lightwalletd_url: &str,
@@ -925,7 +930,7 @@ impl From<rusqlite::Error> for Unstored {
 
 /// Makes the proofs of what `approve` returns, which takes a while, so it runs on a thread that
 /// may block. The account's new keys are `shared` if they came from its Keystone.
-async fn prove(
+pub(super) async fn prove(
     shared: bool,
     approve: impl FnOnce() -> Result<Approved, String> + Send + 'static,
 ) -> Result<Arc<Made>, String> {

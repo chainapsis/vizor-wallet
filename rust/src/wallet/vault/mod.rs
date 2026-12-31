@@ -1,4 +1,5 @@
 mod account;
+pub(crate) mod hwks;
 mod qr;
 pub mod qr_transport;
 pub(crate) mod session;

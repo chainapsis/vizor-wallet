@@ -123,6 +123,32 @@ void main() {
   });
 
   testWidgets(
+    'Testnet Vault registers recovery before preparing the shielded request',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      final args = _reviewArgs(addressType: 'unified');
+      await tester.pumpWidget(
+        _harness(
+          args,
+          bootstrap: _bootstrap(
+            network: 'test',
+            isHardware: true,
+            hardwareSignerKind: HardwareSignerKind.vault,
+            zip32AccountIndex: 0,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm with Vault'));
+      await _flushRealAsync(tester);
+      expect(find.byType(VaultSigningPage), findsOneWidget);
+      expect(rustApi.recoveryAtPreparation, (args.proposalId, args.sendFlowId));
+      expect(rustApi.vaultEndpoints.single.$1, 'test');
+      expect(find.textContaining('3.5'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'Vault retries automatic selection before opening a signing request',
     (tester) async {
       await _setDesktopViewport(tester);
@@ -4093,11 +4119,13 @@ class _FakeLedgerSignedOperationService
 }
 
 AppBootstrapState _bootstrap({
+  String? network,
   bool isHardware = false,
   bool secondAccount = false,
   HardwareSignerKind? hardwareSignerKind,
   int? zip32AccountIndex,
 }) {
+  network ??= kZcashDefaultNetworkName;
   return AppBootstrapState(
     initialLocation: '/send/review',
     initialAccountState: AccountState(
@@ -4117,8 +4145,8 @@ AppBootstrapState _bootstrap({
       activeAddress: 'u1activeaddress',
     ),
     initialSyncSnapshot: AppSyncSnapshot.empty,
-    network: kZcashDefaultNetworkName,
-    rpcEndpointConfig: _fixedRpcEndpoint(kZcashDefaultNetworkName),
+    network: network,
+    rpcEndpointConfig: _fixedRpcEndpoint(network),
     themeMode: ThemeMode.system,
     privacyModeEnabled: false,
     isPasswordConfigured: true,
@@ -4298,6 +4326,17 @@ class _RustApiFake implements RustLibApi {
   final pcztUrls = <String>[];
   ApiWalletErrorCode? requestFailure;
   final vaultEndpoints = <(String, String)>[];
+  (BigInt, String)? registeredRecovery;
+  (BigInt, String)? recoveryAtPreparation;
+
+  @override
+  Future<void> crateApiPoolMigrationSetIronwoodRecoveryPrompt({
+    required BigInt proposalId,
+    required String sendFlowId,
+    required FutureOr<bool> Function() confirmPublic,
+  }) async {
+    registeredRecovery = (proposalId, sendFlowId);
+  }
 
   @override
   Future<VaultPayment> crateApiVaultSendPrepareVaultPayment({
@@ -4311,6 +4350,7 @@ class _RustApiFake implements RustLibApi {
     String? depositIntentId,
   }) async {
     expect(depositIntentId, isNull);
+    recoveryAtPreparation = registeredRecovery;
     vaultEndpoints.add((network, lightwalletdUrl));
     throw StateError('Stop at Vault preparation');
   }
@@ -4348,6 +4388,7 @@ class _RustApiFake implements RustLibApi {
     pcztUrls.clear();
     requestFailure = null;
     vaultEndpoints.clear();
+    registeredRecovery = recoveryAtPreparation = null;
     createPcztCalls = 0;
     createdProposalIds.clear();
     prepareBatchCalls = 0;
