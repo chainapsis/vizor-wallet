@@ -422,7 +422,9 @@ fn check_recipient(
     match Address::decode(&network, address).ok_or("Bad address")? {
         Address::Unified(ua) => {
             let hybrid = hybrid_network(network, &ua)?;
+            // Funds for an address with a shielded receiver never go to its transparent one.
             let coins = ua.has_transparent() || ua.pq_transparent().is_some();
+            let coins = coins && !ua.has_sapling();
             if hybrid.is_some() || ua.has_orchard() || coins {
                 return Ok(hybrid);
             }

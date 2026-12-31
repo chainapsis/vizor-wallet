@@ -23,7 +23,7 @@ use zcash_client_sqlite::testing::{
     db::{TestDb, TestDbFactory},
     BlockCache,
 };
-use zcash_keys::keys::UnifiedSpendingKey;
+use zcash_keys::keys::{UnifiedAddressRequest, UnifiedSpendingKey};
 use zcash_primitives::{block::BlockHash, transaction::Transaction};
 use zcash_protocol::local_consensus::LocalNetwork;
 
@@ -92,6 +92,20 @@ fn hybrid_receive_address_uses_the_active_accounts_switched_key_only_on_nu9() {
     assert!(check_recipient(network, &standard).unwrap().is_none());
     assert!(check_recipient(network, &address).unwrap().is_some());
     assert!(check_recipient(WalletNetwork::Main, &address).is_err());
+    // The library never pays the transparent part of an address that has a Sapling one.
+    let account =
+        UnifiedSpendingKey::from_seed(&network, seed.expose_secret(), zip32::AccountId::ZERO);
+    let account = account.unwrap().to_unified_full_viewing_key();
+    let all = account.default_address(UnifiedAddressRequest::AllAvailableKeys);
+    let all = all.unwrap().0;
+    let partial = |sapling| {
+        let to = all.transparent().copied();
+        let ua = UnifiedAddress::from_receivers(None, sapling, to, None, None).unwrap();
+        check_recipient(network, &ua.encode(&network))
+    };
+    assert!(partial(None).unwrap().is_none());
+    let refused = partial(all.sapling().copied()).err().unwrap();
+    assert_eq!(refused.code, Some(FailureCode::NewKeysCantPayAddress));
     assert!(matches!(
         crate::wallet::sync::validate_address(&address, network).unwrap(),
         crate::wallet::sync::AddressValidation::Valid { address_type, vault_unsupported: true, .. }
