@@ -376,7 +376,7 @@ impl Fixture {
                 let mut block = block.clone();
                 if NETWORK.is_nu_active(NetworkUpgrade::Nu9, block.height()) {
                     block.ironwood_opaque_payloads_included = true;
-                    zcash_client_backend::sync::validate_ironwood_payloads(&block).unwrap();
+                    crate::wallet::sync_engine::hybrid_validation::validate_block(&block).unwrap();
                 }
                 blocks.insert(&block);
                 Ok(())
@@ -620,6 +620,36 @@ fn hybrid_payment_uses_the_recipient_address_and_preserves_the_memo() {
         assert_eq!(found.received.len(), 1);
         assert_eq!(found.received[0].note.value().inner(), 200_000);
         assert!(found.received[0].memo.starts_with(b"Lunch"));
+
+        use crate::wallet::sync_engine::hybrid_validation::{is_compact_form, validate_block};
+        let tx = f.sent();
+        f.mine(Some(&tx), 0);
+        let mut matched = false;
+        f.chain
+            .cache()
+            .with_blocks::<_, ()>(None, None, |block| {
+                if let Some(index) = block
+                    .vtx
+                    .iter()
+                    .position(|item| item.txid == tx.txid().as_ref())
+                {
+                    matched = true;
+                    validate_block(block).unwrap();
+                    let mut changed = block.clone();
+                    let compact = &mut changed.vtx[index];
+                    assert!(is_compact_form(compact, &tx));
+                    compact.ironwood_opaque_payloads[0][0] ^= 1;
+                    assert!(!is_compact_form(compact, &tx));
+                    compact.ironwood_opaque_payloads.pop();
+                    assert!(validate_block(&changed).is_err());
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert!(
+            matched,
+            "the mined hybrid payment must appear in the compact block"
+        );
     });
 }
 
