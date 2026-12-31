@@ -595,4 +595,6 @@ pub(super) fn withholds_lookup(
 }
 
 #[cfg(test)]
+mod devnet;
+#[cfg(test)]
 mod tests;
