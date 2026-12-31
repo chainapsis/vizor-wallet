@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
+import 'package:zcash_wallet/src/providers/pq_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 
 import 'package:flutter/foundation.dart'
@@ -37,6 +38,7 @@ import 'package:zcash_wallet/src/features/settings/settings_focus.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/hide_balance_on_unlock_provider.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
+import '../../fakes/fake_pq_discovery_notifier.dart';
 import '../../fakes/fake_hide_balance_on_unlock_notifier.dart';
 import 'package:zcash_wallet/src/providers/app_language_provider.dart';
 import 'package:zcash_wallet/src/providers/biometric_unlock_provider.dart';
@@ -420,6 +422,41 @@ void main() {
     const Size(393, 852),
   );
   runPirEndpointTests((overrides) => _routedApp(extraOverrides: overrides));
+  testWidgets('PQ payment discovery changes in its sheet', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(393, 852));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _app(
+        extraOverrides: [
+          pqDiscoveryAvailableProvider.overrideWithValue(true),
+          pqDiscoveryProvider.overrideWith(FakePqDiscoveryNotifier.new),
+          pqDiscoveryNoticeProvider.overrideWith((_) => null),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('mobile_settings_pq_discovery'));
+    Finder inRow(String text) =>
+        find.descendant(of: row, matching: find.text(text));
+    await tester.scrollUntilVisible(row, 200);
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    expect(inRow('Scanning'), findsOneWidget);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final both = find.byKey(const ValueKey('pq_discovery_option_both'));
+    await tester.ensureVisible(both);
+    await tester.tap(both);
+    await tester.pump();
+    final update = find.byKey(const ValueKey('pq_discovery_update'));
+    await tester.ensureVisible(update);
+    await tester.pumpAndSettle();
+    await tester.tap(update);
+    await tester.pumpAndSettle();
+    expect(update, findsNothing);
+    expect(inRow('Both'), findsOneWidget);
+  });
+
   testWidgets(
     'hide on unlock toggles independently of current balance visibility',
     (tester) async {

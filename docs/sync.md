@@ -342,6 +342,12 @@ The rules in PIR mode:
 - Gift Card and payment link claims always scan in full. They use a wallet of
   their own for a short time, and what they ask for is not specific to it.
 
+The setting is "PQ Payment Discovery" in the settings (`pqDiscoveryProvider`). It
+is stored per wallet and network, apart from the other PIR settings, and a wallet
+reset returns it to Scanning. A change restarts the sync and refreshes the PQ
+address, which asks senders for tags in PIR mode only. The settings row shows when
+the last search failed or when the two ways disagree.
+
 Debug builds can use another server with `VIZOR_DISCOVERY_PIR_URL`.
 
 ## When a balance can still change

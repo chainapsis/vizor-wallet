@@ -11415,6 +11415,59 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsPirUseCustomServer => 'Use custom server';
 
   @override
+  String get settingsPqDiscoveryBoth => 'Both';
+
+  @override
+  String get settingsPqDiscoveryBothCopy =>
+      'Use both scanning and PIR discovery. Intended for advanced users and troubleshooting.';
+
+  @override
+  String get settingsPqDiscoveryCopy =>
+      'Choose how this wallet finds incoming PQ payments.';
+
+  @override
+  String get settingsPqDiscoveryDiffers =>
+      'The last PIR check didn\'t match scanning. Your balance comes from scanning.';
+
+  @override
+  String get settingsPqDiscoveryIncomplete =>
+      'The last PIR lookup failed, so recent PQ payments may be missing. Vizor tries again on the next sync.';
+
+  @override
+  String get settingsPqDiscoveryNotCompared =>
+      'The last PIR check failed. Scanning still finds all payments.';
+
+  @override
+  String get settingsPqDiscoveryPir => 'PIR';
+
+  @override
+  String get settingsPqDiscoveryPirCopy =>
+      'Reduce bandwidth by privately looking up payments sent to PIR-enabled addresses.';
+
+  @override
+  String settingsPqDiscoveryRecommended(String mode) {
+    return '$mode (Recommended)';
+  }
+
+  @override
+  String get settingsPqDiscoveryScanning => 'Scanning';
+
+  @override
+  String get settingsPqDiscoveryScanningCopy =>
+      'Download and scan all PQ payment payloads. Provides the most complete payment discovery.';
+
+  @override
+  String get settingsPqDiscoveryTitle => 'PQ Payment Discovery';
+
+  @override
+  String get settingsPqDiscoveryUpdateFailed =>
+      'Couldn\'t update PQ payment discovery.';
+
+  @override
+  String get settingsPqDiscoveryWarning =>
+      'Only change this setting if you understand how payment discovery works. PIR may miss payments sent to previously shared scanning addresses. Return to Scanning to recover missed payments. A restored wallet can send only after Scanning has finished once.';
+
+  @override
   String get settingsPrivacyTitle => 'Privacy';
 
   @override
@@ -11480,6 +11533,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSectionAccount => 'Account';
+
+  @override
+  String get settingsSectionAdvanced => 'Advanced';
 
   @override
   String get settingsSectionDangerZone => 'Danger zone';

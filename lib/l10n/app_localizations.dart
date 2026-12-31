@@ -18389,6 +18389,90 @@ abstract class AppLocalizations {
   /// **'Use custom server'**
   String get settingsPirUseCustomServer;
 
+  /// Option name in PQ Payment Discovery settings: scan and also use the private server.
+  ///
+  /// In en, this message translates to:
+  /// **'Both'**
+  String get settingsPqDiscoveryBoth;
+
+  /// Explains the Both option of PQ Payment Discovery.
+  ///
+  /// In en, this message translates to:
+  /// **'Use both scanning and PIR discovery. Intended for advanced users and troubleshooting.'**
+  String get settingsPqDiscoveryBothCopy;
+
+  /// Introduction in the PQ Payment Discovery dialog. PQ means post-quantum; keep it uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose how this wallet finds incoming PQ payments.'**
+  String get settingsPqDiscoveryCopy;
+
+  /// Notice under the PQ Payment Discovery setting when Both is chosen and the two results differ.
+  ///
+  /// In en, this message translates to:
+  /// **'The last PIR check didn\'t match scanning. Your balance comes from scanning.'**
+  String get settingsPqDiscoveryDiffers;
+
+  /// Notice under the PQ Payment Discovery setting when PIR is chosen and its server did not answer.
+  ///
+  /// In en, this message translates to:
+  /// **'The last PIR lookup failed, so recent PQ payments may be missing. Vizor tries again on the next sync.'**
+  String get settingsPqDiscoveryIncomplete;
+
+  /// Notice under the PQ Payment Discovery setting when Both is chosen and the PIR server did not answer.
+  ///
+  /// In en, this message translates to:
+  /// **'The last PIR check failed. Scanning still finds all payments.'**
+  String get settingsPqDiscoveryNotCompared;
+
+  /// Option name in PQ Payment Discovery settings. PIR is private information retrieval; keep the acronym.
+  ///
+  /// In en, this message translates to:
+  /// **'PIR'**
+  String get settingsPqDiscoveryPir;
+
+  /// Explains the PIR option of PQ Payment Discovery.
+  ///
+  /// In en, this message translates to:
+  /// **'Reduce bandwidth by privately looking up payments sent to PIR-enabled addresses.'**
+  String get settingsPqDiscoveryPirCopy;
+
+  /// Name of the recommended option in the PQ Payment Discovery dialog. mode is the option name.
+  ///
+  /// In en, this message translates to:
+  /// **'{mode} (Recommended)'**
+  String settingsPqDiscoveryRecommended(String mode);
+
+  /// Option name in PQ Payment Discovery settings: download and try every payment.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning'**
+  String get settingsPqDiscoveryScanning;
+
+  /// Explains the Scanning option of PQ Payment Discovery.
+  ///
+  /// In en, this message translates to:
+  /// **'Download and scan all PQ payment payloads. Provides the most complete payment discovery.'**
+  String get settingsPqDiscoveryScanningCopy;
+
+  /// Settings row label and dialog title for how incoming post-quantum payments are found. Keep PQ uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'PQ Payment Discovery'**
+  String get settingsPqDiscoveryTitle;
+
+  /// Error in the PQ Payment Discovery dialog when the choice can't be saved.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t update PQ payment discovery.'**
+  String get settingsPqDiscoveryUpdateFailed;
+
+  /// Warning in the PQ Payment Discovery dialog, under the options.
+  ///
+  /// In en, this message translates to:
+  /// **'Only change this setting if you understand how payment discovery works. PIR may miss payments sent to previously shared scanning addresses. Return to Scanning to recover missed payments. A restored wallet can send only after Scanning has finished once.'**
+  String get settingsPqDiscoveryWarning;
+
   /// Title of the Settings card or section that holds network privacy options such as Tor and private queries.
   ///
   /// In en, this message translates to:
@@ -18514,6 +18598,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Account'**
   String get settingsSectionAccount;
+
+  /// Heading of the Settings group with options for advanced users.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced'**
+  String get settingsSectionAdvanced;
 
   /// Heading of the Settings group that holds destructive actions such as uninstalling.
   ///

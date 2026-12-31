@@ -170,6 +170,7 @@ import 'src/core/l10n/native_language.dart';
 import 'src/providers/app_security_provider.dart';
 import 'src/providers/sync_keep_awake_provider.dart';
 import 'src/providers/enhance_pir_provider.dart';
+import 'src/providers/pq_discovery_provider.dart';
 import 'src/core/storage/enhance_pir_preference_store.dart';
 import 'src/providers/linux_update_provider.dart';
 import 'src/providers/network_privacy_provider.dart';
@@ -295,6 +296,7 @@ Future<Widget> buildBootstrappedZcashWalletApp({
 }) async {
   final bootstrap = await loadAppBootstrap();
   await applyEnhancePirPolicy(bootstrap);
+  applyPqDiscoveryMode(bootstrap.pqDiscoveryMode);
   return BootstrappedZcashWalletApp(
     initialBootstrap: bootstrap,
     overrides: overrides,
@@ -548,6 +550,7 @@ class _BootstrappedZcashWalletAppState
   Future<void> _reloadBootstrap() async {
     final bootstrap = await loadAppBootstrap();
     await applyEnhancePirPolicy(bootstrap);
+    applyPqDiscoveryMode(bootstrap.pqDiscoveryMode);
     if (!mounted) return;
     setState(() {
       _bootstrap = bootstrap;

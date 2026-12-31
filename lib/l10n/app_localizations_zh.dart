@@ -10411,6 +10411,52 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirUseCustomServer => '使用自定义服务器';
 
   @override
+  String get settingsPqDiscoveryBoth => '两者都用';
+
+  @override
+  String get settingsPqDiscoveryBothCopy => '同时使用扫描和 PIR 查找。适合高级用户和故障排查。';
+
+  @override
+  String get settingsPqDiscoveryCopy => '选择此钱包查找收到的 PQ 付款的方式。';
+
+  @override
+  String get settingsPqDiscoveryDiffers => '上次 PIR 检查的结果与扫描不一致。余额以扫描结果为准。';
+
+  @override
+  String get settingsPqDiscoveryIncomplete =>
+      '上次 PIR 查询失败，可能缺少最近的 PQ 付款。Vizor 会在下次同步时重试。';
+
+  @override
+  String get settingsPqDiscoveryNotCompared => '上次 PIR 检查失败。扫描仍会找到所有付款。';
+
+  @override
+  String get settingsPqDiscoveryPir => 'PIR';
+
+  @override
+  String get settingsPqDiscoveryPirCopy => '以隐私方式查询发送到支持 PIR 的地址的付款，减少流量。';
+
+  @override
+  String settingsPqDiscoveryRecommended(String mode) {
+    return '$mode（推荐）';
+  }
+
+  @override
+  String get settingsPqDiscoveryScanning => '扫描';
+
+  @override
+  String get settingsPqDiscoveryScanningCopy => '下载并扫描所有 PQ 付款数据。能最完整地找到付款。';
+
+  @override
+  String get settingsPqDiscoveryTitle => 'PQ 付款查找';
+
+  @override
+  String get settingsPqDiscoveryUpdateFailed => '无法更新 PQ 付款查找设置。';
+
+  @override
+  String get settingsPqDiscoveryWarning =>
+      '仅在了解付款查找方式时更改此设置。PIR 可能会漏掉发送到之前分享的扫描地址的付款。切换回扫描即可找回漏掉的付款。恢复的钱包需要先完成一次扫描才能发送。';
+
+  @override
   String get settingsPrivacyTitle => '隐私';
 
   @override
@@ -10475,6 +10521,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsSectionAccount => '账户';
+
+  @override
+  String get settingsSectionAdvanced => '高级';
 
   @override
   String get settingsSectionDangerZone => '应用与数据删除';
