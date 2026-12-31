@@ -21992,6 +21992,12 @@ abstract class AppLocalizations {
   /// **'Select camera'**
   String get vaultSelectCamera;
 
+  /// [security] Single checked row on the Vault key update screen. The keys are for shielded addresses only.
+  ///
+  /// In en, this message translates to:
+  /// **'Post-quantum shielded keys'**
+  String get vaultShieldedKeysLabel;
+
   /// [security] On the Vault payment review or signing flow surface, the status or error body in vault_send_error_copy; retain the existing English meaning and punctuation.
   ///
   /// In en, this message translates to:
@@ -22040,11 +22046,35 @@ abstract class AppLocalizations {
   /// **'This wallet network does not support Vizor Vault.'**
   String get vaultThisWalletNetworkDoesNotSupportVizor;
 
+  /// [security] Primary button confirming the shielded key update for an existing Vault account.
+  ///
+  /// In en, this message translates to:
+  /// **'Update keys'**
+  String get vaultUpdateKeysAction;
+
+  /// [security] Hint below the Vault key update card. Updating the account enables a later upgrade of old funds.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates this account in place so you can receive at your new address and upgrade old funds.'**
+  String get vaultUpdateKeysHint;
+
+  /// [security] Heading when a rescan updates only the shielded keys of an existing Vault account.
+  ///
+  /// In en, this message translates to:
+  /// **'Update Vault keys'**
+  String get vaultUpdateKeysTitle;
+
   /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing; retain the existing English meaning and punctuation.
   ///
   /// In en, this message translates to:
   /// **'Update Vizor to read this QR.'**
   String get vaultUpdateVizorToReadThisQR;
+
+  /// [security] Section heading above the shielded keys that the Vault account QR will update.
+  ///
+  /// In en, this message translates to:
+  /// **'Updating'**
+  String get vaultUpdatingSection;
 
   /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_controller; retain the existing English meaning and punctuation.
   ///

@@ -57,6 +57,12 @@ use crate::wallet::{
 };
 use transfer::What;
 
+/// The wallet library's hardware ViewingKeys profile, shared by Keystone and Vault.
+pub(crate) const PROFILE_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS ext_vizor_new_keys (
+    account_uuid BLOB PRIMARY KEY REFERENCES accounts(uuid) ON DELETE CASCADE,
+    profile BLOB NOT NULL
+);";
+
 /// Dart shows its own copy for a message with "insufficient".
 const INSUFFICIENT: &str = "Insufficient shielded balance to cover the payment and its fee";
 

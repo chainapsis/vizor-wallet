@@ -1726,6 +1726,9 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "hidapi"
@@ -4765,10 +4768,11 @@ dependencies = [
 [[package]]
 name = "vizor-vault-core"
 version = "0.1.0"
-source = "git+https://github.com/chainapsis/vizor-vault.git?rev=e97868ad17393bc47cd06e9432d05b66a5a9beb6#e97868ad17393bc47cd06e9432d05b66a5a9beb6"
+source = "git+https://github.com/chainapsis/vizor-vault.git?rev=611957f4c2e28d2ebbf935b086bdcec2889351a4#611957f4c2e28d2ebbf935b086bdcec2889351a4"
 dependencies = [
  "blake2b_simd",
  "postcard",
+ "rand_core 0.6.4",
  "secp256k1",
  "secrecy",
  "serde",
@@ -4777,30 +4781,31 @@ dependencies = [
  "thiserror 2.0.21",
  "unicode-normalization",
  "vizor-vault-protocol",
- "zakura-address 7.0.1-rc.3",
- "zakura-halo2-poseidon 7.0.1-rc.3",
- "zakura-keys 7.0.1-rc.3",
- "zakura-note-encryption 7.0.1-rc.3",
- "zakura-one-time-ivk 0.2.0-rc.7 (registry+https://github.com/rust-lang/crates.io-index)",
- "zakura-orchard 7.0.1-rc.3",
- "zakura-pasta-curves 7.0.1-rc.3",
- "zakura-pczt 0.2.0-rc.9 (registry+https://github.com/rust-lang/crates.io-index)",
- "zakura-pq-keys 0.2.0-rc.11 (registry+https://github.com/rust-lang/crates.io-index)",
- "zakura-primitives 7.0.1-rc.3",
- "zakura-protocol 7.0.1-rc.3",
- "zakura-sapling-crypto 7.0.1-rc.3",
- "zakura-sinsemilla 7.0.1-rc.3",
- "zakura-transparent 7.0.1-rc.3",
- "zakura-zcash-script 0.0.4",
+ "zakura-address 8.0.0-alpha.10",
+ "zakura-halo2-poseidon 8.0.0-alpha.10",
+ "zakura-keys 8.0.0-alpha.10",
+ "zakura-note-encryption 8.0.0-alpha.10",
+ "zakura-one-time-ivk 0.2.0-rc.7 (git+https://github.com/zakura-core/wallet-libraries?rev=d5ee5ea7382a277d43c7ef1a5ecec7091dc93ba8)",
+ "zakura-orchard 8.0.0-alpha.10",
+ "zakura-pasta-curves 8.0.0-alpha.10",
+ "zakura-pczt 0.2.0-rc.9 (git+https://github.com/zakura-core/wallet-libraries?rev=d5ee5ea7382a277d43c7ef1a5ecec7091dc93ba8)",
+ "zakura-pq-keys 0.2.0-rc.11 (git+https://github.com/zakura-core/wallet-libraries?rev=d5ee5ea7382a277d43c7ef1a5ecec7091dc93ba8)",
+ "zakura-primitives 8.0.0-alpha.10",
+ "zakura-protocol 8.0.0-alpha.10",
+ "zakura-sapling-crypto 8.0.0-alpha.10",
+ "zakura-sinsemilla 8.0.0-alpha.10",
+ "zakura-transparent 8.0.0-alpha.10",
+ "zakura-zcash-script 0.0.5",
  "zcash_spec",
  "zeroize",
  "zip32 0.2.1",
+ "zpq-blake2-144",
 ]
 
 [[package]]
 name = "vizor-vault-protocol"
 version = "0.1.0"
-source = "git+https://github.com/chainapsis/vizor-vault.git?rev=e97868ad17393bc47cd06e9432d05b66a5a9beb6#e97868ad17393bc47cd06e9432d05b66a5a9beb6"
+source = "git+https://github.com/chainapsis/vizor-vault.git?rev=611957f4c2e28d2ebbf935b086bdcec2889351a4#611957f4c2e28d2ebbf935b086bdcec2889351a4"
 dependencies = [
  "crc",
  "sha2 0.10.9",
@@ -4810,7 +4815,7 @@ dependencies = [
 [[package]]
 name = "vizor-vault-store"
 version = "0.1.0"
-source = "git+https://github.com/chainapsis/vizor-vault.git?rev=e97868ad17393bc47cd06e9432d05b66a5a9beb6#e97868ad17393bc47cd06e9432d05b66a5a9beb6"
+source = "git+https://github.com/chainapsis/vizor-vault.git?rev=611957f4c2e28d2ebbf935b086bdcec2889351a4#611957f4c2e28d2ebbf935b086bdcec2889351a4"
 dependencies = [
  "argon2",
  "bip39",
@@ -4829,13 +4834,13 @@ dependencies = [
  "unicode-segmentation",
  "vizor-vault-core",
  "vizor-vault-protocol",
- "zakura-address 7.0.1-rc.3",
- "zakura-keys 7.0.1-rc.3",
- "zakura-orchard 7.0.1-rc.3",
- "zakura-pczt 0.2.0-rc.9 (registry+https://github.com/rust-lang/crates.io-index)",
- "zakura-protocol 7.0.1-rc.3",
- "zakura-sapling-crypto 7.0.1-rc.3",
- "zakura-transparent 7.0.1-rc.3",
+ "zakura-address 8.0.0-alpha.10",
+ "zakura-keys 8.0.0-alpha.10",
+ "zakura-orchard 8.0.0-alpha.10",
+ "zakura-pczt 0.2.0-rc.9 (git+https://github.com/zakura-core/wallet-libraries?rev=d5ee5ea7382a277d43c7ef1a5ecec7091dc93ba8)",
+ "zakura-protocol 8.0.0-alpha.10",
+ "zakura-sapling-crypto 8.0.0-alpha.10",
+ "zakura-transparent 8.0.0-alpha.10",
  "zeroize",
  "zip32 0.2.1",
 ]
@@ -5741,8 +5746,11 @@ dependencies = [
  "blake3",
  "ff",
  "maybe-rayon",
+ "postcard",
  "rand 0.10.3",
  "ruzstd",
+ "serde",
+ "spin",
  "zakura-halo2-proofs 8.0.0-alpha.10",
  "zakura-pasta-curves 8.0.0-alpha.10",
 ]
@@ -5779,7 +5787,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6843bda8524a534fdd1fa41051ca7acca6d0fa2bfb79fd4750d447b08760151c"
 dependencies = [
  "bech32",
- "bip32",
  "bs58",
  "corez",
  "nonempty",
@@ -5926,6 +5933,7 @@ dependencies = [
  "once_cell",
  "proptest",
  "rand 0.10.3",
+ "ruzstd",
  "serde",
  "subtle",
  "tracing",
@@ -6012,9 +6020,11 @@ dependencies = [
  "cc",
  "ff",
  "group",
+ "hex",
  "maybe-rayon",
  "once_cell",
  "rand 0.10.3",
+ "serde",
  "static_assertions",
  "subtle",
 ]

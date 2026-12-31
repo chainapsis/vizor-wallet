@@ -32,12 +32,7 @@ pub(crate) fn connected_keys(
 /// Makes the table of [`save_keys`], which can't do that in its transaction.
 pub(crate) fn ensure_keys_table(db_path: &str) -> Result<(), String> {
     open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?
-        .execute_batch(
-            "CREATE TABLE IF NOT EXISTS ext_vizor_new_keys (
-                account_uuid BLOB PRIMARY KEY REFERENCES accounts(uuid) ON DELETE CASCADE,
-                profile BLOB NOT NULL
-            );",
-        )
+        .execute_batch(PROFILE_SCHEMA)
         .map_err(|e| format!("Store the account's new keys: {e}"))
 }
 
@@ -111,13 +106,18 @@ pub(super) fn viewing_keys(
     account: AccountUuid,
 ) -> Result<Option<ViewingKeys>, String> {
     let conn = open_readonly_conn(db_path)?;
+    const READ_PROFILE: &str = "SELECT k.profile FROM ext_vizor_new_keys k
+        JOIN accounts a ON a.uuid = k.account_uuid WHERE a.uuid = ?1 AND a.key_source = ?2";
     let read = || {
         if !conn.table_exists(None, "ext_vizor_new_keys")? {
             return Ok(None);
         }
         conn.query_row(
-            "SELECT profile FROM ext_vizor_new_keys WHERE account_uuid = ?1",
-            [account.expose_uuid()],
+            READ_PROFILE,
+            params![
+                account.expose_uuid(),
+                crate::wallet::keys::KEY_SOURCE_KEYSTONE
+            ],
             |row| row.get(0),
         )
         .optional()

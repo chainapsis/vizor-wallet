@@ -867,3 +867,109 @@ fn an_account_from_an_older_version_gets_its_new_keys_from_the_seed() {
     store_seed_keys(&db_path, network, &account, &seed).unwrap();
     assert!(!needs_seed(&db_path, network, &account).unwrap());
 }
+
+#[test]
+fn vault_rescan_upgrades_in_place_and_finds_a_previously_scanned_switched_note() {
+    use crate::api::vault;
+    use crate::wallet::{
+        network::configure_testnet_nu9_activation_height, vault::synthetic_signer,
+    };
+    use vizor_vault_core::address_check::{verify_address, AddressVerdict};
+    let network = WalletNetwork::Test;
+    let height = 4_800_000u32;
+    configure_testnet_nu9_activation_height(height).unwrap();
+    let export = synthetic_signer().account_export().unwrap();
+    let context = vizor_vault_core::AccountContext::from_account_export(&export).unwrap();
+    let encode = |qr| {
+        vizor_vault_protocol::Message::AccountExport(qr)
+            .encode_zeroizing()
+            .unwrap()
+    };
+    let mut old = export.clone();
+    old.shielded_pq_keys = None;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().to_str().unwrap();
+    let account = vault::import_vault_account(
+        path.into(),
+        "test".into(),
+        "Vault".into(),
+        encode(old).to_vec(),
+        height.into(),
+    )
+    .unwrap();
+    let uuid = account.account_uuid;
+    let id = parse_account_uuid(&uuid).unwrap();
+    let seed = bip0039::Mnemonic::<bip0039::English>::from_entropy([0; 32])
+        .unwrap()
+        .to_seed("");
+    let new = SpendingKeys::from_seed(&network, &seed, zip32::AccountId::ZERO)
+        .unwrap()
+        .payment_viewing_key()
+        .unwrap();
+    let prior = ChainState::empty((height - 1).into(), BlockHash([0; 32]));
+    let mut chain = TestBuilder::new()
+        .with_network(local_network(network))
+        .with_data_store_factory(TestDbFactory::default())
+        .with_block_cache(BlockCache::new())
+        .with_initial_chain_state(|_, _| InitialChainState {
+            chain_state: prior.clone(),
+            prior_sapling_roots: vec![],
+            prior_orchard_roots: vec![],
+        })
+        .with_account_having_current_birthday()
+        .build();
+    chain.generate_next_block(
+        &IronwoodFvk(new.clone()),
+        AddressType::DefaultExternal,
+        Zatoshis::const_from_u64(500_000),
+    );
+    let mut db = open_wallet_db(path, network).unwrap();
+    db.update_chain_tip(height.into()).unwrap();
+    let scan = |db: &mut WalletDatabase| {
+        scan_cached_blocks(&network, chain.cache(), db, height.into(), &prior, 1).unwrap()
+    };
+    scan(&mut db);
+    assert!(!has_switched(path, network, id).unwrap());
+    let queued = |db: &WalletDatabase| {
+        db.suggest_scan_ranges()
+            .unwrap()
+            .iter()
+            .any(|range| range.block_range().contains(&height.into()))
+    };
+    assert!(!queued(&db));
+    let qr = encode(export);
+    let status =
+        || vault::vault_account_quantum_safe_keys(path.into(), "test".into(), qr.to_vec()).unwrap();
+    let add = |target| {
+        vault::add_vault_account_quantum_safe_keys(target, path.into(), "test".into(), qr.to_vec())
+    };
+    assert_eq!(status(), "add_shielded");
+    assert!(add(uuid::Uuid::new_v4().to_string()).is_err());
+    assert_eq!(
+        keys::get_address_from_db(path, network, Some(&uuid)).unwrap(),
+        account.unified_address
+    );
+    assert_eq!(add(uuid.clone()).unwrap(), uuid);
+    assert_eq!(status(), "same");
+    assert_eq!(add(uuid.clone()).unwrap(), uuid);
+    assert_eq!(
+        keys::list_account_uuids_from_db(path).unwrap(),
+        vec![uuid.clone()]
+    );
+    assert!(keystone::viewing_keys(path, id).unwrap().is_none());
+    assert_eq!(
+        db.get_switched_ironwood_keys().unwrap().get(&id),
+        Some(&new)
+    );
+    let receive = keys::get_address_from_db(path, network, Some(&uuid)).unwrap();
+    assert_ne!(receive, account.unified_address);
+    assert_eq!(
+        verify_address(&context, &receive, |_| true)
+            .unwrap()
+            .verdict(),
+        AddressVerdict::OwnedReceive
+    );
+    assert!(queued(&db));
+    scan(&mut db);
+    assert!(has_switched(path, network, id).unwrap());
+}

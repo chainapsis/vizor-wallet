@@ -13243,6 +13243,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get vaultSelectCamera => '카‍메‍라 선‍택';
 
   @override
+  String get vaultShieldedKeysLabel => 'Post-quantum 비‍공‍개 주‍소 키';
+
+  @override
   String get vaultSignerTransactionSigningIsNotAvailable =>
       'Vizor Vault‍에‍서 이 거‍래‍에 서‍명‍할 수 없‍어‍요.';
 
@@ -13272,8 +13275,21 @@ class AppLocalizationsKo extends AppLocalizations {
       '이 지‍갑 네‍트‍워‍크‍에‍서‍는 Vizor Vault‍를 지‍원‍하‍지 않‍아‍요.';
 
   @override
+  String get vaultUpdateKeysAction => '키 업‍데‍이‍트';
+
+  @override
+  String get vaultUpdateKeysHint =>
+      '기‍존 계‍정‍을 그‍대‍로 업‍데‍이‍트‍하‍면 새 주‍소‍로 자‍금‍을 받‍고 기‍존 자‍금‍을 업‍그‍레‍이‍드‍할 수 있‍어‍요.';
+
+  @override
+  String get vaultUpdateKeysTitle => 'Vault 키 업‍데‍이‍트';
+
+  @override
   String get vaultUpdateVizorToReadThisQR =>
       '이 QR‍을 읽‍으‍려‍면 Vizor‍를 업‍데‍이‍트‍해 주‍세‍요.';
+
+  @override
+  String get vaultUpdatingSection => '업‍데‍이‍트‍할 항‍목';
 
   @override
   String get vaultUseTheSameNetworkInVizorAnd =>

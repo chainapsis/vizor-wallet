@@ -7,6 +7,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/l10n/locale_typography.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_section.dart';
 import 'package:zcash_wallet/src/core/widgets/pool_badge.dart';
@@ -75,7 +76,7 @@ Future<ProviderContainer> _mount(
         path: '/onboarding/vault/birthday',
         builder: (_, state) {
           onContinue(mobileOnboardingPayload(state.extra) as VaultBirthdayArgs);
-          return const Text('Birthday route');
+          return guardVaultPairing(args, const Text('Birthday route'));
         },
       ),
       GoRoute(
@@ -132,6 +133,7 @@ VaultBirthdayArgs _args(
   String? name, {
   int keys = 0,
   String? addTo,
+  bool shieldedOnly = false,
 }) {
   final account = scan
       .complete(displayName: name, quantumSafeKeys: keys)
@@ -142,6 +144,7 @@ VaultBirthdayArgs _args(
       account: account,
     ),
     addQuantumSafeTo: addTo,
+    shieldedOnly: shieldedOnly,
   );
 }
 
@@ -165,6 +168,11 @@ Future<void> _capture(WidgetTester tester, String name) => saveVaultUiCapture(
   find.byKey(const ValueKey('account_confirmation_capture')),
   'vault-found-${_mobile ? 'mobile' : 'desktop'}-$name',
   pixelRatio: 2,
+);
+
+// Korean ships with invisible joiners that keep words on one line.
+Finder _shown(String text) => find.byWidgetPredicate(
+  (widget) => widget is Text && widget.data?.replaceAll('\u200D', '') == text,
 );
 
 void main() {
@@ -302,13 +310,8 @@ void main() {
         locale: Locale(language),
       );
       expect(tester.takeException(), isNull);
-      // Korean ships with invisible joiners that keep words on one line.
-      Finder shown(String text) => find.byWidgetPredicate(
-        (widget) =>
-            widget is Text && widget.data?.replaceAll('\u200D', '') == text,
-      );
-      expect(shown(title), findsOneWidget);
-      expect(shown(send), findsOneWidget);
+      expect(_shown(title), findsOneWidget);
+      expect(_shown(send), findsOneWidget);
       await _capture(tester, language);
     });
   }
@@ -390,10 +393,113 @@ void main() {
       });
     }
 
+    testWidgets(
+      'a shielded upgrade opens Receive without promising a public address',
+      (tester) async {
+        final opened = <String>[];
+        await _mount(
+          tester,
+          args: _args(
+            'test',
+            'Main Vault',
+            addTo: 'existing',
+            shieldedOnly: true,
+          ),
+          onContinue: (_) => fail('An upgrade has no birthday'),
+          addKeys: (_, uuid) async => uuid,
+          opened: opened,
+        );
+        expect(find.text('Update Vault keys'), findsOneWidget);
+        expect(find.text('Updating'), findsOneWidget);
+        expect(find.text('Post-quantum shielded keys'), findsOneWidget);
+        expect(
+          tester.widget<PoolBadge>(find.byType(PoolBadge)).isShielded,
+          isTrue,
+        );
+        final check = find.descendant(
+          of: find.byKey(_connected),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is AppIcon && widget.name == AppIcons.check,
+          ),
+        );
+        expect(
+          tester.widget<AppIcon>(check).color,
+          tester.element(find.byKey(_connected)).colors.icon.success,
+        );
+        final hint = find.text(
+          'Updates this account in place so you can receive at your new address and upgrade old funds.',
+        );
+        expect(
+          tester.getTopLeft(hint).dy,
+          greaterThan(tester.getBottomLeft(find.byType(MobileSection)).dy),
+        );
+        expect(
+          find.widgetWithText(AppButton, 'Update keys').hitTestable(),
+          findsOneWidget,
+        );
+        expect(find.text('Vault found'), findsNothing);
+        expect(find.text('Adding'), findsNothing);
+        expect(find.text('Shielded'), findsNothing);
+        expect(find.text('Quantum-Safe'), findsNothing);
+        expect(find.text(_publicNote), findsNothing);
+        expect(find.text(_laterHint), findsNothing);
+        await _capture(tester, 'shielded-upgrade');
+        await tester.tap(find.byKey(_continue));
+        await tester.pumpAndSettle();
+        expect(opened, ['existing']);
+        expect(find.text('Receive route null'), findsOneWidget);
+      },
+    );
+
+    for (final (language, title, section, row, hint, action) in [
+      (
+        'ko',
+        'Vault 키 업데이트',
+        '업데이트할 항목',
+        'Post-quantum 비공개 주소 키',
+        '기존 계정을 그대로 업데이트하면 새 주소로 자금을 받고 기존 자금을 업그레이드할 수 있어요.',
+        '키 업데이트',
+      ),
+      (
+        'zh',
+        '更新 Vault 密钥',
+        '将更新',
+        'Post-quantum 隐私地址密钥',
+        '更新当前账户后，你就可以用新地址收款并升级原有资金。',
+        '更新密钥',
+      ),
+    ]) {
+      testWidgets('a shielded upgrade with existing public keys in $language', (
+        tester,
+      ) async {
+        await _mount(
+          tester,
+          args: _args(
+            'test',
+            'Main Vault',
+            keys: 2,
+            addTo: 'existing',
+            shieldedOnly: true,
+          ),
+          onContinue: (_) => fail('An upgrade has no birthday'),
+          locale: Locale(language),
+          quantumSafeAvailable: true,
+        );
+        expect(tester.takeException(), isNull);
+        for (final text in [title, section, row, hint, action]) {
+          expect(_shown(text).hitTestable(), findsOneWidget, reason: text);
+        }
+        expect(find.byType(PoolBadge), findsOneWidget);
+        expect(find.text('Quantum-Safe'), findsNothing);
+        await _capture(tester, 'shielded-upgrade-$language');
+      });
+    }
+
     testWidgets('adds the keys to the account and lands on Receive', (
       tester,
     ) async {
       final added = <List<int>>[];
+      late VaultAccountDraft submitted;
       final opened = <String>[];
       await _mount(
         tester,
@@ -401,7 +507,8 @@ void main() {
         onContinue: (_) => fail('An account Vizor has needs no birthday'),
         addKeys: (draft, uuid) async {
           expect(uuid, "existing");
-          added.add(draft.canonicalBytes);
+          submitted = draft;
+          added.add(draft.canonicalBytes.toList());
           return 'existing';
         },
         opened: opened,
@@ -420,6 +527,7 @@ void main() {
       expect(added, [
         [1, 2, 3],
       ]);
+      expect(submitted.canonicalBytes, [0, 0, 0]);
       expect(opened, ['existing']);
       expect(find.text('Receive route transparent'), findsOneWidget);
       final router = GoRouter.of(
@@ -433,9 +541,7 @@ void main() {
         tester,
         args: _args('test', null, keys: 2, addTo: 'existing'),
         onContinue: (_) {},
-        addKeys: (_, _) async => throw Exception(
-          "These Quantum-Safe keys don't match the ones Vizor has for this account",
-        ),
+        addKeys: (_, _) async => throw 'vault_keys_differ',
       );
       await tester.tap(find.byKey(_continue));
       await tester.pumpAndSettle();
@@ -446,6 +552,21 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Receive route transparent'), findsNothing);
+    });
+
+    testWidgets('unrelated errors keep the retry message', (tester) async {
+      await _mount(
+        tester,
+        args: _args('test', null, keys: 2, addTo: 'existing'),
+        onContinue: (_) {},
+        addKeys: (_, _) async => throw Exception("Networks don't match"),
+      );
+      await tester.tap(find.byKey(_continue));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Could not connect this account. Try again.'),
+        findsOneWidget,
+      );
     });
 
     for (final dark in [false, true]) {

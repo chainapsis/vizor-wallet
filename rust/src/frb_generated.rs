@@ -1700,7 +1700,8 @@ fn wire__crate__api__vault__add_vault_account_quantum_safe_keys_impl(
             let api_account_uuid = <String>::sse_decode(&mut deserializer);
             let api_db_path = <String>::sse_decode(&mut deserializer);
             let api_wallet_network = <String>::sse_decode(&mut deserializer);
-            let api_canonical_bytes = <Vec<u8>>::sse_decode(&mut deserializer);
+            let mut api_canonical_bytes =
+                zeroize::Zeroizing::new(<Vec<u8>>::sse_decode(&mut deserializer));
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -1708,7 +1709,7 @@ fn wire__crate__api__vault__add_vault_account_quantum_safe_keys_impl(
                         api_account_uuid,
                         api_db_path,
                         api_wallet_network,
-                        api_canonical_bytes,
+                        std::mem::take(&mut *api_canonical_bytes),
                     )?;
                     Ok(output_ok)
                 })())
@@ -5255,14 +5256,15 @@ fn wire__crate__api__vault__find_existing_vault_account_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_db_path = <String>::sse_decode(&mut deserializer);
             let api_wallet_network = <String>::sse_decode(&mut deserializer);
-            let api_canonical_bytes = <Vec<u8>>::sse_decode(&mut deserializer);
+            let mut api_canonical_bytes =
+                zeroize::Zeroizing::new(<Vec<u8>>::sse_decode(&mut deserializer));
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
                     let output_ok = crate::api::vault::find_existing_vault_account(
                         api_db_path,
                         api_wallet_network,
-                        api_canonical_bytes,
+                        std::mem::take(&mut *api_canonical_bytes),
                     )?;
                     Ok(output_ok)
                 })())
@@ -7790,7 +7792,8 @@ fn wire__crate__api__vault__import_vault_account_impl(
             let api_db_path = <String>::sse_decode(&mut deserializer);
             let api_wallet_network = <String>::sse_decode(&mut deserializer);
             let api_name = <String>::sse_decode(&mut deserializer);
-            let api_canonical_bytes = <Vec<u8>>::sse_decode(&mut deserializer);
+            let mut api_canonical_bytes =
+                zeroize::Zeroizing::new(<Vec<u8>>::sse_decode(&mut deserializer));
             let api_birthday_height = <u64>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
@@ -7799,7 +7802,7 @@ fn wire__crate__api__vault__import_vault_account_impl(
                         api_db_path,
                         api_wallet_network,
                         api_name,
-                        api_canonical_bytes,
+                        std::mem::take(&mut *api_canonical_bytes),
                         api_birthday_height,
                     )?;
                     Ok(output_ok)
@@ -11352,12 +11355,14 @@ fn wire__crate__api__vault__receive_vault_account_frame_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_owner = <String>::sse_decode(&mut deserializer);
-            let api_frame = <Vec<u8>>::sse_decode(&mut deserializer);
+            let mut api_frame = zeroize::Zeroizing::new(<Vec<u8>>::sse_decode(&mut deserializer));
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
-                    let output_ok =
-                        crate::api::vault::receive_vault_account_frame(api_owner, api_frame)?;
+                    let output_ok = crate::api::vault::receive_vault_account_frame(
+                        api_owner,
+                        std::mem::take(&mut *api_frame),
+                    )?;
                     Ok(output_ok)
                 })())
             }
@@ -14193,13 +14198,14 @@ fn wire__crate__api__vault__validate_vault_account_export_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_canonical_bytes = <Vec<u8>>::sse_decode(&mut deserializer);
+            let mut api_canonical_bytes =
+                zeroize::Zeroizing::new(<Vec<u8>>::sse_decode(&mut deserializer));
             let api_wallet_network = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
                     let output_ok = crate::api::vault::validate_vault_account_export(
-                        api_canonical_bytes,
+                        std::mem::take(&mut *api_canonical_bytes),
                         api_wallet_network,
                     )?;
                     Ok(output_ok)
@@ -14277,14 +14283,15 @@ fn wire__crate__api__vault__vault_account_quantum_safe_keys_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_db_path = <String>::sse_decode(&mut deserializer);
             let api_wallet_network = <String>::sse_decode(&mut deserializer);
-            let api_canonical_bytes = <Vec<u8>>::sse_decode(&mut deserializer);
+            let mut api_canonical_bytes =
+                zeroize::Zeroizing::new(<Vec<u8>>::sse_decode(&mut deserializer));
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
                     let output_ok = crate::api::vault::vault_account_quantum_safe_keys(
                         api_db_path,
                         api_wallet_network,
-                        api_canonical_bytes,
+                        std::mem::take(&mut *api_canonical_bytes),
                     )?;
                     Ok(output_ok)
                 })())

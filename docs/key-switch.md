@@ -58,6 +58,11 @@ Where the new viewing key comes from:
   again. Until then the balance leaves out what the new addresses hold. After
   it, Home says that it is finding the funds until the blocks since NU9 are
   scanned.
+- **A Vizor Vault account** gets its switched viewing key from field 25 of the
+  account QR, independently of the public Quantum-Safe receiver. Scan a new
+  export for an existing account to add the keys in place and rescan blocks
+  from NU9. Vizor verifies the binding to the account and its fingerprint
+  before storing the keys.
 
 Blocks before NU9 are not tried with the new key, so scanning them costs what
 it did before.
@@ -110,8 +115,8 @@ a signature and takes seconds.
   keeps the finished transaction and tries again. Sync sends it again if no
   server took it, so an unclear answer cannot lose it.
 
-A Ledger or a Vizor Vault can't approve a key switch yet. The Vault signer doesn't
-know NU9 at all, so it refuses every transaction from then on.
+Ledger and Vizor Vault cannot approve a key switch yet. Vault NU9 transaction
+signing, including key switches and shielded payments, follows in Step 2.
 
 ## Where the code is
 
