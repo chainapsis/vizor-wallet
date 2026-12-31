@@ -600,7 +600,7 @@ fn card_notes(
 ) -> Result<Spendable, WalletFailure> {
     let card = CardInput::load(db, db_path, account)?;
     let card = card.ok_or("Insufficient balance: Gift Card check pending")?;
-    Ok(Spendable::Checked(card.note_ids()))
+    Ok(card.spendable())
 }
 
 /// The payment of `amount` to `address` from a Gift Card's `notes`, which sit at an old address.
