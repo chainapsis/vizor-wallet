@@ -437,6 +437,7 @@ class MobileSettingsScreen extends ConsumerWidget {
                           key: const ValueKey('mobile_settings_pq_discovery'),
                           leading: _RowIcon(AppIcons.postQuantum),
                           label: context.l10n.settingsPqDiscoveryTitle,
+                          valueBelowLabel: true,
                           value: pqDiscoveryModeLabel(
                             context.l10n,
                             ref.watch(pqDiscoveryProvider),

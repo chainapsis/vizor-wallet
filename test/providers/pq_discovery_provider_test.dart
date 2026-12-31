@@ -1,12 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/app.dart';
+import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/providers/pq_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' show ApiPqDiscoveryStatus;
+
+import 'package:zcash_wallet/src/core/l10n/app_language.dart';
+import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/features/settings/widgets/pq_discovery_setting.dart';
 
 import '../fakes/controlled_privacy_store.dart';
 
@@ -20,18 +27,22 @@ class _Sync extends SyncNotifier {
   Future<void> restartSync() async => restarts++;
 }
 
-AppBootstrapState _bootstrap(PqDiscoveryMode saved) {
+AppBootstrapState _bootstrap(PqDiscoveryMode? saved, {bool unlocked = true}) {
   final base = AppBootstrapState.empty;
   return AppBootstrapState(
     initialLocation: '/home',
-    initialAccountState: base.initialAccountState,
+    initialAccountState: const AccountState(
+      accounts: [AccountInfo(uuid: 'wallet', name: 'Wallet', order: 0)],
+      activeAccountUuid: 'wallet',
+      activeAddress: 'u1test',
+    ),
     initialSyncSnapshot: base.initialSyncSnapshot,
     network: 'test',
     rpcEndpointConfig: base.rpcEndpointConfig,
     themeMode: ThemeMode.system,
     privacyModeEnabled: false,
     isPasswordConfigured: true,
-    isUnlocked: true,
+    isUnlocked: unlocked,
     passwordRotationRecoveryFailed: false,
     pqDiscoveryMode: saved,
   );
@@ -95,12 +106,149 @@ void main() {
     );
   });
 
-  test('anything unknown in storage means scanning', () {
+  test('only a missing choice defaults to scanning', () {
     expect(PqDiscoveryMode.decode(null), PqDiscoveryMode.scanning);
-    expect(PqDiscoveryMode.decode('other'), PqDiscoveryMode.scanning);
+    expect(PqDiscoveryMode.decode('other'), isNull);
+    expect(PqDiscoveryMode.decode(''), isNull);
     for (final mode in PqDiscoveryMode.values) {
       expect(PqDiscoveryMode.decode(mode.name), mode);
     }
+  });
+
+  test('a failed read leaves PIR untouched and a retry restores it', () async {
+    final store = ControlledPrivacyStore();
+    expect(await readPqDiscoveryMode(store), PqDiscoveryMode.scanning);
+    store.values[kPqDiscoveryModeKey] = 'pir';
+    store.beforeOperation = (_) async => throw StateError('read failed');
+    expect(await readPqDiscoveryMode(store), isNull);
+    expect(store.writes, isEmpty);
+    store.beforeOperation = null;
+    expect(await readPqDiscoveryMode(store), PqDiscoveryMode.pir);
+  });
+
+  test(
+    'unresolved or blocked startup cannot apply a mode or start sync',
+    () async {
+      for (final boot in [
+        _bootstrap(null),
+        AppBootstrapState.blocked(
+          failureKind: AppBootstrapFailureKind.secureStorageUnavailable,
+          failureMessage: 'locked',
+        ),
+      ]) {
+        final applied = <PqDiscoveryMode>[];
+        await buildProductionZcashWalletApp(
+          loadBootstrap: () async => boot,
+          applyPrivacyPolicy: (_) async {},
+          applyDiscoveryMode: applied.add,
+        );
+        expect(applied, isEmpty);
+        final container = ProviderContainer(
+          overrides: [appBootstrapProvider.overrideWithValue(boot)],
+        );
+        addTearDown(container.dispose);
+        await container.read(syncProvider.future);
+        container.read(syncProvider.notifier).startSync();
+        expect(container.read(syncProvider).requireValue.isSyncing, isFalse);
+      }
+    },
+  );
+
+  for (final unlocked in [false, true]) {
+    testWidgets(
+      'discovery choice respects the wallet lock (unlocked=$unlocked)',
+      (tester) async {
+        final boot = _bootstrap(null, unlocked: unlocked);
+        final routes = Provider<GoRouter>((ref) {
+          final router = GoRouter(
+            initialLocation: unlocked ? '/home' : '/pq-discovery-choice',
+            redirect: (_, state) =>
+                appRedirect(ref: ref, bootstrap: boot, state: state),
+            routes: [
+              ...appAuthRoutes(
+                ref,
+                boot,
+                unlockScreen: const Text('Unlock first'),
+              ),
+              GoRoute(path: '/home', builder: (_, _) => const Text('Wallet')),
+            ],
+          );
+          ref.onDispose(router.dispose);
+          return router;
+        });
+        final container = ProviderContainer(
+          overrides: [appBootstrapProvider.overrideWithValue(boot)],
+        );
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          AppTheme(
+            data: AppThemeData.light,
+            child: MaterialApp.router(
+              localizationsDelegates: appLocalizationsDelegates,
+              routerConfig: container.read(routes),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byType(PqDiscoveryChoiceScreen),
+          unlocked ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.text('Unlock first'),
+          unlocked ? findsNothing : findsOneWidget,
+        );
+      },
+    );
+  }
+
+  testWidgets('recovery requires an explicit mode and confirmation', (
+    tester,
+  ) async {
+    final choices = <PqDiscoveryMode>[];
+    var retries = 0;
+    var failSave = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        home: AppTheme(
+          data: AppThemeData.light,
+          child: PqDiscoveryChoiceScreen(
+            onRetry: () async {
+              retries++;
+            },
+            onSave: (mode) async {
+              if (failSave) throw StateError('write failed');
+              choices.add(mode);
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final update = find.byKey(const ValueKey('pq_discovery_update'));
+    expect(tester.widget<AppButton>(update).onPressed, isNull);
+    final retry = find.text('Retry');
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(retries, 1);
+    expect(choices, isEmpty);
+    final scanning = find.byKey(const ValueKey('pq_discovery_option_scanning'));
+    await tester.ensureVisible(scanning);
+    await tester.tap(scanning);
+    await tester.pumpAndSettle();
+    expect(choices, isEmpty);
+    await tester.ensureVisible(update);
+    await tester.tap(update);
+    await tester.pumpAndSettle();
+    expect(choices, isEmpty);
+    expect(find.text("Couldn't update PQ payment discovery."), findsOneWidget);
+    failSave = false;
+    await tester.ensureVisible(update);
+    await tester.tap(update);
+    await tester.pumpAndSettle();
+    expect(choices, [PqDiscoveryMode.scanning]);
   });
 
   test('a choice is saved, applied and synced', () async {

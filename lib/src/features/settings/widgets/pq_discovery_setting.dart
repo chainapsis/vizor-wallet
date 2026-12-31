@@ -50,7 +50,7 @@ class PqDiscoveryNoticeText extends StatelessWidget {
 class _Options extends StatelessWidget {
   const _Options({required this.selected, required this.onSelect});
 
-  final PqDiscoveryMode selected;
+  final PqDiscoveryMode? selected;
   final ValueChanged<PqDiscoveryMode>? onSelect;
 
   @override
@@ -222,4 +222,98 @@ class _PqDiscoverySheetState extends State<_PqDiscoverySheet> {
       ],
     ),
   );
+}
+
+/// No mode is preselected when the saved choice could not be read.
+class PqDiscoveryChoiceScreen extends StatefulWidget {
+  const PqDiscoveryChoiceScreen({
+    required this.onRetry,
+    required this.onSave,
+    super.key,
+  });
+
+  final Future<void> Function() onRetry;
+  final Future<void> Function(PqDiscoveryMode) onSave;
+
+  @override
+  State<PqDiscoveryChoiceScreen> createState() =>
+      _PqDiscoveryChoiceScreenState();
+}
+
+class _PqDiscoveryChoiceScreenState extends State<PqDiscoveryChoiceScreen> {
+  PqDiscoveryMode? _selected;
+  bool _busy = false;
+  bool _failed = false;
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    try {
+      await action();
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final selected = _selected;
+    return Scaffold(
+      backgroundColor: context.colors.background.ground,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: SizedBox(
+              width: 400,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    l10n.lockSyncPausedTitle,
+                    style: AppTypography.headlineLarge.copyWith(
+                      color: context.colors.text.accent,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  _Options(
+                    selected: selected,
+                    onSelect: _busy
+                        ? null
+                        : (mode) => setState(() => _selected = mode),
+                  ),
+                  if (_failed)
+                    Text(
+                      l10n.settingsPqDiscoveryUpdateFailed,
+                      style: AppTypography.bodyMedium.copyWith(
+                        color: context.colors.text.destructive,
+                      ),
+                    ),
+                  const SizedBox(height: AppSpacing.md),
+                  AppButton(
+                    key: const ValueKey('pq_discovery_update'),
+                    onPressed: _busy || selected == null
+                        ? null
+                        : () => _run(() => widget.onSave(selected)),
+                    child: Text(l10n.commonUpdate),
+                  ),
+                  AppButton(
+                    variant: AppButtonVariant.ghost,
+                    onPressed: _busy ? null : () => _run(widget.onRetry),
+                    child: Text(l10n.commonRetry),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

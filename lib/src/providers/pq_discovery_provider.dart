@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../main.dart' show log;
 import '../app_bootstrap.dart';
-import '../core/config/network_config.dart';
 import '../core/config/pq_discovery_mode.dart';
 import '../core/storage/app_secure_store.dart';
 import '../rust/api/sync.dart' as rust_sync;
@@ -14,8 +13,8 @@ export '../core/config/pq_discovery_mode.dart';
 
 /// Whether this build has PQ payments, and so the setting. Overridable in tests.
 final pqDiscoveryAvailableProvider = Provider<bool>((ref) {
-  final network = ref.watch(appBootstrapProvider.select((s) => s.network));
-  return kZcashNu9Devnet && (network.isEmpty || network == 'test');
+  final boot = ref.watch(appBootstrapProvider);
+  return boot.canStartDiscovery && supportsPqDiscovery(boot.network);
 });
 
 /// Applies a mode to later syncs. Overridable in tests.
@@ -44,7 +43,7 @@ class PqDiscoveryNotifier extends Notifier<PqDiscoveryMode> {
 
   @override
   PqDiscoveryMode build() => ref.watch(pqDiscoveryAvailableProvider)
-      ? ref.watch(appBootstrapProvider).pqDiscoveryMode
+      ? ref.watch(appBootstrapProvider).pqDiscoveryMode!
       : PqDiscoveryMode.scanning;
 
   /// Saves the mode, then starts a sync in it. A failed save changes nothing.
