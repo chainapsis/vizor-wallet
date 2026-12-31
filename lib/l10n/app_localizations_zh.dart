@@ -10454,7 +10454,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsPqDiscoveryWarning =>
-      '仅在了解付款查找方式时更改此设置。PIR 可能会漏掉发送到之前分享的扫描地址的付款。切换回扫描即可找回漏掉的付款。恢复钱包后，请至少保持扫描一小时，否则使用 PIR 时无法发送。';
+      '仅在了解付款查找方式时更改此设置。PIR 可能会漏掉发送到之前分享的扫描地址的付款。切换回扫描即可找回漏掉的付款。恢复钱包后，请保持扫描，直到同步完成且至少过了一小时，否则使用 PIR 时无法发送。';
 
   @override
   String get settingsPrivacyTitle => '隐私';
