@@ -23,7 +23,7 @@ use zcash_client_backend::proto::service::{
 };
 use zcash_client_backend::recovery::zakura_recovery_tree::{Leaf, Pool, RecoveryFrontier};
 
-use zcash_primitives::merkle_tree::write_commitment_tree;
+use zcash_primitives::merkle_tree::{write_commitment_tree, HashSer};
 
 use crate::wallet::{db::open_wallet_db_with_timeout, network::WalletNetwork};
 
@@ -779,6 +779,7 @@ fn block_range(blocks: &[CompactBlock], range: BlockRange) -> Bytes {
 fn nullifiers(block: &CompactBlock) -> CompactBlock {
     let mut block = block.clone();
     for tx in &mut block.vtx {
+        tx.outputs.clear();
         for action in tx.actions.iter_mut().chain(&mut tx.ironwood_actions) {
             action.cmx.clear();
             action.ephemeral_key.clear();
@@ -788,8 +789,14 @@ fn nullifiers(block: &CompactBlock) -> CompactBlock {
     block
 }
 
+/// `tree` as lightwalletd sends it.
+fn tree_hex<N: HashSer>(tree: &CommitmentTree<N, 32>) -> String {
+    let mut bytes = vec![];
+    write_commitment_tree(tree, &mut bytes).unwrap();
+    hex::encode(bytes)
+}
+
 /// The note commitment trees after the one of `blocks` with this `id`, or before the first.
-/// Sapling's is always empty.
 fn chain_state(blocks: &[CompactBlock], id: BlockId) -> TreeState {
     let display = |hash: &[u8]| hash.iter().rev().copied().collect::<Vec<_>>();
     let last = blocks
@@ -805,10 +812,18 @@ fn chain_state(blocks: &[CompactBlock], id: BlockId) -> TreeState {
                     .unwrap();
             }
         }
-        let mut bytes = vec![];
-        write_commitment_tree(&tree, &mut bytes).unwrap();
-        hex::encode(bytes)
+        tree_hex(&tree)
     };
+    let mut sapling = CommitmentTree::<sapling_crypto::Node, 32>::empty();
+    for output in (blocks_before.iter().flat_map(|block| &block.vtx)).flat_map(|tx| &tx.outputs) {
+        let cmu = sapling_crypto::note::ExtractedNoteCommitment::from_bytes(
+            output.cmu[..].try_into().unwrap(),
+        )
+        .unwrap();
+        sapling
+            .append(sapling_crypto::Node::from_cmu(&cmu))
+            .unwrap();
+    }
     let (height, hash) = blocks_before.last().map_or_else(
         || (blocks[0].height - 1, &blocks[0].prev_hash),
         |last| (last.height, &last.hash),
@@ -817,6 +832,7 @@ fn chain_state(blocks: &[CompactBlock], id: BlockId) -> TreeState {
         network: "regtest".into(),
         height,
         hash: hex::encode(display(hash)),
+        sapling_tree: tree_hex(&sapling),
         orchard_tree: tree(|tx| &tx.actions),
         ironwood_tree: tree(|tx| &tx.ironwood_actions),
         ..Default::default()
