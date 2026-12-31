@@ -33,6 +33,7 @@ Future<void> _settle(WidgetTester tester) async {
 Widget _app({
   MobileNavigationGeometry? native,
   bool keystone = false,
+  String? hybridAddress,
   double textScale = 1,
   bool dark = false,
 }) => MaterialApp.router(
@@ -50,8 +51,11 @@ Widget _app({
     routes: [
       GoRoute(
         path: '/',
-        builder: (_, _) =>
-            MobileReceiveCapture(native: native, keystone: keystone),
+        builder: (_, _) => MobileReceiveCapture(
+          native: native,
+          keystone: keystone,
+          hybridAddress: hybridAddress,
+        ),
       ),
       GoRoute(
         path: '/receive/request',
@@ -348,7 +352,7 @@ void main() {
       ),
     );
     await _view(tester, const Size(568, 320));
-    await tester.pumpWidget(_app());
+    await tester.pumpWidget(_app(hybridAddress: 'hybrid-capture-receive'));
     await _settle(tester);
     final copy = find.byKey(const ValueKey('mobile_receive_copy'));
     await tester.ensureVisible(copy);
@@ -356,6 +360,15 @@ void main() {
     await tester.tap(copy);
     await _settle(tester);
     expect(copied.single, startsWith('u1'));
+    await tester.tap(find.byKey(const ValueKey('receive_options')));
+    await _settle(tester);
+    final pqCopy = find.byKey(const ValueKey('receive_copyPq_button'));
+    await tester.ensureVisible(pqCopy);
+    await _settle(tester);
+    await tester.tap(pqCopy);
+    await _settle(tester);
+    await _settle(tester);
+    expect(copied, [startsWith('u1'), 'hybrid-capture-receive']);
     await tester.tap(find.byKey(const ValueKey('receive_options')));
     await _settle(tester);
     final request = find.byKey(const ValueKey('receive_request_button'));

@@ -28,6 +28,7 @@ pub(crate) mod consolidation;
 pub(crate) mod payment_link;
 pub(crate) use payment_link::{payment_link_resubmit_exclusions, payment_link_spend_evidence};
 pub(crate) mod hardware_authority;
+pub(crate) mod hybrid_delivery;
 pub(crate) mod key_switch;
 mod pczt;
 #[cfg(test)]
@@ -612,7 +613,8 @@ pub fn validate_address(
                 Address::Transparent(_) | Address::Tex(_) => false,
                 Address::Sapling(_) => true,
                 Address::Unified(ua) => {
-                    ua.expiry_height().is_some()
+                    key_switch::hybrid_network(network, ua)?.is_some()
+                        || ua.expiry_height().is_some()
                         || ua.expiry_time().is_some()
                         || (!ua.has_orchard()
                             && (ua.has_sapling()

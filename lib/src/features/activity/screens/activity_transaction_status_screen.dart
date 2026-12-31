@@ -17,6 +17,7 @@ import '../../../core/privacy/privacy_mask.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_copy_feedback.dart';
 import '../../../core/widgets/app_icon.dart';
+import '../../../core/widgets/hybrid_encryption_indicator.dart';
 import '../../../core/widgets/review_info_row.dart';
 import '../../../core/widgets/receipt_loading_skeleton.dart';
 import '../../../core/widgets/review_list_row.dart';
@@ -323,6 +324,7 @@ class _ActivityTransactionStatusScreenState
 
     return _ReceiptContentColumn(
       child: ReceivedReceiptView(
+        hybridEncryption: detail?.hybridEncryption == true,
         status: _receivedStatusFor(tx),
         amountText: _amountText(tx, privacyModeEnabled: privacyModeEnabled),
         timestampText: _timestampText(tx),
@@ -386,6 +388,7 @@ class _ActivityTransactionStatusScreenState
     final hasMemo = memo != null && memo.isNotEmpty;
 
     return SendStatusContentView(
+      hybridEncryption: detail?.hybridEncryption == true,
       phase: _sentPhaseFor(tx),
       amountText: _amountText(tx, privacyModeEnabled: privacyModeEnabled),
       recipient: recipient,
@@ -605,6 +608,7 @@ class _ActivityTransactionStatusScreenState
   /// mobile status screen, which renders these states the same unified way.
   Widget _fallbackContent(
     rust_sync.TransactionInfo? tx, {
+    required bool hybridEncryption,
     required bool privacyModeEnabled,
   }) {
     final colors = context.colors;
@@ -698,6 +702,10 @@ class _ActivityTransactionStatusScreenState
             ),
           ),
           const SizedBox(height: AppSpacing.base),
+          if (hybridEncryption) ...[
+            const HybridEncryptionIndicator(),
+            const SizedBox(height: AppSpacing.base),
+          ],
           ReviewWrapCard(
             children: [
               if (isMigration) ...[
@@ -845,7 +853,11 @@ class _ActivityTransactionStatusScreenState
 
     Widget receiptContent =
         redesignedContent ??
-        _fallbackContent(tx, privacyModeEnabled: privacyModeEnabled);
+        _fallbackContent(
+          tx,
+          hybridEncryption: detail?.hybridEncryption == true,
+          privacyModeEnabled: privacyModeEnabled,
+        );
     if (tx != null &&
         giftCard == null &&
         (offersPublicDetailsLookup(detail) ||

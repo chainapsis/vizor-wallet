@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../activity/vault_activity.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
+import '../../../core/widgets/hybrid_encryption_indicator.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../providers/sync_provider.dart';
 
@@ -602,6 +603,9 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                           widget.args.amountZatoshi,
                           zecUsdUnitPrice: zecUsdUnitPrice,
                         ),
+                        hybridEncryption: usesHybridEncryption(
+                          widget.args.address,
+                        ),
                         recipient: recipient,
                         timestampText: formatDayMonthTime(
                           _completedAt ?? _startedAt,
@@ -631,7 +635,8 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                             : isConsolidation
                             ? ReviewInfoRow(
                                 label: context.l10n.commonTo,
-                                value: context.l10n.sendConsolidateYourOwnWallet,
+                                value:
+                                    context.l10n.sendConsolidateYourOwnWallet,
                                 leading: const ReviewInfoIconCircle(
                                   iconName: AppIcons.wallet,
                                 ),

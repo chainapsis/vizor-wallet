@@ -1,5 +1,17 @@
 {
   "@@locale": "en",
+  "hybridEncryptionTooltip": "This payment combines traditional and post-quantum encryption to help keep its contents private, even against future quantum computers.",
+  "@hybridEncryptionTooltip": {
+    "description": "Explains how the two encryption methods protect the contents of a shielded payment."
+  },
+  "activityHybrid": "PQ encrypted",
+  "@activityHybrid": {
+    "description": "Short tag beside Shielded on Home and Activity rows for payments using hybrid encryption."
+  },
+  "hybridEncryption": "Post-quantum encryption",
+  "@hybridEncryption": {
+    "description": "Label for a payment using hybrid note encryption on review, confirmation and receipts."
+  },
   "aboutBuiltByBody": "We built Keplr, the wallet used by millions across Cosmos, Ethereum, and Bitcoin. Vizor is our take on what a Zcash wallet should feel like.",
   "@aboutBuiltByBody": {
     "description": "Body of the first paragraph of the About screen."
@@ -1940,6 +1952,10 @@
   "commonCopyLink": "Copy link",
   "@commonCopyLink": {
     "description": "Button that copies the Gift Card link to the clipboard. Shared by: payment, receive."
+  },
+  "receiveCopyPqAddress": "Copy PQ Address",
+  "@receiveCopyPqAddress": {
+    "description": "NU9 devnet shielded receive menu action to copy the hybrid post-quantum address. Keep PQ uppercase."
   },
   "commonCopyShieldedAddress": "Copy shielded address",
   "@commonCopyShieldedAddress": {

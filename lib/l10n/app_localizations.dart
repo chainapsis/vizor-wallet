@@ -100,6 +100,24 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  /// Explains how the two encryption methods protect the contents of a shielded payment.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment combines traditional and post-quantum encryption to help keep its contents private, even against future quantum computers.'**
+  String get hybridEncryptionTooltip;
+
+  /// Short tag beside Shielded on Home and Activity rows for payments using hybrid encryption.
+  ///
+  /// In en, this message translates to:
+  /// **'PQ encrypted'**
+  String get activityHybrid;
+
+  /// Label for a payment using hybrid note encryption on review, confirmation and receipts.
+  ///
+  /// In en, this message translates to:
+  /// **'Post-quantum encryption'**
+  String get hybridEncryption;
+
   /// Body of the first paragraph of the About screen.
   ///
   /// In en, this message translates to:
@@ -2428,6 +2446,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Copy link'**
   String get commonCopyLink;
+
+  /// NU9 devnet shielded receive menu action to copy the hybrid post-quantum address. Keep PQ uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy PQ Address'**
+  String get receiveCopyPqAddress;
 
   /// Button label and accessibility label that copies the shielded address. Shared by: receive, sidebar.
   ///

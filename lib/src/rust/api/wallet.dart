@@ -420,6 +420,17 @@ Future<void> deleteAccount({
 Future<void> evictWalletSummaryCache({required String dbPath}) =>
     RustLib.instance.api.crateApiWalletEvictWalletSummaryCache(dbPath: dbPath);
 
+/// Optional shielded hybrid address for a specific NU9 devnet account.
+Future<String?> getHybridReceiveAddress({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+}) => RustLib.instance.api.crateApiWalletGetHybridReceiveAddress(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+);
+
 /// Current and legacy receive representations owned by a local account.
 Future<List<String>> getReceiveAddressAliases({
   required String dbPath,

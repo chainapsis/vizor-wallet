@@ -12,6 +12,7 @@ import '../../quantum_safe/quantum_safe_navigation.dart';
 import '../../quantum_safe/quantum_vault_proposal_cleanup.dart';
 import '../../ledger/services/ledger_failure_guidance.dart';
 import '../../../../main.dart' show log;
+import '../../../core/widgets/hybrid_encryption_indicator.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_desktop_shell.dart';
@@ -1831,6 +1832,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                         fiatText: fiatTextForZatoshi(
                           _reviewArgs.amountZatoshi,
                           zecUsdUnitPrice: zecUsdUnitPrice,
+                        ),
+                        hybridEncryption: usesHybridEncryption(
+                          _reviewArgs.address,
                         ),
                         recipient: recipient,
                         feeText: _formatFee(_reviewArgs.feeZatoshi),

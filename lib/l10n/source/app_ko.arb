@@ -3,6 +3,9 @@
   "@sendQuantumSafeMemoUnsupported": {
     "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."
   },
+  "hybridEncryptionTooltip": "이 결제는 기존 암호화와 양자내성 암호화를 함께 사용해 미래의 양자 컴퓨터로부터도 결제 내용을 보호합니다.",
+  "activityHybrid": "PQ 암호화",
+  "hybridEncryption": "양자내성 암호화",
   "aboutBuiltByBody": "저희는 Cosmos, Ethereum, Bitcoin에서 수백만 명이 쓰는 지갑 Keplr를 만들었어요. Vizor는 Zcash 지갑이라면 이래야 한다는 저희의 답이에요.",
   "aboutBuiltByHeading": "Keplr 팀이 만들었어요",
   "aboutLegalPlaceholderBody": "Bitcoin이나 Ethereum과 달리 비공개 Zcash 거래는 보낸 사람, 받는 사람, 금액을 숨겨요.",
@@ -386,6 +389,7 @@
   "commonCopy": "복사",
   "commonCopyAddress": "주소 복사",
   "commonCopyLink": "링크 복사",
+  "receiveCopyPqAddress": "PQ 주소 복사",
   "commonCopyShieldedAddress": "비공개 주소 복사",
   "commonCouldnTCloseTheCardTry": "카드를 닫지 못했어요. 다시 시도해 주세요.",
   "commonCreated": "생성됨",
