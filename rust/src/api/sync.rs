@@ -4042,6 +4042,7 @@ pub fn set_transaction_status(
 // Lets the fields carry `#[frb(...)]` attributes.
 #[frb]
 pub struct TransactionInfo {
+    pub hybrid_encryption: Option<bool>,
     pub txid_hex: String,
     pub mined_height: u64,
     pub expired_unmined: bool,
@@ -4104,6 +4105,7 @@ pub enum TransactionFeeState {
 }
 
 pub struct TransactionDetail {
+    pub hybrid_encryption: Option<bool>,
     pub txid_hex: String,
     pub tx_kind: String,
     /// Exact whole-transaction network fee. Display only; does not identify the payer
@@ -4319,6 +4321,7 @@ pub fn get_transaction_rows_for_txids(
 
 fn api_transaction_info(t: wallet_sync::TransactionInfo) -> TransactionInfo {
     TransactionInfo {
+        hybrid_encryption: t.hybrid_encryption,
         txid_hex: t.txid_hex,
         mined_height: t.mined_height,
         expired_unmined: t.expired_unmined,
@@ -4422,6 +4425,11 @@ fn fetch_block_time(lightwalletd_url: &str, block_height: u64) -> Result<u64, St
     })
 }
 
+#[frb(sync)]
+pub fn is_hybrid_recipient(address: String) -> bool {
+    wallet_sync::hybrid_delivery::recipient(&address)
+}
+
 pub fn get_transaction_detail(
     db_path: String,
     network: String,
@@ -4439,6 +4447,7 @@ pub fn get_transaction_detail(
             &tx_kind,
         )?;
         Ok(TransactionDetail {
+            hybrid_encryption: detail.hybrid_encryption,
             txid_hex: detail.txid_hex,
             tx_kind: detail.tx_kind,
             network_fee: detail.network_fee,

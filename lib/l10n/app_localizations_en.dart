@@ -9,6 +9,16 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get hybridEncryptionTooltip =>
+      'This payment combines traditional and post-quantum encryption to help keep its contents private, even against future quantum computers.';
+
+  @override
+  String get activityHybrid => 'PQ encrypted';
+
+  @override
+  String get hybridEncryption => 'Post-quantum encryption';
+
+  @override
   String get aboutBuiltByBody =>
       'We built Keplr, the wallet used by millions across Cosmos, Ethereum, and Bitcoin. Vizor is our take on what a Zcash wallet should feel like.';
 

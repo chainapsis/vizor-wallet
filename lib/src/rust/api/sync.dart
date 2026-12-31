@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `active_sync_account`, `api_broadcast_notices`, `api_proposal_result`, `api_send_max_result`, `api_transaction_info`, `catch`, `enhance_pir_enabled`, `fetch_block_time`, `migration_status_from_balance`, `near_swap_privacy_enabled`, `parse_network_and_migrate`, `payment_link_batch_pairs`, `require_bonsai_funding`, `run_full_sync_internal`, `to_wallet_action_sigs`, `to_wallet_migration_schedule`, `to_wallet_signed_messages`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `MempoolObserverState`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Set the desired sync mode. 0=none, 1=foreground, 2=background.
 /// The running sync loop checks this each batch and exits if mismatched.
@@ -1314,6 +1314,9 @@ Future<BigInt> getBlockTime({
   lightwalletdUrl: lightwalletdUrl,
   height: height,
 );
+
+bool isHybridRecipient({required String address}) =>
+    RustLib.instance.api.crateApiSyncIsHybridRecipient(address: address);
 
 Future<TransactionDetail> getTransactionDetail({
   required String dbPath,
@@ -4346,6 +4349,7 @@ class TexPcztPairResult {
 }
 
 class TransactionDetail {
+  final bool? hybridEncryption;
   final String txidHex;
   final String txKind;
 
@@ -4390,6 +4394,7 @@ class TransactionDetail {
   final List<String> transparentOmissions;
 
   const TransactionDetail({
+    this.hybridEncryption,
     required this.txidHex,
     required this.txKind,
     this.networkFee,
@@ -4409,6 +4414,7 @@ class TransactionDetail {
 
   @override
   int get hashCode =>
+      hybridEncryption.hashCode ^
       txidHex.hashCode ^
       txKind.hashCode ^
       networkFee.hashCode ^
@@ -4430,6 +4436,7 @@ class TransactionDetail {
       identical(this, other) ||
       other is TransactionDetail &&
           runtimeType == other.runtimeType &&
+          hybridEncryption == other.hybridEncryption &&
           txidHex == other.txidHex &&
           txKind == other.txKind &&
           networkFee == other.networkFee &&
@@ -4498,6 +4505,7 @@ enum TransactionFeeState {
 }
 
 class TransactionInfo {
+  final bool? hybridEncryption;
   final String txidHex;
   final BigInt minedHeight;
   final bool expiredUnmined;
@@ -4557,6 +4565,7 @@ class TransactionInfo {
   final bool amountIncludesFee;
 
   const TransactionInfo({
+    this.hybridEncryption,
     required this.txidHex,
     required this.minedHeight,
     required this.expiredUnmined,
@@ -4584,6 +4593,7 @@ class TransactionInfo {
 
   @override
   int get hashCode =>
+      hybridEncryption.hashCode ^
       txidHex.hashCode ^
       minedHeight.hashCode ^
       expiredUnmined.hashCode ^
@@ -4613,6 +4623,7 @@ class TransactionInfo {
       identical(this, other) ||
       other is TransactionInfo &&
           runtimeType == other.runtimeType &&
+          hybridEncryption == other.hybridEncryption &&
           txidHex == other.txidHex &&
           minedHeight == other.minedHeight &&
           expiredUnmined == other.expiredUnmined &&

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../core/widgets/hybrid_encryption_indicator.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/review_buttons_stack.dart';
@@ -24,6 +25,7 @@ class SendReviewContentView extends StatelessWidget {
     required this.amountText,
     required this.recipient,
     required this.feeText,
+    this.hybridEncryption = false,
     this.isShieldedRecipient = true,
     this.recipientAddressType,
     this.fiatText,
@@ -50,6 +52,8 @@ class SendReviewContentView extends StatelessWidget {
   final String amountText;
 
   final SendReviewRecipient recipient;
+
+  final bool hybridEncryption;
 
   /// Pool badge for raw-address recipients.
   final bool isShieldedRecipient;
@@ -149,6 +153,7 @@ class SendReviewContentView extends StatelessWidget {
           recipientRow: recipientRow,
           onShowFullAddress: onShowFullAddress,
         ),
+        if (hybridEncryption) const HybridEncryptionIndicator(),
         ReviewWrapCard(
           children: [
             if (fundingSource != null) ...[

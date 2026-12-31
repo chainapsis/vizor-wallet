@@ -28,6 +28,7 @@ pub(crate) mod consolidation;
 pub(crate) mod payment_link;
 pub(crate) use payment_link::{payment_link_resubmit_exclusions, payment_link_spend_evidence};
 pub(crate) mod hardware_authority;
+pub(crate) mod hybrid_delivery;
 pub(crate) mod key_switch;
 mod pczt;
 #[cfg(test)]

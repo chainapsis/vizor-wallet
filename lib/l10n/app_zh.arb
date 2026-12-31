@@ -3,6 +3,9 @@
   "@sendQuantumSafeMemoUnsupported": {
     "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."
   },
+  "hybridEncryptionTooltip": "这笔付款结合了传统加密和后量子加密技术，帮助保护付款内容的隐私，即使面对未来的量子计算机也能提供保护。",
+  "activityHybrid": "PQ 加密",
+  "hybridEncryption": "后量子加密",
   "aboutBuiltByBody": "我们打造了 Keplr，这款钱包服务于 Cosmos、Ethereum 和 Bitcoin 生态的数百万用户。Vizor 是我们心目中 Zcash 钱包该有的样子。",
   "aboutBuiltByHeading": "由 Keplr 团队打造",
   "aboutLegalPlaceholderBody": "与 Bitcoin 或 Ethereum 不同，隐私 Zcash 交易会隐藏发送方、接收方和金额。",

@@ -79,7 +79,48 @@ void main() {
       expect(find.text('Unknown shielded address'), findsNothing);
     });
 
-    testWidgets('copies the exact address from Copy', (tester) async {
+    testWidgets('long hybrid addresses scroll without moving Close or Copy', (
+      tester,
+    ) async {
+      final address = 'zutest1${'a' * 2612}20qxeq';
+      var closed = false;
+      await _pump(
+        tester,
+        SizedBox(
+          height: 420,
+          child: Center(
+            child: VerifyAddressModal(
+              address: address,
+              variant: VerifyAddressModalVariant.unknown,
+              onClose: () => closed = true,
+            ),
+          ),
+        ),
+      );
+      final scroll = find.descendant(
+        of: find.byType(VerifyAddressModal),
+        matching: find.byType(Scrollable),
+      );
+      final position = tester.state<ScrollableState>(scroll).position;
+      final copy = tester.getRect(find.text('Copy'));
+      final close = tester.getRect(find.text('Close'));
+      expect(position.maxScrollExtent, greaterThan(0));
+      expect(find.text(address), findsOneWidget);
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+      expect(
+        tester.getBottomLeft(find.text(address)).dy,
+        closeTo(tester.getBottomLeft(scroll).dy, 1),
+      );
+      expect(tester.getRect(find.text('Copy')), copy);
+      expect(tester.getRect(find.text('Close')), close);
+      expect(find.text('Copy').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      expect(closed, isTrue);
+    });
+
+    testWidgets('copies the entire hybrid address from Copy', (tester) async {
+      final address = 'zutest1${'a' * 2612}20qxeq';
       final copied = <String>[];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform,
@@ -102,7 +143,7 @@ void main() {
       await _pump(
         tester,
         VerifyAddressModal(
-          address: _address,
+          address: address,
           variant: VerifyAddressModalVariant.unknown,
           onClose: () {},
         ),
@@ -110,7 +151,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('full_address_copy_button')));
       await tester.pump();
-      expect(copied, [_address]);
+      expect(copied, [address]);
     });
 
     testWidgets('uses Copy as the primary action', (tester) async {

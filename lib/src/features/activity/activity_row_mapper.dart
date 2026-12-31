@@ -169,6 +169,12 @@ ActivityRowData buildTransactionActivityRow({
     leadingIconColor: colors.icon.regular,
     labelMaxLines: vault == null ? 1 : 2,
     subtitle: subtitle,
+    hybridEncryption:
+        transaction.hybridEncryption == true &&
+        isPayment &&
+        giftCardKind == null &&
+        !replacesPool &&
+        !isNetChange,
     subtitleIconName: replacesPool
         ? (pendingEta != null ? AppIcons.time : null)
         : isNetChange || vault != null

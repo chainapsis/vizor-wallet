@@ -9,6 +9,16 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get hybridEncryptionTooltip =>
+      '这笔付款结合了传统加密和后量子加密技术，帮助保护付款内容的隐私，即使面对未来的量子计算机也能提供保护。';
+
+  @override
+  String get activityHybrid => 'PQ 加密';
+
+  @override
+  String get hybridEncryption => '后量子加密';
+
+  @override
   String get aboutBuiltByBody =>
       '我们打造了 Keplr，这款钱包服务于 Cosmos、Ethereum 和 Bitcoin 生态的数百万用户。Vizor 是我们心目中 Zcash 钱包该有的样子。';
 

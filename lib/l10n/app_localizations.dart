@@ -100,6 +100,24 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  /// Explains how the two encryption methods protect the contents of a shielded payment.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment combines traditional and post-quantum encryption to help keep its contents private, even against future quantum computers.'**
+  String get hybridEncryptionTooltip;
+
+  /// Short tag beside Shielded on Home and Activity rows for payments using hybrid encryption.
+  ///
+  /// In en, this message translates to:
+  /// **'PQ encrypted'**
+  String get activityHybrid;
+
+  /// Label for a payment using hybrid note encryption on review, confirmation and receipts.
+  ///
+  /// In en, this message translates to:
+  /// **'Post-quantum encryption'**
+  String get hybridEncryption;
+
   /// Body of the first paragraph of the About screen.
   ///
   /// In en, this message translates to:
