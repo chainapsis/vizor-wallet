@@ -12,6 +12,7 @@
 
 use std::{
     collections::BTreeSet,
+    future::Future,
     sync::{
         atomic::{AtomicBool, AtomicU8, Ordering},
         Mutex as SyncMutex, PoisonError,
@@ -125,6 +126,15 @@ const DEVNET_SERVER: &str = "https://nu9-pir.fastz.cash";
 /// How long the server may stay silent, and how long one request may take.
 const IDLE: Duration = Duration::from_secs(20);
 const REQUEST: Duration = Duration::from_secs(60);
+/// How long a query waits before each new attempt when the server is busy.
+const BUSY: [Duration; 6] = [
+    Duration::from_millis(100),
+    Duration::from_millis(200),
+    Duration::from_millis(400),
+    Duration::from_millis(800),
+    Duration::from_millis(1600),
+    Duration::from_millis(3200),
+];
 /// How long the sync waits for a whole search. The next one goes on where it stopped.
 const SEARCH: Duration = Duration::from_secs(90);
 /// The same for a comparison, which nothing depends on, and the pause after one that failed.
@@ -150,9 +160,27 @@ impl Transport for Routed {
     }
 
     async fn post(&self, url: &str, body: Vec<u8>, limit: usize) -> Result<Vec<u8>, Self::Error> {
-        let request = self.0.bytes(Method::POST, url, body, limit, IDLE, REQUEST);
-        request.await
+        let send = || {
+            let body = body.clone();
+            self.0.bytes(Method::POST, url, body, limit, IDLE, REQUEST)
+        };
+        while_busy(send).await
     }
+}
+
+/// Sends a query again while the server has no room for it. Other wallets share its limit, so even
+/// one query at a time can be refused.
+async fn while_busy<R, F>(mut send: impl FnMut() -> F) -> Result<R, RoutedHttpError>
+where
+    F: Future<Output = Result<R, RoutedHttpError>>,
+{
+    for pause in BUSY {
+        match send().await {
+            Err(RoutedHttpError::HttpStatus(429)) => tokio::time::sleep(pause).await,
+            answer => return answer,
+        }
+    }
+    send().await
 }
 
 /// What the server answered so far, for one wallet.
