@@ -78,6 +78,7 @@ import '../../services/send_flow.dart';
 import '../../services/send_amount_conversion.dart';
 import '../../services/recent_send_recipients.dart';
 import '../../services/send_proving_key_warmup.dart';
+import '../../services/sendable_now.dart';
 import '../../widgets/consolidate_notes_dialog.dart';
 import '../../widgets/send_recipient_input_formatter.dart';
 import '../../widgets/send_recipient_resolver.dart';
@@ -918,6 +919,34 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           ref
               .read(_mobileSendSpendableStateProvider(_activeAccountUuid))
               .spendableAfterKeySwitch;
+
+  /// See [PoolCrossing.tooManyOldNotes].
+  bool get _tooManyOldNotes =>
+      !_transparentDeposit &&
+      _funding != SendFunding.vault &&
+      PoolCrossing.tooManyOldNotes(
+        parseZecAmount(_amountText.trim()) ?? BigInt.zero,
+        (ref.read(syncProvider).value ?? SyncState()).scopedToAccount(
+          _activeAccountUuid,
+        ),
+      );
+
+  /// What the account can send without the upgrade that the amount error asks
+  /// for. Null for any other error, and while it isn't known. Call from build.
+  String? _watchSendableWithoutUpgrade() {
+    final account = _activeAccountUuid;
+    if (_amountError != context.l10n.sendMigrateOldKeysFirst ||
+        account == null ||
+        !_hasValidAddress) {
+      return null;
+    }
+    return watchSendableNowText(ref, (
+      account: account,
+      address: _transactionAddress,
+      fundingPool: _fundingPool,
+      memo: _effectiveMemo,
+    ));
+  }
 
   /// The move that the amount error asks for, or null when it asks for none or
   /// the account can't make it now. Call from build.
@@ -1993,7 +2022,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         return;
       }
       final txLimit = parseTxLimitExceededError(e);
-      if (txLimit != null) {
+      if (txLimit != null && !_tooManyOldNotes) {
         setState(() {
           _txLimitExceeded = txLimit;
           _amountError = txLimit.consolidatable
@@ -2013,9 +2042,10 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       final msg = e.toString().toLowerCase();
       if (msg.contains('too large for one vizor vault request')) {
         setState(() => _amountError = context.l10n.vaultPaymentRequestTooLarge);
-      } else if (isSendShortfall(msg)) {
-        // The amount fits but its fee does not. How much more it needs is
-        // unknown, so no wait is promised for it.
+      } else if (txLimit != null || isSendShortfall(msg)) {
+        // The amount fits but its fee does not, or it takes too many old
+        // notes. How much more it needs is unknown, so no wait is promised for
+        // it.
         setState(() => _amountError = _notEnoughZecText);
       } else {
         log('MobileSend: fee estimation failed (non-blocking): $e');
@@ -2534,7 +2564,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         return;
       }
       final txLimit = parseTxLimitExceededError(e);
-      if (txLimit != null) {
+      if (txLimit != null && !_tooManyOldNotes) {
         setState(() {
           _feeZatoshi = null;
           _reviewFeeQuote = null;
@@ -2550,7 +2580,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       }
       final lower = e.toString().toLowerCase();
       final limit = quantumSafeSignerLimit(e);
-      final insufficientFunds = isSendShortfall(lower);
+      final insufficientFunds = txLimit != null || isSendShortfall(lower);
       final vaultTooLarge = lower.contains(
         'too large for one vizor vault request',
       );
@@ -3785,6 +3815,11 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           );
     final limitNotice = _signerLimitNotice;
     final upgradeFirst = _watchUpgradeFirst();
+    final sendable = _watchSendableWithoutUpgrade();
+    // The button says the rest.
+    final notice = sendable == null
+        ? _reviewFeeNotice
+        : context.l10n.sendUpToNow(sendable);
     final showError =
         limitNotice != null ||
         (_amountError != null && _amountError!.isNotEmpty);
@@ -3812,15 +3847,14 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
             ),
             // Spare height gives the amount breathing room, split above and
             // below it. A short phone with the keyboard up keeps the compact
-            // layout.
+            // layout, and scrolls when a notice above the button takes more.
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final room =
                     (constraints.maxHeight - _kMobileSendAmountTopContentHeight)
                         .clamp(0.0, _kMobileSendAmountBreathingRoom)
                         .toDouble();
-                return Align(
-                  alignment: Alignment.topCenter,
+                return SingleChildScrollView(
                   child: SizedBox(
                     key: const ValueKey('mobile_send_amount_top_content'),
                     height: _kMobileSendAmountTopContentHeight + room,
@@ -3929,7 +3963,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           ),
         ),
         const SizedBox(height: AppSpacing.sm),
-        if (_reviewFeeNotice != null)
+        if (notice != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(
               AppSpacing.sm,
@@ -3938,7 +3972,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
               AppSpacing.xs,
             ),
             child: Text(
-              _reviewFeeNotice!,
+              notice,
               key: const ValueKey('mobile_send_amount_notice'),
               textAlign: TextAlign.center,
               style: AppTypography.bodyMedium.copyWith(
@@ -4496,6 +4530,12 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         ),
       ),
     );
+    final sendable = _reviewFeeNotice == context.l10n.sendMigrateOldKeysFirst
+        ? _watchSendableWithoutUpgrade()
+        : null;
+    final feeNotice = sendable == null
+        ? _reviewFeeNotice
+        : context.l10n.sendMigrateOldKeysFirstOrLess(sendable);
     final keySwitch =
         holdsOldKeys &&
             _funding == SendFunding.shielded &&
@@ -4633,8 +4673,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                       onFeeInfoTap: () => unawaited(_showFeeInfo()),
                     ),
                   ],
-                  if ((_signerLimitNotice ?? _reviewFeeNotice)
-                      case final notice?) ...[
+                  if ((_signerLimitNotice ?? feeNotice) case final notice?) ...[
                     const SizedBox(height: AppSpacing.s),
                     Text(
                       notice,

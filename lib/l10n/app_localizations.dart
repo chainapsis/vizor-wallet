@@ -16631,6 +16631,12 @@ abstract class AppLocalizations {
   /// **'Upgrade your old funds first'**
   String get sendMigrateOldKeysFirst;
 
+  /// Send amount error, sendMigrateOldKeysFirst with what the account can send without the upgrade. The user either lowers the amount or upgrades. {amount} is that most, after the fee, with its ticker. Match the wording of sendErrorQuantumSafeSignerLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade your old funds first. You can send up to {amount} now.'**
+  String sendMigrateOldKeysFirstOrLess(String amount);
+
   /// Accessibility label of the control that opens the contact picker.
   ///
   /// In en, this message translates to:
@@ -17488,6 +17494,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.'**
   String get sendTxLimitExceededTooLarge;
+
+  /// Line above the mobile Send button that says sendMigrateOldKeysFirst: what the account can send without the upgrade. {amount} is that most, after the fee, with its ticker. Match the wording of sendErrorQuantumSafeSignerLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'You can send up to {amount} now.'**
+  String sendUpToNow(String amount);
 
   /// Button in place of Review on the desktop send form when sendMigrateOldKeysFirst shows. It opens the upgrade, and the payment is still filled in afterwards. Keep it short, the button is narrow.
   ///

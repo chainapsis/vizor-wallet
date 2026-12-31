@@ -13139,6 +13139,16 @@
   "@sendMigrateOldKeysFirst": {
     "description": "Shown on Send in place of a shortfall after the NU9 network upgrade, when the payment would fit if the funds at the account's old keys were moved first. Home has the migration. On mobile this is a button label, so keep it short."
   },
+  "sendMigrateOldKeysFirstOrLess": "Upgrade your old funds first. You can send up to {amount} now.",
+  "@sendMigrateOldKeysFirstOrLess": {
+    "description": "Send amount error, sendMigrateOldKeysFirst with what the account can send without the upgrade. The user either lowers the amount or upgrades. {amount} is that most, after the fee, with its ticker. Match the wording of sendErrorQuantumSafeSignerLimit.",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "7.9988 ZEC"
+      }
+    }
+  },
   "sendOpenContacts": "Open contacts",
   "@sendOpenContacts": {
     "description": "Accessibility label of the control that opens the contact picker."
@@ -13795,6 +13805,16 @@
   "sendTxLimitExceededTooLarge": "This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.",
   "@sendTxLimitExceededTooLarge": {
     "description": "Error message shown when a transaction exceeds shielded action or size limits and cannot be resolved by consolidating notes."
+  },
+  "sendUpToNow": "You can send up to {amount} now.",
+  "@sendUpToNow": {
+    "description": "Line above the mobile Send button that says sendMigrateOldKeysFirst: what the account can send without the upgrade. {amount} is that most, after the fee, with its ticker. Match the wording of sendErrorQuantumSafeSignerLimit.",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "7.9988 ZEC"
+      }
+    }
   },
   "sendUpgradeOldFunds": "Upgrade old funds",
   "@sendUpgradeOldFunds": {

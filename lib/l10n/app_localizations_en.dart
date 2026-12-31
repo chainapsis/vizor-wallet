@@ -10332,6 +10332,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendMigrateOldKeysFirst => 'Upgrade your old funds first';
 
   @override
+  String sendMigrateOldKeysFirstOrLess(String amount) {
+    return 'Upgrade your old funds first. You can send up to $amount now.';
+  }
+
+  @override
   String get sendOpenContacts => 'Open contacts';
 
   @override
@@ -10858,6 +10863,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sendTxLimitExceededTooLarge =>
       'This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.';
+
+  @override
+  String sendUpToNow(String amount) {
+    return 'You can send up to $amount now.';
+  }
 
   @override
   String get sendUpgradeOldFunds => 'Upgrade old funds';

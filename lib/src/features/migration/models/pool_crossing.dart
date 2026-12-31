@@ -223,6 +223,16 @@ enum PoolCrossing {
       ? sync.orchardBalance + sync.ironwoodBalance
       : BigInt.zero;
 
+  /// Whether old keys are why one transaction can't hold enough notes for a
+  /// payment of [amount]. A key switch leaves fewer notes. It doesn't help if
+  /// the new keys hold the amount in too many notes of their own.
+  static bool tooManyOldNotes(BigInt amount, SyncState sync) {
+    final old = ironwoodToNewKeys.spendable(sync);
+    return old > BigInt.zero &&
+        amount > sync.ironwoodBalance - old &&
+        amount < spendableAfterKeySwitch(sync);
+  }
+
   /// The key switch to make first for a payment of [amount] that only fits
   /// into [spendableAfterKeySwitch]. Orchard funds move only if the payment
   /// needs them.

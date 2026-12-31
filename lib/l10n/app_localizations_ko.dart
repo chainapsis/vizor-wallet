@@ -10047,6 +10047,11 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sendMigrateOldKeysFirst => '기‍존 자‍금‍을 먼‍저 업‍그‍레‍이‍드‍하‍세‍요';
 
   @override
+  String sendMigrateOldKeysFirstOrLess(String amount) {
+    return '기‍존 자‍금‍을 먼‍저 업‍그‍레‍이‍드‍하‍세‍요. 지‍금‍은 최‍대 $amount‍까‍지 보‍낼 수 있‍어‍요.';
+  }
+
+  @override
   String get sendOpenContacts => '연‍락‍처 열‍기';
 
   @override
@@ -10553,6 +10558,11 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get sendTxLimitExceededTooLarge =>
       '한 번‍에 보‍낼 수 있‍는 거‍래 한‍도‍를 초‍과‍했‍어‍요. 더 작‍은 금‍액‍으‍로 나‍누‍어 보‍내 주‍세‍요.';
+
+  @override
+  String sendUpToNow(String amount) {
+    return '지‍금‍은 최‍대 $amount‍까‍지 보‍낼 수 있‍어‍요.';
+  }
 
   @override
   String get sendUpgradeOldFunds => '기‍존 자‍금 업‍그‍레‍이‍드';

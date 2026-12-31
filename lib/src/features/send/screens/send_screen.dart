@@ -57,6 +57,7 @@ import '../services/note_consolidation_service.dart';
 import '../services/send_amount_conversion.dart';
 import '../services/send_flow.dart';
 import '../services/send_proving_key_warmup.dart';
+import '../services/sendable_now.dart';
 import '../widgets/consolidate_notes_dialog.dart';
 import '../widgets/send_recipient_input_formatter.dart';
 import '../widgets/send_recipient_resolver.dart';
@@ -865,8 +866,18 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   /// Whether a payment that is too large now fits after a key switch.
   bool get _needsKeySwitch =>
       _funding != SendFunding.vault &&
-      (parseZecAmount(_amountController.text.trim()) ?? BigInt.zero) <
+      (parseZecAmount(_amountText.trim()) ?? BigInt.zero) <
           widget.spendableAfterKeySwitch;
+
+  /// See [PoolCrossing.tooManyOldNotes].
+  bool get _tooManyOldNotes =>
+      _funding != SendFunding.vault &&
+      PoolCrossing.tooManyOldNotes(
+        parseZecAmount(_amountText.trim()) ?? BigInt.zero,
+        (ref.read(syncProvider).value ?? SyncState()).scopedToAccount(
+          widget.activeAccountUuid,
+        ),
+      );
 
   /// The move that the amount error asks for, or null when it asks for none or
   /// the account can't make it now. Call from build.
@@ -918,11 +929,32 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       ? context.l10n.sendInsufficientBalanceSentenceTex
       : context.l10n.sendInsufficientBalanceSentenceShielded;
 
+  /// The amount error that asks for an upgrade, with what the account can send
+  /// without one. Null for any other error, and while that isn't known. Call
+  /// from build.
+  String? get _upgradeOrLessText {
+    final account = widget.activeAccountUuid;
+    if (_amountError != context.l10n.sendMigrateOldKeysFirst ||
+        account == null ||
+        !_hasValidAddress) {
+      return null;
+    }
+    final amount = watchSendableNowText(ref, (
+      account: account,
+      address: _transactionAddress,
+      fundingPool: _fundingPool,
+      memo: _effectiveMemo,
+    ));
+    return amount == null
+        ? null
+        : context.l10n.sendMigrateOldKeysFirstOrLess(amount);
+  }
+
   /// The amount error as the field shows it. A hardware wallet limit's message
   /// is built here, so the amount it offers follows privacy mode.
   String? _amountErrorText(bool privacyModeEnabled) {
     final limit = _amountSignerLimit;
-    if (limit == null) return _amountError;
+    if (limit == null) return _upgradeOrLessText ?? _amountError;
     return quantumSafeSignerLimitMessage(
       context.l10n,
       limit,
@@ -1347,7 +1379,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         return;
       }
       final txLimit = parseTxLimitExceededError(e);
-      if (txLimit != null) {
+      if (txLimit != null && !_tooManyOldNotes) {
         setState(() {
           _amountError = null;
           _txLimitExceeded = txLimit;
@@ -1362,9 +1394,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       final msg = e.toString().toLowerCase();
       if (msg.contains('too large for one vizor vault request')) {
         setState(() => _amountError = context.l10n.vaultPaymentRequestTooLarge);
-      } else if (isSendShortfall(msg)) {
-        // The amount fits but its fee does not. How much more it needs is
-        // unknown, so no wait is promised for it.
+      } else if (txLimit != null || isSendShortfall(msg)) {
+        // The amount fits but its fee does not, or it takes too many old
+        // notes. How much more it needs is unknown, so no wait is promised for
+        // it.
         setState(() => _amountError = _insufficientBalanceIncludingFeeText);
       } else {
         log('Send: fee estimation failed (non-blocking): $e');
@@ -1661,6 +1694,13 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         return;
       }
       final txLimit = parseTxLimitExceededError(e);
+      if (txLimit != null && _tooManyOldNotes) {
+        setState(() {
+          _amountError = _insufficientBalanceIncludingFeeText;
+          _isSending = false;
+        });
+        return;
+      }
       if (txLimit != null) {
         setState(() {
           _txLimitExceeded = txLimit;

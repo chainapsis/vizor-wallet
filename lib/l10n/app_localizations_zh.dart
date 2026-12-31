@@ -9430,6 +9430,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendMigrateOldKeysFirst => '请先升级旧资金';
 
   @override
+  String sendMigrateOldKeysFirstOrLess(String amount) {
+    return '请先升级旧资金。现在最多可以发送 $amount。';
+  }
+
+  @override
   String get sendOpenContacts => '打开联系人';
 
   @override
@@ -9895,6 +9900,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendTxLimitExceededTooLarge => '此笔付款超出单笔交易限制。请分几次发送，每次发送较小的金额。';
+
+  @override
+  String sendUpToNow(String amount) {
+    return '现在最多可以发送 $amount。';
+  }
 
   @override
   String get sendUpgradeOldFunds => '升级旧资金';
