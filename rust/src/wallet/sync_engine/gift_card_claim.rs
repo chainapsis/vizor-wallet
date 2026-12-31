@@ -20,10 +20,11 @@ static DOWNLOAD_BUDGET: std::sync::LazyLock<Arc<tokio::sync::Semaphore>> =
     std::sync::LazyLock::new(|| Arc::new(tokio::sync::Semaphore::new(8)));
 
 async fn download_observation(
-    client: CompactTxStreamerClient<Channel>,
+    client: ScanClient,
     start: u32,
     end: u32,
     nullifier_only: bool,
+    network: WalletNetwork,
     cancel: Arc<AtomicBool>,
 ) -> Result<(u32, u32, Vec<CompactBlock>), String> {
     let _permit = cancellable(&cancel, async {
@@ -38,9 +39,21 @@ async fn download_observation(
         let mut client = client.clone();
         async move {
             let blocks = if nullifier_only {
-                lwd::download_nullifiers(&mut client, start, end).await
+                lwd::download_nullifiers(
+                    &mut client,
+                    start,
+                    end,
+                    network.is_nu_active(NetworkUpgrade::Nu9, end.into()),
+                )
+                .await
             } else {
-                lwd::download_card_blocks(&mut client, start, end).await
+                lwd::download_card_blocks(
+                    &mut client,
+                    start,
+                    end,
+                    network.is_nu_active(NetworkUpgrade::Nu9, end.into()),
+                )
+                .await
             }
             .map_err(|e| e.to_string())?;
             Ok((start, end, blocks))
@@ -357,8 +370,9 @@ async fn run_inner(
     allow_resubmit: bool,
     progress: impl Fn(&str, u64, u64, &Snapshot),
 ) -> Result<CheckResult, String> {
-    let mut client = open_lwd_channel_with_cancel(url, || cancel.load(Ordering::Relaxed))
+    let mut client = lwd::open_lwd_transport_with_cancel(url, || cancel.load(Ordering::Relaxed))
         .await
+        .map(ScanClient::new)
         .map_err(|e| e.to_string())?;
     let tip = get_latest_block(&mut client)
         .await
@@ -548,13 +562,18 @@ async fn run_inner(
         check_cancel(&cancel)?;
         let probe = async {
             let mut probe =
-                open_lwd_channel_with_cancel(candidate, || cancel.load(Ordering::Relaxed))
+                lwd::open_lwd_transport_with_cancel(candidate, || cancel.load(Ordering::Relaxed))
                     .await
+                    .map(ScanClient::new)
                     .map_err(|e| e.to_string())?;
-            let blocks =
-                lwd::download_nullifiers(&mut probe, state.funding_height, state.funding_height)
-                    .await
-                    .map_err(|e| e.to_string())?;
+            let blocks = lwd::download_nullifiers(
+                &mut probe,
+                state.funding_height,
+                state.funding_height,
+                network.is_nu_active(NetworkUpgrade::Nu9, state.funding_height.into()),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
             if blocks.len() != 1 || !canary_matches(&canary, &blocks[0]) {
                 return Err("Gift Card endpoint omits Ironwood nullifiers".to_string());
             }
@@ -569,13 +588,18 @@ async fn run_inner(
     let observer = observer.unwrap_or(client.clone());
     let mut anchor_client = observer.clone();
     let actual_hash = if nullifier_only {
-        lwd::download_nullifiers(&mut anchor_client, state.anchor_height, state.anchor_height)
-            .await
-            .map_err(|e| e.to_string())?
-            .first()
-            .ok_or("Gift Card anchor missing")?
-            .hash
-            .clone()
+        lwd::download_nullifiers(
+            &mut anchor_client,
+            state.anchor_height,
+            state.anchor_height,
+            network.is_nu_active(NetworkUpgrade::Nu9, state.anchor_height.into()),
+        )
+        .await
+        .map_err(|e| e.to_string())?
+        .first()
+        .ok_or("Gift Card anchor missing")?
+        .hash
+        .clone()
     } else {
         get_compact_block_hash(&mut anchor_client, state.anchor_height as u64)
             .await
@@ -674,6 +698,7 @@ async fn run_inner(
                 next,
                 end,
                 nullifier_only,
+                network,
                 cancel.clone(),
             ));
             next = end.saturating_add(1);
@@ -713,11 +738,16 @@ async fn run_inner(
                     )
                     .map_err(|e| e.to_string())?;
                 }
-                for nullifier in ironwood_nullifiers(compact_tx) {
-                    if nfs.contains(nullifier) {
+                for nf in compact_tx
+                    .ironwood_actions
+                    .iter()
+                    .map(|a| &a.nullifier)
+                    .chain(&compact_tx.ironwood_spend_nullifiers)
+                {
+                    if nfs.contains(nf) {
                         tx.execute(
                             "INSERT OR REPLACE INTO vizor_giftcard_spends VALUES(?1,?2,?3)",
-                            rusqlite::params![nullifier, compact_tx.txid, block.height],
+                            rusqlite::params![nf, compact_tx.txid, block.height],
                         )
                         .map_err(|e| e.to_string())?;
                     }
@@ -758,13 +788,18 @@ async fn run_inner(
         .map_err(|e| e.to_string())?;
     let mut tip_client = observer.clone();
     let hash = if nullifier_only {
-        lwd::download_nullifiers(&mut tip_client, observed_height, observed_height)
-            .await
-            .map_err(|e| e.to_string())?
-            .first()
-            .ok_or("Gift Card observed block missing")?
-            .hash
-            .clone()
+        lwd::download_nullifiers(
+            &mut tip_client,
+            observed_height,
+            observed_height,
+            network.is_nu_active(NetworkUpgrade::Nu9, observed_height.into()),
+        )
+        .await
+        .map_err(|e| e.to_string())?
+        .first()
+        .ok_or("Gift Card observed block missing")?
+        .hash
+        .clone()
     } else {
         get_compact_block_hash(&mut tip_client, observed_height as u64)
             .await
@@ -916,15 +951,23 @@ fn canary_matches(full: &CompactBlock, probe: &CompactBlock) -> bool {
                 t.ironwood_actions
                     .iter()
                     .map(|a| (t.txid.clone(), a.nullifier.clone()))
+                    .chain(
+                        t.ironwood_spend_nullifiers
+                            .iter()
+                            .map(|nf| (t.txid.clone(), nf.clone())),
+                    )
             })
             .collect::<Vec<_>>()
     };
-    let expected = values(full);
+    let mut expected = values(full);
+    expected.sort();
+    let mut observed = values(probe);
+    observed.sort();
     !expected.is_empty()
         && full.height == probe.height
         && full.hash.len() == 32
         && full.hash == probe.hash
-        && expected == values(probe)
+        && expected == observed
 }
 
 /// The Ironwood notes that `tx` spends. From NU9 on a transaction can spend more notes than it

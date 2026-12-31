@@ -10,6 +10,8 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 doctest = false
 
 [dependencies]
+anyhow = "1"
+tonic-prost = "0.14"
 vizor-vault-core = { git = "https://github.com/chainapsis/vizor-vault.git", rev = "e97868ad17393bc47cd06e9432d05b66a5a9beb6" }
 vizor-vault-protocol = { git = "https://github.com/chainapsis/vizor-vault.git", rev = "e97868ad17393bc47cd06e9432d05b66a5a9beb6" }
 postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
@@ -248,7 +250,6 @@ rusqlite = "0.37"
 # The scripted PIR probe transport builds the same typed failure the real
 # transport attaches, and pauses time so the probe deadline is exercised
 # without waiting on it. Both are already in the graph.
-anyhow = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util", "time"] }
 # The transparent PIR privacy tests match requests against the service routes
 # with the library's own expression. Already in the graph.
@@ -423,3 +424,6 @@ zakura-zip321 = { git = "https://github.com/zakura-core/common.git", rev = "d13e
 # Voting still links Common 7.0.1-rc.3, whose Arm assembly symbols have the same names as the
 # newer Common's. This is that release with the three symbols renamed.
 zakura-pasta-curves-7 = { git = "https://github.com/zakura-core/common.git", rev = "f7fd8904dee54fc3276ef31b9323b5417994f895", package = "zakura-pasta-curves" }
+
+[build-dependencies]
+tonic-prost-build = "0.14"

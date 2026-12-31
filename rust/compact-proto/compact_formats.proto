@@ -1,0 +1,235 @@
+// Copyright (c) 2019-2021 The Zcash developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or https://www.opensource.org/licenses/mit-license.php .
+
+syntax = "proto3";
+package cash.z.wallet.sdk.rpc;
+option go_package = "lightwalletd/walletrpc";
+option swift_prefix = "";
+
+// REMINDER: proto3 fields are all optional. A field that is not present will be set to its zero/false/empty
+// value.
+
+// Information about the state of the chain as of a given block.
+message ChainMetadata {
+    uint32 saplingCommitmentTreeSize = 1; // the size of the Sapling note commitment tree as of the end of this block
+    uint32 orchardCommitmentTreeSize = 2; // the size of the Orchard note commitment tree as of the end of this block
+    uint32 ironwoodCommitmentTreeSize = 3; // the size of the Ironwood note commitment tree as of the end of this block
+}
+
+// A compact representation of a Zcash block.
+//
+// CompactBlock is a packaging of ONLY the data from a block that's needed to:
+//   1. Detect a payment to your Shielded address
+//   2. Detect a spend of your Shielded notes
+//   3. Update your witnesses to generate new spend proofs.
+//   4. Spend UTXOs associated to t-addresses of your wallet.
+//
+// Currently, the `header` field should always be unset (empty). In the future,
+// the presence or absence of header data may be made dependent on request
+// parameters, although it is likely that such flexibility will only be provided via
+// newly-added service methods, not via existing APIs.
+message CompactBlock {
+    // Field 1 (`protoVersion`) was removed; see
+    // https://github.com/zcash/lightwallet-protocol/issues/25
+    reserved 1;
+    reserved "protoVersion";
+    uint64 height = 2;               // the height of this block
+    bytes hash = 3;                  // if present, the ID (hash) of this block
+    bytes prevHash = 4;              // if present, the ID (hash) of this block's predecessor
+    uint32 time = 5;                 // if non-zero, Unix epoch time when the block was mined
+    bytes header = 6;                // if present, full header (as returned by the getblock RPC)
+    repeated CompactTx vtx = 7;      // zero or more compact transactions from this block
+    ChainMetadata chainMetadata = 8; // information about the state of the chain as of this block
+    // MUST be true on every block returned by `GetBlockRange` with
+    // `PoolType.IRONWOOD_OPAQUE_PAYLOADS`, including heights with no matching
+    // outputs. Servers MUST fail the request if coverage is incomplete.
+    // False for all other requests, including nullifier streams.
+    bool ironwoodOpaquePayloadsIncluded = 9;
+}
+
+// A compact representation of a Zcash transaction.
+//
+// CompactTx contains the minimum information for a wallet to know if this transaction
+// is relevant to it (either pays to it or spends from it) via shielded elements. Additionally,
+// it can optionally include the minimum necessary data to detect payments to transparent addresses
+// related to your wallet.
+// It can also include post-quantum (PQ) transparent inputs and outputs.
+// For v7 it also carries Orchard key-switch spends and Ironwood JoinSplits.
+message CompactTx {
+    // The index of the transaction within the block.
+    uint64 index = 1;
+
+    // The id of the transaction as defined in
+    // [§ 7.1.1 ‘Transaction Identifiers’](https://zips.z.cash/protocol/protocol.pdf#txnidentifiers)
+    // This byte array MUST be in protocol order and MUST NOT be reversed
+    // or hex-encoded; the byte-reversed and hex-encoded representation is
+    // exclusively a textual representation of a txid.
+    bytes txid = 2;
+
+    // The transaction fee, if the server can provide it.
+    //
+    // For a non-coinbase v7 transaction, the fee is the negated ZIP 248 fee
+    // bundle delta (bundle type 5). If the fee-bundle entry is absent, the
+    // fee is zero. If the fee exceeds uint32's maximum, leave this field at
+    // zero (unreported); do not truncate or wrap it. A coinbase transaction
+    // pays no fee, so its fee is zero even if its fee-bundle delta records
+    // fees collected by the block. Zero also represents an unreported fee;
+    // clients requiring an exact fee can decode the full transaction.
+    //
+    // For earlier versions, a stateless server leaves this unset when the
+    // transaction has transparent inputs. If there are no transparent inputs,
+    // the fee is:
+    //    valueBalanceSapling + valueBalanceOrchard + valueBalanceIronwood
+    //    + sum(vPubNew) - sum(vPubOld) - sum(tOut)
+    uint32 fee = 3;
+
+    repeated CompactSaplingSpend spends = 4;
+    repeated CompactSaplingOutput outputs = 5;
+    repeated CompactOrchardAction actions = 6;
+
+    // Ironwood variant 0 only. Variant 1 uses ironwoodJoinSplits.
+    repeated CompactOrchardAction ironwoodActions = 9;
+
+    // `CompactTxIn` values corresponding to the `vin` entries of the full transaction.
+    //
+    // Note: the single null-outpoint input for coinbase transactions is omitted. Light
+    // clients can test `CompactTx.index == 0` to determine whether a `CompactTx`
+    // represents a coinbase transaction, as the coinbase transaction is always the
+    // first transaction in any block.
+    repeated CompactTxIn vin = 7;
+
+    // Legacy transparent outputs (outpoint indices 0 to n - 1).
+    // PQ outputs appear in `pqVout`.
+    repeated TxOut vout = 8;
+
+    // PQ transparent inputs of a v7 transaction, in list order.
+    // Included when the request selects `PoolType.PQ_TRANSPARENT` and
+    // `LightdInfo.pqCompactSupport` is true, or in `GetBlock` when that flag
+    // is true. Clients MUST check the flag before treating an empty list as
+    // evidence that the transaction has no PQ inputs.
+    repeated CompactTxIn pqVin = 10;
+
+    // PQ transparent outputs of a v7 transaction, in list order.
+    // Included when the request selects `PoolType.PQ_TRANSPARENT` and
+    // `LightdInfo.pqCompactSupport` is true, or in `GetBlock` when that flag
+    // is true. Clients MUST check the flag before treating an empty list as
+    // evidence that the transaction has no PQ outputs.
+    repeated CompactPqTxOut pqVout = 11;
+
+    // Unpaired Orchard spend nullifiers from v7 post-quantum shielded key
+    // switches, in transaction order. Each entry is a 32-byte canonical
+    // Orchard nullifier encoding.
+    //
+    // Unlike `actions`, these spends do not create Orchard note commitments.
+    // Clients MUST mark matching notes spent without appending leaves to the
+    // Orchard note commitment tree. Ordinary Orchard spends appear only in
+    // `actions`.
+    //
+    // Included when `PoolType.ORCHARD` is selected (including default shielded
+    // requests) and in `GetBlock`, `GetBlockNullifiers`, `GetBlockRange`,
+    // `GetBlockRangeNullifiers`, and `GetMempoolTx`, when
+    // `LightdInfo.pqShieldedSupport` is true. Clients MUST check that flag
+    // before treating an empty list as evidence that a transaction has no
+    // unpaired Orchard spends. Pre-NU9 clients that ignore unknown fields
+    // will silently miss these spends.
+    repeated bytes orchardSpendNullifiers = 12;
+
+    // 1 for a selected v7 Hinoki bundle, including a payload-only or
+    // nullifier-only projection. Zero for legacy, absent or filtered bundles.
+    uint32 ironwoodBundleVariant = 15;
+
+    // One entry per variant-1 JoinSplit in transaction order. Clients MUST
+    // reject unknown variants, variant 1 without records, records under
+    // variant 0, or a transaction mixing JoinSplits and ironwoodActions.
+    repeated CompactIronwoodJoinSplit ironwoodJoinSplits = 16;
+}
+
+// One v7 Ironwood payment or key-switch record. Preserve wire order and
+// padding within each record. Apply the following projections per record:
+// - IRONWOOD (including the default shielded selection) includes every
+//   nullifier and compact output. Only outputs append commitment tree leaves.
+// - IRONWOOD_OPAQUE_PAYLOADS adds opaquePayload to each output. Without
+//   IRONWOOD, omit nullifiers and all output fields except opaquePayload.
+// - Nullifier RPCs return all nullifiers and omit outputs entirely.
+//
+// For IRONWOOD scans (with or without payloads), clients MUST validate
+// the input and output counts against the allowed v7 shapes and verify
+// field lengths before advancing. Output i uses nullifier i of this record
+// as rho. Restart indexing at zero for each record. Process every nullifier
+// for spends, including those beyond the last output.
+message CompactIronwoodJoinSplit {
+    repeated bytes nullifiers = 1; // 32 bytes each, canonical Ironwood encoding.
+    repeated CompactIronwoodOutput outputs = 2;
+}
+
+message CompactIronwoodOutput {
+    bytes cmx = 1;          // 32-byte note commitment x-coordinate.
+    bytes ephemeralKey = 2; // 32-byte ephemeral public key.
+    bytes ciphertext = 3;   // First 52 bytes of encCiphertext.
+    // Exactly 1,690 bytes when requested, otherwise empty. Hybrid outputs
+    // carry a 1,658-byte compact Kemeleon ciphertext and a 32-byte discovery tag.
+    bytes opaquePayload = 4;
+}
+
+// A compact representation of a transparent transaction input.
+message CompactTxIn {
+    // The id of the transaction that generated the output being spent. This
+    // byte array must be in protocol order and MUST NOT be reversed or
+    // hex-encoded.
+    bytes prevoutTxid = 1;
+
+    // Output index in `prevoutTxid`: `vout` index for `vin`, or
+    // `CompactPqTxOut.index` for `pqVin`.
+    uint32 prevoutIndex = 2;
+}
+
+// A transparent output being created by the transaction.
+//
+// This contains identical data to the `TxOut` type in the transaction itself, and
+// thus it is not "compact".
+message TxOut {
+    // The value of the output, in Zatoshis.
+    uint64 value = 1;
+
+    // The script pubkey that must be satisfied in order to spend this output.
+    bytes scriptPubKey = 2;
+}
+
+// A v7 post-quantum (PQ) transparent output (ZIP 273).
+message CompactPqTxOut {
+    uint64 value = 1;       // Output value in zatoshis.
+    uint32 format = 2;      // Output format byte (0 for ZIP 273 format 0).
+    uint32 scheme = 3;      // Signature scheme byte within `format` (1 for Bonsai).
+    bytes commitment = 4;   // Script body commitment bytes (32 bytes for format 0).
+    // Shared outpoint index n + j: n is the count of legacy outputs in the
+    // full creating transaction, even when `CompactTx.vout` is filtered out;
+    // j is this output's zero-based position in `CompactTx.pqVout`.
+    uint32 index = 5;
+}
+
+// A compact representation of a [Sapling Spend](https://zips.z.cash/protocol/protocol.pdf#spendencodingandconsensus).
+//
+// CompactSaplingSpend is a Sapling Spend Description as described in 7.3 of the Zcash
+// protocol specification.
+message CompactSaplingSpend {
+    bytes nf = 1;   // Nullifier (see the Zcash protocol specification)
+}
+
+// A compact representation of a [Sapling Output](https://zips.z.cash/protocol/protocol.pdf#outputencodingandconsensus).
+//
+// It encodes the `cmu` field, `ephemeralKey` field, and a 52-byte prefix of the
+// `encCiphertext` field of a Sapling Output Description. Total size is 116 bytes.
+message CompactSaplingOutput {
+    bytes cmu = 1;          // Note commitment u-coordinate.
+    bytes ephemeralKey = 2; // Ephemeral public key.
+    bytes ciphertext = 3;   // First 52 bytes of ciphertext.
+}
+
+// A compact representation of an [Orchard Action](https://zips.z.cash/protocol/protocol.pdf#actionencodingandconsensus).
+message CompactOrchardAction {
+    bytes nullifier = 1;        // [32] The nullifier of the input note
+    bytes cmx = 2;              // [32] The x-coordinate of the note commitment for the output note
+    bytes ephemeralKey = 3;     // [32] An encoding of an ephemeral Pallas public key
+    bytes ciphertext = 4;       // [52] The first 52 bytes of the encCiphertext field
+}

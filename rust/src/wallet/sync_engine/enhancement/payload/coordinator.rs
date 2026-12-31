@@ -5,20 +5,16 @@
 
 use std::collections::HashSet;
 
-use tonic::transport::Channel;
 use zakura_pir_client::enhance::transport;
 use zakura_pir_client::enhance::wallet::{Acceptance, PreparedWork};
 use zakura_pir_client::enhance::{ClientResourceLimits, Manifest};
-use zcash_client_backend::{
-    data_api::{
-        enhance_pir::{
-            EnhancePirRead, EnhancePirRequest, EnhancePirStoreResult, EnhancePirWork,
-            EnhancePirWrite, IronwoodEnhanceDiscoveryRequest, IronwoodEnhanceDiscoveryResult,
-            TransactionEnhancementWork,
-        },
-        PublicTransactionEnhancementRequest,
+use zcash_client_backend::data_api::{
+    enhance_pir::{
+        EnhancePirRead, EnhancePirRequest, EnhancePirStoreResult, EnhancePirWork, EnhancePirWrite,
+        IronwoodEnhanceDiscoveryRequest, IronwoodEnhanceDiscoveryResult,
+        TransactionEnhancementWork,
     },
-    proto::service::compact_tx_streamer_client::CompactTxStreamerClient,
+    PublicTransactionEnhancementRequest,
 };
 use zcash_primitives::transaction::TxId;
 
@@ -177,7 +173,7 @@ pub(in crate::wallet::sync_engine) trait EnhancementEffects<W> {
 pub(in crate::wallet::sync_engine) struct ProductionEnhancementEffects<'a> {
     network: WalletNetwork,
     db_path: &'a str,
-    lwd: &'a mut CompactTxStreamerClient<Channel>,
+    lwd: &'a mut crate::wallet::sync_engine::ScanClient,
     cached: Option<&'a MemoryBlockSource>,
     gate: TransparentLookupGate,
     public: PublicPayloadExecutor,
@@ -187,7 +183,7 @@ impl<'a> ProductionEnhancementEffects<'a> {
     pub(in crate::wallet::sync_engine) fn new(
         network: WalletNetwork,
         db_path: &'a str,
-        lwd: &'a mut CompactTxStreamerClient<Channel>,
+        lwd: &'a mut crate::wallet::sync_engine::ScanClient,
         cached: Option<&'a MemoryBlockSource>,
         gate: TransparentLookupGate,
         held_public: HashSet<TxId>,

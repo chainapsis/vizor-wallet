@@ -18,8 +18,7 @@ use zcash_client_backend::data_api::transparent_ledger::{
 use zcash_client_backend::proto::compact_formats::{CompactBlock, CompactOrchardAction, CompactTx};
 use zcash_client_backend::proto::recovery::{self, block::Selector};
 use zcash_client_backend::proto::service::{
-    compact_tx_streamer_client::CompactTxStreamerClient, BlockId, BlockRange, LightdInfo,
-    RawTransaction, SendResponse, TreeState, TxFilter,
+    BlockId, BlockRange, LightdInfo, RawTransaction, SendResponse, TreeState, TxFilter,
 };
 use zcash_client_backend::recovery::zakura_recovery_tree::{Leaf, Pool, RecoveryFrontier};
 
@@ -41,7 +40,7 @@ type Served = Arc<std::collections::HashMap<[u8; 32], (Vec<u8>, u64)>>;
 /// `tip_height` (with a zero hash unless started with
 /// [`Self::start_at_tip`]), and UTXO streams are empty.
 pub(crate) struct CapturingLwd {
-    pub(crate) client: CompactTxStreamerClient<Channel>,
+    pub(crate) client: super::ScanClient,
     /// The transport `client` uses, for calls that layer services over it.
     pub(crate) channel: Channel,
     pub(crate) url: String,
@@ -679,7 +678,7 @@ impl CapturingLwd {
             .unwrap();
         let _ = rustls::crypto::ring::default_provider().install_default();
         Self {
-            client: CompactTxStreamerClient::new(channel.clone()),
+            client: super::ScanClient::new(channel.clone()),
             channel,
             url,
             requests,
