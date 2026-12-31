@@ -50,6 +50,13 @@ String vaultPairingRecoveryLocation(
       .toString();
 }
 
+// Confirmation, birthday, customisation and password routes share one draft.
+// A route change can dispose one screen while its successor still needs it.
+final _pairingDraftLifetime = Provider.autoDispose
+    .family<void, VaultAccountDraft>(
+      (ref, draft) => ref.onDispose(draft.clear),
+    );
+
 class VaultPairingNetworkGuard extends ConsumerWidget {
   const VaultPairingNetworkGuard({
     required this.draft,
@@ -61,6 +68,7 @@ class VaultPairingNetworkGuard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(_pairingDraftLifetime(draft));
     final network = ref.watch(
       rpcEndpointProvider.select((value) => value.networkName),
     );

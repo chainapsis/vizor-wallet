@@ -12523,6 +12523,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get vaultSelectCamera => '选择相机';
 
   @override
+  String get vaultShieldedKeysLabel => 'Post-quantum 隐私地址密钥';
+
+  @override
   String get vaultSignerTransactionSigningIsNotAvailable =>
       'Vizor Vault 无法签署此交易。';
 
@@ -12550,7 +12553,19 @@ class AppLocalizationsZh extends AppLocalizations {
       '此钱包网络不支持 Vizor Vault。';
 
   @override
+  String get vaultUpdateKeysAction => '更新密钥';
+
+  @override
+  String get vaultUpdateKeysHint => '更新当前账户后，你就可以用新地址收款并升级原有资金。';
+
+  @override
+  String get vaultUpdateKeysTitle => '更新 Vault 密钥';
+
+  @override
   String get vaultUpdateVizorToReadThisQR => '请更新 Vizor 以读取此二维码。';
+
+  @override
+  String get vaultUpdatingSection => '将更新';
 
   @override
   String get vaultUseTheSameNetworkInVizorAnd =>

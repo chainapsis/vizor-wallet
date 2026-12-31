@@ -6,7 +6,7 @@ use std::ptr;
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use std::task::{Context, Poll, Waker};
 
-use rust_lib_zcash_wallet::api::{sync, voting, wallet};
+use rust_lib_zcash_wallet::api::{sync, vault, voting, wallet};
 
 struct ObservingAllocator;
 
@@ -237,15 +237,40 @@ fn unpolled_and_rejected_api_inputs_are_erased_before_free() {
     )
     .is_err());
     assert_erased();
-    assert!(sync::execute_consolidation_batch_with_macos_stored_mnemonic(
+    assert!(
+        sync::execute_consolidation_batch_with_macos_stored_mnemonic(
+            db_path.into(),
+            String::new(),
+            "invalid-network".into(),
+            String::new(),
+            password(),
+            0,
+            None,
+            Some(vec!["reviewed".into()]),
+        )
+        .is_err()
+    );
+    assert_erased();
+    // The allocator probe is process-global. Check all Vault inputs serially,
+    // including rejection before account decoding or session lookup.
+    let invalid = || String::from("invalid-network");
+    assert!(vault::validate_vault_account_export(hotkey(), "test".into()).is_err());
+    assert_erased();
+    assert!(vault::receive_vault_account_frame(String::new(), hotkey()).is_err());
+    assert_erased();
+    assert!(
+        vault::import_vault_account(db_path.into(), invalid(), String::new(), hotkey(), 1).is_err()
+    );
+    assert_erased();
+    assert!(vault::find_existing_vault_account(db_path.into(), invalid(), hotkey()).is_err());
+    assert_erased();
+    assert!(vault::vault_account_quantum_safe_keys(db_path.into(), invalid(), hotkey()).is_err());
+    assert_erased();
+    assert!(vault::add_vault_account_quantum_safe_keys(
+        String::new(),
         db_path.into(),
-        String::new(),
-        "invalid-network".into(),
-        String::new(),
-        password(),
-        0,
-        None,
-        Some(vec!["reviewed".into()]),
+        invalid(),
+        hotkey()
     )
     .is_err());
     assert_erased();

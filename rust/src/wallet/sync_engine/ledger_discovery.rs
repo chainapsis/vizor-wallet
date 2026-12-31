@@ -478,7 +478,7 @@ async fn run_with<R: DiscoveryRpc>(
             .map_err(|e| SyncError::db(e.to_string()))?
             .ok_or_else(|| SyncError::db("Ledger account disappeared"))?;
         if keys::hardware_signer_kind(account.source()) == Some(HardwareSignerKind::Ledger) {
-            if account.ufvk().and_then(|k| k.transparent()).is_none() {
+            if account.ufvk().and_then(|k| k.p2pkh()).is_none() {
                 return Err(SyncError::other(
                     "Ledger account has no transparent viewing key",
                 ));

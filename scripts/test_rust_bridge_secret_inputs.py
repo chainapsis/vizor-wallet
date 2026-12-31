@@ -44,6 +44,10 @@ def bindings():
         args = ['other'] * (max(e['index'] for e in entries) + 1)
         for e in entries:
             args[e['index']] = 'api_' + e['parameter']
+        # Model the trailing network argument. A fictional one-argument call
+        # makes rustfmt insert a comma inside mem::take in the fake producer.
+        if (namespace, name) == ('vault', 'validate_vault_account_export'):
+            args.append('api_wallet_network')
         wrapper = 'wrap_normal' if normal else 'wrap_async'
         body = '' if normal else 'async move'
         parts.append(f"""fn wire__crate__api__{namespace}__{name}_impl() {{

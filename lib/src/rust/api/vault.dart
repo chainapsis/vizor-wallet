@@ -60,9 +60,9 @@ Future<VaultAccountMatch?> findExistingVaultAccount({
   canonicalBytes: canonicalBytes,
 );
 
-/// What the QR's Quantum-Safe keys mean for the account the wallet already has
-/// for it: `add` when the account lacks them, `same` when it has them, `different`
-/// when it has other keys, and `none` when there is nothing to add.
+/// Compare the QR with the stored account. `add` includes a new public receiver,
+/// `add_shielded` only adds shielded viewing keys. Other results are `same`,
+/// `different` (conflicting keys) and `none` (no applicable keys or account).
 Future<String> vaultAccountQuantumSafeKeys({
   required String dbPath,
   required String walletNetwork,

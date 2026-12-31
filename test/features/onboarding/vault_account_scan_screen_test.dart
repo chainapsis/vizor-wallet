@@ -179,6 +179,10 @@ void main() {
           expect(draft.canonicalBytes, [1, 2, 3]);
           return _vaultMatch;
         },
+        quantumSafeKeysLookup: (draft) async {
+          expect(draft.canonicalBytes, [1, 2, 3]);
+          return 'none';
+        },
         openExistingAccount: (uuid) async => opened.add(uuid),
       );
       if (kAppFormFactor == AppFormFactor.desktop) {
@@ -597,6 +601,25 @@ void registerAccountRescanTests() {
       expect(find.text(testL10n.vaultOpenAccount), findsNothing);
     });
   }
+
+  testWidgets(
+    'a Vault rescan checks for new shielded keys without public keys',
+    (tester) async {
+      final api = ScanApi()..response = Completer();
+      final h = await mount(
+        tester,
+        api: api,
+        existingAccountLookup: (_) async => _vaultMatch,
+        quantumSafeKeysLookup: (_) async => 'add_shielded',
+      );
+      h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));
+      api.response!.complete(complete());
+      h.cameras.first.stopped.complete(true);
+      await settle(tester);
+      expect(h.confirmation!.addQuantumSafeTo, 'existing');
+      expect(h.confirmation!.shieldedOnly, isTrue);
+    },
+  );
 
   testWidgets('a rescan of an account without Quantum-Safe offers to add it', (
     tester,

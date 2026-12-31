@@ -43,7 +43,7 @@ mod bonsai;
 #[cfg(feature = "bonsai-regtest")]
 pub(crate) use bonsai::{
     add_vault_keys, cached_bonsai_receive_address, compare_vault_keys, has_waiting_vault_key,
-    receive_bonsai_address, VaultKeys,
+    receive_bonsai_address,
 };
 
 pub(crate) const DUPLICATE_SOFTWARE_ACCOUNT_MESSAGE: &str =
@@ -515,7 +515,7 @@ pub(crate) fn software_account_first_external_transparent_receiver(
 ) -> Result<transparent::address::TransparentAddress, String> {
     let ufvk = software_account_ufvk(network, seed, account_index)?;
     let transparent_key = ufvk
-        .transparent()
+        .p2pkh()
         .ok_or("Software account does not have a transparent key")?;
     let external_ivk = transparent_key
         .derive_external_ivk()
@@ -535,7 +535,7 @@ pub fn software_account_transparent_addresses(
 ) -> Result<Vec<String>, String> {
     let ufvk = software_account_ufvk(network, seed, account_index)?;
     let transparent_key = ufvk
-        .transparent()
+        .p2pkh()
         .ok_or("Software account does not have a transparent key")?;
     let external_ivk = transparent_key
         .derive_external_ivk()
@@ -847,6 +847,7 @@ pub(crate) fn import_hardware_account_with_key(
             }
         },
         None,
+        None,
         hardware_receive_key,
         new_keys,
     )
@@ -884,6 +885,7 @@ pub fn import_vault_account(
         KEY_SOURCE_VAULT,
         DUPLICATE_VAULT_ACCOUNT_MESSAGE,
         vault_quantum_safe_keys(account, network).map(|keys| (account.commitment(), keys)),
+        vault_shielded_viewing_keys(account, network)?,
         None,
         None,
     )
@@ -895,16 +897,24 @@ pub(crate) const VAULT_KEYS_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS ext_vizor
     account_uuid BLOB NOT NULL, key_index INTEGER NOT NULL,
     public_key BLOB NOT NULL, account_commitment BLOB NOT NULL, PRIMARY KEY(account_uuid, key_index))";
 
+fn vault_shielded_viewing_keys(
+    account: &crate::wallet::vault::AccountExport,
+    network: WalletNetwork,
+) -> Result<Option<zcash_client_backend::pq_shielded::ViewingKeys>, String> {
+    if network != WalletNetwork::Test || account.network() != WalletNetwork::Test {
+        return Ok(None);
+    }
+    account.shielded_viewing_keys().map_err(|e| e.to_string())
+}
+
 /// Retain public keys at import, independently of when spending activates.
 pub(crate) fn vault_quantum_safe_keys(
     account: &crate::wallet::vault::AccountExport,
     network: WalletNetwork,
 ) -> Option<&[[u8; 40]]> {
-    #[cfg(feature = "bonsai-regtest")]
-    let usable = matches!(network, WalletNetwork::Main | WalletNetwork::Test)
+    let usable = cfg!(feature = "bonsai-regtest")
+        && matches!(network, WalletNetwork::Main | WalletNetwork::Test)
         && account.network() == network;
-    #[cfg(not(feature = "bonsai-regtest"))]
-    let usable = false;
     usable.then(|| account.pq_keys()).flatten()
 }
 
@@ -919,6 +929,7 @@ fn import_external_account(
     key_source: &str,
     duplicate_message: &str,
     vault_pq_keys: Option<(&[u8; 32], &[[u8; 40]])>,
+    shielded: Option<zcash_client_backend::pq_shielded::ViewingKeys>,
     hardware_receive_key: Option<&HardwareReceiveKey>,
     new_keys: Option<&[u8]>,
 ) -> Result<(String, String), String> {
@@ -1001,7 +1012,7 @@ fn import_external_account(
                     )?;
                 }
             }
-            if let Some(keys) = &new_keys {
+            if let Some(keys) = new_keys.as_ref().or(shielded.as_ref()) {
                 db.set_switched_viewing_keys(account.id(), keys)?;
             }
             #[cfg(feature = "bonsai-hardware")]
@@ -1147,39 +1158,102 @@ pub(crate) fn existing_account_for_vault_import(
         })
 }
 
-/// What an account QR's Quantum-Safe keys mean for the account the wallet already
-/// has for it. With a matching target UUID, missing keys are stored; stored keys are never replaced.
-/// `None` when the QR has no keys this build can use, or the wallet has no account
-/// for it.
-#[cfg(feature = "bonsai-regtest")]
+/// What an account QR's Quantum-Safe keys mean for an account the wallet has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VaultKeys {
+    /// The account is missing some of them.
+    New,
+    /// Only the switched shielded profile is missing.
+    NewShielded,
+    /// The account already has every one.
+    Same,
+    /// The account has a different key at one of their indices. Stored keys are
+    /// never replaced.
+    Different,
+}
+
+/// Compare both optional key sets in one snapshot. Only a confirmed target
+/// may fill gaps, and a conflict in either set prevents both writes.
 pub(crate) fn vault_account_quantum_safe_keys(
     db_path: &str,
     network: WalletNetwork,
     account: &crate::wallet::vault::AdmittedAccountExport,
     target: Option<&str>,
 ) -> Result<Option<(String, VaultKeys)>, String> {
-    let Some(keys) = vault_quantum_safe_keys(account.account(), network) else {
+    let export = account.account();
+    let transparent = vault_quantum_safe_keys(export, network);
+    let shielded = vault_shielded_viewing_keys(export, network)?;
+    if transparent.is_none() && shielded.is_none() {
         return Ok(None);
-    };
+    }
     let Some((uuid, _)) = existing_account_for_vault_import(db_path, network, account)? else {
         return Ok(None);
     };
-    // QR admission verified the key signature against the scanned UFVK. Match
-    // that exact identity to the stored Vault inside the same transaction.
+    if target.is_some_and(|target| target != uuid) {
+        return Err("This account QR is for another Vizor Vault account".into());
+    }
     let id = parse_account_uuid(&uuid)?;
-    let commitment = account.account().commitment();
-    let check_identity = |conn: &rusqlite::Connection| -> Result<(), String> {
-        let stored = get_vault_signing_account_on(conn, network, &uuid)?
+    let check = |tx: &rusqlite::Transaction<'_>| -> Result<VaultKeys, String> {
+        let stored = get_vault_signing_account_on(tx, network, &uuid)?
             .ok_or("This account is not a Vizor Vault account")?;
-        if stored.export != *account.account() {
+        if stored.export != *export
+            || (shielded.is_some() && stored.export.seed_fingerprint() != export.seed_fingerprint())
+        {
             return Err("This account QR is for another Vizor Vault account".into());
         }
-        Ok(())
+        let mut db = zcash_client_sqlite::WalletDb::from_connection(
+            zcash_client_sqlite::SqlTransaction::new(tx),
+            network,
+            zcash_client_sqlite::util::SystemClock,
+            voting_crypto_deps::rand::rngs::OsRng,
+        );
+        let mut outcome = VaultKeys::Same;
+        if let Some(keys) = &shielded {
+            let switched = db.get_switched_ironwood_keys().map_err(|e| e.to_string())?;
+            match switched.get(&id) {
+                Some(key) if key != keys.payment_viewing_key() => return Ok(VaultKeys::Different),
+                None => outcome = VaultKeys::NewShielded,
+                _ => {}
+            }
+            let matches = tx
+                .query_row(
+                    "SELECT viewing_keys = ?2 FROM switched_ironwood_keys k
+                 JOIN accounts a ON a.id = k.account_id WHERE a.uuid = ?1",
+                    rusqlite::params![id.expose_uuid(), Zeroizing::new(keys.to_bytes()).as_slice()],
+                    |row| row.get::<_, Option<bool>>(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?
+                .flatten();
+            match matches {
+                Some(false) => return Ok(VaultKeys::Different),
+                None => outcome = VaultKeys::NewShielded,
+                _ => {}
+            }
+        }
+        #[cfg(feature = "bonsai-regtest")]
+        if let Some(keys) = transparent {
+            let compare = if target.is_some() {
+                add_vault_keys
+            } else {
+                compare_vault_keys
+            };
+            match compare(tx, id, export.commitment(), keys)? {
+                VaultKeys::Different => return Ok(VaultKeys::Different),
+                VaultKeys::New => outcome = VaultKeys::New,
+                _ => {}
+            }
+        }
+        if let Some(keys) = shielded
+            .as_ref()
+            .filter(|_| target.is_some() && outcome != VaultKeys::Same)
+        {
+            db.set_switched_viewing_keys(id, keys)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(outcome)
     };
-    let outcome = if let Some(target) = target {
-        if target != uuid {
-            return Err("This account QR is for another Vizor Vault account".into());
-        }
+    let outcome = if target.is_some() {
         with_wallet_db_write_lock("keys.vault_quantum_safe_keys", || {
             let mut conn = crate::wallet::db::open_existing_wallet_raw_conn_with_timeout(
                 db_path,
@@ -1188,8 +1262,7 @@ pub(crate) fn vault_account_quantum_safe_keys(
             let tx = conn
                 .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .map_err(|_| "Could not start Vault key update")?;
-            check_identity(&tx)?;
-            let outcome = add_vault_keys(&tx, id, commitment, keys)?;
+            let outcome = check(&tx)?;
             tx.commit().map_err(|_| "Could not store Vault keys")?;
             Ok::<_, String>(outcome)
         })?
@@ -1198,8 +1271,7 @@ pub(crate) fn vault_account_quantum_safe_keys(
         let tx = conn
             .transaction()
             .map_err(|_| "Could not check Vault keys")?;
-        check_identity(&tx)?;
-        compare_vault_keys(&tx, id, commitment, keys)?
+        check(&tx)?
     };
     Ok(Some((uuid, outcome)))
 }
