@@ -14,17 +14,14 @@ pub(super) mod sapling;
 pub(super) mod shield;
 mod transfer;
 
-use orchard::keys::{FullViewingKey, Scope};
-use secrecy::{ExposeSecret, SecretVec};
+use orchard::keys::Scope;
+use secrecy::SecretVec;
 use zcash_client_backend::{
-    data_api::{
-        wallet::input_selection::{LockFilter, LockedInputPolicy},
-        Account as _, InputSource, MaxSpendMode, TargetValue, WalletRead,
-    },
+    data_api::{Account as _, WalletRead},
     pq_shielded::{
         self, hybrid_ironwood, plan_key_switches, propose_max_payment,
         propose_payment as choose_notes, Error, OldPool, Payment, Proposal, Request, ReviewedTerms,
-        SpendingKeys, PAYMENT_RECIPIENTS,
+        PAYMENT_RECIPIENTS,
     },
 };
 use zcash_client_sqlite::AccountUuid;
@@ -33,10 +30,9 @@ use zcash_protocol::{
     consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters},
     memo::MemoBytes,
     value::Zatoshis,
-    ShieldedPool,
 };
 
-pub(crate) use keystone::{connected_keys, ensure_keys_table, keys_missing, save_keys, store_keys};
+pub(crate) use keystone::{connected_keys, keys_missing, store_keys};
 #[cfg(feature = "bonsai-hardware")]
 pub(crate) use transfer::coins_signing_time;
 pub(super) use transfer::{claim, Transfer};
@@ -101,22 +97,6 @@ fn message<E: std::fmt::Debug>(error: Error<E>) -> String {
     }
 }
 
-/// The viewing key of the new addresses of the software account at `index` of the wallet with
-/// this `seed`, on a network that has NU9. Storing it with a new account lets the first sync of
-/// a restored wallet find the funds it had switched.
-pub(crate) fn viewing_key_to_store(
-    network: WalletNetwork,
-    seed: &SecretVec<u8>,
-    index: zip32::AccountId,
-) -> Result<Option<FullViewingKey>, String> {
-    if network.activation_height(NetworkUpgrade::Nu9).is_none() {
-        return Ok(None);
-    }
-    let keys = SpendingKeys::from_seed(&network, seed.expose_secret(), index);
-    let key = keys.and_then(|keys| keys.payment_viewing_key());
-    key.map(Some).ok_or("The seed has no new keys".into())
-}
-
 /// Whether the wallet lacks the new keys of a software account on a network that has NU9. That
 /// is an account made by an older version, see [`store_seed_keys`].
 pub(crate) fn needs_seed(
@@ -147,11 +127,9 @@ pub(crate) fn store_seed_keys(
         return Ok(());
     }
     let account = parse_account_uuid(account_uuid)?;
-    let (keys, _) = transfer::spending_keys(db_path, network, account, seed)?;
-    let key = (keys.payment_viewing_key()).ok_or("The seed has no new keys")?;
     with_wallet_db_write_lock("key_switch.store_seed_keys", || {
         open_wallet_db(db_path, network)?
-            .set_switched_ironwood_key(account, &key)
+            .store_switched_key_of_seed(account, seed)
             .map_err(|e| format!("Store the account's new keys: {e}"))
     })
 }

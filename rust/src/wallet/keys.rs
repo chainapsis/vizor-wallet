@@ -550,7 +550,6 @@ fn import_ufvk_account(
     let account_id = zip32_account_id(account_index)?;
     let usk = unified_spending_key_for_account(network, seed, account_index)?;
     let ufvk = usk.to_unified_full_viewing_key();
-    let new_key = key_switch::viewing_key_to_store(network, seed, account_id)?;
     let derivation = Zip32Derivation::new(seed_fp, account_id);
     let purpose = AccountPurpose::Spending {
         derivation: Some(derivation),
@@ -563,9 +562,8 @@ fn import_ufvk_account(
         let mut db = open_wallet_db_for_mutation(db_path, network)?;
         db.transactionally_with_extension(|db, ext| {
             let account = db.import_account_ufvk(name, &ufvk, &birthday, purpose, None)?;
-            if let Some(key) = &new_key {
-                db.set_switched_ironwood_key(account.id(), key)?;
-            }
+            // Restoring a wallet finds what it had moved to its new keys.
+            db.store_switched_key_of_seed(account.id(), seed)?;
             addresses::record_current_receive(ext, account.id(), &address)?;
             Ok::<_, SqliteClientError>(account.id())
         })
@@ -916,9 +914,6 @@ fn import_external_account(
                 .execute_batch(VAULT_KEYS_SCHEMA)
                 .map_err(|e| e.to_string())?;
         }
-        if new_keys.is_some() {
-            key_switch::ensure_keys_table(db_path)?;
-        }
         #[cfg(feature = "bonsai-hardware")]
         let prepared = hardware_receive_key
             .map(|key| {
@@ -961,8 +956,7 @@ fn import_external_account(
                 }
             }
             if let Some(keys) = &new_keys {
-                db.set_switched_ironwood_key(account.id(), keys.payment_viewing_key())?;
-                key_switch::save_keys(ext, account.id(), keys)?;
+                db.set_switched_viewing_keys(account.id(), keys)?;
             }
             #[cfg(feature = "bonsai-hardware")]
             if let Some((key, receiver)) = &prepared {
@@ -994,7 +988,6 @@ pub fn init_db_and_create_account(
 ) -> Result<(String, String), String> {
     let birthday = make_birthday(network, birthday_height)?;
     let usk = unified_spending_key_for_account(network, seed, 0)?;
-    let new_key = key_switch::viewing_key_to_store(network, seed, zip32::AccountId::ZERO)?;
 
     ensure_db_initialized_with_seed(db_path, network, seed)?;
 
@@ -1003,9 +996,7 @@ pub fn init_db_and_create_account(
         let mut db = open_wallet_db_for_mutation(db_path, network)?;
         db.transactionally_with_extension(|db, ext| {
             let (id, _) = db.create_account(name, seed, &birthday, None)?;
-            if let Some(key) = &new_key {
-                db.set_switched_ironwood_key(id, key)?;
-            }
+            db.store_switched_key_of_seed(id, seed)?;
             let (ua, _) = usk
                 .to_unified_full_viewing_key()
                 .default_address(addresses::receive_address_request())
@@ -1036,7 +1027,6 @@ pub fn import_derived_account_at_index(
     let account_id = zip32_account_id(account_index)?;
 
     let usk = unified_spending_key_for_account(network, seed, account_index)?;
-    let new_key = key_switch::viewing_key_to_store(network, seed, account_id)?;
     let address = addresses::default_receive_address(&usk.to_unified_full_viewing_key(), network)?;
 
     let account = with_wallet_db_write_lock("keys.import_derived_account_at_index", || {
@@ -1044,9 +1034,7 @@ pub fn import_derived_account_at_index(
         let mut db = open_wallet_db_for_mutation(db_path, network)?;
         db.transactionally_with_extension(|db, ext| {
             let (account, _) = db.import_account_hd(name, seed, account_id, &birthday, None)?;
-            if let Some(key) = &new_key {
-                db.set_switched_ironwood_key(account.id(), key)?;
-            }
+            db.store_switched_key_of_seed(account.id(), seed)?;
             addresses::record_current_receive(ext, account.id(), &address)?;
             Ok::<_, SqliteClientError>(account)
         })

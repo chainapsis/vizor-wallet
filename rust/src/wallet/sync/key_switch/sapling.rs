@@ -2,42 +2,28 @@
 //! from the seed, which a quantum computer cannot forge. NU9 lets it pay only a Quantum-Safe
 //! transparent address, so it pays the account's own.
 
-use std::{cmp::Reverse, thread::sleep, time::Duration};
+use std::{thread::sleep, time::Duration};
 
 use zcash_client_backend::{
-    data_api::OutputLockStore,
-    pq_shielded::{create, propose as propose_withdrawal, Request, SpendingKeys},
-    pq_transparent::PqTransparentReceiver,
+    pq_shielded::{create, plan_sapling_withdrawals, SaplingWithdrawal, SpendingKeys},
     recovery::zakura_recovery_tree::Pool,
-    wallet::OutputRef,
 };
-use zcash_protocol::{PoolType, TxId};
+use zcash_protocol::TxId;
 
 use super::{
+    super::stored_proposal_lock,
     transfer::{Trees, What, TREE_ATTEMPTS},
     *,
 };
-use crate::wallet::{
-    confirmations_policy, sync::send::send_proposal_lock_expiry, sync_engine::open_lwd_transport,
-};
+use crate::wallet::sync_engine::open_lwd_transport;
 
-/// What one withdrawal pays, for one note or two.
-const FEE: u64 = 56_000;
-
-/// The Sapling notes that one transaction moves.
-#[derive(Clone)]
-pub(super) struct Withdrawal {
-    pub(super) inputs: Vec<OutputRef>,
-    input: u64,
-}
-
-impl From<&Withdrawal> for PoolMigrationBatch {
-    fn from(withdrawal: &Withdrawal) -> Self {
+impl From<&SaplingWithdrawal<AccountUuid>> for PoolMigrationBatch {
+    fn from(withdrawal: &SaplingWithdrawal<AccountUuid>) -> Self {
         Self {
-            input_zatoshi: withdrawal.input,
-            fee_zatoshi: FEE,
-            note_count: withdrawal.inputs.len() as u32,
-            public_zatoshi: withdrawal.input,
+            input_zatoshi: withdrawal.value(),
+            fee_zatoshi: withdrawal.fee(),
+            note_count: withdrawal.inputs().len() as u32,
+            public_zatoshi: withdrawal.value(),
             needs_note_recovery: true,
         }
     }
@@ -49,7 +35,7 @@ fn withdrawals(
     db: &WalletDatabase,
     network: WalletNetwork,
     account: AccountUuid,
-) -> Result<Option<(BlockHeight, Vec<Withdrawal>)>, String> {
+) -> Result<Option<(BlockHeight, Vec<SaplingWithdrawal<AccountUuid>>)>, String> {
     let Some(target) = target_height(db, network)? else {
         return Ok(None);
     };
@@ -57,50 +43,11 @@ fn withdrawals(
     if owner.as_ref().and_then(signer).is_some() {
         return Ok(Some((target, Vec::new())));
     }
-    let notes = db
-        .select_spendable_notes(
-            account,
-            TargetValue::AllFunds(MaxSpendMode::MaxSpendable),
-            &[ShieldedPool::Sapling],
-            target.into(),
-            confirmations_policy(),
-            &[],
-            LockFilter::Policy(&LockedInputPolicy::Exclude),
-        )
-        .map_err(|e| format!("Select Sapling notes to move: {e}"))?;
-    let mut notes = notes.sapling().to_vec();
-    notes.sort_by_key(|note| note.note_commitment_tree_position());
-    let values: Vec<u64> = notes.iter().map(|n| n.note().value().inner()).collect();
-    let batches = pairs(&values).into_iter().map(|pair| Withdrawal {
-        input: pair.iter().map(|&index| values[index]).sum(),
-        inputs: (pair.iter().map(|&index| &notes[index]))
-            .map(|note| OutputRef::new(*note.txid(), PoolType::SAPLING, note.output_index().into()))
-            .collect(),
-    });
-    Ok(Some((target, batches.collect())))
-}
-
-/// The notes that each withdrawal takes from notes with these values, oldest first. This is
-/// how the library picks them: the two oldest, or the two largest if those don't
-/// cover the fee.
-fn pairs(values: &[u64]) -> Vec<Vec<usize>> {
-    let mut left: Vec<usize> = (0..values.len()).collect();
-    let covers_fee = |notes: &[usize]| notes.iter().map(|&i| values[i]).sum::<u64>() > FEE;
-    let mut pairs = Vec::new();
-    while !left.is_empty() {
-        let mut pair = left[..left.len().min(2)].to_vec();
-        if !covers_fee(&pair) {
-            let mut largest = left.clone();
-            largest.sort_by_key(|&index| Reverse(values[index]));
-            pair = largest[..pair.len()].to_vec();
-        }
-        if !covers_fee(&pair) {
-            break;
-        }
-        left.retain(|index| !pair.contains(index));
-        pairs.push(pair);
-    }
-    pairs
+    let plan = match plan_sapling_withdrawals(db, &network, account, confirmations_policy()) {
+        Err(Error::NothingToMove | Error::NotesWaiting) => vec![],
+        plan => plan.map_err(message)?,
+    };
+    Ok(Some((target, plan)))
 }
 
 /// The plan of the move, see [`withdrawals`]. `None` before NU9.
@@ -126,7 +73,7 @@ pub(in super::super) fn propose(
 ) -> Result<PoolMigrationBatchProposal, String> {
     let (target_height, batches) = withdrawals(db, network, account)?.ok_or(PLAN_CHANGED)?;
     let withdrawal = (batches.first())
-        .filter(|withdrawal| (withdrawal.input, FEE) == approved)
+        .filter(|withdrawal| (withdrawal.value(), withdrawal.fee()) == approved)
         .ok_or(PLAN_CHANGED)?;
     let what = What::Withdraw(withdrawal.clone());
     let transfer = Transfer::new(account, network, send_flow_id, target_height, what);
@@ -139,39 +86,37 @@ pub(in super::super) fn propose(
 }
 
 impl Transfer {
-    /// Makes the reserved `withdrawal` with the account's `keys`, which pays its `receiver`,
-    /// and stores it. The library builds only on the wallet's newest block, so this starts
-    /// again if another one arrives before it proves.
+    /// Makes the withdrawal of `proposal`, whose notes `id` reserves, with the account's `keys`,
+    /// and stores it. The library builds only on the wallet's newest block, so this starts again
+    /// if another one arrives before it proves.
     pub(super) async fn withdraw(
         &self,
         db_path: &str,
         lightwalletd_url: &str,
         id: u64,
-        withdrawal: &Withdrawal,
+        proposal: Proposal<AccountUuid>,
         keys: SpendingKeys,
-        receiver: PqTransparentReceiver,
     ) -> Result<TxId, String> {
         let channel = open_lwd_transport(lightwalletd_url)
             .await
             .map_err(|e| format!("Connect to the note tree server: {e}"))?;
-        let (transfer, withdrawal) = (self.clone(), withdrawal.clone());
+        let (network, flow) = (self.network, self.send_flow_id.clone());
         let db_path = db_path.to_owned();
         let made = tokio::task::spawn_blocking(move || {
-            let mut db = open_wallet_db(&db_path, transfer.network)?;
-            let trees = Trees::new(transfer.network, channel);
+            let mut db = open_wallet_db(&db_path, network)?;
+            let trees = Trees::new(network, channel);
             let mut attempt = 1;
             loop {
-                let made = transfer.withdraw_now(
-                    &mut db,
-                    &db_path,
-                    id,
-                    &withdrawal,
-                    &trees,
-                    &keys,
-                    receiver,
-                );
-                let changed = (made.as_ref()).is_err_and(|e| e.starts_with(PLAN_CHANGED));
-                if made.is_ok() || changed || attempt == TREE_ATTEMPTS {
+                let made = trees.newest(&mut db, Pool::Sapling, None).and_then(|tree| {
+                    with_wallet_db_write_lock("key_switch.withdraw", || {
+                        // Fails if the user cancelled.
+                        let owner = stored_proposal_lock(id, &flow)?.owner;
+                        let proposal = proposal.clone().locked_by(owner);
+                        create(&mut db, &network, &keys, &proposal, None, Some(&tree))
+                            .map_err(message)
+                    })
+                });
+                if made.is_ok() || attempt == TREE_ATTEMPTS {
                     return made;
                 }
                 attempt += 1;
@@ -179,62 +124,5 @@ impl Transfer {
             }
         });
         made.await.map_err(|e| format!("Make the proofs: {e}"))?
-    }
-
-    /// Makes the `withdrawal` on the wallet's newest block. The library picks the notes itself,
-    /// so they are free to take while this holds the wallet write lock.
-    #[allow(clippy::too_many_arguments)]
-    fn withdraw_now(
-        &self,
-        db: &mut WalletDatabase,
-        db_path: &str,
-        id: u64,
-        withdrawal: &Withdrawal,
-        trees: &Trees<'_>,
-        keys: &SpendingKeys,
-        receiver: PqTransparentReceiver,
-    ) -> Result<TxId, String> {
-        let network = self.network;
-        let sapling = trees.newest(db, Pool::Sapling, None)?;
-        with_wallet_db_write_lock("key_switch.withdraw", || {
-            let expiry = send_proposal_lock_expiry(&network, self.target_height);
-            let owner = self.keep_reserved(db, db_path, id, expiry)?;
-            for input in &withdrawal.inputs {
-                db.unlock_output(input, owner)
-                    .map_err(|e| format!("Free the Sapling notes: {e}"))?;
-            }
-            let request = Request::SaplingWithdrawal(receiver);
-            let policy = confirmations_policy();
-            let made = propose_withdrawal(&*db, &network, self.account, request, policy).and_then(
-                |proposal| {
-                    let terms = proposal.terms();
-                    if (terms.value(), terms.fee()) != (withdrawal.input, FEE) {
-                        return Ok(None);
-                    }
-                    create(db, &network, keys, &proposal, None, Some(&sapling)).map(Some)
-                },
-            );
-            match made {
-                Ok(Some(txid)) => Ok(txid),
-                failed => {
-                    self.keep_reserved(db, db_path, id, expiry)?;
-                    Err(failed.err().map_or(PLAN_CHANGED.into(), message))
-                }
-            }
-        })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn withdrawals_take_the_oldest_notes_that_cover_the_fee() {
-        let zec = 100_000_000;
-        assert_eq!(pairs(&[zec; 3]), [vec![0, 1], vec![2]]);
-        assert_eq!(pairs(&[1, 2, zec, 3, zec]), [vec![2, 4]]);
-        assert_eq!(pairs(&[1, zec, zec, 3]), [vec![0, 1], vec![2, 3]]);
-        assert_eq!(pairs(&[FEE]), Vec::<Vec<usize>>::new());
     }
 }

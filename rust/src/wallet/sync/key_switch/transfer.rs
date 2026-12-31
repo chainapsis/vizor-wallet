@@ -23,7 +23,7 @@ use zcash_client_backend::{
     data_api::{Account as _, OutputLockStore, WalletRead},
     pq_shielded::{
         draft, hybrid_ironwood, sign_coins, Approval, Draft, Error, IronwoodPayment, OldPool,
-        Proposal, Proven, Request, SpendingKeys, Unsigned, ViewingKeys,
+        Proposal, Proven, Request, SaplingWithdrawal, SpendingKeys, Unsigned, ViewingKeys,
     },
     pq_transparent::{export_pq_receivers, PqTransparentReceiver},
     recovery::{zakura_recovery_tree::Pool, RecoveryTreeRead},
@@ -53,7 +53,7 @@ use super::super::{
     },
     stored_proposal_lock, WalletDatabase, PROPOSAL_STORE,
 };
-use super::{ironwood, keystone, message, sapling::Withdrawal, MUST_SYNC};
+use super::{ironwood, keystone, message, MUST_SYNC};
 use crate::wallet::{
     db::{
         open_existing_wallet_db_with_timeout, open_wallet_db_readonly_with_timeout,
@@ -114,7 +114,7 @@ pub(super) enum What {
     /// A key switch, a payment from the new keys, or a move of coins to a shielded address.
     Library(Proposal<AccountUuid>),
     /// A withdrawal from Sapling.
-    Withdraw(Withdrawal),
+    Withdraw(SaplingWithdrawal<AccountUuid>),
 }
 
 impl Transfer {
@@ -139,23 +139,21 @@ impl Transfer {
     }
 
     fn inputs(&self) -> Vec<OutputRef> {
-        match &self.what {
-            What::Library(proposal) => {
-                let terms = proposal.terms();
-                let notes = terms.inputs().iter().map(|(note, _)| {
-                    let pool = PoolType::Shielded(note.protocol());
-                    OutputRef::new(*note.txid(), pool, note.output_index().into())
-                });
-                // Quantum-Safe coins have no locks.
-                let coins = terms.coins().map(|coins| coins.transparent().inputs());
-                let coins = coins.into_iter().flatten().map(|coin| {
-                    let pool = PoolType::Transparent;
-                    OutputRef::new(*coin.prevout_txid(), pool, *coin.prevout_index())
-                });
-                notes.chain(coins).collect()
-            }
-            What::Withdraw(withdrawal) => withdrawal.inputs.clone(),
-        }
+        let (notes, coins) = match &self.what {
+            What::Library(proposal) => (proposal.terms().inputs(), proposal.terms().coins()),
+            What::Withdraw(withdrawal) => (withdrawal.inputs(), None),
+        };
+        let notes = notes.iter().map(|(note, _)| {
+            let pool = PoolType::Shielded(note.protocol());
+            OutputRef::new(*note.txid(), pool, note.output_index().into())
+        });
+        // Quantum-Safe coins have no locks.
+        let coins = coins.map(|coins| coins.transparent().inputs());
+        let coins = coins.into_iter().flatten().map(|coin| {
+            let pool = PoolType::Transparent;
+            OutputRef::new(*coin.prevout_txid(), pool, *coin.prevout_index())
+        });
+        notes.chain(coins).collect()
     }
 
     /// Reserves its notes and stores it for [`Self::execute`] or [`sign_request`]. The caller
@@ -467,7 +465,7 @@ pub(crate) async fn sign_request(
     let What::Library(proposal) = &transfer.what else {
         return Err("A Keystone can't approve this yet".into());
     };
-    let keys = keystone::viewing_keys(db_path, transfer.account)?;
+    let keys = keystone::viewing_keys(db_path, transfer.network, transfer.account)?;
     let draft = transfer.draft(db_path, lightwalletd_url, id, proposal, keys);
     let draft = draft.await?;
     let request = draft.keystone_request().map_err(message)?;
@@ -669,7 +667,8 @@ impl Transfer {
                 }
                 What::Withdraw(withdrawal) => {
                     let to = quantum_safe_receiver(self.network, &seed, index, self.target_height)?;
-                    (self.withdraw(db_path, lightwalletd_url, id, withdrawal, keys, to)).await
+                    let proposal = withdrawal.clone().to(to).map_err(message)?;
+                    (self.withdraw(db_path, lightwalletd_url, id, proposal, keys)).await
                 }
             }
         };
@@ -839,7 +838,6 @@ impl Transfer {
         made: &Made,
     ) -> Result<TxId, String> {
         let network = self.network;
-        keystone::ensure_keys_table(db_path)?;
         let mut db = open_wallet_db(db_path, network)?;
         if let Some(domain) = hybrid {
             // Only an account whose new keys the wallet has can pay such an address.
@@ -855,10 +853,10 @@ impl Transfer {
             proposal,
             made.transaction.transaction(),
         )?;
-        let stored = db.transactionally_with_extension(|db, ext| {
+        let stored = db.transactionally(|db| {
             let txid = made.transaction.store(db).map_err(Unstored)?;
             if let Some(keys) = &made.shared {
-                keystone::save_keys(ext, self.account, keys)
+                db.set_switched_viewing_keys(self.account, keys)
                     .map_err(|e| Unstored(Error::Wallet(e)))?;
             }
             Ok(txid)

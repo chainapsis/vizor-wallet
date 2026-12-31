@@ -5224,8 +5224,8 @@ pub fn keystone_new_keys_missing(
     account_uuid: String,
 ) -> Result<bool, String> {
     catch(|| {
-        parse_network_and_migrate(&db_path, &network)?;
-        wallet_sync::key_switch::keys_missing(&db_path, &account_uuid)
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        wallet_sync::key_switch::keys_missing(&db_path, network, &account_uuid)
     })
 }
 

@@ -747,7 +747,7 @@ fn block_range(blocks: &[CompactBlock], range: BlockRange) -> Bytes {
     wanted.flat_map(grpc_frame).collect()
 }
 
-/// The note trees after the selected one of `blocks`. Sapling's is left out.
+/// The note trees after the selected one of `blocks`.
 fn tree_state(blocks: &[CompactBlock], selector: Selector) -> recovery::TreeState {
     let last = blocks.iter().position(|block| match &selector {
         Selector::Height(height) => block.height == u64::from(*height),
@@ -766,6 +766,13 @@ fn tree_state(blocks: &[CompactBlock], selector: Selector) -> recovery::TreeStat
             frontier: tree.to_bytes(),
         })
     };
+    let sapling = transactions().flat_map(|tx| &tx.outputs).map(|output| {
+        Leaf::sapling(
+            output.cmu[..].try_into().unwrap(),
+            output.ephemeral_key[..].try_into().unwrap(),
+            output.ciphertext[..].try_into().unwrap(),
+        )
+    });
     let orchard = transactions().flat_map(|tx| &tx.actions).map(|action| {
         Leaf::orchard(
             action.cmx[..].try_into().unwrap(),
@@ -785,7 +792,7 @@ fn tree_state(blocks: &[CompactBlock], selector: Selector) -> recovery::TreeStat
         network: "Regtest".into(),
         height: tip.height as u32,
         hash: tip.hash.clone(),
-        sapling: None,
+        sapling: state(Pool::Sapling, sapling.collect()),
         orchard: state(Pool::Orchard, orchard.collect()),
         ironwood: state(Pool::Ironwood, ironwood.collect()),
     }

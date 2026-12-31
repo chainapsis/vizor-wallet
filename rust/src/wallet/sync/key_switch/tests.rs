@@ -1,5 +1,6 @@
 use std::{collections::HashSet, future::Future, time::Duration};
 
+use secrecy::ExposeSecret;
 use zakura_one_time_ivk::{KeyId, Purpose};
 use zakura_pir_publisher::receiver::witness::payloads;
 use zcash_client_backend::{
@@ -15,6 +16,7 @@ use zcash_client_backend::{
         },
         WalletWrite as _,
     },
+    pq_shielded::SpendingKeys,
     proto::compact_formats::CompactBlock,
 };
 use zcash_client_sqlite::testing::{
@@ -36,7 +38,10 @@ use crate::wallet::{
     },
     sync::{
         get_wallet_balance,
-        pool_migration::{one_step::get_pool_migration_plan, PoolCrossing},
+        pool_migration::{
+            one_step::{get_pool_migration_plan, propose_pool_migration_batch},
+            PoolCrossing,
+        },
         send::{execute_proposal_with_seed_loader, resubmit_pending_transactions},
         vault_send::tests::local_network,
         ExecuteProposalResult, WalletBalance,
@@ -159,8 +164,8 @@ struct Fixture {
 }
 
 impl Fixture {
-    /// An account with an Orchard note of 500,000 zatoshi and `ironwood` Ironwood notes of
-    /// 1,000,000 each at old addresses.
+    /// An account with a Sapling note of 700,000 zatoshi, an Orchard note of 500,000 and
+    /// `ironwood` Ironwood notes of 1,000,000 each at old addresses.
     async fn new(signer: Signer, ironwood: usize) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("wallet.db").display().to_string();
@@ -186,7 +191,7 @@ impl Fixture {
         }
         .unwrap();
         if signer != Signer::Software {
-            let missing = keys_missing(&path, &account).unwrap();
+            let missing = keys_missing(&path, NETWORK, &account).unwrap();
             assert_eq!(missing, signer == Signer::OldKeystone);
         }
 
@@ -205,6 +210,8 @@ impl Fixture {
         let old = ufvk.orchard().unwrap().clone();
         let external = AddressType::DefaultExternal;
         chain.generate_next_block(&old, external, Zatoshis::const_from_u64(500_000));
+        let sapling = ufvk.sapling().unwrap();
+        chain.generate_next_block(sapling, external, Zatoshis::const_from_u64(700_000));
         while chain.latest_cached_block().unwrap().height() < 5.into() {
             chain.generate_empty_block();
         }
@@ -732,7 +739,7 @@ async fn pay_from_old_keys(signer: Signer) {
     let (result, _) = f.approve(payment.proposal_id).await.unwrap();
     assert_eq!(result.status, "pending_broadcast");
     if signer != Signer::Software {
-        assert!(!keys_missing(&path, &f.account).unwrap());
+        assert!(!keys_missing(&path, NETWORK, &f.account).unwrap());
     }
     f.mine(Some(&f.sent()), 3);
     f.scanned = ChainState::empty(0.into(), BlockHash([0; 32]));
@@ -807,12 +814,12 @@ fn the_connect_code_fills_in_missing_keys() {
     assert!(!store(shown(9, shares(9))).unwrap(), "another account");
     assert!(!store(shown(7, None)).unwrap(), "older firmware");
     assert!(store(shown(7, Some(vec![7; 67]))).is_err());
-    assert!(keys_missing(&path, &account).unwrap());
+    assert!(keys_missing(&path, NETWORK, &account).unwrap());
     let saved_balance = || balance_cache::load(&path, "test", &account).unwrap();
     balance_cache::save(&path, "test", &account, "nothing").unwrap();
     assert!(saved_balance().is_some());
     assert!(store(shown(7, shares(7))).unwrap());
-    assert!(!keys_missing(&path, &account).unwrap());
+    assert!(!keys_missing(&path, NETWORK, &account).unwrap());
     assert_eq!(saved_balance(), None);
 }
 
@@ -845,6 +852,49 @@ fn many_notes_take_two_key_switches() {
         let moved: u64 = plan.iter().map(|b| b.input_zatoshi - b.fee_zatoshi).sum();
         assert_eq!(f.spendable(), moved);
         assert_eq!(get_plan(&path, NETWORK, &f.account, pool).unwrap(), []);
+    });
+}
+
+/// Sapling funds move to the account's own Quantum-Safe address.
+#[test]
+fn a_sapling_note_moves_to_the_quantum_safe_address() {
+    run(async {
+        let mut f = Fixture::new(Signer::Software, 0).await;
+        let (path, pool) = (f.path(), PoolCrossing::SaplingToIronwood);
+        let plan = |f: &Fixture| get_pool_migration_plan(&path, NETWORK, &f.account, pool).unwrap();
+        let batch = PoolMigrationBatch {
+            input_zatoshi: 700_000,
+            fee_zatoshi: 56_000,
+            note_count: 1,
+            public_zatoshi: 700_000,
+            needs_note_recovery: true,
+        };
+        assert_eq!(plan(&f), [batch]);
+        let propose = |fee| {
+            propose_pool_migration_batch(&path, NETWORK, &f.account, pool, FLOW, 700_000, fee)
+        };
+        assert_eq!(propose(55_000).err().as_deref(), Some(PLAN_CHANGED));
+        let proposal = propose(56_000).unwrap();
+        assert_eq!(plan(&f), []);
+
+        f.approve(proposal.proposal_id).await.unwrap();
+        let sent = f.sent();
+        let paid = sent.pq_parts().unwrap().outputs()[0].value();
+        assert_eq!(paid.into_u64(), 644_000);
+        f.mine(Some(&sent), 3);
+        f.scan();
+        assert_eq!(plan(&f), []);
+    });
+}
+
+/// A payment that the balance covers but one transaction doesn't says so. It isn't short of funds.
+#[test]
+fn a_payment_from_too_many_old_notes_takes_several_transactions() {
+    run(async {
+        let f = Fixture::new(Signer::Software, 25).await;
+        let refusal = |amount| f.pay(amount).err().unwrap().message;
+        assert!(refusal(22_000_000).starts_with("TX_LIMIT_EXCEEDED:"));
+        assert_eq!(refusal(25_000_000), INSUFFICIENT);
     });
 }
 
