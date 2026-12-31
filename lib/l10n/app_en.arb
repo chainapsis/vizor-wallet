@@ -14537,6 +14537,67 @@
   "@settingsPirUseCustomServer": {
     "description": "Button that saves the custom private query server."
   },
+  "settingsPqDiscoveryBoth": "Both",
+  "@settingsPqDiscoveryBoth": {
+    "description": "Option name in PQ Payment Discovery settings: scan and also use the private server."
+  },
+  "settingsPqDiscoveryBothCopy": "Use both scanning and PIR discovery. Intended for advanced users and troubleshooting.",
+  "@settingsPqDiscoveryBothCopy": {
+    "description": "Explains the Both option of PQ Payment Discovery."
+  },
+  "settingsPqDiscoveryCopy": "Choose how this wallet finds incoming PQ payments.",
+  "@settingsPqDiscoveryCopy": {
+    "description": "Introduction in the PQ Payment Discovery dialog. PQ means post-quantum; keep it uppercase."
+  },
+  "settingsPqDiscoveryDiffers": "The last PIR check didn't match scanning. Your balance comes from scanning.",
+  "@settingsPqDiscoveryDiffers": {
+    "description": "Notice under the PQ Payment Discovery setting when Both is chosen and the two results differ."
+  },
+  "settingsPqDiscoveryIncomplete": "The last PIR lookup failed, so recent PQ payments may be missing. Vizor tries again on the next sync.",
+  "@settingsPqDiscoveryIncomplete": {
+    "description": "Notice under the PQ Payment Discovery setting when PIR is chosen and its server did not answer."
+  },
+  "settingsPqDiscoveryNotCompared": "The last PIR check failed. Scanning still finds all payments.",
+  "@settingsPqDiscoveryNotCompared": {
+    "description": "Notice under the PQ Payment Discovery setting when Both is chosen and the PIR server did not answer."
+  },
+  "settingsPqDiscoveryPir": "PIR",
+  "@settingsPqDiscoveryPir": {
+    "description": "Option name in PQ Payment Discovery settings. PIR is private information retrieval; keep the acronym."
+  },
+  "settingsPqDiscoveryPirCopy": "Reduce bandwidth by privately looking up payments sent to PIR-enabled addresses.",
+  "@settingsPqDiscoveryPirCopy": {
+    "description": "Explains the PIR option of PQ Payment Discovery."
+  },
+  "settingsPqDiscoveryRecommended": "{mode} (Recommended)",
+  "@settingsPqDiscoveryRecommended": {
+    "description": "Name of the recommended option in the PQ Payment Discovery dialog. mode is the option name.",
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsPqDiscoveryScanning": "Scanning",
+  "@settingsPqDiscoveryScanning": {
+    "description": "Option name in PQ Payment Discovery settings: download and try every payment."
+  },
+  "settingsPqDiscoveryScanningCopy": "Download and scan all PQ payment payloads. Provides the most complete payment discovery.",
+  "@settingsPqDiscoveryScanningCopy": {
+    "description": "Explains the Scanning option of PQ Payment Discovery."
+  },
+  "settingsPqDiscoveryTitle": "PQ Payment Discovery",
+  "@settingsPqDiscoveryTitle": {
+    "description": "Settings row label and dialog title for how incoming post-quantum payments are found. Keep PQ uppercase."
+  },
+  "settingsPqDiscoveryUpdateFailed": "Couldn't update PQ payment discovery.",
+  "@settingsPqDiscoveryUpdateFailed": {
+    "description": "Error in the PQ Payment Discovery dialog when the choice can't be saved."
+  },
+  "settingsPqDiscoveryWarning": "Only change this setting if you understand how payment discovery works. PIR may miss payments sent to previously shared scanning addresses. Return to Scanning to recover missed payments. A restored wallet can send only after Scanning has finished once.",
+  "@settingsPqDiscoveryWarning": {
+    "description": "Warning in the PQ Payment Discovery dialog, under the options."
+  },
   "settingsPrivacyTitle": "Privacy",
   "@settingsPrivacyTitle": {
     "description": "Title of the Settings card or section that holds network privacy options such as Tor and private queries."
@@ -14620,6 +14681,10 @@
   "settingsSectionAccount": "Account",
   "@settingsSectionAccount": {
     "description": "Heading of the Settings group with account items such as secret passphrase and password."
+  },
+  "settingsSectionAdvanced": "Advanced",
+  "@settingsSectionAdvanced": {
+    "description": "Heading of the Settings group with options for advanced users."
   },
   "settingsSectionDangerZone": "Danger zone",
   "@settingsSectionDangerZone": {

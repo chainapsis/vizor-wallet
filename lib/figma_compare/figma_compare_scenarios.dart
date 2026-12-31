@@ -17,6 +17,7 @@ import 'desktop_backup_capture.dart';
 import 'desktop_onboarding_selection_capture.dart';
 import 'mobile_welcome_capture.dart';
 import 'mobile_swap_address_capture.dart';
+import 'pq_discovery_capture.dart';
 import 'scaled_mobile_rows_capture.dart';
 import '../src/features/payment_links/widgets/payment_link_gift_card.dart';
 import 'ledger_pairing_capture.dart';
@@ -422,6 +423,19 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     description: 'Desktop settings language entry and interactive picker',
     builder: buildSettingsMainUseCase,
     allowPointer: true,
+  ),
+  FigmaCompareScenario(
+    id: 'desktop-pq-discovery',
+    description: 'Desktop PQ payment discovery dialog',
+    builder: buildDesktopPqDiscoveryCapture,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-pq-discovery',
+    description: 'Mobile PQ payment discovery sheet',
+    builder: buildMobilePqDiscoveryCapture,
+    desktop: false,
+    mobile: true,
+    outsideScaffold: true,
   ),
   FigmaCompareScenario(
     id: 'mobile-language-welcome',

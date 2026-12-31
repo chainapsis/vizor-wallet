@@ -45,6 +45,7 @@ import '../../../../providers/flip_to_hide_balance_provider.dart';
 import '../../../../providers/hide_balance_on_unlock_provider.dart';
 import '../../../../core/l10n/app_language.dart';
 import '../../../../providers/app_language_provider.dart';
+import '../../../../providers/pq_discovery_provider.dart';
 import '../../../../providers/theme_mode_provider.dart';
 import '../../../../services/biometric_unlock.dart';
 import '../../../accounts/widgets/mobile/account_edit_sheets.dart';
@@ -53,6 +54,7 @@ import '../../../onboarding/shared/onboarding_welcome_art.dart'
 import '../../widgets/mobile/mobile_network_privacy_card.dart';
 import '../../../../core/widgets/mobile/mobile_section.dart';
 import '../../widgets/language_picker.dart';
+import '../../widgets/pq_discovery_setting.dart';
 import '../../widgets/settings_new_badge.dart';
 import '../../widgets/settings_option_card.dart';
 import '../../../donation/donation_config.dart';
@@ -426,6 +428,40 @@ class MobileSettingsScreen extends ConsumerWidget {
                       _toggleFlipToHide(context, ref, enabled: flipToHide),
                     ),
                   ),
+                  if (ref.watch(pqDiscoveryAvailableProvider)) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    _SettingsGroup(
+                      title: context.l10n.settingsSectionAdvanced,
+                      rows: [
+                        MobileListRow(
+                          key: const ValueKey('mobile_settings_pq_discovery'),
+                          leading: _RowIcon(AppIcons.postQuantum),
+                          label: context.l10n.settingsPqDiscoveryTitle,
+                          value: pqDiscoveryModeLabel(
+                            context.l10n,
+                            ref.watch(pqDiscoveryProvider),
+                          ),
+                          minRowHeight: _settingsRowHeight,
+                          textStyle: settingsRowStyle,
+                          valueTextStyle: settingsRowStyle,
+                          valueColor: settingsValueColor,
+                          chevronColor: settingsChevronColor,
+                          chevronSize: _settingsChevronSize,
+                          showChevron: true,
+                          onTap: () =>
+                              unawaited(_choosePqDiscovery(context, ref)),
+                        ),
+                        if (ref.watch(pqDiscoveryNoticeProvider)
+                            case final notice?)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: AppSpacing.s,
+                            ),
+                            child: PqDiscoveryNoticeText(notice: notice),
+                          ),
+                      ],
+                    ),
+                  ],
                   if (defaultTargetPlatform != TargetPlatform.iOS &&
                       donationFeatureEnabledForNetwork(
                         endpointConfig.networkName,
@@ -605,6 +641,24 @@ class MobileSettingsScreen extends ConsumerWidget {
     );
     if (selected != null && selected != current) {
       await ref.read(themeModeProvider.notifier).set(selected);
+    }
+  }
+
+  Future<void> _choosePqDiscovery(BuildContext context, WidgetRef ref) async {
+    final mode = await showPqDiscoverySheet(
+      context,
+      ref.read(pqDiscoveryProvider),
+    );
+    if (mode == null) return;
+    try {
+      await ref.read(pqDiscoveryProvider.notifier).set(mode);
+    } catch (_) {
+      if (!context.mounted) return;
+      showAppToast(
+        context,
+        context.l10n.settingsPqDiscoveryUpdateFailed,
+        iconName: AppIcons.cross,
+      );
     }
   }
 

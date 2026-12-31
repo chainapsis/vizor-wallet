@@ -6,6 +6,7 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../main.dart' show log;
+import 'core/config/pq_discovery_mode.dart';
 import 'core/profile_pictures.dart';
 import 'core/config/rpc_endpoint_config.dart';
 import 'core/config/zcash_explorer.dart';
@@ -67,6 +68,7 @@ class AppBootstrapState {
     this.hideBalanceOnUnlockEnabled = false,
     this.enhancePirEnabled = false,
     this.nearSwapPrivacyEnabled = false,
+    this.pqDiscoveryMode = PqDiscoveryMode.scanning,
     this.failureKind,
     this.failureMessage,
   });
@@ -98,6 +100,10 @@ class AppBootstrapState {
   /// The saved NEAR swap privacy setting, or `null` when it could not be read
   /// (see `NearSwapPrivacyNotifier`).
   final bool? nearSwapPrivacyEnabled;
+
+  /// How PQ payments are found. Scanning when nothing is saved or it cannot be
+  /// read.
+  final PqDiscoveryMode pqDiscoveryMode;
 
   /// Whether biometric unlock was enabled at startup, read synchronously from
   /// secure storage. The unlock screen uses this to paint the biometric
@@ -330,6 +336,7 @@ Future<AppBootstrapState> loadAppBootstrap({
     );
     final enhancePirEnabled = await readEnhancePirEnabledPreference(storage);
     final nearSwapPrivacyEnabled = await readNearSwapPrivacyPreference();
+    final pqDiscoveryMode = await _readPqDiscoveryMode(storage);
     var isPasswordConfigured = await storage.isPasswordConfigured();
     var isUnlocked = storage.hasSessionPassword;
     final dbPath = await _getDbPath();
@@ -536,6 +543,7 @@ Future<AppBootstrapState> loadAppBootstrap({
       flipToHideBalanceEnabled: flipToHideBalanceEnabled,
       enhancePirEnabled: enhancePirEnabled,
       nearSwapPrivacyEnabled: nearSwapPrivacyEnabled,
+      pqDiscoveryMode: pqDiscoveryMode,
       isPasswordConfigured: isPasswordConfigured,
       isUnlocked: isUnlocked,
       passwordRotationRecoveryFailed: passwordRotationRecoveryFailed,
@@ -689,6 +697,18 @@ Future<ThemeMode> _readThemeMode(AppSecureStore storage) async {
   } catch (e) {
     log('bootstrap: failed to read theme mode: $e');
     return ThemeMode.system;
+  }
+}
+
+Future<PqDiscoveryMode> _readPqDiscoveryMode(AppSecureStore storage) async {
+  if (!kZcashNu9Devnet) return PqDiscoveryMode.scanning;
+  try {
+    return PqDiscoveryMode.decode(await storage.readPlain(kPqDiscoveryModeKey));
+  } on SecureStorageUnavailableException {
+    rethrow;
+  } catch (e) {
+    log('bootstrap: failed to read PQ discovery mode: $e');
+    return PqDiscoveryMode.scanning;
   }
 }
 
