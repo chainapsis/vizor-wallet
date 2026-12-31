@@ -18470,7 +18470,7 @@ abstract class AppLocalizations {
   /// Warning in the PQ Payment Discovery dialog, under the options.
   ///
   /// In en, this message translates to:
-  /// **'Only change this setting if you understand how payment discovery works. PIR may miss payments sent to previously shared scanning addresses. Return to Scanning to recover missed payments. A restored wallet can send only after Scanning has finished once.'**
+  /// **'Only change this setting if you understand how payment discovery works. PIR may miss payments sent to previously shared scanning addresses. Return to Scanning to recover missed payments. After you restore a wallet, keep Scanning on for at least an hour. Otherwise it can\'t send in PIR mode.'**
   String get settingsPqDiscoveryWarning;
 
   /// Title of the Settings card or section that holds network privacy options such as Tor and private queries.

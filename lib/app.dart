@@ -484,9 +484,11 @@ Future<BootstrappedZcashWalletApp> buildProductionZcashWalletApp({
   Future<AppBootstrapState> Function() loadBootstrap = loadAppBootstrap,
   Future<void> Function(AppBootstrapState) applyPrivacyPolicy =
       applyEnhancePirPolicy,
+  void Function(PqDiscoveryMode) applyDiscoveryMode = applyPqDiscoveryMode,
 }) async {
   final bootstrap = await loadBootstrap();
   await applyPrivacyPolicy(bootstrap);
+  applyDiscoveryMode(bootstrap.pqDiscoveryMode);
   return BootstrappedZcashWalletApp(
     initialBootstrap: bootstrap,
     overrides: [
