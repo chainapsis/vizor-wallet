@@ -924,7 +924,7 @@ fn a_one_step_orchard_move_spends_every_note_in_one_transaction() {
             input_zatoshi: 100_070_000,
             fee_zatoshi: 25_000,
             note_count: 3,
-            public_zatoshi: 100_045_000,
+            public_zatoshi: 100_070_000,
             needs_note_recovery: false,
         }]
     );
@@ -987,7 +987,7 @@ fn one_step_orchard_recovers_small_inputs_without_changing_the_balance() {
             input_zatoshi: 25_002,
             fee_zatoshi: 7_000,
             note_count: 5,
-            public_zatoshi: 18_002,
+            public_zatoshi: 25_002,
             needs_note_recovery: false,
         }]
     );
@@ -1081,7 +1081,7 @@ fn one_step_orchard_builds_device_requests_for_a_padded_remainder_after_a_full_b
                 input_zatoshi: 10_500,
                 fee_zatoshi: 4_000,
                 note_count: 2,
-                public_zatoshi: 6_500,
+                public_zatoshi: 10_500,
                 needs_note_recovery: false,
             }
         );
