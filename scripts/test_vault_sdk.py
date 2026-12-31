@@ -22,6 +22,11 @@ class VaultSdkTests(unittest.TestCase):
     def test_checked_in_pins_and_fixtures(self):
         self.assertEqual(verify(), self.revision)
 
+    def test_transitive_hybrid_uses_the_same_source(self):
+        bad = self.lock.replace('name = "vizor-vault-hybrid"', 'name = "other"', 1)
+        with self.assertRaisesRegex(ValueError, "vizor-vault-hybrid needs exactly one"):
+            sdk_revision(self.manifest, bad)
+
     def test_bad_sources_and_mixed_pins(self):
         old = self.revision
         for manifest, lock, error in (

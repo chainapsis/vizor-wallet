@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/features/send/models/payment_request_check_issue.dart';
 import 'package:zcash_wallet/src/features/send/models/send_funding.dart';
+import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
+import 'package:zcash_wallet/src/providers/account_provider.dart';
 
 void main() {
   for (final type in [
@@ -21,6 +23,38 @@ void main() {
       );
     });
   }
+  test('hybrid UAs use shielded notes even with a Vault hardware signer', () {
+    final funding = SendFunding.resolve(
+      fromVault: false,
+      addressType: 'unified',
+    );
+    expect(funding.pool, 'shielded_only');
+    requireSendSigner(
+      account: const AccountInfo(
+        uuid: 'vault',
+        name: 'Test Vault',
+        order: 0,
+        isHardware: true,
+        hardwareSignerKind: HardwareSignerKind.vault,
+        zip32AccountIndex: 0,
+      ),
+      accountUuid: 'vault',
+      network: 'test',
+      flowKind: SendFlowKind.send,
+      fundingPool: funding.pool,
+      addressType: 'unified',
+      requiresTransparentInputs: false,
+    );
+    expect(
+      funding.recipientIssue(
+        addressType: 'unified',
+        vaultUnsupported: true,
+        available: true,
+        saplingClosed: true,
+      ),
+      isNull,
+    );
+  });
   test('rejects unsupported vault recipients without falling back', () {
     PaymentRequestCheckIssue? issue(
       String type, {

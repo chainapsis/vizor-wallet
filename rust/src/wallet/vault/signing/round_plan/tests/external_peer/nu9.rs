@@ -233,7 +233,7 @@ async fn settle(
 
 #[test]
 #[ignore = "external mobile ABI: scripts/vault-e2e/run.sh -- nu9"]
-fn cancel_retry_self_upgrade_then_pq_shielded_payment() {
+fn cancel_retry_self_upgrade_then_pq_shielded_and_hybrid_payments() {
     activate_testnet();
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -328,6 +328,54 @@ fn cancel_retry_self_upgrade_then_pq_shielded_payment() {
             );
             assert_eq!(f.spendable(), remaining);
             assert_eq!(f.server.sent_transactions().len(), 3);
+
+            // Replay NU9 with the opaque payload coverage advertised by the server.
+            use zcash_client_backend::{data_api::chain::ChainState, pq_shielded::hybrid_ironwood};
+            use zcash_protocol::consensus::Parameters;
+            let prior = ChainState::empty(
+                (HEIGHT - 4).into(),
+                zcash_primitives::block::BlockHash([0; 32]),
+            );
+            f.scan_with_payloads(&prior);
+            let mine = key_switch::hybrid_receive_address(
+                &path,
+                TEST,
+                parse_account_uuid(&f.account).unwrap(),
+            )
+            .unwrap()
+            .unwrap();
+            let reply = peer.send(json!({"op":"verify_address","payload":mine}));
+            let Some(simulator::Event::Address(result)) = reply.sim else {
+                panic!("missing hybrid address result")
+            };
+            assert!(result.address == mine);
+            assert_eq!(result.verdict, 1);
+            assert_eq!(
+                result.receiver_mask,
+                vizor_vault_core::address_check::PQ_HYBRID_IRONWOOD
+            );
+
+            let viewing = hybrid_ironwood::ViewingKey::new(recipient.orchard().unwrap().clone());
+            let address = viewing
+                .receiver_at(0u32, Scope::External)
+                .encode(TEST.network_type());
+            let payment = f.vault_pay(&address).unwrap();
+            let owner = prepare(&f, payment.proposal_id).await;
+            settle(&mut peer, &mut f, owner, "pq_shielded", |c| {
+                assert_eq!(c["hybrid_encrypted"], true);
+                assert!(c["payment"]["address"] == address);
+                assert_eq!(c["payment"]["amount_zat"], 200_000);
+                assert_eq!(c["payment"]["memo"], "Lunch");
+                assert_eq!(c["fee_zat"], payment.fee_zatoshi);
+            })
+            .await;
+            let mut tracker =
+                hybrid_ironwood::AccountTracker::new(hybrid_ironwood::Network::TESTNET, viewing);
+            let found = tracker.read(&f.sent());
+            assert_eq!(found.received.len(), 1);
+            assert_eq!(found.received[0].note.value().inner(), 200_000);
+            assert!(found.received[0].memo.starts_with(b"Lunch"));
+            assert_eq!(f.server.sent_transactions().len(), 4);
             peer.close();
         });
 }
@@ -336,7 +384,7 @@ mod pay_and_upgrade;
 
 #[test]
 #[ignore = "external mobile ABI: scripts/vault-e2e/run.sh -- nu9"]
-fn wallet_blocks_mainnet_and_peer_refuses_wrong_network_and_hybrid_requests() {
+fn wallet_blocks_mainnet_and_peer_refuses_wrong_network_and_hybrid_key_switch() {
     let fixtures = std::path::PathBuf::from(std::env::var_os("VIZOR_VAULT_HWKS_FIXTURES").unwrap());
     for (network, name, body, status) in [
         (
