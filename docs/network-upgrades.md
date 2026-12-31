@@ -368,8 +368,16 @@ being consolidated** must independently retain a positive switch count, reduce
 that count and preserve or increase its net switched value. Savings in one
 pool cannot justify spending in the other.
 
-If the initial plan fails because one pool has no savings of its own, the
-wallet consolidates only the other pool.
+If the initial plan fails, the wallet keeps any valid side and searches
+the other pool in order of increasing input count, reusing full batches.
+It checks actual amounts even for reductions that leave the same number of
+groups. For example, take 126 Orchard notes of 10,000 zatoshis and 11 of
+600,000. The initial target of 20 notes combines only small ones, so the
+large ones still need two switches. Combining nine of those as well leaves
+11 notes, and only the largest ten can pay for a switch. The wallet combines
+eligible plans if they fit the original transaction budget. Otherwise it
+prefers fewer transactions, then fewer inputs and lower fees. It rechecks the
+resulting plan with the actual notes and outputs.
 
 The wallet may include up to three extra inputs **in total** in the selected
 pools' final batches. It ranks candidates by the sum of independent switch

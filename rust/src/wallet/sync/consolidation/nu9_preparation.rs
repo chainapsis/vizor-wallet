@@ -6,7 +6,7 @@ mod estimate;
 use super::*;
 use crate::wallet::keys::HardwareSignerKind;
 use continuation::{batch_id, History};
-use estimate::Estimates;
+use estimate::{Estimates, PoolEstimate};
 use sha2::{Digest, Sha256};
 
 const GROUP: u32 = 10;
@@ -125,6 +125,56 @@ fn recommended_target(orchard: u32, ironwood: u32) -> Option<Target> {
         }
     }
     best.map(|(_, target)| target)
+}
+
+/// Try increasing reductions in a single pool. Each full batch is
+/// applied once, with its output kept out of subsequent batches.
+fn fallback_target(
+    pool: ShieldedPool,
+    notes: &[ConsolidationCandidate],
+    before: &PoolEstimate,
+    marginal: u64,
+    budget: u32,
+) -> Option<u32> {
+    if !before.can_reduce_switches() {
+        return None;
+    }
+    let cap = max_inputs_per_batch_for_pool(pool, true);
+    let mut remaining = notes.to_vec();
+    // Reuse the planner's sort order across all candidate batch sizes.
+    // The original indices still identify the notes when replaying the plan.
+    remaining.sort_unstable_by_key(|n| (n.value_zatoshi, n.index));
+    let mut outputs = Vec::new();
+    for _ in 0..budget {
+        for inputs in 2..=cap {
+            // Reserve an original note, even when the remaining balance is small.
+            if inputs as usize >= remaining.len() {
+                return None;
+            }
+            let Some(plan) = (Shape { pool, inputs }).plan(&remaining, marginal) else {
+                if inputs == cap {
+                    return None;
+                }
+                continue;
+            };
+            let mut rest = remaining.clone();
+            remove_spent_inputs(&mut rest, &plan);
+            let output = plan.output_value_zatoshi;
+            let amounts = rest
+                .iter()
+                .map(|n| n.value_zatoshi)
+                .chain(outputs.iter().copied())
+                .chain(std::iter::once(output));
+            if PoolEstimate::new(pool, amounts).improves_on(before) {
+                return Some((rest.len() + outputs.len() + 1) as u32);
+            }
+            if inputs == cap {
+                remaining = rest;
+                outputs.push(output);
+            }
+        }
+    }
+    None
 }
 
 /// The live branch is checked separately by Home before showing this quote,
@@ -378,6 +428,79 @@ impl<'a> Quote<'a> {
             .get_or_init(|| Estimates::new(&self.ironwood, &self.orchard, &[]))
     }
 
+    fn alternative(
+        &self,
+        preferred: Target,
+        preview: impl Fn(Target) -> Option<PreparedPlan>,
+    ) -> Option<Target> {
+        let o = self.orchard.len() as u32;
+        let i = self.ironwood.len() as u32;
+        let budget = shapes(o, i, preferred).len() as u32;
+        // Preserve a valid preferred side. A fallback may use unneeded
+        // batches from the other side, up to the shared review budget.
+        let valid = |single: Target| single != preferred && preview(single).is_some();
+        let orchard = if preferred.orchard < o
+            && valid(Target {
+                ironwood: i,
+                ..preferred
+            }) {
+            preferred.orchard
+        } else {
+            fallback_target(
+                ShieldedPool::Orchard,
+                &self.orchard,
+                &self.before().orchard,
+                self.marginal,
+                budget,
+            )
+            .unwrap_or(o)
+        };
+        let ironwood = if preferred.ironwood < i
+            && valid(Target {
+                orchard: o,
+                ..preferred
+            }) {
+            preferred.ironwood
+        } else {
+            fallback_target(
+                ShieldedPool::Ironwood,
+                &self.ironwood,
+                &self.before().ironwood,
+                self.marginal,
+                budget,
+            )
+            .unwrap_or(i)
+        };
+        if orchard == o && ironwood == i {
+            return None;
+        }
+        let both = Target { orchard, ironwood };
+        if shapes(o, i, both).len() <= budget as usize {
+            return Some(both);
+        }
+        // Both fallback plans fit independently but not together.
+        // Prefer fewer transactions, then fewer linked inputs and actions.
+        [
+            Target {
+                orchard,
+                ironwood: i,
+            },
+            Target {
+                orchard: o,
+                ironwood,
+            },
+        ]
+        .into_iter()
+        .min_by_key(|target| {
+            let batches = shapes(o, i, *target).len();
+            (
+                batches,
+                (o - target.orchard) + (i - target.ironwood),
+                target.orchard < o,
+            )
+        })
+    }
+
     fn select_plan(&self, o: u32, i: u32, keystone: bool) -> Option<(Target, PreparedPlan)> {
         let preferred = recommended_target(o, i)?;
         if !self.before().can_reduce_switches() {
@@ -390,21 +513,11 @@ impl<'a> Quote<'a> {
                 History::new(self.spendable.anchor_height),
             )
         };
-        // If only one pool has savings of its own, leave the other untouched.
-        let candidates = [
-            preferred,
-            Target {
-                ironwood: i,
-                ..preferred
-            },
-            Target {
-                orchard: o,
-                ..preferred
-            },
-        ];
-        let (base, original) = candidates
-            .into_iter()
-            .find_map(|target| Some((target, preview(target)?)))?;
+        // Start with the fully validated recommendation or its fee-aware fallback.
+        let (base, original) = preview(preferred).map(|p| (preferred, p)).or_else(|| {
+            let target = self.alternative(preferred, preview)?;
+            preview(target).map(|p| (target, p))
+        })?;
         let after = original.after.as_ref()?;
         // More inputs could split a packed Keystone QR round. Only extend
         // plans that still fit a single request under conservative byte limits.
@@ -678,6 +791,52 @@ mod tests {
                 }
                 assert!(o == 0 || left[0] > 0);
                 assert!(i == 0 || left[1] > 0);
+            }
+        }
+    }
+
+    #[test]
+    fn fallback_matches_the_first_valid_replayed_plan_within_budget() {
+        for pool in [ShieldedPool::Orchard, ShieldedPool::Ironwood] {
+            for count in [21, 26, 35, 55, 85] {
+                let notes: Vec<_> = (0..count)
+                    .map(|index| ConsolidationCandidate {
+                        index,
+                        value_zatoshi: [6_000, 100_000, 13_100, 15_500, 45_000][index as usize % 5],
+                    })
+                    .collect();
+                let before = PoolEstimate::new(pool, notes.iter().map(|n| n.value_zatoshi));
+                let counts = |n| match pool {
+                    ShieldedPool::Ironwood => (0, n),
+                    _ => (n, 0),
+                };
+                let (o, i) = counts(count);
+                for budget in 0..=4 {
+                    let expected = (1..count).rev().find(|&target| {
+                        let (orchard, ironwood) = counts(target);
+                        let plan = shapes(o, i, Target { orchard, ironwood });
+                        if plan.len() > budget as usize {
+                            return false;
+                        }
+                        let mut remaining = notes.clone();
+                        let mut outputs = Vec::new();
+                        for shape in plan {
+                            let Some(batch) = shape.plan(&remaining, 1_000) else {
+                                return false;
+                            };
+                            remove_spent_inputs(&mut remaining, &batch);
+                            outputs.push(batch.output_value_zatoshi);
+                        }
+                        let amounts = remaining.iter().map(|n| n.value_zatoshi).chain(outputs);
+                        !remaining.is_empty()
+                            && PoolEstimate::new(pool, amounts).improves_on(&before)
+                    });
+                    assert_eq!(
+                        fallback_target(pool, &notes, &before, 1_000, budget),
+                        expected,
+                        "{pool:?}, count={count}, budget={budget}"
+                    );
+                }
             }
         }
     }

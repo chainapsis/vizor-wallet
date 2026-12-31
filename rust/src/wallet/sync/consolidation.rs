@@ -3155,16 +3155,56 @@ mod tests {
         }
 
         #[test]
+        fn nu9_searches_for_more_inputs_when_the_first_plan_saves_nothing() {
+            let network = activate_nu8();
+            // The first plan leaves 20 notes. It only combines small ones, so
+            // the 11 large notes still need two switches. Combining nine of
+            // those too leaves one group that can pay for a switch.
+            let orchard = [vec![10_000; 126], vec![600_000; 11]].concat();
+            let (_dir, path, account, _, _) =
+                seed_regtest_wallet(&orchard, &[], Some(HardwareSignerKind::Ledger));
+            let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
+                .unwrap()
+                .unwrap();
+            assert_eq!(status.target_notes_max, 11);
+            assert_eq!(status.notes_to_consolidate_count, 9 * 15);
+            assert_eq!(status.estimated_total_fee_zatoshi, 9 * 16_000);
+            assert_eq!(tokens.len(), 9);
+        }
+
+        #[test]
+        fn nu9_combines_a_valid_orchard_plan_with_an_ironwood_fallback() {
+            let network = activate_nu8();
+            // Ironwood needs the search to get from 146 notes to 11. That
+            // must keep Orchard's plan, which also takes the headroom.
+            let ironwood = [vec![6_000; 135], vec![500_000; 11]].concat();
+            let (_dir, path, account, _, _) = seed_regtest_wallet(
+                &[600_000; 21],
+                &ironwood,
+                Some(HardwareSignerKind::Ledger),
+            );
+            let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
+                .unwrap()
+                .unwrap();
+            assert_eq!(status.target_notes_max, 7 + 11);
+            assert_eq!(status.notes_to_consolidate_count, 15 + 144);
+            assert_eq!(status.estimated_total_fee_zatoshi, 16_000 + 144_000);
+            assert_eq!(tokens.len(), 1 + 9);
+        }
+
+        #[test]
         fn nu9_only_includes_pools_with_their_own_savings() {
             use ShieldedPool::{Ironwood, Orchard};
             let network = activate_nu8();
-            // In the first four, the other pool cannot fund a switch at the fixed fee.
+            // In the first five, the other pool cannot fund a switch at the fixed fee.
             // In the last two, one switch moves all of it.
             for (o, i, pool, inputs, fee) in [
                 (vec![45_000; 12], vec![51_000; 20], Ironwood, 14, 14_000),
                 (vec![50_000; 14], vec![150_000; 20], Ironwood, 14, 14_000),
                 (vec![6_000; 21], vec![600_000; 20], Ironwood, 14, 14_000),
                 (vec![600_000; 11], vec![6_000; 20], Orchard, 5, 6_000),
+                // Ironwood's 520 notes use up all 32 transactions of the first plan.
+                (vec![600_000; 15], vec![6_000; 520], Orchard, 9, 10_000),
                 (vec![600_000; 9], vec![600_000; 11], Ironwood, 5, 5_000),
                 (vec![400_000; 10], vec![400_000; 21], Ironwood, 15, 15_000),
             ] {
