@@ -114,6 +114,34 @@ void main() {
       expect(result['empty'], isEmpty);
     },
   );
+
+  test('an account that left the wallet does not stop the others', () async {
+    final funding = 'ab' * 32;
+    Future<Map<String, List<rust_sync.TransactionInfo>>> load(Object error) =>
+        loadPaymentLinkTransactionRows(
+          dbPath: 'unused',
+          network: 'main',
+          txidsByAccount: {
+            'removed': {'cd' * 32},
+            'present': {funding},
+            'unfunded': {'ef' * 32},
+          },
+          loadRows: (account, _) async => switch (account) {
+            'removed' => throw error,
+            'present' => [transaction(funding, 'sent')],
+            _ => [],
+          },
+        );
+
+    final rows = await load('Activity account no longer exists');
+    // Left out, unlike an account without a match.
+    expect(rows.keys, ['present', 'unfunded']);
+    expect(rows['present'], hasLength(1));
+    expect(rows['unfunded'], isEmpty);
+
+    // A read that may work again later still fails as a whole.
+    await expectLater(load('database is locked'), throwsA(anything));
+  });
 }
 
 rust_sync.TransactionInfo transaction(String txid, String kind) =>

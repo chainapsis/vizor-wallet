@@ -419,6 +419,9 @@ class PaymentLinkRecoveryReconciler {
       final handledPreparedBatches = <String>{};
       for (final record in preparedDrafts) {
         check();
+        // The account is gone, so nothing shows whether the payment was mined.
+        // Keep the card's secret instead of taking that for an expiry.
+        if (!indexesByAccount.containsKey(record.sourceAccountUuid)) continue;
         if (record.batchId case final batchId?) {
           if (!handledPreparedBatches.add(batchId)) continue;
           final members = records

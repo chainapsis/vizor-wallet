@@ -43,7 +43,7 @@ void main() {
       loadScannedHeight: () async => BigInt.from(height),
       loadTransactionsByAccount: (_) async {
         await lookup();
-        return const <String, List<rust_sync.TransactionInfo>>{};
+        return const <String, List<rust_sync.TransactionInfo>>{'account-1': []};
       },
       loadLinkFundingHistory: (_) async => const [],
     );

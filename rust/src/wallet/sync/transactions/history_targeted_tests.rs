@@ -193,6 +193,22 @@ fn targeted_reads_keep_large_proposals_and_only_return_requested_transactions() 
     history_pages::evict_db(&wallet.path);
 }
 
+/// The app leaves an account that is gone out of its Gift Card reads, and
+/// recognizes it by this text (`payment_link_transaction_lookup.dart`).
+#[test]
+fn a_targeted_read_of_a_missing_account_names_the_reason() {
+    let wallet = wallet();
+    let missing = AccountUuid::from_uuid(uuid::Uuid::from_u128(1));
+    let error = get_transaction_rows_for_txids(
+        &wallet.path,
+        NETWORK,
+        &missing.expose_uuid().to_string(),
+        &[hex::encode(PAYMENT)],
+    )
+    .unwrap_err();
+    assert_eq!(error, "Activity account no longer exists");
+}
+
 #[test]
 fn targeted_reads_refresh_summary_and_detail_only_changes() {
     let wallet = wallet();

@@ -234,6 +234,49 @@ void main() {
     expect(record.preparedExpiryHeight, 120);
   });
 
+  test('keeps the secrets of cards whose account left the wallet', () async {
+    // Past the expiry height, "no transaction found" would discard a draft.
+    final storage = _MemoryStorage();
+    final store = PaymentLinkRecoveryStore(storage);
+    Future<void> prepare(String address, String account, String txid) async {
+      await store.saveDraft(
+        link: _giftCardLink(address),
+        sourceAccountUuid: account,
+        claimFeeReserveZatoshi: BigInt.from(10000),
+      );
+      await store.markPrepared(
+        address: address,
+        fundingTxid: txid,
+        expiryHeight: 120,
+      );
+    }
+
+    await prepare('u1removedcard', 'removed-account', _preparedTxid);
+    await prepare('u1minedcard', 'source-account', _secondTxid);
+    await _saveSubmittedBatch(store, sourceAccountUuid: 'removed-account');
+    final reconciler = PaymentLinkRecoveryReconciler(
+      store,
+      loadCurrentHeight: () async => BigInt.from(200),
+      loadScannedHeight: () async => BigInt.from(200),
+      loadTransactionsByAccount: (_) async => {
+        'source-account': [_transaction(txid: _secondTxid)],
+      },
+      loadLinkFundingHistory: (_) async => const [],
+    );
+
+    final states = {
+      for (final record in await reconciler.load())
+        record.link.address: record.state,
+    };
+
+    expect(states, {
+      'u1removedcard': PaymentLinkRecoveryState.draft,
+      'u1minedcard': PaymentLinkRecoveryState.funded,
+      'u1batchgiftcard1': PaymentLinkRecoveryState.draft,
+      'u1batchgiftcard2': PaymentLinkRecoveryState.draft,
+    });
+  });
+
   test(
     'retains an expired prepared Gift Card until wallet scan catches up',
     () async {
@@ -848,14 +891,17 @@ VizorPaymentLink _giftCardLink(String address) => VizorPaymentLink(
 
 /// A software batch whose broadcast landed but whose `markBatchFunded`
 /// promotion never did: submitted, with a transaction id and no expiry height.
-Future<void> _saveSubmittedBatch(PaymentLinkRecoveryStore store) async {
+Future<void> _saveSubmittedBatch(
+  PaymentLinkRecoveryStore store, {
+  String sourceAccountUuid = 'source-account',
+}) async {
   await store.saveBatchDrafts(
     batchId: 'batch-1',
     links: [
       _giftCardLink('u1batchgiftcard1'),
       _giftCardLink('u1batchgiftcard2'),
     ],
-    sourceAccountUuid: 'source-account',
+    sourceAccountUuid: sourceAccountUuid,
     claimFeeReserveZatoshi: BigInt.from(10000),
   );
   await store.markBatchSubmissionStarted(batchId: 'batch-1', chainHeight: 100);
