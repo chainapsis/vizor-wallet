@@ -1,11 +1,13 @@
 use super::*;
 use crate::{
     api::{
+        sync::ApiWalletErrorCode,
         vault_batch::{pending_round_transport, VaultRoundTransport},
-        vault_send::prepare_vault_payment,
+        vault_send::{prepare_vault_payment, VaultPayment},
     },
     wallet::{
         network::configure_testnet_nu9_activation_height,
+        sync::stored_proposal_lock,
         vault::{
             hwks,
             qr_transport::{tests::receive_reply, VaultRequestQrProfile},
@@ -156,12 +158,12 @@ fn sign(
     (request, response.to_vec(), sighash)
 }
 
-async fn approve(
+async fn signed_payment(
     f: &Fixture,
     id: u64,
     mode: Option<KeySwitchMode>,
     profile: VaultRequestQrProfile,
-) {
+) -> VaultPayment {
     let owner = prepare_vault_payment(
         f.path(),
         f.server.url.clone(),
@@ -222,6 +224,16 @@ async fn approve(
         .accept(&plan.transport, Some(response.clone()))
         .unwrap());
     assert!(owner.accept(&plan.transport, Some(response)).is_err());
+    owner
+}
+
+async fn approve(
+    f: &Fixture,
+    id: u64,
+    mode: Option<KeySwitchMode>,
+    profile: VaultRequestQrProfile,
+) {
+    let owner = signed_payment(f, id, mode, profile).await;
     let expected = owner.prepared_transactions().unwrap().remove(0);
     let sent = owner
         .broadcast(f.server.url.clone(), None, None)
@@ -299,26 +311,120 @@ fn reserve_upgrade(f: &Fixture) -> u64 {
     .proposal_id
 }
 
-#[test]
-fn vault_mobile_self_upgrade_round_trip() {
+fn run_upgrade(test: impl Future<Output = ()>) {
     activate_testnet();
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
+        .max_blocking_threads(1)
         .enable_all()
         .on_thread_start(activate_testnet)
         .build()
         .unwrap()
-        .block_on(async {
-            let f = funded().await;
-            approve(
-                &f,
-                reserve_upgrade(&f),
-                Some(KeySwitchMode::SelfUpgrade),
-                VaultRequestQrProfile::Mobile,
-            )
-            .await;
-            assert_eq!(f.server.sent_transactions().len(), 1);
+        .block_on(test);
+}
+
+async fn signed_upgrade(f: &Fixture, id: u64) -> VaultPayment {
+    signed_payment(
+        f,
+        id,
+        Some(KeySwitchMode::SelfUpgrade),
+        VaultRequestQrProfile::Mobile,
+    )
+    .await
+}
+
+#[test]
+fn vault_mobile_self_upgrade_round_trip() {
+    run_upgrade(async {
+        let f = funded().await;
+        approve(
+            &f,
+            reserve_upgrade(&f),
+            Some(KeySwitchMode::SelfUpgrade),
+            VaultRequestQrProfile::Mobile,
+        )
+        .await;
+        assert_eq!(f.server.sent_transactions().len(), 1);
+    });
+}
+
+#[test]
+fn vault_retries_the_proven_upgrade_after_sync() {
+    run_upgrade(async {
+        let mut f = funded().await;
+        let id = reserve_upgrade(&f);
+        let lock = stored_proposal_lock(id, FLOW).unwrap();
+        let owner = signed_upgrade(&f, id).await;
+        let expected = owner.prepared_transactions().unwrap().remove(0);
+        f.mine(None, 1);
+        let late = owner
+            .broadcast(f.server.url.clone(), None, None)
+            .await
+            .err()
+            .unwrap();
+        assert!(matches!(late.code, ApiWalletErrorCode::RetryAfterRecovery));
+        assert_eq!(late.message, MUST_SYNC);
+        assert!(f.server.sent_transactions().is_empty());
+        assert_eq!(stored_proposal_lock(id, FLOW).unwrap().owner, lock.owner);
+        assert_eq!(
+            owner.prepared_transactions().unwrap()[0].txid,
+            expected.txid
+        );
+
+        f.scan();
+        let sent = owner
+            .broadcast(f.server.url.clone(), None, None)
+            .await
+            .unwrap();
+        assert_eq!(sent.status, "broadcasted");
+        assert_eq!(f.server.sent_transactions().len(), 1);
+        assert_eq!(f.sent().txid().to_string(), expected.txid);
+        assert!(stored_proposal_lock(id, FLOW).is_err());
+    });
+}
+
+#[test]
+fn vault_cannot_cancel_a_dropped_store_that_commits() {
+    use futures::FutureExt;
+
+    run_upgrade(async {
+        let f = funded().await;
+        let id = reserve_upgrade(&f);
+        let owner = signed_upgrade(&f, id).await;
+        let expected = owner.prepared_transactions().unwrap().remove(0);
+        let mut send = Box::pin(owner.broadcast(f.server.url.clone(), None, None));
+        // The single blocking worker runs these barriers after prove and store respectively.
+        assert!(futures::poll!(&mut send).is_pending());
+        tokio::task::spawn_blocking(|| ()).await.unwrap();
+        with_wallet_db_write_lock("test.drop_vault_store", || {
+            // Poll through proof completion, then drop the future with the writer still queued.
+            assert!(send.now_or_never().is_none());
         });
+        tokio::task::spawn_blocking(|| ()).await.unwrap();
+        assert!(f.server.sent_transactions().is_empty());
+        assert!(owner.cancel().is_err());
+        assert!(owner
+            .broadcast(f.server.url.clone(), None, None)
+            .await
+            .is_err());
+        assert!(owner.cancel().is_err());
+        assert!(stored_proposal_lock(id, FLOW).is_ok());
+
+        let mut client = f.server.client.clone();
+        let sent = resubmit_pending_transactions(
+            TEST,
+            &f.path(),
+            &f.server.url,
+            &mut client,
+            f.tip(),
+            &HashSet::new(),
+            || false,
+        )
+        .await;
+        assert_eq!((sent.attempted, sent.succeeded), (1, 1));
+        assert_eq!(f.sent().txid().to_string(), expected.txid);
+        crate::wallet::sync::finish_stored_proposal(id, FLOW, false).unwrap();
+    });
 }
 
 #[test]

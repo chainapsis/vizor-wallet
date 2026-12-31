@@ -1,10 +1,11 @@
 //! A Vault QR owner retains the exact draft until approval.
 use super::{
     keystone, message,
-    transfer::{prove, Transfer, What},
+    transfer::{prove, Made, Transfer, What},
+    MUST_SYNC,
 };
 use crate::wallet::{
-    failure::WalletFailure,
+    failure::{FailureCode, WalletFailure},
     keys::{self, parse_account_uuid},
     network::WalletNetwork,
     sync::{
@@ -13,6 +14,7 @@ use crate::wallet::{
     },
     vault::{hwks, qr_transport::VaultRequestQrProfile, AccountExport},
 };
+use std::sync::Arc;
 use vizor_vault_protocol::signing_round::SigningRoundRequest;
 use zcash_client_backend::{
     data_api::{Account as _, WalletRead},
@@ -56,8 +58,15 @@ pub(crate) struct VaultTransfer {
     keys: ViewingKeys,
     request: SigningRoundRequest,
     expiry: u32,
-    draft: Draft<AccountUuid>,
-    approved: Option<(Unsigned<AccountUuid>, Approval)>,
+    stage: Stage,
+}
+
+enum Stage {
+    Awaiting(Box<Draft<AccountUuid>>),
+    Approved(Box<(Unsigned<AccountUuid>, Approval)>),
+    Proven { txid: TxId, made: Arc<Made> },
+    Submitting,
+    Failed,
 }
 
 impl VaultTransfer {
@@ -113,12 +122,22 @@ impl VaultTransfer {
             keys,
             request,
             expiry,
-            draft,
-            approved: None,
+            stage: Stage::Awaiting(Box::new(draft)),
         })
     }
 
+    fn ensure_not_submitting(&self) -> Result<(), String> {
+        if matches!(self.stage, Stage::Submitting) {
+            return Err("Vault submission already started".into());
+        }
+        Ok(())
+    }
+
     fn check(&self) -> Result<(), String> {
+        self.ensure_not_submitting()?;
+        if matches!(self.stage, Stage::Failed) {
+            return Err("Vault transfer failed".into());
+        }
         let transfer = &self.transfer;
         let lock = stored_proposal_lock(self.id, &transfer.send_flow_id)?;
         let uuid = transfer.account.expose_uuid().to_string();
@@ -158,25 +177,29 @@ impl VaultTransfer {
     ) -> Result<Vec<(TxId, u32)>, String> {
         self.check()?;
         // HWKS v15 only produces a transaction ID after the draft is approved.
-        let (unsigned, _) = self.approved.as_ref().ok_or("Missing Vault approval")?;
-        Ok(vec![(unsigned.effects().txid(), self.expiry)])
+        let txid = match &self.stage {
+            Stage::Approved(approved) => approved.0.effects().txid(),
+            Stage::Proven { txid, .. } => *txid,
+            _ => return Err("Missing Vault approval".into()),
+        };
+        Ok(vec![(txid, self.expiry)])
     }
 
     pub(in crate::wallet::sync) fn accept(&mut self, response: &[u8]) -> Result<(), String> {
         self.check()?;
-        if self.approved.is_some() {
+        let Stage::Awaiting(draft) = &self.stage else {
             return Err("Vault transfer already signed".into());
-        }
+        };
         let reply = hwks::reply(&self.request, &self.keys, response)?;
-        self.approved = Some(
-            self.draft
-                .read_keystone_approval(&reply)
-                .map_err(|_| "Vault approval does not match this transaction")?,
-        );
+        let approved = draft
+            .read_keystone_approval(&reply)
+            .map_err(|_| "Vault approval does not match this transaction")?;
+        self.stage = Stage::Approved(Box::new(approved));
         Ok(())
     }
 
     pub(in crate::wallet::sync) fn cancel(&self) -> Result<(), String> {
+        self.ensure_not_submitting()?;
         discard_proposal(self.id, &self.transfer.send_flow_id)
     }
 
@@ -185,12 +208,37 @@ impl VaultTransfer {
         url: &str,
     ) -> Result<StoreAndBroadcastPcztsResult, WalletFailure> {
         self.check()?;
-        let approved = self.approved.take().ok_or("Missing Vault approval")?;
-        let made = match prove(false, move || Ok(approved)).await {
-            Ok(made) => self.transfer.store(&self.path, self.id, made).await,
+        // Mark the payment before yielding. Dropping broadcast_slot unlocks
+        // this same owner while a detached store can still commit for sync.
+        let (txid, made) = match std::mem::replace(&mut self.stage, Stage::Submitting) {
+            Stage::Approved(approved) => {
+                let txid = approved.0.effects().txid();
+                (txid, prove(false, move || Ok(*approved)).await)
+            }
+            Stage::Proven { txid, made } => (txid, Ok(made)),
+            stage => {
+                self.stage = stage;
+                return Err("Missing Vault approval".into());
+            }
+        };
+        let stored = match made {
+            Ok(made) => match self.transfer.store(&self.path, self.id, made.clone()).await {
+                Err(error) if error == MUST_SYNC => {
+                    self.stage = Stage::Proven { txid, made };
+                    return Err(WalletFailure::coded(FailureCode::RetryAfterRecovery, error));
+                }
+                stored => stored,
+            },
             Err(error) => Err(error),
         };
-        let sent = self.transfer.settle(&self.path, url, self.id, made).await?;
+        if stored.is_err() {
+            // A definite failure permits retrying reservation cleanup.
+            self.stage = Stage::Failed;
+        }
+        let sent = self
+            .transfer
+            .settle(&self.path, url, self.id, stored)
+            .await?;
         Ok(StoreAndBroadcastPcztsResult {
             txids: sent.txids,
             status: sent.status,
