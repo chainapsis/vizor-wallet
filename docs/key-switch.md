@@ -138,6 +138,10 @@ be redeemed.
 Two people who open the same link can both send a claim, and only one of them is
 mined. A person who comes later finds the notes spent and sends nothing.
 
+A Keystone funds a card with the same request and reply as a payment. Its
+transaction id is only known once it is sent, so a card whose funding was cut off
+is found by looking at the card's own history, as for a software account.
+
 ## Where the code is
 
 | Part | Place |

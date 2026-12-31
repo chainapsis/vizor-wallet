@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -88,89 +90,96 @@ void main() {
     ]);
   });
 
-  testWidgets('scans a Keystone signature and broadcasts Gift Card funding', (
-    tester,
-  ) async {
-    final service = _FakeHardwareSigningService();
-    VizorPaymentLink? completedLink;
-    String? completedStatus;
-    KeystoneSendScanArgs? scanArgs;
-    final router = GoRouter(
-      routes: [
-        GoRoute(
-          path: '/',
-          builder: (_, _) => PaymentLinkKeystoneSigningOverlay(
-            amountZatoshi: BigInt.from(10000000),
-            sourceAccountUuid: 'hardware-account',
-            onCancel: () {},
-            onFundingBroadcast: (link, result) async {
-              completedLink = link;
-              completedStatus = result.status;
+  for (final (request, urType) in [
+    (null, 'zcash-batch-sig-result'),
+    (Uint8List(1), 'zcash-pczt'),
+  ]) {
+    testWidgets('scans a $urType reply and broadcasts Gift Card funding', (
+      tester,
+    ) async {
+      final service = _FakeHardwareSigningService()..keystoneRequest = request;
+      VizorPaymentLink? completedLink;
+      String? completedStatus;
+      KeystoneSendScanArgs? scanArgs;
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => PaymentLinkKeystoneSigningOverlay(
+              amountZatoshi: BigInt.from(10000000),
+              sourceAccountUuid: 'hardware-account',
+              onCancel: () {},
+              onFundingBroadcast: (link, result) async {
+                completedLink = link;
+                completedStatus = result.status;
+              },
+            ),
+          ),
+          GoRoute(
+            path: '/send/keystone/scan',
+            builder: (context, state) {
+              scanArgs = state.extra as KeystoneSendScanArgs?;
+              return Center(
+                child: TextButton(
+                  key: const ValueKey('fake_keystone_signature_done'),
+                  onPressed: () => context.pop<List<int>>(const [4, 5, 6]),
+                  child: const Text('Return signature'),
+                ),
+              );
             },
           ),
-        ),
-        GoRoute(
-          path: '/send/keystone/scan',
-          builder: (context, state) {
-            scanArgs = state.extra as KeystoneSendScanArgs?;
-            return Center(
-              child: TextButton(
-                key: const ValueKey('fake_keystone_signature_done'),
-                onPressed: () => context.pop<List<int>>(const [4, 5, 6]),
-                child: const Text('Return signature'),
-              ),
-            );
-          },
-        ),
-      ],
-    );
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          paymentLinkHardwareSigningServiceProvider.overrideWithValue(service),
         ],
-        child: MaterialApp.router(
-          localizationsDelegates: appLocalizationsDelegates,
-          routerConfig: router,
-          builder: (_, child) =>
-              AppTheme(data: AppThemeData.dark, child: child!),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            paymentLinkHardwareSigningServiceProvider.overrideWithValue(
+              service,
+            ),
+          ],
+          child: MaterialApp.router(
+            localizationsDelegates: appLocalizationsDelegates,
+            routerConfig: router,
+            builder: (_, child) =>
+                AppTheme(data: AppThemeData.dark, child: child!),
+          ),
         ),
-      ),
-    );
-    addTearDown(router.dispose);
+      );
+      addTearDown(router.dispose);
 
-    for (var i = 0; i < 20 && service.proofDrafts.isEmpty; i++) {
+      for (var i = 0; i < 20 && service.proofDrafts.isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
       await tester.pump(const Duration(milliseconds: 50));
-    }
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('Sign gift card on Keystone'), findsOneWidget);
-    expect(service.createdAmounts, [BigInt.from(10000000)]);
-    expect(service.createdFromAccounts, ['hardware-account']);
+      expect(find.text('Sign gift card on Keystone'), findsOneWidget);
+      expect(service.createdAmounts, [BigInt.from(10000000)]);
+      expect(service.createdFromAccounts, ['hardware-account']);
 
-    await tester.tap(find.text('Get signature'));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('fake_keystone_signature_done')),
-      findsOneWidget,
-    );
-    await tester.tap(
-      find.byKey(const ValueKey('fake_keystone_signature_done')),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.text('Get signature'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('fake_keystone_signature_done')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('fake_keystone_signature_done')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
 
-    expect(service.broadcastSignatures, [
-      const [10, 11],
-    ]);
-    expect(scanArgs?.expectedUrType, 'zcash-batch-sig-result');
-    expect(scanArgs?.decodePcztResponse, isFalse);
-    expect(service.decodedResponses, [
-      const [4, 5, 6],
-    ]);
-    expect(completedLink, _link);
-    expect(completedStatus, 'broadcasted');
-  });
+      expect(service.broadcastSignatures, [
+        const [10, 11],
+      ]);
+      expect(scanArgs?.expectedUrType, urType);
+      expect(scanArgs?.decodePcztResponse, isFalse);
+      expect(service.decodedResponses, [
+        const [4, 5, 6],
+      ]);
+      expect(completedLink, _link);
+      expect(completedStatus, 'broadcasted');
+    });
+  }
 
   testWidgets('hands an unknown broadcast with a txid to the preparing flow', (
     tester,
@@ -487,6 +496,7 @@ class _FakeHardwareSigningService implements PaymentLinkHardwareSigningService {
   /// does.
   final bool throwAfterSubmissionStarted;
   var submissionStartedCount = 0;
+  Uint8List? keystoneRequest;
   final createdAmounts = <BigInt>[];
   final createdBatches = <PaymentLinkBatchDraft>[];
   final createdFromAccounts = <String>[];
@@ -511,6 +521,7 @@ class _FakeHardwareSigningService implements PaymentLinkHardwareSigningService {
       feeZatoshi: BigInt.from(10000),
       proposalId: BigInt.one,
       sendFlowId: 'test-payment-link-hardware',
+      keystoneRequest: keystoneRequest,
     );
   }
 
