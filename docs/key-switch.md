@@ -66,9 +66,9 @@ it did before.
 
 | Transaction | Spends |
 | --- | --- |
-| Orchard move | Up to 20 Orchard notes, all at old addresses |
-| Ironwood upgrade | Up to 20 Ironwood notes at old addresses |
-| Send | Notes at new addresses, at most 15, or up to 20 Ironwood notes at old addresses. Before NU9, only the latter |
+| Orchard move | Up to 10 Orchard notes, all at old addresses |
+| Ironwood upgrade | Up to 10 Ironwood notes at old addresses |
+| Send | Notes at new addresses, at most 15, or up to 10 Ironwood notes at old addresses. Before NU9, only the latter |
 | Shield, or a payment from the vault to a shielded address | Transparent or vault coins, see [Shielding coins](sapling-migration.md#shielding-coins-after-nu9) |
 | Sapling move after NU9 | Sapling notes, see [Sapling migration](sapling-migration.md#after-nu9) |
 
@@ -93,10 +93,12 @@ when nothing is left over.
 
 A Gift Card can be redeemed before and after NU9, see [Gift Cards](#gift-cards).
 
-A key switch takes one or two groups of ten notes from one pool. The total of
-each Orchard group is public, so two groups share the notes evenly. A payment
-takes up to 15 notes. Both stay under the 320,000 bytes that nodes relay. The
-largest seen on the test network were 304,676 and 257,018 bytes.
+A key switch takes up to ten notes from one pool, in one proof. The number of
+proofs is public, so a second one would show that the account held more. An
+account with more notes makes several key switches, and so does one with notes
+at one-time addresses, one for each address. The total that leaves the Orchard
+pool is public. A payment takes up to 15 notes, which stays under the 320,000
+bytes that nodes relay. The largest seen on the test network was 257,018 bytes.
 
 ## A Keystone account
 
