@@ -21,6 +21,9 @@ class _Api extends RustLibApi {
   void crateApiSyncSetNearSwapPrivacyEnabled({required bool enabled}) =>
       events.add('swap:$enabled');
   @override
+  void crateApiSyncPausePrivatePostQuantumDiscovery({required bool paused}) {}
+
+  @override
   void crateApiSyncSetEnhancePirEnabled({required bool enabled}) =>
       events.add('private:$enabled');
   @override

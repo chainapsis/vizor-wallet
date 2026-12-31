@@ -45,6 +45,9 @@ class _Api extends RustLibApi {
   }
 
   @override
+  void crateApiSyncPausePrivatePostQuantumDiscovery({required bool paused}) {}
+
+  @override
   void crateApiSyncSetEnhancePirPreferenceConfirmed({
     required bool confirmed,
   }) => events?.add('confirmed:$confirmed');
@@ -435,18 +438,17 @@ void main() {
       expect(container.read(enhancePirProvider), isTrue);
     },
   );
-  test(
-    'turning off waits for private discovery to let go of its files',
-    () async {
+  for (final fails in [false, true]) {
+    test('turning off stops private discovery until the setting is settled, '
+        'without waiting for a broadcast (lowering fails: $fails)', () async {
       final events = <String>[];
-      final store = _Store();
+      api.events = events;
       final sync = _Sync()..gate.complete();
       final container = setup(
-        store,
+        _Store(),
         sync,
         initialEnabled: true,
-        background: _Background(events),
-        reconciler: _Reconciler(events),
+        reconciler: _Reconciler(events)..failLower = fails,
         extra: [
           quantumSafeOperationLifecycleProvider.overrideWithValue(
             QuantumSafeOperationLifecycle(
@@ -456,23 +458,26 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      final running = Completer<void>();
-      final discovery = container
-          .read(quantumSafeOperationLifecycleProvider)
-          .run(() => running.future);
+      final lifecycle = container.read(quantumSafeOperationLifecycleProvider);
+      final broadcast = Completer<void>();
+      final sending = lifecycle.run(() => broadcast.future);
       final off = container.read(enhancePirProvider.notifier).set(false);
-      await pumpEventQueue();
-      expect(events, ['paused:true']);
-      running.complete();
-      await Future.wait([discovery, off]);
-      expect(events.take(3), [
+      // A send confirmed meanwhile is accepted.
+      expect(await lifecycle.run(() async => 'sent'), 'sent');
+      await off;
+      expect(broadcast.isCompleted, isFalse);
+      // Discovery may raise the policy again while Rust has the setting on.
+      expect(events, [
         'paused:true',
         'reconcile:false',
+        'rust:$fails',
         'paused:false',
       ]);
-      expect(container.read(enhancePirProvider), isFalse);
-    },
-  );
+      expect(container.read(enhancePirProvider), fails);
+      broadcast.complete();
+      await sending;
+    });
+  }
   test(
     'enabling and disabling apply the stricter state first on every side',
     () async {

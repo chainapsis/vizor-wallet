@@ -58,9 +58,9 @@ use crate::wallet::sync_engine::enhancement::{
 };
 use crate::wallet::sync_engine::watch_for_exit;
 
-/// Set while account deletion, a reset or turning Private queries off drains
-/// discovery. Dart holds it for the whole drain, so a discovery that starts
-/// late stops as well.
+/// Set while account deletion or a reset drains discovery, and while turning
+/// Private queries off lowers the policy. Dart holds it throughout, so a
+/// discovery that starts late stops as well.
 static PAUSED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn set_paused(paused: bool) {
@@ -145,7 +145,9 @@ fn durable_mode(db: &WalletDatabase) -> Result<TransparentLedgerMode, String> {
 /// once, and Dart asks again later without holding up account deletion.
 ///
 /// A wallet this build selects private recovery for, but whose durable policy
-/// is still weaker, is raised first, as the coordinator does.
+/// is still weaker, is raised first, as the coordinator does. A stopped
+/// discovery never raises it: turning Private queries off lowers the policy
+/// before the live setting changes, and must not find it raised again.
 pub(crate) async fn discover(
     db: &mut WalletDatabase,
     db_path: &str,
@@ -154,9 +156,21 @@ pub(crate) async fn discover(
     should_exit: impl Fn() -> bool + Copy + Send + Sync + 'static,
 ) -> Result<Found, Stop> {
     if durable_mode(db).map_err(|_| Stop::Failed)? != TransparentLedgerMode::PrivateRequired {
-        raise_to_required(db, db_path, || may_raise(db_path, network))
+        if should_exit() {
+            return Err(Stop::Pending);
+        }
+        let may_raise = || !should_exit() && may_raise(db_path, network);
+        raise_to_required(db, db_path, may_raise)
             .await
             .map_err(|_| Stop::Failed)?;
+        // Turned off meanwhile: a pass would only leave a store behind.
+        if durable_mode(db).map_err(|_| Stop::Failed)? != TransparentLedgerMode::PrivateRequired {
+            return Err(if should_exit() {
+                Stop::Pending
+            } else {
+                Stop::Failed
+            });
+        }
     }
     let mut turn = tokio::select! {
         biased;

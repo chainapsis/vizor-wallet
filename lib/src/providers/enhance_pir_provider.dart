@@ -315,13 +315,17 @@ class EnhancePirNotifier extends Notifier<bool> {
     final discovery = ref.read(quantumSafeOperationLifecycleProvider);
     try {
       // Lowering deletes the files a private discovery holds open, which
-      // Windows refuses.
-      await discovery.quiesceAndDrain();
+      // Windows refuses. Rust waits for that discovery to let go of them;
+      // other accepted work, such as a broadcast, needs no wait.
+      discovery.stopDiscovery();
       // Adopted at once, before any further wait, so the visible state and
       // the account-switch cache demote as soon as the policy changed.
       ref
           .read(syncProvider.notifier)
           .adoptAppliedTransparentPolicy(await reconcile(false));
+      // Before discovery may run again, or it would find the setting still on
+      // and raise the policy.
+      rust_sync.setEnhancePirEnabled(enabled: false);
     } catch (error) {
       // Keep both runtime query paths private until lowering succeeds. The
       // saved intent survives a crash; the same toggle retries it now.
@@ -336,9 +340,8 @@ class EnhancePirNotifier extends Notifier<bool> {
       }
       return EnhancePirTransition.optOutPending;
     } finally {
-      discovery.resume();
+      discovery.allowDiscovery();
     }
-    rust_sync.setEnhancePirEnabled(enabled: false);
     state = false;
     try {
       await ref.read(enhancePirBackgroundSinkProvider)(false);

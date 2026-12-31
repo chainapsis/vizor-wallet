@@ -32,6 +32,9 @@ import '../../support/test_l10n.dart';
 class _QueriesApi extends RustLibApi {
   final enabled = <bool>[];
   @override
+  void crateApiSyncPausePrivatePostQuantumDiscovery({required bool paused}) {}
+
+  @override
   void crateApiSyncSetEnhancePirEnabled({required bool enabled}) =>
       this.enabled.add(enabled);
   @override

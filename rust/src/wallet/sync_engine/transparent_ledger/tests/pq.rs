@@ -1,6 +1,8 @@
 //! Private post-quantum discovery against wallet-pir's shard server in
 //! process, through the entry points Receive uses.
 
+use std::sync::atomic::AtomicUsize;
+
 use secrecy::ExposeSecret;
 use vizor_vault_protocol::NetworkId;
 use zakura_pir_client::transparent::testing::events::{ReceiveEvent, SpendEvent, TransparentEvent};
@@ -707,6 +709,45 @@ async fn a_stopped_pass_creates_no_store() {
     let stopped = discover(&mut wallet.open(), &wallet.path, MAIN, wallet.account, stop).await;
     assert_eq!(stopped, Err(Stop::Pending));
     assert_eq!(stores(&wallet), 0);
+}
+
+/// Turning Private queries off lowers the policy while discovery is stopped and
+/// before the live setting changes. An operation accepted earlier, such as one
+/// a Ledger was approving, can reach discovery then or afterwards.
+#[tokio::test(flavor = "multi_thread")]
+async fn discovery_leaves_a_policy_being_turned_off_alone() {
+    let _route = lock_route_policy();
+    let wallet = PqWallet::new();
+    wallet.provision();
+    let observer = RequestObserver::recording();
+    let _seam = test_transport::set(&wallet.path, observer.clone());
+    wallet
+        .open()
+        .apply_transparent_policy(TransparentLedgerMode::Public)
+        .unwrap();
+    let untouched = || {
+        let applied = wallet.open().applied_transparent_policy().unwrap();
+        assert_eq!(applied.mode, TransparentLedgerMode::Public);
+        assert_eq!(observer.requests().len(), 0);
+        assert_eq!(stores(&wallet), 0);
+    };
+    let long = Duration::from_secs(30);
+
+    let pause = Pause::begin();
+    assert_eq!(wallet.discover(long).await, Err(Stop::Pending));
+    untouched();
+    drop(pause);
+
+    // The stop lands once discovery has decided to raise the policy.
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    let stop = || ASKED.fetch_add(1, Ordering::SeqCst) > 0;
+    let stopped = discover(&mut wallet.open(), &wallet.path, MAIN, wallet.account, stop).await;
+    assert_eq!(stopped, Err(Stop::Pending));
+    untouched();
+
+    let _off = test_mode::set(&wallet.path, TransparentLedgerMode::Public);
+    assert_eq!(wallet.discover(long).await, Err(Stop::Failed));
+    untouched();
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -329,10 +329,13 @@ would learn every PQ address.
   one transparent recovery reports to, so either lookup can lead to a
   replacement server.
 - Account deletion, a reset and turning Private queries off stop a running
-  discovery (`pausePrivatePostQuantumDiscovery`, held by
-  `QuantumSafeOperationLifecycle` while it drains) instead of waiting it out.
-  Turning the setting off also needs that because Windows won't delete a store
-  a discovery holds open.
+  discovery (`pausePrivatePostQuantumDiscovery`) instead of waiting it out. The
+  first two stop it while `QuantumSafeOperationLifecycle` drains. Turning the
+  setting off stops only discovery and doesn't wait for other work the
+  lifecycle holds, such as a broadcast. Rust waits up to 5 s for the store,
+  which Windows won't delete while it is open. Discovery stays stopped until
+  Rust has the setting off, and a stopped discovery never raises the policy, so
+  it can't undo the change.
 - PQ payments stay off. The SDK broadcasts one only in public mode, so
   `refusePostQuantumPaymentProvider` refuses it before it is prepared. The
   vault explains that, and Send and payment requests say so at the recipient
