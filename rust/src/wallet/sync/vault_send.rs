@@ -12,16 +12,9 @@ use zcash_primitives::transaction::TxId;
 use zeroize::Zeroizing;
 
 pub(crate) mod deposit;
-mod migration;
-#[cfg(test)]
-pub(crate) use migration::proofs_ready;
-pub(crate) use migration::Migration;
 
 pub(crate) enum Payment {
     Ordinary(Ordinary),
-    /// An Immediate Ironwood migration; completed by
-    /// [`Migration::complete`], not [`Payment::broadcast`].
-    Migration(Migration),
     #[cfg(feature = "bonsai-regtest")]
     /// v7 spends retain the SDK reservation through signing, cancellation and broadcast.
     V7(Box<super::bonsai::vault::V7Round>),
@@ -64,8 +57,15 @@ impl Payment {
         profile: VaultRequestQrProfile,
     ) -> Result<Self, String> {
         #[cfg(feature = "bonsai-regtest")]
-        if let Some(round) =
-            super::bonsai::vault::V7Round::prepare(&path, id, &flow, network_name, &uuid)?
+        if let Some(round) = super::bonsai::vault::V7Round::prepare_for_signing(
+            &path,
+            url,
+            id,
+            &flow,
+            network_name,
+            &uuid,
+        )
+        .await?
         {
             return Ok(Self::V7(Box::new(round)));
         }
@@ -148,7 +148,6 @@ impl Payment {
     pub(crate) fn request(&self) -> Result<Vec<u8>, String> {
         match self {
             Self::Ordinary(p) => p.request(),
-            Self::Migration(p) => p.request(),
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(p) => p.request(),
         }
@@ -158,7 +157,7 @@ impl Payment {
         match self {
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(p) => p.requires_bonsai(),
-            Self::Ordinary(_) | Self::Migration(_) => Ok(false),
+            Self::Ordinary(_) => Ok(false),
         }
     }
 
@@ -170,7 +169,6 @@ impl Payment {
                 p.plan.round_count() as u32,
                 p.originals.len() as u32,
             ),
-            Self::Migration(p) => p.progress(),
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(p) => (1, 1, p.original_count()),
         }
@@ -182,7 +180,6 @@ impl Payment {
                 p.accept(response)?;
                 Ok(p.plan.is_accepted())
             }
-            Self::Migration(p) => p.accept(response),
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(p) => p.accept(response).map(|()| true),
         }
@@ -203,9 +200,6 @@ impl Payment {
                     ))
                 })
                 .collect(),
-            // The Immediate migration request keeps its own recovery: its
-            // input lock is retained before the broadcast starts.
-            Self::Migration(_) => Err("A Vault migration records its own recovery".into()),
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(_) => Err("Quantum-Safe payments have no prepared transactions".into()),
         }
@@ -214,7 +208,6 @@ impl Payment {
     pub(crate) fn cancel(&self) -> Result<(), String> {
         match self {
             Self::Ordinary(p) => p.cancel(),
-            Self::Migration(p) => p.cancel(),
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(p) => p.cancel(),
         }
@@ -228,7 +221,6 @@ impl Payment {
     ) -> Result<super::StoreAndBroadcastPcztsResult, WalletFailure> {
         match self {
             Self::Ordinary(p) => p.broadcast(url, spend, output).await,
-            Self::Migration(_) => Err("Complete a Vault migration, do not broadcast it".into()),
             #[cfg(feature = "bonsai-regtest")]
             // SQLite's PQ funding check borrows a connection across awaits.
             // Poll it on this worker while retaining the bridge's busy guard.
@@ -248,7 +240,6 @@ impl Payment {
     ) -> Result<super::StoreAndBroadcastPcztsResult, WalletFailure> {
         match self {
             Self::Ordinary(p) => p.broadcast_deposit(url, spend, output, intent_id).await,
-            Self::Migration(_) => Err("A Vault migration is not a deposit".into()),
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(_) => Err("A Quantum-Safe payment is not a deposit".into()),
         }
@@ -584,6 +575,84 @@ pub(super) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn send_proposal_round_trips_through_vault() {
         round_trip(false, Stage::Live).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn nu9_preparation_round_trips_through_vault_on_nu8() {
+        use crate::wallet::sync::{get_nu9_preparation_status, propose_consolidation_batch};
+        use vizor_vault_core::spend::{OutputRole, ReviewPool};
+        use zcash_protocol::consensus::BranchId;
+
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        let network = WalletNetwork::Test;
+        let tip = 4_726_050;
+        let source = AccountExport::decode(include_bytes!(
+            "../vault/fixtures/sapling-viewing-account/testnet-account.pb"
+        ))
+        .unwrap()
+        .admit(network)
+        .unwrap();
+        let uuid = fund_vault_ironwood_notes(path, tip, source, &[1_000_000; 21]);
+        let (status, approval) = get_nu9_preparation_status(path, network, &uuid)
+            .unwrap()
+            .unwrap();
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast_on(
+            network,
+            u64::from(tip),
+        )
+        .await;
+        let proposal = propose_consolidation_batch(
+            path,
+            network,
+            &uuid,
+            FLOW,
+            0,
+            Some(status.target_notes_max),
+            Some(&approval),
+            Some(&server.url),
+        )
+        .await
+        .unwrap();
+        assert_eq!(proposal.inputs_count, 12);
+        let mut payment = Payment::prepare(
+            path.into(),
+            &server.url,
+            "test",
+            uuid.clone(),
+            proposal.proposal_id,
+            FLOW.into(),
+            VaultRequestQrProfile::Mobile,
+        )
+        .await
+        .unwrap();
+        let account = identity(path, network, &uuid).unwrap();
+        let response = sign_frames(
+            &account.signing_account_context().unwrap(),
+            &payment.request().unwrap(),
+        );
+        assert!(payment.accept(&response).unwrap());
+        let Payment::Ordinary(payment) = payment else {
+            panic!("expected ordinary Vault signing");
+        };
+        let (members, _) = payment
+            .plan
+            .revalidate_accepted_with_sapling_keys(&account, &views(&payment.originals))
+            .unwrap();
+        assert_eq!(members.len(), 1);
+        let review = members[0].review();
+        assert_eq!(review.consensus_branch_id, u32::from(BranchId::Nu8));
+        assert_eq!(review.fee_zat, proposal.fee_zatoshi);
+        let mut outputs = review.outputs.iter().filter(|o| o.amount_zat > 0);
+        let change = outputs.next().unwrap();
+        assert_eq!(change.role, OutputRole::OwnedInternal);
+        assert_eq!(change.pool, ReviewPool::Ironwood);
+        assert_eq!(change.amount_zat, proposal.output_zatoshi);
+        assert!(outputs.next().is_none());
+        assert_eq!(server.count("/SendTransaction"), 0);
+        let result = payment.broadcast(&server.url, None, None).await.unwrap();
+        assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+        assert_eq!(server.count("/SendTransaction"), 1);
     }
 
     #[tokio::test(flavor = "multi_thread")]

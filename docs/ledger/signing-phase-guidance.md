@@ -12,7 +12,7 @@ uses `MobileLedgerSendSignScreen` with top title `Confirm transaction`. Both ren
 `LedgerSigningModal`. Shielding, swap/payment, gift-card funding and immediate
 migration also use that shared card, with desktop overlays/mobile page wrappers.
 Mobile wrapper titles include `Shield with Ledger`, `Sign ZEC deposit`,
-`Sign payment`, `Confirm Gift Card`, and `Migrate with Ledger`.
+`Sign payment`, and `Confirm Gift Card`. A one-step migration uses the send surface.
 Voting uses `LedgerVotingSigningPanel`, not the shared card.
 
 macOS supports USB/BLE; Windows/Linux USB; iOS/Android BLE in current product code.
@@ -67,9 +67,7 @@ Keep the existing disclosure that the device may not display the voting memo ver
 4. No transport progress or per-command activity reaches the card. A long device
    computation and a broken connection initially look identical.
 5. After approval, response retrieval and verification still say waiting for approval.
-6. Immediate migration has an additional issue: after signing, broadcasting includes
-   waiting for background proofs, before actual network submission.
-7. Cancellation can await SDK/proposal cleanup without a dedicated cancelling label.
+6. Cancellation can await SDK/proposal cleanup without a dedicated cancelling label.
 
 ## Revised proposal: four user-facing stages
 

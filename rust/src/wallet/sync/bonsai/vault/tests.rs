@@ -538,6 +538,15 @@ fn sign_frames(vault: &Vault, body: &[u8]) -> zeroize::Zeroizing<Vec<u8>> {
     panic!("round request incomplete");
 }
 
+async fn signing_server() -> crate::wallet::sync_engine::test_lwd::CapturingLwd {
+    crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_on(
+        WalletNetwork::Test,
+        u64::from(TIP),
+        HASH,
+    )
+    .await
+}
+
 /// Pays `to`, whose payment adds `payments` Quantum-Safe outputs to the change.
 async fn pay(to: &str, payments: usize, coins: usize) {
     let _network = crate::wallet::network::enter_pq_network(WalletNetwork::Test);
@@ -549,10 +558,11 @@ async fn pay(to: &str, payments: usize, coins: usize) {
     let amount = (coins as u64 - 1) * 1_000_000 + 100_000;
     let p = propose(vault.path(), &vault.uuid, to, amount, "send").unwrap();
     use crate::wallet::{sync::vault_send::Payment, vault::qr_transport::VaultRequestQrProfile};
+    let server = signing_server().await;
     let prepare = |flow: &str| {
         Payment::prepare(
             vault.path().into(),
-            "",
+            &server.url,
             "test",
             vault.uuid.clone(),
             p.proposal_id,
@@ -625,12 +635,6 @@ async fn pay(to: &str, payments: usize, coins: usize) {
         assert_eq!((origin.scheme(), origin.mode()), (1, 0));
     }
 
-    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_on(
-        WalletNetwork::Test,
-        u64::from(TIP),
-        HASH,
-    )
-    .await;
     let reply = sign_frames(&vault, &body);
     assert!(payment.accept(&[0]).is_err());
     // The request hash alone cannot establish input family, count or

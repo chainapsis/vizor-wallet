@@ -586,9 +586,7 @@ class _AppMainSidebarState extends ConsumerState<AppMainSidebar> {
                         balanceIsAvailable: accountSync.hasDisplayBalance,
                         orchardBalance:
                             accountSync.displayOrchardHoldingsBalance,
-                        ironwoodBalance:
-                            accountSync.displayIronwoodBalance +
-                            accountSync.displayIronwoodPendingBalance,
+                        ironwoodBalance: accountSync.homeBalances.ironwood,
                         privacyModeEnabled: privacyModeEnabled,
                         active: _homeShouldBeActive,
                         onHome: () => _navigateTo('/home'),

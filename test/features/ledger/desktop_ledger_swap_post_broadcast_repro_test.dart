@@ -1167,7 +1167,7 @@ class _StatefulOperationService implements LedgerSignedOperationService {
   }
 
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -1184,6 +1184,7 @@ class _StatefulOperationService implements LedgerSignedOperationService {
     lastCheckpointKind = kind;
     state = 'signed_pending_broadcast';
     if (error != null) throw error;
+    return null;
   }
 
   @override

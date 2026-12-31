@@ -8,6 +8,52 @@ fn to() -> String {
         .to_string()
 }
 
+#[tokio::test]
+async fn vault_tex_checks_the_live_target_before_releasing_the_request() {
+    let _network = crate::wallet::network::enter_pq_network(NETWORK);
+    let vault = Vault::funded(&[1_000_000]);
+    let id = propose(vault.path(), &vault.uuid, &to(), 100_000, "send")
+        .unwrap()
+        .proposal_id;
+    let prepare = |url| {
+        Payment::prepare(
+            vault.path().into(),
+            url,
+            "test",
+            vault.uuid.clone(),
+            id,
+            "send".into(),
+            VaultRequestQrProfile::Mobile,
+        )
+    };
+    assert_eq!(
+        prepare("").await.err().unwrap(),
+        "vault_request_network_unavailable"
+    );
+    assert!(REQUESTS.lock().unwrap()[&id].state == RequestState::Ready);
+    let expiry = Pczt::parse(
+        &REQUESTS.lock().unwrap()[&id].envelope,
+        &NETWORK,
+        (TIP + 1).into(),
+    )
+    .unwrap()
+    .expiry_height();
+    // The wallet is still at TIP, but the server's next block leaves only
+    // two blocks for relay.
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_on(
+        NETWORK,
+        u64::from(u32::from(expiry) - 3),
+        HASH,
+    )
+    .await;
+    assert_eq!(
+        prepare(&server.url).await.err().unwrap(),
+        "vault_response_expired"
+    );
+    assert_eq!(server.count("/SendTransaction"), 0);
+    assert!(!REQUESTS.lock().unwrap().contains_key(&id));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn vault_reviews_and_signs_both_tex_transactions_in_one_round() {
     let _network = crate::wallet::network::enter_pq_network(NETWORK);
@@ -23,9 +69,10 @@ async fn vault_reviews_and_signs_both_tex_transactions_in_one_round() {
         Some("quantum_safe_only".into()),
     )
     .unwrap();
+    let server = signing_server().await;
     let mut payment = Payment::prepare(
         vault.path().into(),
-        "",
+        &server.url,
         "test",
         vault.uuid.clone(),
         proposal.proposal_id,
@@ -64,12 +111,6 @@ async fn vault_reviews_and_signs_both_tex_transactions_in_one_round() {
     *corrupt.last_mut().unwrap() ^= 1;
     assert!(payment.accept(&corrupt).is_err());
     assert!(payment.accept(&response).unwrap());
-    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_on(
-        NETWORK,
-        u64::from(TIP),
-        HASH,
-    )
-    .await;
     let result = payment.broadcast(&server.url, None, None).await.unwrap();
     assert_eq!(result.status, "broadcasted", "{:?}", result.message);
     assert_eq!((result.broadcasted_count, result.total_count), (2, 2));

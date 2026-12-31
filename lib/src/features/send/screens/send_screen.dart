@@ -247,7 +247,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   bool _isSending = false;
   bool _messageExpanded = false;
   bool _contactPickerOpen = false;
-  String? _error;
+  SendErrorMessage? _globalError;
+  set _error(String? value) =>
+      _globalError = value == null ? null : SendErrorMessage(value);
+
   TxLimitExceededInfo? _blockedPayment;
   HardwareConsolidationProgress? _hardwareProgress;
 
@@ -1015,7 +1018,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     return _memoError;
   }
 
-  void _scheduleMaxEstimate({bool immediate = false, bool userInitiated = false}) {
+  void _scheduleMaxEstimate({
+    bool immediate = false,
+    bool userInitiated = false,
+  }) {
     _maxDebounceTimer?.cancel();
     _validateSeq++;
     final seq = ++_maxSeq;
@@ -1042,7 +1048,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     }
   }
 
-  Future<void> _resolveMaxEstimate(int seq, {bool userInitiated = false}) async {
+  Future<void> _resolveMaxEstimate(
+    int seq, {
+    bool userInitiated = false,
+  }) async {
     final accountUuid = widget.activeAccountUuid;
     final address = _transactionAddress;
     final memo = _effectiveMemo;
@@ -1630,10 +1639,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         return;
       }
       setState(() {
-        _error = friendlyProposeSendError(
+        _globalError = SendErrorMessage.proposal(
           context.l10n,
           e,
-          privacyModeEnabled: ref.read(privacyModeProvider),
           fromVault: _fromVault,
         );
         _isSending = false;
@@ -2197,11 +2205,16 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                               ),
                             ],
                           ],
-                          if (_error != null) ...[
+                          if (_globalError case final error?) ...[
                             const SizedBox(height: AppSpacing.xs),
-                            _SendGlobalError(message: _error!),
+                            _SendGlobalError(
+                              message: error.text(
+                                privacyModeEnabled: privacyModeEnabled,
+                              ),
+                            ),
                           ],
-                          if (_error == null && _ctaWarningText != null) ...[
+                          if (_globalError == null &&
+                              _ctaWarningText != null) ...[
                             const SizedBox(height: AppSpacing.xs),
                             _SendGlobalError(
                               key: const ValueKey('send_cta_warning'),

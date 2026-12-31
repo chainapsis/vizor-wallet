@@ -4,6 +4,8 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/core/l10n/l10n.dart';
+import 'package:zcash_wallet/src/core/l10n/locale_typography.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/home/widgets/mobile/shield/keystone_shield_footer.dart';
 import 'package:zcash_wallet/src/features/home/widgets/mobile/shield/keystone_shield_morph.dart';
@@ -154,6 +156,44 @@ void main() {
         }
       },
     );
+  }
+
+  for (final language in [AppLanguage.ko, AppLanguage.zh]) {
+    testWidgets('Cancel fits one line in ${language.tag} with bundled fonts', (
+      tester,
+    ) async {
+      await loadFigmaCompareFonts();
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: language.locale,
+          supportedLocales: appSupportedLocales(preview: true),
+          localizationsDelegates: appLocalizationsDelegates,
+          home: AppTheme(
+            data: AppThemeData.dark,
+            child: LocaleTypography(
+              child: Center(
+                child: SizedBox(
+                  width: 393 - 48,
+                  child: KeystoneShieldFooter(
+                    showQr: true,
+                    onCancel: () {},
+                    onNext: () {},
+                    onShowQr: null,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final label = lookupAppLocalizations(language.locale).commonCancel;
+      final paragraph = tester.renderObject<RenderParagraph>(find.text(label));
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: 0, extentOffset: label.length),
+      );
+      expect(boxes.map((box) => box.top).toSet(), hasLength(1));
+    });
   }
 
   testWidgets(

@@ -35,6 +35,16 @@ NetworkUpgradeHold? networkUpgradeHoldKind(Object error) {
 String? networkUpgradeHoldMessage(AppLocalizations l10n, Object error) =>
     networkUpgradeHoldKind(error)?.message(l10n);
 
+/// Recovery instructions for a reviewed Keystone payment before showing a QR.
+String? keystoneRequestErrorMessage(AppLocalizations l10n, Object error) =>
+    switch (walletErrorCode(error)) {
+      rust_sync.ApiWalletErrorCode.retryAfterRecovery => l10n.sendErrorNetwork,
+      rust_sync.ApiWalletErrorCode.paymentBranchChanged =>
+        l10n.sendLedgerExpiredMessage,
+      rust_sync.ApiWalletErrorCode.paymentExpired => l10n.commonSigningExpired,
+      _ => networkUpgradeHoldMessage(l10n, error),
+    };
+
 /// User copy for the hold before an upgrade.
 String networkUpgradeHoldText(AppLocalizations l10n) =>
     NetworkUpgradeHold.hold.message(l10n);

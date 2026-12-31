@@ -76,6 +76,7 @@ dependencies:
   # container — only an NSSavePanel result is a folder the user can reach.
   file_selector: ^1.1.0
   video_player: ^2.14.0
+  markdown: ^7.4.0
 
 dev_dependencies:
   zxing2: ^0.2.4

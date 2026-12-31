@@ -26,6 +26,7 @@ import '../core/storage/app_secure_store.dart';
 import '../core/storage/linux_keyring_coordinator.dart';
 import '../core/storage/wallet_paths.dart';
 import '../features/address_book/providers/address_book_provider.dart';
+import '../features/home/services/nu9_preparation_dismissal.dart';
 import '../features/payment_links/providers/gift_card_tracking_lifecycle_provider.dart';
 import '../features/swap/providers/swap_activity_store.dart';
 import '../features/send/services/recent_send_recipients.dart';
@@ -2006,6 +2007,11 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       rethrow;
     }
     try {
+      await Nu9PreparationDismissal(network, uuid).clear();
+    } catch (_) {
+      log('removeAccount: failed to clear NU9 reminder preference');
+    }
+    try {
       await _deleteDurableVotingStateForAccount(uuid, dbPath: dbPath);
     } catch (e, st) {
       log(
@@ -2405,6 +2411,11 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       // anti-forensics, because it is durable evidence of Tor use.
       final privacyRuntime = ref.read(networkPrivacyRuntimeProvider);
       final directRequests = ref.read(networkPrivacyDirectRequestGateProvider);
+      try {
+        await Nu9PreparationDismissal.clearAll();
+      } catch (_) {
+        log('resetWallet: failed to clear NU9 reminder preferences');
+      }
       await clearTorPrivacyStateForReset(
         switchRouteToDirect: () async {
           await privacyRuntime.configure(enabled: false);
@@ -2619,7 +2630,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
 
   /// Read-only connection preflight. Native identity, not display metadata,
   /// finds any account that import would reject by UFVK. Import still checks races.
-  Future<String?> findExistingVaultAccount({
+  Future<rust_vault.VaultAccountMatch?> findExistingVaultAccount({
     required Uint8List canonicalBytes,
     required String walletNetwork,
   }) async {

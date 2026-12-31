@@ -195,7 +195,7 @@ class LedgerGiftOperations implements LedgerSignedOperationService {
   String? message;
   bool terminalRejection = false;
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -211,6 +211,7 @@ class LedgerGiftOperations implements LedgerSignedOperationService {
       externalRef: externalRef,
       state: 'signed_pending_broadcast',
     );
+    return null;
   }
 
   @override

@@ -4609,19 +4609,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   FigmaCompareScenario(
     id: 'ironwood-migration-immediate-review',
     description: 'Ironwood immediate migration review screen',
-    builder: buildIronwoodMigrationImmediateReviewUseCase,
-  ),
-  FigmaCompareScenario(
-    id: 'ironwood-migration-immediate-keystone-request',
-    description: 'Immediate migration Keystone request modal',
-    builder: buildIronwoodMigrationImmediateKeystoneRequestUseCase,
-    allowPointer: true,
-    allowFocus: true,
-  ),
-  FigmaCompareScenario(
-    id: 'ironwood-migration-immediate-keystone-scanner',
-    description: 'Immediate migration Keystone signature scanner',
-    builder: buildIronwoodMigrationImmediateKeystoneScannerUseCase,
+    builder: buildOrchardMigrationReviewUseCase,
   ),
   FigmaCompareScenario(
     id: 'ironwood-migration-private-keystone-request',
@@ -4820,7 +4808,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   FigmaCompareScenario(
     id: 'mobile-ironwood-migration-fast-review',
     description: 'Mobile immediate Ironwood migration review screen',
-    builder: buildMobileIronwoodMigrationFastReviewUseCase,
+    builder: buildOrchardMigrationReviewUseCase,
     desktop: false,
     mobile: true,
   ),

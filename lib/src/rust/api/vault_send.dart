@@ -60,29 +60,6 @@ Future<VaultPayment> prepareVaultPayment({
   depositIntentId: depositIntentId,
 );
 
-/// Builds the one Immediate Ironwood migration transaction for the approved
-/// plan and hands it to Vault as an ordinary round. Proofs start now; the
-/// signed migration is sent with [`VaultPayment::complete_migration`].
-Future<VaultPayment> prepareVaultImmediateMigration({
-  required String dbPath,
-  required String network,
-  required String accountUuid,
-  required BigInt approvedTotalInputZatoshi,
-  required BigInt approvedFeeZatoshi,
-  required BigInt approvedMigratedZatoshi,
-  required int approvedInputNoteCount,
-  required VaultRequestQrProfile qrProfile,
-}) => RustLib.instance.api.crateApiVaultSendPrepareVaultImmediateMigration(
-  dbPath: dbPath,
-  network: network,
-  accountUuid: accountUuid,
-  approvedTotalInputZatoshi: approvedTotalInputZatoshi,
-  approvedFeeZatoshi: approvedFeeZatoshi,
-  approvedMigratedZatoshi: approvedMigratedZatoshi,
-  approvedInputNoteCount: approvedInputNoteCount,
-  qrProfile: qrProfile,
-);
-
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VaultPayment>>
 abstract class VaultPayment implements RustOpaqueInterface {
   /// True only after every original has been authorized.
@@ -111,15 +88,6 @@ abstract class VaultPayment implements RustOpaqueInterface {
   });
 
   Future<void> cancel();
-
-  /// Sends a signed Immediate migration once its proofs are ready.
-  Future<IronwoodMigrationResult> completeMigration({
-    required String lightwalletdUrl,
-  });
-
-  /// The Immediate migration request this payment signs, for its proof
-  /// status (`get_keystone_proof_status`).
-  String migrationRequestId();
 
   /// Recovery records these before the first broadcast attempt.
   Future<List<VaultPreparedTransaction>> preparedTransactions();

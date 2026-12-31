@@ -5,7 +5,8 @@ import '../../../providers/sync_provider.dart';
 /// ([ironwoodOnly]).
 ///
 /// The desktop sidebar shows this same value, so the two cannot disagree.
-/// Only self-transfers to the Vault can restore a reserved note here.
+/// Reserved notes stay part of the account's holdings until spent; self-transfers
+/// to the Vault only reconcile the cross-pool transition.
 BigInt homeDisplayedBalance(SyncState sync, {required bool ironwoodOnly}) {
   final rows = sync.homeBalances;
   return ironwoodOnly ? rows.ironwood : rows.shielded;

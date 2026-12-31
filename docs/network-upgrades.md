@@ -25,7 +25,10 @@ The selected ID stays local to the payment and its announced next upgrade
 bounds expiry. The three-block relay margin counts from the later of the
 wallet's target and the server's next block. Hardware requires a known ID.
 A reviewed Quantum-Safe request must still match the live branch and fit
-its expiry window.
+its expiry window. Vizor checks the selected server before showing a
+Keystone or Vizor Vault signing QR and checks again when
+the signed reply returns. If the branch changes while the QR is in flight,
+Vizor refuses submission. This cannot revoke a signature held outside Vizor.
 
 Before submitting or retrying a stored payment, Vizor checks the signed NU8
 or unfamiliar ID on the connection that will send it. A mismatch leaves the
@@ -43,8 +46,8 @@ resubmission during these checks prevents the next submission, including a
 retry. Once an attempt is recorded, an uncertain network response still
 requires reconciliation before its inputs can be released.
 
-Immediate migration (software and Keystone) and the iOS background migration
-outbox use compiled activation heights and skip the live branch ID check.
+The iOS background migration outbox uses compiled activation heights and skips
+the live branch ID check.
 
 The Post-quantum UI and automatic receipt discovery use the current tip.
 A transaction can target the activation block one block earlier. Discovery
@@ -116,8 +119,8 @@ Other layers read these rules rather than restating them:
 | Tip | Effect |
 | --- | --- |
 | up to `A − 12` | Normal. |
-| `A − 11` to `A − 2` | Migration parts and preparation stages are not broadcast. New Private and Immediate migrations, Keystone prepares and Keystone batch signing are refused. A Private run whose first part would land here is refused earlier. |
-| `A − 4` to `A − 2` | Sends, send-max, shielding, swap deposits and Gift Cards are also refused: their expiry, capped at `A − 1`, is too close for nodes to accept. Swaps that send ZEC and Gift Card creation stop before they start. |
+| `A − 11` to `A − 2` | Migration parts and preparation stages are not broadcast. New Private migrations, Keystone prepares and Keystone batch signing are refused. A Private run whose first part would land here is refused earlier. |
+| `A − 4` to `A − 2` | Sends, send-max, one-step migrations, shielding, swap deposits and Gift Cards are also refused: their expiry, capped at `A − 1`, is too close for nodes to accept. Swaps that send ZEC and Gift Card creation stop before they start. |
 | `A − 1` | New transactions target the new branch and are accepted again. Old-branch migration parts stay held, in the foreground and in the iOS outbox: a node that missed the upgrade stops here and would still accept them. |
 | once `A − 1` is scanned | Runs whose transactions are still unmined on the old branch end as `stopped_by_upgrade`. |
 
@@ -140,7 +143,7 @@ the wallet trails the tip by a block at activation.
 Rust refuses a hardware PCZT the same way before the device is asked to sign.
 Device approval, and the authority and wallet waits before submission, can
 outlast the margin. `pczt_broadcast_expiry_error` checks again after signing
-and once more against a freshly read tip as the first request leaves. A capped expiry inside the
+and on each submission connection before sending. A capped expiry inside the
 expiring-soon window returns the refusal; from `A − 1` the transaction is
 plainly expired and the payment can be rebuilt on the new branch.
 `networkUpgradeHoldMessage` maps the refusal to one copy on the send,
@@ -159,7 +162,22 @@ from two independent reviewed operators. Pinned server policy is unchanged.
 Sends use the later of the live target and the proposal target. Shielding
 checks the wallet and live targets before probing peers, then rechecks the
 actual proposal under the wallet lock. Signed PCZTs use the actual branch and
-expiry of every unmined round, checked again as the first submission leaves.
+expiry of every unmined round. Before each submission, Vizor rechecks the
+remaining rounds on that connection. If the server accepts the TEX funding
+transaction and the next check fails in the same batch, Vizor reports partial
+success. A temporary lookup failure leaves both signed transactions in the
+wallet for sync to retry. If the payment expired or its branch permanently
+changed, only the funding transaction is stored. Discovery runs before
+the wallet reserves the SQLite writer for submission.
+
+For Quantum-Safe TEX payments, Vizor also checks the signed second
+transaction against the submitting server immediately before handing it
+off to the ordinary wallet. If that check fails, the signed pair stays in
+Quantum-Safe recovery. After handoff the ordinary wallet rechecks each
+v5 or later payment on every submission attempt. The signed expiry must
+still fit the branch and leave at least three blocks after the later of the
+wallet and server targets. A held transaction remains available for mined
+reconciliation even after expiry.
 
 ## Swaps and Gift Cards
 
@@ -187,10 +205,9 @@ transactions that are not mined yet:
 - parts a later Keystone batch will sign for the run's schedule origin.
 
 **Hold.** `network_upgrade_holds_broadcasts` keeps parts and stages unsent
-from `A − 11`. Every first broadcast, Immediate ones included, judges the hold
-at the later of the wallet's tip and the server's, read fresh
-(`live_chain_tip_height`): a desktop that wakes near the upgrade can broadcast
-before sync catches up, and a cached tip can predate the sleep. While the
+from `A − 11`. Every first broadcast judges the hold at the later of the
+wallet's tip and the server's, read fresh (`live_chain_tip_height`): a desktop
+that wakes near the upgrade can broadcast before sync catches up, and a cached tip can predate the sleep. While the
 server's tip cannot be read, nothing is sent. While a run is held, the
 foreground does not mark its parts for new signatures, so a wallet catching up
 after activation leaves them for the stop.
@@ -223,8 +240,9 @@ Orchard funds remain, so the rest can move in a new run under the new branch.
 Writers that move a run forward skip a stopped one, so a part saved during the
 stop cannot undo it.
 
-**Start.** Software starts, Keystone prepares and batch signing, draft creation
-and Immediate builds call `ensure_migration_can_start`. A Private run is also
+**Start.** Software starts, Keystone prepares and batch signing and draft
+creation call `ensure_migration_can_start`. A one-step migration is a send and
+follows [its rules](#sends). A Private run is also
 refused when its first part might not leave before the hold, counting the
 longest wait for its proofs the preparation could draw
 (`ensure_first_part_precedes_upgrade_hold`): it would be held and stopped after
@@ -300,6 +318,102 @@ return value. This consumes the single presentation allowed per app launch.
 Call `dismiss()` when closed to skip that sequence and all earlier ones on
 that network across all accounts on subsequent launches. An interrupted
 presentation can be retried on the next launch.
+
+## Optional note consolidation before NU9
+
+During NU8, Home can offer Keystone, Ledger and Vizor Vault accounts a review
+of same-pool consolidation transactions. Software accounts skip the Home
+check and the local quote. This is independent of announcement history.
+Hiding the card saves a 72-hour deadline scoped to the network and account.
+The card disappears silently. On expiry the wallet checks eligibility again.
+Cancel closes the review without hiding the card. Home is the only entry
+point for this optional flow. A key switch will still be necessary after NU9.
+
+The wallet checks the current branch reported by the selected server against
+the scanned tip and suppresses the card near the next upgrade. A local preview
+excludes dust and waits for pending change and migrations. A hardware account's
+unmovable Sapling balance alone does not block this offer. Preview and execution
+exclude one-time swap payout and refund keys until NU9 defines their handling.
+Ordinary Send, including its own consolidation, is unchanged. No note
+identifiers, values or counts are sent to a server to decide whether to show
+the card. Simultaneous upgrade checks share an in-flight public query.
+A matching report of active NU9 suppresses further preparation polling for
+that server while Home is watching, unless the tip rewinds below activation.
+
+The estimate in `rust/src/wallet/sync/consolidation/nu9_preparation.rs` uses
+groups of ten notes, up to two groups per pool and three in total per switch,
+with at least one Ironwood group. These counts choose a candidate plan.
+For example, with a 16-input cap, 21 Ironwood notes can become 10
+in one transaction. For 26 notes the initial target is 20 because reaching
+10 would require a second transaction. The planner leaves at least one
+eligible note untouched in each affected pool and caps a review at 32
+transactions.
+
+Before offering that plan, `nu9_preparation/estimate.rs` simulates switching
+the old notes largest first, then repeats with the untouched notes and the
+actual NU8 change outputs after fees. It follows the experimental
+[SDK selector](https://github.com/zakura-core/wallet-libraries/blob/19400dc20be91dd82c834e8696084740f43d027d/librustzcash/zcash_client_backend/src/pq_shielded.rs#L378-L417)
+and [Regtest weights](https://github.com/zakura-core/common/blob/58530c030c9015c6c52200d1ded110993e3af246/crates/zcash_primitives/src/transaction/v7/pq_shielded/fees.rs#L71-L102).
+The SDK model uses 400 zatoshis per logical action. A separate conservative
+model budgets a fixed 0.003, 0.005 or 0.007 ZEC per switch for one, two or
+three proofs respectively, counting each Ironwood JoinSplit and each Orchard
+proof. An Orchard-only switch includes one Ironwood JoinSplit for its output.
+
+For each fee model we check both mixed switches and the
+[proposed separate switches](https://github.com/zakura-core/wallet-libraries/pull/703).
+In the latter case each pool pays its own fees. For all four comparisons,
+at least one switch must remain possible, the switch count must decrease,
+and the net value switched must not decrease. With well-funded notes,
+reducing 11 Ironwood and 11 Orchard notes to 10 and 11 saves a mixed
+switch but still needs two separate switches, so Home skips the offer.
+
+If the preferred plan fails, Home tries other pool splits and batch sizes
+starting at one transaction and stopping at the preferred transaction count.
+For a given count it prefers fewer inputs, then lower fees. It reuses each
+pool's estimates across candidates and checks the selected plan again with
+the actual inputs and outputs. All four checks still apply. Group counts
+alone cannot rule out a saving when fees affect which notes can switch.
+For example, with 26 Ironwood notes of 31,000 zatoshis
+each, combining seven leaves the first ten notes short of the fixed fee.
+Combining eight leaves 19 notes and passes all four checks.
+
+Once a plan passes, the wallet considers up to three more inputs across
+both pools without adding transactions. It ranks candidates by the total
+projected switch count across every split of one to three new notes between
+Orchard and Ironwood, weighting mixed and separate switches equally. Ties
+favor fewer inputs. For example, combining ten of 26 Ironwood notes leaves
+17, so three more Ironwood notes still fit in one switch by count. This applies
+to the 19-note fallback above, which needs only two more inputs.
+
+All four checks still apply. Compared with the original plan, no projection
+may add a switch or lose more value than the additional NU8 fees. For
+Keystone, the expanded plan must also fit the estimated budget for one QR
+signing round. If no candidate improves the count estimates within these
+limits, the original plan stands. Signing uses only the reviewed plan and
+never searches for a replacement.
+
+Small tails may remain unswitched. The review shows only the actual NU8
+consolidation fees. Revisit the estimates, selection, one-time keys and
+device limits when NU9 and hardware support are final.
+
+The review shows the original plan totals throughout signing. Each remaining
+batch is checked locally against the reviewed inputs and fees. If an earlier
+output becomes spendable between approvals, the wallet checks the transaction's
+recorded inputs, pool and output value against the earlier reviewed batches.
+Matching internal change stays out of selection and counts once toward the
+target. Other newly spendable deposits or change invalidate the plan. This
+uses only the wallet database and the in-memory approval tokens. Software signs
+sequentially, Keystone can sign several transactions per QR request, and
+Ledger and Vizor Vault approve one transaction at a time. The normal Send
+flow retains its separate payment-based trigger and target.
+
+Before the first submission, a changed plan requires a fresh review. After
+any submission, the wallet stops if the remaining plan changes. Home reports
+how many transactions were submitted. Activity tracks each transaction
+separately, including its fee and the wait for spendable change. Only an
+explicitly uncertain submission with a transaction ID triggers the retry
+warning. This evidence lasts for the session and clears on observation.
+An unmined transaction alone does not imply a submission error.
 
 ## When the next upgrade is scheduled
 

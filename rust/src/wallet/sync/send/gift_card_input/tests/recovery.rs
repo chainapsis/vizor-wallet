@@ -1,5 +1,5 @@
 use super::*;
-use zcash_client_backend::data_api::TransactionStatus;
+use zcash_client_backend::{data_api::TransactionStatus, wallet::LockOwner};
 
 mod settlement;
 

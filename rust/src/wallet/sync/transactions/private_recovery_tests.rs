@@ -1039,3 +1039,120 @@ fn a_lookup_a_reply_queued_stays_held_on_new_handles_until_the_tip_changes() {
     // Only the reorged wallet released its work.
     assert!(!listed_detail_work(&other).contains(&txid));
 }
+
+/// The payment round of a TEX send spends an ephemeral output, which only the
+/// private ledger shows under Private queries. Past its expiry height it stays
+/// pending until the ledger covers that address through that height, and a
+/// settled failure stays settled when the account derives further addresses.
+#[test]
+fn a_tex_payment_past_expiry_is_pending_until_the_private_ledger_covers_it() {
+    const FUNDING: u8 = 0xa2;
+    const PAYMENT: u8 = 0xa1;
+    // An upgrade sets the observation height of older local transactions to 0,
+    // which no coverage reaches.
+    for (mined, upgraded) in [(true, false), (false, false), (true, true), (false, true)] {
+        let (mut st, account) = private_wallet();
+        let sent_at = watch(&st, account).target.unwrap().height;
+        let ephemeral = last_derived(&st, account, TransparentKeyScope::EPHEMERAL);
+        cover(
+            &mut st,
+            account,
+            vec![output(
+                FUNDING,
+                0,
+                ephemeral,
+                100_000,
+                sent_at - 1,
+                transparent_only(1_000, 1),
+            )],
+        );
+        promote(&mut st, account);
+        let expiry = sent_at + 5;
+        let conn = st.wallet().conn();
+        conn.execute(
+            "INSERT INTO transactions
+                 (txid, created, expiry_height, target_height, min_observed_height, fee)
+             VALUES (?1, '2026-12-29 00:00:00', ?2, ?3, ?4, 10000)",
+            rusqlite::params![
+                [PAYMENT; 32],
+                u32::from(expiry),
+                u32::from(sent_at) + 1,
+                if upgraded { 0 } else { u32::from(sent_at) + 1 },
+            ],
+        )
+        .unwrap();
+        let payment = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO transparent_received_output_spends
+                 (transparent_received_output_id, transaction_id)
+             SELECT o.id, ?2 FROM transparent_received_outputs o
+             JOIN transactions f ON f.id_tx = o.transaction_id WHERE f.txid = ?1",
+            rusqlite::params![[FUNDING; 32], payment],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO tx_retrieval_queue (txid, query_type) VALUES (?1, 0)",
+            [[PAYMENT; 32]],
+        )
+        .unwrap();
+        let shown = |st: &State| {
+            let rows = rows(st, account, PAYMENT);
+            assert_eq!(rows.len(), 1);
+            (rows[0].mined_height, rows[0].expired_unmined)
+        };
+        const PENDING: (u64, bool) = (0, false);
+
+        scan_unrelated_blocks(&mut st, 130);
+        assert_eq!(shown(&st), PENDING, "nothing covers it yet");
+
+        // Recovery resumes after the block it had covered.
+        let mut resumed = commit(&watch(&st, account));
+        for range in &mut resumed.coverage {
+            range.from = sent_at + 1;
+            range.through = expiry - 1;
+        }
+        st.wallet_mut()
+            .db_mut()
+            .apply_transparent_ledger_commit(resumed)
+            .unwrap();
+        assert_eq!(shown(&st), PENDING, "one block short of its expiry height");
+
+        let mut last = commit(&watch(&st, account));
+        for range in &mut last.coverage {
+            range.from = expiry;
+        }
+        if mined {
+            last.spends = vec![SpendEvent {
+                metadata: transparent_only(10_000, 1),
+                spending_txid: TxId::from_bytes([PAYMENT; 32]),
+                input_index: 0,
+                prevout: OutPoint::new([FUNDING; 32], 0),
+                prevout_address: ephemeral,
+                mined_height: expiry,
+            }];
+        }
+        st.wallet_mut()
+            .db_mut()
+            .apply_transparent_ledger_commit(last)
+            .unwrap();
+        let settled = if mined {
+            (u32::from(expiry).into(), false)
+        } else {
+            (0, true)
+        };
+        assert_eq!(shown(&st), settled, "mined {mined}, upgraded {upgraded}");
+
+        unsettle_with(&mut st, account, 0x62);
+        assert_eq!(shown(&st), settled, "further addresses do not reopen it");
+        if !mined {
+            let conn = st.wallet().conn();
+            conn.execute("DELETE FROM tpir_active_accounts", [])
+                .unwrap();
+            assert_eq!(
+                shown(&st),
+                PENDING,
+                "a candidate ledger records no spend in history"
+            );
+        }
+    }
+}

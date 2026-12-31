@@ -213,6 +213,35 @@ void main() {
 
     expect(sub.read(), isNull);
   });
+
+  test('locked shielded notes report as reserved on their funding source', () async {
+    final c = container(
+      state(entries: const []).copyWith(
+        spendableBalance: BigInt.zero,
+        ironwoodBalance: BigInt.zero,
+        orchardLockedBalance: _zec,
+        ironwoodLockedBalance: _zec * BigInt.two,
+        hasQuantumSafeBalanceData: true,
+        quantumSafeBalance: _zec,
+      ),
+    );
+    await c.read(syncProvider.future);
+    final shielded = c.read(waitForFunding(_account, SendFunding.shielded))!;
+    final ironwood = c.read(waitForFunding(_account, SendFunding.ironwood))!;
+    final vault = c.read(waitForFunding(_account, SendFunding.vault))!;
+
+    expect(shielded.reserved, _zec * BigInt.from(3));
+    expect(shielded.hasWait, isTrue);
+    expect(shielded.wait, isNull);
+    expect(shielded.total, _zec * BigInt.from(3));
+
+    expect(ironwood.reserved, _zec * BigInt.two);
+    expect(ironwood.hasWait, isTrue);
+    expect(ironwood.total, _zec * BigInt.two);
+
+    expect(vault.reserved, BigInt.zero);
+    expect(vault.hasWait, isFalse);
+  });
 }
 
 class _SyncNotifier extends SyncNotifier {

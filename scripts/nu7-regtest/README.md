@@ -34,7 +34,8 @@ scripts/nu7-regtest/down.sh
 - Zebra regtest reports a meaningless `estimatedheight`, so the app's stalled
   endpoint checks treat a custom endpoint on this chain as stalled.
 
-Run the Rust scenario with `scripts/nu7-regtest/run-rust-test.sh`.
+Run the Rust scenarios with `scripts/nu7-regtest/run-rust-test.sh`, or one by
+name.
 
 The iOS full regtest suite runs both mobile migration scenarios on a booted
 simulator. Set `SIMULATOR_UDID` to select a specific simulator.

@@ -12,6 +12,8 @@ typedef _Waiting = ({
   BigInt availableNow,
   BigInt ironwood,
   BigInt? vault,
+  BigInt orchardLocked,
+  BigInt ironwoodLocked,
   bool migrating,
   PendingSpendable pending,
   int scannedHeight,
@@ -37,6 +39,8 @@ final _waitingProvider = Provider.autoDispose.family<_Waiting?, String?>((
         availableNow: sync.spendableBalance,
         ironwood: sync.ironwoodBalance,
         vault: sync.hasQuantumSafeBalanceData ? sync.quantumSafeBalance : null,
+        orchardLocked: sync.orchardLockedBalance,
+        ironwoodLocked: sync.ironwoodLockedBalance,
         pending: sync.pendingSpendable,
         scannedHeight: sync.scannedHeight,
       );
@@ -50,6 +54,8 @@ final _waitingProvider = Provider.autoDispose.family<_Waiting?, String?>((
         migration.accountUuid == accountUuid,
     ironwood: sync.ironwood,
     vault: sync.vault,
+    orchardLocked: sync.orchardLocked,
+    ironwoodLocked: sync.ironwoodLocked,
     availableNow: sync.availableNow,
     pending: sync.pending,
     scannedHeight: sync.scannedHeight,
@@ -82,6 +88,11 @@ final _fundingWaitProvider = Provider.autoDispose
         SendFunding.vault => waiting.vault,
       };
       if (available == null) return null;
+      final reserved = switch (funding) {
+        SendFunding.shielded => waiting.orchardLocked + waiting.ironwoodLocked,
+        SendFunding.ironwood => waiting.ironwoodLocked,
+        SendFunding.vault => BigInt.zero,
+      };
       return spendableWaitOf(
         availableNow: available,
         pending: waiting.pending.wherePool(
@@ -91,6 +102,7 @@ final _fundingWaitProvider = Provider.autoDispose
             SendFunding.vault => pool == 'quantum_safe',
           },
         ),
+        reserved: reserved,
         scannedHeight: waiting.scannedHeight,
         spacing: waiting.spacing,
       );

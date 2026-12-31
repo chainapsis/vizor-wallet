@@ -503,8 +503,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NextStepView dco_decode_box_autoadd_next_step_view(dynamic raw);
 
   @protected
-  OrchardMigrationImmediatePlan
-  dco_decode_box_autoadd_orchard_migration_immediate_plan(dynamic raw);
+  Nu9PreparationQuote dco_decode_box_autoadd_nu_9_preparation_quote(
+    dynamic raw,
+  );
 
   @protected
   OrchardMigrationPrivatePlan
@@ -609,6 +610,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VaultAccountExport dco_decode_box_autoadd_vault_account_export(dynamic raw);
+
+  @protected
+  VaultAccountMatch dco_decode_box_autoadd_vault_account_match(dynamic raw);
 
   @protected
   VaultHomeBalance dco_decode_box_autoadd_vault_home_balance(dynamic raw);
@@ -1204,6 +1208,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NoteConsolidationStatus dco_decode_note_consolidation_status(dynamic raw);
 
   @protected
+  Nu9PreparationQuote dco_decode_nu_9_preparation_quote(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -1311,8 +1318,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NextStepView? dco_decode_opt_box_autoadd_next_step_view(dynamic raw);
 
   @protected
-  OrchardMigrationImmediatePlan?
-  dco_decode_opt_box_autoadd_orchard_migration_immediate_plan(dynamic raw);
+  Nu9PreparationQuote? dco_decode_opt_box_autoadd_nu_9_preparation_quote(
+    dynamic raw,
+  );
 
   @protected
   OrchardMigrationPrivatePlan?
@@ -1416,12 +1424,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  VaultAccountMatch? dco_decode_opt_box_autoadd_vault_account_match(
+    dynamic raw,
+  );
+
+  @protected
   VaultHomeBalance? dco_decode_opt_box_autoadd_vault_home_balance(dynamic raw);
 
   @protected
   VoteCommitStageKind? dco_decode_opt_box_autoadd_vote_commit_stage_kind(
     dynamic raw,
   );
+
+  @protected
+  List<String>? dco_decode_opt_list_String(dynamic raw);
 
   @protected
   List<MigrationPreparationTransactionStatus>?
@@ -1432,11 +1448,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
-
-  @protected
-  OrchardMigrationImmediatePlan dco_decode_orchard_migration_immediate_plan(
-    dynamic raw,
-  );
 
   @protected
   OrchardMigrationPrivatePlan dco_decode_orchard_migration_private_plan(
@@ -1733,6 +1744,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VaultAccountExport dco_decode_vault_account_export(dynamic raw);
+
+  @protected
+  VaultAccountMatch dco_decode_vault_account_match(dynamic raw);
 
   @protected
   VaultAccountScanResult dco_decode_vault_account_scan_result(dynamic raw);
@@ -2360,8 +2374,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  OrchardMigrationImmediatePlan
-  sse_decode_box_autoadd_orchard_migration_immediate_plan(
+  Nu9PreparationQuote sse_decode_box_autoadd_nu_9_preparation_quote(
     SseDeserializer deserializer,
   );
 
@@ -2494,6 +2507,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VaultAccountExport sse_decode_box_autoadd_vault_account_export(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultAccountMatch sse_decode_box_autoadd_vault_account_match(
     SseDeserializer deserializer,
   );
 
@@ -3261,6 +3279,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  Nu9PreparationQuote sse_decode_nu_9_preparation_quote(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
@@ -3392,8 +3415,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  OrchardMigrationImmediatePlan?
-  sse_decode_opt_box_autoadd_orchard_migration_immediate_plan(
+  Nu9PreparationQuote? sse_decode_opt_box_autoadd_nu_9_preparation_quote(
     SseDeserializer deserializer,
   );
 
@@ -3525,6 +3547,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  VaultAccountMatch? sse_decode_opt_box_autoadd_vault_account_match(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   VaultHomeBalance? sse_decode_opt_box_autoadd_vault_home_balance(
     SseDeserializer deserializer,
   );
@@ -3533,6 +3560,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   VoteCommitStageKind? sse_decode_opt_box_autoadd_vote_commit_stage_kind(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
 
   @protected
   List<MigrationPreparationTransactionStatus>?
@@ -3547,11 +3577,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
-
-  @protected
-  OrchardMigrationImmediatePlan sse_decode_orchard_migration_immediate_plan(
-    SseDeserializer deserializer,
-  );
 
   @protected
   OrchardMigrationPrivatePlan sse_decode_orchard_migration_private_plan(
@@ -3930,6 +3955,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VaultAccountExport sse_decode_vault_account_export(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultAccountMatch sse_decode_vault_account_match(
     SseDeserializer deserializer,
   );
 
@@ -4717,8 +4747,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_orchard_migration_immediate_plan(
-    OrchardMigrationImmediatePlan self,
+  void sse_encode_box_autoadd_nu_9_preparation_quote(
+    Nu9PreparationQuote self,
     SseSerializer serializer,
   );
 
@@ -4872,6 +4902,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_vault_account_export(
     VaultAccountExport self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_vault_account_match(
+    VaultAccountMatch self,
     SseSerializer serializer,
   );
 
@@ -5824,6 +5860,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_nu_9_preparation_quote(
+    Nu9PreparationQuote self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
@@ -5968,8 +6010,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_orchard_migration_immediate_plan(
-    OrchardMigrationImmediatePlan? self,
+  void sse_encode_opt_box_autoadd_nu_9_preparation_quote(
+    Nu9PreparationQuote? self,
     SseSerializer serializer,
   );
 
@@ -6115,6 +6157,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_vault_account_match(
+    VaultAccountMatch? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_vault_home_balance(
     VaultHomeBalance? self,
     SseSerializer serializer,
@@ -6125,6 +6173,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     VoteCommitStageKind? self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_list_migration_preparation_transaction_status(
@@ -6141,12 +6192,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_list_prim_u_8_strict(
     Uint8List? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_orchard_migration_immediate_plan(
-    OrchardMigrationImmediatePlan self,
     SseSerializer serializer,
   );
 
@@ -6618,6 +6663,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_vault_account_export(
     VaultAccountExport self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_vault_account_match(
+    VaultAccountMatch self,
     SseSerializer serializer,
   );
 

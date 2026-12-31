@@ -527,6 +527,133 @@ fn builds_without_quantum_safe_ignore_the_account_qr_keys() {
     );
 }
 
+#[test]
+fn vault_preflight_matches_imported_software_only_at_the_same_account_index() {
+    use crate::api::vault::find_existing_vault_account;
+    use crate::wallet::keys;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wallet.sqlite");
+    let path = path.to_str().unwrap();
+    let qr = super::synthetic_account_qr(NetworkId::Testnet, true);
+    let lookup = || find_existing_vault_account(path.into(), "test".into(), qr.clone());
+    assert!(lookup().is_err());
+    let network = WalletNetwork::Test;
+    let seed = keys::mnemonic_to_seed(&keys::mnemonic_from_entropy(&[0; 32]).unwrap()).unwrap();
+    let other = keys::mnemonic_to_seed(&keys::mnemonic_from_entropy(&[1; 32]).unwrap()).unwrap();
+    let height = Some(3_500_001);
+    keys::init_db_and_create_account(path, network, &other, height, "First").unwrap();
+    keys::add_account_at_index(path, network, "Index one", &seed, height, 1).unwrap();
+    assert!(lookup().unwrap().is_none());
+    let (uuid, _) = keys::add_account(path, network, "Index zero", &seed, height).unwrap();
+    let found = lookup().unwrap().unwrap();
+    assert_eq!(found.account_uuid, uuid);
+    assert_eq!(found.hardware_signer_kind, None);
+}
+
+#[test]
+fn vault_preflight_reports_the_stored_signer_for_both_qr_types() {
+    use crate::api::vault as api;
+    use crate::wallet::keys::{self, HardwareSignerKind};
+    use zcash_address::unified::{Container, Encoding, Fvk, Ufvk};
+
+    // Same public zero-entropy fixture as synthetic_account_qr.
+    let seed = keys::mnemonic_to_seed(&keys::mnemonic_from_entropy(&[0; 32]).unwrap()).unwrap();
+    let other = keys::mnemonic_to_seed(&keys::mnemonic_from_entropy(&[1; 32]).unwrap()).unwrap();
+    let height = 3_500_001;
+    for (network, name, id) in [
+        (WalletNetwork::Main, "main", NetworkId::Mainnet),
+        (WalletNetwork::Test, "test", NetworkId::Testnet),
+    ] {
+        let plain = super::synthetic_account_qr(id, false);
+        let with_keys = super::synthetic_account_qr(id, true);
+        let account = AccountExport::decode(&plain).unwrap();
+        // Legacy device exports omit Sapling but match the same receiving keys.
+        let (net, _, full) = Ufvk::decode(account.ufvk()).unwrap();
+        let hardware = keys::test_legacy_ufvk(
+            full.items()
+                .into_iter()
+                .filter(|item| !matches!(item, Fvk::Sapling(_)))
+                .collect(),
+        )
+        .unwrap()
+        .encode(&net);
+
+        for signer in [
+            None,
+            Some(HardwareSignerKind::Keystone),
+            Some(HardwareSignerKind::Ledger),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("wallet.sqlite");
+            let path = path.to_str().unwrap();
+            let lookup = |qr: &[u8]| {
+                api::find_existing_vault_account(path.into(), name.into(), qr.to_vec()).unwrap()
+            };
+            let import = || {
+                api::import_vault_account(
+                    path.into(),
+                    name.into(),
+                    "Vault".into(),
+                    with_keys.clone(),
+                    height,
+                )
+            };
+            let uuid = if let Some(kind) = signer {
+                keys::import_hardware_account(
+                    path,
+                    network,
+                    "Device",
+                    &hardware,
+                    account.seed_fingerprint(),
+                    0,
+                    Some(height),
+                    kind,
+                )
+                .unwrap()
+                .0
+            } else {
+                keys::init_db_and_create_account(path, network, &seed, Some(height), "Software")
+                    .unwrap()
+                    .0
+            };
+            keys::add_account(path, network, "Other", &other, Some(height)).unwrap();
+            for qr in [&plain, &with_keys] {
+                let found = lookup(qr).unwrap();
+                assert_eq!(found.account_uuid, uuid);
+                assert_eq!(
+                    found.hardware_signer_kind.as_deref(),
+                    signer.map(|kind| kind.as_str())
+                );
+            }
+            // Neither a direct key update nor a racing import may reclassify the account.
+            assert!(api::add_vault_account_quantum_safe_keys(
+                uuid.clone(),
+                path.into(),
+                name.into(),
+                with_keys.clone()
+            )
+            .is_err());
+            assert_eq!(
+                import().err().as_deref(),
+                Some("This account is already in Vizor.")
+            );
+            assert_eq!(
+                lookup(&with_keys).unwrap().hardware_signer_kind.as_deref(),
+                signer.map(|kind| kind.as_str())
+            );
+
+            keys::delete_account(path, network, &uuid).unwrap();
+            assert!(lookup(&with_keys).is_none());
+            let new_uuid = import().unwrap().account_uuid;
+            let found = lookup(&plain).unwrap();
+            assert_ne!(new_uuid, uuid);
+            assert_eq!(found.account_uuid, new_uuid);
+            assert_eq!(found.hardware_signer_kind.as_deref(), Some("vault"));
+        }
+    }
+}
+
 #[cfg(feature = "bonsai-regtest")]
 #[test]
 fn upgrade_is_bound_to_the_selected_vault_and_never_replaces_keys() {

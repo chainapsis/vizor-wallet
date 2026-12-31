@@ -16,25 +16,26 @@ import '../src/features/send/services/send_flow.dart';
 import '../src/rust/api/pool_migration.dart' as rust_pool;
 import 'screen_use_cases.dart' show buildHomeCaptureScope;
 
-const _crossing = PoolCrossing.saplingToIronwood;
+const _sapling = PoolCrossing.saplingToIronwood;
 const _mobile = kAppFormFactor == AppFormFactor.mobile;
 
 /// 3.067 ZEC, in one transaction or three.
-PoolMigrationPlan _plan(int batches) => PoolMigrationPlan(
-  crossing: _crossing,
-  accountUuid: 'preview-account-1',
-  batches: [
-    for (final zatoshi
-        in batches == 1
-            ? const [306700000]
-            : const [250000000, 51200000, 5500000])
-      rust_pool.PoolMigrationBatch(
-        inputZatoshi: BigInt.from(zatoshi),
-        feeZatoshi: BigInt.from(6000),
-        noteCount: 4,
-      ),
-  ],
-);
+PoolMigrationPlan _plan(int batches, [PoolCrossing crossing = _sapling]) =>
+    PoolMigrationPlan(
+      crossing: crossing,
+      accountUuid: 'preview-account-1',
+      batches: [
+        for (final zatoshi
+            in batches == 1
+                ? const [306700000]
+                : const [250000000, 51200000, 5500000])
+          rust_pool.PoolMigrationBatch(
+            inputZatoshi: BigInt.from(zatoshi),
+            feeZatoshi: BigInt.from(6000),
+            noteCount: 4,
+          ),
+      ],
+    );
 
 Widget buildPoolMigrationHomeUseCase(BuildContext context) => _scope();
 
@@ -55,8 +56,8 @@ Widget buildPoolMigrationHomeBlockedUseCase(BuildContext context) =>
 
 Widget buildPoolMigrationIntroUseCase(BuildContext context) => _scope(
   screen: _mobile
-      ? const MobilePoolMigrationIntroScreen(crossing: _crossing)
-      : const PoolMigrationIntroScreen(crossing: _crossing),
+      ? const MobilePoolMigrationIntroScreen(crossing: _sapling)
+      : const PoolMigrationIntroScreen(crossing: _sapling),
 );
 
 Widget buildPoolMigrationReviewUseCase(BuildContext context) =>
@@ -65,6 +66,9 @@ Widget buildPoolMigrationReviewUseCase(BuildContext context) =>
 /// One that takes three transactions.
 Widget buildPoolMigrationReviewManyUseCase(BuildContext context) =>
     _review(null);
+
+Widget buildOrchardMigrationReviewUseCase(BuildContext context) =>
+    _review(null, crossing: PoolCrossing.orchardToIronwood, batches: 1);
 
 Widget buildPoolMigrationMovingUseCase(BuildContext context) =>
     _review(const [SendBroadcastPhase.succeeded]);
@@ -78,7 +82,7 @@ Widget buildPoolMigrationQueuedUseCase(BuildContext context) =>
 Widget buildPoolMigrationPausedUseCase(BuildContext context) => _review(
   const [SendBroadcastPhase.pendingBroadcast],
   batches: 1,
-  frozenPool: _crossing.sourcePool,
+  frozenPool: _sapling.sourcePool,
 );
 
 Widget buildPoolMigrationFailedUseCase(BuildContext context) =>
@@ -88,6 +92,7 @@ Widget buildPoolMigrationFailedUseCase(BuildContext context) =>
 /// [outcomes] say; one past the end never finishes.
 Widget _review(
   List<SendBroadcastPhase>? outcomes, {
+  PoolCrossing crossing = _sapling,
   int batches = 3,
   String? frozenPool,
 }) {
@@ -96,6 +101,8 @@ Widget _review(
     required WidgetRef ref,
     required AppLocalizations l10n,
     required SendReviewArgs args,
+    KeystoneBroadcastArgs? keystone,
+    LedgerBroadcastArgs? ledger,
     required Future<bool> Function() confirmSaplingParamsDownload,
     Future<bool> Function()? shouldAbort,
   }) async {
@@ -112,11 +119,12 @@ Widget _review(
 
   final screen = _mobile
       ? MobilePoolMigrationReviewScreen(
-          crossing: _crossing,
+          crossing: crossing,
           broadcast: broadcast,
         )
-      : PoolMigrationReviewScreen(crossing: _crossing, broadcast: broadcast);
+      : PoolMigrationReviewScreen(crossing: crossing, broadcast: broadcast);
   return _scope(
+    crossing: crossing,
     batches: batches,
     screen: outcomes == null ? screen : _Approve(child: screen),
   );
@@ -163,6 +171,7 @@ class _ApproveState extends State<_Approve> {
 }
 
 Widget _scope({
+  PoolCrossing crossing = _sapling,
   int batches = 1,
   bool paused = false,
   bool blocked = false,
@@ -174,17 +183,17 @@ Widget _scope({
   leavesOrchard: leavesOrchard,
   saplingOnly: saplingOnly ? _plan(batches).inputZatoshi : null,
   overrides: [
-    poolMigrationOfferProvider(_crossing).overrideWithValue(
+    poolMigrationOfferProvider(_sapling).overrideWithValue(
       blocked ? null : PoolMigrationOffer.of(_plan(batches), paused: paused),
     ),
     unmovablePoolBalanceProvider(
-      _crossing,
+      _sapling,
     ).overrideWithValue(blocked ? BigInt.from(306700000) : null),
     poolMigrationReviewPlanProvider(
-      _crossing,
-    ).overrideWith((_) async => _plan(batches)),
+      crossing,
+    ).overrideWith((_) async => _plan(batches, crossing)),
     poolMigrationServiceProvider.overrideWithValue(const _PreviewService()),
-    poolPauseProvider(_crossing).overrideWith(() => _PreviewPause(_crossing)),
+    poolPauseProvider(crossing).overrideWith(() => _PreviewPause(crossing)),
   ],
 );
 

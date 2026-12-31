@@ -1419,6 +1419,110 @@ void main() {
     expect(find.text(truncatedTxid(_txid)), findsNothing);
   });
 
+  for (final terminal in [false, true]) {
+    testWidgets(
+      'Ledger receipt after endpoint or terminal error, terminal=$terminal',
+      (tester) async {
+        final args = _reviewArgs();
+        final operationService = _FakeLedgerSignedOperationService()
+          ..readFailures = 1
+          ..broadcastError = terminal
+              ? const ApiWalletError(
+                  code: ApiWalletErrorCode.ledgerOperationTerminal,
+                  message: 'terminal refusal',
+                )
+              : StateError('No healthy automatic endpoint is available.');
+        await _setDesktopViewport(tester);
+        await tester.pumpWidget(
+          _harness(
+            args,
+            ledger: LedgerBroadcastArgs(
+              reviewArgs: args,
+              operationId: 'send:test-account:test-send-flow',
+            ),
+            isHardware: true,
+            ledgerOperationService: operationService,
+          ),
+        );
+        await tester.pump();
+        await _flushBroadcast(tester);
+        expect(
+          find.text(terminal ? 'Send failed' : 'In progress'),
+          findsOneWidget,
+        );
+        expect(operationService.reads, terminal ? 0 : 2);
+        expect(operationService.broadcasts, hasLength(1));
+        expect(rustApi.retainCalls, terminal ? isEmpty : isNotEmpty);
+        expect(rustApi.discardCalls, terminal ? isNotEmpty : isEmpty);
+        expect(
+          find.text(truncatedTxid(_txid)),
+          terminal ? findsNothing : findsOneWidget,
+        );
+      },
+    );
+  }
+
+  for (final withIds in [true, false]) {
+    testWidgets(
+      'Ledger queued TEX waits for the recipient after outbox failure, checkpoint IDs=$withIds',
+      (tester) async {
+        final args = _reviewArgs(address: _texAddress, addressType: 'tex');
+        final operationService = _FakeLedgerSignedOperationService()
+          ..readFailures = 1
+          ..broadcastTxid = '$_txid,$_secondTxid'
+          ..broadcastError = const ApiWalletError(
+            code: ApiWalletErrorCode.retryAfterRecovery,
+            message: 'forced storage failure',
+          );
+
+        await _setDesktopViewport(tester);
+        await tester.pumpWidget(
+          _harness(
+            args,
+            ledger: LedgerBroadcastArgs(
+              reviewArgs: args,
+              checkpointTxids: withIds ? '$_txid,$_secondTxid' : null,
+              operationId: 'send:test-account:test-send-flow',
+            ),
+            isHardware: true,
+            ledgerOperationService: operationService,
+          ),
+        );
+        await tester.pump();
+        await _flushBroadcast(tester);
+
+        expect(operationService.reads, withIds ? 0 : 2);
+        expect(operationService.broadcasts, hasLength(1));
+        expect(find.text('In progress'), findsOneWidget);
+        expect(find.text('Send failed'), findsNothing);
+        expect(rustApi.retainCalls, [(BigInt.one, 'test-send-flow')]);
+        expect(rustApi.discardCalls, isEmpty);
+        expect(find.text(truncatedTxid(_txid)), findsOneWidget);
+        expect(find.text(truncatedTxid(_secondTxid)), findsNothing);
+        expect(find.textContaining('Do not send again'), findsOneWidget);
+
+        final evidence = ProviderScope.containerOf(
+          tester.element(find.byType(MaterialApp)),
+          listen: false,
+        ).read(pendingActivityEvidenceProvider.notifier);
+        evidence.observe(accountUuid: args.proposalAccountUuid, txids: [_txid]);
+        await tester.pump();
+        await tester.pump();
+        expect(find.textContaining('Do not send again'), findsOneWidget);
+
+        evidence.observe(
+          accountUuid: args.proposalAccountUuid,
+          txids: [_secondTxid],
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Sent successfully'), findsOneWidget);
+        expect(find.text(truncatedTxid(_secondTxid)), findsOneWidget);
+        expect(find.textContaining('Do not send again'), findsNothing);
+      },
+    );
+  }
+
   testWidgets('Ledger TEX partial status keeps the first transaction visible', (
     tester,
   ) async {
@@ -2118,19 +2222,35 @@ class _FakeLedgerSignedOperationService
   String broadcastStatus = 'broadcasted';
   String? broadcastMessage;
   String broadcastTxid = _txid;
+  Object? broadcastError;
 
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
     required List<int> pcztWithProofsBytes,
     required List<int> pcztWithSignaturesBytes,
     String? externalRef,
-  }) async {}
+  }) async => null;
+
+  int readFailures = 0;
+  int reads = 0;
 
   @override
-  Future<List<LedgerSignedOperationMetadata>> list() async => const [];
+  Future<List<LedgerSignedOperationMetadata>> list() async {
+    reads++;
+    if (reads <= readFailures) throw StateError('Outbox unavailable');
+    return [
+      LedgerSignedOperationMetadata(
+        operationId: 'send:test-account:test-send-flow',
+        accountUuid: 'test-account',
+        kind: LedgerSignedOperationKind.send,
+        state: 'signed_pending_broadcast',
+        txid: broadcastTxid,
+      ),
+    ];
+  }
 
   @override
   Future<LedgerSignedOperationBroadcastResult> broadcast({
@@ -2139,6 +2259,7 @@ class _FakeLedgerSignedOperationService
     String? outputParamsPath,
   }) async {
     broadcasts.add(operationId);
+    if (broadcastError case final error?) throw error;
     return LedgerSignedOperationBroadcastResult(
       operationId: operationId,
       txid: broadcastTxid,

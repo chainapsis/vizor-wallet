@@ -191,7 +191,7 @@ class _Operations implements LedgerSignedOperationService {
   }) => throw UnimplementedError();
 
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
