@@ -16,7 +16,7 @@ use std::{
         atomic::{AtomicBool, AtomicU8, Ordering},
         Mutex as SyncMutex, PoisonError,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use http::Method;
@@ -25,6 +25,7 @@ use zakura_pir_client::discovery::{Client, Error, Transport};
 use zcash_client_backend::{
     data_api::{
         chain::{self, error::Error as ChainError, scan_cached_blocks},
+        enhance_pir::EnhancementContext,
         DiscoveryStore, WalletRead, RESTORE_SCAN_MARGIN,
     },
     pq_shielded::hybrid_ironwood::{
@@ -126,6 +127,9 @@ const IDLE: Duration = Duration::from_secs(20);
 const REQUEST: Duration = Duration::from_secs(60);
 /// How long the sync waits for a whole search. The next one goes on where it stopped.
 const SEARCH: Duration = Duration::from_secs(90);
+/// The same for a comparison, which nothing depends on, and the pause after one that failed.
+const COMPARISON: Duration = Duration::from_secs(15);
+const PAUSE: Duration = Duration::from_secs(600);
 
 /// Requests on the route that the user chose. Dropping the search cancels them.
 struct Routed(RoutedTransport<'static, fn() -> bool>);
@@ -156,8 +160,17 @@ struct Lookups<T> {
     wallet: String,
     server: String,
     client: Client<T>,
-    /// The first block that was not compared with a full scan yet.
-    compared: Option<BlockHeight>,
+    /// Up to where these accounts were compared with a full scan, without a difference.
+    compared: Option<Compared>,
+    /// When the last comparison failed.
+    comparison_failed: Option<Instant>,
+}
+
+/// The accounts that a comparison covered, and the first block that it did not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Compared {
+    accounts: BTreeSet<AccountUuid>,
+    next: BlockHeight,
 }
 
 static LOOKUPS: Mutex<Option<Lookups<Routed>>> = Mutex::const_new(None);
@@ -182,6 +195,7 @@ impl Lookups<Routed> {
             server,
             client,
             compared: None,
+            comparison_failed: None,
         })
     }
 }
@@ -232,6 +246,7 @@ impl Search {
         let network = hybrid_ironwood::Network::TESTNET;
         let Some(mut session) = DiscoverySession::resume(&*db, network).map_err(wallet_error)?
         else {
+            report(State::Pending);
             return Ok(None);
         };
         let first = session.first();
@@ -303,7 +318,15 @@ impl Search {
                 }
                 Err(error) => {
                     REFUSED.store(true, Ordering::SeqCst);
-                    failed(&error);
+                    if let ChainError::BlockSource(SupplementalPayloadError::WrongChain {
+                        ..
+                    }) = error
+                    {
+                        // A reorg since the server answered. The next sync asks again.
+                        report(State::Pending);
+                    } else {
+                        failed(&error);
+                    }
                 }
             }
         }
@@ -315,7 +338,8 @@ impl Search {
 const RECENT: u32 = 100;
 
 /// Compares what the server knows with a wallet that just finished a full scan. It changes nothing
-/// in the wallet, and a failure only shows in [`state`].
+/// in the wallet, and a failure only shows in [`state`]. The next sync has to wait for it, so it is
+/// short, and pauses after a failure.
 pub(super) async fn compare(
     db: &WalletDatabase,
     network: WalletNetwork,
@@ -326,20 +350,22 @@ pub(super) async fn compare(
     let result = match Lookups::open(lookups.take(), wallet) {
         Ok(open) => {
             let open = lookups.insert(open);
-            let work = compare_with(&mut open.client, db, network, wallet, open.compared);
-            match unless_exiting(should_exit, tokio::time::timeout(SEARCH, work)).await {
-                Some(Ok(result)) => result.map(|compared| {
-                    if let Some((last, differences)) = compared {
-                        open.compared = Some(last + 1);
-                        report(match differences {
-                            0 => State::SearchedTo(last),
-                            n => State::Differs(last, n),
-                        });
-                    }
-                }),
-                Some(Err(_)) => Err("the comparison took too long".into()),
-                None => Ok(()),
+            if open
+                .comparison_failed
+                .is_some_and(|at| at.elapsed() < PAUSE)
+            {
+                report(State::Failed);
+                return;
             }
+            let work = compare_with(&mut open.client, db, network, wallet, &mut open.compared);
+            let result =
+                match unless_exiting(should_exit, tokio::time::timeout(COMPARISON, work)).await {
+                    Some(Ok(result)) => result.map(report),
+                    Some(Err(_)) => Err("the comparison took too long".into()),
+                    None => Ok(()),
+                };
+            open.comparison_failed = result.is_err().then(Instant::now);
+            result
         }
         Err(error) => Err(error),
     };
@@ -348,15 +374,15 @@ pub(super) async fn compare(
     }
 }
 
-/// The last block that was compared and the number of differences, or nothing if the server has no
-/// block to compare.
+/// What the comparison came to. It is pending if the server has no block to compare. `compared` only
+/// moves on without a difference, so the next comparison finds the same difference again.
 async fn compare_with<T: Transport>(
     client: &mut Client<T>,
     db: &WalletDatabase,
     network: WalletNetwork,
     wallet: &str,
-    compared: Option<BlockHeight>,
-) -> Result<Option<(BlockHeight, u32)>, String>
+    compared: &mut Option<Compared>,
+) -> Result<State, String>
 where
     Error<T::Error>: std::fmt::Display,
 {
@@ -366,13 +392,21 @@ where
         db.get_wallet_birthday().map_err(text)?,
         network.activation_height(NetworkUpgrade::Nu9),
     ) else {
-        return Ok(None);
+        return Ok(State::Pending);
     };
-    let start = birthday.max(activation);
-    let first = compared.map_or(start, |next| next.min(tip - RECENT).max(start));
-
     let issued = db.hybrid_address_counts().map_err(text)?;
     let keys = db.get_switched_ironwood_keys().map_err(text)?;
+    let ids: BTreeSet<_> = keys.iter().map(|(account, _)| *account).collect();
+    if ids.is_empty() {
+        return Ok(State::Pending);
+    }
+    // An account that was added since can have payments in blocks that were compared without it.
+    let start = birthday.max(activation);
+    let first = compared
+        .as_ref()
+        .filter(|compared| compared.accounts == ids)
+        .map_or(start, |compared| compared.next.min(tip - RECENT).max(start));
+
     let accounts = keys.into_iter().map(|(account, key)| {
         let issued = issued.get(&account).copied().unwrap_or_default();
         (account, key, issued)
@@ -386,7 +420,7 @@ where
     let found = found.map_err(|e| e.to_string())?;
     let (last, hash) = found.last;
     if last < first || db.get_block_hash(last).map_err(text)? != Some(hash) {
-        return Ok(None);
+        return Ok(State::Pending);
     }
 
     // The payments that the scan found and the server should have, since they have a tag that the
@@ -434,25 +468,36 @@ where
             "sync: to block {last}, the lookup server lacks {missing} payment(s) that the scan \
              found, and has {unknown} that the scan did not find"
         );
+        return Ok(State::Differs(last, unknown + missing));
     }
-    Ok(Some((last, unknown + missing)))
+    *compared = Some(Compared {
+        accounts: ids,
+        next: last + 1,
+    });
+    Ok(State::SearchedTo(last))
 }
 
-/// Notes the height at which a wallet was restored, once it learns the tip and before it scans.
+/// Notes for each new account whether it was restored, once the wallet learns the tip and before it
+/// scans. This is decided once: an account keeps the first answer.
 ///
-/// Its seed may have been in use before. A search by tag does not show all of that, so in PIR mode
-/// the wallet library then lets it send only after a full scan to this height and a bit further.
-/// A wallet that is new, or that already scanned, is left alone.
-pub(super) fn note_restore(wallet: &str, tip: BlockHeight) -> Result<(), SyncError> {
+/// The seed of a restored account may have been in use before. A search by tag does not show all of
+/// that, so in PIR mode the wallet library then lets it send only after a full scan to this height
+/// and a bit further. Height 0 stands for an account that is new, which has nothing to scan first.
+pub(super) fn note_restore(
+    network: WalletNetwork,
+    wallet: &str,
+    tip: BlockHeight,
+) -> Result<(), SyncError> {
+    // Also before the activation, or an account from then would look restored later.
+    if network != WalletNetwork::Test || network.activation_height(NetworkUpgrade::Nu9).is_none() {
+        return Ok(());
+    }
     with_wallet_db_write_lock("sync_engine.note_restore", || {
         let conn = open_conn(wallet).map_err(SyncError::db)?;
         conn.execute(
-            "UPDATE accounts SET recover_until_height = ?1
-             WHERE recover_until_height IS NULL AND birthday_height + ?2 < ?1
-             AND NOT EXISTS (SELECT 1 FROM hybrid_scanned_blocks s
-                             WHERE s.height >= accounts.birthday_height)
-             AND NOT EXISTS (SELECT 1 FROM hybrid_discovered_blocks d
-                             WHERE d.height >= accounts.birthday_height)",
+            "UPDATE accounts SET recover_until_height =
+                 CASE WHEN birthday_height + ?2 < ?1 THEN ?1 ELSE 0 END
+             WHERE recover_until_height IS NULL",
             [u32::from(tip) + 1, RESTORE_SCAN_MARGIN],
         )
         .map_err(|e| SyncError::db(format!("Note the height of a restore: {e}")))?;
@@ -460,16 +505,31 @@ pub(super) fn note_restore(wallet: &str, tip: BlockHeight) -> Result<(), SyncErr
     })
 }
 
-/// Whether a transaction spends a note of the wallet.
-pub(super) fn spends_own_note(wallet: &str, txid: TxId) -> Result<bool, SyncError> {
+/// Whether asking a server for this transaction by its ID would show that a payment which a private
+/// search found belongs to the wallet. `context` is what the wallet has of it.
+///
+/// A transaction that is not mined, for example after a reorg, no longer has the block data that
+/// tells a found payment from others, so this holds back all of those. What the wallet sent itself
+/// is not held back, since a restored wallet must read it.
+pub(super) fn withholds_lookup(
+    mode: Mode,
+    wallet: &str,
+    txid: TxId,
+    context: &EnhancementContext,
+) -> Result<bool, SyncError> {
+    if mode.scans() || (context.compact.is_none() && context.mined.is_some()) {
+        return Ok(false);
+    }
     let conn = open_conn(wallet).map_err(SyncError::db)?;
-    conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM ironwood_received_note_spends s
-            JOIN transactions t ON t.id_tx = s.transaction_id WHERE t.txid = ?1)",
-        [txid.as_ref()],
-        |row| row.get(0),
-    )
-    .map_err(|e| SyncError::db(format!("Read what a payment spends: {e}")))
+    let spends_own_note: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM ironwood_received_note_spends s
+                JOIN transactions t ON t.id_tx = s.transaction_id WHERE t.txid = ?1)",
+            [txid.as_ref()],
+            |row| row.get(0),
+        )
+        .map_err(|e| SyncError::db(format!("Read what a payment spends: {e}")))?;
+    Ok(!spends_own_note)
 }
 
 #[cfg(test)]

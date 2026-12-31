@@ -311,7 +311,10 @@ the wallet gets those payloads is a choice of the user
   the server returned put in place, and count as searched. A search is never
   counted as a full scan.
 - **Both** scans in full, and after completion compares the result with the
-  server (`compare`). The comparison writes nothing to the wallet.
+  server (`compare`). The comparison writes nothing to the wallet. The next sync
+  waits for it, so it gets 15 s, and pauses for 10 minutes after a failure. A
+  difference is reported until it is gone, and blocks are compared again when the
+  wallet's accounts change.
 
 The rules in PIR mode:
 
@@ -320,14 +323,21 @@ The rules in PIR mode:
   stay unsearched, and a later sync searches them.
 - What the server returns is untrusted. If it does not fit the blocks, the batch
   is scanned without it and the next search asks for everything again.
-- One search takes at most 90 s of a sync, and the next one goes on where it
-  stopped. Requests follow the user's network route.
+- One search takes at most 90 s of a sync attempt, and the next one goes on where
+  it stopped. Requests follow the user's network route.
 - A received payment is not fetched by its transaction ID, which would show whose
-  it is. Its amount shows, and its memo stays pending.
+  it is. Its amount shows, and its memo stays pending. This also holds after a
+  reorg removed the payment from its block (`withholds_lookup`). After a change to
+  Scanning or Both, the wallet fetches the pending memos by transaction ID, as
+  these modes do for every payment.
 - A restored wallet may have sent payments that a search doesn't show, so it can
   send only after the blocks that it restored were scanned in full.
-  `note_restore` stores where they end, before the first scan.
-- A sync finishes in the mode in which it began.
+  `note_restore` decides once per account whether it was restored and stores where
+  its history ends, before the first scan.
+- A sync goes on downloading blocks in the mode in which it began. Lookups by
+  transaction ID follow a new mode at once.
+- Gift Card and payment link claims always scan in full. They use a wallet of
+  their own for a short time, and what they ask for is not specific to it.
 
 Debug builds can use another server with `VIZOR_DISCOVERY_PIR_URL`.
 

@@ -249,14 +249,50 @@ async fn a_comparison_changes_nothing_in_the_wallet() {
     scan(&mut Search { answer: None }, &mut wallet.db);
     let before = wallet.db.first_undiscovered_block().unwrap();
     let mut client = Server::client(Some(TIP - 2));
-    let compared = compare_with(&mut client, &wallet.db, NETWORK, &wallet.path, None).await;
-    assert_eq!(compared, Ok(Some(((TIP - 2).into(), 0))));
+    let mut compared = None;
+    let result = compare_with(
+        &mut client,
+        &wallet.db,
+        NETWORK,
+        &wallet.path,
+        &mut compared,
+    )
+    .await;
+    assert_eq!(result, Ok(State::SearchedTo((TIP - 2).into())));
     assert_eq!(wallet.db.first_undiscovered_block().unwrap(), before);
     assert_eq!(queued(&wallet.db), []);
     let mut down = Server::client(None);
-    let compared = compare_with(&mut down, &wallet.db, NETWORK, &wallet.path, None).await;
-    assert!(compared.is_err());
+    let before = compared.clone();
+    let result = compare_with(&mut down, &wallet.db, NETWORK, &wallet.path, &mut compared).await;
+    assert!(result.is_err());
+    assert_eq!(compared, before);
     assert_eq!(queued(&wallet.db), []);
+}
+
+#[tokio::test]
+async fn a_comparison_starts_over_for_other_accounts() {
+    let _turn = shared();
+    let mut wallet = wallet(NU9);
+    scan(&mut Search { answer: None }, &mut wallet.db);
+    // Another wallet at the same path was compared up to a block that this server does not have.
+    let next = BlockHeight::from(TIP + 1_000);
+    let mut compared = Some(Compared {
+        accounts: BTreeSet::new(),
+        next,
+    });
+    let mut client = Server::client(Some(TIP - 2));
+    let result = compare_with(
+        &mut client,
+        &wallet.db,
+        NETWORK,
+        &wallet.path,
+        &mut compared,
+    )
+    .await;
+    assert_eq!(result, Ok(State::SearchedTo((TIP - 2).into())));
+    let compared = compared.unwrap();
+    assert_eq!(compared.accounts.len(), 1);
+    assert_eq!(compared.next, (TIP - 1).into());
 }
 
 fn restored_at(path: &str) -> Option<u32> {
@@ -265,32 +301,77 @@ fn restored_at(path: &str) -> Option<u32> {
     conn.query_row(sql, [], |row| row.get(0)).unwrap()
 }
 
-#[tokio::test]
-async fn a_restored_wallet_remembers_where_its_history_ended() {
+#[test]
+fn a_restored_account_remembers_where_its_history_ended() {
     let _turn = shared();
     let restored = wallet(NU9 - 1_000);
-    note_restore(&restored.path, TIP.into()).unwrap();
+    note_restore(NETWORK, &restored.path, TIP.into()).unwrap();
     assert_eq!(restored_at(&restored.path), Some(TIP + 1));
     // Later blocks are not part of what it restored.
-    note_restore(&restored.path, (TIP + 50).into()).unwrap();
+    note_restore(NETWORK, &restored.path, (TIP + 50).into()).unwrap();
     assert_eq!(restored_at(&restored.path), Some(TIP + 1));
-
-    let new = wallet(TIP - 5);
-    note_restore(&new.path, TIP.into()).unwrap();
-    assert_eq!(restored_at(&new.path), None);
-
-    // One that already looked for its payments before this was noted has no such height.
-    let mut known = wallet(NU9 - 1_000);
-    let mut search = ask(&mut Server::client(Some(TIP)), &mut known.db).await;
-    scan(&mut search, &mut known.db);
-    note_restore(&known.path, (TIP + 500).into()).unwrap();
-    assert_eq!(restored_at(&known.path), None);
 }
 
 #[test]
-fn a_transaction_that_the_wallet_does_not_know_spends_nothing_of_it() {
+fn a_new_account_never_counts_as_restored_later() {
+    let _turn = shared();
+    let mut new = wallet(TIP - 5);
+    note_restore(NETWORK, &new.path, TIP.into()).unwrap();
+    assert_eq!(restored_at(&new.path), Some(0));
+    // The lookup server stays away for a long time, so no block counts as searched. The import of an
+    // older account can also make the wallet forget which blocks were.
+    scan(&mut Search { answer: None }, &mut new.db);
+    note_restore(NETWORK, &new.path, (TIP + 5_000).into()).unwrap();
+    assert_eq!(restored_at(&new.path), Some(0));
+}
+
+fn context(mined: bool, compact: bool) -> EnhancementContext {
+    EnhancementContext {
+        mined: mined.then(|| (TIP.into(), hash(TIP))),
+        compact: compact.then(Default::default),
+    }
+}
+
+#[test]
+fn a_payment_that_a_search_found_is_not_looked_up_by_id_also_after_a_reorg() {
     let _turn = shared();
     let wallet = wallet(NU9);
-    let unknown = TxId::from_bytes([1; 32]);
-    assert!(!spends_own_note(&wallet.path, unknown).unwrap());
+    let txid = TxId::from_bytes([1; 32]);
+    let withheld = |mode, mined, compact| {
+        withholds_lookup(mode, &wallet.path, txid, &context(mined, compact)).unwrap()
+    };
+    assert!(withheld(Mode::Pir, true, true));
+    // A reorg removes the block data together with the height.
+    assert!(withheld(Mode::Pir, false, false));
+    // Without a post-quantum payload it was not found by a search.
+    assert!(!withheld(Mode::Pir, true, false));
+    for mode in [Mode::Scanning, Mode::Both] {
+        assert!(!withheld(mode, true, true));
+        assert!(!withheld(mode, false, false));
+    }
+}
+
+#[test]
+fn what_the_wallet_sent_can_be_looked_up_by_id() {
+    let _turn = shared();
+    let wallet = wallet(NU9);
+    let txid = TxId::from_bytes([1; 32]);
+    let conn = open_conn(&wallet.path).unwrap();
+    // Only the link between the payment and a note matters here.
+    conn.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+    conn.execute(
+        "INSERT INTO transactions (id_tx, txid, min_observed_height) VALUES (1, ?1, ?2)",
+        rusqlite::params![txid.as_ref(), TIP],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO ironwood_received_note_spends (ironwood_received_note_id, transaction_id)
+         VALUES (1, 1)",
+        [],
+    )
+    .unwrap();
+    for (mined, compact) in [(true, true), (false, false)] {
+        let context = context(mined, compact);
+        assert!(!withholds_lookup(Mode::Pir, &wallet.path, txid, &context).unwrap());
+    }
 }
