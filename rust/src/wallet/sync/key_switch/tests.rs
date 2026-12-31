@@ -830,17 +830,17 @@ fn the_connect_code_fills_in_missing_keys() {
     assert_eq!(saved_balance(), None);
 }
 
-/// A wallet with more old notes than one key switch takes sends another one, before the first is
+/// A wallet with more old notes than one key switch takes sends the others before the first is
 /// mined, and then has nothing left to move.
 #[test]
-fn many_notes_take_two_key_switches() {
+fn many_notes_take_several_key_switches() {
     run(async {
         let mut f = Fixture::new(Signer::Software, 25).await;
         let path = f.path();
         let pool = OldPool::Ironwood;
         let plan = get_plan(&path, NETWORK, &f.account, pool).unwrap();
-        assert_eq!(plan.len(), 2, "{plan:?}");
-        assert_eq!(plan.iter().map(|batch| batch.note_count).sum::<u32>(), 25);
+        let counts: Vec<_> = plan.iter().map(|batch| batch.note_count).collect();
+        assert_eq!(counts, [10, 10, 5]);
         for (index, batch) in plan.iter().enumerate() {
             let left = get_plan(&path, NETWORK, &f.account, pool).unwrap();
             assert_eq!(left, plan[index..]);
@@ -905,7 +905,7 @@ fn a_payment_from_too_many_old_notes_takes_several_transactions() {
     });
 }
 
-/// Key switches also move the notes at one-time addresses, each address with a proof of its
+/// Key switches also move the notes at one-time addresses, each address with a transaction of its
 /// own. One address has three notes, since a compact block lists the third spend of a proof
 /// apart from its outputs.
 #[test]
@@ -916,17 +916,16 @@ fn key_switches_move_the_notes_at_one_time_addresses() {
         let path = f.path();
         let pool = OldPool::Ironwood;
         let plan = get_plan(&path, NETWORK, &f.account, pool).unwrap();
-        // The account's own note goes with the first address, and the other address follows.
         let moves: Vec<_> = (plan.iter())
             .map(|batch| (batch.input_zatoshi, batch.note_count))
             .collect();
-        assert_eq!(moves, [(1_700_000, 4), (500_000, 1)]);
+        assert_eq!(moves, [(1_000_000, 1), (700_000, 3), (500_000, 1)]);
         // The balance at old addresses is what the plan moves, and one payment reaches as far
         // as one key switch.
         let old = f.balance().old_keys.unwrap();
         assert_eq!((old.spendable, old.pending), (2_200_000, 0));
         let (largest, fee) = f.largest();
-        assert_eq!(largest + fee, 1_700_000);
+        assert_eq!(largest + fee, 1_000_000);
 
         for batch in &plan {
             let (value, fee) = (batch.input_zatoshi, batch.fee_zatoshi);
