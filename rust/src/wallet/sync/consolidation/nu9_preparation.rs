@@ -283,8 +283,8 @@ fn eligible(
 /// local to this read and never cross the bridge.
 fn prepare_notes(spendable: &mut AuthoritativeSpendableNotes) {
     for notes in [&mut spendable.orchard, &mut spendable.ironwood] {
-        // Experimental NU9 old_notes skips swap receive/refund keys. Filter
-        // before indexing for both review and execution, only in this flow.
+        // Vizor excludes one-time IVK notes only from optional NU9 preparation.
+        // Filter before indexing so review and execution use the same note set.
         notes.retain(|note| note.one_time_key_id().is_none());
         notes.sort_unstable_by(|a, b| {
             a.txid()

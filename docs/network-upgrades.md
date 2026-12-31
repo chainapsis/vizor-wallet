@@ -332,8 +332,9 @@ point for this optional flow. A key switch will still be necessary after NU9.
 The wallet checks the current branch reported by the selected server against
 the scanned tip and suppresses the card near the next upgrade. A local preview
 excludes dust and waits for pending change and migrations. A hardware account's
-unmovable Sapling balance alone does not block this offer. Preview and execution
-exclude one-time swap payout and refund keys until NU9 defines their handling.
+unmovable Sapling balance alone does not block this offer. For NU9 preparation,
+Vizor excludes one-time IVK notes (including swap payouts and refunds) from
+both preview and execution.
 Ordinary Send, including its own consolidation, is unchanged. No note
 identifiers, values or counts are sent to a server to decide whether to show
 the card. Simultaneous upgrade checks share an in-flight public query.
