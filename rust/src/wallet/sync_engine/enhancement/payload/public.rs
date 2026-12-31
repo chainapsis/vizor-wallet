@@ -13,7 +13,7 @@ use zcash_client_backend::{
         wallet::decrypt_and_store_transaction, PublicTransactionEnhancementRequest, WalletRead,
         WalletWrite,
     },
-    pq_shielded::hybrid_ironwood::decrypt_saved,
+    pq_shielded::hybrid_ironwood::{apply_public_transaction, EnhancementError, Network},
     proto::service::{compact_tx_streamer_client::CompactTxStreamerClient, RawTransaction},
 };
 use zcash_client_sqlite::error::SqliteClientError;
@@ -60,29 +60,22 @@ impl PublicPayloadExecutor {
         context: &zcash_client_backend::data_api::enhance_pir::EnhancementContext,
         tx: &Transaction,
     ) -> bool {
-        // Only apply the body to the exact compact payment that triggered this request.
-        let Some((height, _)) = context.mined.filter(|(height, _)| {
-            network.is_nu_active(NetworkUpgrade::Nu9, *height)
-                && tx.txid() == id
-                && context.compact.as_ref().is_some_and(|compact| {
-                    crate::wallet::sync_engine::hybrid_validation::is_compact_form(compact, tx)
-                })
-        }) else {
-            self.failed.insert(id);
-            self.retry.push(id);
-            return false;
-        };
         let result = with_wallet_db_write_lock("sync_engine.enhance.ironwood", || {
-            let (decrypted, sends) = decrypt_saved(&network, db, height, tx)?;
-            db.apply_public(context, decrypted, &sends)
+            apply_public_transaction(&network, Network::TESTNET, db, id, context, tx)
         });
         match result {
             Ok(applied) => applied,
-            Err(e) => {
+            Err(EnhancementError::Wallet(e)) => {
                 self.failed.insert(id);
                 self.local_error = Some(SyncError::db(format!("Store Ironwood transaction: {e}")));
                 false
             }
+            Err(EnhancementError::Mismatch(_)) => {
+                self.failed.insert(id);
+                self.retry.push(id);
+                false
+            }
+            Err(EnhancementError::Transport(never)) => match never {},
         }
     }
 

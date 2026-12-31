@@ -41,8 +41,8 @@ pub(crate) fn received(
         return None;
     }
     let i = usize::try_from(index).ok()?;
-    let action = tx.ironwood_actions.get(i)?;
-    let payload = OpaquePayload::from_bytes(tx.ironwood_opaque_payloads.get(i)?.clone()).ok()?;
+    let action = tx.ironwood_outputs().nth(i)?;
+    let payload = OpaquePayload::from_bytes(action.opaque_payload.to_vec()).ok()?;
     let candidate = CompactCandidate::new(
         action.cmx().ok()?,
         &action.ephemeral_key().ok()?,
@@ -56,7 +56,7 @@ pub(crate) fn received(
     let at = fvk.to_ivk(scope).diversifier_index(&receiver)?;
     let viewing = HybridViewingKey::new(fvk);
     let (address, kem) = viewing.derive((scope, at));
-    let prefix = action.ciphertext.as_slice().try_into().ok()?;
+    let prefix = action.ciphertext.try_into().ok()?;
     candidate
         .trial_decrypt(prefix, &viewing.prepare(scope), &kem, address.ironwood())
         .map(|_| true)

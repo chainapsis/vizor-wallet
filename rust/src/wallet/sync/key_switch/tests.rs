@@ -325,7 +325,11 @@ impl Fixture {
         let read = |block: &CompactBlock| {
             if block.height() == height {
                 let tx = &block.vtx[0];
-                for (index, (action, key)) in tx.ironwood_actions.iter().zip(&keys).enumerate() {
+                for (index, (action, key)) in
+                    crate::wallet::sync_engine::test_lwd::ironwood_outputs(tx)
+                        .zip(&keys)
+                        .enumerate()
+                {
                     let payment = DirectoryPayment {
                         height: height.into(),
                         block_hash: block.hash().0,
@@ -343,7 +347,10 @@ impl Fixture {
                     paid.push((address.to_raw_address_bytes(), payment));
                 }
             }
-            let actions = block.vtx.iter().flat_map(|tx| &tx.ironwood_actions);
+            let actions = block
+                .vtx
+                .iter()
+                .flat_map(|tx| crate::wallet::sync_engine::test_lwd::ironwood_outputs(tx));
             leaves.extend(actions.map(|a| <[u8; 32]>::try_from(&a.cmx[..]).unwrap()));
             end = Some(PublicationEnd {
                 height: block.height(),
@@ -416,7 +423,7 @@ impl Fixture {
                 let mut block = block.clone();
                 if NETWORK.is_nu_active(NetworkUpgrade::Nu9, block.height()) {
                     block.ironwood_opaque_payloads_included = true;
-                    crate::wallet::sync_engine::hybrid_validation::validate_block(&block).unwrap();
+                    zcash_client_backend::sync::validate_ironwood_payloads(&block).unwrap();
                 }
                 blocks.insert(&block);
                 Ok(())
@@ -692,7 +699,7 @@ async fn pay_hybrid(signer: Signer) {
         assert_eq!(found.received[0].note.value().inner(), 200_000);
         assert!(found.received[0].memo.starts_with(b"Lunch"));
 
-        use crate::wallet::sync_engine::hybrid_validation::{is_compact_form, validate_block};
+        use zcash_client_backend::sync::validate_ironwood_payloads as validate_block;
         let tx = f.sent();
         f.mine(Some(&tx), 0);
         let mut matched = false;
@@ -708,10 +715,11 @@ async fn pay_hybrid(signer: Signer) {
                     validate_block(block).unwrap();
                     let mut changed = block.clone();
                     let compact = &mut changed.vtx[index];
-                    assert!(is_compact_form(compact, &tx));
-                    compact.ironwood_opaque_payloads[0][0] ^= 1;
-                    assert!(!is_compact_form(compact, &tx));
-                    compact.ironwood_opaque_payloads.pop();
+                    let original = compact.clone();
+                    compact.ironwood_payloads_mut().next().unwrap()[0] ^= 1;
+                    hybrid_ironwood::take_payloads(compact, &tx);
+                    assert_eq!(*compact, original);
+                    compact.ironwood_payloads_mut().next().unwrap().clear();
                     assert!(validate_block(&changed).is_err());
                 }
                 Ok(())

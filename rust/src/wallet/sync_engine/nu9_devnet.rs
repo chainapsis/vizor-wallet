@@ -1,5 +1,7 @@
 //! Read-only restore against a local Ztreamer following the NU9 testnet fork.
-use super::{download_scan_batch, lwd, validate_scan_batch, ScanClient, WalletNetwork};
+use super::{
+    download_scan_batch, lwd, validate_scan_batch, Channel, CompactTxStreamerClient, WalletNetwork,
+};
 use anyhow::{ensure, Context, Result};
 use secrecy::ExposeSecret;
 use voting_crypto_deps::rand::rngs::OsRng;
@@ -25,7 +27,7 @@ async fn restore_switched_account() -> Result<()> {
     let channel = tonic::transport::Endpoint::from_shared(format!("http://127.0.0.1:{port}"))?
         .connect()
         .await?;
-    let mut client = ScanClient::new(channel);
+    let mut client = CompactTxStreamerClient::new(channel);
     let tip = lwd::get_latest_block(&mut client).await?;
     let end = u32::try_from(tip.height)?;
     ensure!(end >= ACTIVATION);
@@ -66,7 +68,11 @@ async fn restore_switched_account() -> Result<()> {
             }
             for tx in block.vtx {
                 if tx.ironwood_bundle_variant == 1 {
-                    if tx.ironwood_spend_nullifiers.is_empty() {
+                    if tx
+                        .ironwood_join_splits
+                        .iter()
+                        .all(|r| r.nullifiers.len() == r.outputs.len())
+                    {
                         if payments == 0 {
                             compare_transaction(&mut client, h, &tx).await?;
                         }
@@ -111,7 +117,7 @@ async fn restore_switched_account() -> Result<()> {
 // The devnet fixture is public. Personal wallet scans must never reveal
 // which transactions were interesting by making these extra requests.
 async fn compare_transaction(
-    client: &mut ScanClient,
+    client: &mut CompactTxStreamerClient<Channel>,
     height: u32,
     compact: &zcash_client_backend::proto::compact_formats::CompactTx,
 ) -> Result<()> {
@@ -147,31 +153,35 @@ async fn compare_transaction(
         .find(|t| t.txid == compact.txid)
         .context("Transaction missing from the nullifier stream")?;
     ensure!(projected.ironwood_actions.is_empty());
-    let mut all = projected.ironwood_spend_nullifiers.iter();
-    let mut extra = compact.ironwood_spend_nullifiers.iter();
-    let mut actions = compact.ironwood_actions.iter();
-    for record in bundle.joinsplits() {
-        for (i, nf) in record.nullifiers.iter().enumerate() {
-            let bytes = nf.to_bytes();
-            ensure!(all.next().context("Missing spend")? == &bytes);
-            if let Some(output) = record.outputs.get(i) {
-                let action = actions.next().context("Missing compact output")?;
-                ensure!(
-                    action.nullifier == bytes
-                        && action.cmx == output.cmx().to_bytes()
-                        && action.ephemeral_key == output.ephemeral_key().0
-                        && action.ciphertext == output.enc_ciphertext()[..52]
-                );
-            } else {
-                ensure!(extra.next().context("Missing unpaired spend")? == &bytes);
-            }
+    ensure!(projected.ironwood_join_splits.len() == bundle.joinsplits().len());
+    ensure!(compact.ironwood_join_splits.len() == bundle.joinsplits().len());
+    for ((record, projection), full) in compact
+        .ironwood_join_splits
+        .iter()
+        .zip(&projected.ironwood_join_splits)
+        .zip(bundle.joinsplits())
+    {
+        ensure!(projection.outputs.is_empty() && projection.nullifiers == record.nullifiers);
+        ensure!(record
+            .nullifiers
+            .iter()
+            .map(Vec::as_slice)
+            .eq(full.nullifiers.iter().map(|nf| nf.to_bytes())));
+        ensure!(record.outputs.len() == full.outputs.len());
+        for (out, expected) in record.outputs.iter().zip(&full.outputs) {
+            ensure!(
+                out.cmx == expected.cmx().to_bytes()
+                    && out.ephemeral_key == expected.ephemeral_key().0
+                    && out.ciphertext == expected.enc_ciphertext()[..52]
+            );
         }
     }
-    ensure!(all.next().is_none() && extra.next().is_none() && actions.next().is_none());
-    ensure!(bundle
-        .payloads()
-        .iter()
-        .map(|p| p.as_bytes())
-        .eq(compact.ironwood_opaque_payloads.iter().map(Vec::as_slice)));
+    ensure!(bundle.payloads().iter().map(|p| p.as_bytes()).eq(compact
+        .validated_ironwood(
+            zcash_client_backend::proto::ironwood::IronwoodProjection::CompactWithPayloads
+        )
+        .map_err(|_| anyhow::anyhow!("Invalid JoinSplit outputs"))?
+        .outputs()
+        .map(|o| o.opaque_payload)));
     Ok(())
 }

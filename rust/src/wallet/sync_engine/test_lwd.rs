@@ -15,10 +15,11 @@ use tonic::transport::Channel;
 use zcash_client_backend::data_api::transparent_ledger::{
     TransparentLedgerMode, TransparentLedgerWrite,
 };
-use zcash_client_backend::proto::compact_formats::{CompactBlock, CompactOrchardAction, CompactTx};
+use zcash_client_backend::proto::compact_formats::{CompactBlock, CompactTx};
 use zcash_client_backend::proto::recovery::{self, block::Selector};
 use zcash_client_backend::proto::service::{
-    BlockId, BlockRange, LightdInfo, RawTransaction, SendResponse, TreeState, TxFilter,
+    compact_tx_streamer_client::CompactTxStreamerClient, BlockId, BlockRange, LightdInfo,
+    RawTransaction, SendResponse, TreeState, TxFilter,
 };
 use zcash_client_backend::recovery::zakura_recovery_tree::{Leaf, Pool, RecoveryFrontier};
 
@@ -40,7 +41,7 @@ type Served = Arc<std::collections::HashMap<[u8; 32], (Vec<u8>, u64)>>;
 /// `tip_height` (with a zero hash unless started with
 /// [`Self::start_at_tip`]), and UTXO streams are empty.
 pub(crate) struct CapturingLwd {
-    pub(crate) client: super::ScanClient,
+    pub(crate) client: CompactTxStreamerClient<Channel>,
     /// The transport `client` uses, for calls that layer services over it.
     pub(crate) channel: Channel,
     pub(crate) url: String,
@@ -606,6 +607,7 @@ impl CapturingLwd {
                                                 consensus_branch_id
                                             },
                                             pq_transparent_support: pq,
+                                            pq_shielded_support: true,
                                             ..Default::default()
                                         },
                                     )))
@@ -678,7 +680,7 @@ impl CapturingLwd {
             .unwrap();
         let _ = rustls::crypto::ring::default_provider().install_default();
         Self {
-            client: super::ScanClient::new(channel.clone()),
+            client: CompactTxStreamerClient::new(channel.clone()),
             channel,
             url,
             requests,
@@ -777,7 +779,11 @@ fn block_range(blocks: &[CompactBlock], range: BlockRange) -> Bytes {
 /// What `GetBlockRangeNullifiers` leaves of `block`.
 fn nullifiers(block: &CompactBlock) -> CompactBlock {
     let mut block = block.clone();
+    block.ironwood_opaque_payloads_included = false;
     for tx in &mut block.vtx {
+        for split in &mut tx.ironwood_join_splits {
+            split.outputs.clear();
+        }
         tx.outputs.clear();
         for action in tx.actions.iter_mut().chain(&mut tx.ironwood_actions) {
             action.cmx.clear();
@@ -796,19 +802,37 @@ fn tree_hex<N: HashSer>(tree: &CommitmentTree<N, 32>) -> String {
 }
 
 /// The note commitment trees after the one of `blocks` with this `id`, or before the first.
+pub(crate) fn ironwood_outputs(
+    tx: &CompactTx,
+) -> impl Iterator<Item = zcash_client_backend::proto::ironwood::IronwoodOutput<'_>> {
+    use zcash_client_backend::proto::ironwood::IronwoodProjection;
+    tx.validated_ironwood(IronwoodProjection::Supplemental)
+        .expect("valid fixture outputs")
+        .outputs()
+}
+
 fn chain_state(blocks: &[CompactBlock], id: BlockId) -> TreeState {
     let display = |hash: &[u8]| hash.iter().rev().copied().collect::<Vec<_>>();
     let last = blocks
         .iter()
         .position(|block| block.height == id.height || display(&block.hash) == id.hash);
     let blocks_before = &blocks[..last.map_or(0, |last| last + 1)];
-    let tree = |actions: fn(&CompactTx) -> &Vec<CompactOrchardAction>| {
+    let tree = |ironwood: bool| {
         let mut tree = CommitmentTree::<MerkleHashOrchard, 32>::empty();
         for tx in blocks_before.iter().flat_map(|block| &block.vtx) {
-            for action in actions(tx) {
-                let cmx = ExtractedNoteCommitment::from_bytes(action.cmx[..].try_into().unwrap());
+            let mut append = |bytes: &[u8]| {
+                let cmx = ExtractedNoteCommitment::from_bytes(bytes.try_into().unwrap());
                 tree.append(MerkleHashOrchard::from_cmx(&cmx.unwrap()))
                     .unwrap();
+            };
+            if ironwood {
+                for output in ironwood_outputs(tx) {
+                    append(output.cmx);
+                }
+            } else {
+                for action in &tx.actions {
+                    append(&action.cmx);
+                }
             }
         }
         tree_hex(&tree)
@@ -832,8 +856,8 @@ fn chain_state(blocks: &[CompactBlock], id: BlockId) -> TreeState {
         height,
         hash: hex::encode(display(hash)),
         sapling_tree: tree_hex(&sapling),
-        orchard_tree: tree(|tx| &tx.actions),
-        ironwood_tree: tree(|tx| &tx.ironwood_actions),
+        orchard_tree: tree(false),
+        ironwood_tree: tree(true),
         ..Default::default()
     }
 }
@@ -872,7 +896,7 @@ fn tree_state(blocks: &[CompactBlock], selector: Selector) -> recovery::TreeStat
             action.ciphertext[..].try_into().unwrap(),
         )
     });
-    let ironwood = (transactions().flat_map(|tx| &tx.ironwood_actions)).map(|action| {
+    let ironwood = (transactions().flat_map(ironwood_outputs)).map(|action| {
         Leaf::ironwood(
             action.cmx[..].try_into().unwrap(),
             action.nullifier[..].try_into().unwrap(),

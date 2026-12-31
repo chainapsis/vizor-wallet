@@ -62,14 +62,11 @@ mod ephemeral_checks_tests;
 mod error;
 pub(crate) mod gift_card_claim;
 mod historical_recovery;
-pub(crate) mod hybrid_validation;
-mod joinsplits;
 pub(crate) mod ledger_discovery;
-#[cfg(test)]
-mod nu9_devnet;
-use joinsplits::ScanClient;
 mod lwd;
 pub(crate) mod mempool;
+#[cfg(test)]
+mod nu9_devnet;
 pub(crate) mod payment_checks;
 #[cfg(test)]
 mod private_recovery_reorg_tests;
@@ -3111,7 +3108,7 @@ where
 /// parallel. If independently served responses do not form one sequence, the
 /// tree state is fetched again by the first block's exact predecessor hash.
 async fn download_scan_batch(
-    client: &mut ScanClient,
+    client: &mut CompactTxStreamerClient<Channel>,
     start: BlockHeight,
     end: BlockHeight,
     network: WalletNetwork,
@@ -3896,7 +3893,7 @@ async fn run_payment_link_claim_sync_once(
     allow_resubmit: bool,
 ) -> Result<(), SyncError> {
     let should_exit = || cancel.load(Ordering::Relaxed);
-    let mut client = ScanClient::new(open_lwd_transport(lightwalletd_url).await?);
+    let mut client = open_lwd_channel(lightwalletd_url).await?;
     let mut db = open_db(db_data_path, network)?;
     let initial_tip = get_latest_block(&mut client).await?;
     let mut current_tip_height = initial_tip.height;
@@ -4228,7 +4225,7 @@ async fn run_sync_impl(
     } else {
         open_lwd_transport_with_cancel(lightwalletd_url, should_exit).await?
     };
-    let mut client = ScanClient::new(transport.clone());
+    let mut client = CompactTxStreamerClient::new(transport.clone());
     let _lookup_transport =
         lwd::transparent_lookup::register_sync_transport(db_data_path, transport);
 
@@ -4417,7 +4414,7 @@ async fn run_sync_impl(
     // so the overlap/backfill cursors stay valid while the streams run.
     let mut subtree_fetch =
         lwd::prepare_subtree_root_fetch(db_data_path, &db, network, tip_height, fresh_circuit)
-            .map(|plan| SubtreeFetch::spawn(client.wallet.clone(), plan));
+            .map(|plan| SubtreeFetch::spawn(client.clone(), plan));
 
     let active_utxo_progress = |completed, total| {
         progress_fn(preparation_progress_event(
@@ -4673,7 +4670,7 @@ async fn run_sync_impl(
                     elapsed(),
                     (pending_download_bytes / 1_000_000.0).round(),
                 );
-                ScanClient::new(transport)
+                CompactTxStreamerClient::new(transport)
             }
             // A network that blocks the server but not Tor keeps the
             // download on Tor rather than failing every attempt.
@@ -5454,7 +5451,7 @@ async fn run_sync_impl(
             match opened {
                 Ok(transport) => {
                     log::info!("[{}] sync: reopened the direct block connection", elapsed());
-                    block_client = ScanClient::new(transport);
+                    block_client = CompactTxStreamerClient::new(transport);
                     route.reopened();
                     prefetch.clear();
                 }
@@ -5631,7 +5628,7 @@ async fn run_sync_impl(
         }
         let tip_prefetch = (tip_check_due && !should_exit()).then(|| {
             TipPrefetch::spawn(
-                client.wallet.clone(),
+                client.clone(),
                 lightwalletd_url,
                 network,
                 tip_scope,
@@ -7673,7 +7670,7 @@ mod tests {
 
     fn spawn_tip_prefetch(lwd: &test_lwd::CapturingLwd) -> TipPrefetch {
         TipPrefetch::spawn(
-            lwd.client.wallet.clone(),
+            lwd.client.clone(),
             &lwd.url,
             WalletNetwork::Main,
             TipRequestScope::capture(),
@@ -7725,7 +7722,7 @@ mod tests {
         let gate = lwd.hold_responses("/GetLatestBlock");
         let cancel = Arc::new(AtomicBool::new(false));
         let prefetch = TipPrefetch::spawn(
-            lwd.client.wallet.clone(),
+            lwd.client.clone(),
             &lwd.url,
             WalletNetwork::Main,
             TipRequestScope::capture(),

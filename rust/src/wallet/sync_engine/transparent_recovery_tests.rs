@@ -534,7 +534,7 @@ async fn checkpoint_drains_parent_payload_discovered_by_address_history() {
         .connect()
         .await
         .unwrap();
-    let mut client = ScanClient::new(channel);
+    let mut client = CompactTxStreamerClient::new(channel);
     let _ = rustls::crypto::ring::default_provider().install_default();
     let mut enhancement = enhancement::EnhancementSession::new(network, path);
     assert!(!enhancement

@@ -111,7 +111,7 @@ async fn scan_one_block(server: &FakeLwd, network: WalletNetwork, start: u64) {
         .connect()
         .await
         .unwrap();
-    let mut client = ScanClient::new(channel);
+    let mut client = CompactTxStreamerClient::new(channel);
     let (source, state) = download_scan_batch(&mut client, start, start, network)
         .await
         .unwrap();

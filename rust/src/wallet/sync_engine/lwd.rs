@@ -28,6 +28,7 @@ use tower_service::Service;
 use zcash_client_backend::{
     data_api::{chain::CommitmentTreeRoot, WalletCommitmentTrees},
     proto::compact_formats::CompactBlock,
+    proto::ironwood::IronwoodProjection,
     proto::service::{
         self, compact_tx_streamer_client::CompactTxStreamerClient, BlockId, BlockRange, ChainSpec,
         Empty, GetAddressUtxosArg, GetAddressUtxosReply, GetSubtreeRootsArg, LightdInfo,
@@ -152,12 +153,29 @@ fn compact_block_pool_types(network: WalletNetwork, end_height: BlockHeight) -> 
     pools
 }
 
-fn validate_hybrid_block(network: WalletNetwork, block: &CompactBlock) -> Result<(), SyncError> {
-    let height =
-        u32::try_from(block.height).map_err(|_| SyncError::parse("Invalid block height"))?;
-    if hybrid_sync_enabled(network, height.into()) {
-        crate::wallet::sync_engine::hybrid_validation::validate_block(block)
-            .map_err(|e| SyncError::parse(format!("NU9 compact block {height}: {e}")))?;
+async fn require_nu9_support(
+    client: &mut CompactTxStreamerClient<Channel>,
+) -> Result<(), SyncError> {
+    let info = get_lightd_info(client).await?;
+    zcash_client_backend::sync::require_nu9_support(&info)
+        .map_err(|e| status_to_network_error("get_lightd_info", e))
+}
+
+fn validate_scan_block(
+    network: WalletNetwork,
+    end: BlockHeight,
+    block: &CompactBlock,
+) -> Result<(), SyncError> {
+    if network.is_nu_active(NetworkUpgrade::Nu9, end) {
+        zcash_client_backend::sync::validate_ironwood_projection(
+            block,
+            if hybrid_sync_enabled(network, end) {
+                IronwoodProjection::CompactWithPayloads
+            } else {
+                IronwoodProjection::Compact
+            },
+        )
+        .map_err(|e| SyncError::parse(format!("NU9 compact block {}: {e}", block.height)))?;
     }
     Ok(())
 }
@@ -1311,47 +1329,33 @@ pub(crate) async fn start_mempool_stream(
 /// immediately after. Incomplete, oversized, or out-of-order responses are
 /// rejected before the scanner can mistake them for progress.
 pub(super) async fn download_blocks(
-    client: &mut super::ScanClient,
+    client: &mut CompactTxStreamerClient<Channel>,
     start: BlockHeight,
     end: BlockHeight,
     network: WalletNetwork,
 ) -> Result<MemoryBlockSource, SyncError> {
     let start_height = u64::from(u32::from(start));
     let end_height = u64::from(u32::from(end));
-    let request = BlockRange {
-        start: Some(BlockId {
-            height: start_height,
-            hash: vec![],
-        }),
-        end: Some(BlockId {
-            height: end_height,
-            hash: vec![],
-        }),
-        pool_types: compact_block_pool_types(network, end),
-    };
-    // Keep historical and mainnet batches on the native wallet stream. Only
-    // ranges reaching NU9 need record validation and conversion before caching.
-    let mut stream = if network.is_nu_active(NetworkUpgrade::Nu9, end) {
-        let payloads = hybrid_sync_enabled(network, end);
-        await_tonic_stream(
-            "get_block_range",
-            LIGHTWALLETD_STREAM_START_TIMEOUT,
-            client.range(request, true, false),
-        )
-        .await
-        .map_err(|e| status_to_network_error("get_block_range", e))?
-        .map(move |item| item.and_then(|block| super::joinsplits::decode(block, payloads, false)))
-        .left_stream()
-    } else {
-        await_tonic_stream(
-            "get_block_range",
-            LIGHTWALLETD_STREAM_START_TIMEOUT,
-            client.wallet.get_block_range(Request::new(request)),
-        )
-        .await
-        .map_err(|e| status_to_network_error("get_block_range", e))?
-        .right_stream()
-    };
+    if network.is_nu_active(NetworkUpgrade::Nu9, end) {
+        require_nu9_support(client).await?;
+    }
+    let mut stream = await_tonic_stream(
+        "get_block_range",
+        LIGHTWALLETD_STREAM_START_TIMEOUT,
+        client.get_block_range(Request::new(BlockRange {
+            start: Some(BlockId {
+                height: start_height,
+                hash: vec![],
+            }),
+            end: Some(BlockId {
+                height: end_height,
+                hash: vec![],
+            }),
+            pool_types: compact_block_pool_types(network, end),
+        })),
+    )
+    .await
+    .map_err(|e| status_to_network_error("get_block_range", e))?;
 
     // Each block is encoded as it arrives, so a queued batch never holds
     // more than one decoded block.
@@ -1365,7 +1369,7 @@ pub(super) async fn download_blocks(
         None,
         Some(DownloadBudget::FOREGROUND),
         |block| {
-            validate_hybrid_block(network, &block)?;
+            validate_scan_block(network, end, &block)?;
             source.push(block);
             Ok(())
         },
@@ -1760,11 +1764,11 @@ mod tests {
             prev_hash: vec![2; 32],
             ..Default::default()
         };
-        validate_hybrid_block(network, &block).unwrap();
+        validate_scan_block(network, block.height(), &block).unwrap();
         block.height += 1;
-        assert!(validate_hybrid_block(network, &block).is_err());
+        assert!(validate_scan_block(network, block.height(), &block).is_err());
         block.ironwood_opaque_payloads_included = true;
-        validate_hybrid_block(network, &block).unwrap();
+        validate_scan_block(network, block.height(), &block).unwrap();
     }
 
     #[test]
@@ -2508,42 +2512,47 @@ mod tests {
 /// Ironwood content against a full block before accepting this endpoint.
 #[allow(deprecated)]
 pub(super) async fn download_nullifiers(
-    client: &mut super::ScanClient,
+    client: &mut CompactTxStreamerClient<Channel>,
     start: u32,
     end: u32,
     nu9: bool,
 ) -> Result<Vec<CompactBlock>, SyncError> {
-    let stream = await_tonic_stream(
+    if nu9 {
+        require_nu9_support(client).await?;
+    }
+    let mut stream = await_tonic_stream(
         "get_block_range_nullifiers",
         LIGHTWALLETD_STREAM_START_TIMEOUT,
-        client.range(
-            BlockRange {
-                start: Some(BlockId {
-                    height: start as u64,
-                    hash: vec![],
-                }),
-                end: Some(BlockId {
-                    height: end as u64,
-                    hash: vec![],
-                }),
-                pool_types: vec![service::PoolType::Ironwood as i32],
-            },
-            nu9,
-            true,
-        ),
+        client.get_block_range_nullifiers(Request::new(BlockRange {
+            start: Some(BlockId {
+                height: start as u64,
+                hash: vec![],
+            }),
+            end: Some(BlockId {
+                height: end as u64,
+                hash: vec![],
+            }),
+            pool_types: vec![service::PoolType::Ironwood as i32],
+        })),
     )
     .await
     .map_err(|e| status_to_network_error("get_block_range_nullifiers", e))?;
-    let mut stream =
-        stream.map(|item| item.and_then(|block| super::joinsplits::decode(block, false, true)));
-    collect_compact_blocks_bounded(
+    let blocks = collect_compact_blocks_bounded(
         &mut stream,
         start as u64,
         end as u64,
         LIGHTWALLETD_STREAM_IDLE_TIMEOUT,
         Some(16 * 1024 * 1024),
     )
-    .await
+    .await?;
+    for block in &blocks {
+        zcash_client_backend::sync::validate_ironwood_projection(
+            block,
+            IronwoodProjection::NullifiersOnly,
+        )
+        .map_err(|e| SyncError::parse(format!("Invalid Ironwood response: {e}")))?;
+    }
+    Ok(blocks)
 }
 
 #[cfg(test)]
@@ -2560,40 +2569,45 @@ where
 }
 
 pub(super) async fn download_card_blocks(
-    client: &mut super::ScanClient,
+    client: &mut CompactTxStreamerClient<Channel>,
     start: u32,
     end: u32,
     nu9: bool,
 ) -> Result<Vec<CompactBlock>, SyncError> {
-    let stream = await_tonic_stream(
+    if nu9 {
+        require_nu9_support(client).await?;
+    }
+    let mut stream = await_tonic_stream(
         "gift_card_block_range",
         LIGHTWALLETD_STREAM_START_TIMEOUT,
-        client.range(
-            BlockRange {
-                start: Some(BlockId {
-                    height: start as u64,
-                    hash: vec![],
-                }),
-                end: Some(BlockId {
-                    height: end as u64,
-                    hash: vec![],
-                }),
-                pool_types: vec![service::PoolType::Ironwood as i32],
-            },
-            nu9,
-            false,
-        ),
+        client.get_block_range(Request::new(BlockRange {
+            start: Some(BlockId {
+                height: start as u64,
+                hash: vec![],
+            }),
+            end: Some(BlockId {
+                height: end as u64,
+                hash: vec![],
+            }),
+            pool_types: vec![service::PoolType::Ironwood as i32],
+        })),
     )
     .await
     .map_err(|e| status_to_network_error("gift_card_block_range", e))?;
-    let mut stream =
-        stream.map(|item| item.and_then(|block| super::joinsplits::decode(block, false, false)));
-    collect_compact_blocks_bounded(
+    let blocks = collect_compact_blocks_bounded(
         &mut stream,
         start as u64,
         end as u64,
         LIGHTWALLETD_STREAM_IDLE_TIMEOUT,
         Some(16 * 1024 * 1024),
     )
-    .await
+    .await?;
+    for block in &blocks {
+        zcash_client_backend::sync::validate_ironwood_projection(
+            block,
+            IronwoodProjection::Compact,
+        )
+        .map_err(|e| SyncError::parse(format!("Invalid Ironwood response: {e}")))?;
+    }
+    Ok(blocks)
 }

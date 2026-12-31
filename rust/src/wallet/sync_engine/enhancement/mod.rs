@@ -54,12 +54,12 @@ pub(super) use transport::{response, ObservedRequest, RequestObserver};
 
 use std::collections::HashSet;
 use std::time::Instant;
-
+use tonic::transport::Channel;
 use zcash_client_backend::data_api::{
     status::{TransactionStatusRead, TransactionStatusWork},
     WalletRead,
 };
-
+use zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient;
 use zcash_primitives::transaction::TxId;
 
 use super::{block_source::MemoryBlockSource, SyncError, TransparentLookupGate, WalletDatabase};
@@ -129,7 +129,7 @@ impl EnhancementSession {
     pub(super) async fn run_checkpoint(
         &mut self,
         db: &mut WalletDatabase,
-        client: &mut crate::wallet::sync_engine::ScanClient,
+        client: &mut CompactTxStreamerClient<Channel>,
         cached: Option<&MemoryBlockSource>,
         should_exit: &(impl Fn() -> bool + Sync),
     ) -> Result<bool, SyncError> {
@@ -147,7 +147,7 @@ impl EnhancementSession {
     pub(super) async fn run_batch_checkpoint(
         &mut self,
         db: &mut WalletDatabase,
-        client: &mut crate::wallet::sync_engine::ScanClient,
+        client: &mut CompactTxStreamerClient<Channel>,
         cached: &MemoryBlockSource,
         checks_tip: bool,
         should_exit: &(impl Fn() -> bool + Sync),
@@ -165,7 +165,7 @@ impl EnhancementSession {
     pub(super) async fn checkpoint_with<S: zakura_pir_client::status::policy::StatusSource>(
         &mut self,
         db: &mut WalletDatabase,
-        client: &mut crate::wallet::sync_engine::ScanClient,
+        client: &mut CompactTxStreamerClient<Channel>,
         cached: Option<&MemoryBlockSource>,
         private_status: S,
         route: &impl zakura_pir_client::enhance::transport::Transport,
@@ -207,7 +207,7 @@ impl EnhancementSession {
     async fn checkpoint_from<S: zakura_pir_client::status::policy::StatusSource>(
         &mut self,
         db: &mut WalletDatabase,
-        client: &mut crate::wallet::sync_engine::ScanClient,
+        client: &mut CompactTxStreamerClient<Channel>,
         cached: Option<&MemoryBlockSource>,
         private_status: S,
         route: &impl zakura_pir_client::enhance::transport::Transport,
@@ -225,8 +225,7 @@ impl EnhancementSession {
 
         // The public source reuses the caller-owned lightwalletd channel; the
         // private source is opened only if private work is asked.
-        let public_source =
-            status::lightwalletd_source(client.wallet.clone(), gate.clone(), should_exit);
+        let public_source = status::lightwalletd_source(client.clone(), gate.clone(), should_exit);
         let mut status_reader = status::RoutedStatusReader::new(public_source, private_status);
         let mut attempted_statuses = HashSet::new();
         let mut history = HistoryPass::default();
@@ -343,7 +342,7 @@ impl EnhancementSession {
     pub(super) async fn run_payload_recovery(
         &mut self,
         db: &mut WalletDatabase,
-        client: &mut crate::wallet::sync_engine::ScanClient,
+        client: &mut CompactTxStreamerClient<Channel>,
         cached: Option<&MemoryBlockSource>,
         should_exit: &impl Fn() -> bool,
     ) -> Result<bool, SyncError> {
@@ -367,7 +366,7 @@ impl EnhancementSession {
     async fn drain(
         &mut self,
         db: &mut WalletDatabase,
-        client: &mut crate::wallet::sync_engine::ScanClient,
+        client: &mut CompactTxStreamerClient<Channel>,
         cached: Option<&MemoryBlockSource>,
         route: &impl zakura_pir_client::enhance::transport::Transport,
         snapshot: &content_failures::PrivateWork,
