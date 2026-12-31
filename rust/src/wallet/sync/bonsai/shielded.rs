@@ -1,4 +1,5 @@
 //! Cross-pool requests share the existing proposal lifecycle and durable SDK outbox.
+use super::super::key_switch;
 use super::*;
 use orchard::keys::{FullViewingKey, Scope};
 use zcash_client_backend::data_api::{MaxSpendMode, TargetValue};
@@ -156,8 +157,7 @@ pub(crate) fn quote(
     to: &str,
     amount: Option<u64>,
 ) -> Result<(u64, u64), WalletFailure> {
-    let (_, q) = quote_payment(path, uuid, to, amount, MaxScope::Signable)?;
-    Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
+    price(path, uuid, to, amount, MaxScope::Signable)
 }
 
 pub(super) fn quote_vault_max(
@@ -165,17 +165,31 @@ pub(super) fn quote_vault_max(
     uuid: &str,
     to: &str,
 ) -> Result<(u64, u64), WalletFailure> {
-    let (_, q) = quote_payment(path, uuid, to, None, MaxScope::Vault)?;
-    Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
+    price(path, uuid, to, None, MaxScope::Vault)
 }
 
-/// Refuses to pay a Quantum-Safe address from shielded funds from NU9 on, when nodes no longer
-/// take the Ironwood actions that this module builds. Funds at new keys can't pay one yet either.
-fn refuse_after_nu9(height: BlockHeight) -> Result<(), WalletFailure> {
-    if bonsai_network().is_nu_active(NetworkUpgrade::Nu9, height) {
-        return Err(super::super::key_switch::shielded_recipient_only());
+/// The amount and the fee of a payment, or of the largest one for `None`. From NU9 on the
+/// account's new keys make it, since nodes no longer take the Ironwood actions of this module.
+fn price(
+    path: &str,
+    uuid: &str,
+    to: &str,
+    amount: Option<u64>,
+    max_scope: MaxScope,
+) -> Result<(u64, u64), WalletFailure> {
+    let network = bonsai_network();
+    if key_switch::pays_from_new_keys(path, network)? {
+        let id = keys::parse_account_uuid(uuid)?;
+        let Some(amount) = amount else {
+            let most = key_switch::estimate_largest_payment(path, network, id, to)?;
+            return Ok((most.amount_zatoshi, most.fee_zatoshi));
+        };
+        let payment = key_switch::NotePayment::to(to, amount)?;
+        let fee = key_switch::estimate_payment_fee(path, network, id, payment)?;
+        return Ok((amount, fee));
     }
-    Ok(())
+    let (_, q) = quote_payment(path, uuid, to, amount, max_scope)?;
+    Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
 
 /// Returns the number of notes and the best payment they fund, largest notes first.
@@ -197,7 +211,6 @@ fn quote_payment(
     if !matches!(recipient, Destination::PqTransparent(_)) {
         return Err("Ironwood funding requires a Quantum-Safe recipient".into());
     }
-    refuse_after_nu9(height)?;
     // Only Ironwood notes fund this quote. Proposals still require a current
     // PQ index before checking ownership and reserving any inputs.
     if keys::get_verified_vault_signing_account(path, bonsai_network(), uuid)?.is_none() {
@@ -264,6 +277,12 @@ pub(crate) fn propose(
     amount: u64,
     flow: &str,
 ) -> Result<send::ProposalResult, WalletFailure> {
+    let network = bonsai_network();
+    if key_switch::pays_from_new_keys(path, network)? {
+        let id = keys::parse_account_uuid(uuid)?;
+        let payment = key_switch::NotePayment::to(to, amount)?;
+        return key_switch::propose_payment(path, network, id, flow, payment);
+    }
     with_wallet_db_write_lock("bonsai.ironwood.propose", || {
         proposal_locks::require_active_session()?;
         if flow.trim().is_empty() {
@@ -283,7 +302,6 @@ pub(crate) fn propose(
             account(&db, id)?;
         }
         let height = target(&db)?;
-        refuse_after_nu9(height)?;
         require_index(path, id, height)?;
         let recipient = destination(&db, id, to, height)?;
         let owned = owned(path, &db, id, &recipient)?;

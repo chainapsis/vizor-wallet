@@ -21827,7 +21827,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return ShieldTransparentPcztResult(
       proposalId: dco_decode_u_64(arr[0]),
-      pcztBytes: dco_decode_list_prim_u_8_strict(arr[1]),
+      pcztBytes: dco_decode_opt_list_prim_u_8_strict(arr[1]),
       feeZatoshi: dco_decode_u_64(arr[2]),
       shieldedZatoshi: dco_decode_u_64(arr[3]),
       needsSaplingParams: dco_decode_bool(arr[4]),
@@ -28626,7 +28626,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_proposalId = sse_decode_u_64(deserializer);
-    var var_pcztBytes = sse_decode_list_prim_u_8_strict(deserializer);
+    var var_pcztBytes = sse_decode_opt_list_prim_u_8_strict(deserializer);
     var var_feeZatoshi = sse_decode_u_64(deserializer);
     var var_shieldedZatoshi = sse_decode_u_64(deserializer);
     var var_needsSaplingParams = sse_decode_bool(deserializer);
@@ -34800,7 +34800,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_64(self.proposalId, serializer);
-    sse_encode_list_prim_u_8_strict(self.pcztBytes, serializer);
+    sse_encode_opt_list_prim_u_8_strict(self.pcztBytes, serializer);
     sse_encode_u_64(self.feeZatoshi, serializer);
     sse_encode_u_64(self.shieldedZatoshi, serializer);
     sse_encode_bool(self.needsSaplingParams, serializer);

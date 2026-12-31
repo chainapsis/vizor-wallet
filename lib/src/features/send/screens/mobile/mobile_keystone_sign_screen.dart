@@ -255,7 +255,9 @@ class _MobileKeystoneSignScreenState
       try {
         request = await prepareKeystoneSignRequest(
           ref,
-          widget.args,
+          proposalId: widget.args.proposalId,
+          sendFlowId: widget.args.sendFlowId,
+          accountUuid: widget.args.proposalAccountUuid,
           dbPath: dbPath,
           lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
         );

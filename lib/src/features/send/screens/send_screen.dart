@@ -864,7 +864,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
 
   /// Whether a payment that is too large now fits after a key switch.
   bool get _needsKeySwitch =>
-      _funding == SendFunding.shielded &&
+      _funding != SendFunding.vault &&
       (parseZecAmount(_amountController.text.trim()) ?? BigInt.zero) <
           widget.spendableAfterKeySwitch;
 

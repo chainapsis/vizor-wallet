@@ -37,7 +37,9 @@ Future<KeystoneBroadcastArgs?> approveWithKeystone(
   try {
     request = await prepareKeystoneSignRequest(
       ref,
-      args,
+      proposalId: args.proposalId,
+      sendFlowId: args.sendFlowId,
+      accountUuid: args.proposalAccountUuid,
       dbPath: await getWalletDbPath(),
       lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
     );

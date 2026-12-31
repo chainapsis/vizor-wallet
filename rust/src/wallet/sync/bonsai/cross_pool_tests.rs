@@ -68,8 +68,7 @@ pub(super) fn ironwood_fixture(notes: usize) -> Fixture {
     db.provision_pq_transparent_keys(id, &mut signer, range)
         .unwrap();
     let conn = st.wallet().conn();
-    conn.execute("UPDATE pq_transparent_accounts SET initial_scan_required=0,target_height=?1,target_hash=(SELECT hash FROM blocks WHERE height=?1)",[u32::from(tip)]).unwrap();
-    conn.execute("UPDATE pq_transparent_keys SET scanned_start=2,scanned_height=?1,scanned_hash=(SELECT hash FROM blocks WHERE height=?1)",[u32::from(tip)]).unwrap();
+    index_vault(conn, tip.into());
     let address = match st
         .wallet_mut()
         .db_mut()

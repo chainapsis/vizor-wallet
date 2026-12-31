@@ -15,7 +15,6 @@ use secrecy::{ExposeSecret, SecretVec};
 use std::{collections::HashMap, sync::LazyLock};
 use transparent::{
     address::TransparentAddress,
-    bundle::OutPoint,
     keys::{NonHardenedChildIndex, TransparentKeyScope},
 };
 use uuid::Uuid;
@@ -1015,34 +1014,6 @@ impl Inputs {
         }
     }
 
-    /// Keeps only the coins at `indices`, in that order. Quantum-Safe ones must come first.
-    pub(super) fn take_only(&mut self, indices: &[usize]) {
-        let first_legacy = self.pq_keys.len();
-        let pq = indices.iter().filter(|&&index| index < first_legacy);
-        self.pq_keys = pq.map(|&index| self.pq_keys[index]).collect();
-        let legacy = indices.iter().filter_map(|i| i.checked_sub(first_legacy));
-        (self.legacy, self.locks) = legacy
-            .map(|index| (self.legacy[index], self.locks[index]))
-            .unzip();
-        (self.selected, self.funding) = (indices.iter())
-            .map(|&index| (self.selected[index].clone(), self.funding[index].clone()))
-            .unzip();
-    }
-
-    /// Whether `others` has all these coins.
-    pub(super) fn are_in(&self, others: &Self) -> bool {
-        let outpoints = |coins: &[SelectedCoin]| -> Vec<OutPoint> {
-            let coins = coins.iter().filter_map(|coin| match coin {
-                SelectedCoin::Legacy { outpoint, .. }
-                | SelectedCoin::PqTransparent { outpoint, .. } => Some(outpoint.clone()),
-                _ => None,
-            });
-            coins.collect()
-        };
-        let others = outpoints(&others.selected);
-        (outpoints(&self.selected).iter()).all(|coin| others.contains(coin))
-    }
-
     /// Keeps only the coin at `index` in a single-pool selection.
     fn keep(&mut self, index: usize) {
         self.selected.swap(0, index);
@@ -1256,7 +1227,7 @@ fn signer_limit_for(
 }
 
 /// The refusal [`signer_limit`] describes, offering `limit.sendable_zatoshi`.
-fn limit_failure(limit: SignerLimit) -> WalletFailure {
+pub(super) fn limit_failure(limit: SignerLimit) -> WalletFailure {
     let (whole, fraction) = (
         limit.sendable_zatoshi / 100_000_000,
         limit.sendable_zatoshi % 100_000_000,
@@ -1397,7 +1368,7 @@ pub(super) fn coins_to_shield(
     inputs_with_source(path, db, id, height, pq, transparent, true)
 }
 
-const SYNC_REQUIRED: &str = "Sync Quantum-Safe funds before sending";
+pub(super) const SYNC_REQUIRED: &str = "Sync Quantum-Safe funds before sending";
 const TIP_MISMATCH: &str = "Quantum-Safe node and indexed wallet tips differ; sync before sending";
 
 fn require_index(path: &str, id: AccountUuid, height: BlockHeight) -> Result<(), String> {
@@ -1475,25 +1446,18 @@ enum MaxScope {
 }
 
 /// Refuses a payment to a shielded address from NU9 on, when nodes no longer take the
-/// Ironwood actions that this module builds. A software account's payment to itself never gets
-/// here, see [`shield`].
+/// Ironwood actions that this module builds. Only that of a hardware wallet which can't approve
+/// the new kind gets here, see [`shield`].
 fn refuse_shielding_after_nu9(
     recipient: &Destination,
     height: BlockHeight,
-    hardware: bool,
 ) -> Result<(), WalletFailure> {
-    if !matches!(recipient, Destination::Ironwood { .. })
-        || !bonsai_network().is_nu_active(NetworkUpgrade::Nu9, height)
+    if matches!(recipient, Destination::Ironwood { .. })
+        && bonsai_network().is_nu_active(NetworkUpgrade::Nu9, height)
     {
-        return Ok(());
-    }
-    if hardware {
         return Err(super::key_switch::hardware_shielding_refusal());
     }
-    Err(WalletFailure::coded(
-        FailureCode::ShieldingAfterNu9,
-        "From NU9 on these funds can only move to the account's own shielded address",
-    ))
+    Ok(())
 }
 
 fn plan(
@@ -1537,12 +1501,7 @@ fn plan(
         },
         None => shielded::destination(&db, id, to, height)?,
     };
-    let owner = db
-        .get_account(id)
-        .map_err(error)?
-        .ok_or("Account not found")?;
-    let hardware = keys::hardware_signer_kind(owner.source()).is_some();
-    refuse_shielding_after_nu9(&recipient, height, hardware)?;
+    refuse_shielding_after_nu9(&recipient, height)?;
     let funding = if vault_account.is_some() {
         let capability = if tex.is_some() {
             SignerCapability::QuantumSafeToTex
@@ -1917,7 +1876,8 @@ fn price(
     funding: Funding,
     max_scope: MaxScope,
 ) -> Result<(u64, u64), WalletFailure> {
-    if let Some(quote) = shield::quote(path, bonsai_network(), uuid, to, amount, funding.into())? {
+    let (network, whole) = (bonsai_network(), max_scope == MaxScope::Vault);
+    if let Some(quote) = shield::quote(path, network, uuid, to, amount, funding.into(), whole)? {
         return Ok(quote);
     }
     let (q, _, _) = plan(path, uuid, to, amount, None, funding, max_scope)?;
@@ -2426,12 +2386,13 @@ enum BroadcastChannel {
 }
 
 /// Records the stored transaction `txid`, which moves Quantum-Safe coins, and transparent ones
-/// if `mixed`, to the account's own shielded address `to`. Activity and Home show it as a
-/// withdrawal while it is pending. The wallet library has no reservation for it.
+/// if `mixed`, to the shielded address `to`, the account's `own` or someone else's. Activity and
+/// Home show it as a withdrawal or a payment while it is pending. The wallet library has no
+/// reservation for it.
 pub(super) fn record_withdrawal(
     path: &str,
     account: AccountUuid,
-    to: &str,
+    (to, own): (&str, bool),
     amount: u64,
     fee: u64,
     mixed: bool,
@@ -2444,8 +2405,8 @@ pub(super) fn record_withdrawal(
             .execute(
                 "INSERT INTO ext_vizor_bonsai_payments(proposal_id,account_uuid,address,value,fee,
                      txid,owner_process,source_pool,recipient_owned,recipient_pool,expiry_height)
-                 SELECT ?1,?2,?3,?4,?5,?6,?7,?8,1,'ironwood',expiry_height
-                 FROM transactions WHERE txid=?9",
+                 SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,'ironwood',expiry_height
+                 FROM transactions WHERE txid=?10",
                 params![
                     Uuid::new_v4(),
                     account.expose_uuid(),
@@ -2455,6 +2416,7 @@ pub(super) fn record_withdrawal(
                     hex::encode(txid.as_ref()),
                     PROCESS.as_str(),
                     source,
+                    own,
                     txid.as_ref()
                 ],
             )
@@ -2756,4 +2718,4 @@ async fn execute_in_context(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

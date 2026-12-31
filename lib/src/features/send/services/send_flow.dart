@@ -1008,12 +1008,11 @@ bool sendNeedsWalletSync(String raw) {
       lower.contains('wallet must sync');
 }
 
-/// User copy for Rust's refusal to pay an address without a shielded receiver
-/// from an account's new keys, or null for other errors.
+/// User copy for Rust's refusal to pay a kind of address from an account's new
+/// keys, or null for other errors.
 String? newKeysRecipientMessage(AppLocalizations l10n, Object error) =>
-    walletErrorCode(error) ==
-        rust_sync.ApiWalletErrorCode.newKeysNeedShieldedRecipient
-    ? l10n.sendErrorNewKeysShieldedOnly
+    walletErrorCode(error) == rust_sync.ApiWalletErrorCode.newKeysCantPayAddress
+    ? l10n.sendErrorNewKeysAddress
     : null;
 
 bool isSendShortfall(String lower) =>
@@ -1078,8 +1077,8 @@ String _otherProposalError(
   final newKeysRecipient = newKeysRecipientMessage(l10n, error);
   if (newKeysRecipient != null) return newKeysRecipient;
   if (walletErrorCode(error) ==
-      rust_sync.ApiWalletErrorCode.shieldingAfterNu9) {
-    return l10n.sendErrorShieldingAfterNu9;
+      rust_sync.ApiWalletErrorCode.pqShieldedNeedsShieldedFunds) {
+    return l10n.sendErrorPqShieldedFunds;
   }
   final raw = error.toString();
   final txLimit = parseTxLimitExceededError(raw);
@@ -1996,7 +1995,13 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                 inlinePicker: true,
               );
         }
-        await _registerRecoveryPrompt(ref, args, () => recoveryDeclined = true);
+        await _registerRecoveryPrompt(
+          ref,
+          proposalId: args.proposalId,
+          sendFlowId: args.sendFlowId,
+          accountUuid: args.proposalAccountUuid,
+          onDeclined: () => recoveryDeclined = true,
+        );
         if (await abortRequested()) throw const _SendAborted();
         if (Platform.isMacOS && !guard.enabled) {
           final password = ref
@@ -2344,21 +2349,22 @@ class PublicRecoveryCancelled implements Exception {
 /// Only Rust knows whether this proposal needs the Ironwood tree. It retains the
 /// callback only then and invokes it only when PIR is unavailable.
 Future<void> _registerRecoveryPrompt(
-  WidgetRef ref,
-  SendReviewArgs args,
-  void Function() onDeclined,
-) async {
+  WidgetRef ref, {
+  required BigInt proposalId,
+  required String sendFlowId,
+  required String accountUuid,
+  required void Function() onDeclined,
+}) async {
   final owner = ref.context;
   final route = ModalRoute.of(owner);
   bool current() =>
       owner.mounted &&
       (route == null || route.isCurrent) &&
       !ref.read(appSecurityProvider).requiresUnlock &&
-      ref.read(accountProvider).value?.activeAccountUuid ==
-          args.proposalAccountUuid;
+      ref.read(accountProvider).value?.activeAccountUuid == accountUuid;
   await rust_pool.setIronwoodRecoveryPrompt(
-    proposalId: args.proposalId,
-    sendFlowId: args.sendFlowId,
+    proposalId: proposalId,
+    sendFlowId: sendFlowId,
     confirmPublic: () async {
       try {
         if (current() &&
@@ -2375,20 +2381,31 @@ Future<void> _registerRecoveryPrompt(
   );
 }
 
+/// What the account's Keystone signs for a reserved proposal, or null if that
+/// is a PCZT. Throws [PublicRecoveryCancelled] if the user declines to read
+/// the note tree without PIR.
 Future<Uint8List?> prepareKeystoneSignRequest(
-  WidgetRef ref,
-  SendReviewArgs args, {
+  WidgetRef ref, {
+  required BigInt proposalId,
+  required String sendFlowId,
+  required String accountUuid,
   required String dbPath,
   required String lightwalletdUrl,
 }) async {
   var declined = false;
-  await _registerRecoveryPrompt(ref, args, () => declined = true);
+  await _registerRecoveryPrompt(
+    ref,
+    proposalId: proposalId,
+    sendFlowId: sendFlowId,
+    accountUuid: accountUuid,
+    onDeclined: () => declined = true,
+  );
   try {
     return await rust_sync.bonsaiKeystoneSignRequest(
       dbPath: dbPath,
       lightwalletdUrl: lightwalletdUrl,
-      proposalId: args.proposalId,
-      sendFlowId: args.sendFlowId,
+      proposalId: proposalId,
+      sendFlowId: sendFlowId,
     );
   } catch (_) {
     if (declined) throw const PublicRecoveryCancelled();

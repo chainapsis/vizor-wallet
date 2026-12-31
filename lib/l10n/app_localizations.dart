@@ -4280,10 +4280,10 @@ abstract class AppLocalizations {
   /// **'Shield balance failed. Please try again.'**
   String get homeShieldErrorGeneric;
 
-  /// Error when a hardware wallet account tries to move transparent or vault funds to its shielded balance after the NU9 network upgrade. Retrying cannot help. One line in the vault's amount card at the mobile width; keep it short.
+  /// Error when a Ledger or Vizor Vault account tries to move transparent or vault funds to its shielded balance after the NU9 network upgrade. Retrying cannot help. One line in the vault's amount card at the mobile width; keep it short.
   ///
   /// In en, this message translates to:
-  /// **'Hardware wallets can\'t shield funds yet.'**
+  /// **'This hardware wallet can\'t shield funds yet.'**
   String get homeShieldErrorHardware;
 
   /// Error on the mobile Keystone shield screen when the signed transaction could not be extracted.
@@ -4951,6 +4951,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'I\'m ready now'**
   String get keystoneImReadyNow;
+
+  /// Error when a Keystone account shields funds after the NU9 network upgrade, but Vizor doesn't have its new keys yet. Home then shows keySwitchScanKeys, which gets them.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor needs the new keys from your Keystone. Scan it from Home first.'**
+  String get keystoneNewKeysNeeded;
 
   /// Heading of the group of steps the user performs in the Vizor app.
   ///
@@ -14636,12 +14642,6 @@ abstract class AppLocalizations {
   /// **'Couldn’t prepare the move.'**
   String get quantumSafeMoveInFailed;
 
-  /// Amount page of a deposit into the post-quantum vault. Shown from NU9 on, when a shielded balance can't pay the vault. Retrying cannot help.
-  ///
-  /// In en, this message translates to:
-  /// **'Shielded funds can’t move into the vault yet.'**
-  String get quantumSafeMoveInShieldedClosed;
-
   /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status while the wallet is syncing; Continue is disabled.
   ///
   /// In en, this message translates to:
@@ -16212,17 +16212,23 @@ abstract class AppLocalizations {
   /// **'Network error. Check your connection and try again.'**
   String get sendErrorNetwork;
 
-  /// Error when an account that switched to its new keys pays an address without a shielded receiver. Retrying cannot help.
+  /// Error when an account that switched to its new keys pays a Sapling or TEX address. Retrying cannot help.
   ///
   /// In en, this message translates to:
-  /// **'Your new keys can only pay shielded addresses for now. Ask the recipient for a unified address.'**
-  String get sendErrorNewKeysShieldedOnly;
+  /// **'Your new keys can\'t pay this type of address yet. Ask the recipient for a different one.'**
+  String get sendErrorNewKeysAddress;
 
   /// [security] Error when part of a multi-transaction send was already broadcast; the user must check Activity before retrying to avoid paying twice.
   ///
   /// In en, this message translates to:
   /// **'Some parts of this transaction were sent. Open Activity to see what went through before you try again.'**
   String get sendErrorPartiallySent;
+
+  /// Error when vault or transparent funds pay a post-quantum shielded address after the NU9 network upgrade.
+  ///
+  /// In en, this message translates to:
+  /// **'Only shielded funds can pay this address. Shield these funds first.'**
+  String get sendErrorPqShieldedFunds;
 
   /// Send amount error when a Quantum-Safe payment spends more coins (notes) than the account's hardware wallet signs in one payment. {device} is the device name, {coins} how many coins it signs, {needed} how many this amount needs, and {amount} the most the account can send now, with its ticker.
   ///
@@ -16258,12 +16264,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Send failed. Try again.'**
   String get sendErrorSendFailed;
-
-  /// Error when vault or transparent funds are sent to someone else's shielded address after the NU9 network upgrade. The user can first move them to their own shielded balance.
-  ///
-  /// In en, this message translates to:
-  /// **'These funds can only move to your own shielded address.'**
-  String get sendErrorShieldingAfterNu9;
 
   /// Error shown when the wallet is still finishing its sync and cannot build a send yet.
   ///

@@ -2360,7 +2360,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeShieldErrorGeneric => '无法将余额转为隐私余额。请重试。';
 
   @override
-  String get homeShieldErrorHardware => '硬件钱包目前还不能转为隐私余额。';
+  String get homeShieldErrorHardware => '这款硬件钱包目前还不能转为隐私余额。';
 
   @override
   String get homeShieldErrorNotFinalized => '无法完成隐私转换交易。';
@@ -2728,6 +2728,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get keystoneImReadyNow => '我已准备好';
+
+  @override
+  String get keystoneNewKeysNeeded => 'Vizor 需要你的 Keystone 的新密钥。请先在首页扫描。';
 
   @override
   String get keystoneOnVizor => '在 Vizor 中';
@@ -8278,9 +8281,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get quantumSafeMoveInFailed => '无法准备转移。';
 
   @override
-  String get quantumSafeMoveInShieldedClosed => '隐私资金目前还无法转入金库。';
-
-  @override
   String get quantumSafeMoveInSyncing => '正在完成同步… 完成后即可移动资金。';
 
   @override
@@ -9193,10 +9193,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendErrorNetwork => '网络错误。请检查网络连接后重试。';
 
   @override
-  String get sendErrorNewKeysShieldedOnly => '新密钥目前只能向隐私地址付款。请向收款方索取统一地址。';
+  String get sendErrorNewKeysAddress => '新密钥目前还不能向这类地址付款。请向收款方索取其他地址。';
 
   @override
   String get sendErrorPartiallySent => '此交易的部分内容已发送。重试前，请在“活动记录”中查看已完成的部分。';
+
+  @override
+  String get sendErrorPqShieldedFunds => '只有隐私资金可以向此地址付款。请先将这笔资金转为隐私余额。';
 
   @override
   String sendErrorQuantumSafeSignerLimit(
@@ -9220,9 +9223,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendErrorSendFailed => '发送失败。请重试。';
-
-  @override
-  String get sendErrorShieldingAfterNu9 => '这笔资金只能转入你自己的隐私地址。';
 
   @override
   String get sendErrorSyncFinishing => '正在完成钱包同步，请稍后重试。';

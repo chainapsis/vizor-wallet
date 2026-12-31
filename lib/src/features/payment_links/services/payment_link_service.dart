@@ -17,6 +17,7 @@ import '../../../core/zcash/send_funding.dart';
 import '../../../core/zcash/wallet_error_code.dart';
 import '../../ledger/ledger_capability.dart';
 import '../../../providers/zec_price_change_provider.dart';
+import '../../../providers/post_quantum_activation_provider.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
@@ -958,7 +959,11 @@ class PaymentLinkService
         .read(accountProvider.notifier)
         .hardwareSignerKindForAccount(sourceAccountUuid);
     if (count < kPaymentLinkBatchMinCount ||
-        count > paymentLinkBatchMaxCount(signer) ||
+        count >
+            paymentLinkBatchMaxCount(
+              signer,
+              newKeys: _ref.read(postQuantumActiveProvider),
+            ) ||
         amountZatoshi <= BigInt.zero ||
         sourceAccountUuid.isEmpty ||
         (artworkIds != null && artworkIds.length != count)) {

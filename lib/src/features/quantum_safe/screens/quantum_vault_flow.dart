@@ -35,6 +35,7 @@ import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../send/services/send_flow.dart';
 import '../../send/widgets/vault_sign_dialog.dart';
 import '../../ledger/ledger_bonsai.dart';
+import '../../migration/models/pool_crossing.dart';
 import '../../send/screens/send_review_screen.dart';
 import '../quantum_safe_hardware.dart';
 import '../../send/widgets/spendable_wait_breakdown.dart';
@@ -352,9 +353,6 @@ VaultAmountNotice? _amountNotice(
   if (isPrivateRetrievalRequired(error)) return null;
   final upgradeHold = networkUpgradeHoldMessage(l, error);
   if (upgradeHold != null) return VaultAmountNotice(upgradeHold);
-  if (newKeysRecipientMessage(l, error) != null) {
-    return VaultAmountNotice(l.quantumSafeMoveInShieldedClosed);
-  }
   // A cached receiver can precede the PQ index. Continue runs the
   // authoritative discovery needed to bring it up to date.
   if (retry != null &&
@@ -363,7 +361,19 @@ VaultAmountNotice? _amountNotice(
     return null;
   }
   if (isSendShortfall(message)) {
-    return VaultAmountNotice(l.postQuantumFeeShortfall);
+    // Old keys can't pay the vault from NU9 on.
+    final upgradeFirst =
+        pool == SendFunding.ironwood.pool &&
+        ref.watch(
+          syncProvider.select(
+            (sync) => PoolCrossing.ironwoodToNewKeys.holdsFundsIn(
+              sync.value ?? SyncState(),
+            ),
+          ),
+        );
+    return VaultAmountNotice(
+      upgradeFirst ? l.sendMigrateOldKeysFirst : l.postQuantumFeeShortfall,
+    );
   }
   if (limit != null ||
       message.contains('toolarge') ||

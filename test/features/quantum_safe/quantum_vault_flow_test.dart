@@ -20,8 +20,7 @@ import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
 import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
-import 'package:zcash_wallet/src/rust/api/sync.dart'
-    show ApiWalletError, ApiWalletErrorCode;
+import 'package:zcash_wallet/src/rust/api/sync.dart' show OldKeysBalance;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
@@ -727,27 +726,32 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('Move in says that shielded funds cannot reach the vault', (
+  testWidgets('Move in asks to upgrade the old funds that it needs', (
     tester,
   ) async {
-    await pump(
+    final (_, container) = await pump(
       tester,
       kQuantumSafeMoveInRoute,
-      receiver: (_, _, {prepareForSend = false}) => throw const ApiWalletError(
-        code: ApiWalletErrorCode.newKeysNeedShieldedRecipient,
-        message: 'refused',
+      receiver: (_, _, {prepareForSend = false}) =>
+          throw StateError('Insufficient funds'),
+    );
+    (container.read(syncProvider.notifier) as FakeSyncNotifier).emit(
+      balance('a').copyWith(
+        oldKeys: OldKeysBalance(
+          spendable: BigInt.from(200000000),
+          pending: BigInt.zero,
+          switched: false,
+        ),
       ),
     );
+    await tester.pump();
     await tester.enterText(find.byType(TextField), '0.25');
     await tester.pump();
     tester
         .widget<QuantumVaultMoveInView>(find.byType(QuantumVaultMoveInView))
         .onContinue!();
     await tester.pump();
-    expect(
-      find.text('Shielded funds can’t move into the vault yet.'),
-      findsOneWidget,
-    );
+    expect(find.text('Upgrade your old funds first'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

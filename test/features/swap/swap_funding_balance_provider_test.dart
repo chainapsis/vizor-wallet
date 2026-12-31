@@ -7,6 +7,7 @@ void main() {
     final balance = (
       spendable: BigInt.from(820000000),
       ordinary: BigInt.from(1000000000),
+      afterKeySwitch: BigInt.zero,
     );
     bool Function(BigInt) needs(int zatoshi) =>
         (available) => BigInt.from(zatoshi) >= available;
@@ -55,6 +56,24 @@ void main() {
         ),
         isNull,
       );
+    });
+
+    test('asks for the upgrade when old keys hold what is missing', () {
+      final upgradeable = (
+        spendable: BigInt.from(100000000),
+        ordinary: BigInt.from(100000000),
+        afterKeySwitch: BigInt.from(1000000000),
+      );
+      String? message(int zatoshi) => swapIronwoodOnlyShortfallMessage(
+        testL10n,
+        upgradeable,
+        needs(zatoshi),
+        payment: false,
+        privacyModeEnabled: false,
+      );
+      expect(message(50000000), isNull);
+      expect(message(900000000), testL10n.sendMigrateOldKeysFirst);
+      expect(message(1200000000), isNull);
     });
 
     test('masks the balance in privacy mode', () {

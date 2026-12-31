@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `active_sync_account`, `api_broadcast_notices`, `api_proposal_result`, `api_send_max_result`, `api_transaction_info`, `catch`, `enhance_pir_enabled`, `fetch_block_time`, `migration_status_from_balance`, `near_swap_privacy_enabled`, `parse_network_and_migrate`, `payment_link_batch_pairs`, `require_bonsai_funding`, `run_full_sync_internal`, `to_wallet_action_sigs`, `to_wallet_migration_schedule`, `to_wallet_signed_messages`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `MempoolObserverState`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Set the desired sync mode. 0=none, 1=foreground, 2=background.
 /// The running sync loop checks this each batch and exits if mismatched.
@@ -2395,17 +2395,21 @@ enum ApiWalletErrorCode {
   /// cannot help; the recipient needs another address.
   saplingDepositAfterNu8,
 
-  /// A payment from an account's new keys to an address without a shielded
-  /// receiver. The recipient needs another address.
-  newKeysNeedShieldedRecipient,
+  /// A payment from an account's new keys to a Sapling or TEX address. The
+  /// recipient needs another address.
+  newKeysCantPayAddress,
 
-  /// A payment from vault or transparent funds to someone else's shielded
-  /// address after NU9. The funds can move to the account's own first.
-  shieldingAfterNu9,
+  /// A payment from vault or transparent funds to a PQ shielded address. The
+  /// funds have to move to the account's own shielded address first.
+  pqShieldedNeedsShieldedFunds,
 
-  /// A move of a hardware account's vault or transparent funds to a shielded
-  /// address after NU9. Retrying cannot help.
+  /// A move of vault or transparent funds to a shielded address after NU9
+  /// with a hardware wallet that can't approve it. Retrying cannot help.
   hardwareShieldingAfterNu9,
+
+  /// The same with a Keystone whose new keys the wallet lacks. The user
+  /// scans them from the device first.
+  keystoneNewKeysMissing,
 
   /// A Quantum-Safe payment needing more coins than the account's hardware
   /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
@@ -4065,14 +4069,17 @@ class SendMaxEstimateResult {
 
 class ShieldTransparentPcztResult {
   final BigInt proposalId;
-  final Uint8List pcztBytes;
+
+  /// The PCZT to sign, or `None` if a Keystone approves the proposal's
+  /// [`bonsai_keystone_sign_request`] instead, as after NU9.
+  final Uint8List? pcztBytes;
   final BigInt feeZatoshi;
   final BigInt shieldedZatoshi;
   final bool needsSaplingParams;
 
   const ShieldTransparentPcztResult({
     required this.proposalId,
-    required this.pcztBytes,
+    this.pcztBytes,
     required this.feeZatoshi,
     required this.shieldedZatoshi,
     required this.needsSaplingParams,

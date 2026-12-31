@@ -1114,7 +1114,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
           !args.usesTexFlow && ref.read(bonsaiHardwareEnabledProvider)
           ? await prepareKeystoneSignRequest(
               ref,
-              args,
+              proposalId: args.proposalId,
+              sendFlowId: args.sendFlowId,
+              accountUuid: args.proposalAccountUuid,
               dbPath: dbPath,
               lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
             )

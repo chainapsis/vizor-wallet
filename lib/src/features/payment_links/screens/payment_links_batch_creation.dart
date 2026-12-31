@@ -184,6 +184,7 @@ mixin _PaymentLinksBatchCreation on ConsumerState<PaymentLinksScreen> {
 
   int get _batchMaxCount => paymentLinkBatchMaxCount(
     _signerFor(ref.read(accountProvider).value?.activeAccountUuid),
+    newKeys: ref.read(postQuantumActiveProvider),
   );
 
   void _setBatchCount(int count) {
@@ -600,7 +601,10 @@ mixin _PaymentLinksBatchCreation on ConsumerState<PaymentLinksScreen> {
       waitLabel: waitLabel,
       waitDetails: wait?.details,
       count: _batchCount,
-      maxCount: paymentLinkBatchMaxCount(signer),
+      maxCount: paymentLinkBatchMaxCount(
+        signer,
+        newKeys: ref.watch(postQuantumActiveProvider),
+      ),
       isLedger: signer == HardwareSignerKind.ledger,
       amountController: _amountController,
       messageController: _messageController,

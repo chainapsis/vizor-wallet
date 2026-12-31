@@ -69,6 +69,7 @@ it did before.
 | Orchard move | Up to 20 Orchard notes, all at old addresses |
 | Ironwood upgrade | Up to 20 Ironwood notes at old addresses |
 | Send | Notes at new addresses, at most 15, or up to 20 Ironwood notes at old addresses. Before NU9, only the latter |
+| Shield, or a payment from the vault to a shielded address | Transparent or vault coins, see [Shielding coins](sapling-migration.md#shielding-coins-after-nu9) |
 | Sapling move after NU9 | Sapling notes, see [Sapling migration](sapling-migration.md#after-nu9) |
 
 One transaction can't spend notes under both keys, so from NU9 on an account can
@@ -76,9 +77,20 @@ send the larger of what its new keys and its old Ironwood notes hold. A send
 never takes Orchard notes, because their total is public. It takes one group of
 ten old notes when those cover the payment, and a second only if they don't.
 
-From NU9 on a send can pay only addresses with an Ironwood receiver, so shielded
-funds can't go to the vault either. A Gift Card holds its funds at an old
-address, so it can't be redeemed from NU9 on yet.
+From NU9 on, what a send can pay depends on the notes it spends:
+
+| Recipient | From new addresses | From old addresses |
+| --- | --- | --- |
+| An Ironwood receiver | Yes | Yes |
+| A transparent or vault address | Yes, the change stays shielded | No, the upgrade comes first |
+| A post-quantum shielded address | Yes, the change goes to one too | No, the upgrade comes first |
+| Up to four Gift Cards at once | Yes, from at most five notes | No, the upgrade comes first |
+| A Sapling or TEX address | No | No |
+
+So shielded funds can go to the vault and fund a swap. The change of a swap
+deposit has the memo that lets a restored wallet find the refund address, also
+when nothing is left over. A Gift Card holds its funds at an old address, so it
+can't be redeemed from NU9 on yet.
 
 A key switch takes one or two groups of ten notes from one pool. The total of
 each Orchard group is public, so two groups share the notes evenly. A payment
@@ -97,6 +109,15 @@ that approves it. This takes about three and a half minutes with the scan, which
 the reviews of Send and of a migration say. A payment from new keys only needs
 a signature and takes seconds.
 
+The same request covers every payment in the table above, and moves transparent
+and vault coins to a shielded address. It then lists the coins, and the device
+signs for each with the key it derives itself. A vault signature takes about
+four seconds more, and one is enough for all coins at the same address. For a
+post-quantum shielded address the phone sends the key that encrypts the note,
+because the device has no code for that encryption. So the device shows the
+address and the amount, but can't tell whether the recipient can read the note.
+The sender's own viewing key still can.
+
 - **The reply has the new keys.** The phone rebuilds the transaction with them
   and checks the proof before it trusts them. A swapped key changes the
   transaction, so its proof fails.
@@ -110,7 +131,7 @@ a signature and takes seconds.
   keeps the finished transaction and tries again. Sync sends it again if no
   server took it, so an unclear answer cannot lose it.
 
-A Ledger or a Vizor Vault can't approve a key switch yet. The Vault signer doesn't
+A Ledger or a Vizor Vault can't approve any of these yet. The Vault signer doesn't
 know NU9 at all, so it refuses every transaction from then on.
 
 ## Where the code is
@@ -133,11 +154,10 @@ a folder, the app writes its QR codes to `vizor_out.txt` there and reads the
 simulator's from `sim_out.txt`, so neither needs a camera. Only debug builds
 have this bridge.
 
-A Keystone only shows a Mainnet viewing key, which a Testnet wallet refuses, so
-`scripts/nu9-devnet/connect-keystone.sh <wallet> <copy>` shows the app the code
-that connects one of the network's Keystone wallets. The simulator, with the
-same words, answers everything after that. Enter 4793853 as the wallet birthday
-height, or the sync starts far before the network's own blocks.
+The device needs the test build of its firmware, whose connect screen has a
+Testnet switch. Without it a Keystone shows a Mainnet viewing key, which a
+Testnet wallet refuses. Enter 4793853 as the wallet birthday height, or the sync
+starts far before the network's own blocks.
 
 ### How Vizor recovers spend paths
 

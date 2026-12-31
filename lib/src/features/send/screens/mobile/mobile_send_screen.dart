@@ -913,7 +913,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   /// Whether a payment that is too large now fits after a key switch.
   bool get _needsKeySwitch =>
       !_transparentDeposit &&
-      _funding == SendFunding.shielded &&
+      _funding != SendFunding.vault &&
       (parseZecAmount(_amountText.trim()) ?? BigInt.zero) <
           ref
               .read(_mobileSendSpendableStateProvider(_activeAccountUuid))

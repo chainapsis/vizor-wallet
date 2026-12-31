@@ -107,11 +107,15 @@ void main() {
       );
     });
 
-    test('says where vault funds can be shielded after NU9', () {
+    test('says what can pay an address after NU9', () {
       for (final (code, copy) in [
         (
-          rust_sync.ApiWalletErrorCode.shieldingAfterNu9,
-          testL10n.sendErrorShieldingAfterNu9,
+          rust_sync.ApiWalletErrorCode.newKeysCantPayAddress,
+          testL10n.sendErrorNewKeysAddress,
+        ),
+        (
+          rust_sync.ApiWalletErrorCode.pqShieldedNeedsShieldedFunds,
+          testL10n.sendErrorPqShieldedFunds,
         ),
         (
           rust_sync.ApiWalletErrorCode.hardwareShieldingAfterNu9,

@@ -2472,7 +2472,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeShieldErrorHardware =>
-      'Hardware wallets can\'t shield funds yet.';
+      'This hardware wallet can\'t shield funds yet.';
 
   @override
   String get homeShieldErrorNotFinalized =>
@@ -2880,6 +2880,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get keystoneImReadyNow => 'I\'m ready now';
+
+  @override
+  String get keystoneNewKeysNeeded =>
+      'Vizor needs the new keys from your Keystone. Scan it from Home first.';
 
   @override
   String get keystoneOnVizor => 'On Vizor';
@@ -8935,10 +8939,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get quantumSafeMoveInFailed => 'Couldn’t prepare the move.';
 
   @override
-  String get quantumSafeMoveInShieldedClosed =>
-      'Shielded funds can’t move into the vault yet.';
-
-  @override
   String get quantumSafeMoveInSyncing =>
       'Finishing sync… You can move funds when it\'s done.';
 
@@ -10062,12 +10062,16 @@ class AppLocalizationsEn extends AppLocalizations {
       'Network error. Check your connection and try again.';
 
   @override
-  String get sendErrorNewKeysShieldedOnly =>
-      'Your new keys can only pay shielded addresses for now. Ask the recipient for a unified address.';
+  String get sendErrorNewKeysAddress =>
+      'Your new keys can\'t pay this type of address yet. Ask the recipient for a different one.';
 
   @override
   String get sendErrorPartiallySent =>
       'Some parts of this transaction were sent. Open Activity to see what went through before you try again.';
+
+  @override
+  String get sendErrorPqShieldedFunds =>
+      'Only shielded funds can pay this address. Shield these funds first.';
 
   @override
   String sendErrorQuantumSafeSignerLimit(
@@ -10093,10 +10097,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendErrorSendFailed => 'Send failed. Try again.';
-
-  @override
-  String get sendErrorShieldingAfterNu9 =>
-      'These funds can only move to your own shielded address.';
 
   @override
   String get sendErrorSyncFinishing =>

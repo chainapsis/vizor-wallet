@@ -1,7 +1,10 @@
 //! Moves of vault and transparent funds to the account's own shielded address around NU9.
 
 use super::{cross_pool_tests::ironwood_fixture, *};
-use crate::{api::sync, wallet::network::REGTEST_NU9_ACTIVATION_HEIGHT};
+use crate::{
+    api::sync,
+    wallet::{network::REGTEST_NU9_ACTIVATION_HEIGHT, sync::key_switch},
+};
 
 /// The height of the next block in a [`Fixture`].
 const NEXT: u32 = 21;
@@ -48,6 +51,22 @@ fn review(
     Ok((reviewed.proposal_id, reviewed.fee_zatoshi))
 }
 
+/// Activates NU9 at `height`, and gives the software account of `f` its new keys, as the first
+/// sync after the update does.
+fn activate_nu9(f: &Fixture, height: u32) {
+    REGTEST_NU9_ACTIVATION_HEIGHT.set(Some(height));
+    key_switch::store_seed_keys(f.path(), WalletNetwork::Regtest, &f.uuid, &f.seed).unwrap();
+}
+
+/// An account that scanned its whole chain and has this many vault coins of 1,000,000 zatoshi.
+/// Also returns the height of its next block.
+fn vault_fixture(coins: u32) -> (Fixture, u32) {
+    let f = ironwood_fixture(0);
+    let next = target(&open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap()).unwrap();
+    receive_vault(f.path(), &f.uuid, &vault_receiver(&f.seed, next), coins);
+    (f, next.into())
+}
+
 /// Whether the payment `id` is one that this module signs, and not a JoinSplit.
 fn is_signed_here(id: u64) -> bool {
     REQUESTS.lock().unwrap().contains_key(&id)
@@ -57,7 +76,7 @@ fn is_signed_here(id: u64) -> bool {
 /// NU9 nothing changes.
 #[test]
 fn a_vault_withdrawal_becomes_a_joinsplit_at_nu9() {
-    let f = Fixture::with_coins(false, 3);
+    let (f, next) = vault_fixture(3);
     let own = f.ironwood_address();
     let vault = "quantum_safe_only";
     let (_, before) = quote_move(&f, &own, vault, Some(500_000));
@@ -66,7 +85,7 @@ fn a_vault_withdrawal_becomes_a_joinsplit_at_nu9() {
     assert!(is_signed_here(id));
     sync::discard_proposal(id, "move".into()).unwrap();
 
-    REGTEST_NU9_ACTIVATION_HEIGHT.set(Some(NEXT));
+    activate_nu9(&f, next);
     for amount in [500_000, 1_500_000] {
         let (_, after) = quote_move(&f, &own, vault, Some(amount));
         assert!(after > before);
@@ -88,7 +107,7 @@ fn a_vault_withdrawal_becomes_a_joinsplit_at_nu9() {
 #[test]
 fn change_too_small_to_relay_is_shielded() {
     let f = Fixture::with_coins(false, 1);
-    REGTEST_NU9_ACTIVATION_HEIGHT.set(Some(NEXT));
+    activate_nu9(&f, NEXT);
     let own = f.ironwood_address();
     let (most, fee) = quote_move(&f, &own, "quantum_safe_only", None);
     let (_, close) = quote_move(&f, &own, "quantum_safe_only", Some(most - 10));
@@ -97,19 +116,22 @@ fn change_too_small_to_relay_is_shielded() {
     assert!(less >= fee);
 }
 
-/// The wallet library makes such a payment only to the account's own keys, and no device can
-/// sign one.
+/// The vault also pays someone else's shielded address, but a Ledger can't sign for that yet.
 #[test]
-fn only_a_software_account_shields_and_only_to_itself() {
-    let f = Fixture::with_coins(false, 1);
+fn the_vault_pays_someone_elses_shielded_address() {
+    let (f, next) = vault_fixture(1);
     let someone = Fixture::with_coins(false, 1).ironwood_address();
-    review(&f, &someone, "quantum_safe_only", 500_000).unwrap();
-    REGTEST_NU9_ACTIVATION_HEIGHT.set(Some(NEXT));
-    let refusal = review(&f, &someone, "quantum_safe_only", 500_000).unwrap_err();
-    assert_eq!(refusal.code, sync::ApiWalletErrorCode::ShieldingAfterNu9);
+    let (id, _) = review(&f, &someone, "quantum_safe_only", 500_000).unwrap();
+    assert!(is_signed_here(id));
+    sync::discard_proposal(id, "move".into()).unwrap();
+    activate_nu9(&f, next);
+    let (id, _) = review(&f, &someone, "quantum_safe_only", 500_000).unwrap();
+    assert!(!is_signed_here(id));
+    sync::discard_proposal(id, "move".into()).unwrap();
 
     #[cfg(feature = "bonsai-hardware")]
     {
+        REGTEST_NU9_ACTIVATION_HEIGHT.set(Some(NEXT));
         let ledger = Fixture::ledger();
         let own = ledger.ironwood_address();
         let refusal = review(&ledger, &own, "quantum_safe_only", 500_000).unwrap_err();
@@ -119,6 +141,7 @@ fn only_a_software_account_shields_and_only_to_itself() {
 }
 
 /// From NU9 on a payment of notes at old addresses is a key switch, which can't pay the vault.
+/// The app leads to the upgrade then.
 #[test]
 fn funds_at_old_addresses_pay_only_shielded_addresses_from_nu9_on() {
     let f = ironwood_fixture(2);
@@ -135,7 +158,7 @@ fn funds_at_old_addresses_pay_only_shielded_addresses_from_nu9_on() {
     shielded::quote(f.path(), &f.uuid, &f.address, Some(500_000)).unwrap();
 
     let next = target(&open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap()).unwrap();
-    REGTEST_NU9_ACTIVATION_HEIGHT.set(Some(next.into()));
+    activate_nu9(&f, next.into());
     assert_eq!(spendable(), (2_000_000, 2_000_000));
     let (most, fee) = quote_move(&f, &someone, shielded, None);
     assert_eq!((most + fee, fee), (2_000_000, 120_000));
@@ -143,37 +166,47 @@ fn funds_at_old_addresses_pay_only_shielded_addresses_from_nu9_on() {
     assert_eq!(reviewed, fee);
     sync::discard_proposal(id, "move".into()).unwrap();
 
-    let code = Some(FailureCode::NewKeysNeedShieldedRecipient);
     let quote = shielded::quote(f.path(), &f.uuid, &f.address, Some(500_000));
-    assert_eq!(quote.unwrap_err().code, code);
+    assert!(quote.unwrap_err().message.starts_with("Insufficient funds"));
     let deposit = shielded::propose(f.path(), &f.uuid, &f.address, 500_000, "deposit");
-    assert_eq!(deposit.err().unwrap().code, code);
+    assert!(deposit
+        .err()
+        .unwrap()
+        .message
+        .starts_with("Insufficient funds"));
 }
 
-/// A device can't sign the payment. The Shield action stays, so that trying it says so.
+/// A Vizor Vault can't sign the payment. The Shield action stays, so that trying it says so. A
+/// Keystone can, once the wallet has the account's new keys.
 #[test]
 fn a_hardware_account_learns_why_it_cannot_shield() {
-    let f = Fixture::with_coins(false, 1);
+    let (f, next) = vault_fixture(1);
     f.add_legacy(2_000_000);
-    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
-    conn.execute(
-        "UPDATE accounts SET key_source=?1",
-        [keys::KEY_SOURCE_KEYSTONE],
-    )
-    .unwrap();
-    REGTEST_NU9_ACTIVATION_HEIGHT.set(Some(NEXT));
     let network = WalletNetwork::Regtest;
-    let status = send::get_shield_transparent_status(f.path(), network, &f.uuid).unwrap();
-    assert!(status.can_shield, "{}", status.reason);
-    assert!(status.reason.contains("a hardware wallet can't sign"));
+    REGTEST_NU9_ACTIVATION_HEIGHT.set(Some(next));
+    let status = |device: &str| {
+        let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+        conn.execute("UPDATE accounts SET key_source=?1", [device])
+            .unwrap();
+        let status = send::get_shield_transparent_status(f.path(), network, &f.uuid).unwrap();
+        assert!(status.can_shield, "{}", status.reason);
+        status
+    };
+    let vault = status(keys::KEY_SOURCE_VAULT);
+    assert!(vault.reason.contains("this hardware wallet can't sign"));
+    let keystone = status(keys::KEY_SOURCE_KEYSTONE);
+    assert_eq!(keystone.fee_zatoshi, SHIELD_FEE);
+    let refusal = key_switch::shield::propose_transparent(f.path(), network, &f.uuid, "shield");
+    let code = refusal.err().unwrap().code;
+    assert_eq!(code, Some(FailureCode::KeystoneNewKeysMissing));
 }
 
 /// Coinbase coins can't have transparent change, so only a payment of everything spends them.
 #[test]
 fn only_a_payment_of_everything_shields_coinbase_coins() {
     let f = Fixture::with_coins(false, 1);
-    f.add_legacy_spending(2_000_000, OutPoint::NULL);
-    REGTEST_NU9_ACTIVATION_HEIGHT.set(Some(NEXT));
+    f.add_legacy_spending(2_000_000, transparent::bundle::OutPoint::NULL);
+    activate_nu9(&f, NEXT);
     let own = f.ironwood_address();
     let (most, fee) = quote_move(&f, &own, "quantum_safe", None);
     assert_eq!(most + fee, 3_000_000);
@@ -200,7 +233,7 @@ fn shield_moves_the_transparent_funds_before_and_after_nu9() {
     };
     assert!(status() < SHIELD_FEE);
     let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
-    REGTEST_NU9_ACTIVATION_HEIGHT.set(Some(target(&db).unwrap().into()));
+    activate_nu9(&f, target(&db).unwrap().into());
     assert_eq!(status(), SHIELD_FEE);
     let most = quote_move(&f, &f.ironwood_address(), "transparent", None);
     assert_eq!(most, (2_000_000 - SHIELD_FEE, SHIELD_FEE));
@@ -236,7 +269,16 @@ fn a_withdrawal_that_is_not_mined_shows_and_is_sent_again() {
 
     let account = keys::parse_account_uuid(&f.uuid).unwrap();
     let own = f.ironwood_address();
-    record_withdrawal(f.path(), account, &own, 900_000, 68_000, false, &txid).unwrap();
+    record_withdrawal(
+        f.path(),
+        account,
+        (&own, true),
+        900_000,
+        68_000,
+        false,
+        &txid,
+    )
+    .unwrap();
     let rows =
         sync::get_transaction_history(f.path().into(), "regtest".into(), None, f.uuid.clone());
     let rows = rows.unwrap();

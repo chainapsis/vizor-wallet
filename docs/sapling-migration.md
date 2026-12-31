@@ -134,16 +134,18 @@ From NU9 on, nodes take coins into Ironwood only as part of a Bonsai payment, a
 JoinSplit. Both a withdrawal from the vault and Shield become one. The user sees
 the same steps, and before NU9 nothing changes.
 
-- It pays only the account's own shielded address, at the keys that the key
-  switch gave it. The wallet library can't build one for anyone else, so Vizor
-  refuses a vault payment to someone else's shielded address
-  (`FailureCode::ShieldingAfterNu9`).
+- What the account shields for itself goes to its new keys. The vault can also
+  pay someone else's shielded address, but not a post-quantum one
+  (`FailureCode::PqShieldedNeedsShieldedFunds`).
 - It costs about 0.0007 ZEC, more if it spends many coins.
 - A withdrawal leaves its change in the vault. Shield takes every transparent
   coin and leaves no change. Change too small for nodes to relay is shielded
   too, so the shielded amount can be a few zatoshi above the typed one.
-- Only a software account can make it. No device can approve one yet, so a
-  hardware account is refused before anything is signed
+- A software account and a Keystone can make it. A Keystone signs for at most
+  seven vault coins at different addresses at once, or 40 coins in all, and the
+  wallet needs the account's new keys first
+  (`FailureCode::KeystoneNewKeysMissing`). A Ledger or a Vizor Vault can't
+  approve one yet and is refused before anything is signed
   (`FailureCode::HardwareShieldingAfterNu9`).
 
 The code is `shield.rs` in the same folder.

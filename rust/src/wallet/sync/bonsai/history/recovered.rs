@@ -49,8 +49,7 @@ pub(super) fn payments(
         let raw: Vec<u8> = row.get(1).map_err(error)?;
         let spent: u64 = row.get(3).map_err(error)?;
         let received: u64 = row.get(4).map_err(error)?;
-        let Ok(tx) = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-        else {
+        let Ok(tx) = read_history_transaction(&raw, BranchId::Nu8) else {
             continue;
         };
         if tx.txid().as_ref() != txid.as_slice()
@@ -62,10 +61,11 @@ pub(super) fn payments(
         {
             continue;
         }
-        let (Some(ironwood), Some(pq)) = (tx.ironwood_bundle(), tx.pq_parts()) else {
+        let Some(pq) = tx.pq_parts() else {
             continue;
         };
-        let net = i64::from(ironwood.value_balance());
+        // From NU9 on, JoinSplits spend the notes.
+        let net = i64::from(tx.ironwood_value_balance());
         // This strict equality excludes transfers whose hidden outputs or other
         // accounts contribute to the public payment. Never infer their fees.
         if net <= 0

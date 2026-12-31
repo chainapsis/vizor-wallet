@@ -2444,7 +2444,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get homeShieldErrorHardware =>
-      '하‍드‍웨‍어 지‍갑‍은 아‍직 비‍공‍개‍로 전‍환‍할 수 없‍어‍요.';
+      '이 하‍드‍웨‍어 지‍갑‍은 아‍직 비‍공‍개‍로 전‍환‍할 수 없‍어‍요.';
 
   @override
   String get homeShieldErrorNotFinalized =>
@@ -2842,6 +2842,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get keystoneImReadyNow => '준‍비 완‍료';
+
+  @override
+  String get keystoneNewKeysNeeded =>
+      'Vizor‍에 Keystone‍의 새 키‍가 필‍요‍해‍요. 먼‍저 홈‍에‍서 스‍캔‍해 주‍세‍요.';
 
   @override
   String get keystoneOnVizor => 'Vizor‍에‍서';
@@ -8809,10 +8813,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get quantumSafeMoveInFailed => '옮‍길 준‍비‍를 하‍지 못‍했‍어‍요.';
 
   @override
-  String get quantumSafeMoveInShieldedClosed =>
-      '비‍공‍개 자‍금‍은 아‍직 금‍고‍로 옮‍길 수 없‍어‍요.';
-
-  @override
   String get quantumSafeMoveInSyncing =>
       '동‍기‍화‍를 마‍치‍는 중… 완‍료‍되‍면 자‍금‍을 옮‍길 수 있‍어‍요.';
 
@@ -9789,12 +9789,16 @@ class AppLocalizationsKo extends AppLocalizations {
       '네‍트‍워‍크 오‍류‍예‍요. 연‍결‍을 확‍인‍하‍고 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
-  String get sendErrorNewKeysShieldedOnly =>
-      '지‍금‍은 새 키‍로 비‍공‍개 주‍소‍에‍만 보‍낼 수 있‍어‍요. 받‍는 사‍람‍에‍게 통‍합 주‍소‍를 요‍청‍해 주‍세‍요.';
+  String get sendErrorNewKeysAddress =>
+      '새 키‍로‍는 아‍직 이 유‍형‍의 주‍소‍에 보‍낼 수 없‍어‍요. 받‍는 사‍람‍에‍게 다‍른 주‍소‍를 요‍청‍해 주‍세‍요.';
 
   @override
   String get sendErrorPartiallySent =>
       '거‍래‍의 일‍부‍가 이‍미 전‍송‍됐‍어‍요. 다‍시 시‍도‍하‍기 전‍에 활‍동‍에‍서 전‍송‍된 내‍역‍을 확‍인‍하‍세‍요.';
+
+  @override
+  String get sendErrorPqShieldedFunds =>
+      '이 주‍소‍에‍는 비‍공‍개 자‍금‍으‍로‍만 보‍낼 수 있‍어‍요. 먼‍저 이 자‍금‍을 비‍공‍개‍로 전‍환‍해 주‍세‍요.';
 
   @override
   String sendErrorQuantumSafeSignerLimit(
@@ -9820,10 +9824,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sendErrorSendFailed => '보‍내‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
-
-  @override
-  String get sendErrorShieldingAfterNu9 =>
-      '이 자‍금‍은 내 비‍공‍개 주‍소‍로‍만 옮‍길 수 있‍어‍요.';
 
   @override
   String get sendErrorSyncFinishing =>

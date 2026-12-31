@@ -139,15 +139,18 @@ pub enum ApiWalletErrorCode {
     /// A payment into Sapling after NU8, which consensus refuses. Retrying
     /// cannot help; the recipient needs another address.
     SaplingDepositAfterNu8,
-    /// A payment from an account's new keys to an address without a shielded
-    /// receiver. The recipient needs another address.
-    NewKeysNeedShieldedRecipient,
-    /// A payment from vault or transparent funds to someone else's shielded
-    /// address after NU9. The funds can move to the account's own first.
-    ShieldingAfterNu9,
-    /// A move of a hardware account's vault or transparent funds to a shielded
-    /// address after NU9. Retrying cannot help.
+    /// A payment from an account's new keys to a Sapling or TEX address. The
+    /// recipient needs another address.
+    NewKeysCantPayAddress,
+    /// A payment from vault or transparent funds to a PQ shielded address. The
+    /// funds have to move to the account's own shielded address first.
+    PqShieldedNeedsShieldedFunds,
+    /// A move of vault or transparent funds to a shielded address after NU9
+    /// with a hardware wallet that can't approve it. Retrying cannot help.
     HardwareShieldingAfterNu9,
+    /// The same with a Keystone whose new keys the wallet lacks. The user
+    /// scans them from the device first.
+    KeystoneNewKeysMissing,
     /// A Quantum-Safe payment needing more coins than the account's hardware
     /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
     /// many fit and how much the account can send now.
@@ -239,12 +242,17 @@ impl From<WalletFailure> for ApiWalletError {
                 Some(FailureCode::SaplingDepositAfterNu8) => {
                     ApiWalletErrorCode::SaplingDepositAfterNu8
                 }
-                Some(FailureCode::NewKeysNeedShieldedRecipient) => {
-                    ApiWalletErrorCode::NewKeysNeedShieldedRecipient
+                Some(FailureCode::NewKeysCantPayAddress) => {
+                    ApiWalletErrorCode::NewKeysCantPayAddress
                 }
-                Some(FailureCode::ShieldingAfterNu9) => ApiWalletErrorCode::ShieldingAfterNu9,
+                Some(FailureCode::PqShieldedNeedsShieldedFunds) => {
+                    ApiWalletErrorCode::PqShieldedNeedsShieldedFunds
+                }
                 Some(FailureCode::HardwareShieldingAfterNu9) => {
                     ApiWalletErrorCode::HardwareShieldingAfterNu9
+                }
+                Some(FailureCode::KeystoneNewKeysMissing) => {
+                    ApiWalletErrorCode::KeystoneNewKeysMissing
                 }
             },
             message: failure.message,
@@ -1893,7 +1901,9 @@ pub struct ShieldTransparentStatus {
 
 pub struct ShieldTransparentPcztResult {
     pub proposal_id: u64,
-    pub pczt_bytes: Vec<u8>,
+    /// The PCZT to sign, or `None` if a Keystone approves the proposal's
+    /// [`bonsai_keystone_sign_request`] instead, as after NU9.
+    pub pczt_bytes: Option<Vec<u8>>,
     pub fee_zatoshi: u64,
     pub shielded_zatoshi: u64,
     pub needs_sapling_params: bool,
@@ -5318,15 +5328,17 @@ pub fn bonsai_keystone_signing_time(
         }
         #[cfg(feature = "bonsai-hardware")]
         {
+            use wallet_sync::{bonsai::keystone, key_switch};
             let to_u32 = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-            Ok(
-                wallet_sync::bonsai::keystone::signing_time(&db_path, proposal_id, &send_flow_id)?
-                    .map(|t| ApiKeystoneSigningTime {
-                        coins: to_u32(t.coins),
-                        sign_seconds: to_u32(t.sign_seconds),
-                        scan_seconds: to_u32(t.scan_seconds),
-                    }),
-            )
+            let time = match key_switch::coins_signing_time(proposal_id, &send_flow_id)? {
+                None => keystone::signing_time(&db_path, proposal_id, &send_flow_id)?,
+                time => time,
+            };
+            Ok(time.map(|t| ApiKeystoneSigningTime {
+                coins: to_u32(t.coins),
+                sign_seconds: to_u32(t.sign_seconds),
+                scan_seconds: to_u32(t.scan_seconds),
+            }))
         }
         #[cfg(not(feature = "bonsai-hardware"))]
         {

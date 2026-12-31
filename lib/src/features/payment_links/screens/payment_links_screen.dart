@@ -31,6 +31,7 @@ import '../../../core/zcash/network_upgrade_hold.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/block_spacing_provider.dart';
+import '../../../providers/post_quantum_activation_provider.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../send/services/note_consolidation_service.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
