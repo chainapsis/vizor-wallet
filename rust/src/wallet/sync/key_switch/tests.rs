@@ -367,7 +367,7 @@ impl Fixture {
     }
 
     /// Mirror the server's coverage marker on empty NU9 blocks as well as payments.
-    fn scan_with_payloads(&mut self) {
+    fn scan_with_payloads(&mut self, prior: &ChainState) {
         use zcash_client_backend::data_api::testing::TestCache;
         let mut blocks = BlockCache::new();
         self.chain
@@ -383,13 +383,12 @@ impl Fixture {
             })
             .unwrap();
         let mut db = open_wallet_db(&self.path(), NETWORK).unwrap();
-        let genesis = ChainState::empty(0.into(), BlockHash([0; 32]));
         scan_cached_blocks(
             &NETWORK,
             blocks.block_source(),
             &mut db,
-            1.into(),
-            &genesis,
+            prior.block_height() + 1,
+            prior,
             100,
         )
         .unwrap();
@@ -567,7 +566,39 @@ fn hybrid_payment_uses_the_recipient_address_and_preserves_the_memo() {
         .unwrap();
         f.approve(switch.proposal_id).await.unwrap();
         f.mine(Some(&f.sent()), 5);
-        f.scan_with_payloads();
+        f.scan_with_payloads(&ChainState::empty(0.into(), BlockHash([0; 32])));
+
+        // Simulate the last two blocks being scanned by a build without payloads.
+        let prior = f.scanned.clone();
+        f.mine(None, 2);
+        f.scan();
+        let account = parse_account_uuid(&f.account).unwrap();
+        let ready = || {
+            let db = open_wallet_db(&path, NETWORK).unwrap();
+            let birthday = db.get_wallet_birthday().unwrap().unwrap();
+            hybrid_ironwood::WalletHistory::restore(&db, Network::regtest([0; 32]), birthday)
+                .unwrap()
+                .sender_ready(account)
+        };
+        assert!(!ready());
+        {
+            let mut db = open_wallet_db(&path, NETWORK).unwrap();
+            assert!(db.suggest_scan_ranges().unwrap().is_empty());
+            db.queue_blocks_without_payloads().unwrap();
+            let ranges = db.suggest_scan_ranges().unwrap();
+            assert_eq!(ranges.len(), 1);
+            assert_eq!(
+                ranges[0].block_range(),
+                &(prior.block_height() + 1..f.scanned.block_height() + 1)
+            );
+        }
+        f.scan_with_payloads(&prior);
+        assert!(ready());
+        {
+            let mut db = open_wallet_db(&path, NETWORK).unwrap();
+            db.queue_blocks_without_payloads().unwrap();
+            assert!(db.suggest_scan_ranges().unwrap().is_empty());
+        }
 
         let key = ViewingKey::new(spending_keys(9).payment_viewing_key().unwrap());
         let to = key

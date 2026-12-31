@@ -133,7 +133,7 @@ pub(super) fn ironwood_sync_enabled(network: WalletNetwork, height: BlockHeight)
     network.is_nu_active(NetworkUpgrade::Nu6_3, height)
 }
 
-fn hybrid_sync_enabled(network: WalletNetwork, height: BlockHeight) -> bool {
+pub(super) fn hybrid_sync_enabled(network: WalletNetwork, height: BlockHeight) -> bool {
     network == WalletNetwork::Test && network.is_nu_active(NetworkUpgrade::Nu9, height)
 }
 
