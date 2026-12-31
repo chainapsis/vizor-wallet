@@ -3049,7 +3049,7 @@
   "settingsPqDiscoveryScanningCopy": "모든 PQ 결제 데이터를 내려받아 스캔해요. 결제를 가장 빠짐없이 찾아요.",
   "settingsPqDiscoveryTitle": "PQ 결제 찾기",
   "settingsPqDiscoveryUpdateFailed": "PQ 결제 찾기 설정을 변경하지 못했어요.",
-  "settingsPqDiscoveryWarning": "결제를 찾는 방식을 이해하는 경우에만 이 설정을 변경하세요. PIR을 사용하면 이전에 공유한 스캔용 주소로 받은 결제를 놓칠 수 있어요. 놓친 결제를 찾으려면 스캔으로 되돌리세요. 복구한 지갑은 스캔을 한 번 마친 뒤에만 보낼 수 있어요.",
+  "settingsPqDiscoveryWarning": "결제를 찾는 방식을 이해하는 경우에만 이 설정을 변경하세요. PIR을 사용하면 이전에 공유한 스캔용 주소로 받은 결제를 놓칠 수 있어요. 놓친 결제를 찾으려면 스캔으로 되돌리세요. 지갑을 복구한 뒤에는 스캔을 한 시간 이상 켜 두세요. 그러지 않으면 PIR을 사용할 때 보낼 수 없어요.",
   "settingsPrivacyTitle": "프라이버시",
   "settingsPrivateQueriesCopy": "실험적 기능이에요. 공개 자금을 비공개로 복구해 서버가 내 공개 주소를 알지 못하게 해요. 지원되는 거래는 서버에 ID를 알리지 않고 조회해요.",
   "settingsPrivateQueriesIosNote": "켜져 있는 동안에는 Vizor가 열려 있을 때만 마이그레이션 거래의 컨퍼메이션 수를 확인해요.",

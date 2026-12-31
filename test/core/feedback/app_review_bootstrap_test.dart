@@ -52,6 +52,7 @@ void main() {
       final app = await buildProductionZcashWalletApp(
         loadBootstrap: () async => bootstrap,
         applyPrivacyPolicy: (_) async {},
+        applyDiscoveryMode: (_) {},
       );
       final container = ProviderContainer(
         overrides: [
@@ -74,6 +75,7 @@ void main() {
       final app = await buildProductionZcashWalletApp(
         loadBootstrap: () async => blocked,
         applyPrivacyPolicy: (_) async {},
+        applyDiscoveryMode: (_) {},
       );
       final container = ProviderContainer(
         overrides: [

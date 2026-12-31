@@ -11465,7 +11465,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsPqDiscoveryWarning =>
-      'Only change this setting if you understand how payment discovery works. PIR may miss payments sent to previously shared scanning addresses. Return to Scanning to recover missed payments. A restored wallet can send only after Scanning has finished once.';
+      'Only change this setting if you understand how payment discovery works. PIR may miss payments sent to previously shared scanning addresses. Return to Scanning to recover missed payments. After you restore a wallet, keep Scanning on for at least an hour. Otherwise it can\'t send in PIR mode.';
 
   @override
   String get settingsPrivacyTitle => 'Privacy';

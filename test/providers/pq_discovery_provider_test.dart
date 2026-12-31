@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/app.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/providers/pq_discovery_provider.dart';
@@ -19,29 +20,31 @@ class _Sync extends SyncNotifier {
   Future<void> restartSync() async => restarts++;
 }
 
+AppBootstrapState _bootstrap(PqDiscoveryMode saved) {
+  final base = AppBootstrapState.empty;
+  return AppBootstrapState(
+    initialLocation: '/home',
+    initialAccountState: base.initialAccountState,
+    initialSyncSnapshot: base.initialSyncSnapshot,
+    network: 'test',
+    rpcEndpointConfig: base.rpcEndpointConfig,
+    themeMode: ThemeMode.system,
+    privacyModeEnabled: false,
+    isPasswordConfigured: true,
+    isUnlocked: true,
+    passwordRotationRecoveryFailed: false,
+    pqDiscoveryMode: saved,
+  );
+}
+
 class _Fixture {
   _Fixture({
     PqDiscoveryMode saved = PqDiscoveryMode.scanning,
     bool available = true,
   }) {
-    final base = AppBootstrapState.empty;
     container = ProviderContainer(
       overrides: [
-        appBootstrapProvider.overrideWithValue(
-          AppBootstrapState(
-            initialLocation: '/home',
-            initialAccountState: base.initialAccountState,
-            initialSyncSnapshot: base.initialSyncSnapshot,
-            network: 'test',
-            rpcEndpointConfig: base.rpcEndpointConfig,
-            themeMode: ThemeMode.system,
-            privacyModeEnabled: false,
-            isPasswordConfigured: true,
-            isUnlocked: true,
-            passwordRotationRecoveryFailed: false,
-            pqDiscoveryMode: saved,
-          ),
-        ),
+        appBootstrapProvider.overrideWithValue(_bootstrap(saved)),
         pqDiscoveryAvailableProvider.overrideWithValue(available),
         pqDiscoverySinkProvider.overrideWithValue(applied.add),
         pqDiscoveryStatusReaderProvider.overrideWithValue(() => status),
@@ -70,6 +73,18 @@ class _Fixture {
 }
 
 void main() {
+  test('a normal launch gives the sync the saved mode', () async {
+    for (final mode in PqDiscoveryMode.values) {
+      final steps = <Object>[];
+      await buildProductionZcashWalletApp(
+        loadBootstrap: () async => _bootstrap(mode),
+        applyPrivacyPolicy: (_) async => steps.add('privacy'),
+        applyDiscoveryMode: steps.add,
+      );
+      expect(steps, ['privacy', mode]);
+    }
+  });
+
   test('only PIR stops scanning and asks senders for tags', () {
     expect(
       [
