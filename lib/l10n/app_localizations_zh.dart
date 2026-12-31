@@ -9,16 +9,6 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
-  String get hybridEncryptionTooltip =>
-      '这笔付款结合了传统加密和后量子加密技术，帮助保护付款内容的隐私，即使面对未来的量子计算机也能提供保护。';
-
-  @override
-  String get activityHybrid => 'PQ 加密';
-
-  @override
-  String get hybridEncryption => '后量子加密';
-
-  @override
   String get aboutBuiltByBody =>
       '我们打造了 Keplr，这款钱包服务于 Cosmos、Ethereum 和 Bitcoin 生态的数百万用户。Vizor 是我们心目中 Zcash 钱包该有的样子。';
 
@@ -392,6 +382,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get activityGiftTotalSubmitted => '已提交总额';
+
+  @override
+  String get activityHybrid => 'PQ 加密';
 
   @override
   String get activityLoadFailedDesktop => '无法加载活动记录。';
@@ -1387,9 +1380,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get commonCopyLink => '复制链接';
-
-  @override
-  String get receiveCopyPqAddress => '复制 PQ 地址';
 
   @override
   String get commonCopyShieldedAddress => '复制隐私地址';
@@ -2479,6 +2469,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get homeVotingSubtitle => '参与塑造网络未来';
+
+  @override
+  String get hybridEncryption => '后量子加密';
+
+  @override
+  String get hybridEncryptionTooltip =>
+      '这笔付款结合了传统加密和后量子加密技术，帮助保护付款内容的隐私，即使面对未来的量子计算机也能提供保护。';
 
   @override
   String get incomingLinkGiftBusy => '请先完成或取消当前操作，再打开此礼品卡。';
@@ -8408,6 +8405,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get receiveCopyPostQuantumAddress => '复制后量子地址';
+
+  @override
+  String get receiveCopyPqAddress => '复制 PQ 地址';
 
   @override
   String get receiveCopyTransparentAddress => '复制公开地址';
