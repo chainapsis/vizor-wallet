@@ -14,7 +14,7 @@ use zcash_client_backend::{
 use zcash_client_sqlite::{util::SystemClock, wallet::init::init_wallet_db};
 
 #[tokio::test]
-#[ignore = "requires NU9_ZTREAMER_PORT and the public switched devnet fixture on stdin"]
+#[ignore = "requires NU9_ZTREAMER_PORT and the reserved all-pools-9 devnet fixture on stdin"]
 async fn restore_switched_account() -> Result<()> {
     const ACTIVATION: u32 = 4_795_153;
     const START: u32 = 4_793_853;
@@ -102,7 +102,9 @@ async fn restore_switched_account() -> Result<()> {
         "Scanned {START}..={end}, {payments} payments, {switches} key switches, {} switched notes",
         notes.len()
     );
-    ensure!(switches > 0 && notes.iter().any(|note| note.note().value().inner() > 0));
+    ensure!(
+        payments > 0 && switches > 0 && notes.iter().any(|note| note.note().value().inner() > 0)
+    );
     Ok(())
 }
 
