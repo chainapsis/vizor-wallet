@@ -4357,11 +4357,11 @@ async fn run_sync_impl(
     if should_exit() {
         return Ok(());
     }
-    // The user can change this during the sync, which then finishes as it began.
+    // The user can change this during the sync, which goes on downloading as it began.
     let discovery_mode = discovery::Mode::current(network);
     let mut search = None;
+    discovery::note_restore(network, db_data_path, tip_height)?;
     if lwd::hybrid_sync_enabled(network, tip_height) {
-        discovery::note_restore(db_data_path, tip_height)?;
         if discovery_mode.scans() {
             // An older build scanned these without payloads, or a search by tag did.
             with_wallet_db_write_lock("sync_engine.queue_blocks_without_payloads", || {
