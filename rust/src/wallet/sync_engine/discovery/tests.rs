@@ -1,4 +1,7 @@
-use std::{cell::RefCell, ops::RangeInclusive};
+use std::{
+    cell::{Cell, RefCell},
+    ops::RangeInclusive,
+};
 
 use orchard::bundle::opaque_payloads::OpaquePayload;
 use secrecy::SecretVec;
@@ -454,4 +457,28 @@ fn the_source_of_a_transparent_input_can_be_looked_up_by_id() {
     let _turn = shared();
     // The wallet knows nothing of this transaction yet.
     assert!(!withheld(Mode::Pir, &wallet(NU9), false, false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_a_busy_server_is_asked_again() {
+    let tries = &Cell::new(0);
+    let answer = |refusals: usize, status: u16| {
+        tries.set(0);
+        while_busy(move || {
+            let attempt = tries.replace(tries.get() + 1);
+            async move {
+                if attempt < refusals {
+                    Err(RoutedHttpError::HttpStatus(status))
+                } else {
+                    Ok(())
+                }
+            }
+        })
+    };
+    assert!(answer(3, 429).await.is_ok());
+    assert_eq!(tries.get(), 4);
+    assert!(answer(usize::MAX, 429).await.is_err());
+    assert_eq!(tries.get(), BUSY.len() + 1);
+    assert!(answer(1, 503).await.is_err());
+    assert_eq!(tries.get(), 1);
 }
