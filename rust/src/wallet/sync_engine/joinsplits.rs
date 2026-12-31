@@ -175,16 +175,18 @@ fn normalize(
 mod tests {
     use super::*;
     #[test]
-    fn old_capabilities_cannot_authorize_a_scan() {
-        let info = wire::LightdInfo::decode(&[0xa8, 1, 1, 0xb0, 1, 1][..]).unwrap();
-        assert!(capabilities(&info, false).is_err());
-        assert!(capabilities(&info, true).is_err());
-        let plain = wire::LightdInfo {
-            pq_shielded_support: true,
-            ..Default::default()
-        };
-        assert!(capabilities(&plain, false).is_ok());
-        assert!(capabilities(&plain, true).is_err());
+    fn nu9_scans_require_field_21_and_payloads_also_require_field_22() {
+        // LightdInfo with neither flag, payloads alone, shielded scans alone, then both.
+        for (bytes, compact, payloads) in [
+            (&[][..], false, false),
+            (&[0xb0, 1, 1], false, false),
+            (&[0xa8, 1, 1], true, false),
+            (&[0xa8, 1, 1, 0xb0, 1, 1], true, true),
+        ] {
+            let info = wire::LightdInfo::decode(bytes).unwrap();
+            assert_eq!(capabilities(&info, false).is_ok(), compact);
+            assert_eq!(capabilities(&info, true).is_ok(), payloads);
+        }
     }
     #[test]
     fn second_switch_pairs_outputs_with_its_own_inputs() {

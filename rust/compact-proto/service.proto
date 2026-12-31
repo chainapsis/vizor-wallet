@@ -140,13 +140,13 @@ message LightdInfo {
     // True iff compact RPCs include v7 Orchard key-switch spends and direct
     // Ironwood JoinSplits for their respective pools. Clients MUST check
     // this before relying on NU9 shielded data, including nullifier streams.
-    bool pqShieldedSupport = 23;
+    bool pqShieldedSupport = 21;
     // True iff the server has verified complete coverage for the heights it
     // serves and can return full 1,690-byte payloads for v7 Ironwood variant-1
     // JoinSplit outputs, including the range inclusion markers. Clients MUST
     // check this flag before requesting payloads, even for empty ranges.
     // Servers MUST set pqShieldedSupport when advertising payload support.
-    bool ironwoodJoinSplitPayloadSupport = 24;
+    bool ironwoodJoinSplitPayloadSupport = 22;
 }
 
 // TransparentAddressBlockFilter restricts the results of the GRPC methods that
