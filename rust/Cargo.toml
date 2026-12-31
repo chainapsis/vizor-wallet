@@ -98,7 +98,7 @@ time = "0.3"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 
 # SQLite (re-exported by zcash_client_sqlite but needed for Connection type)
-rusqlite = "0.37"
+rusqlite = { version = "0.37", features = ["hooks"] }
 redb = "4.1.0"
 # Bind explicit public detail loads to the existing physical wallet file.
 same-file = "1.0.6"

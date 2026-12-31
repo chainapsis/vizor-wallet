@@ -19,6 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../main.dart' show log;
 import '../../../core/formatting/zec_amount.dart';
 import '../../../providers/account_provider.dart';
+import '../../../providers/enhance_pir_provider.dart';
 import '../../../providers/post_quantum_activation_provider.dart';
 import '../models/send_funding.dart';
 import '../../quantum_safe/quantum_safe_hardware.dart';
@@ -221,6 +222,7 @@ class PaymentRequestPrecheck {
     this.isLedgerAccount,
     this.postQuantumAvailable,
     this.saplingClosed,
+    this.privateQueries,
   });
 
   final PaymentRequestValidateAddress validateAddress;
@@ -247,6 +249,7 @@ class PaymentRequestPrecheck {
 
   final bool Function(String)? postQuantumAvailable;
   final bool Function()? saplingClosed;
+  final bool Function()? privateQueries;
 
   BigInt? _spendableNow(BigInt? fallback, SendFunding funding) {
     // An unavailable live read must never fall back to the pre-await amount.
@@ -299,6 +302,7 @@ class PaymentRequestPrecheck {
             (accountUuid != null &&
                 (postQuantumAvailable?.call(accountUuid) ?? true)),
         saplingClosed: saplingClosed?.call() ?? false,
+        privateQueries: privateQueries?.call() ?? false,
       );
       if (issue != null) {
         return PaymentRequestPrecheckInvalidAddress(issue: issue);
@@ -536,6 +540,7 @@ final paymentRequestPrecheckProvider = Provider<PaymentRequestPrecheck>((ref) {
           networkName: ref.read(rpcEndpointProvider).networkName,
         ),
     saplingClosed: () => ref.read(postQuantumActiveProvider),
+    privateQueries: () => ref.read(enhancePirProvider),
     spendableBalanceNow: (funding) {
       final sync = ref.read(syncProvider).value;
       if (sync == null) return null;

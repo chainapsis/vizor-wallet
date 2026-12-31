@@ -22,7 +22,7 @@ import '../../../../providers/receive_address_provider.dart';
 import '../../../../providers/sync_provider.dart';
 import '../../../quantum_safe/private_retrieval.dart';
 import '../../../quantum_safe/quantum_safe_navigation.dart';
-import '../../../settings/settings_focus.dart';
+import '../../../settings/widgets/wallet_pir_server_popup.dart';
 import '../../widgets/mobile/receive_address_actions_sheet.dart';
 import '../../widgets/mobile/receive_address_info_sheet.dart';
 import '../../widgets/hardware_receive_prompt.dart';
@@ -300,6 +300,22 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
     }
   }
 
+  PrivateServerFailure? _privateServerFailure(String account, Object? error) {
+    final reason = privateDiscoveryFailure(error);
+    if (reason == null) return null;
+    void retry() => unawaited(
+      ref.read(bonsaiReceiveAddressProvider(account).notifier).retryAddress(),
+    );
+    return (
+      reason: reason,
+      onRetry: retry,
+      onChangeServer: () async {
+        await showWalletPirServerPopup(context);
+        if (mounted) retry();
+      },
+    );
+  }
+
   void _showAbout() {
     if (!_isShielded && _usesQuantumSafe) {
       unawaited(context.push(kQuantumSafeHowItWorksRoute));
@@ -340,17 +356,16 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
       activeAccount,
       _usesQuantumSafe ? quantumAddress : null,
     );
-    // Retrying or showing the SDK text can't help: explain and offer Settings.
-    final privateQueries =
-        _usesQuantumSafe &&
-        prompt == null &&
-        isPrivateRetrievalRequired(quantumAddress.error);
+    // Discovery stays private: offer another try or server, not a public one.
+    final serverFailure = _usesQuantumSafe && prompt == null && account != null
+        ? _privateServerFailure(account, quantumAddress.error)
+        : null;
     final showQuantumError =
         !_isShielded &&
         _usesQuantumSafe &&
         quantumAddress.hasError &&
         prompt == null &&
-        !privateQueries;
+        serverFailure == null;
     final router = GoRouter.maybeOf(context);
     final route = ModalRoute.of(context);
     final canPop = route == null || !route.isFirst;
@@ -419,13 +434,7 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                         renewing: _renewing,
                         onRenew: () => unawaited(_renewShieldedAddress()),
                         hardwarePrompt: prompt,
-                        onPrivateQueriesSettings: privateQueries
-                            ? () => openSettingsAt(
-                                context,
-                                ref,
-                                SettingsFocus.privateQueries,
-                              )
-                            : null,
+                        privateServerFailure: serverFailure,
                         onKeyHelp: (signer) => unawaited(
                           showMobileReceiveKeyHelp(context, signer),
                         ),

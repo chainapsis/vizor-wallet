@@ -100,6 +100,26 @@ pub(crate) fn open_existing_wallet_db_with_timeout(
     Ok(wallet_db(conn, db_path, network))
 }
 
+/// [`open_existing_wallet_db_with_timeout`], but every commit is rolled back
+/// and fails once `exit` holds. For work on a detached thread that both waits
+/// for the network and writes: its caller may have stopped waiting for it.
+///
+/// Its transactions reserve the writer when they begin, since SQLite does not
+/// wait `timeout` for one that has already read ([`open_mempool_wallet_db`]).
+#[cfg(feature = "bonsai-regtest")]
+pub(crate) fn open_existing_wallet_db_committing_until(
+    db_path: &str,
+    network: WalletNetwork,
+    timeout: Duration,
+    exit: impl Fn() -> bool + Send + 'static,
+) -> Result<WalletDatabase, String> {
+    let mut conn = open_existing_wallet_raw_conn_with_timeout(db_path, timeout)?;
+    ensure_mined_transaction_history(&conn)?;
+    conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
+    conn.commit_hook(Some(exit));
+    Ok(wallet_db(conn, db_path, network))
+}
+
 /// The wallet library reads the chain tip before writing decrypted notes.
 /// Reserve the writer at the start of its store transaction so another
 /// connection cannot invalidate that snapshot (SQLITE_BUSY_SNAPSHOT).

@@ -12,6 +12,7 @@ import '../../../core/widgets/app_profile_picture.dart';
 import '../../../core/widgets/app_context_menu.dart';
 import '../../../core/widgets/app_tappable.dart';
 import '../../../core/widgets/untranslated_details.dart';
+import '../../quantum_safe/private_retrieval.dart';
 import 'receive_address_widgets.dart';
 import 'transparent_receive_selector.dart';
 import 'receive_qr_card.dart';
@@ -41,7 +42,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
     this.onRetry,
     this.hardwarePrompt,
     this.onScanVaultAccount,
-    this.onPrivateQueriesSettings,
+    this.privateServerFailure,
     required this.onKeyHelp,
     this.onRenew,
     this.legacyTransparentAddress,
@@ -73,9 +74,9 @@ class PostQuantumReceiveContent extends StatelessWidget {
   final HardwareReceivePrompt? hardwarePrompt;
   final VoidCallback? onScanVaultAccount;
 
-  /// Set when Private queries keep the Post-quantum address from being
-  /// checked: the card explains it and offers the setting instead of a QR.
-  final VoidCallback? onPrivateQueriesSettings;
+  /// Set when private discovery of the Post-quantum address gave up: the card
+  /// explains it and offers another try or server instead of a QR.
+  final PrivateServerFailure? privateServerFailure;
   final ValueChanged<HardwareSignerKind> onKeyHelp;
   final VoidCallback onCopy, onAbout;
   final VoidCallback? onRequest;
@@ -423,10 +424,10 @@ class PostQuantumReceiveContent extends StatelessWidget {
                     selector: transparentSelector,
                     placeholder: pool == ReceiveAddressType.transparent
                         ? hardwarePrompt?.placeholder(context) ??
-                              (onPrivateQueriesSettings == null
+                              (privateServerFailure == null
                                   ? null
-                                  : _PrivateQueriesPlaceholder(
-                                      onSettings: onPrivateQueriesSettings!,
+                                  : _PrivateServerPlaceholder(
+                                      privateServerFailure!,
                                     ))
                         : null,
                     renewing: renewing,
@@ -713,11 +714,18 @@ class _ReceivePagerFade extends StatelessWidget {
   );
 }
 
-/// In place of the Post-quantum QR while Private queries is on: what can't be
-/// done yet, and a way to the setting. It doesn't ask to turn it off.
-class _PrivateQueriesPlaceholder extends StatelessWidget {
-  const _PrivateQueriesPlaceholder({required this.onSettings});
-  final VoidCallback onSettings;
+/// What a user can do when no server answered private discovery.
+typedef PrivateServerFailure = ({
+  PrivateDiscoveryFailure reason,
+  VoidCallback onRetry,
+  VoidCallback onChangeServer,
+});
+
+/// In place of the Post-quantum QR when private discovery could not finish.
+/// It never offers a public lookup, which would reveal the address.
+class _PrivateServerPlaceholder extends StatelessWidget {
+  const _PrivateServerPlaceholder(this.failure);
+  final PrivateServerFailure failure;
 
   @override
   Widget build(BuildContext context) {
@@ -725,14 +733,31 @@ class _PrivateQueriesPlaceholder extends StatelessWidget {
     // The card is a fixed square; larger text scrolls rather than clipping.
     const mobile = kAppFormFactor == AppFormFactor.mobile;
     final body = mobile ? AppTypography.bodyMedium : AppTypography.bodySmall;
+    // The vault notice's text action, with room for a 24pt target.
+    Widget action(String key, String label, VoidCallback onTap) => AppTappable(
+      key: ValueKey(key),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.xs),
+        child: Text(
+          label,
+          style: AppTypography.bodyMedium.copyWith(
+            fontWeight: FontWeight.w600,
+            color: c.text.accent,
+            decoration: TextDecoration.underline,
+            decorationColor: c.text.accent,
+          ),
+        ),
+      ),
+    );
     return Center(
-      key: const ValueKey('receive_private_queries_placeholder'),
+      key: const ValueKey('receive_private_server_placeholder'),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              l.receivePostQuantumPrivateQueriesTitle,
+              l.receivePostQuantumServerFailedTitle,
               textAlign: TextAlign.center,
               style: AppTypography.bodyMedium.copyWith(
                 fontWeight: FontWeight.w600,
@@ -741,26 +766,26 @@ class _PrivateQueriesPlaceholder extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              l.receivePostQuantumPrivateQueriesBody,
+              failure.reason == PrivateDiscoveryFailure.pending
+                  ? l.receivePostQuantumServerSlowBody
+                  : l.receivePostQuantumServerFailedBody,
               textAlign: TextAlign.center,
               style: body.copyWith(color: c.text.secondary),
             ),
-            // The vault notice's text action, with room for a 24pt target.
-            AppTappable(
-              key: const ValueKey('receive_private_queries_settings'),
-              onTap: onSettings,
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.xs),
-                child: Text(
-                  l.postQuantumPrivateQueriesSettings,
-                  style: AppTypography.bodyMedium.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: c.text.accent,
-                    decoration: TextDecoration.underline,
-                    decorationColor: c.text.accent,
-                  ),
+            Wrap(
+              alignment: WrapAlignment.center,
+              children: [
+                action(
+                  'receive_private_server_retry',
+                  l.commonTryAgain,
+                  failure.onRetry,
                 ),
-              ),
+                action(
+                  'receive_private_server_change',
+                  l.receivePostQuantumChangeServer,
+                  failure.onChangeServer,
+                ),
+              ],
             ),
           ],
         ),

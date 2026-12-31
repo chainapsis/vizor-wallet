@@ -228,7 +228,20 @@ pub(crate) async fn key_request(
     schema(path)?;
     let id = keys::parse_account_uuid(uuid)?;
     let (seed, account) = keystone(&open_wallet_db_for_read(path, bonsai_network())?, id)?;
-    let range = match discover(path, url, uuid, None).await? {
+    // Without an answer the account has its keys so far. Discovery goes on
+    // without the device, and Receive explains a server that cannot answer.
+    use private_discovery::Stop;
+    let unanswered = [
+        Stop::Pending,
+        Stop::Incompatible,
+        Stop::Unavailable,
+        Stop::Failed,
+    ];
+    let missing = match discover(path, url, uuid, None).await {
+        Err(e) if unanswered.iter().any(|stop| stop.to_string() == e) => None,
+        found => found?,
+    };
+    let range = match missing {
         Some(range) => range,
         None => match open_wallet_db_for_read(path, bonsai_network())?
             .pq_transparent_refill_range(id)

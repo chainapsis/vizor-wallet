@@ -22,6 +22,7 @@ enum PaymentRequestCheckIssue {
   saplingClosed,
   vaultUnsupported,
   postQuantumUnavailable,
+  postQuantumPrivateQueries,
   unsupportedMemo,
   networkUpgradeHold,
   networkUpgradeScheduleChanged,
@@ -35,6 +36,7 @@ enum PaymentRequestCheckIssue {
   String text(AppLocalizations l10n) => switch (this) {
     vaultUnsupported => l10n.sendVaultUnsupported,
     postQuantumUnavailable => l10n.sendPostQuantumUnavailable,
+    postQuantumPrivateQueries => l10n.sendPostQuantumPrivateQueries,
     unsupportedMemo => l10n.sendQuantumSafeMemoUnsupported,
     wrongNetworkAddress => l10n.sendRecipientWrongNetwork,
     saplingClosed => l10n.sendRecipientSaplingClosed,

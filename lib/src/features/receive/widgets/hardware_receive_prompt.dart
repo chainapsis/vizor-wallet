@@ -56,8 +56,8 @@ class HardwareReceivePrompt {
       }
     }
     final error = address.error;
-    // A Private queries refusal isn't a device problem; the screen explains it.
-    if (error == null || isPrivateRetrievalRequired(error)) return null;
+    // A private query server isn't a device problem; the screen explains it.
+    if (error == null || privateDiscoveryFailure(error) != null) return null;
     return HardwareReceivePrompt._(
       account.hardwareSignerKind!,
       account.uuid,

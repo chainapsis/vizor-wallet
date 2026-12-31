@@ -15,6 +15,7 @@ class FakeSyncNotifier extends SyncNotifier {
     required String accountUuid,
     Duration timeout = const Duration(seconds: 30),
     bool requireScanComplete = false,
+    bool allowFollowup = false,
   }) async {}
 
   @override

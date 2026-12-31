@@ -38,6 +38,21 @@ class _ReceiveApi extends Fake implements RustLibApi {
   }) async => stored;
 }
 
+/// A private query server that can't look up the imported key.
+class _RefusingServer extends QuantumSafeDiscovery {
+  _RefusingServer(super.ref);
+  int asked = 0;
+
+  @override
+  Future<void> refresh(
+    String accountUuid, {
+    HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
+  }) async {
+    asked++;
+    throw 'private post-quantum discovery failed: incompatible server';
+  }
+}
+
 void registerPrivateReceiveKeyTests(
   Future<void> Function(WidgetTester, FakeSyncNotifier, List<Override>)
   pumpReceive,
@@ -51,7 +66,7 @@ void registerPrivateReceiveKeyTests(
       HardwareSignerKind.vault,
     ]) {
       testWidgets(
-        '$kind shows setup during sync and Private queries only after key import',
+        '$kind shows setup during sync and asks the private server only after key import',
         (tester) async {
           await loadAppTestFonts();
           api.stored = false;
@@ -81,6 +96,7 @@ void registerPrivateReceiveKeyTests(
               () async => 'test.db',
             ),
             quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+            quantumSafeDiscoveryProvider.overrideWith(_RefusingServer.new),
           ]);
           await tester.pump();
           await tester.tap(find.text('Transparent'));
@@ -93,7 +109,7 @@ void registerPrivateReceiveKeyTests(
                 : testL10n.keystoneBonsaiShare,
           );
           final notice = find.text(
-            testL10n.receivePostQuantumPrivateQueriesTitle,
+            testL10n.receivePostQuantumServerFailedTitle,
           );
           expect(share.hitTestable(), findsOneWidget);
           expect(notice, findsNothing);
@@ -103,6 +119,9 @@ void registerPrivateReceiveKeyTests(
             tester.element(share),
             listen: false,
           );
+          final server =
+              container.read(quantumSafeDiscoveryProvider) as _RefusingServer;
+          expect(server.asked, 0);
           api.stored = true;
           sync.emit(SyncState(accountUuid: id, isSyncComplete: true));
           await tester.pump();
@@ -112,12 +131,8 @@ void registerPrivateReceiveKeyTests(
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 500));
           expect(share, findsNothing);
+          expect(server.asked, 1);
           expect(notice, findsOneWidget);
-          expect(
-            find.byKey(const ValueKey('receive_private_queries_settings')),
-            findsOneWidget,
-          );
-          expect(find.text(testL10n.commonRetry), findsNothing);
         },
       );
     }

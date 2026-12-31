@@ -30,6 +30,7 @@ import '../../../core/storage/linux_keyring_coordinator.dart';
 import '../../../core/storage/linux_secret_operation_guard.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../core/zcash/broadcast_notice_text.dart';
+import '../../quantum_safe/private_retrieval.dart';
 import '../models/send_funding.dart';
 import '../../../rust/api/vault_send.dart';
 import '../../../core/zcash/transparent_ledger_errors.dart';
@@ -1072,6 +1073,10 @@ String _otherProposalError(
   }
   if (raw.contains('requires an Ironwood receiver')) {
     return l10n.sendQuantumSafeIronwoodRequired;
+  }
+  // Turned on after the recipient was accepted.
+  if (isPrivateRetrievalRequired(error)) {
+    return l10n.sendPostQuantumPrivateQueries;
   }
   if (raw.contains('too large for one Vizor Vault request')) {
     return l10n.vaultPaymentRequestTooLarge;

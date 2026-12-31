@@ -90,6 +90,9 @@ mod history;
 pub(crate) mod import_discovery;
 pub(crate) mod pir;
 mod policy;
+#[cfg(feature = "bonsai-regtest")]
+pub(crate) mod pq;
+mod pq_store;
 #[cfg(test)]
 pub(crate) mod tests;
 

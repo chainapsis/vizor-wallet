@@ -31,4 +31,19 @@ void main() {
     lifecycle.resume();
     expect(await lifecycle.run(() async => true), isTrue);
   });
+
+  test('a drain inside another stop does not let discovery resume', () async {
+    final pauses = <bool>[];
+    final lifecycle = QuantumSafeOperationLifecycle(pauseDiscovery: pauses.add);
+    lifecycle.stopDiscovery();
+    final release = Completer<void>();
+    final work = lifecycle.run(() => release.future);
+    final drain = lifecycle.quiesceAndDrain();
+    release.complete();
+    await Future.wait([work, drain]);
+    lifecycle.resume();
+    expect(pauses, [true]);
+    lifecycle.allowDiscovery();
+    expect(pauses, [true, false]);
+  });
 }

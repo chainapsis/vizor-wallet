@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../../providers/enhance_pir_provider.dart';
 import '../../widgets/vault_sign_dialog.dart';
 import 'dart:convert';
 
@@ -1354,6 +1355,8 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                 networkName: ref.read(rpcEndpointProvider).networkName,
               )),
       saplingClosed: ref.read(postQuantumActiveProvider),
+      privateQueries:
+          _funding != SendFunding.shielded && ref.read(enhancePirProvider),
     );
   }
 

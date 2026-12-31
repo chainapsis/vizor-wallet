@@ -8719,17 +8719,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get postQuantumPrivateQueriesBody =>
-      'Until then, you can’t move funds in or out of the vault while Private queries is on. To move now, turn off Private queries in Settings for a moment.';
-
-  @override
-  String get postQuantumPrivateQueriesComing => 'Coming soon';
+      'You can still receive and see your balance. To move funds now, turn off Private queries in Settings for a moment.';
 
   @override
   String get postQuantumPrivateQueriesSettings => 'Open settings';
 
   @override
   String get postQuantumPrivateQueriesTitle =>
-      'Private queries for the vault are coming';
+      'Can’t move vault funds with Private queries on';
 
   @override
   String get postQuantumProtected => 'Protected by Bonsai keys';
@@ -9124,12 +9121,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get receiveLegacy => 'Legacy';
 
   @override
-  String get receivePostQuantumPrivateQueriesBody =>
-      'Until then, this address can’t be shown while Private queries is on.';
+  String get receivePostQuantumChangeServer => 'Change server';
 
   @override
-  String get receivePostQuantumPrivateQueriesTitle =>
-      'Private queries for post-quantum addresses are coming';
+  String get receivePostQuantumServerFailedBody =>
+      'The private query server isn’t responding or isn’t compatible. Try again or change the server.';
+
+  @override
+  String get receivePostQuantumServerFailedTitle =>
+      'Couldn’t load this address privately';
+
+  @override
+  String get receivePostQuantumServerSlowBody =>
+      'This is taking longer than usual. Try again in a moment or change the server.';
 
   @override
   String get receivePrepareAddress => 'Prepare address';
@@ -10387,6 +10391,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendPaymentRequestYourAccount => 'Your account';
+
+  @override
+  String get sendPostQuantumPrivateQueries =>
+      'Can’t send this with Private queries on';
 
   @override
   String get sendPostQuantumUnavailable =>

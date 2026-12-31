@@ -1,6 +1,7 @@
 import '../features/send/services/quantum_safe_operation_lifecycle.dart';
 import 'dart:async';
 import '../core/zcash/quantum_safe_tip_retry.dart';
+import '../features/quantum_safe/private_retrieval.dart';
 import 'sync_provider.dart';
 import 'post_quantum_activation_provider.dart';
 
@@ -18,6 +19,7 @@ import '../rust/api/wallet.dart' as rust_wallet;
 import '../features/quantum_safe/post_quantum_native.dart' as pq_native;
 import 'account_provider.dart';
 import 'app_security_provider.dart';
+import 'enhance_pir_provider.dart';
 import 'rpc_endpoint_provider.dart';
 import 'quantum_safe_discovery_provider.dart';
 
@@ -173,6 +175,9 @@ class ReceiveAddressService {
     HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
   }) {
     pq_native.ensurePostQuantumBackendAvailable();
+    // Private queries keep a sync's follow-up running for minutes. Discovery
+    // only needs the blocks, which are scanned by then.
+    final allowFollowup = _ref.read(enhancePirProvider);
     var nextPolicy = policy;
     return retryAfterQuantumSafeTipRace(
       () async {
@@ -181,6 +186,7 @@ class ReceiveAddressService {
             .waitForAuthoritativeSpendable(
               accountUuid: accountUuid,
               requireScanComplete: true,
+              allowFollowup: allowFollowup,
             );
         return _ref.read(quantumSafeOperationLifecycleProvider).run(() {
           final current = nextPolicy;
@@ -190,7 +196,30 @@ class ReceiveAddressService {
       },
       catchUp: () => _ref
           .read(syncProvider.notifier)
-          .catchUpToTip(accountUuid: accountUuid),
+          .catchUpToTip(accountUuid: accountUuid, allowFollowup: allowFollowup),
+    );
+  }
+
+  /// Discovers with the hardware keys already stored, which asks no device.
+  /// Null when only the device can provide what is still missing.
+  Future<String?> discoverWithStoredKeys(String accountUuid) => _ref
+      .read(quantumSafeOperationLifecycleProvider)
+      .run(
+        () =>
+            _discoverReceiveAddress(accountUuid, HardwareKeyPolicy.storedOnly),
+      );
+
+  Future<String?> _discoverReceiveAddress(
+    String accountUuid,
+    HardwareKeyPolicy policy,
+  ) async {
+    await _ref
+        .read(quantumSafeDiscoveryProvider)
+        .refresh(accountUuid, policy: policy);
+    return pq_native.getBonsaiReceiveAddress(
+      dbPath: await _ref.read(quantumSafeWalletDbPathProvider)(),
+      network: _network,
+      accountUuid: accountUuid,
     );
   }
 
@@ -198,14 +227,7 @@ class ReceiveAddressService {
     String accountUuid,
     HardwareKeyPolicy policy,
   ) async {
-    await _ref
-        .read(quantumSafeDiscoveryProvider)
-        .refresh(accountUuid, policy: policy);
-    final address = await pq_native.getBonsaiReceiveAddress(
-      dbPath: await _ref.read(quantumSafeWalletDbPathProvider)(),
-      network: _network,
-      accountUuid: accountUuid,
-    );
+    final address = await _discoverReceiveAddress(accountUuid, policy);
     if (address == null &&
         _ref.read(accountProvider).value?.activeAccount?.isKeystone == true) {
       throw const KeystoneBonsaiKeysNeeded();
@@ -310,7 +332,23 @@ final bonsaiReceiveAddressProvider = NotifierProvider.autoDispose
 
 class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
   BonsaiReceiveAddressNotifier(this.accountUuid);
+
+  /// Between private discoveries that did not finish.
+  static const privateRetryDelay = Duration(seconds: 5);
+
+  /// How often to ask again before Receive offers another server: about three
+  /// minutes for one that is catching up, less for one that fails.
+  static const maxPendingRetries = 36;
+  static const maxServerRetries = 2;
+
   final String accountUuid;
+  int _pendingRetries = 0;
+  int _serverRetries = 0;
+  Timer? _privateRetry;
+
+  /// Private discovery with a Ledger's stored keys ended without an address.
+  /// Later cached misses don't put the screen back to syncing.
+  bool _storedKeysSettled = false;
   int _generation = 0;
   bool _reading = false;
   bool _pendingRead = false;
@@ -336,8 +374,13 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     _reading = false;
     _pendingRead = false;
     _retryPreparation = false;
+    _storedKeysSettled = false;
     _preparationPrompt = null;
-    ref.onDispose(() => _generation++);
+    _pendingRetries = _serverRetries = 0;
+    ref.onDispose(() {
+      _generation++;
+      _privateRetry?.cancel();
+    });
     if (locked ||
         account.$1 != accountUuid ||
         !ref.watch(quantumSafeReceiveAvailableProvider)) {
@@ -385,6 +428,8 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
       return;
     }
     _preparationPrompt = error;
+    _storedKeysSettled = false;
+    _pendingRetries = _serverRetries = 0;
     state = const AsyncLoading();
     Future<void> prepare() =>
         _reload(_generation, prepare: true, userInitiated: true);
@@ -401,6 +446,7 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     int generation, {
     required bool prepare,
     bool userInitiated = false,
+    bool storedKeys = false,
   }) async {
     if (!ref.mounted || generation != _generation) return;
     if (_reading) {
@@ -415,6 +461,8 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
               accountUuid,
               policy: HardwareKeyPolicy.userInitiated,
             )
+          : storedKeys
+          ? await service.discoverWithStoredKeys(accountUuid)
           : prepare
           ? await service.loadBonsaiReceiveAddress(accountUuid)
           : await service.readCachedBonsaiReceiveAddress(accountUuid);
@@ -423,7 +471,15 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
       // differs from a transient read failure, which preserves the last success.
       // After a failure the slot was never filled, so the error stays.
       if (address != null) {
+        _privateRetry?.cancel();
+        _pendingRetries = _serverRetries = 0;
         state = AsyncData(address);
+      } else if (storedKeys) {
+        _storedKeysSettled = true;
+        state = AsyncError(
+          const HardwareAddressPreparationRequired(),
+          StackTrace.current,
+        );
       } else if (!state.hasError) {
         state = ref.read(accountProvider).value?.activeAccount?.isLedger == true
             ? AsyncError(
@@ -433,12 +489,23 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
             : const AsyncLoading();
       }
     } catch (e, stack) {
-      if (ref.mounted &&
-          generation == _generation &&
-          (!state.hasValue ||
-              e is HardwareAddressSyncPending ||
-              e is KeystoneBonsaiKeysNeeded ||
-              e is VaultQuantumSafeKeyRequired)) {
+      if (_retriesPrivately(e, generation)) return;
+      if (!ref.mounted || generation != _generation) return;
+      if (privateDiscoveryFailure(e) != null) {
+        _storedKeysSettled = true;
+      } else if (storedKeys) {
+        // Such as a scan still running. The next completed sync asks again.
+        return;
+      }
+      if (e is HardwareAddressSyncPending &&
+          _storedKeysSettled &&
+          ref.read(enhancePirProvider)) {
+        return;
+      }
+      if (!state.hasValue ||
+          e is HardwareAddressSyncPending ||
+          e is KeystoneBonsaiKeysNeeded ||
+          e is VaultQuantumSafeKeyRequired) {
         if (userInitiated &&
             e is LedgerMobileException &&
             e.failure == LedgerMobileFailure.cancelled) {
@@ -459,5 +526,64 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
         }
       }
     }
+  }
+
+  bool get _isLedger =>
+      ref.read(accountProvider).value?.activeAccount?.isLedger == true;
+
+  /// Keeps the address loading while asking a private query server again may
+  /// help. The wait is here rather than in Rust, so that nothing holds up
+  /// account deletion.
+  ///
+  /// A Ledger with a stored key shows as syncing meanwhile. Nothing else tells
+  /// Receive how private discovery went, so it asks here too, without the
+  /// device.
+  bool _retriesPrivately(Object error, int generation) {
+    if (!ref.mounted || generation != _generation) return false;
+    final ledger = _isLedger;
+    if (!state.isLoading &&
+        !(ledger && state.error is HardwareAddressSyncPending)) {
+      return false;
+    }
+    final ask =
+        ledger &&
+        error is HardwareAddressSyncPending &&
+        ref.read(enhancePirProvider);
+    if (!ask) {
+      final failure = privateDiscoveryFailure(error);
+      if (failure == null || failure == PrivateDiscoveryFailure.incompatible) {
+        return false;
+      }
+      if (failure == PrivateDiscoveryFailure.pending
+          ? _pendingRetries++ >= maxPendingRetries
+          : _serverRetries++ >= maxServerRetries) {
+        return false;
+      }
+    }
+    if (ledger) {
+      state = AsyncError(
+        const HardwareAddressSyncPending(),
+        StackTrace.current,
+      );
+    }
+    if (!ask) {
+      _schedulePrivateRetry(generation, privateRetryDelay);
+    } else if (_privateRetry?.isActive != true) {
+      _schedulePrivateRetry(generation, Duration.zero);
+    }
+    return true;
+  }
+
+  void _schedulePrivateRetry(int generation, Duration delay) {
+    _privateRetry?.cancel();
+    _privateRetry = Timer(delay, () {
+      // A cached read in flight would swallow the retry.
+      if (_reading) {
+        _schedulePrivateRetry(generation, privateRetryDelay);
+        return;
+      }
+      final ledger = _isLedger;
+      unawaited(_reload(generation, prepare: !ledger, storedKeys: ledger));
+    });
   }
 }

@@ -8077,16 +8077,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get postQuantumPrivateQueriesBody =>
-      '在此之前，开启隐私查询时无法转入或转出保险库。如需立即转移，请先在设置中暂时关闭隐私查询。';
-
-  @override
-  String get postQuantumPrivateQueriesComing => '即将推出';
+      '你仍可收款和查看余额。如需立即转移，请先在设置中暂时关闭隐私查询。';
 
   @override
   String get postQuantumPrivateQueriesSettings => '打开设置';
 
   @override
-  String get postQuantumPrivateQueriesTitle => '保险库的隐私查询即将推出';
+  String get postQuantumPrivateQueriesTitle => '开启隐私查询时无法转入或转出';
 
   @override
   String get postQuantumProtected => '由 Bonsai 密钥保护';
@@ -8454,10 +8451,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveLegacy => '传统';
 
   @override
-  String get receivePostQuantumPrivateQueriesBody => '在此之前，开启隐私查询时无法显示此地址。';
+  String get receivePostQuantumChangeServer => '更换服务器';
 
   @override
-  String get receivePostQuantumPrivateQueriesTitle => '后量子地址的隐私查询即将推出';
+  String get receivePostQuantumServerFailedBody => '隐私查询服务器没有响应或不兼容。请重试或更换服务器。';
+
+  @override
+  String get receivePostQuantumServerFailedTitle => '无法通过隐私查询获取此地址';
+
+  @override
+  String get receivePostQuantumServerSlowBody => '加载时间比平时长。请稍后重试或更换服务器。';
 
   @override
   String get receivePrepareAddress => '准备地址';
@@ -9471,6 +9474,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendPaymentRequestYourAccount => '你的账户';
+
+  @override
+  String get sendPostQuantumPrivateQueries => '开启隐私查询时无法进行此转账';
 
   @override
   String get sendPostQuantumUnavailable => '暂时无法进行后量子转账。';

@@ -252,9 +252,9 @@ by the service remain in effect.
 
 Before reporting completion, Rust runs Quantum-Safe (post-quantum, PQ)
 discovery over the sync's own channel once the tip reaches the network's PQ
-activation (`can_discover_bonsai`). Discovery needs public transparent
-lookups, so it is skipped while Private queries are on, and ordinary sync
-still completes. The rules:
+activation (`can_discover_bonsai`). This hook asks the public index, so it is
+skipped while Private queries are on; see
+[Discovery under Private queries](#discovery-under-private-queries). The rules:
 
 - Only the active account is discovered (every account with PQ keys when no
   active account is known), so a new block costs the same however many
@@ -294,6 +294,57 @@ still completes. The rules:
   receipt. Admission does no network I/O. The normal sync worker fetches the
   queued parents through the existing public/private route policy, so no
   address-query or Tor gate is bypassed.
+
+#### Discovery under Private queries
+
+`refreshBonsaiAccount` asks the transparent PIR service instead of the public
+index whenever the wallet's live or durable transparent policy is private
+(`transparent_ledger/pq.rs`, over the SDK's
+`sync_pq_transparent_account_private`). It never falls back to the index, which
+would learn every PQ address.
+
+- Dart starts it, not the sync hook: after each completed sync, on an account
+  switch and in Receive. Completion doesn't wait for it. Each new block makes
+  the PQ balance incomplete until the active account's discovery reaches it,
+  and Home keeps showing the last complete total meanwhile.
+- Progress is durable in one store per account, server and service schema
+  (`{db}.tpir/pq`, `pq_store.rs`), so a pass that stops early resumes. One that
+  cannot be opened is replaced. Account deletion, a reset and turning Private
+  queries off remove it. The first and last wait up to 5 s for a pass that has
+  not stopped yet, and a stopped pass creates no store.
+- The wallet takes an answer only while the server and network route it came
+  over are still selected. If either changed, discovery asks again over the new
+  one.
+- One call asks once and never waits for the service, and runs for at most
+  55 s. It opens no lightwalletd connection. A service that has not reached the
+  wallet's tip, normal for the seconds after each block, ends it with "still
+  catching up", as does another writer that keeps the wallet database past its
+  busy timeout. The waiting is a Dart timer: the sync provider asks again after
+  10 s and Receive, which keeps loading, after 5 s for about three minutes.
+- Receive asks a failing service three times, then offers another try and the
+  server list. A service older than v13 has no PQ data, so that shows at once.
+  A discovery that only took too long gets the same actions, but isn't called a
+  failure. A Ledger whose key is stored shows as syncing meanwhile and is asked
+  about the same way, with the stored key only: nothing here reaches the device
+  without a tap.
+  Sharing Keystone keys ends once the keys are stored, even when the service
+  has no answer; Receive then explains the server.
+- A service that stays busy counts as a refusal of the transparent product, the
+  one transparent recovery reports to, so either lookup can lead to a
+  replacement server.
+- Account deletion, a reset and turning Private queries off stop a running
+  discovery (`pausePrivatePostQuantumDiscovery`) instead of waiting it out. The
+  first two stop it while `QuantumSafeOperationLifecycle` drains. Turning the
+  setting off stops only discovery and doesn't wait for other work the
+  lifecycle holds, such as a broadcast. Rust waits up to 5 s for the store,
+  which Windows won't delete while it is open. Discovery stays stopped until
+  Rust has the setting off, and a stopped discovery never raises the policy, so
+  it can't undo the change.
+- PQ payments stay off. The SDK broadcasts one only in public mode, so
+  `refusePostQuantumPaymentProvider` refuses it before it is prepared. The
+  vault explains that, and Send and payment requests say so at the recipient
+  (`SendFunding.recipientIssue`). A payment signed earlier waits until Private
+  queries is off.
 
 ## When a balance can still change
 
@@ -445,8 +496,8 @@ and the queue is clear, even when the server is only one block behind.
   after each wait and before asking for signer credentials. It runs inside
   `quantumSafeOperationLifecycleProvider`, which account deletion and reset
   drain. Discovery doesn't start a sync; its caller re-reads balances after.
-  The account-switch trigger skips it while Private queries are on
-  (`_canDiscoverQuantumSafeAt`), as Rust's sync hook does.
+  While Private queries are on it asks the PIR service, and each completed
+  sync starts it too, because Rust's sync hook doesn't run then.
 - PQ balances stay out of the ordinary totals (`quantumSafeTotal` and
   `quantumSafeSpendable` on `WalletBalance`).
   `SyncState.hasQuantumSafeBalanceData` means a complete live PQ read at the
@@ -465,7 +516,8 @@ and the queue is clear, even when the server is only one block behind.
   (`requiresQuantumSafeReadiness`). Scan wait and discovery times are logged
   separately. A known tip race (`isQuantumSafeTipRace`) catches up to the tip
   and tries again, three attempts in all; other errors propagate. Receive
-  address preparation uses the same retry. A signed payment's broadcast check
+  address preparation uses the same retry. Under Private queries it doesn't
+  wait for the sync's private follow-up, only for the scan (`allowFollowup`). A signed payment's broadcast check
   waits up to 60 s for sync to index a block that landed during it
   (`BROADCAST_CHECK_WAIT`); the SDK's stored transaction bytes are the only
   bytes broadcast. Ordinary non-PQ sends keep their existing readiness rules.

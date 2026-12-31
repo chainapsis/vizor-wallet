@@ -12,6 +12,7 @@ import '../../../core/widgets/app_toast.dart';
 import '../../../core/zcash/quantum_safe_tip_retry.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
+import '../../../providers/enhance_pir_provider.dart';
 import '../../../providers/quantum_safe_discovery_provider.dart';
 import '../../../providers/receive_address_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
@@ -109,7 +110,11 @@ Future<List<String>?> _keyRequest(
           ),
           catchUp: () => container
               .read(syncProvider.notifier)
-              .catchUpToTip(accountUuid: accountUuid),
+              .catchUpToTip(
+                accountUuid: accountUuid,
+                // As Receive: private follow-ups can outlast this wait.
+                allowFollowup: container.read(enhancePirProvider),
+              ),
         ),
       );
   if (request == null) return null;

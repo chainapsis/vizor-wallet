@@ -686,7 +686,10 @@ class _FakeSyncNotifier extends SyncNotifier {
   Future<void> restartSync() async {}
 
   @override
-  Future<void> catchUpToTip({required String accountUuid}) async {
+  Future<void> catchUpToTip({
+    required String accountUuid,
+    bool allowFollowup = false,
+  }) async {
     _syncSteps.add(('wallet', accountUuid));
     await onCatchUp?.call(ref);
     if (_catchUpFailure case final failure?) throw failure;

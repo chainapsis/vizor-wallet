@@ -7,7 +7,6 @@ import '../core/storage/linux_secret_operation_guard.dart';
 import '../core/storage/wallet_paths.dart';
 import '../features/ledger/ledger_capability.dart';
 import '../features/ledger/services/ledger_bonsai_ble.dart';
-import '../features/quantum_safe/private_retrieval.dart';
 import '../features/quantum_safe/quantum_safe_hardware.dart';
 import '../features/send/services/quantum_safe_operation_lifecycle.dart';
 import '../rust/api/ledger.dart' as rust_ledger;
@@ -59,17 +58,21 @@ class QuantumSafeDiscovery {
   final Ref ref;
   final _inFlight = <(String, int, String, String, bool), Future<void>>{};
 
-  // PQ discovery uses public queries. Check before joining an existing
-  // operation and again after waits, including before any key refill.
-  bool get _discoveryBlocked =>
-      ref.read(enhancePirProvider) ||
+  // Rust asks the public index or the private query server by the setting in
+  // effect. While that changes, nothing starts, joins an existing operation or
+  // refills keys, so a public query can't follow the choice of private ones.
+  bool get _settingChanging =>
       ref.read(enhancePirTransitionProvider) == EnhancePirTransition.changing;
+
+  StateError _paused() => StateError(
+    'Quantum-Safe discovery is paused while Private queries changes.',
+  );
 
   Future<void> refresh(
     String accountUuid, {
     HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
   }) {
-    if (_discoveryBlocked) return Future.error(PrivateQueriesBlockDiscovery());
+    if (_settingChanging) return Future.error(_paused());
     rust_sync.ensurePostQuantumBackendAvailable();
     final store = ref.read(linuxSecretOperationStoreProvider);
     final generation = store.authenticationGeneration;
@@ -113,7 +116,7 @@ class QuantumSafeDiscovery {
       if (!current()) {
         throw StateError('Unlock the wallet to discover Quantum-Safe funds.');
       }
-      if (_discoveryBlocked) throw PrivateQueriesBlockDiscovery();
+      if (_settingChanging) throw _paused();
     }
 
     check();
@@ -148,6 +151,9 @@ class QuantumSafeDiscovery {
     }
     if (ref.read(accountProvider).value?.activeAccount?.isLedger == true) {
       // Background discovery can consume stored public keys only.
+      if (ready) {
+        ref.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+      }
       if (ready || policy == HardwareKeyPolicy.storedOnly) return;
       final completed = await ref.read(ledgerBonsaiTransportProvider).run(
         accountUuid,

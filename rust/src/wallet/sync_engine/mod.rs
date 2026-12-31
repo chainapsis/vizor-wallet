@@ -4092,8 +4092,9 @@ async fn run_payment_link_claim_sync_once(
     }
 }
 
-/// The SDK's PQ index requires public queries. Skip it when withheld or
-/// after a rewind below activation so normal sync can still complete.
+/// The SDK's PQ index requires public queries. Skip it when withheld, where
+/// Dart starts private discovery instead, or after a rewind below activation
+/// so normal sync can still complete.
 #[cfg(feature = "bonsai-regtest")]
 fn can_discover_bonsai(
     network: WalletNetwork,

@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/features/quantum_safe/private_retrieval.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/post_quantum_routes.dart';
 import 'package:zcash_wallet/src/core/widgets/app_loading_icon.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_status_screen.dart';
@@ -1022,11 +1023,7 @@ void withdrawTests() {
         deposit: true,
         depositSync: _DepositSync(),
         receiverLoader: (_, _, {prepareForSend = false}) async {
-          // The SDK refuses PQ discovery locally under Private queries.
-          throw StateError(
-            'status: FailedPrecondition, message: "private retrieval is '
-            'required, so PQ transparent addresses are not sent to the index"',
-          );
+          throw const PostQuantumPaymentRefused();
         },
       );
       amountView(tester).controller.text = '0.25';
@@ -1035,7 +1032,7 @@ void withdrawTests() {
       await tester.pumpAndSettle();
       // Explained once in a dialog, not as an amount notice.
       expect(
-        find.text('Private queries for the vault are coming'),
+        find.text('Can’t move vault funds with Private queries on'),
         findsOneWidget,
       );
       expect(amountView(tester).notice, isNull);

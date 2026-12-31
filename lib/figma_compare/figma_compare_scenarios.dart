@@ -5458,15 +5458,32 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   ),
   FigmaCompareScenario(
     id: 'receive-desktop-private-queries',
-    description: 'Receive Post-quantum tab refused under Private queries',
+    description:
+        'Receive Post-quantum tab when its private query server failed',
     builder: buildReceiveDesktopPrivateQueriesUseCase,
+    renderShadows: true,
+  ),
+  FigmaCompareScenario(
+    id: 'receive-desktop-private-queries-slow',
+    description:
+        'Receive Post-quantum tab when its private query server is slow',
+    builder: buildReceiveDesktopPrivateQueriesSlowUseCase,
     renderShadows: true,
   ),
   FigmaCompareScenario(
     id: 'mobile-receive-private-queries',
     description:
-        'Mobile Receive Post-quantum tab refused under Private queries',
+        'Mobile Receive Post-quantum tab when its private query server failed',
     builder: buildReceiveMobilePrivateQueriesUseCase,
+    desktop: false,
+    mobile: true,
+    renderShadows: true,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-receive-private-queries-slow',
+    description:
+        'Mobile Receive Post-quantum tab when its private query server is slow',
+    builder: buildReceiveMobilePrivateQueriesSlowUseCase,
     desktop: false,
     mobile: true,
     renderShadows: true,

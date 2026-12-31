@@ -17,6 +17,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
 import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart'
     show KeystoneBonsaiKeysNeeded, quantumSafeWalletDbPathProvider;
@@ -186,6 +187,13 @@ class _RustApiFake implements RustLibApi {
       return const AddressValidationResult(
         isValid: true,
         addressType: 'sapling',
+        wrongNetwork: false,
+      );
+    }
+    if (address == 'pq-test') {
+      return const AddressValidationResult(
+        isValid: true,
+        addressType: 'quantum_safe',
         wrongNetwork: false,
       );
     }
@@ -507,6 +515,7 @@ class _ControllableSnapshotSyncNotifier extends SyncNotifier {
     required String accountUuid,
     Duration timeout = const Duration(seconds: 30),
     bool requireScanComplete = false,
+    bool allowFollowup = false,
   }) => _authoritative.future;
 
   void completeSync({BigInt? spendableBalance}) {
@@ -606,6 +615,13 @@ class _FakeAddressBookRepository implements AddressBookRepository {
   Future<void> saveContacts(List<AddressBookContact> contacts) async {}
 }
 
+class _PrivateQueries extends EnhancePirNotifier {
+  _PrivateQueries(this.on);
+  final bool on;
+  @override
+  bool build() => on;
+}
+
 class _TestPrivacy extends PrivacyModeNotifier {
   @override
   Future<void> set(bool hidden) async => state = hidden;
@@ -620,6 +636,7 @@ Widget _app({
   String? initialFundingPool,
   bool refreshReviewFeeOnInit = false,
   bool? postQuantumActive,
+  bool? privateQueries,
   bool initialReview = false,
   bool useRouteSteps = false,
   SendFlowKind flowKind = SendFlowKind.send,
@@ -713,6 +730,8 @@ Widget _app({
       sendProvingKeyWarmupProvider.overrideWithValue(warmProvingKey ?? () {}),
       if (postQuantumActive != null)
         postQuantumActiveProvider.overrideWithValue(postQuantumActive),
+      if (privateQueries != null)
+        enhancePirProvider.overrideWith(() => _PrivateQueries(privateQueries)),
       syncProvider.overrideWith(syncNotifier ?? _FakeSyncNotifier.new),
       ironwoodHomeMigrationPresentationProvider.overrideWithValue(migrationCta),
       zecMarketDataSourceProvider.overrideWithValue(
@@ -4223,6 +4242,44 @@ void main() {
         closed ? isNull : isNotNull,
       );
     });
+  }
+
+  for (final (pool, address, refused) in [
+    ('quantum_safe_only', _shieldedAddress, true),
+    (null, 'pq-test', true),
+    (null, _shieldedAddress, false),
+  ]) {
+    testWidgets(
+      'Private queries is named for a payment it refuses (pool: $pool, $address)',
+      (tester) async {
+        await tester.pumpWidget(
+          _app(
+            initialFundingPool: pool,
+            postQuantumActive: true,
+            privateQueries: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('mobile_send_address_field')),
+        );
+        await tester.pumpAndSettle();
+        await _enterAddress(tester, address);
+
+        expect(
+          find.text(testL10n.sendPostQuantumPrivateQueries),
+          refused ? findsOneWidget : findsNothing,
+        );
+        expect(
+          tester
+              .widget<AppButton>(
+                find.byKey(const ValueKey('mobile_send_continue')),
+              )
+              .onPressed,
+          refused ? isNull : isNotNull,
+        );
+      },
+    );
   }
 
   testWidgets('recipient step names a matched saved contact', (tester) async {

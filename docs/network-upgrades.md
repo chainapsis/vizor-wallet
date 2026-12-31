@@ -51,8 +51,8 @@ the live branch ID check.
 
 The Post-quantum UI and automatic receipt discovery use the current tip.
 A transaction can target the activation block one block earlier. Discovery
-requires public queries and a server with a PQ index. With Private queries
-enabled, the wallet skips automatic PQ discovery and continues regular sync.
+requires a server with a PQ index or, with Private queries on, a transparent
+PIR server with PQ support. PQ payments still require public queries.
 
 ## Fee policy
 

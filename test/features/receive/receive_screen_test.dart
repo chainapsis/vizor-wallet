@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/features/receive/widgets/post_quantum_receive_content.dart';
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'dart:async';
 import 'dart:io';
@@ -262,7 +263,53 @@ void main() {
     ('Ledger', _ledgerBootstrap),
   ]) {
     testWidgets(
-      'Private queries refusal explains the PQ tab and opens Settings ($label)',
+      'a private query server that is only slow is not called failed ($label)',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1512, 982));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          _receiveHarness(
+            bootstrap: bootstrap,
+            extraOverrides: [
+              postQuantumActiveProvider.overrideWithValue(true),
+              quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+              bonsaiReceiveAddressProvider.overrideWith2(
+                (uuid) => _PrivateServerFailed(
+                  uuid,
+                  'private post-quantum discovery is still catching up',
+                ),
+              ),
+            ],
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.text('Transparent'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(
+          find.text(testL10n.receivePostQuantumServerSlowBody),
+          findsOneWidget,
+        );
+        expect(
+          find.text(testL10n.receivePostQuantumServerFailedBody),
+          findsNothing,
+        );
+        for (final action in ['retry', 'change']) {
+          expect(
+            find.byKey(ValueKey('receive_private_server_$action')),
+            findsOneWidget,
+          );
+        }
+      },
+    );
+  }
+  for (final (label, bootstrap) in [
+    ('software', null),
+    ('Keystone', _hardwareBootstrap),
+    ('Ledger', _ledgerBootstrap),
+  ]) {
+    testWidgets(
+      'a failed private query server offers a retry and other servers ($label)',
       (tester) async {
         await loadAppTestFonts();
         await tester.binding.setSurfaceSize(const Size(1512, 982));
@@ -274,7 +321,7 @@ void main() {
               postQuantumActiveProvider.overrideWithValue(true),
               quantumSafeReceiveAvailableProvider.overrideWithValue(true),
               bonsaiReceiveAddressProvider.overrideWith2(
-                _PrivateQueriesRefused.new,
+                _PrivateServerFailed.new,
               ),
             ],
           ),
@@ -284,16 +331,37 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
         expect(
-          find.text(testL10n.receivePostQuantumPrivateQueriesTitle),
+          find.text(testL10n.receivePostQuantumServerFailedTitle),
           findsOneWidget,
         );
         expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
         expect(find.text(testL10n.commonShowDetails), findsNothing);
+        final notifier =
+            ProviderScope.containerOf(
+                  tester.element(find.byType(PostQuantumReceiveContent)),
+                ).read(bonsaiReceiveAddressProvider('account-1').notifier)
+                as _PrivateServerFailed;
         await tester.tap(
-          find.byKey(const ValueKey('receive_private_queries_settings')),
+          find.byKey(const ValueKey('receive_private_server_retry')),
         );
-        await tester.pumpAndSettle();
-        expect(find.text('settings route'), findsOneWidget);
+        await tester.pump();
+        expect(notifier.retries, 1);
+        await tester.tap(
+          find.byKey(const ValueKey('receive_private_server_change')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(
+          find.byKey(const ValueKey('wallet_pir_server_popup')),
+          findsOneWidget,
+        );
+        // The new server is asked as soon as the list closes.
+        Navigator.of(
+          tester.element(find.byKey(const ValueKey('wallet_pir_server_popup'))),
+        ).pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(notifier.retries, 2);
       },
     );
   }
@@ -2241,17 +2309,19 @@ const _freshTransparentAddress =
 const _accountOneAddress = 'u1accountone-stale';
 const _accountTwoAddress = 'u1accounttwo-current';
 
-class _PrivateQueriesRefused extends BonsaiReceiveAddressNotifier {
-  _PrivateQueriesRefused(super.accountUuid);
+class _PrivateServerFailed extends BonsaiReceiveAddressNotifier {
+  _PrivateServerFailed(
+    super.accountUuid, [
+    this.error = 'private post-quantum discovery failed: incompatible server',
+  ]);
+  final String error;
+  var retries = 0;
 
   @override
-  AsyncValue<String> build() => AsyncError(
-    StateError(
-      'message: "private retrieval is required, so PQ transparent addresses '
-      'are not sent to the index"',
-    ),
-    StackTrace.current,
-  );
+  AsyncValue<String> build() => AsyncError(error, StackTrace.current);
+
+  @override
+  Future<void> retryAddress() async => retries++;
 }
 
 class _MissingLedgerKey extends BonsaiReceiveAddressNotifier {

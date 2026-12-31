@@ -21,12 +21,15 @@ enum SendFunding {
       : shielded;
 
   /// [saplingClosed] is whether NU8 is active: from then on only Sapling notes
-  /// can pay a Sapling address, and no send spends those.
+  /// can pay a Sapling address, and no send spends those. [privateQueries] is
+  /// whether that setting is on, which rules out every post-quantum payment
+  /// (`refusePostQuantumPaymentProvider`).
   PaymentRequestCheckIssue? recipientIssue({
     required String addressType,
     required bool vaultUnsupported,
     required bool available,
     required bool saplingClosed,
+    required bool privateQueries,
   }) {
     if (this == shielded) {
       return saplingClosed && addressType == 'sapling'
@@ -37,6 +40,9 @@ enum SendFunding {
     if (this == vault && (vaultUnsupported || addressType == 'sapling')) {
       return PaymentRequestCheckIssue.vaultUnsupported;
     }
-    return null;
+    // Last: turning the setting off helps only an otherwise payable recipient.
+    return privateQueries
+        ? PaymentRequestCheckIssue.postQuantumPrivateQueries
+        : null;
   }
 }

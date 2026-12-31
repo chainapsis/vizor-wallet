@@ -33,7 +33,7 @@ use zcash_client_backend::data_api::transparent_ledger::{
 use super::super::enhancement::transparent_mode_for_preference;
 use super::super::lwd::transparent_lookup::apply_transparent_policy_fenced_if;
 use super::super::{SyncError, WalletDatabase};
-use super::pir;
+use super::{pir, pq_store};
 use crate::wallet::db::{
     open_existing_wallet_db_with_timeout, with_wallet_db_write_lock, WALLET_DB_BUSY_TIMEOUT,
 };
@@ -133,6 +133,12 @@ pub(crate) fn forget_private_ledger(
         Err(ForgetError::NotPublic) => return Ok(None),
         Err(error) => return Err(SyncError::db(format!("forget_private_recovery: {error}"))),
     };
+    // Public discovery reads every privately read post-quantum key again in
+    // full, so only the retrieval stores are left to delete.
+    #[cfg(feature = "bonsai-regtest")]
+    let _turns = super::pq::hold_turns(db_path, None, pir::REMOVE_WAIT);
+    pq_store::clear(db_path)
+        .map_err(|error| SyncError::db(format!("forget post-quantum stores: {error}")))?;
     // A hold names facts or a companion that no longer exist: a private run
     // after this starts the account afresh.
     super::clear_holds(db_path);

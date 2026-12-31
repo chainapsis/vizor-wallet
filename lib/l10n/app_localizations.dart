@@ -14309,16 +14309,10 @@ abstract class AppLocalizations {
   /// Vault deposit and withdrawal dialog or sheet shown when Private queries blocked the move. Do not tell the user the setting is wrong; offer turning it off only as a way to move now.
   ///
   /// In en, this message translates to:
-  /// **'Until then, you can’t move funds in or out of the vault while Private queries is on. To move now, turn off Private queries in Settings for a moment.'**
+  /// **'You can still receive and see your balance. To move funds now, turn off Private queries in Settings for a moment.'**
   String get postQuantumPrivateQueriesBody;
 
-  /// Small badge above the title of the vault Private queries dialog or sheet. Two or three words.
-  ///
-  /// In en, this message translates to:
-  /// **'Coming soon'**
-  String get postQuantumPrivateQueriesComing;
-
-  /// Primary button in the vault Private queries dialog and on the Receive Post-quantum tab: opens Settings at the Private queries row.
+  /// Primary button in the vault Private queries dialog: opens Settings at the Private queries row.
   ///
   /// In en, this message translates to:
   /// **'Open settings'**
@@ -14327,7 +14321,7 @@ abstract class AppLocalizations {
   /// Title of the vault dialog or sheet shown when Private queries blocked a deposit or withdrawal.
   ///
   /// In en, this message translates to:
-  /// **'Private queries for the vault are coming'**
+  /// **'Can’t move vault funds with Private queries on'**
   String get postQuantumPrivateQueriesTitle;
 
   /// Post-quantum vault: postQuantumProtected. Figma-authored UI copy.
@@ -14948,17 +14942,29 @@ abstract class AppLocalizations {
   /// **'Legacy'**
   String get receiveLegacy;
 
-  /// Receive, Post-quantum tab, in place of the QR code under the title while Private queries is on. Keep it short: the card has a fixed height.
+  /// Receive, Post-quantum tab: text button beside Try again when the private query server failed. Opens the private query server list. Two or three words.
   ///
   /// In en, this message translates to:
-  /// **'Until then, this address can’t be shown while Private queries is on.'**
-  String get receivePostQuantumPrivateQueriesBody;
+  /// **'Change server'**
+  String get receivePostQuantumChangeServer;
 
-  /// Receive, Post-quantum tab: title in place of the QR code while Private queries is on. Keep it short: the card has a fixed height.
+  /// Receive, Post-quantum tab, in place of the QR code under the title when Private queries is on and its server could not find the address. Keep it short: the card has a fixed height.
   ///
   /// In en, this message translates to:
-  /// **'Private queries for post-quantum addresses are coming'**
-  String get receivePostQuantumPrivateQueriesTitle;
+  /// **'The private query server isn’t responding or isn’t compatible. Try again or change the server.'**
+  String get receivePostQuantumServerFailedBody;
+
+  /// Receive, Post-quantum tab: title in place of the QR code when the private query server failed. Keep it short: the card has a fixed height.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t load this address privately'**
+  String get receivePostQuantumServerFailedTitle;
+
+  /// Receive, Post-quantum tab: replaces receivePostQuantumServerFailedBody under the same title when the private query server works but has not finished yet. Do not say that it failed. Keep it short: the card has a fixed height.
+  ///
+  /// In en, this message translates to:
+  /// **'This is taking longer than usual. Try again in a moment or change the server.'**
+  String get receivePostQuantumServerSlowBody;
 
   /// Button to start a user-approved Ledger address request.
   ///
@@ -16732,6 +16738,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Your account'**
   String get sendPaymentRequestYourAccount;
+
+  /// Error under the recipient field, on a payment request and after a refused Send: the payment comes from the vault or goes to a Post-quantum address, which Private queries does not support yet. Mobile gives it one line. Do not tell the user the setting is wrong.
+  ///
+  /// In en, this message translates to:
+  /// **'Can’t send this with Private queries on'**
+  String get sendPostQuantumPrivateQueries;
 
   /// The active network or hardware account cannot make a Post-quantum payment.
   ///

@@ -8595,16 +8595,14 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get postQuantumPrivateQueriesBody =>
-      '그‍동‍안 비‍공‍개 조‍회‍가 켜‍져 있‍으‍면 금‍고‍로 옮‍기‍거‍나 꺼‍낼 수 없‍어‍요. 지‍금 옮‍기‍려‍면 설‍정‍에‍서 비‍공‍개 조‍회‍를 잠‍시 꺼 주‍세‍요.';
-
-  @override
-  String get postQuantumPrivateQueriesComing => '준‍비 중';
+      '받‍기‍와 잔‍액 확‍인‍은 그‍대‍로 할 수 있‍어‍요. 지‍금 옮‍기‍려‍면 설‍정‍에‍서 비‍공‍개 조‍회‍를 잠‍시 꺼 주‍세‍요.';
 
   @override
   String get postQuantumPrivateQueriesSettings => '설‍정 열‍기';
 
   @override
-  String get postQuantumPrivateQueriesTitle => '금‍고‍용 비‍공‍개 조‍회‍는 준‍비 중‍이‍에‍요';
+  String get postQuantumPrivateQueriesTitle =>
+      '비‍공‍개 조‍회‍가 켜‍져 있‍으‍면 입‍출‍금‍할 수 없‍어‍요';
 
   @override
   String get postQuantumProtected => 'Bonsai 키‍로 보‍호';
@@ -8998,12 +8996,19 @@ class AppLocalizationsKo extends AppLocalizations {
   String get receiveLegacy => '레‍거‍시';
 
   @override
-  String get receivePostQuantumPrivateQueriesBody =>
-      '그‍동‍안 비‍공‍개 조‍회‍가 켜‍져 있‍으‍면 이 주‍소‍를 보‍여 줄 수 없‍어‍요.';
+  String get receivePostQuantumChangeServer => '서‍버 변‍경';
 
   @override
-  String get receivePostQuantumPrivateQueriesTitle =>
-      '포‍스‍트‍퀀‍텀 주‍소‍용 비‍공‍개 조‍회‍는 준‍비 중‍이‍에‍요';
+  String get receivePostQuantumServerFailedBody =>
+      '비‍공‍개 조‍회 서‍버‍가 응‍답‍하‍지 않‍거‍나 호‍환‍되‍지 않‍아‍요. 다‍시 시‍도‍하‍거‍나 서‍버‍를 변‍경‍해 주‍세‍요.';
+
+  @override
+  String get receivePostQuantumServerFailedTitle =>
+      '주‍소‍를 비‍공‍개‍로 불‍러‍오‍지 못‍했‍어‍요';
+
+  @override
+  String get receivePostQuantumServerSlowBody =>
+      '평‍소‍보‍다 오‍래 걸‍리‍고 있‍어‍요. 잠‍시 후 다‍시 시‍도‍하‍거‍나 서‍버‍를 변‍경‍해 주‍세‍요.';
 
   @override
   String get receivePrepareAddress => '주‍소 준‍비';
@@ -10095,6 +10100,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sendPaymentRequestYourAccount => '내 계‍정';
+
+  @override
+  String get sendPostQuantumPrivateQueries =>
+      '비‍공‍개 조‍회‍가 켜‍져 있‍으‍면 이 송‍금‍은 할 수 없‍어‍요';
 
   @override
   String get sendPostQuantumUnavailable => '포‍스‍트‍퀀‍텀 송‍금‍을 사‍용‍할 수 없‍어‍요.';

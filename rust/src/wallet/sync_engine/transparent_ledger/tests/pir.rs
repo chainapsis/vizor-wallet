@@ -166,11 +166,12 @@ pub(super) const HISTORY_ROUTES: &str = r"^(GET /transparent/v1/(filters/shards(
 /// setup and queries, named by tier, shard, revision, table and segment only.
 pub(crate) const TXID_ROUTES: &str = r"^(GET /transparent/v1/txid/(init|map|map/[0-9]+/[0-9a-f]{64}|shards/[0-9]+/revisions/[0-9a-f]{64}/manifest|(archive|recent)/shards/[0-9]+/revisions/[0-9a-f]{64}/setup/directory-[0-9]+/[0-9]+)|POST /transparent/v1/txid/(archive|recent)/shards/[0-9]+/revisions/[0-9a-f]{64}/query/directory-[0-9]+)$";
 
-/// Every route either service serves.
+/// Every route either service serves. `pages` is v12's page table, and
+/// `pages-<n>` one of a v13 shard's.
 pub(crate) const ROUTES: &str = concat!(
     r"^(",
-    r"GET /transparent/v1/(filters/shards(/[0-9]+/filter)?|shards/init|shards/[0-9]+/revisions/[0-9a-f]{64}/(manifest|setup/(directory|pages)/[0-9]+))",
-    r"|POST /transparent/v1/shards/[0-9]+/revisions/[0-9a-f]{64}/query/(directory|pages)",
+    r"GET /transparent/v1/(filters/shards(/[0-9]+/filter)?|shards/init|shards/[0-9]+/revisions/[0-9a-f]{64}/(manifest|setup/(directory|pages(-[0-9]+)?)/[0-9]+))",
+    r"|POST /transparent/v1/shards/[0-9]+/revisions/[0-9a-f]{64}/query/(directory|pages(-[0-9]+)?)",
     r"|GET /transparent/v1/txid/(init|map|map/[0-9]+/[0-9a-f]{64}|shards/[0-9]+/revisions/[0-9a-f]{64}/manifest|(archive|recent)/shards/[0-9]+/revisions/[0-9a-f]{64}/setup/directory-[0-9]+/[0-9]+)",
     r"|POST /transparent/v1/txid/(archive|recent)/shards/[0-9]+/revisions/[0-9a-f]{64}/query/directory-[0-9]+",
     r")$"

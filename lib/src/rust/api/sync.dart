@@ -1618,6 +1618,14 @@ Future<BigInt> estimateSwapFundingFee({
   amountZatoshi: amountZatoshi,
 );
 
+/// Stops private post-quantum discovery, and any that starts, until called
+/// with false. Account deletion, a reset and turning Private queries off wait
+/// for discovery, which can otherwise take a minute.
+void pausePrivatePostQuantumDiscovery({required bool paused}) => RustLib
+    .instance
+    .api
+    .crateApiSyncPausePrivatePostQuantumDiscovery(paused: paused);
+
 /// Discover indexed Quantum-Safe receipts. A false result asks the unlocked signer for keys.
 /// Seed material is optional and zeroized on every path.
 Future<bool> refreshBonsaiAccount({

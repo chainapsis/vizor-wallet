@@ -9,6 +9,7 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/storage/enhance_pir_preference_store.dart';
 import 'package:zcash_wallet/src/core/storage/linux_keyring_coordinator.dart';
+import 'package:zcash_wallet/src/features/send/services/quantum_safe_operation_lifecycle.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
@@ -42,6 +43,9 @@ class _Api extends RustLibApi {
     values.add(enabled);
     events?.add('rust:$enabled');
   }
+
+  @override
+  void crateApiSyncPausePrivatePostQuantumDiscovery({required bool paused}) {}
 
   @override
   void crateApiSyncSetEnhancePirPreferenceConfirmed({
@@ -434,6 +438,46 @@ void main() {
       expect(container.read(enhancePirProvider), isTrue);
     },
   );
+  for (final fails in [false, true]) {
+    test('turning off stops private discovery until the setting is settled, '
+        'without waiting for a broadcast (lowering fails: $fails)', () async {
+      final events = <String>[];
+      api.events = events;
+      final sync = _Sync()..gate.complete();
+      final container = setup(
+        _Store(),
+        sync,
+        initialEnabled: true,
+        reconciler: _Reconciler(events)..failLower = fails,
+        extra: [
+          quantumSafeOperationLifecycleProvider.overrideWithValue(
+            QuantumSafeOperationLifecycle(
+              pauseDiscovery: (paused) => events.add('paused:$paused'),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final lifecycle = container.read(quantumSafeOperationLifecycleProvider);
+      final broadcast = Completer<void>();
+      final sending = lifecycle.run(() => broadcast.future);
+      final off = container.read(enhancePirProvider.notifier).set(false);
+      // A send confirmed meanwhile is accepted.
+      expect(await lifecycle.run(() async => 'sent'), 'sent');
+      await off;
+      expect(broadcast.isCompleted, isFalse);
+      // Discovery may raise the policy again while Rust has the setting on.
+      expect(events, [
+        'paused:true',
+        'reconcile:false',
+        'rust:$fails',
+        'paused:false',
+      ]);
+      expect(container.read(enhancePirProvider), fails);
+      broadcast.complete();
+      await sending;
+    });
+  }
   test(
     'enabling and disabling apply the stricter state first on every side',
     () async {
