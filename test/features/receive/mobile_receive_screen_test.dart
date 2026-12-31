@@ -758,6 +758,7 @@ void main() {
   for (final (label, accountState) in [
     ('software', _accountState),
     ('Keystone', _keystoneAccountState),
+    ('Ledger', _ledgerAccountState),
   ]) {
     testWidgets(
       'a private query server that is only slow is not called failed ($label)',

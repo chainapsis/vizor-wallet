@@ -324,7 +324,9 @@ would learn every PQ address.
 - Receive asks a failing service three times, then offers another try and the
   server list. A service older than v13 has no PQ data, so that shows at once.
   A discovery that only took too long gets the same actions, but isn't called a
-  failure.
+  failure. A Ledger whose key is stored shows as syncing meanwhile and is asked
+  about the same way, with the stored key only: nothing here reaches the device
+  without a tap.
   Sharing Keystone keys ends once the keys are stored, even when the service
   has no answer; Receive then explains the server.
 - A service that stays busy counts as a refusal of the transparent product, the

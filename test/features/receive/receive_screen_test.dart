@@ -260,6 +260,7 @@ void main() {
   for (final (label, bootstrap) in [
     ('software', null),
     ('Keystone', _hardwareBootstrap),
+    ('Ledger', _ledgerBootstrap),
   ]) {
     testWidgets(
       'a private query server that is only slow is not called failed ($label)',

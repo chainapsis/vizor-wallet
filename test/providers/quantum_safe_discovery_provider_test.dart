@@ -886,6 +886,147 @@ void main() {
       });
     });
 
+    group('with a Ledger key already stored', () {
+      const down = 'private post-quantum discovery failed: server unavailable';
+      late FakeSyncNotifier sync;
+
+      void ledger(
+        void Function(FakeAsync async) body, {
+        bool privateQueries = true,
+      }) => fakeAsync((async) {
+        debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+        api.storedKey = true;
+        sync = FakeSyncNotifier(SyncState(accountUuid: 'a'));
+        final container = containerFor(
+          'test',
+          privateQueries: privateQueries,
+          sync: sync,
+        );
+        container.read(accountProvider.future);
+        async.flushMicrotasks();
+        (container.read(accountProvider.notifier) as _Accounts).hardware(
+          HardwareSignerKind.ledger,
+        );
+        final subscription = container.listen(provider, (_, _) {});
+        c.dispose();
+        c = container;
+        async.elapse(Duration.zero);
+        try {
+          body(async);
+          // Asking the server again never needs the device.
+          expect(api.deviceReads, 0);
+          expect(api.refills, 0);
+        } finally {
+          subscription.close();
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+
+      void expectSyncing() =>
+          expect(c.read(provider).error, isA<HardwareAddressSyncPending>());
+
+      void completeSync(FakeAsync async) {
+        sync.reportFollowupUpdated();
+        async.elapse(Duration.zero);
+      }
+
+      for (final (error, tries, reason) in [
+        (down, 3, PrivateDiscoveryFailure.server),
+        (pending, rounds + 1, PrivateDiscoveryFailure.pending),
+      ]) {
+        test('Receive reports a server that never answers ($reason)', () {
+          api.failures.addAll(List.filled(tries, error));
+          ledger((async) {
+            expectSyncing();
+            async.elapse(delay * (tries - 2));
+            expectSyncing();
+            async.elapse(delay);
+            expect(api.calls, tries);
+            expect(privateDiscoveryFailure(c.read(provider).error), reason);
+
+            // Later syncs neither hide the failure nor ask again.
+            completeSync(async);
+            async.elapse(delay * 3);
+            expect(api.calls, tries);
+            expect(privateDiscoveryFailure(c.read(provider).error), reason);
+
+            c.read(provider.notifier).retryAddress();
+            async.elapse(Duration.zero);
+            expect(c.read(provider).value, 'tutest-disposable');
+          });
+        });
+      }
+
+      test('an address found in the background replaces the failure', () {
+        api.failures.addAll([down, down, down]);
+        ledger((async) {
+          async.elapse(delay * 2);
+          expect(
+            c.read(provider).error,
+            isNot(isA<HardwareAddressSyncPending>()),
+          );
+          api.cachedAddress = 'found-a';
+          c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+          async.elapse(Duration.zero);
+          expect(c.read(provider).value, 'found-a');
+        });
+      });
+
+      test('Receive names an older server at once', () {
+        api.failures.add(
+          'private post-quantum discovery failed: incompatible server',
+        );
+        ledger((async) {
+          expect(
+            privateDiscoveryFailure(c.read(provider).error),
+            PrivateDiscoveryFailure.incompatible,
+          );
+        });
+      });
+
+      test('a scan still running is waited for, not counted', () {
+        api.failures.addAll(
+          List.filled(5, 'wallet scan changed during discovery'),
+        );
+        ledger((async) {
+          for (var asked = 1; asked <= 5; asked++) {
+            expect(api.calls, asked);
+            expectSyncing();
+            async.elapse(delay * 3);
+            expect(api.calls, asked);
+            completeSync(async);
+          }
+          expect(c.read(provider).value, 'tutest-disposable');
+        });
+      });
+
+      test('keys only the device has are asked for by a tap', () {
+        api.addressMissing = true;
+        ledger((async) {
+          expect(
+            c.read(provider).error,
+            isA<HardwareAddressPreparationRequired>(),
+          );
+          completeSync(async);
+          expect(
+            c.read(provider).error,
+            isA<HardwareAddressPreparationRequired>(),
+          );
+          expect(api.calls, 1);
+        });
+      });
+
+      test('public discovery is still left to the sync', () {
+        ledger((async) {
+          expectSyncing();
+          completeSync(async);
+          async.elapse(delay * 3);
+          expectSyncing();
+          expect(api.calls, 0);
+        }, privateQueries: false);
+      });
+    });
+
     test('waiting for the server does not hold up a reset', () {
       api.failures.add(pending);
       receive((async) {
@@ -1089,6 +1230,7 @@ class _Api implements RustLibApi {
   Completer<void> cachedReadStarted = Completer<void>();
   Completer<bool>? gate;
   Completer<String?>? addressGate;
+  bool addressMissing = false;
   Completer<void> started = Completer<void>(),
       addressStarted = Completer<void>();
   void reset() {
@@ -1112,6 +1254,7 @@ class _Api implements RustLibApi {
     addressCalls = 0;
     gate = null;
     addressGate = null;
+    addressMissing = false;
     started = Completer<void>();
     addressStarted = Completer<void>();
   }
@@ -1188,6 +1331,7 @@ class _Api implements RustLibApi {
     networks.add(network);
     addressCalls++;
     if (!addressStarted.isCompleted) addressStarted.complete();
+    if (addressMissing) return null;
     final address = addressGate == null
         ? (network == 'test' ? 'tutest-disposable' : 'turegtest-disposable')
         : await addressGate!.future;
