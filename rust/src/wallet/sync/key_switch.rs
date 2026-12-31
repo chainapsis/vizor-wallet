@@ -399,7 +399,7 @@ pub(crate) fn progress(
 
 /// Reserves the notes of the first key switch of the current plan for `pool` for
 /// `execute_proposal`. Fails with [`PLAN_CHANGED`] unless it still spends and pays what the user
-/// approved.
+/// approved, and while another key switch is confirming.
 pub(crate) fn propose(
     db_path: &str,
     network: WalletNetwork,
@@ -422,6 +422,7 @@ pub(crate) fn propose(
         let terms = proposal.terms();
         if plan.is_empty()
             || (terms.value(), terms.fee()) != (approved_input_zatoshi, approved_fee_zatoshi)
+            || progress(db_path, network, account_uuid, pool)?.confirming
         {
             return Err(PLAN_CHANGED.into());
         }

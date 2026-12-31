@@ -489,14 +489,15 @@ void main() {
       return [for (final cta in ctas) (cta.label, cta.route != null)];
     }
 
-    SyncState funds({bool syncing = false, int orchard = 0}) => _state(
-      syncing: syncing,
-      oldKeys: rust_sync.OldKeysBalance(
-        spendable: BigInt.from(300),
-        pending: BigInt.zero,
-        switched: false,
-      ),
-    ).copyWith(orchardBalance: BigInt.from(orchard));
+    SyncState funds({bool syncing = false, int orchard = 0, int old = 300}) =>
+        _state(
+          syncing: syncing,
+          oldKeys: rust_sync.OldKeysBalance(
+            spendable: BigInt.from(old),
+            pending: BigInt.zero,
+            switched: false,
+          ),
+        ).copyWith(orchardBalance: BigInt.from(orchard));
 
     test('are made one at a time', () async {
       service.keySwitches = [100, 100, 50];
@@ -530,10 +531,17 @@ void main() {
     });
 
     testWidgets('of both pools wait for the last one', (tester) async {
-      service
-        ..keySwitches = [300]
-        ..confirming = true;
+      service.keySwitches = [100, 100];
       await tester.runAsync(() => launch(funds(orchard: 200), listen: false));
+      expect(await banners(tester), [
+        ('Orchard: upgrade 1 of 2', true),
+        ('Ironwood: upgrade 1 of 2', true),
+      ]);
+
+      // An Ironwood one is sent. Only the Ironwood balance changes, and no
+      // sync runs until the next block.
+      service.confirming = true;
+      sync.emit(funds(orchard: 200, old: 200));
       expect(await banners(tester), [('Confirming your upgrade', false)]);
     });
 

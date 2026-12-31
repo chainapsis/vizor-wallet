@@ -223,6 +223,21 @@ enum PoolCrossing {
       ? sync.orchardBalance + sync.ironwoodBalance
       : BigInt.zero;
 
+  /// Whether a payment of [amount] needs a key switch even once all pending
+  /// funds have arrived, because neither the old keys nor the new ones hold
+  /// enough of it then.
+  static bool needsKeySwitchAfterWait(BigInt amount, SyncState sync) {
+    final orchard =
+        orchardToNewKeys.spendable(sync) + orchardToNewKeys.pending(sync);
+    final old =
+        ironwoodToNewKeys.spendable(sync) + ironwoodToNewKeys.pending(sync);
+    final ironwood = sync.ironwoodBalance + sync.ironwoodPendingBalance;
+    return orchard + old > BigInt.zero &&
+        amount > old &&
+        amount > ironwood - old &&
+        amount < orchard + ironwood;
+  }
+
   /// Whether old keys are why one transaction can't hold enough notes for a
   /// payment of [amount]. A key switch leaves fewer notes. It doesn't help if
   /// the new keys hold the amount in too many notes of their own.

@@ -865,9 +865,20 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
 
   /// Whether a payment that is too large now fits after a key switch.
   bool get _needsKeySwitch =>
+      _needsKeySwitchAfterWait ||
       _funding != SendFunding.vault &&
-      (parseZecAmount(_amountText.trim()) ?? BigInt.zero) <
-          widget.spendableAfterKeySwitch;
+          (parseZecAmount(_amountText.trim()) ?? BigInt.zero) <
+              widget.spendableAfterKeySwitch;
+
+  /// See [PoolCrossing.needsKeySwitchAfterWait].
+  bool get _needsKeySwitchAfterWait =>
+      _funding != SendFunding.vault &&
+      PoolCrossing.needsKeySwitchAfterWait(
+        parseZecAmount(_amountText.trim()) ?? BigInt.zero,
+        (ref.read(syncProvider).value ?? SyncState()).scopedToAccount(
+          widget.activeAccountUuid,
+        ),
+      );
 
   /// See [PoolCrossing.tooManyOldNotes].
   bool get _tooManyOldNotes =>
@@ -1016,14 +1027,15 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       ref.read(waitForFunding(widget.activeAccountUuid, _funding));
 
   /// Marks [needed] as more than the account can spend: a silent wait when
-  /// funds still confirming will cover it, otherwise [error].
+  /// funds still confirming will cover it on their own, otherwise [error].
   void _setAmountShortfall(
     BigInt needed,
     String error, {
     bool includesFee = true,
   }) {
     final target = includesFee ? needed : needed + kSpendableWaitFeeReserve;
-    final waits = _spendableWait?.waitFor(target) != null;
+    final waits =
+        !_needsKeySwitchAfterWait && _spendableWait?.waitFor(target) != null;
     _amountWaitTarget = waits ? target : null;
     _amountError = waits ? '' : error;
   }

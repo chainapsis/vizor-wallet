@@ -161,6 +161,7 @@ void main() {
       int old = 900000000,
       bool privacyModeEnabled = false,
       PoolMigrationOffer? keySwitch,
+      SpendableWait? spendableWait,
     }) async {
       await _setDesktopViewport(tester);
       final balance = BigInt.from(900000000);
@@ -177,6 +178,7 @@ void main() {
         _sendHarness(
           syncNotifier: sync,
           privacyModeEnabled: privacyModeEnabled,
+          spendableWait: spendableWait,
           keySwitch:
               keySwitch ?? PoolMigrationOffer.of(poolMigrationTestPlan([old])),
         ),
@@ -229,6 +231,27 @@ void main() {
       expect(tester.widget<Text>(error).data, testL10n.keySwitchConfirming);
       final review = find.byKey(const ValueKey('send_review_button'));
       expect(tester.widget<AppButton>(review).onPressed, isNull);
+    });
+
+    testWidgets('promises a wait only if no other upgrade is needed', (
+      tester,
+    ) async {
+      final sync = await open(
+        tester,
+        keySwitch: confirmingKeySwitchTestOffer(),
+        spendableWait: upgradeWaitingTestWait(),
+      );
+      sync.setPendingIronwood(upgradeWaitingTestWait().waiting);
+      // More than the 9 ZEC at old keys, or the 10 ZEC on its way to new ones.
+      await tester.enterText(_editableIn('send_amount_field'), '12');
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(error).data, testL10n.keySwitchConfirming);
+      expect(find.text('Available in 1–3 min'), findsNothing);
+
+      await tester.enterText(_editableIn('send_amount_field'), '9.5');
+      await tester.pumpAndSettle();
+      expect(error, findsNothing);
+      expect(find.text('Available in 1–3 min'), findsOneWidget);
     });
 
     testWidgets('keeps the short message when nothing can be sent now', (
@@ -3195,6 +3218,10 @@ class _FakeSyncNotifier extends SyncNotifier {
       ),
     );
   }
+
+  void setPendingIronwood(BigInt zatoshi) => state = AsyncData(
+    state.requireValue.copyWith(ironwoodPendingBalance: zatoshi),
+  );
 
   void restoreSpendable(BigInt balance) {
     state = AsyncData(

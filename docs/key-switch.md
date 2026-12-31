@@ -40,7 +40,8 @@ switches made within seconds could have the same expiry height and refer to the
 same recent block, which would suggest that they belong to one account. So both
 pools wait for a switch of either, and for a payment that is one. Until then
 Home says "Confirming your upgrade", and so does Send for a payment that needs
-the next one.
+the next one. A payment that the notes left at the old keys can make by
+themselves doesn't wait.
 
 The count comes from the wallet's own transactions, so it survives a restore.
 Payments from old notes count, and a late payment to an old address raises the

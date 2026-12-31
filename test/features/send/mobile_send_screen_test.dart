@@ -344,8 +344,13 @@ class _FakeSyncNotifier extends SyncNotifier {
 
 /// 9 ZEC, all in notes at old keys.
 class _OldNotesSyncNotifier extends _FakeSyncNotifier {
+  _OldNotesSyncNotifier({this.pending});
+
+  final BigInt? pending;
+
   @override
   Future<SyncState> build() async => SyncState(
+    ironwoodPendingBalance: pending,
     accountUuid: 'account-1',
     hasAccountScopedData: true,
     spendableBalance: BigInt.from(900000000),
@@ -673,6 +678,7 @@ Widget _app({
   String? initialMemo,
   MobileSendAddressValidator? validateAddress,
   MobileSendFeeEstimator? estimateFee,
+  SpendableWait? spendableWait,
   SyncNotifier Function()? syncNotifier,
   NotifierProvider<_TestZecUsdPriceNotifier, double?>? zecUsdPriceProvider,
   IronwoodHomeMigrationCtaState migrationCta =
@@ -752,6 +758,8 @@ Widget _app({
       sendProvingKeyWarmupProvider.overrideWithValue(warmProvingKey ?? () {}),
       if (postQuantumActive != null)
         postQuantumActiveProvider.overrideWithValue(postQuantumActive),
+      if (spendableWait != null)
+        spendableWaitProvider.overrideWith((ref, accountUuid) => spendableWait),
       syncProvider.overrideWith(syncNotifier ?? _FakeSyncNotifier.new),
       poolMigrationOfferProvider.overrideWith(
         (ref, crossing) =>
@@ -6026,6 +6034,29 @@ void main() {
       expect(tester.widget<Text>(notice).data, testL10n.keySwitchConfirming);
       final review = find.byKey(const ValueKey('mobile_send_review_button'));
       expect(tester.widget<AppButton>(review).onPressed, isNull);
+    });
+
+    testWidgets('promises a wait only if no other upgrade is needed', (
+      tester,
+    ) async {
+      final wait = upgradeWaitingTestWait();
+      await tester.pumpWidget(
+        _app(
+          syncNotifier: () => _OldNotesSyncNotifier(pending: wait.waiting),
+          spendableWait: wait,
+          keySwitch: confirmingKeySwitchTestOffer(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _toAmountStep(tester, _shieldedAddress);
+      // More than the 9 ZEC at old keys, or the 10 ZEC on its way to new ones.
+      await _enterAmount(tester, '12');
+      expect(tester.widget<Text>(notice).data, testL10n.keySwitchConfirming);
+      expect(find.text('Available in 1–3 min'), findsNothing);
+
+      await _enterAmount(tester, '9.5');
+      expect(find.text(testL10n.keySwitchConfirming), findsNothing);
+      expect(find.text('Available in 1–3 min'), findsOneWidget);
     });
 
     testWidgets('fits an iPhone SE with the keyboard up', (tester) async {

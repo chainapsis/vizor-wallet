@@ -872,6 +872,12 @@ fn many_notes_take_several_key_switches() {
             assert_eq!(progress(&f, pool), (index as u32, true));
             // An Orchard move waits for it too, but isn't further along.
             assert_eq!(progress(&f, OldPool::Orchard), (0, true));
+            // Nor can a move that was reviewed before go out now.
+            if let Some(next) = plan.get(index + 1) {
+                let (value, fee) = (next.input_zatoshi, next.fee_zatoshi);
+                let early = propose(&path, NETWORK, &f.account, pool, FLOW, value, fee);
+                assert_eq!(early.err().as_deref(), Some(PLAN_CHANGED));
+            }
             f.mine(Some(&f.sent()), 3);
             f.scan();
         }
@@ -974,13 +980,9 @@ fn key_switches_move_the_notes_at_one_time_addresses() {
             let (value, fee) = (batch.input_zatoshi, batch.fee_zatoshi);
             let proposal = propose(&path, NETWORK, &f.account, pool, FLOW, value, fee).unwrap();
             f.approve(proposal.proposal_id).await.unwrap();
+            f.mine(Some(&f.sent()), 3);
+            f.scan();
         }
-        for raw in f.server.sent_transactions() {
-            let tx = read_history_transaction(&raw[..], BranchId::Nu9).unwrap();
-            f.mine(Some(&tx), 0);
-        }
-        f.mine(None, 3);
-        f.scan();
         let moved: u64 = plan.iter().map(|b| b.input_zatoshi - b.fee_zatoshi).sum();
         let old = f.balance().old_keys.unwrap();
         assert_eq!((f.spendable(), old.spendable, old.pending), (moved, 0, 0));

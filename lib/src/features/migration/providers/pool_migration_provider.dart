@@ -185,6 +185,10 @@ class _OfferedPlanNotifier extends AsyncNotifier<PoolMigrationPlan?> {
           loaded: sync.hasBalanceData,
           spendable: crossing.spendable(sync),
           pending: crossing.pending(sync),
+          // A key switch of one pool holds back the other's.
+          oldFunds: crossing.switchesKeys
+              ? (sync.orchardBalance, sync.oldKeys)
+              : null,
           // A first scan or a rescan can make spent notes look spendable.
           scanned: sync.isSyncComplete || sync.startedFromCompletedSync,
           syncing: sync.isSyncing,

@@ -913,12 +913,24 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
 
   /// Whether a payment that is too large now fits after a key switch.
   bool get _needsKeySwitch =>
+      _needsKeySwitchAfterWait ||
+      !_transparentDeposit &&
+          _funding != SendFunding.vault &&
+          (parseZecAmount(_amountText.trim()) ?? BigInt.zero) <
+              ref
+                  .read(_mobileSendSpendableStateProvider(_activeAccountUuid))
+                  .spendableAfterKeySwitch;
+
+  /// See [PoolCrossing.needsKeySwitchAfterWait].
+  bool get _needsKeySwitchAfterWait =>
       !_transparentDeposit &&
       _funding != SendFunding.vault &&
-      (parseZecAmount(_amountText.trim()) ?? BigInt.zero) <
-          ref
-              .read(_mobileSendSpendableStateProvider(_activeAccountUuid))
-              .spendableAfterKeySwitch;
+      PoolCrossing.needsKeySwitchAfterWait(
+        parseZecAmount(_amountText.trim()) ?? BigInt.zero,
+        (ref.read(syncProvider).value ?? SyncState()).scopedToAccount(
+          _activeAccountUuid,
+        ),
+      );
 
   /// See [PoolCrossing.tooManyOldNotes].
   bool get _tooManyOldNotes =>
@@ -2059,10 +2071,12 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       : ref.read(waitForFunding(_activeAccountUuid, _funding));
 
   /// Marks [needed] as more than the account can spend: a wait when funds
-  /// still confirming will cover it, otherwise the shortfall error.
+  /// still confirming will cover it on their own, otherwise the shortfall
+  /// error.
   void _setAmountShortfall(BigInt needed, {bool includesFee = true}) {
     final target = includesFee ? needed : needed + kSpendableWaitFeeReserve;
-    final waits = _spendableWait?.waitFor(target) != null;
+    final waits =
+        !_needsKeySwitchAfterWait && _spendableWait?.waitFor(target) != null;
     _amountWaitTarget = waits ? target : null;
     _amountError = waits ? '' : _notEnoughZecText;
   }
