@@ -6,10 +6,15 @@ import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/features/migration/providers/note_recovery_provider.dart';
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
+import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart'
+    show SendReviewScreen;
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/features/send/widgets/sapling_params_prompt.dart';
 import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
+import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
+import 'package:zcash_wallet/src/rust/api/sync.dart'
+    show ApiKeystoneSigningTime;
 import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
@@ -245,6 +250,22 @@ void main() {
     expect(harness.location, '/home');
   });
 
+  testWidgets('returns to the payment that waited for the move', (
+    tester,
+  ) async {
+    harness.outcomes = [
+      PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+    ];
+    await pump(tester);
+    await harness.openFromPayment(tester);
+    await tester.tap(find.byKey(const ValueKey('pool_migration_continue')));
+    await tester.pumpAndSettle();
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(harness.sent, 1);
+    expect(find.text('payment'), findsOneWidget);
+  });
+
   group('the review', () {
     Future<void> approve(WidgetTester tester) async {
       await pump(tester, location: _crossing.reviewRoute);
@@ -289,7 +310,7 @@ void main() {
       await pump(tester, location: _crossing.reviewRoute);
       expect(
         find.text(
-          '3.00 ZEC leaves the Sapling pool, so that amount is public.',
+          '3.00004 ZEC leaves the Sapling pool, so that amount is public.',
         ),
         findsOneWidget,
       );
@@ -313,6 +334,26 @@ void main() {
       await pump(tester, location: _crossing.reviewRoute);
       expect(find.text('3.49812 ZEC'), findsOneWidget);
       expect(find.textContaining('is public'), findsNothing);
+    });
+
+    testWidgets('says how long a Keystone takes over all of it', (
+      tester,
+    ) async {
+      const time = ApiKeystoneSigningTime(
+        coins: 0,
+        signSeconds: 150,
+        scanSeconds: 60,
+      );
+      harness
+        ..signer = HardwareSignerKind.keystone
+        ..plan = poolMigrationTestPlan([
+          300004000,
+          200004000,
+        ], signingTime: time);
+      await pump(tester, location: _crossing.reviewRoute);
+      await tester.pumpAndSettle();
+      expect(find.text('Signing time'), findsOneWidget);
+      expect(find.text('About 7 min'), findsOneWidget);
     });
 
     testWidgets('shows which transaction it is on', (tester) async {
@@ -399,7 +440,7 @@ void main() {
       expect(harness.discarded, [BigInt.one]);
     });
 
-    testWidgets('goes back to the review after a cancel on the Keystone', (
+    testWidgets('goes back to the review when the broadcast is aborted', (
       tester,
     ) async {
       harness.outcomes = [
@@ -410,18 +451,6 @@ void main() {
       expect(harness.discarded, [BigInt.one]);
       expect(harness.reviews, 2);
       expect(tester.widget<AppButton>(confirm).onPressed, isNotNull);
-    });
-
-    testWidgets('proposes nothing before the wallet has a Keystone\'s keys', (
-      tester,
-    ) async {
-      final keys = harness.keystoneKeys = Completer();
-      await approve(tester);
-      expect(harness.proposed, isEmpty);
-      keys.complete(null);
-      await tester.pump();
-      await tester.pump();
-      expect(harness.proposed, harness.plan.batches);
     });
 
     testWidgets('releases the notes when the screen closes first', (
@@ -458,6 +487,229 @@ void main() {
         expect(harness.paramsAnswer, [download]);
         expect(find.byType(SaplingParamsPrompt), findsNothing);
         expect(harness.location, download ? '/home' : _crossing.reviewRoute);
+      });
+    }
+  });
+
+  group('the review of a move out of Orchard', () {
+    const orchard = PoolCrossing.orchardToIronwood;
+
+    setUp(() {
+      rust.harness = harness = PoolMigrationHarness(
+        crossing: orchard,
+        intro: const SizedBox(),
+        review: (broadcast) =>
+            PoolMigrationReviewScreen(crossing: orchard, broadcast: broadcast),
+      );
+    });
+
+    Future<void> open(WidgetTester tester, {HardwareSignerKind? signer}) {
+      harness.signer = signer;
+      return pump(tester, location: orchard.reviewRoute);
+    }
+
+    testWidgets('points to the more private way', (tester) async {
+      await open(tester);
+      expect(find.text('Privacy trade-off'), findsOneWidget);
+      expect(
+        find.textContaining('Consider choosing a Private Migration option.'),
+        findsOneWidget,
+      );
+      expect(find.text('Authorise anyway'), findsOneWidget);
+      await tester.tap(find.text('Consider another option'));
+      await tester.pumpAndSettle();
+      expect(harness.location, orchard.optionsRoute);
+    });
+
+    testWidgets('says when a Ledger has no more private way', (tester) async {
+      await open(tester, signer: HardwareSignerKind.ledger);
+      expect(
+        find.textContaining(
+          'Private migration is not available for Ledger accounts.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(AppButton, 'Back'), findsOneWidget);
+    });
+
+    testWidgets('needs no device on a software account', (tester) async {
+      harness.outcomes = [
+        PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+      ];
+      await open(tester);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(harness.payloads, [null]);
+      expect(harness.location, '/home');
+    });
+
+    testWidgets(
+      'a final Orchard batch returns to Settings without offering Private',
+      (tester) async {
+        harness.settingsAccount = 'account';
+        await pump(tester, location: orchard.reviewRoute);
+        expect(
+          find.textContaining('Consider choosing a Private Migration option.'),
+          findsNothing,
+        );
+        expect(find.text('Consider another option'), findsNothing);
+        await tester.tap(find.text('Back'));
+        await tester.pumpAndSettle();
+        expect(harness.location, '/settings');
+      },
+    );
+
+    testWidgets('a Settings review cannot sign for a different account', (
+      tester,
+    ) async {
+      harness
+        ..settingsAccount = 'another-account'
+        ..signer = HardwareSignerKind.keystone;
+      await pump(tester, location: orchard.reviewRoute);
+      expect(find.text('Authorise anyway'), findsNothing);
+      expect(find.text('Return home'), findsOneWidget);
+      expect(harness.proposed, isEmpty);
+    });
+
+    testWidgets('Vault signs each Orchard batch without a Sapling download', (
+      tester,
+    ) async {
+      final payments = <VaultPayment>[];
+      harness
+        ..plan = poolMigrationTestPlan([
+          300004000,
+          100004000,
+        ], crossing: orchard)
+        ..vaultSigner =
+            (
+              ref, {
+              required accountUuid,
+              required open,
+              valid,
+              guidance,
+            }) async {
+              payments.add(_Payment());
+              return payments.last;
+            }
+        ..outcomes = List.filled(
+          2,
+          PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+        );
+      await pump(tester, location: orchard.reviewRoute);
+      expect(find.text('Consider another option'), findsNothing);
+      await tester.tap(confirm);
+      await harness.settleVault(tester, () => harness.broadcasts.length == 2);
+      expect(payments, hasLength(2));
+      expect(
+        harness.broadcasts.cast<VaultSignedReview>().map((a) => a.payment),
+        payments,
+      );
+    });
+
+    for (final signer in [
+      HardwareSignerKind.keystone,
+      HardwareSignerKind.ledger,
+    ]) {
+      SendReviewScreen? signing(WidgetTester tester) => tester
+          .widgetList<SendReviewScreen>(find.byType(SendReviewScreen))
+          .firstOrNull;
+
+      Object payload(SendReviewArgs args) => switch (signer) {
+        HardwareSignerKind.keystone => KeystoneBroadcastArgs(
+          reviewArgs: args,
+          pcztWithProofs: const [],
+          pcztWithSignatures: const [],
+        ),
+        HardwareSignerKind.ledger => LedgerBroadcastArgs(
+          reviewArgs: args,
+          operationId: args.sendFlowId,
+        ),
+        HardwareSignerKind.vault ||
+        HardwareSignerKind.unavailable => throw StateError('Unexpected signer'),
+      };
+
+      testWidgets('has a ${signer.name} sign each transaction', (tester) async {
+        harness
+          ..plan = poolMigrationTestPlan([300, 200], crossing: orchard)
+          ..outcomes = [
+            PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+            PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+          ];
+        await open(tester, signer: signer);
+        await tester.tap(confirm);
+        final payloads = <Object>[];
+        for (var i = 1; i <= 2; i++) {
+          await tester.pump();
+          await tester.pump();
+          final screen = signing(tester)!;
+          expect(screen.args.proposalId, BigInt.from(i));
+          payloads.add(payload(screen.args));
+          screen.onSigned!(payloads.last);
+        }
+        await tester.pumpAndSettle();
+        expect(harness.payloads, payloads);
+        expect(harness.location, '/home');
+      });
+
+      testWidgets('leaves the notes to a ${signer.name} signer that closes', (
+        tester,
+      ) async {
+        await open(tester, signer: signer);
+        await tester.tap(confirm);
+        await tester.pump();
+        await tester.pump();
+        expect(signing(tester), isNotNull);
+        harness.router.go('/home');
+        await tester.pumpAndSettle();
+        // Once, by the signer.
+        expect(harness.discarded, [BigInt.one]);
+        expect(harness.payloads, isEmpty);
+      });
+
+      testWidgets('keeps the Settings entry when ${signer.name} is cancelled', (
+        tester,
+      ) async {
+        harness.settingsAccount = 'account';
+        await open(tester, signer: signer);
+        await tester.tap(confirm);
+        await tester.pump();
+        await tester.pump();
+        final screen = signing(tester)!;
+        expect(screen.args.proposalAccountUuid, 'account');
+        screen.onCancelled!();
+        await tester.pumpAndSettle();
+        expect(harness.payloads, isEmpty);
+        // The desktop signer and the host both release the same proposal.
+        expect(harness.discarded, [BigInt.one, BigInt.one]);
+        expect(
+          find.textContaining(
+            'Moving your remaining Orchard balance is optional.',
+            findRichText: true,
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Back'));
+        await tester.pumpAndSettle();
+        expect(harness.location, '/settings');
+      });
+
+      testWidgets('returns to a new review when ${signer.name} is cancelled', (
+        tester,
+      ) async {
+        await open(tester, signer: signer);
+        await tester.tap(confirm);
+        await tester.pump();
+        await tester.pump();
+        harness.plan = poolMigrationTestPlan([200004000], crossing: orchard);
+        signing(tester)!.onCancelled!();
+        await tester.pumpAndSettle();
+
+        expect(signing(tester), isNull);
+        expect(harness.payloads, isEmpty);
+        expect(harness.discarded, contains(BigInt.one));
+        expect(harness.location, orchard.reviewRoute);
+        expect(find.text('2.00 ZEC'), findsOneWidget);
+        expect(tester.widget<AppButton>(confirm).onPressed, isNotNull);
       });
     }
   });

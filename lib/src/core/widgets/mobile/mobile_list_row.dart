@@ -13,6 +13,7 @@ class MobileListRow extends StatelessWidget {
     this.leading,
     this.labelBadge,
     this.value,
+    this.valueBelowLabel = false,
     this.trailing,
     this.showChevron = false,
     this.onTap,
@@ -55,7 +56,10 @@ class MobileListRow extends StatelessWidget {
   /// disabled state.
   final TextStyle? textStyle;
 
-  /// Right-aligned secondary value (e.g. current setting).
+  /// Stack a full value below the label when truncating it would be misleading.
+  final bool valueBelowLabel;
+
+  /// Secondary value (e.g. current setting).
   final String? value;
 
   /// Base text style for [value]. Color is applied by enabled state.
@@ -97,7 +101,24 @@ class MobileListRow extends StatelessWidget {
           // at the row end, pulling short values off the right edge).
           // Rows with a value keep static labels; the label only gets
           // the truncating Expanded when it is the sole text.
-          if (value != null) ...[
+          if (valueBelowLabel && value != null)
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: labelTextStyle.copyWith(color: labelColor),
+                  ),
+                  Text(
+                    value!,
+                    style: valueTextStyle.copyWith(color: valueColor),
+                  ),
+                ],
+              ),
+            )
+          else if (value != null) ...[
             Text(label, style: labelTextStyle.copyWith(color: labelColor)),
             if (labelBadge != null) ...[
               const SizedBox(width: AppSpacing.xxs),

@@ -28,6 +28,30 @@ class PoolCrossingScene {
   final List<Offset> light;
 }
 
+/// From a sapling into the Ironwood tree.
+const _intoIronwood = PoolCrossingScene(
+  picture: 'assets/illustrations/sapling_migration.webp',
+  banner: Alignment(0, 0.14),
+  arrival: Alignment(0.82, 0),
+  light: [
+    Offset(0.170, 0.642),
+    Offset(0.216, 0.610),
+    Offset(0.262, 0.585),
+    Offset(0.308, 0.575),
+    Offset(0.354, 0.580),
+    Offset(0.400, 0.603),
+    Offset(0.446, 0.627),
+    Offset(0.492, 0.627),
+    Offset(0.538, 0.624),
+    Offset(0.584, 0.607),
+    Offset(0.630, 0.570),
+    Offset(0.676, 0.539),
+    Offset(0.722, 0.507),
+    Offset(0.744, 0.469),
+    Offset(0.763, 0.409),
+  ],
+);
+
 /// Funds an upgrade leaves behind, and where they move to: out of a closing
 /// pool, or from the account's old keys to its new ones.
 ///
@@ -35,38 +59,34 @@ class PoolCrossingScene {
 /// branching on a pool's name. A new crossing is a value here and in Rust's
 /// `api::pool_migration`.
 enum PoolCrossing {
+  /// From NU9 on Rust plans nothing for it. [orchardToNewKeys] moves these
+  /// funds then.
+  orchardToIronwood(
+    id: 'orchard_to_ironwood',
+    sourcePool: 'orchard',
+    routeBase: '/migration',
+    hasPrivateWay: true,
+  ),
+
   /// From NU9 on it ends in the post-quantum vault, see [endsInVault].
   saplingToIronwood(
     id: 'sapling_to_ironwood',
     sourcePool: 'sapling',
-    scene: PoolCrossingScene(
-      picture: 'assets/illustrations/sapling_migration.webp',
-      banner: Alignment(0, 0.14),
-      arrival: Alignment(0.82, 0),
-      light: [
-        Offset(0.170, 0.642),
-        Offset(0.216, 0.610),
-        Offset(0.262, 0.585),
-        Offset(0.308, 0.575),
-        Offset(0.354, 0.580),
-        Offset(0.400, 0.603),
-        Offset(0.446, 0.627),
-        Offset(0.492, 0.627),
-        Offset(0.538, 0.624),
-        Offset(0.584, 0.607),
-        Offset(0.630, 0.570),
-        Offset(0.676, 0.539),
-        Offset(0.722, 0.507),
-        Offset(0.744, 0.469),
-        Offset(0.763, 0.409),
-      ],
-    ),
+    scene: _intoIronwood,
     routeBase: '/migration/sapling',
   ),
 
-  /// From NU9 on. It takes the account's Orchard funds along.
-  oldKeysToNewKeys(
-    id: 'old_keys_to_new_keys',
+  /// From NU9 on, to the account's new keys.
+  orchardToNewKeys(
+    id: 'orchard_to_new_keys',
+    sourcePool: 'orchard',
+    scene: _intoIronwood,
+    routeBase: '/migration/orchard',
+  ),
+
+  /// From NU9 on, within the pool. A payment can do it along the way.
+  ironwoodToNewKeys(
+    id: 'ironwood_to_new_keys',
     sourcePool: 'old_keys',
     scene: PoolCrossingScene(
       picture: 'assets/illustrations/key_switch.webp',
@@ -96,9 +116,18 @@ enum PoolCrossing {
   const PoolCrossing({
     required this.id,
     required this.sourcePool,
-    required this.scene,
     required this.routeBase,
+    this.scene,
+    this.hasPrivateWay = false,
   });
+
+  /// The crossings Home offers with a banner and an introduction built from
+  /// their [scene]. Orchard's move before NU9 has its own of both.
+  static const introduced = [
+    saplingToIronwood,
+    orchardToNewKeys,
+    ironwoodToNewKeys,
+  ];
 
   /// Rust's name for the crossing.
   final String id;
@@ -106,112 +135,75 @@ enum PoolCrossing {
   /// Rust's name for the source, in history rows and node refusals.
   final String sourcePool;
 
-  final PoolCrossingScene scene;
+  final PoolCrossingScene? scene;
+
+  /// Whether the funds can also move in parts over time, which tells an
+  /// observer less than moving them at once.
+  final bool hasPrivateWay;
 
   final String routeBase;
   String get introRoute => '$routeBase/intro';
-  String get reviewRoute => '$routeBase/review';
-
-  /// What the funds leave, inside a sentence.
-  String from(AppLocalizations l10n) => switch (this) {
-    saplingToIronwood => 'Sapling', // l10n-ignore: product name
-    oldKeysToNewKeys => l10n.keySwitchFrom,
+  String get optionsRoute => '$routeBase/options';
+  String get reviewRoute => switch (this) {
+    orchardToIronwood => '$routeBase/immediate/review',
+    saplingToIronwood ||
+    orchardToNewKeys ||
+    ironwoodToNewKeys => '$routeBase/review',
   };
 
-  /// The pool whose funds this move makes public as they leave it.
-  String get publicPool => switch (this) {
-    saplingToIronwood => 'Sapling', // l10n-ignore: product name
-    oldKeysToNewKeys => 'Orchard', // l10n-ignore: product name
+  /// Whether the move is a key switch. A Keystone approves one in a single
+  /// scan that also hands over its new keys.
+  bool get switchesKeys =>
+      this == orchardToNewKeys || this == ironwoodToNewKeys;
+
+  /// What this crossing takes from [sync]'s account now.
+  PoolCrossingFunds funds(SyncState sync) => switch (this) {
+    saplingToIronwood =>
+      sync.oldKeys == null
+          ? PoolCrossingFunds.sapling
+          : PoolCrossingFunds.saplingToVault,
+    orchardToIronwood || orchardToNewKeys => PoolCrossingFunds.orchard,
+    ironwoodToNewKeys => PoolCrossingFunds.ironwood,
   };
 
   /// Whether the move ends in the account's post-quantum vault. From NU9 on
   /// Sapling funds can leave only that way.
   bool endsInVault(SyncState sync) =>
-      this == saplingToIronwood && sync.oldKeys != null;
-
-  /// The two sides of the diagram. [vault] is [endsInVault], here and below.
-  ({String source, String destination}) sides(
-    AppLocalizations l10n, {
-    required bool vault,
-  }) => switch (this) {
-    saplingToIronwood => (
-      source: l10n.migrationPoolSapling,
-      destination: vault
-          ? l10n.quantumSafeStorageTitle
-          : l10n.migrationPoolIronwood,
-    ),
-    oldKeysToNewKeys => (
-      source: l10n.keySwitchOldKeys,
-      destination: l10n.keySwitchNewKeys,
-    ),
-  };
-
-  /// What the introduction says under the picture.
-  ({String title, String tagline, String body}) introduction(
-    AppLocalizations l10n,
-    String amount, {
-    required bool vault,
-  }) => switch (this) {
-    saplingToIronwood => (
-      title: l10n.saplingMigrationTitle,
-      tagline: vault
-          ? l10n.saplingMigrationVaultTagline
-          : l10n.saplingMigrationTagline,
-      body: vault
-          ? l10n.saplingMigrationVaultBody(amount)
-          : l10n.saplingMigrationBody(amount),
-    ),
-    oldKeysToNewKeys => (
-      title: l10n.keySwitchTitle,
-      tagline: l10n.keySwitchTagline,
-      body: l10n.keySwitchBody(amount),
-    ),
-  };
-
-  /// What the page says once the move is out.
-  String submitted(
-    AppLocalizations l10n,
-    String amount, {
-    required bool vault,
-  }) => switch (this) {
-    saplingToIronwood =>
-      vault
-          ? l10n.saplingMigrationVaultSubmitted(amount)
-          : l10n.migrationMobileFastSubmittedBody(amount),
-    oldKeysToNewKeys => l10n.keySwitchSubmittedBody(amount),
-  };
-
-  /// Whether proving the move takes the downloaded Sapling parameters. From NU9
-  /// Sapling funds leave with another kind of proof.
-  bool needsSaplingParams(SyncState sync) =>
-      this == saplingToIronwood && !endsInVault(sync);
+      funds(sync) == PoolCrossingFunds.saplingToVault;
 
   /// Whether an account in [sync] with this [signer], null for software, can
-  /// sign the move. Of the devices, only a Vault signs a Sapling spend, until
-  /// NU9 needs the seed for it, and only a Keystone approves a key switch.
-  bool movableBy(HardwareSignerKind? signer, SyncState sync) =>
-      switch (signer) {
-        null => true,
-        HardwareSignerKind.vault =>
-          this == saplingToIronwood && !endsInVault(sync),
-        HardwareSignerKind.keystone => this == oldKeysToNewKeys,
-        HardwareSignerKind.ledger || HardwareSignerKind.unavailable => false,
-      };
+  /// sign the move. Before NU9 every device signs an Orchard spend. Only a
+  /// Vault signs a Sapling spend, until NU9 needs the seed for it, and only a
+  /// Keystone approves a key switch.
+  bool movableBy(HardwareSignerKind? signer, SyncState sync) => switch (this) {
+    orchardToIronwood => signer != HardwareSignerKind.unavailable,
+    saplingToIronwood =>
+      signer == null ||
+          (signer == HardwareSignerKind.vault && !endsInVault(sync)),
+    orchardToNewKeys || ironwoodToNewKeys =>
+      signer == null || signer == HardwareSignerKind.keystone,
+  };
 
   BigInt spendable(SyncState sync) => switch (this) {
+    orchardToIronwood => sync.orchardBalance,
     saplingToIronwood => sync.saplingBalance,
-    oldKeysToNewKeys => sync.oldKeys?.spendable ?? BigInt.zero,
+    orchardToNewKeys =>
+      sync.oldKeys == null ? BigInt.zero : sync.orchardBalance,
+    ironwoodToNewKeys => sync.oldKeys?.spendable ?? BigInt.zero,
   };
 
   BigInt pending(SyncState sync) => switch (this) {
+    orchardToIronwood => sync.orchardPendingBalance,
     saplingToIronwood => sync.saplingPendingBalance,
-    oldKeysToNewKeys => sync.oldKeys?.pending ?? BigInt.zero,
+    orchardToNewKeys =>
+      sync.oldKeys == null ? BigInt.zero : sync.orchardPendingBalance,
+    ironwoodToNewKeys => sync.oldKeys?.pending ?? BigInt.zero,
   };
 
-  /// Whether [sync]'s account holds funds in a closing pool. Its shown balance
-  /// can be zero then, but it is not a wallet waiting for its first ZEC.
+  /// Whether [sync]'s account holds funds that no shown balance counts. It can
+  /// show zero then, but it is not a wallet waiting for its first ZEC.
   static bool holdsFunds(SyncState sync) =>
-      values.any((crossing) => crossing.holdsFundsIn(sync));
+      introduced.any((crossing) => crossing.holdsFundsIn(sync));
 
   /// Whether [sync]'s account holds funds that this crossing moves.
   bool holdsFundsIn(SyncState sync) =>
@@ -221,4 +213,104 @@ enum PoolCrossing {
   /// Sapling is a vault deposit.
   bool matches(rust_sync.TransactionInfo transaction) =>
       transaction.migrationSourcePool == sourcePool;
+
+  /// What [sync]'s account can send once key switches have moved its old funds, or zero without
+  /// any. A payment can't combine those with funds at the new keys, and never takes Orchard
+  /// funds.
+  static BigInt spendableAfterKeySwitch(SyncState sync) =>
+      orchardToNewKeys.holdsFundsIn(sync) ||
+          ironwoodToNewKeys.holdsFundsIn(sync)
+      ? sync.orchardBalance + sync.ironwoodBalance
+      : BigInt.zero;
+
+  /// The key switch to make first for a payment of [amount] that only fits
+  /// into [spendableAfterKeySwitch]. Orchard funds move only if the payment
+  /// needs them.
+  static PoolCrossing keySwitchBefore(BigInt amount, SyncState sync) =>
+      ironwoodToNewKeys.holdsFundsIn(sync) &&
+          (amount < sync.ironwoodBalance ||
+              !orchardToNewKeys.holdsFundsIn(sync))
+      ? ironwoodToNewKeys
+      : orchardToNewKeys;
+}
+
+/// The funds a crossing moves, with the words for them.
+enum PoolCrossingFunds {
+  sapling,
+
+  /// Sapling from NU9 on, see [PoolCrossing.endsInVault].
+  saplingToVault,
+
+  orchard,
+
+  /// Those still held by old keys.
+  ironwood;
+
+  /// What the funds leave, inside a sentence.
+  String from(AppLocalizations l10n) => switch (this) {
+    sapling || saplingToVault => 'Sapling', // l10n-ignore: product name
+    orchard => 'Orchard', // l10n-ignore: product name
+    ironwood => l10n.keySwitchFrom,
+  };
+
+  /// What Home calls the move of [amount].
+  String offer(AppLocalizations l10n, String amount) => this == ironwood
+      ? l10n.keySwitchUpgradeIronwood(amount)
+      : l10n.poolMigrationBannerTitle(amount, from(l10n));
+
+  /// The two sides of the diagram.
+  ({String source, String destination}) sides(AppLocalizations l10n) => (
+    source: switch (this) {
+      sapling || saplingToVault => l10n.migrationPoolSapling,
+      orchard => l10n.migrationPoolOrchard,
+      ironwood => l10n.keySwitchOldKeys,
+    },
+    destination: switch (this) {
+      sapling || orchard => l10n.migrationPoolIronwood,
+      saplingToVault => l10n.quantumSafeStorageTitle,
+      ironwood => l10n.keySwitchNewKeys,
+    },
+  );
+
+  /// What the introduction says under the picture. [switched] is whether the
+  /// account already has funds at its new keys.
+  ({String title, String tagline, String body}) introduction(
+    AppLocalizations l10n,
+    String amount, {
+    required bool switched,
+  }) => switch (this) {
+    sapling => (
+      title: l10n.saplingMigrationTitle,
+      tagline: l10n.saplingMigrationTagline,
+      body: l10n.saplingMigrationBody(amount),
+    ),
+    saplingToVault => (
+      title: l10n.saplingMigrationTitle,
+      tagline: l10n.saplingMigrationVaultTagline,
+      body: l10n.saplingMigrationVaultBody(amount),
+    ),
+    orchard => (
+      title: l10n.orchardMigrationTitle,
+      tagline: l10n.saplingMigrationTagline,
+      body: l10n.keySwitchBody(amount, from(l10n)),
+    ),
+    ironwood => (
+      title: l10n.keySwitchTitle,
+      // A payment from the new keys leaves the old funds where they are.
+      tagline: switched
+          ? l10n.keySwitchIronwoodSwitchedTagline
+          : l10n.keySwitchIronwoodTagline,
+      body: l10n.keySwitchBody(
+        amount,
+        'Ironwood', // l10n-ignore: product name
+      ),
+    ),
+  };
+
+  /// What the page says once the move is out.
+  String submitted(AppLocalizations l10n, String amount) => switch (this) {
+    sapling || orchard => l10n.migrationMobileFastSubmittedBody(amount),
+    saplingToVault => l10n.saplingMigrationVaultSubmitted(amount),
+    ironwood => l10n.keySwitchSubmittedBody(amount),
+  };
 }

@@ -18,6 +18,8 @@ import '../../models/send_funding.dart';
 import '../../../ledger/ledger_bonsai.dart';
 import '../../models/payment_request_check_issue.dart';
 import '../../../quantum_safe/quantum_safe_navigation.dart';
+import '../../../../core/widgets/hybrid_encryption_indicator.dart';
+import '../../../../core/feedback/app_haptics.dart';
 import '../../../../core/formatting/address_display.dart';
 import '../../../../core/l10n/l10n.dart';
 import '../../../../core/navigation/mobile_sidebar_exit.dart';
@@ -62,6 +64,8 @@ import '../../../address_book/widgets/mobile_recipient_list.dart';
 import '../../../../providers/payment_request_flow_provider.dart';
 import '../../../migration/models/pool_crossing.dart';
 import '../../../migration/providers/ironwood_migration_announcement_provider.dart';
+import '../../../migration/providers/pool_migration_provider.dart';
+import '../../../migration/widgets/pool_migration_text.dart';
 import '../../../donation/donation_config.dart';
 import '../../../donation/widgets/donation_views.dart';
 import '../../../donation/widgets/mobile/mobile_donation_views.dart';
@@ -79,6 +83,7 @@ import '../../widgets/send_recipient_input_formatter.dart';
 import '../../widgets/send_recipient_resolver.dart';
 import '../../widgets/send_review_layout.dart' show SendReviewContactRecipient;
 import '../../widgets/spendable_wait_breakdown.dart';
+import '../keystone_send_scan_screen.dart' show keystoneSigningTimeText;
 import 'mobile_send_scan_screen.dart';
 
 enum _SendStep { recipient, amount, review }
@@ -108,13 +113,34 @@ final _ledgerReviewCoinsProvider = FutureProvider.autoDispose
       );
     }, retry: (_, _) => null);
 
+/// The key switch that a payment from old keys makes along the way, or null for
+/// any other payment.
+final _paymentKeySwitchProvider = FutureProvider.autoDispose
+    .family<
+      rust_sync.ApiPaymentKeySwitch?,
+      ({String account, String address, BigInt amount})
+    >((ref, request) async {
+      final network = ref.watch(
+        rpcEndpointProvider.select((value) => value.networkName),
+      );
+      final path = await ref.watch(quantumSafeWalletDbPathProvider)();
+      if (!ref.mounted) return null;
+      return rust_sync.estimatePaymentKeySwitch(
+        dbPath: path,
+        network: network,
+        accountUuid: request.account,
+        toAddress: request.address,
+        amountZatoshi: request.amount,
+      );
+    }, retry: (_, _) => null);
+
 final _mobileSendSpendableStateProvider = Provider.autoDispose
     .family<
       ({
         BigInt balance,
         SpendableBalanceFreshness freshness,
         (BigInt, BigInt?)? pools,
-        bool holdsOldKeyFunds,
+        BigInt spendableAfterKeySwitch,
       }),
       String?
     >((ref, accountUuid) {
@@ -133,7 +159,7 @@ final _mobileSendSpendableStateProvider = Provider.autoDispose
         pools: ref.watch(postQuantumActiveProvider)
             ? (sync.displayIronwoodBalance, sync.displayQuantumSafeBalance)
             : null,
-        holdsOldKeyFunds: PoolCrossing.oldKeysToNewKeys.holdsFundsIn(sync),
+        spendableAfterKeySwitch: PoolCrossing.spendableAfterKeySwitch(sync),
       );
     });
 
@@ -716,7 +742,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   int _feeSeq = 0;
 
   // Failure state.
-  String? _error;
+  SendErrorMessage? _error;
   TxLimitExceededInfo? _blockedPayment;
   HardwareConsolidationProgress? _hardwareProgress;
   String? _blockedAccount;
@@ -884,13 +910,33 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       ? context.l10n.sendMigrateOldKeysFirst
       : context.l10n.commonNotEnoughZec;
 
-  /// Whether some of the balance needs a key switch before it can be sent.
+  /// Whether a payment that is too large now fits after a key switch.
   bool get _needsKeySwitch =>
       !_transparentDeposit &&
       _funding == SendFunding.shielded &&
-      ref
-          .read(_mobileSendSpendableStateProvider(_activeAccountUuid))
-          .holdsOldKeyFunds;
+      (parseZecAmount(_amountText.trim()) ?? BigInt.zero) <
+          ref
+              .read(_mobileSendSpendableStateProvider(_activeAccountUuid))
+              .spendableAfterKeySwitch;
+
+  /// The move that the amount error asks for, or null when it asks for none or
+  /// the account can't make it now. Call from build.
+  PoolCrossing? _watchUpgradeFirst() =>
+      _amountError == context.l10n.sendMigrateOldKeysFirst
+      ? ref.watch(
+          keySwitchBeforePaymentProvider(
+            parseZecAmount(_amountText.trim()) ?? BigInt.zero,
+          ),
+        )
+      : null;
+
+  /// Opens [move]. The payment waits below and is still filled in when the move
+  /// is out.
+  void _openUpgrade(PoolCrossing move) {
+    _amountFocus.unfocus();
+    unawaited(AppHaptics.action());
+    unawaited(context.push(move.introRoute));
+  }
 
   HardwareSignerKind? get _activeHardwareSignerKind {
     final uuid = ref.read(accountProvider).value?.activeAccountUuid;
@@ -2712,17 +2758,18 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         setState(() {
           _isConfirmingSend = false;
           _phase = _SendPhase.failed;
-          _error = friendlyTxLimitExceededMessage(context.l10n, txLimit);
+          _error = SendErrorMessage(
+            friendlyTxLimitExceededMessage(context.l10n, txLimit),
+          );
         });
         return;
       }
       setState(() {
         _isConfirmingSend = false;
         _phase = _SendPhase.failed;
-        _error = friendlyProposeSendError(
+        _error = SendErrorMessage.proposal(
           context.l10n,
           e,
-          privacyModeEnabled: ref.read(privacyModeProvider),
           fromVault: _fromVault,
           flowKind: widget.flowKind,
         );
@@ -3737,6 +3784,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
             privacyModeEnabled: ref.watch(privacyModeProvider),
           );
     final limitNotice = _signerLimitNotice;
+    final upgradeFirst = _watchUpgradeFirst();
     final showError =
         limitNotice != null ||
         (_amountError != null && _amountError!.isNotEmpty);
@@ -3933,6 +3981,8 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                         )
                       : _amountReady
                       ? _continueToReview
+                      : upgradeFirst != null
+                      ? () => _openUpgrade(upgradeFirst)
                       : null,
                   child: Text(
                     _canConsolidateCurrentLimit
@@ -4439,6 +4489,29 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
               .asData
               ?.value
         : null;
+    final holdsOldKeys = ref.watch(
+      syncProvider.select(
+        (state) => PoolCrossing.ironwoodToNewKeys.holdsFundsIn(
+          (state.value ?? SyncState()).scopedToAccount(account),
+        ),
+      ),
+    );
+    final keySwitch =
+        holdsOldKeys &&
+            _funding == SendFunding.shielded &&
+            account != null &&
+            amountZatoshi != null &&
+            _hasCurrentReviewFeeQuote
+        ? ref
+              .watch(
+                _paymentKeySwitchProvider((
+                  account: account,
+                  address: _transactionAddress,
+                  amount: amountZatoshi,
+                )),
+              )
+              .value
+        : null;
     return Padding(
       // The bottom gap is the shared footer gap above the safe area.
       padding: const EdgeInsets.only(
@@ -4510,6 +4583,8 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                         ),
                       ),
                     ),
+                  if (usesHybridEncryption(address))
+                    const HybridEncryptionIndicator(),
                   if (_requestedAmountNotice != null) ...[
                     const SizedBox(height: AppSpacing.xs),
                     Text(
@@ -4536,10 +4611,20 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                         _fundingPool,
                       ),
                       memo: _effectiveMemo,
-                      signingTime: ledgerSigningTimeText(
-                        context.l10n,
-                        coins ?? 0,
-                      ),
+                      moved:
+                          keySwitch == null ||
+                              keySwitch.movedZatoshi == BigInt.zero
+                          ? null
+                          : poolMigrationAmountText(
+                              ref,
+                              keySwitch.movedZatoshi,
+                            ),
+                      signingTime: keySwitch != null && isKeystone
+                          ? keystoneSigningTimeText(
+                              context.l10n,
+                              keySwitch.keystoneTime,
+                            )
+                          : ledgerSigningTimeText(context.l10n, coins ?? 0),
                       feeText: feeText,
                       onMemoTap:
                           _isConfirmingSend || _pendingCancellation != null
@@ -4712,10 +4797,12 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                     color: colors.text.secondary,
                   ),
                 ),
-                if (_error != null) ...[
+                if (_error case final error?) ...[
                   const SizedBox(height: AppSpacing.sm),
                   Text(
-                    _error!,
+                    error.text(
+                      privacyModeEnabled: ref.watch(privacyModeProvider),
+                    ),
                     textAlign: TextAlign.center,
                     style: AppTypography.bodyMedium.copyWith(
                       color: colors.text.destructive,
@@ -5039,6 +5126,7 @@ class _ReviewWrap extends StatelessWidget {
   const _ReviewWrap({
     required this.isShielded,
     this.fundingSource,
+    this.moved,
     this.signingTime,
     required this.memo,
     required this.feeText,
@@ -5048,6 +5136,9 @@ class _ReviewWrap extends StatelessWidget {
 
   final bool isShielded;
   final String? fundingSource, signingTime;
+
+  /// What the payment moves to the account's new keys, or null.
+  final String? moved;
   final String memo;
   final String feeText;
   final VoidCallback? onMemoTap;
@@ -5056,12 +5147,19 @@ class _ReviewWrap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    // With both rows below the fee, the card only fits above the buttons if
+    // they stand closer.
+    final rowGap = moved != null && signingTime != null
+        ? AppSpacing.xxs
+        : AppSpacing.sm;
+    final row = _kMobileSendReviewRowHeight + rowGap;
     return SizedBox(
       key: const ValueKey('mobile_send_review_wrap'),
       height:
           (isShielded ? _kMobileSendReviewWrapHeight : 96) +
           (fundingSource == null ? 0 : 48) +
-          (signingTime == null ? 0 : 48),
+          (moved == null ? 0 : row) +
+          (signingTime == null ? 0 : row),
       child: MobileSurfaceCard(
         cornerRadius: AppRadii.xLarge - AppSpacing.xs,
         padding: const EdgeInsets.symmetric(
@@ -5105,8 +5203,15 @@ class _ReviewWrap extends StatelessWidget {
               onTap: onFeeInfoTap,
               semanticLabel: context.l10n.sendFeeAboutSemantics,
             ),
+            if (moved != null) ...[
+              SizedBox(height: rowGap),
+              _ReviewListRow(
+                leftLabel: context.l10n.sendReviewMovedToNewKeys,
+                rightLabel: moved!,
+              ),
+            ],
             if (signingTime != null) ...[
-              const SizedBox(height: AppSpacing.sm),
+              SizedBox(height: rowGap),
               _ReviewListRow(
                 leftLabel: context.l10n.sendReviewSigningTime,
                 rightLabel: signingTime!,

@@ -26,6 +26,7 @@ import '../core/storage/app_secure_store.dart';
 import '../core/storage/linux_keyring_coordinator.dart';
 import '../core/storage/wallet_paths.dart';
 import '../features/address_book/providers/address_book_provider.dart';
+import '../features/home/services/nu9_preparation_dismissal.dart';
 import '../features/payment_links/providers/gift_card_tracking_lifecycle_provider.dart';
 import '../features/swap/providers/swap_activity_store.dart';
 import '../features/send/services/recent_send_recipients.dart';
@@ -2006,6 +2007,11 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       rethrow;
     }
     try {
+      await Nu9PreparationDismissal(network, uuid).clear();
+    } catch (_) {
+      log('removeAccount: failed to clear NU9 reminder preference');
+    }
+    try {
       await _deleteDurableVotingStateForAccount(uuid, dbPath: dbPath);
     } catch (e, st) {
       log(
@@ -2405,6 +2411,11 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       // anti-forensics, because it is durable evidence of Tor use.
       final privacyRuntime = ref.read(networkPrivacyRuntimeProvider);
       final directRequests = ref.read(networkPrivacyDirectRequestGateProvider);
+      try {
+        await Nu9PreparationDismissal.clearAll();
+      } catch (_) {
+        log('resetWallet: failed to clear NU9 reminder preferences');
+      }
       await clearTorPrivacyStateForReset(
         switchRouteToDirect: () async {
           await privacyRuntime.configure(enabled: false);
@@ -2880,12 +2891,16 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
   /// account exists yet, this can create a wallet DB containing only `Imported`
   /// accounts. That future seed-requiring migration risk is a product tradeoff
   /// we accept for Keystone-first onboarding.
+  ///
+  /// [newKeys] are the account's keys from NU9 on, when its connect code has
+  /// them.
   Future<void> importKeystoneAccount({
     required String name,
     required String ufvk,
     required List<int> seedFingerprint,
     required int zip32Index,
     required int birthdayHeight,
+    Uint8List? newKeys,
     String profilePictureId = kDefaultProfilePictureId,
   }) => ref
       .read(linuxKeyringCoordinatorProvider)
@@ -2896,6 +2911,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
           seedFingerprint: seedFingerprint,
           zip32Index: zip32Index,
           birthdayHeight: birthdayHeight,
+          newKeys: newKeys,
           profilePictureId: profilePictureId,
         ),
       );
@@ -2906,6 +2922,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     required List<int> seedFingerprint,
     required int zip32Index,
     required int birthdayHeight,
+    Uint8List? newKeys,
     String profilePictureId = kDefaultProfilePictureId,
   }) async {
     String? firstWalletDbPath;
@@ -2950,6 +2967,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         zip32Index: zip32Index,
         birthdayHeight: BigInt.from(birthdayHeight),
         hardwareSignerKind: HardwareSignerKind.keystone.name,
+        keystoneNewKeys: newKeys,
       );
       final accountUuid = result.accountUuid;
       final address = result.unifiedAddress;

@@ -37,6 +37,7 @@ import '../../../providers/windows_update_provider.dart';
 import '../../accounts/widgets/account_modal_card.dart';
 import '../../accounts/widgets/account_edit_modal.dart';
 import '../../accounts/widgets/account_profile_picture_modal.dart';
+import '../../migration/widgets/optional_orchard_migration.dart';
 import '../../payment_links/providers/payment_link_cards_provider.dart';
 import '../../donation/donation_config.dart';
 import '../settings_platform.dart';
@@ -645,6 +646,14 @@ class _SettingsList extends ConsumerWidget {
               label: context.l10n.settingsRowLinkMobile,
               onTap: onLinkMobile,
             ),
+            if (OrchardSettingsEntry.watch(ref) case final entry?)
+              _SettingsRow(
+                key: const ValueKey('settings_orchard_migration'),
+                iconName: AppIcons.migrationFast,
+                label: context.l10n.commonMigrateToIronwood,
+                value: entry.amount,
+                onTap: () => entry.open(context),
+              ),
           ],
         ),
         const SizedBox(height: AppSpacing.md),

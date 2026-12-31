@@ -366,6 +366,20 @@ void main() {
     },
   );
 
+  test('only starting a private migration depends on the platform', () {
+    // Android cannot start one, but must still show a run that exists.
+    final gated = [
+      for (final route in _leafRoutes())
+        if (route.path.startsWith('/migration/private/') &&
+            route.redirect != null)
+          route.path,
+    ];
+    expect(gated, [
+      '/migration/private/notifications',
+      '/migration/private/start',
+    ]);
+  });
+
   testWidgets('native Duo side selection and branch state survive a return to '
       'bottom placement', (tester) async {
     final native = NativeTabBarFixture();
@@ -2412,11 +2426,7 @@ void main() {
       await tester.pumpAndSettle();
       final result = router.push<bool>(
         '/keystone/share-keys',
-        extra: (
-          accountUuid: 'account-1',
-          first: const ['ur:zcash-pczt/test'],
-          answer: (List<int> _) async => null as List<String>?,
-        ),
+        extra: (accountUuid: 'account-1', first: const ['ur:zcash-pczt/test']),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));

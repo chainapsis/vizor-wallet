@@ -19,6 +19,7 @@ import 'package:zcash_wallet/src/core/widgets/mobile/mobile_surface_card.dart';
 import 'package:zcash_wallet/figma_compare/figma_compare_app.dart';
 import 'package:zcash_wallet/figma_compare/figma_compare_scenarios.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
+import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme_host.dart';
 import 'package:zcash_wallet/src/core/widgets/app_tappable.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
@@ -398,6 +399,47 @@ void postQuantumControlTests() {
       );
       expect(background.top, lessThan(body.top));
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'desktop vault title badge centers icon and label across locales',
+    (tester) async {
+      if (kAppFormFactor == AppFormFactor.mobile) return;
+      await tester.binding.setSurfaceSize(const Size(1080, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final scenario = figmaCompareScenarios.firstWhere(
+        (s) => s.id == 'pq-vault',
+      );
+      for (final language in [AppLanguage.en, AppLanguage.ko, AppLanguage.zh]) {
+        await tester.pumpWidget(
+          FigmaCompareApp(
+            scenario: scenario,
+            themeMode: ThemeMode.dark,
+            locale: language.locale,
+            captureBoundaryKey: GlobalKey(),
+          ),
+        );
+        await tester.pump();
+        final l10n = lookupAppLocalizations(language.locale);
+        final titleFinder = find.text(l10n.quantumSafeStorageTitle);
+        expect(titleFinder, findsOneWidget);
+        final rowFinder = find
+            .ancestor(of: titleFinder, matching: find.byType(Row))
+            .first;
+        final badgeBox = find.ancestor(
+          of: rowFinder,
+          matching: find.byWidgetPredicate(
+            (w) => w is SizedBox && w.width == 178 && w.height == 36,
+          ),
+        );
+        expect(badgeBox, findsOneWidget);
+        final badgeRect = tester.getRect(badgeBox);
+        final contentRect = tester.getRect(rowFinder);
+        expect(contentRect.center.dx, closeTo(badgeRect.center.dx, 0.5));
+        expect(tester.takeException(), isNull);
+      }
       await tester.pumpWidget(const SizedBox());
     },
   );

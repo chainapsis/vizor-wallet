@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../../core/input/app_password_input_source.dart';
 import '../../../providers/account_provider.dart';
 import '../../address_book/models/address_book_contact.dart';
@@ -112,6 +114,7 @@ class SetPasswordScreenArgs {
     this.keystoneUfvk,
     this.keystoneSeedFingerprint,
     this.keystoneZip32Index,
+    this.keystoneNewKeys,
     this.vaultAccountDraft,
     this.walletLinkNetwork,
     this.walletLinkAccounts = const [],
@@ -150,6 +153,7 @@ class SetPasswordScreenArgs {
     required List<int> seedFingerprint,
     required int zip32Index,
     required int birthdayHeight,
+    Uint8List? newKeys,
   }) : this._(
          flow: SetPasswordFlow.importKeystone,
          birthdayHeight: birthdayHeight,
@@ -157,6 +161,7 @@ class SetPasswordScreenArgs {
          keystoneUfvk: ufvk,
          keystoneSeedFingerprint: seedFingerprint,
          keystoneZip32Index: zip32Index,
+         keystoneNewKeys: newKeys,
        );
 
   const SetPasswordScreenArgs.importVault({
@@ -211,6 +216,7 @@ class SetPasswordScreenArgs {
         keystoneUfvk: keystoneUfvk,
         keystoneSeedFingerprint: keystoneSeedFingerprint,
         keystoneZip32Index: keystoneZip32Index,
+        keystoneNewKeys: keystoneNewKeys,
         vaultAccountDraft: vaultAccountDraft,
         walletLinkNetwork: walletLinkNetwork,
         walletLinkAccounts: walletLinkAccounts,
@@ -246,6 +252,9 @@ class SetPasswordScreenArgs {
   final String? keystoneUfvk;
   final List<int>? keystoneSeedFingerprint;
   final int? keystoneZip32Index;
+
+  /// The connect code's new keys, which older firmware leaves out.
+  final Uint8List? keystoneNewKeys;
   final VaultAccountDraft? vaultAccountDraft;
   final String? walletLinkNetwork;
   final List<LinkedWalletAccountImport> walletLinkAccounts;

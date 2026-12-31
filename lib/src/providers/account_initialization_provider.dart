@@ -1,6 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-enum AccountInitializationKind { created, restored, unknown }
+enum AccountInitializationKind {
+  created,
+  restored,
+
+  /// An account whose Keystone just gave its new keys. Its history is known, but not what it
+  /// holds at those.
+  newKeys,
+
+  unknown,
+}
 
 enum InitialAccountReads { pending, available, unavailable }
 

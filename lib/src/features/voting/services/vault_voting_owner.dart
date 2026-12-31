@@ -76,15 +76,6 @@ final class VaultVotingOwner implements VaultPayment {
   }) => throw UnsupportedError('Voting is not a deposit.');
 
   @override
-  Future<IronwoodMigrationResult> completeMigration({
-    required String lightwalletdUrl,
-  }) => throw UnsupportedError('Voting does not perform migrations.');
-
-  @override
   Future<List<VaultPreparedTransaction>> preparedTransactions() =>
       throw UnsupportedError('Voting does not prepare payments.');
-
-  @override
-  String migrationRequestId() =>
-      throw UnsupportedError('Voting does not perform migrations.');
 }

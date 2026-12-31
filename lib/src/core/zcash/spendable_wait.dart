@@ -6,6 +6,10 @@ import '../../rust/api/sync.dart' as rust_sync;
 import '../l10n/l10n.dart';
 import 'block_spacing.dart';
 
+/// Number of confirmations consolidated notes require (`TRUSTED_CONFIRMATIONS`)
+/// before they can be spent in a fresh send proposal.
+const kNoteConsolidationConfirmations = 2;
+
 /// Held back for the fee of an amount whose fee is not known yet: the
 /// two-action minimum before NU7, the larger of the two eras. Display only.
 ///

@@ -50,6 +50,7 @@ import '../../address_book/providers/address_book_provider.dart';
 import '../../address_book/widgets/address_book_contact_picker_modal.dart';
 import '../../migration/models/pool_crossing.dart';
 import '../../migration/providers/ironwood_migration_announcement_provider.dart';
+import '../../migration/providers/pool_migration_provider.dart';
 import '../models/send_prefill_args.dart';
 import '../models/send_scan_result.dart';
 import '../services/note_consolidation_service.dart';
@@ -134,7 +135,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
           ? (sync.displayIronwoodBalance, sync.displayQuantumSafeBalance)
           : null,
       hasDisplayBalance: sync.hasDisplayBalance,
-      holdsOldKeyFunds: PoolCrossing.oldKeysToNewKeys.holdsFundsIn(sync),
+      spendableAfterKeySwitch: PoolCrossing.spendableAfterKeySwitch(sync),
       isUsingCompletedSpendableSnapshot: isUsingCompletedSpendableSnapshot,
       prefill: prefill,
     );
@@ -150,7 +151,7 @@ class _SendComposeBody extends ConsumerStatefulWidget {
     required this.displaySpendableBalance,
     required this.poolBalances,
     required this.hasDisplayBalance,
-    required this.holdsOldKeyFunds,
+    required this.spendableAfterKeySwitch,
     required this.isUsingCompletedSpendableSnapshot,
     this.prefill,
   });
@@ -164,8 +165,8 @@ class _SendComposeBody extends ConsumerStatefulWidget {
   /// Whether a balance has been read; an unread one is not shown as zero.
   final bool hasDisplayBalance;
 
-  /// Whether some of the balance needs a key switch before it can be sent.
-  final bool holdsOldKeyFunds;
+  /// See [PoolCrossing.spendableAfterKeySwitch].
+  final BigInt spendableAfterKeySwitch;
   final bool isUsingCompletedSpendableSnapshot;
   final SendPrefillArgs? prefill;
 
@@ -253,7 +254,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   bool _isSending = false;
   bool _messageExpanded = false;
   bool _contactPickerOpen = false;
-  String? _error;
+  SendErrorMessage? _globalError;
+  set _error(String? value) =>
+      _globalError = value == null ? null : SendErrorMessage(value);
+
   TxLimitExceededInfo? _blockedPayment;
   HardwareConsolidationProgress? _hardwareProgress;
 
@@ -858,8 +862,22 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     SendFunding.vault => widget.poolBalances?.$2 ?? BigInt.zero,
   };
 
+  /// Whether a payment that is too large now fits after a key switch.
   bool get _needsKeySwitch =>
-      _funding == SendFunding.shielded && widget.holdsOldKeyFunds;
+      _funding == SendFunding.shielded &&
+      (parseZecAmount(_amountController.text.trim()) ?? BigInt.zero) <
+          widget.spendableAfterKeySwitch;
+
+  /// The move that the amount error asks for, or null when it asks for none or
+  /// the account can't make it now. Call from build.
+  PoolCrossing? _watchUpgradeFirst() =>
+      _amountError == context.l10n.sendMigrateOldKeysFirst
+      ? ref.watch(
+          keySwitchBeforePaymentProvider(
+            parseZecAmount(_amountText.trim()) ?? BigInt.zero,
+          ),
+        )
+      : null;
 
   String get _insufficientBalanceText =>
       _fromVault && widget.poolBalances?.$2 == null
@@ -1034,7 +1052,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     return _memoError;
   }
 
-  void _scheduleMaxEstimate({bool immediate = false, bool userInitiated = false}) {
+  void _scheduleMaxEstimate({
+    bool immediate = false,
+    bool userInitiated = false,
+  }) {
     _maxDebounceTimer?.cancel();
     _validateSeq++;
     final seq = ++_maxSeq;
@@ -1061,7 +1082,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     }
   }
 
-  Future<void> _resolveMaxEstimate(int seq, {bool userInitiated = false}) async {
+  Future<void> _resolveMaxEstimate(
+    int seq, {
+    bool userInitiated = false,
+  }) async {
     final accountUuid = widget.activeAccountUuid;
     final address = _transactionAddress;
     final memo = _effectiveMemo;
@@ -1649,10 +1673,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         return;
       }
       setState(() {
-        _error = friendlyProposeSendError(
+        _globalError = SendErrorMessage.proposal(
           context.l10n,
           e,
-          privacyModeEnabled: ref.read(privacyModeProvider),
           fromVault: _fromVault,
         );
         _isSending = false;
@@ -1830,6 +1853,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     final hideMemoControls =
         _isTransparentLikeAddress ||
         (_funding != SendFunding.shielded && _memoController.text.isEmpty);
+    final upgradeFirst = _watchUpgradeFirst();
     final showMemoPrompt =
         !hideMemoControls && !_messageExpanded && _memoController.text.isEmpty;
     final VoidCallback? memoPromptOnTap = _isShieldedAddress
@@ -1890,6 +1914,12 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                     )
                                   : _canReview
                                   ? _openReview
+                                  // The payment waits below and is still
+                                  // filled in when the move is out.
+                                  : upgradeFirst != null
+                                  ? () => unawaited(
+                                      context.push(upgradeFirst.introRoute),
+                                    )
                                   : null,
                               variant: AppButtonVariant.primary,
                               minWidth: _SendComposeLayout.reviewButtonWidth,
@@ -1909,6 +1939,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                   : Text(
                                       _canConsolidateCurrentLimit
                                           ? context.l10n.sendConsolidateAction
+                                          : upgradeFirst != null
+                                          ? context.l10n.sendUpgradeOldFunds
                                           : _reviewButtonLabel,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
@@ -2216,11 +2248,16 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                               ),
                             ],
                           ],
-                          if (_error != null) ...[
+                          if (_globalError case final error?) ...[
                             const SizedBox(height: AppSpacing.xs),
-                            _SendGlobalError(message: _error!),
+                            _SendGlobalError(
+                              message: error.text(
+                                privacyModeEnabled: privacyModeEnabled,
+                              ),
+                            ),
                           ],
-                          if (_error == null && _ctaWarningText != null) ...[
+                          if (_globalError == null &&
+                              _ctaWarningText != null) ...[
                             const SizedBox(height: AppSpacing.xs),
                             _SendGlobalError(
                               key: const ValueKey('send_cta_warning'),

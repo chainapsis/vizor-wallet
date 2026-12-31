@@ -49,12 +49,22 @@ Future<bool> shareKeystoneBonsaiKeys(
     if (route?.isCurrent == false || router?.state.uri != location) {
       return false;
     }
-    final shared = await _askForKeys(context, (
-      accountUuid: accountUuid,
-      first: first,
-      answer: (reply) => _provision(container, accountUuid, reply),
-    ));
-    if (!shared || !context.mounted || !_active(container, accountUuid)) {
+    final shared = kAppFormFactor == AppFormFactor.mobile
+        ? await context.push<bool>(
+            '/keystone/share-keys',
+            extra: (accountUuid: accountUuid, first: first),
+          )
+        : await showDialog<bool>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => KeystoneBonsaiKeysDialog(
+              accountUuid: accountUuid,
+              first: first,
+            ),
+          );
+    if (shared != true ||
+        !context.mounted ||
+        !_active(container, accountUuid)) {
       return false;
     }
     // The dialog closes once discovery has every key, so the stored
@@ -64,89 +74,6 @@ Future<bool> shareKeystoneBonsaiKeys(
   // A Receive screen still open below may hold the missing-keys error.
   container.invalidate(bonsaiReceiveAddressProvider(accountUuid));
   return true;
-}
-
-/// The request for a Keystone account's new keys, or null once the wallet has
-/// them.
-final keystoneNewKeysRequestProvider =
-    FutureProvider.family<List<int>?, String>(
-      (ref, accountUuid) async => rust_sync.keystoneNewKeysRequest(
-        dbPath: await ref.read(quantumSafeWalletDbPathProvider)(),
-        network: ref.read(rpcEndpointFailoverProvider).current.networkName,
-        accountUuid: accountUuid,
-      ),
-    );
-
-/// Whether the active account is a Keystone that still has to share its new
-/// keys. Until then the wallet can't see what the account holds at them.
-final keystoneNewKeysMissingProvider = Provider.autoDispose<bool>((ref) {
-  final account = ref.watch(
-    accountProvider.select((state) => state.value?.activeAccount),
-  );
-  if (account == null || !account.isKeystone) return false;
-  final upgraded = ref.watch(
-    syncProvider.select(
-      (state) =>
-          (state.value ?? SyncState()).scopedToAccount(account.uuid).oldKeys !=
-          null,
-    ),
-  );
-  return upgraded &&
-      ref.watch(keystoneNewKeysRequestProvider(account.uuid)).value != null;
-});
-
-/// Gets a Keystone account's new keys, which its key switches and later
-/// payments need. The device shares them in one round, and the wallet asks
-/// only once. Returns false if the user closes the dialog first.
-Future<bool> shareKeystoneNewKeys(
-  BuildContext context,
-  String accountUuid,
-) async {
-  final container = ProviderScope.containerOf(context, listen: false);
-  final requestProvider = keystoneNewKeysRequestProvider(accountUuid);
-  final request = await container.read(requestProvider.future);
-  if (request == null) return true;
-  final first = await _qrParts(request);
-  if (!context.mounted || !_active(container, accountUuid)) return false;
-  return _askForKeys(context, (
-    accountUuid: accountUuid,
-    first: first,
-    answer: (reply) async {
-      await container
-          .read(quantumSafeOperationLifecycleProvider)
-          .run(
-            () async => rust_sync.storeKeystoneNewKeys(
-              dbPath: await container.read(quantumSafeWalletDbPathProvider)(),
-              network: container
-                  .read(rpcEndpointFailoverProvider)
-                  .current
-                  .networkName,
-              accountUuid: accountUuid,
-              reply: reply,
-            ),
-          );
-      container.invalidate(requestProvider);
-      // Finds what the account already holds at its new keys.
-      container.read(syncProvider.notifier).startSync();
-      return null;
-    },
-  ));
-}
-
-/// Shows the requests until the device has answered the last one, or the user
-/// closes them.
-Future<bool> _askForKeys(
-  BuildContext context,
-  KeystoneKeyRequestArgs args,
-) async {
-  final shared = kAppFormFactor == AppFormFactor.mobile
-      ? await context.push<bool>('/keystone/share-keys', extra: args)
-      : await showDialog<bool>(
-          context: context,
-          barrierDismissible: false,
-          builder: (_) => KeystoneBonsaiKeysDialog(args: args),
-        );
-  return shared == true;
 }
 
 bool _active(ProviderContainer container, String uuid) {
@@ -185,54 +112,24 @@ Future<List<String>?> _keyRequest(
               .catchUpToTip(accountUuid: accountUuid),
         ),
       );
-  return request == null ? null : _qrParts(request);
-}
-
-Future<List<String>> _qrParts(List<int> request) =>
-    rust_keystone.encodePcztUrParts(
-      pcztBytes: request,
-      maxFragmentLen: BigInt.from(keystoneQrFragmentLength),
-    );
-
-/// Stores the vault keys in [reply] and returns the next request, or null when
-/// the account has every key it needs.
-Future<List<String>?> _provision(
-  ProviderContainer container,
-  String accountUuid,
-  List<int> reply,
-) async {
-  final endpoint = await container
-      .read(rpcEndpointFailoverProvider.notifier)
-      .ensureReady();
-  final dbPath = await container.read(quantumSafeWalletDbPathProvider)();
-  await container
-      .read(quantumSafeOperationLifecycleProvider)
-      .run(
-        () => rust_sync.bonsaiKeystoneProvision(
-          dbPath: dbPath,
-          network: endpoint.networkName,
-          accountUuid: accountUuid,
-          reply: reply,
-        ),
-      );
-  return container.read(keystoneBonsaiKeyRequestProvider)(
-    container,
-    accountUuid,
+  if (request == null) return null;
+  return rust_keystone.encodePcztUrParts(
+    pcztBytes: request,
+    maxFragmentLen: BigInt.from(keystoneQrFragmentLength),
   );
 }
 
-/// The first request for an account's keys, and what to do with a reply. It
-/// returns the next request, or null after the last one.
-typedef KeystoneKeyRequestArgs = ({
-  String accountUuid,
-  List<String> first,
-  Future<List<String>?> Function(List<int> reply) answer,
-});
+typedef KeystoneKeyRequestArgs = ({String accountUuid, List<String> first});
 
 class KeystoneBonsaiKeysDialog extends ConsumerStatefulWidget {
-  const KeystoneBonsaiKeysDialog({super.key, required this.args});
+  const KeystoneBonsaiKeysDialog({
+    super.key,
+    required this.accountUuid,
+    required this.first,
+  });
 
-  final KeystoneKeyRequestArgs args;
+  final String accountUuid;
+  final List<String> first;
 
   @override
   ConsumerState<KeystoneBonsaiKeysDialog> createState() =>
@@ -241,7 +138,7 @@ class KeystoneBonsaiKeysDialog extends ConsumerStatefulWidget {
 
 class _KeystoneBonsaiKeysDialogState
     extends ConsumerState<KeystoneBonsaiKeysDialog> {
-  late List<String> _urParts = widget.args.first;
+  late List<String> _urParts = widget.first;
   var _working = false;
   String? _error;
 
@@ -261,11 +158,30 @@ class _KeystoneBonsaiKeysDialogState
     });
     try {
       final container = ProviderScope.containerOf(context, listen: false);
-      if (!_active(container, widget.args.accountUuid)) {
+      final endpoint = await ref
+          .read(rpcEndpointFailoverProvider.notifier)
+          .ensureReady();
+      final path = await container.read(quantumSafeWalletDbPathProvider)();
+      if (!mounted) return;
+      if (!_active(container, widget.accountUuid)) {
         Navigator.of(context).pop(false);
         return;
       }
-      final next = await widget.args.answer(reply);
+      await ref
+          .read(quantumSafeOperationLifecycleProvider)
+          .run(
+            () => rust_sync.bonsaiKeystoneProvision(
+              dbPath: path,
+              network: endpoint.networkName,
+              accountUuid: widget.accountUuid,
+              reply: reply,
+            ),
+          );
+      if (!mounted) return;
+      final next = await container.read(keystoneBonsaiKeyRequestProvider)(
+        container,
+        widget.accountUuid,
+      );
       if (!mounted) return;
       if (next == null) {
         Navigator.of(context).pop(true);
@@ -314,7 +230,7 @@ class _KeystoneBonsaiKeysDialogState
     }
     final account = ref.watch(accountProvider).value?.activeAccount;
     return KeystonePublicKeyRequest(
-      account: account?.uuid == widget.args.accountUuid ? account : null,
+      account: account?.uuid == widget.accountUuid ? account : null,
       urParts: _urParts,
       working: _working,
       error: _error,

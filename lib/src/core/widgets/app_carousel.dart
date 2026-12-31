@@ -11,7 +11,7 @@ import 'app_icon.dart';
 
 /// A single informational card rendered by [AppCarousel].
 ///
-/// The two constructors keep decorative vector and raster treatments explicit
+/// Icon and image cards keep decorative vector and raster treatments explicit
 /// while the carousel owns their shared surface, typography, and geometry.
 @immutable
 class AppCarouselItem {
@@ -22,7 +22,8 @@ class AppCarouselItem {
     this.title,
     this.iconSize = 20,
     this.onTap,
-  }) : imageAsset = null;
+  }) : imageAsset = null,
+       child = null;
 
   const AppCarouselItem.image({
     required this.message,
@@ -31,7 +32,20 @@ class AppCarouselItem {
     this.title,
     this.onTap,
   }) : icon = null,
-       iconSize = 0;
+       iconSize = 0,
+       child = null;
+
+  /// An interactive card that owns its controls and their semantics.
+  const AppCarouselItem.custom({required Widget this.child})
+    : title = null,
+      message = '',
+      tileColor = const Color(0x00000000),
+      icon = null,
+      iconSize = 0,
+      imageAsset = null,
+      onTap = null;
+
+  final Widget? child;
 
   /// A tappable card shows a trailing chevron.
   final VoidCallback? onTap;
@@ -325,15 +339,18 @@ class _AppCarouselState extends State<AppCarousel> with WidgetsBindingObserver {
                 horizontal: widget.showAdjacentCards ? _pageInset : 0,
               ),
               child: Center(
-                child: _AppCarouselCard(
-                  key: ValueKey('app_carousel_card_$logicalPage'),
-                  item: item,
-                ),
+                child:
+                    item.child ??
+                    _AppCarouselCard(
+                      key: ValueKey('app_carousel_card_$logicalPage'),
+                      item: item,
+                    ),
               ),
             );
             if (logicalPage != _activeLogicalPage) {
               return ExcludeSemantics(child: card);
             }
+            if (item.child != null) return card;
             return Semantics(
               button: item.onTap != null,
               onTap: item.onTap,

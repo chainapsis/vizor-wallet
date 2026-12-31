@@ -19,12 +19,15 @@ use zakura_pir_client::recovery_witness::{
 use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, SeedPqSigner};
 use zcash_client_backend::{
     data_api::{Account as _, OutputLockStore, WalletRead},
-    pq_shielded::{prepare, Approval, Error, Proposal, SpendingKeys, Unsigned, ViewingKeys},
+    pq_shielded::{
+        draft, hybrid_ironwood, prepare, Approval, Draft, Error, OldPool, Proposal, Proven,
+        Request, SpendingKeys, Unsigned, ViewingKeys,
+    },
     pq_transparent::{export_pq_receivers, PqTransparentReceiver},
     recovery::{zakura_recovery_tree::Pool, RecoveryTreeRead},
     wallet::{LockOwner, OutputRef},
 };
-use zcash_client_sqlite::AccountUuid;
+use zcash_client_sqlite::{error::SqliteClientError, AccountUuid};
 use zcash_protocol::{
     consensus::{BlockHeight, NetworkUpgrade, Parameters},
     PoolType, TxId,
@@ -33,7 +36,9 @@ use zcash_protocol::{
 use super::super::{
     finish_stored_proposal,
     hardware_authority::CATCH_UP_WAIT,
-    open_wallet_db, open_wallet_db_for_read, proposal_locks, reserve_proposal_inputs,
+    open_wallet_db, open_wallet_db_for_read,
+    pool_migration::PoolCrossing,
+    proposal_locks, reserve_proposal_inputs,
     send::{
         broadcast_created_transactions, ensure_send_outside_upgrade_edge, live_context,
         send_proposal_lock_expiry, ExecuteProposalResult,
@@ -48,7 +53,7 @@ use crate::wallet::{
         open_existing_wallet_db_with_timeout, open_wallet_db_readonly_with_timeout,
         with_wallet_db_write_lock, writers_waiting, READ_DB_BUSY_TIMEOUT, WALLET_DB_BUSY_TIMEOUT,
     },
-    failure::WalletFailure,
+    failure::{FailureCode, WalletFailure},
     network::WalletNetwork,
     pir_config::selected_server_base,
     sync_engine::{enhancement::RecoveryTransport, open_lwd_transport},
@@ -69,9 +74,27 @@ pub(in super::super) struct Transfer {
     pub(super) send_flow_id: String,
     pub(super) target_height: BlockHeight,
     what: What,
-    /// Built for a Keystone, whose reply finishes it.
-    pub(super) unsigned: Option<Arc<Unsigned<AccountUuid>>>,
+    /// How far a Keystone's approval is. `None` until [`sign_request`].
+    pub(super) device: Option<Device>,
     pub(super) confirm_public: Option<ironwood::Prompt>,
+}
+
+/// A transaction that a Keystone approves. Its scans and proofs take minutes, so nothing but the
+/// user drops one that can still be finished.
+#[derive(Clone)]
+pub(super) enum Device {
+    /// Waits for a reply that approves it.
+    Asked(Arc<Draft<AccountUuid>>),
+    Approved(Arc<(Unsigned<AccountUuid>, Approval)>),
+    /// Waits for the wallet to scan the newest block.
+    Proven(Arc<Made>),
+}
+
+/// A complete transaction that the wallet has yet to store.
+pub(super) struct Made {
+    transaction: Proven<AccountUuid>,
+    /// The account's new keys, if they came from its Keystone.
+    shared: Option<ViewingKeys>,
 }
 
 /// What a [`Transfer`] does, as the user reviewed it.
@@ -101,7 +124,7 @@ impl Transfer {
             send_flow_id: send_flow_id.to_owned(),
             target_height,
             what,
-            unsigned: None,
+            device: None,
             confirm_public: None,
         }
     }
@@ -191,11 +214,14 @@ pub(crate) async fn prepare_note_recovery(
     crossing: &str,
     report: impl Fn(u32) + Sync,
 ) -> Result<(), String> {
-    let (pool, prepared) = if crossing == super::MIGRATION {
-        (Pool::Orchard, &PREPARED_ORCHARD)
-    } else {
-        super::super::pool_migration::PoolCrossing::parse(crossing)?;
-        (Pool::Sapling, &PREPARED_SAPLING)
+    let (pool, prepared) = match super::old_pool(crossing) {
+        Some(OldPool::Orchard) => (Pool::Orchard, &PREPARED_ORCHARD),
+        // The spend itself gets the paths of Ironwood notes.
+        Some(OldPool::Ironwood) => return Ok(()),
+        None => match PoolCrossing::from_stored(crossing)? {
+            PoolCrossing::OrchardToIronwood => (Pool::Orchard, &PREPARED_ORCHARD),
+            PoolCrossing::SaplingToIronwood => (Pool::Sapling, &PREPARED_SAPLING),
+        },
     };
     proposal_locks::require_active_session()?;
     let db = open_wallet_db_readonly_with_timeout(db_path, network, READ_DB_BUSY_TIMEOUT)?;
@@ -421,27 +447,71 @@ pub(crate) async fn sign_request(
     let Some(transfer) = peek(id, send_flow_id)? else {
         return Ok(None);
     };
-    if let Some(unsigned) = &transfer.unsigned {
-        return unsigned.keystone_request().map(Some).map_err(message);
+    if let Some(Device::Asked(draft)) = &transfer.device {
+        return draft.keystone_request().map(Some).map_err(message);
     }
     let What::Library(proposal) = &transfer.what else {
         return Err("A Keystone can't approve this yet".into());
     };
-    let keys = keystone::viewing_keys(db_path, transfer.account)?
-        .ok_or("The Keystone hasn't shared this account's new keys")?;
-    let unsigned = transfer.build(db_path, lightwalletd_url, id, proposal, keys);
-    let unsigned = unsigned.await?;
-    let request = unsigned.keystone_request().map_err(message)?;
-    let mut store = PROPOSAL_STORE
-        .lock()
-        .map_err(|e| format!("Lock proposal store: {e}"))?;
-    let stored = store.transfers.get_mut(&id).ok_or("Proposal not found")?;
-    stored.unsigned = Some(Arc::new(unsigned));
+    let keys = keystone::viewing_keys(db_path, transfer.account)?;
+    let network = transfer.network;
+    let draft = transfer.build(
+        db_path,
+        lightwalletd_url,
+        id,
+        proposal,
+        move |db, proposal, ironwood, frozen| {
+            draft(db, &network, keys.as_ref(), proposal, ironwood, frozen)
+        },
+    );
+    let draft = draft.await?;
+    let request = draft.keystone_request().map_err(message)?;
+    keep(id, Device::Asked(Arc::new(draft)))?;
     Ok(Some(request))
+}
+
+/// Whether the reserved transaction `id` is a key switch, which a Keystone needs minutes for.
+pub(crate) fn switches_keys(id: u64, send_flow_id: &str) -> Result<bool, String> {
+    Ok(peek(id, send_flow_id)?.is_some_and(|transfer| {
+        matches!(&transfer.what, What::Library(proposal)
+            if !matches!(proposal.terms().request(), Request::IronwoodPayment(_)))
+    }))
+}
+
+/// What the reserved payment `id` moves to the account's new keys, or `None` if it doesn't
+/// switch them.
+pub(crate) fn moved_by_payment(id: u64, send_flow_id: &str) -> Result<Option<u64>, String> {
+    Ok(
+        peek(id, send_flow_id)?.and_then(|transfer| match &transfer.what {
+            What::Library(proposal) => super::moved(proposal.terms()),
+            _ => None,
+        }),
+    )
+}
+
+/// Takes the Keystone's `reply` to [`sign_request`] for [`finish`], or returns false if `id` is an
+/// ordinary proposal. A reply that doesn't approve the reserved transaction `id` changes nothing,
+/// so the user can scan again.
+pub(crate) fn read_reply(id: u64, send_flow_id: &str, reply: &[u8]) -> Result<bool, String> {
+    let Some(transfer) = peek(id, send_flow_id)? else {
+        return Ok(false);
+    };
+    match transfer.device {
+        None => return Err("The Keystone wasn't asked yet".into()),
+        Some(Device::Asked(draft)) => {
+            let approved = draft.read_keystone_approval(reply).map_err(message)?;
+            keep(id, Device::Approved(Arc::new(approved)))?;
+        }
+        Some(Device::Approved(_) | Device::Proven(_)) => {}
+    }
+    Ok(true)
 }
 
 /// Finishes the reserved transaction `id` with the Keystone's `reply` to [`sign_request`],
 /// stores it, and sends it. `None` if `id` is an ordinary proposal.
+///
+/// If the wallet can't store it yet, the transaction waits for another call with the same reply,
+/// which the code [`FailureCode::RetryAfterRecovery`] says.
 pub(crate) async fn finish(
     db_path: &str,
     lightwalletd_url: &str,
@@ -449,19 +519,53 @@ pub(crate) async fn finish(
     send_flow_id: &str,
     reply: &[u8],
 ) -> Result<Option<ExecuteProposalResult>, WalletFailure> {
-    let Some(mut transfer) = claim(id, send_flow_id)? else {
+    if !read_reply(id, send_flow_id, reply)? {
         return Ok(None);
+    }
+    let mut transfer = claim(id, send_flow_id)?.ok_or("Proposal not found")?;
+    let made = match transfer.device.take() {
+        Some(Device::Proven(made)) => Ok(made),
+        Some(Device::Approved(approved)) => match Arc::into_inner(approved) {
+            Some(approved) => prove(true, move || Ok(approved)).await,
+            None => Err("The transaction is already being made".into()),
+        },
+        _ => Err("The Keystone hasn't approved this".into()),
     };
-    let (unsigned, reply) = (transfer.unsigned.take(), reply.to_vec());
-    let made = async {
-        let unsigned = unsigned.and_then(Arc::into_inner);
-        let unsigned = unsigned.ok_or("The Keystone wasn't asked yet")?;
-        let approve = move |unsigned: &Unsigned<_>| unsigned.read_keystone_approval(&reply);
-        transfer.make(db_path, id, unsigned, approve).await
+    let stored = match made {
+        Ok(made) => match transfer.store(db_path, id, made.clone()).await {
+            Err(error) if error == MUST_SYNC => {
+                put_back(id, transfer, Device::Proven(made))?;
+                return Err(WalletFailure::coded(FailureCode::RetryAfterRecovery, error));
+            }
+            stored => stored,
+        },
+        Err(error) => Err(error),
     };
-    let made = made.await;
-    let sent = transfer.settle(db_path, lightwalletd_url, id, made).await;
+    let sent = transfer.settle(db_path, lightwalletd_url, id, stored).await;
     sent.map(Some)
+}
+
+/// Remembers how far the Keystone's approval of the reserved transaction `id` is.
+fn keep(id: u64, device: Device) -> Result<(), String> {
+    let mut store = PROPOSAL_STORE
+        .lock()
+        .map_err(|e| format!("Lock proposal store: {e}"))?;
+    let transfer = store.transfers.get_mut(&id).ok_or("Proposal not found")?;
+    transfer.device = Some(device);
+    Ok(())
+}
+
+/// Returns a transaction that [`claim`] took out, unless the user has cancelled it meanwhile.
+fn put_back(id: u64, transfer: Transfer, device: Device) -> Result<(), String> {
+    let device = Some(device);
+    let mut store = PROPOSAL_STORE
+        .lock()
+        .map_err(|e| format!("Lock proposal store: {e}"))?;
+    if !store.locks.contains_key(&id) {
+        return Err("Proposal not found".into());
+    }
+    store.transfers.insert(id, Transfer { device, ..transfer });
+    Ok(())
 }
 
 /// A prompt lives only as long as the proposal and only on public networks.
@@ -512,10 +616,33 @@ impl Transfer {
             let (keys, index) = spending_keys(db_path, self.network, self.account, &seed)?;
             match &self.what {
                 What::Library(proposal) => {
+                    if let Request::IronwoodPayment(payment) = proposal.terms().request() {
+                        let address = payment.recipient_address().to_string();
+                        if let Some(domain) =
+                            super::check_recipient(self.network, &address).map_err(|e| e.message)?
+                        {
+                            return self
+                                .make_hybrid(db_path, lightwalletd_url, id, proposal, keys, domain)
+                                .await;
+                        }
+                    }
                     let viewing = keys.viewing_keys().ok_or("The seed has no new keys")?;
-                    let unsigned = self.build(db_path, lightwalletd_url, id, proposal, viewing);
-                    let approve = move |unsigned: &Unsigned<_>| keys.approve(unsigned);
-                    self.make(db_path, id, unsigned.await?, approve).await
+                    let network = self.network;
+                    let unsigned = self.build(
+                        db_path,
+                        lightwalletd_url,
+                        id,
+                        proposal,
+                        move |db, proposal, ironwood, frozen| {
+                            prepare(db, &network, &viewing, proposal, ironwood, frozen)
+                        },
+                    );
+                    let unsigned = unsigned.await?;
+                    let made = prove(false, move || {
+                        let approval = keys.approve(&unsigned)?;
+                        Ok((unsigned, approval))
+                    });
+                    self.store(db_path, id, made.await?).await
                 }
                 What::Withdraw(withdrawal) => {
                     let to = quantum_safe_receiver(self.network, &seed, index, self.target_height)?;
@@ -536,17 +663,12 @@ impl Transfer {
         self.settle(db_path, lightwalletd_url, id, made).await
     }
 
-    /// Builds the transaction of `proposal` with the account's `keys`, up to its approval, and
-    /// reserves its notes until it expires. It refers to the newest note trees that the server at
-    /// `lightwalletd_url` and the wallet both have.
-    async fn build(
+    async fn reserve_and_connect(
         &self,
         db_path: &str,
         lightwalletd_url: &str,
         id: u64,
-        proposal: &Proposal<AccountUuid>,
-        keys: ViewingKeys,
-    ) -> Result<Unsigned<AccountUuid>, String> {
+    ) -> Result<Channel, String> {
         let network = self.network;
         let expiry = live_context(lightwalletd_url, network, self.target_height)
             .await?
@@ -558,6 +680,73 @@ impl Transfer {
         let channel = open_lwd_transport(lightwalletd_url)
             .await
             .map_err(|e| format!("Connect to the note tree server: {e}"))?;
+        Ok(channel)
+    }
+
+    /// Only the reviewed hybrid recipient takes this path. The library handles
+    /// encryption of both outputs, refuses overlapping payments, and stores the
+    /// signed transaction before the usual broadcast and retry path runs.
+    async fn make_hybrid(
+        &self,
+        db_path: &str,
+        lightwalletd_url: &str,
+        id: u64,
+        proposal: &Proposal<AccountUuid>,
+        keys: SpendingKeys,
+        domain: hybrid_ironwood::Network,
+    ) -> Result<TxId, String> {
+        let channel = self
+            .reserve_and_connect(db_path, lightwalletd_url, id)
+            .await?;
+        let (transfer, proposal, db_path) = (self.clone(), proposal.clone(), db_path.to_owned());
+        tokio::task::spawn_blocking(move || {
+            let network = transfer.network;
+            let mut db = open_wallet_db(&db_path, network)?;
+            let trees = Trees::new(network, channel);
+            let tree = trees.newest(&mut db, Pool::Ironwood, transfer.confirm_public.as_ref())?;
+            once_scanned(|| {
+                with_wallet_db_write_lock("key_switch.hybrid_payment", || {
+                    let _reservation = stored_proposal_lock(id, &transfer.send_flow_id)?;
+                    let birthday = db
+                        .get_wallet_birthday()
+                        .map_err(|e| e.to_string())?
+                        .ok_or(MUST_SYNC)?;
+                    let history = hybrid_ironwood::WalletHistory::restore(&db, domain, birthday)
+                        .map_err(message)?;
+                    if !history.sender_ready(transfer.account) {
+                        return Err(MUST_SYNC.into());
+                    }
+                    hybrid_ironwood::create(&mut db, &network, &keys, &proposal, &tree, &history)
+                        .map_err(message)
+                })
+            })
+        })
+        .await
+        .map_err(|e| format!("Make the hybrid payment: {e}"))?
+    }
+
+    /// Has `step` build the transaction of `proposal`, up to its approval, and reserves its notes
+    /// until it expires. It refers to the newest note trees that the server at `lightwalletd_url`
+    /// and the wallet both have, the Ironwood tree and maybe one of a frozen pool.
+    async fn build<T: Send + 'static>(
+        &self,
+        db_path: &str,
+        lightwalletd_url: &str,
+        id: u64,
+        proposal: &Proposal<AccountUuid>,
+        step: impl Fn(
+                &WalletDatabase,
+                &Proposal<AccountUuid>,
+                &TreeState,
+                Option<&TreeState>,
+            ) -> Result<T, Error<SqliteClientError>>
+            + Send
+            + 'static,
+    ) -> Result<T, String> {
+        let network = self.network;
+        let channel = self
+            .reserve_and_connect(db_path, lightwalletd_url, id)
+            .await?;
         let (transfer, proposal) = (self.clone(), proposal.clone());
         let db_path = db_path.to_owned();
         let built = tokio::task::spawn_blocking(move || {
@@ -568,40 +757,39 @@ impl Transfer {
             let frozen = proposal.terms().released();
             let frozen = frozen.map(|(pool, _)| trees.newest(&mut db, pool, None));
             let frozen = frozen.transpose()?;
-            once_scanned(|| {
-                prepare(&db, &network, &keys, &proposal, &ironwood, frozen.as_ref())
-                    .map_err(message)
-            })
+            once_scanned(|| step(&db, &proposal, &ironwood, frozen.as_ref()).map_err(message))
         });
         built
             .await
             .map_err(|e| format!("Build the transaction: {e}"))?
     }
 
-    /// Proves the transaction that `approve` approves, and stores it. The proofs take a while,
-    /// so they are made without the wallet write lock, on a thread that may block.
-    async fn make(
-        &self,
-        db_path: &str,
-        id: u64,
-        unsigned: Unsigned<AccountUuid>,
-        approve: impl FnOnce(&Unsigned<AccountUuid>) -> Result<Approval, Error> + Send + 'static,
-    ) -> Result<TxId, String> {
+    /// Stores a complete transaction, with the account's new keys if its Keystone shared them.
+    async fn store(&self, db_path: &str, id: u64, made: Arc<Made>) -> Result<TxId, String> {
         let (db_path, network) = (db_path.to_owned(), self.network);
-        let flow = self.send_flow_id.clone();
-        let made = tokio::task::spawn_blocking(move || {
-            let approval = approve(&unsigned).map_err(message)?;
-            let proven = unsigned.prove(&approval, vec![]).map_err(message)?;
+        let (account, flow) = (self.account, self.send_flow_id.clone());
+        let stored = tokio::task::spawn_blocking(move || {
             once_scanned(|| {
                 with_wallet_db_write_lock("key_switch.store", || {
                     // Fails if the user cancelled.
                     stored_proposal_lock(id, &flow)?;
+                    keystone::ensure_keys_table(&db_path)?;
                     let mut db = open_wallet_db(&db_path, network)?;
-                    proven.store(&mut db).map_err(message)
+                    db.transactionally_with_extension(|db, ext| {
+                        let txid = made.transaction.store(db).map_err(Unstored)?;
+                        if let Some(keys) = &made.shared {
+                            keystone::save_keys(ext, account, keys)
+                                .map_err(|e| Unstored(Error::Wallet(e)))?;
+                        }
+                        Ok(txid)
+                    })
+                    .map_err(|Unstored(error)| message(error))
                 })
             })
         });
-        made.await.map_err(|e| format!("Make the proofs: {e}"))?
+        stored
+            .await
+            .map_err(|e| format!("Store the transaction: {e}"))?
     }
 
     /// Sends the transaction that was `made` and stored, or frees its notes if it wasn't.
@@ -633,6 +821,33 @@ impl Transfer {
             broadcast_created_transactions(db_path, lightwalletd_url, self.network, &txids, "send");
         Ok(sent.await.into_execute_result())
     }
+}
+
+/// Why [`Transfer::store`] rolled back.
+struct Unstored(Error<SqliteClientError>);
+
+impl From<rusqlite::Error> for Unstored {
+    fn from(error: rusqlite::Error) -> Self {
+        Self(Error::Wallet(error.into()))
+    }
+}
+
+/// Makes the proofs of what `approve` returns, which takes a while, so it runs on a thread that
+/// may block. The account's new keys are `shared` if they came from its Keystone.
+async fn prove(
+    shared: bool,
+    approve: impl FnOnce() -> Result<(Unsigned<AccountUuid>, Approval), Error> + Send + 'static,
+) -> Result<Arc<Made>, String> {
+    let made = tokio::task::spawn_blocking(move || {
+        let (unsigned, approval) = approve().map_err(message)?;
+        let shared = shared.then(|| unsigned.viewing_keys().clone());
+        let transaction = unsigned.prove(&approval, vec![]).map_err(message)?;
+        Ok(Arc::new(Made {
+            transaction,
+            shared,
+        }))
+    });
+    made.await.map_err(|e| format!("Make the proofs: {e}"))?
 }
 
 /// The keys of a software account, from its wallet's `seed`, and its place in that wallet.

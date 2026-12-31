@@ -1505,26 +1505,23 @@ fn golden_orchard_to_ironwood_transition_is_a_migration() {
     );
 }
 
-/// A key switch is one migration from the old keys, whichever pools its notes were in, and
-/// also in a wallet restored from its words, which has no record of making it.
+/// A key switch is a migration out of Orchard, or from the old keys within Ironwood, also in a
+/// wallet restored from its words, which has no record of making it.
 #[test]
-fn golden_key_switch_is_one_migration_from_the_old_keys() {
+fn golden_key_switch_is_a_migration_of_the_pool_it_empties() {
     let mut lines = vec![];
-    for (pools, restored) in [
-        (&[Pool::Ironwood][..], false),
-        (&[Pool::Orchard, Pool::Ironwood], false),
-        (&[Pool::Ironwood], true),
+    for (pool, source, restored) in [
+        (Pool::Ironwood, "old_keys", false),
+        (Pool::Orchard, "orchard", false),
+        (Pool::Ironwood, "old_keys", true),
+        (Pool::Orchard, "orchard", true),
     ] {
         let mut w = wallet();
-        let inputs: Vec<_> = (pools.iter())
-            .map(|&pool| w.fund(w.a, pool, 1_000_000))
-            .collect();
-        let value = 1_000_000 * inputs.len() as u64 - 20_000;
+        let input = w.fund(w.a, pool, 1_000_000);
+        let value = 980_000;
         let created = (!restored).then_some(CREATED);
         let tx = w.tx(0xb6, Some(190), created, Some(20_000));
-        for input in inputs {
-            w.spend(input, tx);
-        }
+        w.spend(input, tx);
         w.recv(tx, Pool::Ironwood, 0, w.a, value, Recv::Int, None);
         w.conn
             .execute(
@@ -1541,7 +1538,7 @@ fn golden_key_switch_is_one_migration_from_the_old_keys() {
             .iter()
             .find(|row| tag(&row.txid_hex) == "b6")
             .unwrap();
-        assert_eq!(row.migration_source_pool.as_deref(), Some("old_keys"));
+        assert_eq!(row.migration_source_pool.as_deref(), Some(source));
         lines.extend(w.rows(w.a, &[0xb6]));
     }
     check(
@@ -1549,8 +1546,35 @@ fn golden_key_switch_is_one_migration_from_the_old_keys() {
         lines,
         r#"
             b6 migration 980000 pool=ironwood/- fee=Known:20000 incl=0 complete=1 prov=0 mined=190 delta=-20000 t=0
-            b6 migration 1980000 pool=ironwood/- fee=Known:20000 incl=0 complete=1 prov=0 mined=190 delta=-20000 t=0
+            b6 migration 980000 pool=ironwood/- fee=Known:20000 incl=0 complete=1 prov=0 mined=190 delta=-20000 t=0
             b6 migration 980000 pool=ironwood/- fee=Known:20000 incl=0 complete=0 prov=0 mined=190 delta=-20000 t=0
+            b6 migration 980000 pool=ironwood/- fee=Known:20000 incl=0 complete=0 prov=0 mined=190 delta=-20000 t=0
+        "#,
+    );
+}
+
+/// A payment from old keys is a send, not a migration, though its change goes to the new ones.
+#[test]
+fn golden_key_switch_that_pays_someone_is_a_send() {
+    let mut w = wallet();
+    let input = w.fund(w.a, Pool::Ironwood, 1_000_000);
+    let tx = w.tx(0xb7, Some(190), Some(CREATED), Some(120_000));
+    w.spend(input, tx);
+    w.sent(tx, Pool::Ironwood, 0, w.a, None, None, 300_000, None);
+    w.recv(tx, Pool::Ironwood, 1, w.a, 580_000, Recv::Int, None);
+    w.conn
+        .execute(
+            "UPDATE ironwood_received_notes SET switched_recipient = zeroblob(43)
+             WHERE transaction_id = ?1",
+            [tx],
+        )
+        .unwrap();
+    w.sent(tx, Pool::Ironwood, 1, w.a, Some(w.a), None, 580_000, None);
+    check(
+        "rows",
+        w.rows(w.a, &[0xb7]),
+        r#"
+            b7 sent 300000 pool=ironwood/ironwood fee=Known:120000 incl=0 complete=1 prov=0 mined=190 delta=-420000 t=0
         "#,
     );
 }

@@ -226,6 +226,7 @@ pub(crate) fn rows_on(
                 PaymentSummary::activity,
             );
             Ok(TransactionInfo {
+                hybrid_encryption: None,
                 txid_hex: txid,
                 mined_height: height,
                 expired_unmined: height == 0
@@ -242,6 +243,7 @@ pub(crate) fn rows_on(
                 block_time,
                 is_transparent: true,
                 tx_kind: kind.into(),
+                consolidation_input_count: None,
                 display_amount: known.map_or(delta.unsigned_abs(), |p| p.amount),
                 display_pool: known
                     .map_or("quantum_safe", |p| p.destination.as_str())
@@ -551,13 +553,14 @@ pub(crate) fn detail(
         }
     }
     if source_pool.is_none() {
-        if let Some(old) = ordinary {
+        if let Some(old) = &ordinary {
             if old.account_balance_delta < 0 && !outputs.is_empty() {
                 source_pool = spent_source_pool(&conn, id, txid)?;
             }
         }
     }
     Ok(Some(TransactionDetail {
+        hybrid_encryption: ordinary.as_ref().and_then(|detail| detail.hybrid_encryption),
         txid_hex: txid.into(),
         tx_kind: info.tx_kind,
         // An unverified net movement may contain only our own PQ change.

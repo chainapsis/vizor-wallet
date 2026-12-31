@@ -19,16 +19,15 @@ import '../../../rust/api/wallet.dart' as rust_wallet;
 import '../../keystone/services/keystone_qr_config.dart';
 import 'send_flow.dart' show discardSendProposal, runSendBroadcast;
 
+export '../../../core/zcash/spendable_wait.dart'
+    show kNoteConsolidationConfirmations;
+
 /// Prefix emitted by Rust when a transaction proposal or serialized tx
 /// exceeds shielded action or byte limits.
 const kTxLimitExceededPrefix = 'TX_LIMIT_EXCEEDED:';
 
 /// Hard upper bound on consolidation batches per run (TigerStyle loop cap).
 const kNoteConsolidationMaxBatchesCap = 32;
-
-/// Number of confirmations consolidated notes require (`TRUSTED_CONFIRMATIONS`)
-/// before they can be spent in a fresh send proposal.
-const kNoteConsolidationConfirmations = 2;
 
 /// Progress for a single blocked payment. Every submitted batch
 /// replaces its inputs with one output, initially excluded by the wallet.
@@ -117,7 +116,9 @@ TxLimitExceededInfo? parseTxLimitExceededError(Object error) {
   final prefixIndex = raw.indexOf(kTxLimitExceededPrefix);
   if (prefixIndex < 0) return null;
 
-  final afterPrefix = raw.substring(prefixIndex + kTxLimitExceededPrefix.length);
+  final afterPrefix = raw.substring(
+    prefixIndex + kTxLimitExceededPrefix.length,
+  );
   final splitMatch = RegExp(r'\s+').firstMatch(afterPrefix);
   final tokenBlock = splitMatch == null
       ? afterPrefix
@@ -198,6 +199,9 @@ String friendlyTxLimitExceededMessage(
       : l10n.sendTxLimitExceededTooLarge;
 }
 
+bool nu9PreparationChanged(Object error) =>
+    error.toString().toLowerCase().contains('nu9 preparation plan changed');
+
 /// Formats an arbitrary error emitted during consolidation into clean
 /// localized user copy.
 String friendlyConsolidationError(AppLocalizations l10n, Object error) {
@@ -206,6 +210,9 @@ String friendlyConsolidationError(AppLocalizations l10n, Object error) {
     return friendlyTxLimitExceededMessage(l10n, txLimit);
   }
   final lower = error.toString().toLowerCase();
+  if (nu9PreparationChanged(error)) {
+    return l10n.sendConsolidateNu9Changed;
+  }
   if (lower.contains('wallet sync is still finishing') ||
       lower.contains('wallet sync failed') ||
       lower.contains('wallet must sync')) {
@@ -308,6 +315,10 @@ class NoteConsolidationRunResult {
   bool get succeeded => errorMessage == null;
 }
 
+typedef Nu9PreparationQuote = rust_sync.Nu9PreparationQuote;
+typedef Nu9PreparationLoader =
+    Future<Nu9PreparationQuote?> Function({required String accountUuid});
+
 typedef NoteConsolidationStatusLoader =
     Future<rust_sync.NoteConsolidationStatus> Function({
       required String accountUuid,
@@ -320,6 +331,7 @@ typedef NoteConsolidationBatchProposer =
       required String sendFlowId,
       int priorPendingOutputsCount,
       int? targetNotesMax,
+      List<String>? nu9Approval,
     });
 
 typedef NoteConsolidationSoftwareBatchExecutor =
@@ -327,6 +339,7 @@ typedef NoteConsolidationSoftwareBatchExecutor =
       required String accountUuid,
       int priorPendingOutputsCount,
       int? targetNotesMax,
+      List<String>? nu9Approval,
     });
 
 typedef NoteConsolidationAddressLoader =
@@ -347,6 +360,7 @@ typedef NoteConsolidationKeystoneRoundPreparer =
       required String accountUuid,
       int priorPendingOutputsCount,
       int? targetNotesMax,
+      List<String>? nu9Approval,
     });
 
 typedef NoteConsolidationKeystoneRoundProver =
@@ -378,6 +392,7 @@ final noteConsolidationServiceProvider = Provider<NoteConsolidationService>((
 class NoteConsolidationService {
   NoteConsolidationService({
     required NoteConsolidationStatusLoader loadStatus,
+    Nu9PreparationLoader? loadNu9Preparation,
     required NoteConsolidationBatchProposer proposeBatch,
     required NoteConsolidationSoftwareBatchExecutor executeSoftwareBatch,
     required NoteConsolidationAddressLoader loadOwnUnifiedAddress,
@@ -388,6 +403,7 @@ class NoteConsolidationService {
     NoteConsolidationKeystoneRoundCompleter? completeKeystoneRound,
     NoteConsolidationKeystoneRoundDiscarder? discardKeystoneRound,
   }) : _loadStatus = loadStatus,
+       _loadNu9Preparation = loadNu9Preparation,
        _proposeBatch = proposeBatch,
        _executeSoftwareBatch = executeSoftwareBatch,
        _loadOwnUnifiedAddress = loadOwnUnifiedAddress,
@@ -403,146 +419,220 @@ class NoteConsolidationService {
     final sync = ref.watch(syncProvider.notifier);
 
     void ensureActiveKeystoneAccount(String accountUuid) {
-      final active = ref.read(accountProvider).value?.activeAccount;
-      if (active == null || active.uuid != accountUuid || !active.isKeystone) {
+      final active = ref.read(accountProvider).asData?.value.activeAccount;
+      if (!ref.read(appSecurityProvider).isUnlocked ||
+          active == null ||
+          active.uuid != accountUuid ||
+          !active.isKeystone) {
         throw StateError('Keystone consolidation account changed');
       }
     }
 
-    return NoteConsolidationService(
-      loadStatus: ({required String accountUuid, int? requiredActionReduction}) {
-        return ref
-            .read(syncProvider.notifier)
-            .runWithAuthoritativeSpendable(
-              accountUuid: accountUuid,
-              operation: () async {
-                final dbPath = await getWalletDbPath();
-                final endpoint = ref.read(rpcEndpointFailoverProvider).current;
-                return rust_sync.getNoteConsolidationStatus(
-                  dbPath: dbPath,
-                  network: endpoint.networkName,
-                  accountUuid: accountUuid,
-                  requiredActionReduction: requiredActionReduction,
-                );
-              },
-            );
-      },
-      proposeBatch: ({
-        required String accountUuid,
-        required String sendFlowId,
-        int priorPendingOutputsCount = 0,
-        int? targetNotesMax,
-      }) {
-        return ref
-            .read(syncProvider.notifier)
-            .runWithAuthoritativeSpendable(
-              accountUuid: accountUuid,
-              operation: () async {
-                final dbPath = await getWalletDbPath();
-                final endpoint = ref.read(rpcEndpointFailoverProvider).current;
-                return rust_sync.proposeConsolidationBatch(
-                  dbPath: dbPath,
-                  network: endpoint.networkName,
-                  accountUuid: accountUuid,
-                  sendFlowId: sendFlowId,
-                  priorPendingOutputsCount: priorPendingOutputsCount,
-                  targetNotesMax: targetNotesMax,
-                );
-              },
-            );
-      },
-      executeSoftwareBatch: ({
-        required String accountUuid,
-        int priorPendingOutputsCount = 0,
-        int? targetNotesMax,
-      }) {
-        return ref
-            .read(syncProvider.notifier)
-            .runWithAuthoritativeSpendable(
-              accountUuid: accountUuid,
-              operation: () async {
-                final secretGuard = LinuxSecretOperationGuard(
-                  store: ref.read(linuxSecretOperationStoreProvider),
-                  coordinator: ref.read(linuxKeyringCoordinatorProvider),
-                  isRequestCurrent: () => ref.mounted,
-                  readAccounts: () => ref.read(accountProvider).value,
-                  accountUuid: accountUuid,
-                );
-                final dbPath = await getWalletDbPath();
-                secretGuard.check();
-                final endpoint = ref.read(rpcEndpointFailoverProvider).current;
+    void ensurePreparationAccount(String uuid, {bool? hardware}) {
+      final active = ref.read(accountProvider).asData?.value.activeAccount;
+      if (!ref.read(appSecurityProvider).isUnlocked ||
+          active == null ||
+          active.uuid != uuid ||
+          active.hardwareSignerKind == HardwareSignerKind.unavailable ||
+          (hardware != null && active.isHardware != hardware)) {
+        throw StateError('NU9 preparation plan changed');
+      }
+    }
 
-                final observeBroadcast = ref
-                    .read(pendingActivityEvidenceProvider.notifier)
-                    .broadcastObserver(accountUuid);
-                late final rust_sync.ConsolidationBatchResult result;
-                if (Platform.isMacOS && !secretGuard.enabled) {
-                  final password = ref
-                      .read(appSecurityProvider.notifier)
-                      .requireSessionPasswordForNativeSecretUse();
-                  result = await rust_sync
-                      .executeConsolidationBatchWithMacosStoredMnemonic(
-                        dbPath: dbPath,
-                        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-                        network: endpoint.networkName,
-                        accountUuid: accountUuid,
-                        password: password,
-                        priorPendingOutputsCount: priorPendingOutputsCount,
-                        targetNotesMax: targetNotesMax,
-                      );
-                } else {
-                  final Uint8List? mnemonicBytes = await ref
-                      .read(accountProvider.notifier)
-                      .getMnemonicBytesForAccount(accountUuid);
-                  late final Future<rust_sync.ConsolidationBatchResult>
-                  resultFuture;
-                  try {
-                    if (secretGuard.enabled) {
-                      secretGuard.check();
-                    }
-                    if (mnemonicBytes == null || mnemonicBytes.isEmpty) {
-                      throw StateError(
-                        'Mnemonic not found for the active account.',
-                      );
-                    }
-                    resultFuture = rust_sync.executeConsolidationBatch(
+    return NoteConsolidationService(
+      loadNu9Preparation: ({required String accountUuid}) async {
+        // Home already requires a fully scanned tip. Never trigger a sync or
+        // endpoint request based on the number of notes in the account.
+        final dbPath = await getWalletDbPath();
+        ensurePreparationAccount(accountUuid);
+        final network = ref
+            .read(rpcEndpointFailoverProvider)
+            .current
+            .networkName;
+        final quote = await rust_sync.getNu9PreparationStatus(
+          dbPath: dbPath,
+          network: network,
+          accountUuid: accountUuid,
+        );
+        ensurePreparationAccount(accountUuid);
+        if (ref.read(rpcEndpointFailoverProvider).current.networkName !=
+            network) {
+          return null;
+        }
+        return quote;
+      },
+      loadStatus:
+          ({required String accountUuid, int? requiredActionReduction}) {
+            return ref
+                .read(syncProvider.notifier)
+                .runWithAuthoritativeSpendable(
+                  accountUuid: accountUuid,
+                  operation: () async {
+                    final dbPath = await getWalletDbPath();
+                    final endpoint = ref
+                        .read(rpcEndpointFailoverProvider)
+                        .current;
+                    return rust_sync.getNoteConsolidationStatus(
                       dbPath: dbPath,
-                      lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
                       network: endpoint.networkName,
                       accountUuid: accountUuid,
-                      mnemonicBytes: mnemonicBytes,
+                      requiredActionReduction: requiredActionReduction,
+                    );
+                  },
+                );
+          },
+      proposeBatch:
+          ({
+            required String accountUuid,
+            required String sendFlowId,
+            int priorPendingOutputsCount = 0,
+            int? targetNotesMax,
+            List<String>? nu9Approval,
+          }) {
+            return ref
+                .read(syncProvider.notifier)
+                .runWithAuthoritativeSpendable(
+                  accountUuid: accountUuid,
+                  operation: () async {
+                    final dbPath = await getWalletDbPath();
+                    final endpoint = ref
+                        .read(rpcEndpointFailoverProvider)
+                        .current;
+                    if (nu9Approval != null) {
+                      ensurePreparationAccount(accountUuid, hardware: true);
+                    }
+                    return rust_sync.proposeConsolidationBatch(
+                      lightwalletdUrl: nu9Approval == null
+                          ? null
+                          : endpoint.normalizedLightwalletdUrl,
+                      dbPath: dbPath,
+                      network: endpoint.networkName,
+                      accountUuid: accountUuid,
+                      sendFlowId: sendFlowId,
                       priorPendingOutputsCount: priorPendingOutputsCount,
                       targetNotesMax: targetNotesMax,
+                      nu9Approval: nu9Approval,
                     );
-                  } finally {
-                    mnemonicBytes?.fillRange(0, mnemonicBytes.length, 0);
-                  }
-                  result = await resultFuture;
-                }
+                  },
+                );
+          },
+      executeSoftwareBatch:
+          ({
+            required String accountUuid,
+            int priorPendingOutputsCount = 0,
+            int? targetNotesMax,
+            List<String>? nu9Approval,
+          }) {
+            return ref
+                .read(syncProvider.notifier)
+                .runWithAuthoritativeSpendable(
+                  accountUuid: accountUuid,
+                  operation: () async {
+                    final secretGuard = LinuxSecretOperationGuard(
+                      store: ref.read(linuxSecretOperationStoreProvider),
+                      coordinator: ref.read(linuxKeyringCoordinatorProvider),
+                      isRequestCurrent: () => ref.mounted,
+                      readAccounts: () => ref.read(accountProvider).value,
+                      accountUuid: accountUuid,
+                    );
+                    final dbPath = await getWalletDbPath();
+                    secretGuard.check();
+                    final endpoint = ref
+                        .read(rpcEndpointFailoverProvider)
+                        .current;
 
-                if (!ref.mounted ||
-                    ref.read(appSecurityProvider).requiresUnlock) {
-                  return result;
-                }
-                if (result.status == 'broadcasted') {
-                  observeBroadcast(result.txid);
-                } else if (result.broadcastFailureKind != 'rejected' &&
-                    result.message != null) {
-                  final switched = await ref
-                      .read(rpcEndpointFailoverProvider.notifier)
-                      .switchToFallbackFor(
-                        result.message!,
-                        endpoint: endpoint,
-                        operation: 'note consolidation broadcast', // l10n-ignore: diagnostic operation label
-                      );
-                  if (switched) {
-                    unawaited(ref.read(syncProvider.notifier).restartSync());
-                  }
-                }
-                return result;
-              },
-            );
-      },
+                    if (nu9Approval != null) {
+                      ensurePreparationAccount(accountUuid, hardware: false);
+                    }
+                    final observeBroadcast = ref
+                        .read(pendingActivityEvidenceProvider.notifier)
+                        .broadcastObserver(accountUuid);
+                    final uncertain = ref
+                        .read(pendingActivityEvidenceProvider.notifier)
+                        .uncertainSubmissionObserver(accountUuid);
+                    late final rust_sync.ConsolidationBatchResult result;
+                    if (Platform.isMacOS && !secretGuard.enabled) {
+                      final password = ref
+                          .read(appSecurityProvider.notifier)
+                          .requireSessionPasswordForNativeSecretUse();
+                      result = await rust_sync
+                          .executeConsolidationBatchWithMacosStoredMnemonic(
+                            dbPath: dbPath,
+                            lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+                            network: endpoint.networkName,
+                            accountUuid: accountUuid,
+                            password: password,
+                            priorPendingOutputsCount: priorPendingOutputsCount,
+                            targetNotesMax: targetNotesMax,
+                            nu9Approval: nu9Approval,
+                          );
+                    } else {
+                      final Uint8List? mnemonicBytes = await ref
+                          .read(accountProvider.notifier)
+                          .getMnemonicBytesForAccount(accountUuid);
+                      late final Future<rust_sync.ConsolidationBatchResult>
+                      resultFuture;
+                      try {
+                        if (secretGuard.enabled) {
+                          secretGuard.check();
+                        }
+                        if (mnemonicBytes == null || mnemonicBytes.isEmpty) {
+                          throw StateError(
+                            'Mnemonic not found for the active account.',
+                          );
+                        }
+                        if (nu9Approval != null) {
+                          ensurePreparationAccount(
+                            accountUuid,
+                            hardware: false,
+                          );
+                        }
+                        resultFuture = rust_sync.executeConsolidationBatch(
+                          dbPath: dbPath,
+                          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+                          network: endpoint.networkName,
+                          accountUuid: accountUuid,
+                          mnemonicBytes: mnemonicBytes,
+                          priorPendingOutputsCount: priorPendingOutputsCount,
+                          targetNotesMax: targetNotesMax,
+                          nu9Approval: nu9Approval,
+                        );
+                      } finally {
+                        mnemonicBytes?.fillRange(0, mnemonicBytes.length, 0);
+                      }
+                      result = await resultFuture;
+                    }
+
+                    if (!ref.mounted ||
+                        ref.read(appSecurityProvider).requiresUnlock) {
+                      return result;
+                    }
+                    if (result.status == 'broadcast_unknown' &&
+                        result.broadcastFailureKind != 'rejected') {
+                      uncertain(result.txid);
+                    }
+                    if (result.status == 'broadcasted') {
+                      observeBroadcast(result.txid);
+                    } else if (result.broadcastFailureKind != 'rejected' &&
+                        result.message != null) {
+                      final switched = await ref
+                          .read(rpcEndpointFailoverProvider.notifier)
+                          .switchToFallbackFor(
+                            result.message!,
+                            endpoint: endpoint,
+                            operation:
+                                'note consolidation broadcast', // l10n-ignore: diagnostic operation label
+                          );
+                      if (switched) {
+                        unawaited(
+                          ref.read(syncProvider.notifier).restartSync(),
+                        );
+                      }
+                    }
+                    return result;
+                  },
+                );
+          },
       loadOwnUnifiedAddress: ({required String accountUuid}) async {
         final dbPath = await getWalletDbPath();
         final endpoint = ref.read(rpcEndpointFailoverProvider).current;
@@ -559,72 +649,96 @@ class NoteConsolidationService {
           log('NoteConsolidation: refreshAfterSend failed (non-critical): $e');
         }
       },
-      prepareKeystoneRound: ({
-        required String accountUuid,
-        int priorPendingOutputsCount = 0,
-        int? targetNotesMax,
-      }) {
-        return ref
-            .read(syncProvider.notifier)
-            .runWithAuthoritativeSpendable(
-              accountUuid: accountUuid,
-              operation: () async {
-                final dbPath = await getWalletDbPath();
-                final endpoint = ref.read(rpcEndpointFailoverProvider).current;
-                ensureActiveKeystoneAccount(accountUuid);
-                return rust_sync.prepareKeystoneConsolidationRound(
-                  dbPath: dbPath,
-                  lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-                  network: endpoint.networkName,
+      prepareKeystoneRound:
+          ({
+            required String accountUuid,
+            int priorPendingOutputsCount = 0,
+            int? targetNotesMax,
+            List<String>? nu9Approval,
+          }) {
+            return ref
+                .read(syncProvider.notifier)
+                .runWithAuthoritativeSpendable(
                   accountUuid: accountUuid,
-                  priorPendingOutputsCount: priorPendingOutputsCount,
-                  targetNotesMax: targetNotesMax,
-                  maxFragmentLen: BigInt.from(keystoneQrFragmentLength),
+                  operation: () async {
+                    final dbPath = await getWalletDbPath();
+                    final endpoint = ref
+                        .read(rpcEndpointFailoverProvider)
+                        .current;
+                    ensureActiveKeystoneAccount(accountUuid);
+                    if (nu9Approval != null) {
+                      ensurePreparationAccount(accountUuid, hardware: true);
+                    }
+                    return rust_sync.prepareKeystoneConsolidationRound(
+                      dbPath: dbPath,
+                      lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+                      network: endpoint.networkName,
+                      accountUuid: accountUuid,
+                      priorPendingOutputsCount: priorPendingOutputsCount,
+                      targetNotesMax: targetNotesMax,
+                      nu9Approval: nu9Approval,
+                      maxFragmentLen: BigInt.from(keystoneQrFragmentLength),
+                    );
+                  },
                 );
-              },
-            );
-      },
+          },
       proveKeystoneRound: ({required String requestId}) =>
           rust_sync.proveKeystoneConsolidationRound(requestId: requestId),
-      completeKeystoneRound: ({
-        required String accountUuid,
-        required String requestId,
-        required List<int> responseCbor,
-      }) async {
-        final dbPath = await getWalletDbPath();
-        final endpoint = ref.read(rpcEndpointFailoverProvider).current;
-        ensureActiveKeystoneAccount(accountUuid);
-        final result = await rust_sync.completeKeystoneConsolidationRound(
-          dbPath: dbPath,
-          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-          network: endpoint.networkName,
-          accountUuid: accountUuid,
-          requestId: requestId,
-          responseCbor: responseCbor,
-        );
-        if (result.status != 'broadcasted' &&
-            result.status != 'broadcasted_storage_failed' &&
-            result.status != 'partial_storage_failed' &&
-            result.broadcastFailureKind != 'rejected' &&
-            result.message != null) {
-          try {
-            final switched = await ref
-                .read(rpcEndpointFailoverProvider.notifier)
-                .switchToFallbackFor(
-                  result.message!,
-                  endpoint: endpoint,
-                  operation: 'keystone note consolidation broadcast', // l10n-ignore: diagnostic operation label
-                );
-            if (switched) {
-              unawaited(ref.read(syncProvider.notifier).restartSync());
+      completeKeystoneRound:
+          ({
+            required String accountUuid,
+            required String requestId,
+            required List<int> responseCbor,
+          }) async {
+            final dbPath = await getWalletDbPath();
+            final endpoint = ref.read(rpcEndpointFailoverProvider).current;
+            ensureActiveKeystoneAccount(accountUuid);
+            final evidence = ref.read(pendingActivityEvidenceProvider.notifier);
+            final uncertain = evidence.uncertainSubmissionObserver(accountUuid);
+            final observed = evidence.broadcastObserver(accountUuid);
+            final result = await rust_sync.completeKeystoneConsolidationRound(
+              dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+              network: endpoint.networkName,
+              accountUuid: accountUuid,
+              requestId: requestId,
+              responseCbor: responseCbor,
+            );
+            // Rust returns an acknowledged prefix followed by at most one
+            // ambiguous transaction. Never attribute it to the whole round.
+            for (final id in result.txids.take(result.broadcastedCount)) {
+              observed(id);
             }
-          } catch (error) {
-            // A failover error cannot change the outcome of a submitted round.
-            log('NoteConsolidation: Keystone endpoint failover failed: $error');
-          }
-        }
-        return result;
-      },
+            if (result.status == 'broadcast_unknown' &&
+                result.txids.length == result.broadcastedCount + 1) {
+              uncertain(result.txids.last);
+            }
+            if (result.status != 'broadcasted' &&
+                result.status != 'broadcasted_storage_failed' &&
+                result.status != 'partial_storage_failed' &&
+                result.broadcastFailureKind != 'rejected' &&
+                result.message != null) {
+              try {
+                final switched = await ref
+                    .read(rpcEndpointFailoverProvider.notifier)
+                    .switchToFallbackFor(
+                      result.message!,
+                      endpoint: endpoint,
+                      operation:
+                          'keystone note consolidation broadcast', // l10n-ignore: diagnostic operation label
+                    );
+                if (switched) {
+                  unawaited(ref.read(syncProvider.notifier).restartSync());
+                }
+              } catch (error) {
+                // A failover error cannot change the outcome of a submitted round.
+                log(
+                  'NoteConsolidation: Keystone endpoint failover failed: $error',
+                );
+              }
+            }
+            return result;
+          },
       discardKeystoneRound: ({required accountUuid, required requestId}) async {
         await rust_sync.discardKeystoneConsolidationRound(requestId: requestId);
         await sync.refreshAfterProposalRelease(accountUuid);
@@ -632,7 +746,13 @@ class NoteConsolidationService {
     );
   }
 
+  final Nu9PreparationLoader? _loadNu9Preparation;
   final NoteConsolidationStatusLoader _loadStatus;
+
+  Future<Nu9PreparationQuote?> loadNu9Preparation({
+    required String accountUuid,
+  }) async => _loadNu9Preparation?.call(accountUuid: accountUuid);
+
   final NoteConsolidationBatchProposer _proposeBatch;
   final NoteConsolidationSoftwareBatchExecutor _executeSoftwareBatch;
   final NoteConsolidationAddressLoader _loadOwnUnifiedAddress;
@@ -649,6 +769,7 @@ class NoteConsolidationService {
     required String accountUuid,
     int priorPendingOutputsCount = 0,
     int? targetNotesMax,
+    List<String>? nu9Approval,
   }) {
     final prepare = _prepareKeystoneRound;
     if (prepare == null) {
@@ -658,6 +779,7 @@ class NoteConsolidationService {
       accountUuid: accountUuid,
       priorPendingOutputsCount: priorPendingOutputsCount,
       targetNotesMax: targetNotesMax,
+      nu9Approval: nu9Approval,
     );
   }
 
@@ -718,11 +840,13 @@ class NoteConsolidationService {
     required String sendFlowId,
     int priorPendingOutputsCount = 0,
     int? targetNotesMax,
+    List<String>? nu9Approval,
   }) => _proposeBatch(
     accountUuid: accountUuid,
     sendFlowId: sendFlowId,
     priorPendingOutputsCount: priorPendingOutputsCount,
     targetNotesMax: targetNotesMax,
+    nu9Approval: nu9Approval,
   );
 
   Future<String> loadOwnUnifiedAddress({required String accountUuid}) =>
@@ -771,6 +895,7 @@ class NoteConsolidationService {
     required AppLocalizations l10n,
     required String accountUuid,
     rust_sync.NoteConsolidationStatus? initialStatus,
+    List<String>? nu9Approval,
     int? requiredActionReduction,
     int? maxBatches,
     NoteConsolidationCancelToken? cancelToken,
@@ -798,7 +923,8 @@ class NoteConsolidationService {
       );
     }
 
-    final requestedCap = maxBatches ?? status.batchesNeededCount;
+    final requestedCap =
+        nu9Approval?.length ?? maxBatches ?? status.batchesNeededCount;
     final batchCap = requestedCap.clamp(1, kNoteConsolidationMaxBatchesCap);
     var completed = 0;
     var inputsConsolidated = 0;
@@ -828,6 +954,7 @@ class NoteConsolidationService {
         final result = await _executeSoftwareBatch(
           accountUuid: accountUuid,
           priorPendingOutputsCount: completed,
+          nu9Approval: nu9Approval?.sublist(completed),
           targetNotesMax: status.targetNotesMax,
         );
         if (result.inputsConsolidatedCount <= 0) {
@@ -861,7 +988,9 @@ class NoteConsolidationService {
             (result.message?.trim().isNotEmpty ?? false);
         lastNeedsMoreBatches =
             result.needsMoreBatches || needsMoreAfterConfirmation;
-        if (!result.needsMoreBatches) {
+        if (nu9Approval != null
+            ? completed == nu9Approval.length
+            : !result.needsMoreBatches) {
           break;
         }
         if (cancelToken?.isCancelled ?? false) {

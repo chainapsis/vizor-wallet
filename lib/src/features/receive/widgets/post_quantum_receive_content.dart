@@ -47,6 +47,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
     this.legacyTransparentAddress,
     this.postQuantumAddress,
     required this.onCopy,
+    this.onCopyPq,
     this.scrollingHeader,
     this.onMobileOptions,
     this.onRequest,
@@ -78,6 +79,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
   final VoidCallback? onPrivateQueriesSettings;
   final ValueChanged<HardwareSignerKind> onKeyHelp;
   final VoidCallback onCopy, onAbout;
+  final VoidCallback? onCopyPq;
   final VoidCallback? onRequest;
 
   /// Desktop only: shares the address from the options menu. Null hides it.
@@ -286,6 +288,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
                 : l.poolTransparent,
             quantumSafe: pq,
             onShare: onShare,
+            onCopyPq: type == ReceiveAddressType.shielded ? onCopyPq : null,
             onRequest: onRequest!,
             onAbout: onAbout,
           ),
@@ -553,12 +556,14 @@ class _ReceiveOptions extends StatefulWidget {
     required this.poolName,
     required this.quantumSafe,
     required this.onShare,
+    required this.onCopyPq,
     required this.onRequest,
     required this.onAbout,
   });
   final String address, poolName;
   final bool quantumSafe;
   final ValueChanged<BuildContext>? onShare;
+  final VoidCallback? onCopyPq;
   final VoidCallback onRequest, onAbout;
   @override
   State<_ReceiveOptions> createState() => _OptionsState();
@@ -616,6 +621,16 @@ class _OptionsState extends State<_ReceiveOptions> {
                 // 36px trigger, with the 8px gap on both sides when flipped.
                 anchorSpan: 36 + AppSpacing.xs * 2,
                 children: [
+                  if (widget.onCopyPq case final copy?) ...[
+                    AppContextMenuItem(
+                      key: const ValueKey('receive_copyPq_button'),
+                      height: 32,
+                      iconName: AppIcons.copy,
+                      label: context.l10n.receiveCopyPqAddress,
+                      onTap: () => _action(copy),
+                    ),
+                    const SizedBox(height: AppSpacing.xxs),
+                  ],
                   if (widget.onShare case final onShare?) ...[
                     AppContextMenuItem(
                       key: const ValueKey('receive_share_address_button'),

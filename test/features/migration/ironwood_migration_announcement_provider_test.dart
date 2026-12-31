@@ -10,6 +10,10 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
 import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
+import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
+import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
+import 'package:zcash_wallet/src/features/migration/providers/optional_orchard_migration_provider.dart';
 import 'package:zcash_wallet/src/core/zcash/block_spacing.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/block_spacing_provider.dart';
@@ -40,7 +44,7 @@ void main() {
     ('spent', 0, 0),
   ]) {
     test(
-      'the final Immediate batch stays reachable when Ironwood is $state',
+      'a final Immediate batch is optional when Ironwood is $state',
       () async {
         final container = _container(
           migrationPhase: kIronwoodMigrationReadyImmediatePhase,
@@ -64,9 +68,17 @@ void main() {
           ironwoodMigrationRouteCtaProvider,
         ]) {
           final cta = await container.read(provider.future);
-          expect(cta.mode, IronwoodHomeMigrationCtaMode.start);
-          expect(cta.immediateOnly, isTrue);
+          expect(cta.mode, IronwoodHomeMigrationCtaMode.hidden);
         }
+        expect(
+          container.read(ironwoodHomeMigrationPresentationProvider).visible,
+          isFalse,
+        );
+        final offer = await container.read(
+          optionalOrchardMigrationProvider.future,
+        );
+        expect(offer?.account.accountUuid, _accountUuid);
+        expect(offer?.orchardBalance, BigInt.from(500_000));
       },
     );
   }
@@ -251,6 +263,41 @@ void main() {
     expect(state.transferredZatoshi, BigInt.from(14_212_300_000));
     expect(state.completionId, hasLength(64));
   });
+
+  for (final available in [true, false]) {
+    test(
+      'completed receipt survives an optional Orchard check, available=$available',
+      () async {
+        final container = _container(
+          migrationPhase: kIronwoodMigrationCompletePhase,
+          migrationTargetValues: const [14_000_000_000],
+          migrationPartTxids: const ['tx-a'],
+          immediateService: _ImmediateService(available),
+          syncState: SyncState(
+            accountUuid: _accountUuid,
+            hasAccountScopedData: true,
+            isSyncComplete: true,
+            scannedHeight: 3_500_000,
+            chainTipHeight: 3_500_000,
+            orchardBalance: BigInt.from(500_000),
+            ironwoodBalance: BigInt.from(14_000_000_000),
+            spendableBalance: BigInt.from(14_000_500_000),
+            totalBalance: BigInt.from(14_000_500_000),
+          ),
+        );
+        addTearDown(container.dispose);
+        await _settleCoreProviders(container);
+        final receipt = await container.read(
+          ironwoodMigrationCompletionProvider.future,
+        );
+        expect(receipt.visible, isTrue);
+        final offer = await container.read(
+          optionalOrchardMigrationProvider.future,
+        );
+        expect(offer != null, available);
+      },
+    );
+  }
 
   test('completion ignores an Ironwood balance without a receipt', () async {
     final container = _container(
@@ -1356,7 +1403,35 @@ void main() {
   );
 }
 
+class _ImmediateService extends Fake implements PoolMigrationService {
+  _ImmediateService(this.available);
+  final bool available;
+  @override
+  Future<PoolMigrationPlan> readPlan(
+    String accountUuid,
+    PoolCrossing crossing,
+  ) async {
+    expect(accountUuid, _accountUuid);
+    expect(crossing, PoolCrossing.orchardToIronwood);
+    return PoolMigrationPlan(
+      accountUuid: accountUuid,
+      crossing: crossing,
+      batches: [
+        if (available)
+          rust_pool.PoolMigrationBatch(
+            inputZatoshi: BigInt.from(500_000),
+            feeZatoshi: BigInt.from(3000),
+            noteCount: 1,
+            needsNoteRecovery: false,
+            publicZatoshi: BigInt.from(497000),
+          ),
+      ],
+    );
+  }
+}
+
 ProviderContainer _container({
+  PoolMigrationService? immediateService,
   bool ironwoodActiveAtTip = true,
   String migrationPhase = kIronwoodMigrationReadyPhase,
   String? migrationActiveRunId,
@@ -1373,6 +1448,8 @@ ProviderContainer _container({
 }) {
   return ProviderContainer(
     overrides: [
+      if (immediateService != null)
+        poolMigrationServiceProvider.overrideWithValue(immediateService),
       if (nu7ActivationHeight != null)
         blockSpacingProvider.overrideWithValue(
           BlockSpacing(

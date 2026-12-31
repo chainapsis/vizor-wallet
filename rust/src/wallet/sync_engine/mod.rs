@@ -62,6 +62,7 @@ mod ephemeral_checks_tests;
 mod error;
 pub(crate) mod gift_card_claim;
 mod historical_recovery;
+pub(crate) mod hybrid_validation;
 pub(crate) mod ledger_discovery;
 mod lwd;
 pub(crate) mod mempool;
@@ -4354,6 +4355,13 @@ async fn run_sync_impl(
 
     if should_exit() {
         return Ok(());
+    }
+    // Older builds could finish scanning NU9 blocks without fetching hybrid payments.
+    if lwd::hybrid_sync_enabled(network, tip_height) {
+        with_wallet_db_write_lock("sync_engine.queue_blocks_without_payloads", || {
+            db.queue_blocks_without_payloads()
+                .map_err(|e| SyncError::db(format!("Queue missing Ironwood payloads: {e}")))
+        })?;
     }
     let (stored_progress_job, main_scan_complete) = if expanded {
         checking_cycle = 0;

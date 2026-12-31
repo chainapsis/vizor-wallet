@@ -1382,7 +1382,8 @@ pub(crate) async fn preview_transparent_balance_for_addresses(
     Ok(balance)
 }
 
-/// Import a hardware wallet account using a UFVK (no mnemonic/seed needed).
+/// Import a hardware wallet account using a UFVK (no mnemonic/seed needed). A Keystone's
+/// connect code can also have the account's `keystone_new_keys`.
 pub fn import_hardware_account(
     db_path: String,
     network: String,
@@ -1393,6 +1394,7 @@ pub fn import_hardware_account(
     birthday_height: Option<u64>,
     hardware_signer_kind: String,
     hardware_receive_key: Option<String>,
+    keystone_new_keys: Option<Vec<u8>>,
 ) -> Result<AccountCreationResult, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
@@ -1410,6 +1412,7 @@ pub fn import_hardware_account(
                     birthday_height,
                     hardware_signer_kind,
                     key,
+                    keystone_new_keys.as_deref(),
                 )
             })?;
         Ok(AccountCreationResult {
@@ -1500,6 +1503,22 @@ pub fn evict_wallet_summary_cache(db_path: String) {
     crate::wallet::wallet_summary_cache::evict_db(&db_path);
     crate::wallet::sync::history_pages::evict_db(&db_path);
     crate::wallet::sync_engine::payment_checks::forget(&db_path, None);
+}
+
+/// Optional shielded hybrid address for a specific NU9 devnet account.
+pub fn get_hybrid_receive_address(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+) -> Result<Option<String>, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        crate::wallet::sync::key_switch::hybrid_receive_address(
+            &db_path,
+            network,
+            keys::parse_account_uuid(&account_uuid)?,
+        )
+    })
 }
 
 /// Current and legacy receive representations owned by a local account.
@@ -1968,6 +1987,7 @@ mod tests {
             0,
             Some(2_345_678),
             "keystone".into(),
+            None,
             None,
         )
         .unwrap();

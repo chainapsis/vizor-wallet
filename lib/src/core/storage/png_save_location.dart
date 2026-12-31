@@ -1,20 +1,21 @@
 import 'package:file_selector/file_selector.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../l10n/l10n.dart';
+
+XTypeGroup pngSaveType(AppLocalizations l10n) => XTypeGroup(
+  label: l10n.fileTypePng,
+  extensions: const ['png'],
+  mimeTypes: const ['image/png'],
+  uniformTypeIdentifiers: const ['public.png'],
+);
+
 /// Asks the platform's own save panel where a PNG the user is exporting
 /// should go, and returns the chosen absolute path (null when cancelled).
-Future<String?> pickPngSaveLocation({
+Future<String?> pickPngSaveLocation(
+  AppLocalizations l10n, {
   required String suggestedName,
-}) => pickSaveLocation(
-  suggestedName: suggestedName,
-  type: const XTypeGroup(
-    label:
-        'PNG image', // l10n-ignore: file-type name in the OS save dialog; the filter keys on extensions and MIME types
-    extensions: ['png'],
-    mimeTypes: ['image/png'],
-    uniformTypeIdentifiers: ['public.png'],
-  ),
-);
+}) => pickSaveLocation(suggestedName: suggestedName, type: pngSaveType(l10n));
 
 /// Asks the platform's own save panel where an exported file should go, and
 /// returns the chosen absolute path (null when cancelled).

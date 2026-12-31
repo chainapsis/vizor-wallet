@@ -248,8 +248,8 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
     }
   }
 
-  Future<void> _copyAddress() async {
-    final address = _selectedAddress;
+  Future<void> _copyAddress([String? overrideAddress]) async {
+    final address = overrideAddress ?? _selectedAddress;
     if (address.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: address));
     unawaited(AppHaptics.copy());
@@ -257,7 +257,7 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
     showAppToast(context, context.l10n.commonAddressCopied);
   }
 
-  Future<void> _openOptions(BuildContext anchor) async {
+  Future<void> _openOptions(BuildContext anchor, String? hybridAddress) async {
     final address = _selectedAddress;
     if (address.isEmpty) return;
     final account = _activeAccountUuid;
@@ -268,6 +268,7 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
       context,
       type: type,
       quantumSafe: pq,
+      canCopyPq: hybridAddress != null,
     );
     if (!mounted ||
         action == null ||
@@ -277,6 +278,12 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
       return;
     }
     switch (action) {
+      case ReceiveAddressAction.copyPq:
+        if (hybridAddress != null &&
+            ref.read(hybridReceiveAddressProvider(account)).asData?.value ==
+                hybridAddress) {
+          await _copyAddress(hybridAddress);
+        }
       case ReceiveAddressAction.share:
         if (!anchor.mounted) return;
         final box = anchor.findRenderObject() as RenderBox;
@@ -335,6 +342,10 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
         ? ref.watch(bonsaiReceiveAddressProvider(account))
         : const AsyncValue<String>.loading();
     final activeAccount = ref.watch(accountProvider).value?.activeAccount;
+    final hybridAddress =
+        account != null && _selectedType == ReceiveAddressType.shielded
+        ? ref.watch(hybridReceiveAddressProvider(account)).asData?.value
+        : null;
     final prompt = HardwareReceivePrompt.resolve(
       ref,
       activeAccount,
@@ -438,7 +449,8 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                               )
                             : null,
                         onCopy: () => unawaited(_copyAddress()),
-                        onMobileOptions: _openOptions,
+                        onMobileOptions: (anchor) =>
+                            _openOptions(anchor, hybridAddress),
                         onAbout: _showAbout,
                       ),
                     ),

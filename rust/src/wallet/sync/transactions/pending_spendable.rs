@@ -161,7 +161,7 @@ pub(super) fn for_balance(
 /// One entry per pool, transaction and kind (change or received), ordered by
 /// transaction id bytes. None while the wallet still has older blocks to
 /// scan. With `new_keys`, which is from NU9 on, funds at old addresses are left
-/// out, because no confirmation makes them spendable.
+/// out, because the upgrade cards name those.
 pub(super) fn read(
     ext: &ExtensionTransaction<'_>,
     account: AccountUuid,

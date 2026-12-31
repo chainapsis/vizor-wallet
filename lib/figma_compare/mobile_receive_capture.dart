@@ -18,10 +18,16 @@ import '../src/services/native_mobile_navigation_geometry.dart';
 
 /// Real receive widgets and pane geometry, with no storage, network or Rust.
 class MobileReceiveCapture extends StatelessWidget {
-  const MobileReceiveCapture({this.native, this.keystone = false, super.key});
+  const MobileReceiveCapture({
+    this.native,
+    this.keystone = false,
+    this.hybridAddress,
+    super.key,
+  });
 
   final MobileNavigationGeometry? native;
   final bool keystone;
+  final String? hybridAddress;
 
   @override
   Widget build(BuildContext context) {
@@ -58,6 +64,9 @@ class MobileReceiveCapture extends StatelessWidget {
           ),
         ),
         syncProvider.overrideWith(_CaptureSync.new),
+        hybridReceiveAddressProvider.overrideWith(
+          (ref, account) async => hybridAddress,
+        ),
         receiveAddressServiceProvider.overrideWithValue(
           const _CaptureAddresses(),
         ),

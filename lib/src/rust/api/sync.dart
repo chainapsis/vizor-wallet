@@ -4,12 +4,13 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import '../wallet/keystone.dart';
 import 'keystone.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `active_sync_account`, `api_broadcast_notices`, `api_proposal_result`, `api_send_max_result`, `api_transaction_info`, `catch`, `enhance_pir_enabled`, `fetch_block_time`, `migration_status_from_balance`, `near_swap_privacy_enabled`, `parse_network_and_migrate`, `payment_link_batch_pairs`, `require_bonsai_funding`, `run_full_sync_internal`, `to_wallet_action_sigs`, `to_wallet_migration_schedule`, `to_wallet_signed_messages`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `MempoolObserverState`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Set the desired sync mode. 0=none, 1=foreground, 2=background.
 /// The running sync loop checks this each batch and exits if mismatched.
@@ -572,6 +573,31 @@ Future<NoteConsolidationStatus> getNoteConsolidationStatus({
   requiredActionReduction: requiredActionReduction,
 );
 
+/// Only suggest preparation while the observed chain and local rules both say NU8.
+/// A successor may not yet be in this SDK's schedule.
+bool isNu8PreparationWindow({
+  required String network,
+  required BigInt tipHeight,
+  required String consensusBranchId,
+  required BigInt upgradeHeight,
+}) => RustLib.instance.api.crateApiSyncIsNu8PreparationWindow(
+  network: network,
+  tipHeight: tipHeight,
+  consensusBranchId: consensusBranchId,
+  upgradeHeight: upgradeHeight,
+);
+
+/// Inspect the selected account locally. This never reserves inputs or creates a payment.
+Future<Nu9PreparationQuote?> getNu9PreparationStatus({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+}) => RustLib.instance.api.crateApiSyncGetNu9PreparationStatus(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+);
+
 /// Propose one single-transaction consolidation batch and store it in the
 /// proposal store for hardware (Keystone/Ledger) PCZT or software execution.
 Future<ConsolidationBatchProposalResult> proposeConsolidationBatch({
@@ -581,6 +607,8 @@ Future<ConsolidationBatchProposalResult> proposeConsolidationBatch({
   required String sendFlowId,
   required int priorPendingOutputsCount,
   int? targetNotesMax,
+  List<String>? nu9Approval,
+  String? lightwalletdUrl,
 }) => RustLib.instance.api.crateApiSyncProposeConsolidationBatch(
   dbPath: dbPath,
   network: network,
@@ -588,6 +616,8 @@ Future<ConsolidationBatchProposalResult> proposeConsolidationBatch({
   sendFlowId: sendFlowId,
   priorPendingOutputsCount: priorPendingOutputsCount,
   targetNotesMax: targetNotesMax,
+  nu9Approval: nu9Approval,
+  lightwalletdUrl: lightwalletdUrl,
 );
 
 /// Execute and broadcast one software-signed note consolidation batch.
@@ -599,6 +629,7 @@ Future<ConsolidationBatchResult> executeConsolidationBatch({
   required List<int> mnemonicBytes,
   required int priorPendingOutputsCount,
   int? targetNotesMax,
+  List<String>? nu9Approval,
 }) => RustLib.instance.api.crateApiSyncExecuteConsolidationBatch(
   dbPath: dbPath,
   lightwalletdUrl: lightwalletdUrl,
@@ -607,6 +638,7 @@ Future<ConsolidationBatchResult> executeConsolidationBatch({
   mnemonicBytes: mnemonicBytes,
   priorPendingOutputsCount: priorPendingOutputsCount,
   targetNotesMax: targetNotesMax,
+  nu9Approval: nu9Approval,
 );
 
 /// macOS-only software consolidation path that loads and decrypts the stored
@@ -620,6 +652,7 @@ executeConsolidationBatchWithMacosStoredMnemonic({
   required String password,
   required int priorPendingOutputsCount,
   int? targetNotesMax,
+  List<String>? nu9Approval,
 }) => RustLib.instance.api
     .crateApiSyncExecuteConsolidationBatchWithMacosStoredMnemonic(
       dbPath: dbPath,
@@ -629,6 +662,7 @@ executeConsolidationBatchWithMacosStoredMnemonic({
       password: password,
       priorPendingOutputsCount: priorPendingOutputsCount,
       targetNotesMax: targetNotesMax,
+      nu9Approval: nu9Approval,
     );
 
 /// Prepare one multi-transaction Keystone batch consolidation signing round
@@ -640,6 +674,7 @@ Future<KeystoneConsolidationRoundResult> prepareKeystoneConsolidationRound({
   required String accountUuid,
   required int priorPendingOutputsCount,
   int? targetNotesMax,
+  List<String>? nu9Approval,
   required BigInt maxFragmentLen,
 }) => RustLib.instance.api.crateApiSyncPrepareKeystoneConsolidationRound(
   dbPath: dbPath,
@@ -648,6 +683,7 @@ Future<KeystoneConsolidationRoundResult> prepareKeystoneConsolidationRound({
   accountUuid: accountUuid,
   priorPendingOutputsCount: priorPendingOutputsCount,
   targetNotesMax: targetNotesMax,
+  nu9Approval: nu9Approval,
   maxFragmentLen: maxFragmentLen,
 );
 
@@ -704,76 +740,6 @@ Future<IronwoodMigrationResult> migrateOrchardToIronwood({
   saltBase64: saltBase64,
   approvedSchedule: approvedSchedule,
   spacePreparationBroadcasts: spacePreparationBroadcasts,
-);
-
-/// User-attended Immediate migration. This directly spends Orchard notes into
-/// Ironwood and intentionally does not create a staged migration run.
-Future<IronwoodMigrationResult> migrateOrchardToIronwoodImmediately({
-  required String dbPath,
-  required String lightwalletdUrl,
-  required String network,
-  required String accountUuid,
-  required List<int> mnemonicBytes,
-  required BigInt approvedTotalInputZatoshi,
-  required BigInt approvedFeeZatoshi,
-  required BigInt approvedMigratedZatoshi,
-  required int approvedInputNoteCount,
-}) => RustLib.instance.api.crateApiSyncMigrateOrchardToIronwoodImmediately(
-  dbPath: dbPath,
-  lightwalletdUrl: lightwalletdUrl,
-  network: network,
-  accountUuid: accountUuid,
-  mnemonicBytes: mnemonicBytes,
-  approvedTotalInputZatoshi: approvedTotalInputZatoshi,
-  approvedFeeZatoshi: approvedFeeZatoshi,
-  approvedMigratedZatoshi: approvedMigratedZatoshi,
-  approvedInputNoteCount: approvedInputNoteCount,
-);
-
-Future<KeystoneMigrationSigningRequest> prepareOrchardMigrationImmediatePczt({
-  required String dbPath,
-  required String network,
-  required String accountUuid,
-  required BigInt approvedTotalInputZatoshi,
-  required BigInt approvedFeeZatoshi,
-  required BigInt approvedMigratedZatoshi,
-  required int approvedInputNoteCount,
-  required bool keystoneBatch,
-}) => RustLib.instance.api.crateApiSyncPrepareOrchardMigrationImmediatePczt(
-  dbPath: dbPath,
-  network: network,
-  accountUuid: accountUuid,
-  approvedTotalInputZatoshi: approvedTotalInputZatoshi,
-  approvedFeeZatoshi: approvedFeeZatoshi,
-  approvedMigratedZatoshi: approvedMigratedZatoshi,
-  approvedInputNoteCount: approvedInputNoteCount,
-  keystoneBatch: keystoneBatch,
-);
-
-Future<IronwoodMigrationResult> completeOrchardMigrationImmediatePczt({
-  required String dbPath,
-  required String lightwalletdUrl,
-  required String network,
-  required String accountUuid,
-  required String requestId,
-  required List<KeystoneSignedMigrationMessage> signedMessages,
-}) => RustLib.instance.api.crateApiSyncCompleteOrchardMigrationImmediatePczt(
-  dbPath: dbPath,
-  lightwalletdUrl: lightwalletdUrl,
-  network: network,
-  accountUuid: accountUuid,
-  requestId: requestId,
-  signedMessages: signedMessages,
-);
-
-Future<OrchardMigrationImmediatePlan?> getOrchardMigrationImmediatePlan({
-  required String dbPath,
-  required String network,
-  required String accountUuid,
-}) => RustLib.instance.api.crateApiSyncGetOrchardMigrationImmediatePlan(
-  dbPath: dbPath,
-  network: network,
-  accountUuid: accountUuid,
 );
 
 Future<void> retireUnbroadcastOrchardMigration({
@@ -1349,6 +1315,9 @@ Future<BigInt> getBlockTime({
   height: height,
 );
 
+bool isHybridRecipient({required String address}) =>
+    RustLib.instance.api.crateApiSyncIsHybridRecipient(address: address);
+
 Future<TransactionDetail> getTransactionDetail({
   required String dbPath,
   required String network,
@@ -1728,34 +1697,72 @@ Future<Uint8List?> bonsaiKeystoneSignRequest({
   signedPczt: signedPczt,
 );
 
-/// The `zcash-pczt` payload that asks a Keystone for the account's new keys, which its key
-/// switches and later payments need, or `None` when the wallet has them.
-Future<Uint8List?> keystoneNewKeysRequest({
+/// Whether the wallet lacks the new keys of a Keystone account, and so can't see what the
+/// account holds at its new addresses.
+Future<bool> keystoneNewKeysMissing({
   required String dbPath,
   required String network,
   required String accountUuid,
-}) => RustLib.instance.api.crateApiSyncKeystoneNewKeysRequest(
+}) => RustLib.instance.api.crateApiSyncKeystoneNewKeysMissing(
   dbPath: dbPath,
   network: network,
   accountUuid: accountUuid,
 );
 
-/// Stores the new keys from the Keystone's reply to [`keystone_new_keys_request`].
-Future<void> storeKeystoneNewKeys({
+/// Stores the account's new keys from the `accounts` in its Keystone's connect code. Returns
+/// false if the code has none for this account.
+Future<bool> storeKeystoneNewKeys({
   required String dbPath,
   required String network,
   required String accountUuid,
-  required List<int> reply,
+  required List<KeystoneAccountInfo> accounts,
 }) => RustLib.instance.api.crateApiSyncStoreKeystoneNewKeys(
   dbPath: dbPath,
   network: network,
   accountUuid: accountUuid,
+  accounts: accounts,
+);
+
+/// Checks a Keystone's scanned `reply` to the payload of a key switch or a payment from new
+/// keys, and keeps it for [`bonsai_keystone_finish`]. After an error the same payload can be
+/// answered again. Other replies are only checked at the end.
+Future<void> bonsaiKeystoneCheckReply({
+  required BigInt proposalId,
+  required String sendFlowId,
+  required List<int> reply,
+}) => RustLib.instance.api.crateApiSyncBonsaiKeystoneCheckReply(
+  proposalId: proposalId,
+  sendFlowId: sendFlowId,
   reply: reply,
 );
 
-/// How long the Keystone takes to sign a reviewed Quantum-Safe proposal and Vizor to scan
-/// its reply, or `None` when the proposal is an ordinary one or not a Keystone account's,
-/// as every proposal is without `bonsai-hardware`.
+/// The key switch that a payment which isn't reserved yet makes along the way, if any.
+Future<ApiPaymentKeySwitch?> estimatePaymentKeySwitch({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required String toAddress,
+  required BigInt amountZatoshi,
+}) => RustLib.instance.api.crateApiSyncEstimatePaymentKeySwitch(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  toAddress: toAddress,
+  amountZatoshi: amountZatoshi,
+);
+
+/// What a reviewed payment moves to the account's new keys, or `None` if it doesn't switch them.
+Future<BigInt?> paymentMovedToNewKeys({
+  required BigInt proposalId,
+  required String sendFlowId,
+}) => RustLib.instance.api.crateApiSyncPaymentMovedToNewKeys(
+  proposalId: proposalId,
+  sendFlowId: sendFlowId,
+);
+
+/// How long the Keystone takes to approve a reviewed key switch or Quantum-Safe proposal and
+/// Vizor to scan its reply, or `None` for any other proposal, or one that is not a Keystone
+/// account's.
 Future<ApiKeystoneSigningTime?> bonsaiKeystoneSigningTime({
   required String dbPath,
   required BigInt proposalId,
@@ -1987,9 +1994,9 @@ class ApiGiftCardCheckProgress {
           complete == other.complete;
 }
 
-/// How long a Keystone takes over a reviewed Quantum-Safe payment.
+/// How long a Keystone takes over a reviewed Quantum-Safe payment or key switch.
 class ApiKeystoneSigningTime {
-  /// The coins the payment spends.
+  /// The coins a Quantum-Safe payment spends.
   final int coins;
 
   /// About how many seconds the Keystone takes to sign them.
@@ -2072,6 +2079,31 @@ class ApiMempoolTxEvent {
           matched == other.matched &&
           newBlock == other.newBlock &&
           observedTipHeight == other.observedTipHeight;
+}
+
+/// A payment from an account's old keys, which switches them too.
+class ApiPaymentKeySwitch {
+  /// What the payment leaves, which moves to the account's new keys.
+  final BigInt movedZatoshi;
+
+  /// How long it takes if a Keystone approves it.
+  final ApiKeystoneSigningTime keystoneTime;
+
+  const ApiPaymentKeySwitch({
+    required this.movedZatoshi,
+    required this.keystoneTime,
+  });
+
+  @override
+  int get hashCode => movedZatoshi.hashCode ^ keystoneTime.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ApiPaymentKeySwitch &&
+          runtimeType == other.runtimeType &&
+          movedZatoshi == other.movedZatoshi &&
+          keystoneTime == other.keystoneTime;
 }
 
 /// How far a hardware wallet's limit on coins per Quantum-Safe payment falls
@@ -3674,7 +3706,27 @@ class NoteConsolidationStatus {
           poolName == other.poolName;
 }
 
-/// The funds at an account's old addresses once NU9 has replaced their keys.
+/// A local preview. The opaque approvals bind each reviewed batch to its inputs and fee.
+class Nu9PreparationQuote {
+  final NoteConsolidationStatus status;
+  final List<String> approvals;
+
+  const Nu9PreparationQuote({required this.status, required this.approvals});
+
+  @override
+  int get hashCode => status.hashCode ^ approvals.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Nu9PreparationQuote &&
+          runtimeType == other.runtimeType &&
+          status == other.status &&
+          approvals == other.approvals;
+}
+
+/// The Ironwood funds at an account's old addresses once NU9 has replaced their keys. All of its
+/// Orchard funds are at old addresses too.
 class OldKeysBalance {
   final BigInt spendable;
   final BigInt pending;
@@ -3699,37 +3751,6 @@ class OldKeysBalance {
           spendable == other.spendable &&
           pending == other.pending &&
           switched == other.switched;
-}
-
-class OrchardMigrationImmediatePlan {
-  final BigInt totalInputZatoshi;
-  final BigInt feeZatoshi;
-  final BigInt migratedZatoshi;
-  final int inputNoteCount;
-
-  const OrchardMigrationImmediatePlan({
-    required this.totalInputZatoshi,
-    required this.feeZatoshi,
-    required this.migratedZatoshi,
-    required this.inputNoteCount,
-  });
-
-  @override
-  int get hashCode =>
-      totalInputZatoshi.hashCode ^
-      feeZatoshi.hashCode ^
-      migratedZatoshi.hashCode ^
-      inputNoteCount.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is OrchardMigrationImmediatePlan &&
-          runtimeType == other.runtimeType &&
-          totalInputZatoshi == other.totalInputZatoshi &&
-          feeZatoshi == other.feeZatoshi &&
-          migratedZatoshi == other.migratedZatoshi &&
-          inputNoteCount == other.inputNoteCount;
 }
 
 class OrchardMigrationPrivatePlan {
@@ -4328,6 +4349,7 @@ class TexPcztPairResult {
 }
 
 class TransactionDetail {
+  final bool? hybridEncryption;
   final String txidHex;
   final String txKind;
 
@@ -4372,6 +4394,7 @@ class TransactionDetail {
   final List<String> transparentOmissions;
 
   const TransactionDetail({
+    this.hybridEncryption,
     required this.txidHex,
     required this.txKind,
     this.networkFee,
@@ -4391,6 +4414,7 @@ class TransactionDetail {
 
   @override
   int get hashCode =>
+      hybridEncryption.hashCode ^
       txidHex.hashCode ^
       txKind.hashCode ^
       networkFee.hashCode ^
@@ -4412,6 +4436,7 @@ class TransactionDetail {
       identical(this, other) ||
       other is TransactionDetail &&
           runtimeType == other.runtimeType &&
+          hybridEncryption == other.hybridEncryption &&
           txidHex == other.txidHex &&
           txKind == other.txKind &&
           networkFee == other.networkFee &&
@@ -4480,6 +4505,7 @@ enum TransactionFeeState {
 }
 
 class TransactionInfo {
+  final bool? hybridEncryption;
   final String txidHex;
   final BigInt minedHeight;
   final bool expiredUnmined;
@@ -4493,6 +4519,9 @@ class TransactionInfo {
   final BigInt blockTime;
   final bool isTransparent;
   final String txKind;
+
+  /// Number of spent notes for a fully classified same-pool consolidation only.
+  final int? consolidationInputCount;
   final BigInt displayAmount;
   final String displayPool;
 
@@ -4536,6 +4565,7 @@ class TransactionInfo {
   final bool amountIncludesFee;
 
   const TransactionInfo({
+    this.hybridEncryption,
     required this.txidHex,
     required this.minedHeight,
     required this.expiredUnmined,
@@ -4545,6 +4575,7 @@ class TransactionInfo {
     required this.blockTime,
     required this.isTransparent,
     required this.txKind,
+    this.consolidationInputCount,
     required this.displayAmount,
     required this.displayPool,
     this.activityPool,
@@ -4562,6 +4593,7 @@ class TransactionInfo {
 
   @override
   int get hashCode =>
+      hybridEncryption.hashCode ^
       txidHex.hashCode ^
       minedHeight.hashCode ^
       expiredUnmined.hashCode ^
@@ -4571,6 +4603,7 @@ class TransactionInfo {
       blockTime.hashCode ^
       isTransparent.hashCode ^
       txKind.hashCode ^
+      consolidationInputCount.hashCode ^
       displayAmount.hashCode ^
       displayPool.hashCode ^
       activityPool.hashCode ^
@@ -4590,6 +4623,7 @@ class TransactionInfo {
       identical(this, other) ||
       other is TransactionInfo &&
           runtimeType == other.runtimeType &&
+          hybridEncryption == other.hybridEncryption &&
           txidHex == other.txidHex &&
           minedHeight == other.minedHeight &&
           expiredUnmined == other.expiredUnmined &&
@@ -4599,6 +4633,7 @@ class TransactionInfo {
           blockTime == other.blockTime &&
           isTransparent == other.isTransparent &&
           txKind == other.txKind &&
+          consolidationInputCount == other.consolidationInputCount &&
           displayAmount == other.displayAmount &&
           displayPool == other.displayPool &&
           activityPool == other.activityPool &&
@@ -4868,7 +4903,8 @@ class WalletBalance {
   /// Notes at or below the ZIP-317 marginal fee, excluded from normal spendability.
   final BigInt uneconomicValue;
 
-  /// The shielded balance an ordinary send can spend. Use this for
+  /// The shielded balance an ordinary send can spend, which from NU9 on is the larger of
+  /// what the account's new keys and its old Ironwood notes can pay. Use this for
   /// "available to send".
   final BigInt spendable;
 

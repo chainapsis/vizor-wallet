@@ -341,8 +341,16 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     }
   }
 
-  void _copySelectedAddress() {
-    final address = _selectedAddress;
+  void _copyHybridAddress(String account, String address) {
+    if (ref.read(accountProvider).value?.activeAccountUuid != account ||
+        ref.read(hybridReceiveAddressProvider(account)).asData?.value !=
+            address) {
+      return;
+    }
+    _copyAddress(address);
+  }
+
+  void _copyAddress(String address) {
     if (address.isEmpty) return;
     copyTextWithToast(
       context,
@@ -560,7 +568,9 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
       final saved = await saveRequestQrPng(
         png: png,
         amountZec: amountZec,
-        pickSaveLocation: ref.read(requestQrSaveLocationPickerProvider),
+        pickSaveLocation: ref.read(
+          requestQrSaveLocationPickerProvider(context.l10n),
+        ),
       );
       // Cancelling the save dialog is not an outcome worth a toast.
       if (saved == null) return;
@@ -638,6 +648,10 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
         ? ref.watch(bonsaiReceiveAddressProvider(account))
         : const AsyncValue<String>.loading();
     final activeAccount = ref.watch(accountProvider).value?.activeAccount;
+    final hybridAddress =
+        account != null && _selectedType == ReceiveAddressType.shielded
+        ? ref.watch(hybridReceiveAddressProvider(account)).asData?.value
+        : null;
     final prompt = HardwareReceivePrompt.resolve(
       ref,
       activeAccount,
@@ -688,8 +702,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                 ),
                 Expanded(
                   child: PostQuantumReceiveContent(
-                    onScanVaultAccount:
-                        prompt?.needsVaultKey == true
+                    onScanVaultAccount: prompt?.needsVaultKey == true
                         ? () {
                             if (ref
                                     .read(accountProvider)
@@ -741,7 +754,10 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                               ? quantumAddress.error?.toString()
                               : null
                         : _transparentErrorDetails,
-                    onCopy: _copySelectedAddress,
+                    onCopy: () => _copyAddress(_selectedAddress),
+                    onCopyPq: hybridAddress == null || account == null
+                        ? null
+                        : () => _copyHybridAddress(account, hybridAddress),
                     // Linux has no system share menu; share_plus would open a
                     // mail draft there.
                     onShare: defaultTargetPlatform == TargetPlatform.linux

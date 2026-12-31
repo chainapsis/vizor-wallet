@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/features/donation/screens/donation_screen.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
@@ -22,7 +23,9 @@ import 'package:zcash_wallet/src/core/widgets/decimal_amount_input_formatter.dar
 import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
 import 'package:zcash_wallet/src/features/address_book/models/address_book_contact.dart';
 import 'package:zcash_wallet/src/features/address_book/providers/address_book_provider.dart';
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
+import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_screen.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
@@ -41,6 +44,7 @@ import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 import '../../support/leading_decimal_input.dart';
+import '../../support/pool_migration_harness.dart';
 import '../../support/test_l10n.dart';
 
 void main() {
@@ -106,7 +110,12 @@ void main() {
       displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
       transparentBalance: BigInt.zero,
     );
-    await tester.pumpWidget(_sendHarness(syncNotifier: sync));
+    await tester.pumpWidget(
+      _sendHarness(
+        syncNotifier: sync,
+        keySwitch: PoolMigrationOffer.of(poolMigrationTestPlan([2324600000])),
+      ),
+    );
     await tester.pumpAndSettle();
     sync.setOldKeys(2324600000);
     await tester.enterText(_editableIn('send_address_field'), _shieldedAddress);
@@ -114,6 +123,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(testL10n.sendMigrateOldKeysFirst), findsOneWidget);
     expect(find.text('Insufficient shielded balance'), findsNothing);
+
+    // The payment waits while the user makes the migration.
+    await tester.tap(find.text(testL10n.sendUpgradeOldFunds));
+    await tester.pumpAndSettle();
+    expect(find.text('upgrade'), findsOneWidget);
+    tester.element(find.text('upgrade')).pop();
+    await tester.pumpAndSettle();
+    expect(_fieldText(tester, 'send_address_field'), _shieldedAddress);
+    expect(_fieldText(tester, 'send_amount_field'), '1');
 
     // What the new keys hold can still be sent.
     await tester.enterText(_editableIn('send_amount_field'), '0.01');
@@ -2176,6 +2194,73 @@ void main() {
     expect(rustApi.proposeSendCalls, 0);
   });
 
+  for (final donation in [false, true]) {
+    testWidgets(
+      'proposal signer limit follows privacy changes (donation=$donation)',
+      (tester) async {
+        await _setDesktopViewport(tester);
+        rustApi.proposalError = ApiWalletError(
+          code: ApiWalletErrorCode.quantumSafeSignerLimit,
+          message: 'Your Keystone can sign up to 8 coins in one payment.',
+          signerLimit: ApiSignerLimit(
+            device: 'Keystone',
+            coins: 8,
+            needed: 9,
+            sendableZatoshi: BigInt.from(79578000),
+          ),
+        );
+        await tester.pumpWidget(
+          _sendHarness(
+            spendableBalance: BigInt.from(100000000),
+            privacyModeEnabled: true,
+            donation: donation,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final privacy = ProviderScope.containerOf(
+          tester.element(find.byType(donation ? DonationScreen : SendScreen)),
+        ).read(privacyModeProvider.notifier);
+        await privacy.set(false);
+        if (donation) {
+          await tester.enterText(
+            find.byKey(const ValueKey('donation_amount_field')),
+            '0.9',
+          );
+          await tester.pump(const Duration(milliseconds: 301));
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey('donation_continue_button')),
+          );
+        } else {
+          await tester.enterText(
+            _editableIn('send_address_field'),
+            _shieldedAddress,
+          );
+          await tester.pumpAndSettle();
+          await tester.enterText(_editableIn('send_amount_field'), '0.9');
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('send_review_button')));
+        }
+        await tester.pumpAndSettle();
+
+        final raw = find.textContaining('0.79578');
+        final spoken = find.bySemanticsLabel(RegExp(r'0\.79578'));
+        expect(raw, findsOneWidget);
+        expect(spoken, findsWidgets);
+        await privacy.set(true);
+        await tester.pump();
+        expect(raw, findsNothing);
+        expect(spoken, findsNothing);
+        expect(find.textContaining('•••••• ZEC now.'), findsOneWidget);
+        await privacy.set(false);
+        await tester.pump();
+        expect(raw, findsOneWidget);
+        expect(spoken, findsWidgets);
+        expect(rustApi.proposeSendCalls, 1);
+      },
+    );
+  }
+
   testWidgets('a hardware wallet limit masks what fits while hidden', (
     tester,
   ) async {
@@ -2662,10 +2747,18 @@ Widget _sendHarness({
   SpendableWait? spendableWait,
   NotifierProvider<_SpendableWaitSource, SpendableWait?>? spendableWaitSource,
   bool privacyModeEnabled = false,
+  bool donation = false,
+  PoolMigrationOffer? keySwitch,
 }) {
   final router = GoRouter(
-    initialLocation: '/send',
+    initialLocation: donation ? '/donation' : '/send',
     routes: [
+      if (donation)
+        GoRoute(
+          path: '/donation',
+          builder: (_, _) =>
+              DonationScreen(loadWalletDbPath: () async => '/tmp/test.db'),
+        ),
       GoRoute(
         path: '/send',
         builder: (_, _) => SendScreen(prefill: prefill),
@@ -2680,12 +2773,20 @@ Widget _sendHarness({
           return const SizedBox.shrink();
         },
       ),
+      GoRoute(
+        path: PoolCrossing.ironwoodToNewKeys.introRoute,
+        builder: (_, _) => const Text('upgrade'),
+      ),
     ],
   );
 
   return ProviderScope(
     overrides: [
       appBootstrapProvider.overrideWithValue(bootstrap ?? _bootstrap),
+      poolMigrationOfferProvider.overrideWith(
+        (ref, crossing) =>
+            crossing == PoolCrossing.ironwoodToNewKeys ? keySwitch : null,
+      ),
       if (bonsaiHardware) bonsaiHardwareEnabledProvider.overrideWithValue(true),
       if (postQuantumActive != null)
         postQuantumActiveProvider.overrideWithValue(postQuantumActive),

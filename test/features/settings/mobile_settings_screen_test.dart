@@ -3,6 +3,8 @@ library;
 
 import 'dart:async';
 
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
+import 'package:zcash_wallet/src/features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 
 import 'package:flutter/foundation.dart'
@@ -56,6 +58,7 @@ import '../../fakes/fake_app_language_notifier.dart';
 import 'package:zcash_wallet/l10n/app_localizations.dart';
 
 import '../../support/test_l10n.dart';
+import 'orchard_settings_flow.dart';
 import 'pir_endpoint_flow.dart';
 
 final _en = lookupAppLocalizations(const Locale('en'));
@@ -309,6 +312,7 @@ class _Feedback extends EnhancePirTransitionNotifier {
 }
 
 Widget _routedApp({
+  Locale locale = const Locale('en'),
   PaymentLinkCardsLoader? cardsLoader,
   List<Override> extraOverrides = const [],
 }) {
@@ -347,6 +351,12 @@ Widget _routedApp({
           ),
         ],
       ),
+      GoRoute(
+        path: PoolCrossing.orchardToIronwood.reviewRoute,
+        builder: (_, _) => const MobilePoolMigrationReviewScreen(
+          crossing: PoolCrossing.orchardToIronwood,
+        ),
+      ),
       GoRoute(path: '/voting', builder: (_, _) => const Text('voting route')),
       GoRoute(
         path: '/accounts',
@@ -376,6 +386,8 @@ Widget _routedApp({
       ),
     ],
     child: MaterialApp.router(
+      locale: locale,
+      supportedLocales: [locale],
       localizationsDelegates: appLocalizationsDelegates,
       routerConfig: router,
       builder: (context, child) =>
@@ -402,6 +414,11 @@ class _FakeNetworkPrivacyNotifier extends NetworkPrivacyNotifier {
 }
 
 void main() {
+  runOrchardSettingsTests(
+    (overrides, locale) =>
+        _routedApp(extraOverrides: overrides, locale: locale),
+    const Size(393, 852),
+  );
   runPirEndpointTests((overrides) => _routedApp(extraOverrides: overrides));
   testWidgets(
     'hide on unlock toggles independently of current balance visibility',
@@ -1029,7 +1046,7 @@ void main() {
     expect(tester.getBottomLeft(start).dy, lessThanOrEqualTo(844));
   });
 
-  testWidgets('Vault shows the swap privacy switch and ongoing check', (
+  testWidgets('Vault keeps history checks but cannot enable one-time swaps', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -1055,17 +1072,24 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    final toggle = find.byKey(
-      const ValueKey('mobile_settings_near_swap_privacy_toggle'),
+    await tester.scrollUntilVisible(
+      find.byKey(
+        const ValueKey('mobile_settings_near_swap_privacy_description'),
+      ),
+      200,
     );
-    await tester.scrollUntilVisible(toggle, 200);
-    expect(toggle, findsOneWidget);
-    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('mobile_settings_near_swap_privacy_toggle')),
+      findsNothing,
+    );
+    expect(find.text(testL10n.settingsNearSwapPrivacyHardware), findsOneWidget);
+    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsNothing);
     expect(
       find.text(testL10n.settingsNearSwapPrivacyCheckingPastSwaps),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(find.text(testL10n.settingsNearSwapPrivacyHardware), findsNothing);
+    await _openNearSwapPrivacyInfo(tester);
+    expect(_historyCheck, findsOneWidget);
   });
 
   for (final (name, accountState) in [

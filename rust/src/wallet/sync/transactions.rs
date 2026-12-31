@@ -141,7 +141,8 @@ pub(crate) struct WalletBalance {
     pub sapling_pending: u64,
     pub orchard_pending: u64,
     pub ironwood_pending: u64,
-    /// What an ordinary send can spend.
+    /// What an ordinary send can spend. From NU9 on that is the larger of the funds at new
+    /// addresses and the Ironwood funds at old ones, which one transaction can't combine.
     pub spendable: u64,
     /// The funds at old addresses that a key switch moves, from NU9 on. Part of `orchard`
     /// and `ironwood`.
@@ -151,7 +152,8 @@ pub(crate) struct WalletBalance {
     pub uneconomic_value: u64,
 }
 
-/// What a key switch can move now, and what it can once that is confirmed.
+/// The Ironwood funds at the account's old addresses from NU9 on, which a key switch can move
+/// now, or once they are confirmed. All of its Orchard funds are at old addresses too.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct OldKeysBalance {
     pub spendable: u64,
@@ -494,11 +496,15 @@ fn read_wallet_balances_with_pending(
                         [target_id.expose_uuid()],
                         |row| row.get(0),
                     )?;
-                    let old = orchard.plus(old_ironwood);
-                    balance.spendable = new_ironwood.spendable;
+                    // A key switch can pay someone from old Ironwood notes.
+                    let account = db.get_account(*target_id)?;
+                    let pays_from_old =
+                        account.is_some_and(|a| super::key_switch::approves_key_switches(&a));
+                    let old_spendable = pays_from_old.then_some(old_ironwood.spendable);
+                    balance.spendable = new_ironwood.spendable.max(old_spendable.unwrap_or(0));
                     balance.old_keys = Some(OldKeysBalance {
-                        spendable: old.spendable,
-                        pending: old.change + old.pending,
+                        spendable: old_ironwood.spendable,
+                        pending: old_ironwood.change + old_ironwood.pending,
                         switched,
                     });
                 }
@@ -786,6 +792,7 @@ pub fn set_transaction_status(
 #[cfg_attr(test, derive(Debug))]
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct TransactionInfo {
+    pub hybrid_encryption: Option<bool>,
     pub txid_hex: String,
     pub mined_height: u64,
     pub expired_unmined: bool,
@@ -798,6 +805,8 @@ pub(crate) struct TransactionInfo {
     pub block_time: u64,
     pub is_transparent: bool,
     pub tx_kind: String,
+    /// Number of spent notes for a fully classified same-pool consolidation only.
+    pub consolidation_input_count: Option<u32>,
     pub display_amount: u64,
     pub display_pool: String,
     pub activity_pool: Option<String>,
@@ -841,6 +850,7 @@ pub(crate) enum TransactionFeeState {
 }
 
 pub(crate) struct TransactionDetail {
+    pub hybrid_encryption: Option<bool>,
     pub txid_hex: String,
     pub tx_kind: String,
     pub primary_address: Option<String>,
@@ -1187,6 +1197,7 @@ impl HistoryCompleteness {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct TxOutput {
+    hybrid_received: Option<bool>,
     txid: Vec<u8>,
     output_pool: i64,
     output_index: i64,
@@ -1203,6 +1214,27 @@ struct TxOutput {
 }
 
 impl TxOutput {
+    fn delivery(&self, kind: &str) -> Option<bool> {
+        match kind {
+            "sent" if self.output_pool == IRONWOOD_POOL => self
+                .detail_address(kind)
+                .as_deref()
+                .map(super::hybrid_delivery::recipient),
+            "received" | "receiving" => self.hybrid_received,
+            _ => None,
+        }
+    }
+
+    fn check_received(&mut self, conn: &rusqlite::Connection, account: &[u8]) {
+        if self.output_pool == IRONWOOD_POOL
+            && self.to_account_uuid.as_deref() == Some(account)
+            && self.to_key_scope != Some(1)
+        {
+            self.hybrid_received =
+                super::hybrid_delivery::received(conn, account, &self.txid, self.output_index);
+        }
+    }
+
     fn detail_address(&self, tx_kind: &str) -> Option<String> {
         if matches!(tx_kind, "migration" | "consolidation") {
             // An internal receiver is not a counterparty address.
@@ -1585,6 +1617,16 @@ fn assemble_history(
         };
 
         let mut rows = classify_history_tx(base, &summary, extra_sent_fee);
+        if let Some(outputs) = outputs_by_txid.get(&base.txid) {
+            for row in &mut rows {
+                if let [key] = row.outputs.as_slice() {
+                    row.info.hybrid_encryption = outputs
+                        .iter()
+                        .find(|output| output.key() == *key)
+                        .and_then(|output| output.delivery(&row.info.tx_kind));
+                }
+            }
+        }
         // A payment linked by its spend may have no visible sent output to
         // carry the hidden funding step's fee, so its row takes it here.
         if base.funding_link.is_some() {
@@ -1974,6 +2016,11 @@ fn read_transaction_detail(
     let (display, attribution) = receipt(&mut base)?.unzip();
     let display = display.flatten();
     let mut outputs = read_outputs_for_tx(read_tx, &uuid_bytes, &txid)?;
+    if matches!(tx_kind, "received" | "receiving") {
+        for output in &mut outputs {
+            output.check_received(read_tx, &uuid_bytes);
+        }
+    }
     outputs.sort_by(|a, b| {
         a.output_index
             .cmp(&b.output_index)
@@ -2005,6 +2052,10 @@ fn read_transaction_detail(
     } else {
         None
     };
+    let hybrid_encryption = match visible_outputs.as_slice() {
+        [output] => output.delivery(tx_kind),
+        _ => None,
+    };
     let outputs = visible_outputs
         .into_iter()
         .map(|output| TransactionDetailOutput {
@@ -2017,6 +2068,7 @@ fn read_transaction_detail(
         .collect();
 
     let mut detail = TransactionDetail {
+        hybrid_encryption,
         txid_hex: hex::encode(&base.txid),
         tx_kind: tx_kind.to_string(),
         primary_address,
@@ -2454,6 +2506,7 @@ fn read_history_outputs<'a>(
     let rows = stmt
         .query_map(rusqlite::params![account_uuid, txid_array], |row| {
             Ok(TxOutput {
+                hybrid_received: None,
                 txid: row.get(0)?,
                 output_pool: row.get(1)?,
                 output_index: row.get(2)?,
@@ -2473,7 +2526,8 @@ fn read_history_outputs<'a>(
 
     let mut outputs = HashMap::<Vec<u8>, Vec<TxOutput>>::new();
     for row in rows {
-        let output = row.map_err(|e| format!("Row error: {e}"))?;
+        let mut output = row.map_err(|e| format!("Row error: {e}"))?;
+        output.check_received(conn, account_uuid);
         outputs.entry(output.txid.clone()).or_default().push(output);
     }
     Ok(outputs)
@@ -2542,6 +2596,7 @@ fn read_outputs_for_tx(
     let rows = stmt
         .query_map(rusqlite::params![account_uuid, txid], |row| {
             Ok(TxOutput {
+                hybrid_received: None,
                 txid: row.get(0)?,
                 output_pool: row.get(1)?,
                 output_index: row.get(2)?,
@@ -2966,7 +3021,12 @@ fn classify_history_tx(
     if summary.consolidation.amount > 0 {
         let batch = &summary.consolidation;
         let mut row = build_classified_tx(
-            base, "consolidation", batch.amount, batch.display_pool(), false, 1,
+            base,
+            "consolidation",
+            batch.amount,
+            batch.display_pool(),
+            false,
+            1,
         );
         row.info.activity_pool = Some(batch.activity_pool().to_string());
         row.outputs = batch.outputs.clone();
@@ -3185,6 +3245,7 @@ fn build_classified_tx_with_fee(
     ClassifiedTx {
         outputs: Vec::new(),
         info: TransactionInfo {
+            hybrid_encryption: None,
             txid_hex: hex::encode(&base.txid),
             mined_height: base.mined_height.unwrap_or(0) as u64,
             expired_unmined: base.expired_unmined,
@@ -3194,6 +3255,8 @@ fn build_classified_tx_with_fee(
             block_time: base.block_time,
             is_transparent,
             tx_kind: tx_kind.to_string(),
+            consolidation_input_count: (tx_kind == "consolidation")
+                .then_some(base.spent_note_count),
             display_amount,
             display_pool: display_pool.to_string(),
             activity_pool: None,
@@ -3219,12 +3282,12 @@ impl TxBase {
     }
 
     /// The pool the account's funds left if this turns out to be a move into
-    /// Ironwood, or `old_keys` for a move to the account's new keys.
+    /// Ironwood, or `old_keys` for a move within Ironwood to the account's new keys.
     fn migration_source_pool(&self) -> Option<&'static str> {
-        if self.is_key_switch {
-            Some("old_keys")
-        } else if self.spent_orchard_note {
+        if self.spent_orchard_note {
             Some("orchard")
+        } else if self.is_key_switch {
+            Some("old_keys")
         } else if self.spent_sapling_note {
             Some("sapling")
         } else {
@@ -3524,7 +3587,10 @@ pub(crate) fn get_resubmittable_txs_excluding(
     }
     let candidate_metadata = {
         let mut stmt = conn
-            .prepare(&resubmission_candidate_sql(&conn, "v.txid, v.expiry_height")?)
+            .prepare(&resubmission_candidate_sql(
+                &conn,
+                "v.txid, v.expiry_height",
+            )?)
             .map_err(|e| format!("SQL error: {e}"))?;
         let rows = stmt
             .query_map([current_height], |row| {
@@ -3900,6 +3966,7 @@ mod tests {
         base.total_received = base.total_spent - 20_000;
         base.history.internal_pool = Some(ORCHARD_POOL);
         let mut change = TxOutput {
+            hybrid_received: None,
             txid: base.txid.clone(),
             output_pool: ORCHARD_POOL,
             output_index: 0,
@@ -3924,6 +3991,7 @@ mod tests {
             let rows = classify_history_tx(&base, &summary, Fee::NotApplicable);
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].info.tx_kind, "consolidation");
+            assert_eq!(rows[0].info.consolidation_input_count, Some(2));
             assert_eq!(rows[0].info.display_amount, change.value);
             assert_eq!(rows[0].info.expired_unmined, expired);
         }
@@ -4474,6 +4542,7 @@ mod tests {
         let ua = "u1qexampleunifiedaddressexampleunifiedaddress".to_string();
 
         let transparent_received = TxOutput {
+            hybrid_received: None,
             txid: vec![0u8; 32],
             output_pool: 0,
             output_index: 0,
@@ -4499,6 +4568,7 @@ mod tests {
 
         // Shielded receives (pool 2) still surface their stored address.
         let shielded_received = TxOutput {
+            hybrid_received: None,
             txid: vec![0u8; 32],
             output_pool: 2,
             output_index: 0,
@@ -5798,6 +5868,7 @@ mod tests {
         let rows = stmt
             .query_map(rusqlite::params![account_uuid], |row| {
                 Ok(TxOutput {
+                    hybrid_received: None,
                     txid: row.get(0)?,
                     output_pool: row.get(1)?,
                     output_index: row.get(2)?,

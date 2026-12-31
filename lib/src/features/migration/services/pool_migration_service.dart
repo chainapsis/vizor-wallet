@@ -85,7 +85,6 @@ class PoolMigrationService {
     rust_pool.PoolMigrationBatch batch,
   ) async {
     final sendFlowId = newSendFlowId();
-    final sync = _ref.read(syncProvider).value ?? SyncState();
     final proposal = await _ref
         .read(syncProvider.notifier)
         .runWithAuthoritativeSpendable(
@@ -109,9 +108,7 @@ class PoolMigrationService {
       addressType: 'unified',
       amountZatoshi: batch.inputZatoshi - batch.feeZatoshi,
       feeZatoshi: batch.feeZatoshi,
-      needsSaplingParams: plan.crossing.needsSaplingParams(
-        sync.scopedToAccount(plan.accountUuid),
-      ),
+      needsSaplingParams: proposal.needsSaplingParams,
       flowKind: SendFlowKind.poolMigration,
     );
   }

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/formatting/zec_amount.dart';
+import '../../../core/l10n/l10n.dart';
 import '../../../core/privacy/privacy_mask.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../providers/privacy_mode_provider.dart';
@@ -15,10 +16,26 @@ String poolMigrationAmountText(WidgetRef ref, BigInt zatoshi) =>
       privacyModeEnabled: ref.watch(privacyModeProvider),
     );
 
-/// [PoolCrossing.endsInVault] as of the last sync. Call from build.
-bool watchEndsInVault(WidgetRef ref, PoolCrossing crossing) => ref.watch(
-  syncProvider.select(
-    (sync) => crossing.endsInVault(sync.value ?? SyncState()),
+/// [PoolCrossing.funds] as of the last sync. Call from build.
+PoolCrossingFunds watchPoolCrossingFunds(
+  WidgetRef ref,
+  PoolCrossing crossing,
+) => ref.watch(
+  syncProvider.select((sync) => crossing.funds(sync.value ?? SyncState())),
+);
+
+/// What [crossing]'s introduction says about moving [amount], as of the last
+/// sync. Call from build.
+({String title, String tagline, String body}) watchPoolCrossingIntroduction(
+  WidgetRef ref,
+  AppLocalizations l10n,
+  PoolCrossing crossing,
+  String amount,
+) => watchPoolCrossingFunds(ref, crossing).introduction(
+  l10n,
+  amount,
+  switched: ref.watch(
+    syncProvider.select((sync) => sync.value?.oldKeys?.switched ?? false),
   ),
 );
 

@@ -12824,7 +12824,6 @@ void main() {
     required _FakeSwapPersistenceStore sessionStore,
     required _FakeSwapProvider swapProvider,
     required VaultSigner signer,
-    ReserveSwapAddress? reserveSwapAddress,
   }) async {
     await _setDesktopViewport(tester);
     final router = GoRouter(
@@ -12836,10 +12835,8 @@ void main() {
         router,
         bootstrap: _vaultHardwareBootstrap,
         swapProvider: swapProvider,
-        reserveSwapAddress: reserveSwapAddress,
-        nearSwapPrivacy: reserveSwapAddress == null
-            ? null
-            : _OnNearSwapPrivacyNotifier.new,
+        useProductionStaging: true,
+        nearSwapPrivacy: _OnNearSwapPrivacyNotifier.new,
         ironwoodBalance: BigInt.from(100000000),
         depositSender: _FakeSwapDepositSender(),
         sessionStore: sessionStore,
@@ -12859,10 +12856,12 @@ void main() {
       '0x52908400098527886e0f7030069857d2e4169ee7',
     );
     await tester.pumpAndSettle();
+    expect(find.text('One-time address'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('swap_review_button')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('swap_start_button')));
     await tester.pumpAndSettle();
+    expect(find.text('One-time address'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('swap_start_button')));
     for (var i = 0; i < 30 && !service.settled; i++) {
       await tester.runAsync(
@@ -12884,8 +12883,6 @@ void main() {
       service: service,
       sessionStore: sessionStore,
       swapProvider: swapProvider,
-      reserveSwapAddress: ({required accountUuid, required direction}) async =>
-          SwapZecStagingAddress(address: 'u1refund', refundIndex: BigInt.one),
       signer:
           (ref, {required accountUuid, required open, valid, guidance}) async {
             savedWhenSigning = [...sessionStore.savedIntents];
@@ -12897,7 +12894,15 @@ void main() {
     // The intent is a recovery checkpoint before the QR round starts.
     expect(savedWhenSigning, hasLength(1));
     expect(savedWhenSigning!.single.id, 't1live-deposit');
-    expect(savedWhenSigning!.single.swapRefundIndex, BigInt.one);
+    expect(
+      swapProvider.requests.first.refundAddress,
+      'u1actualshieldedrecipient',
+    );
+    expect(savedWhenSigning!.single.swapRefundIndex, isNull);
+    expect(savedWhenSigning!.single.privateAddress, isFalse);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Swap in progress...'), findsOneWidget);
+    expect(find.text('One-time address'), findsNothing);
     expect(savedWhenSigning!.single.depositTxHash, isNull);
     expect(
       savedWhenSigning!.single.nextAction,
@@ -14666,6 +14671,7 @@ Widget _routerHarness(
   Duration? statusPollInterval,
   Duration? priceRefreshInterval,
   ReserveOrchardAddress? loadShieldedAddress,
+  bool useProductionStaging = false,
   ReserveSwapAddress? reserveSwapAddress,
   ReceiveReservationStore? reservationStore,
   bool seedSwapActivityFixtures = true,
@@ -14733,25 +14739,26 @@ Widget _routerHarness(
       receiveAddressServiceProvider.overrideWith(
         _FakeReceiveAddressService.new,
       ),
-      swapZecStagingAddressServiceProvider.overrideWith(
-        (ref) => SwapZecStagingAddressService(
-          reserveSwapAddress: reserveSwapAddress,
-          reserveFreshOrchardAddress:
-              loadShieldedAddress ??
-              ({required accountUuid}) {
-                final receiveAddressService = ref.read(
-                  receiveAddressServiceProvider,
-                );
-                return receiveAddressService.reserveOrchardAddress(
-                  accountUuid: accountUuid,
-                );
-              },
-          reservations: SwapReceiveReservationService(
-            store: (_) async =>
-                reservationStore ?? _FakeReceiveReservationStore(),
+      if (!useProductionStaging)
+        swapZecStagingAddressServiceProvider.overrideWith(
+          (ref) => SwapZecStagingAddressService(
+            reserveSwapAddress: reserveSwapAddress,
+            reserveFreshOrchardAddress:
+                loadShieldedAddress ??
+                ({required accountUuid}) {
+                  final receiveAddressService = ref.read(
+                    receiveAddressServiceProvider,
+                  );
+                  return receiveAddressService.reserveOrchardAddress(
+                    accountUuid: accountUuid,
+                  );
+                },
+            reservations: SwapReceiveReservationService(
+              store: (_) async =>
+                  reservationStore ?? _FakeReceiveReservationStore(),
+            ),
           ),
         ),
-      ),
       swapIntentProvider.overrideWithValue(swapProvider ?? _FakeSwapProvider()),
       swapDepositSenderProvider.overrideWithValue(
         depositSender ?? _FakeSwapDepositSender(),

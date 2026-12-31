@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::wallet::sync::pool_migration::{
-    get_pool_migration_plan, propose_pool_migration_batch, PoolCrossing,
+    one_step::{get_pool_migration_plan, propose_pool_migration_batch},
+    PoolCrossing,
 };
 use zcash_client_backend::{
     fees::StandardFeeRule,

@@ -8,7 +8,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
-import 'package:zcash_wallet/src/features/keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import 'package:zcash_wallet/src/features/keystone/widgets/keystone_new_keys.dart';
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
@@ -19,6 +19,7 @@ import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
 import '../../fakes/fake_sync_notifier.dart';
+import '../../support/test_l10n.dart';
 
 const _crossing = PoolCrossing.saplingToIronwood;
 const _software = 'software';
@@ -31,7 +32,7 @@ void main() {
   late _Service service;
   late FakeSyncNotifier sync;
   late ProviderContainer container;
-  List<int>? keysRequest;
+  var keysMissing = false;
 
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
@@ -56,9 +57,7 @@ void main() {
         accountProvider.overrideWith(_Accounts.new),
         syncProvider.overrideWith(() => sync = FakeSyncNotifier(state)),
         poolMigrationServiceProvider.overrideWithValue(service),
-        keystoneNewKeysRequestProvider.overrideWith(
-          (_, _) async => keysRequest,
-        ),
+        keystoneNewKeysLookupProvider.overrideWith((_, _) async => keysMissing),
         poolPauseProvider.overrideWith2(
           (crossing) => PoolPauseNotifier(
             crossing,
@@ -146,6 +145,50 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(offer()?.plan?.accountUuid, _other);
   });
+
+  test('a payment takes Orchard funds only when it needs them', () {
+    final sync = SyncState(
+      accountUuid: _software,
+      ironwoodBalance: BigInt.from(500),
+      orchardBalance: BigInt.from(200),
+      oldKeys: rust_sync.OldKeysBalance(
+        spendable: BigInt.from(300),
+        pending: BigInt.zero,
+        switched: true,
+      ),
+    );
+    PoolCrossing before(int amount, SyncState sync) =>
+        PoolCrossing.keySwitchBefore(BigInt.from(amount), sync);
+
+    expect(before(400, sync), PoolCrossing.ironwoodToNewKeys);
+    expect(before(600, sync), PoolCrossing.orchardToNewKeys);
+    // Without old Ironwood funds only the Orchard ones are left to move.
+    expect(
+      before(
+        400,
+        sync.copyWith(
+          oldKeys: rust_sync.OldKeysBalance(
+            spendable: BigInt.zero,
+            pending: BigInt.zero,
+            switched: true,
+          ),
+        ),
+      ),
+      PoolCrossing.orchardToNewKeys,
+    );
+  });
+
+  test(
+    'an account that uses its new keys is not told that paying upgrades',
+    () {
+      String tagline({required bool switched}) => PoolCrossingFunds.ironwood
+          .introduction(testL10n, '1 ZEC', switched: switched)
+          .tagline;
+
+      expect(tagline(switched: false), contains('your next payment'));
+      expect(tagline(switched: true), isNot(contains('payment')));
+    },
+  );
 
   test('offers what a synced account can move', () async {
     await launch(_state(spendable: 300));
@@ -344,9 +387,9 @@ void main() {
     });
   });
 
-  test('asks a Keystone for its new keys once there are any', () async {
+  test('scans a Keystone for its new keys once there are any', () async {
     await launch(_state(account: _keystone), account: _keystone);
-    keysRequest = [1];
+    keysMissing = true;
     bool missing() => container.read(keystoneNewKeysMissingProvider);
     container.listen(keystoneNewKeysMissingProvider, (_, _) {});
     await settle();
@@ -365,21 +408,10 @@ void main() {
     await settle();
     expect(missing(), isTrue);
 
-    keysRequest = null;
-    container.invalidate(keystoneNewKeysRequestProvider(_keystone));
+    keysMissing = false;
+    container.invalidate(keystoneNewKeysLookupProvider(_keystone));
     await settle();
     expect(missing(), isFalse);
-  });
-
-  test('takes the Sapling parameters only before NU9', () {
-    const crossing = PoolCrossing.saplingToIronwood;
-    final oldKeys = rust_sync.OldKeysBalance(
-      spendable: BigInt.zero,
-      pending: BigInt.zero,
-      switched: false,
-    );
-    expect(crossing.needsSaplingParams(_state()), isTrue);
-    expect(crossing.needsSaplingParams(_state(oldKeys: oldKeys)), isFalse);
   });
 
   test('knows which signers can make each move', () {
@@ -389,6 +421,7 @@ void main() {
     };
     const vault = HardwareSignerKind.vault;
     const keystone = HardwareSignerKind.keystone;
+    const ledger = HardwareSignerKind.ledger;
     final nu9 = _state(
       oldKeys: rust_sync.OldKeysBalance(
         spendable: BigInt.one,
@@ -396,9 +429,42 @@ void main() {
         switched: false,
       ),
     );
+    expect(movers(PoolCrossing.orchardToIronwood, _state()), {
+      null,
+      keystone,
+      ledger,
+      vault,
+    });
     expect(movers(PoolCrossing.saplingToIronwood, _state()), {null, vault});
     expect(movers(PoolCrossing.saplingToIronwood, nu9), {null});
-    expect(movers(PoolCrossing.oldKeysToNewKeys, nu9), {null, keystone});
+    expect(movers(PoolCrossing.orchardToNewKeys, nu9), {null, keystone});
+    expect(movers(PoolCrossing.ironwoodToNewKeys, nu9), {null, keystone});
+  });
+
+  test('moves the Orchard and the Ironwood funds of old keys apart', () {
+    List<String> offered({int orchard = 0, int ironwood = 0, bool nu9 = true}) {
+      final sync = _state(
+        oldKeys: nu9
+            ? rust_sync.OldKeysBalance(
+                spendable: BigInt.from(ironwood),
+                pending: BigInt.zero,
+                switched: false,
+              )
+            : null,
+      ).copyWith(orchardPendingBalance: BigInt.from(orchard));
+      return [
+        for (final crossing in PoolCrossing.introduced)
+          if (crossing.holdsFundsIn(sync))
+            crossing.funds(sync).offer(testL10n, '2 ZEC'),
+      ];
+    }
+
+    const orchard = 'Migrate 2 ZEC from Orchard';
+    const ironwood = 'Upgrade 2 ZEC in Ironwood';
+    expect(offered(orchard: 2, ironwood: 2), [orchard, ironwood]);
+    expect(offered(orchard: 2), [orchard]);
+    expect(offered(ironwood: 2), [ironwood]);
+    expect(offered(orchard: 2, nu9: false), isEmpty);
   });
 
   test('offers a Vault move without the unsupported device warning', () async {

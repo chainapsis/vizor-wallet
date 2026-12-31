@@ -348,7 +348,8 @@ Future<bool> isSoftwareWalletLinkAccountImported({
   zip32AccountIndex: zip32AccountIndex,
 );
 
-/// Import a hardware wallet account using a UFVK (no mnemonic/seed needed).
+/// Import a hardware wallet account using a UFVK (no mnemonic/seed needed). A Keystone's
+/// connect code can also have the account's `keystone_new_keys`.
 Future<AccountCreationResult> importHardwareAccount({
   required String dbPath,
   required String network,
@@ -359,6 +360,7 @@ Future<AccountCreationResult> importHardwareAccount({
   BigInt? birthdayHeight,
   required String hardwareSignerKind,
   String? hardwareReceiveKey,
+  Uint8List? keystoneNewKeys,
 }) => RustLib.instance.api.crateApiWalletImportHardwareAccount(
   dbPath: dbPath,
   network: network,
@@ -369,6 +371,7 @@ Future<AccountCreationResult> importHardwareAccount({
   birthdayHeight: birthdayHeight,
   hardwareSignerKind: hardwareSignerKind,
   hardwareReceiveKey: hardwareReceiveKey,
+  keystoneNewKeys: keystoneNewKeys,
 );
 
 /// Backfill stored hardware accounts that predate authoritative Rust signer
@@ -416,6 +419,17 @@ Future<void> deleteAccount({
 /// Drop process-local wallet summary data after the wallet DB is deleted.
 Future<void> evictWalletSummaryCache({required String dbPath}) =>
     RustLib.instance.api.crateApiWalletEvictWalletSummaryCache(dbPath: dbPath);
+
+/// Optional shielded hybrid address for a specific NU9 devnet account.
+Future<String?> getHybridReceiveAddress({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+}) => RustLib.instance.api.crateApiWalletGetHybridReceiveAddress(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+);
 
 /// Current and legacy receive representations owned by a local account.
 Future<List<String>> getReceiveAddressAliases({

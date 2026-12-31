@@ -37,7 +37,9 @@ class MobilePoolMigrationIntroScreen extends ConsumerWidget {
                   ),
                   child: plan == null
                       ? Text(
-                          l10n.poolMigrationNothing(crossing.from(l10n)),
+                          l10n.poolMigrationNothing(
+                            watchPoolCrossingFunds(ref, crossing).from(l10n),
+                          ),
                           textAlign: TextAlign.center,
                           style: AppTypography.bodyMedium.copyWith(
                             color: colors.text.primary,
@@ -79,10 +81,11 @@ class MobilePoolMigrationIntroScreen extends ConsumerWidget {
   ) {
     final colors = context.colors;
     final amount = poolMigrationAmountText(ref, plan.inputZatoshi);
-    final text = crossing.introduction(
+    final text = watchPoolCrossingIntroduction(
+      ref,
       context.l10n,
+      crossing,
       amount,
-      vault: watchEndsInVault(ref, crossing),
     );
     return Column(
       children: [
@@ -121,7 +124,7 @@ class MobilePoolMigrationIntroScreen extends ConsumerWidget {
 class MobilePoolMigrationReviewScreen extends ConsumerStatefulWidget {
   const MobilePoolMigrationReviewScreen({
     required this.crossing,
-    this.broadcast = broadcastPoolMigration,
+    this.broadcast = runSendBroadcast,
     super.key,
   });
 
@@ -154,25 +157,42 @@ class _MobilePoolMigrationReviewScreenState
   }
 
   @override
+  Future<Object?> signOnDevice(
+    HardwareSignerKind signer,
+    SendReviewArgs args,
+  ) => context.push<Object?>(switch (signer) {
+    HardwareSignerKind.keystone => '/send/keystone-sign',
+    HardwareSignerKind.ledger => '/send/ledger-sign',
+    HardwareSignerKind.vault || HardwareSignerKind.unavailable =>
+      throw StateError('No signing page for this account'),
+  }, extra: args);
+
+  @override
   void runEnded() {
     // The sent page plays its own, with its effect.
-    if (phase != PoolMigrationPhase.sent &&
-        phase != PoolMigrationPhase.review) {
-      unawaited(AppHaptics.sendFailure());
-    }
+    if (phase != PoolMigrationPhase.sent) unawaited(AppHaptics.sendFailure());
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final review = watchReview(l10n);
-    void goHome() => context.go('/home');
+    void close() => closePoolMigration(context);
     final sent = phase == PoolMigrationPhase.sent;
     final leave = moving
         ? null
-        : sent || stuck
-        ? goHome
-        : () => _backToStep(context, crossing.introRoute);
+        : sent
+        ? close
+        : stuck
+        ? () => context.go('/home')
+        : review.immediateOnly
+        ? () => OrchardSettingsEntry.back(context)
+        : () => _backToStep(
+            context,
+            crossing.hasPrivateWay
+                ? crossing.optionsRoute
+                : crossing.introRoute,
+          );
     return _MobileIronwoodMigrationBackScope(
       onFallback: leave,
       pops: !sent && !stuck,
@@ -182,7 +202,7 @@ class _MobilePoolMigrationReviewScreenState
                 key: const ValueKey('pool_migration_submitted'),
                 crossing: crossing,
                 amount: review.amount,
-                onDone: goHome,
+                onDone: close,
               )
             : _reviewPage(l10n, review, leave),
       ),
@@ -193,28 +213,48 @@ class _MobilePoolMigrationReviewScreenState
     AppLocalizations l10n,
     PoolMigrationReview review,
     VoidCallback? leave,
-  ) => _MobileImmediateReviewLayout(
-    amount: review.amount,
-    fee: review.fee,
-    completion: review.completion,
-    tradeoff: review.tradeoff,
-    message: review.message,
-    backLabel: stuck ? null : l10n.commonBack,
-    onBack: leave,
-    confirmKey: const ValueKey('pool_migration_confirm'),
-    confirmLabel: switch (review.action) {
-      PoolMigrationAction.wait => l10n.commonCalculatingEllipsis,
-      PoolMigrationAction.reload => l10n.migrationImmediateRetryCalculation,
-      PoolMigrationAction.move =>
-        moving
-            ? '${l10n.commonSending}${review.step}'
-            : l10n.migrationReviewStart,
-      PoolMigrationAction.leave => l10n.commonReturnHome,
-    },
-    warns: false,
-    busy: moving,
-    onConfirm: review.onAction,
-  );
+  ) {
+    final privateWay = review.privateWay;
+    return _MobileImmediateReviewLayout(
+      amount: review.amount,
+      fee: review.fee,
+      completion: review.completion,
+      signingTime: review.signingTime,
+      tradeoffTitle: review.tradeoffTitle,
+      tradeoff: review.tradeoff,
+      tradeoffNote: switch (privateWay) {
+        PoolMigrationPrivateWay.none =>
+          review.immediateOnly ? l10n.migrationImmediateOptional : null,
+        PoolMigrationPrivateWay.offered =>
+          l10n.migrationMobileFastPrivacyConsiderPrivate,
+        PoolMigrationPrivateWay.unsupported =>
+          l10n.migrationMobileFastPrivacyLedger,
+      },
+      message: review.message,
+      backLabel: stuck
+          ? null
+          : privateWay == PoolMigrationPrivateWay.offered
+          ? l10n.migrationImmediateConsiderOther
+          : l10n.commonBack,
+      onBack: leave,
+      confirmKey: const ValueKey('pool_migration_confirm'),
+      confirmLabel: switch (review.action) {
+        PoolMigrationAction.wait => l10n.commonCalculatingEllipsis,
+        PoolMigrationAction.reload => l10n.migrationImmediateRetryCalculation,
+        PoolMigrationAction.move =>
+          moving
+              ? '${l10n.commonSending}${review.step}'
+              : crossing.hasPrivateWay
+              ? l10n.commonContinueAnyway
+              : l10n.migrationReviewStart,
+        PoolMigrationAction.leave => l10n.commonReturnHome,
+      },
+      warns:
+          crossing.hasPrivateWay && review.action == PoolMigrationAction.move,
+      busy: moving,
+      onConfirm: review.onAction,
+    );
+  }
 }
 
 /// The spinner of the review's button, turning into Send's success effect once
@@ -253,7 +293,8 @@ class _MigrationSentBadgeState extends State<_MigrationSentBadge> {
   );
 }
 
-/// The move is out.
+/// The move is out. A crossing with a scene ends in its picture, another on
+/// the page a payment ends on.
 class _MobilePoolMigrationSentPage extends ConsumerWidget {
   const _MobilePoolMigrationSentPage({
     required this.crossing,
@@ -270,12 +311,26 @@ class _MobilePoolMigrationSentPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final colors = context.colors;
+    final scene = crossing.scene;
+    if (scene == null) {
+      return MobileTransactionProgressScreen(
+        phase: MobileTransactionProgressPhase.succeeded,
+        successBadge: const _MigrationSentBadge(),
+        title: l10n.migrationMobileFastSubmittedTitle,
+        body: l10n.migrationMobileFastSubmittedBody(amount),
+        // The page's back scope decides.
+        canPop: true,
+        primaryActionKey: const ValueKey('pool_migration_done'),
+        primaryActionLabel: l10n.commonDone,
+        onPrimaryAction: onDone,
+      );
+    }
     return Scaffold(
       backgroundColor: colors.background.window,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(child: PoolMigrationArrival(scene: crossing.scene)),
+          Expanded(child: PoolMigrationArrival(scene: scene)),
           SafeArea(
             top: false,
             child: Padding(
@@ -299,11 +354,10 @@ class _MobilePoolMigrationSentPage extends ConsumerWidget {
                   ),
                   const SizedBox(height: AppSpacing.s),
                   Text(
-                    crossing.submitted(
-                      l10n,
-                      amount,
-                      vault: watchEndsInVault(ref, crossing),
-                    ),
+                    watchPoolCrossingFunds(
+                      ref,
+                      crossing,
+                    ).submitted(l10n, amount),
                     textAlign: TextAlign.center,
                     style: AppTypography.bodyMedium.copyWith(
                       color: colors.text.primary,

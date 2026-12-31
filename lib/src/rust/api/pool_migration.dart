@@ -5,8 +5,7 @@
 
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
+import 'sync.dart';
 
 int noteRecoveryGeneration() =>
     RustLib.instance.api.crateApiPoolMigrationNoteRecoveryGeneration();
@@ -42,8 +41,10 @@ Future<void> setIronwoodRecoveryPrompt({
 
 /// The transactions that move the account's spendable balance now, in the
 /// order they are sent. Empty when nothing it holds in the source pool can be
-/// moved. That includes Sapling funds of a hardware account, and a key switch on
-/// a Ledger. `crossing` is "sapling_to_ironwood" or "old_keys_to_new_keys".
+/// moved now: also while a scheduled run holds the pool, and on a hardware
+/// account whose device cannot sign the spend. `crossing` is
+/// "orchard_to_ironwood", "sapling_to_ironwood", "orchard_to_new_keys" or
+/// "ironwood_to_new_keys". The last two are key switches.
 Future<List<PoolMigrationBatch>> getPoolMigrationPlan({
   required String dbPath,
   required String network,
@@ -90,12 +91,16 @@ class PoolMigrationBatch {
   /// Only Orchard spends and post-NU9 Sapling withdrawals require these paths.
   final bool needsNoteRecovery;
 
+  /// How long a Keystone account takes to approve it, or `None` if no Keystone can.
+  final ApiKeystoneSigningTime? keystoneSigningTime;
+
   const PoolMigrationBatch({
     required this.inputZatoshi,
     required this.feeZatoshi,
     required this.noteCount,
     required this.publicZatoshi,
     required this.needsNoteRecovery,
+    this.keystoneSigningTime,
   });
 
   @override
@@ -104,7 +109,8 @@ class PoolMigrationBatch {
       feeZatoshi.hashCode ^
       noteCount.hashCode ^
       publicZatoshi.hashCode ^
-      needsNoteRecovery.hashCode;
+      needsNoteRecovery.hashCode ^
+      keystoneSigningTime.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -115,7 +121,8 @@ class PoolMigrationBatch {
           feeZatoshi == other.feeZatoshi &&
           noteCount == other.noteCount &&
           publicZatoshi == other.publicZatoshi &&
-          needsNoteRecovery == other.needsNoteRecovery;
+          needsNoteRecovery == other.needsNoteRecovery &&
+          keystoneSigningTime == other.keystoneSigningTime;
 }
 
 class PoolMigrationBatchProposal {
@@ -125,12 +132,14 @@ class PoolMigrationBatchProposal {
 
   /// Batches the plan still holds after this one.
   final int remainingBatches;
+  final bool needsSaplingParams;
 
   const PoolMigrationBatchProposal({
     required this.proposalId,
     required this.inputZatoshi,
     required this.feeZatoshi,
     required this.remainingBatches,
+    required this.needsSaplingParams,
   });
 
   @override
@@ -138,7 +147,8 @@ class PoolMigrationBatchProposal {
       proposalId.hashCode ^
       inputZatoshi.hashCode ^
       feeZatoshi.hashCode ^
-      remainingBatches.hashCode;
+      remainingBatches.hashCode ^
+      needsSaplingParams.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -148,5 +158,6 @@ class PoolMigrationBatchProposal {
           proposalId == other.proposalId &&
           inputZatoshi == other.inputZatoshi &&
           feeZatoshi == other.feeZatoshi &&
-          remainingBatches == other.remainingBatches;
+          remainingBatches == other.remainingBatches &&
+          needsSaplingParams == other.needsSaplingParams;
 }

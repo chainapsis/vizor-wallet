@@ -9,16 +9,21 @@ This is a draft. NU9 runs on test networks only, and its formats still change.
 
 ## What the user sees
 
-1. **Home** shows a banner with the amount that needs the switch. The balance
-   is one number over old and new keys.
-2. **The switch** has the screens of the other one-step moves: an
+1. **Home** shows a banner for each pool that still has funds under the old
+   keys, after the one for Sapling: "Migrate 3 ZEC from Orchard" and "Upgrade
+   3 ZEC in Ironwood". Each moves its own pool only. The balance is one number
+   over old and new keys.
+2. **A switch** has the screens of the other one-step moves: an
    introduction, a review with the fee, one button, and a page that says it was
    sent. A Keystone account scans in between, see below.
 3. **Activity** shows one row for it, and the balance drops by the fee.
-4. **Receive** shows a new address once nothing is left at the old ones. The
-   old address keeps working.
-5. **Send** spends the new keys' funds only. An amount that needs funds at the
-   old ones asks the user to migrate those first.
+4. **Receive** shows a new address after the first switch, or once nothing is
+   left at the old ones. The old address keeps working.
+5. **Send** pays from the new keys when they hold enough. Otherwise it pays
+   from old Ironwood funds, and that transaction is a key switch too: the
+   change goes to the new keys, and the review shows that amount. An amount
+   that fits neither, but would fit after an upgrade, asks for the upgrade
+   first. The button opens it, and the payment is still filled in afterwards.
 6. **A late payment to an old address** raises the balance and brings the
    banner back with that amount.
 
@@ -46,10 +51,13 @@ Where the new viewing key comes from:
   is how a second device finds funds that the first one switched. That step
   does not run with Private queries on, and the wallet then learns the key at
   its own first key switch.
-- **A Keystone account** gets it from the device by QR, once, at its first key
-  switch. A restored Keystone account whose funds are at new addresses shows
-  "Share your Keystone's new keys" on Home. Until then its balance leaves those
-  funds out.
+- **A Keystone account** gets it from the code that connects the device. An
+  account that was connected with older firmware gets it from the reply to its
+  first key switch. If neither happened and nothing is left at old addresses,
+  Home shows "Scan Keystone to see full balance", which reads the connect code
+  again. Until then the balance leaves out what the new addresses hold. After
+  it, Home says that it is finding the funds until the blocks since NU9 are
+  scanned.
 - **A Vizor Vault account** gets its switched viewing key from field 25 of the
   account QR, independently of the public Quantum-Safe receiver. Scan a new
   export for an existing account to add the keys in place and rescan blocks
@@ -63,36 +71,49 @@ it did before.
 
 | Transaction | Spends |
 | --- | --- |
-| Key switch | Notes at old addresses: Ironwood, and Orchard from before that pool closed |
-| Send | Notes at new addresses, at most 15. Before NU9, Ironwood notes at old addresses |
+| Orchard move | Up to 20 Orchard notes, all at old addresses |
+| Ironwood upgrade | Up to 20 Ironwood notes at old addresses |
+| Send | Notes at new addresses, at most 15, or up to 20 Ironwood notes at old addresses. Before NU9, only the latter |
 | Sapling move after NU9 | Sapling notes, see [Sapling migration](sapling-migration.md#after-nu9) |
 
-From NU9 on, funds at old addresses count in the balance and not in what the
-account can spend. The banner names them. New keys can pay only addresses with
-an Ironwood receiver, so shielded funds can't go to the vault either. A Gift
-Card holds its funds at an old address, so it can't be redeemed from NU9 on yet.
+One transaction can't spend notes under both keys, so from NU9 on an account can
+send the larger of what its new keys and its old Ironwood notes hold. A send
+never takes Orchard notes, because their total is public. It takes one group of
+ten old notes when those cover the payment, and a second only if they don't.
 
-A key switch takes up to three groups of ten notes, one or two of them Ironwood
-and the rest Orchard. The total of each Orchard group is public, so two groups
-share the Orchard notes evenly. A payment takes up to 15 notes. Both stay under
-the 320,000 bytes that nodes relay. The largest seen on the test network were
-304,676 and 257,018 bytes.
+From NU9 on a send can pay only addresses with an Ironwood receiver, so shielded
+funds can't go to the vault either. A Gift Card holds its funds at an old
+address, so it can't be redeemed from NU9 on yet.
+
+A key switch takes one or two groups of ten notes from one pool. The total of
+each Orchard group is public, so two groups share the notes evenly. A payment
+takes up to 15 notes. Both stay under the 320,000 bytes that nodes relay. The
+largest seen on the test network were 304,676 and 257,018 bytes.
 
 ## A Keystone account
 
-The device signs, and the phone or computer makes the proofs. One dialog runs
-the whole exchange:
+Every transaction takes one request and one scanned reply, a key switch that
+pays someone included. So an account with funds in Orchard and in Ironwood
+approves two key switches, or one and a payment. The request has the notes to
+spend and what each output is: an address with its text, the account's own
+change, or padding. The device fills in its new keys, builds the transaction,
+shows what is sent, what moves to the new keys and the fee, and makes the proof
+that approves it. This takes about three and a half minutes with the scan, which
+the reviews of Send and of a migration say. A payment from new keys only needs
+a signature and takes seconds.
 
-1. If the wallet lacks the account's new keys, it asks for them with one QR
-   code and one scan back.
-2. For each transaction it shows a request, and scans the approval. A reply for
-   another transaction or another account is refused.
-
-Closing the dialog frees the notes and returns to the review.
-
-The transaction is stored before it is sent, as for a software account, and not
-sent first as other Keystone payments are. Sync sends it again if no server
-took it, so an unclear answer cannot lose it.
+- **The reply has the new keys.** The phone rebuilds the transaction with them
+  and checks the proof before it trusts them. A swapped key changes the
+  transaction, so its proof fails.
+- **A phone that has the new keys** also sends the transaction's hash, and the
+  device refuses before the long proof if it built another one.
+- **A reply that doesn't match** changes nothing. The camera stays open and the
+  user can scan again. Closing the dialog frees the notes and returns to the
+  review.
+- **The transaction and the new keys are stored together**, before anything is
+  sent. If the wallet first has to scan the blocks that arrived meanwhile, it
+  keeps the finished transaction and tries again. Sync sends it again if no
+  server took it, so an unclear answer cannot lose it.
 
 Ledger and Vizor Vault cannot approve a key switch yet. Vault NU9 transaction
 signing, including key switches and shielded payments, follows in Step 2.
@@ -104,8 +125,8 @@ signing, including key switches and shielded payments, follows in Step 2.
 | Choosing notes, building, proving and storing key switches and payments, and the Keystone request | The wallet library's `pq_shielded` module |
 | Reserving, broadcasting and sending them again | `key_switch` in `rust/src/wallet/sync` |
 | Merkle paths in the rehashed note trees | The wallet library's `recovery` module, updated from the server |
-| Banner, screens and progress | `PoolCrossing.oldKeysToNewKeys` in `lib/src/features/migration` |
-| Keystone dialogs | `keystone_bonsai_keys_dialog.dart` and `keystone_approval_dialog.dart` |
+| Banner, screens and progress | `PoolCrossing.orchardToNewKeys` and `PoolCrossing.ironwoodToNewKeys` in `lib/src/features/migration`, with the words for each in `PoolCrossingFunds` |
+| Keystone dialogs | `keystone_approval_dialog.dart` and `keystone_new_keys.dart` |
 
 ## Testing
 
@@ -140,12 +161,10 @@ server see the requested block ranges for this transaction. **Cancel** stops
 the spend. The next transaction tries PIR again. Failed verification stops
 the spend without offering public recovery.
 
-An Orchard-only key switch and shielding only need the Ironwood destination
-root. Vizor updates the Ironwood paths for them too, because the wallet library
-checks the root against the last update. A Sapling withdrawal needs neither,
-because it pays a transparent address. A combined
-switch uses both the frozen Orchard paths and the verified Ironwood paths in the
-same transaction.
+An Orchard move and shielding only need the Ironwood destination root. Vizor
+updates the Ironwood paths for them too, because the wallet library checks the
+root against the last update. A Sapling withdrawal needs neither, because it
+pays a transparent address.
 
 On Mainnet, Vizor uses the active **PIR endpoint** in Settings. It can check
 server availability even when **Private queries** is off. Public Testnet has

@@ -16,6 +16,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../migration/widgets/optional_orchard_migration.dart';
 import '../../../payment_links/providers/payment_link_cards_provider.dart';
 import '../../../../core/feedback/app_haptics.dart';
 import '../../../../core/config/app_version_config.dart';
@@ -289,6 +290,22 @@ class MobileSettingsScreen extends ConsumerWidget {
                             ? null
                             : () => _editAccount(context, ref, account),
                       ),
+                      if (OrchardSettingsEntry.watch(ref) case final entry?)
+                        MobileListRow(
+                          key: const ValueKey('settings_orchard_migration'),
+                          leading: _RowIcon(AppIcons.migrationFast),
+                          label: context.l10n.commonMigrateToIronwood,
+                          value: entry.amount,
+                          valueBelowLabel: true,
+                          minRowHeight: _settingsRowHeight,
+                          textStyle: settingsRowStyle,
+                          valueTextStyle: settingsRowStyle,
+                          valueColor: settingsValueColor,
+                          chevronColor: settingsChevronColor,
+                          chevronSize: _settingsChevronSize,
+                          showChevron: true,
+                          onTap: () => entry.open(context),
+                        ),
                     ],
                   ),
                   const SizedBox(height: AppSpacing.md),

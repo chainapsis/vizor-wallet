@@ -42,7 +42,7 @@ NoteConsolidationService _service({
   NoteConsolidationKeystoneRoundDiscarder? discardKeystoneRound,
 }) => NoteConsolidationService(
   loadStatus: ({required accountUuid, int? requiredActionReduction}) async => status ?? _status(),
-  proposeBatch: ({required accountUuid, required sendFlowId, int priorPendingOutputsCount = 0, int? targetNotesMax}) =>
+  proposeBatch: ({required accountUuid, required sendFlowId, int priorPendingOutputsCount = 0, int? targetNotesMax, nu9Approval}) =>
       throw UnimplementedError(),
   executeSoftwareBatch: executeSoftwareBatch,
   loadOwnUnifiedAddress: ({required accountUuid}) async => 'u1own',
@@ -154,7 +154,7 @@ void main() {
 
       final res = await _service(
         status: _status(batchesNeededCount: 3, targetNotesMax: 29),
-        executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async {
+        executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) async {
           seenPrior.add(priorPendingOutputsCount);
           seenTargets.add(targetNotesMax);
           return _batch('tx-${++batchCall}', needsMoreBatches: batchCall < 2);
@@ -170,7 +170,7 @@ void main() {
       final capPhases = <NoteConsolidationPhase>[];
       final capRes = await _service(
         status: _status(batchesNeededCount: 999),
-        executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async =>
+        executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) async =>
             _batch('tx-${++capCalls}', needsMoreBatches: true),
       ).runSoftwareConsolidation(l10n: testL10n, accountUuid: 'acct-1', onProgress: (p) => capPhases.add(p.phase));
       expect((capCalls, capRes.completedBatches, capRes.capReached, capPhases.last),
@@ -184,7 +184,7 @@ void main() {
       final firstBatch = Completer<rust_sync.ConsolidationBatchResult>();
 
       final runFuture = _service(
-        executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) =>
+        executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) =>
             ++batchCalls == 1 ? firstBatch.future : Future.value(_batch('tx-$batchCalls', needsMoreBatches: true)),
         refreshAfterSend: () async => refreshCalls += 1,
       ).runSoftwareConsolidation(l10n: testL10n, accountUuid: 'acct-1', cancelToken: cancelToken);
@@ -200,7 +200,7 @@ void main() {
       var rejCalls = 0;
       final rejPhases = <NoteConsolidationPhase>[];
       final rej = await _service(
-        executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async {
+        executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) async {
           rejCalls += 1;
           return _batch('tx-rej', status: 'pending_broadcast', broadcastFailureKind: 'rejected',
               message: 'Broadcast rejected: consensus rule violation', needsMoreBatches: true);
@@ -214,7 +214,7 @@ void main() {
       var unkCalls = 0;
       final unkPhases = <NoteConsolidationPhase>[];
       final unk = await _service(
-        executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async {
+        executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) async {
           unkCalls += 1;
           return _batch('tx-unk', status: 'pending_broadcast', broadcastFailureKind: 'unknown',
               message: 'SendTransaction gRPC failed: timed out', needsMoreBatches: true);
@@ -228,7 +228,7 @@ void main() {
       var calls = 0;
       var refreshes = 0;
       final partial = await _service(
-        executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async {
+        executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) async {
           if (++calls == 1) return _batch('tx-1', needsMoreBatches: true);
           throw Exception('grpc connect failed: connection refused');
         },
@@ -241,7 +241,7 @@ void main() {
       var dustRefreshes = 0;
       final dust = await _service(
         status: _status(batchesNeededCount: 0, canConsolidate: false),
-        executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async =>
+        executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) async =>
             _batch('tx-${++dustCalls}'),
         refreshAfterSend: () async => dustRefreshes += 1,
       ).runSoftwareConsolidation(l10n: testL10n, accountUuid: 'acct-1');
@@ -252,7 +252,7 @@ void main() {
       var refreshes = 0;
       final discarded = <String>[];
       final svc = _service(
-        executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) =>
+        executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax, nu9Approval}) =>
             throw UnimplementedError(),
         refreshAfterSend: () async => refreshes += 1,
         completeKeystoneRound: ({required accountUuid, required requestId, required responseCbor}) async =>

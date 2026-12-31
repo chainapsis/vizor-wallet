@@ -5,9 +5,12 @@ import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/features/activity/activity_amount_text.dart';
 import 'package:zcash_wallet/src/features/activity/activity_row_mapper.dart';
+import 'package:zcash_wallet/src/features/activity/consolidation_activity.dart';
+import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
 import 'package:zcash_wallet/src/features/activity/gift_card_activity_index.dart';
 import 'package:zcash_wallet/src/features/activity/models/activity_row_data.dart';
 import 'package:zcash_wallet/src/features/activity/transaction_completeness.dart';
+import 'package:zcash_wallet/src/features/activity/widgets/activity_feed.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
 import '../../fixtures/private_shielding_activity.dart';
@@ -32,6 +35,8 @@ void main() {
     String? giftCardDisplayPool,
     String? pendingLabel,
     bool showPendingEstimate = true,
+    bool hidden = false,
+    ConsolidationActivity consolidation = const ConsolidationActivity(),
   }) async {
     late ActivityRowData row;
     await tester.pumpWidget(
@@ -50,6 +55,8 @@ void main() {
                     ? pendingLabel
                     : null,
                 showPendingEstimate: showPendingEstimate,
+                privacyModeEnabled: hidden,
+                consolidation: consolidation,
                 giftCardKind: giftCardKind,
                 giftCardAmountZatoshi: giftCardAmountZatoshi,
                 giftCardBatchCount: giftCardBatchCount,
@@ -64,6 +71,25 @@ void main() {
     );
     return row;
   }
+
+  testWidgets('only confirmed hybrid payments get a tag next to Shielded', (
+    tester,
+  ) async {
+    for (final kind in ['sent', 'received']) {
+      for (final hybrid in [true, false, null]) {
+        final row = await mapRow(
+          tester,
+          _transaction(
+            txKind: kind,
+            displayPool: 'ironwood',
+            hybridEncryption: hybrid,
+          ),
+        );
+        expect(row.subtitle, 'Shielded');
+        expect(row.hybridEncryption, hybrid == true);
+      }
+    }
+  });
 
   testWidgets(
     'estimates and long waits use an hourglass; fallback copy has no icon',
@@ -579,7 +605,7 @@ void main() {
   });
 
   testWidgets(
-    'consolidation is one unsigned internal movement in every phase',
+    'consolidation shows the unsigned output and time unless expired',
     (tester) async {
       for (final (mined, expired, title) in [
         (true, false, 'Notes consolidated'),
@@ -590,16 +616,100 @@ void main() {
           tester,
           _transaction(
             txKind: 'consolidation',
+            fee: BigInt.from(16000),
             minedHeight: mined ? BigInt.one : BigInt.zero,
             expiredUnmined: expired,
           ),
         );
         expect(row.title, title);
-        expect(row.amountText, '120 ZEC');
+        expect(row.amountText, expired ? '--' : '120 ZEC');
+        expect(row.amountSubtitle, isNull);
+        expect(row.statusIsRoutine, !expired);
+        if (expired) expect(row.statusText, 'Failed');
+        expect(row.timestampText, isNotEmpty);
+        expect(
+          row.subtitle,
+          expired
+              ? null
+              : mined
+              ? '16 notes combined'
+              : '0 of 2 confirmations',
+        );
         expect(
           row.leadingIconName,
-          mined || expired ? AppIcons.coins : AppIcons.loader,
+          mined || expired ? AppIcons.consolidation : AppIcons.loader,
         );
+      }
+    },
+  );
+
+  testWidgets(
+    'consolidation keeps the output amount while waiting or submission is unknown',
+    (tester) async {
+      final tx = _transaction(txKind: 'consolidation', fee: BigInt.from(16000));
+      final waiting = await mapRow(
+        tester,
+        tx,
+        consolidation: const ConsolidationActivity(
+          wait: (
+            confirmations: 1,
+            requiredConfirmations: 2,
+            wait: AvailableIn.underMinute(),
+          ),
+        ),
+      );
+      expect(waiting.subtitle, '1 of 2 confirmations');
+      expect(waiting.title, _pendingTitle('Consolidating notes'));
+      expect(waiting.amountText, '120 ZEC');
+      expect(waiting.amountSubtitle, isNull);
+      expect(waiting.statusIsRoutine, isTrue);
+      final noFee = await mapRow(tester, _transaction(txKind: 'consolidation'));
+      expect(noFee.amountText, '120 ZEC');
+      expect(noFee.amountSubtitle, isNull);
+      final uncertain = await mapRow(
+        tester,
+        _transaction(
+          txKind: 'consolidation',
+          fee: BigInt.from(16000),
+          minedHeight: BigInt.zero,
+        ),
+        consolidation: const ConsolidationActivity(unknown: true),
+      );
+      expect(uncertain.title, 'Submission unknown');
+      expect(uncertain.subtitle, 'Check status before retrying');
+      expect(uncertain.amountText, '120 ZEC');
+      expect(uncertain.amountSubtitle, isNull);
+      expect(uncertain.statusIsRoutine, isTrue);
+    },
+  );
+
+  testWidgets(
+    'consolidation keeps the timestamp and masks the amount in text and semantics',
+    (tester) async {
+      final tx = _transaction(
+        txKind: 'consolidation',
+        displayAmount: BigInt.from(105000000),
+        fee: BigInt.from(80000),
+      );
+      for (final hidden in [false, true]) {
+        final row = await mapRow(tester, tx, hidden: hidden);
+        await tester.pumpWidget(
+          AppTheme(
+            data: AppThemeData.light,
+            child: LocalizedTestScope(
+              child: Center(child: ActivityFeedRow(row: row)),
+            ),
+          ),
+        );
+        expect(find.text(row.timestampText), findsOneWidget);
+        expect(find.text('1.05 ZEC'), hidden ? findsNothing : findsOneWidget);
+        expect(
+          find.bySemanticsLabel(RegExp(r'1\.05 ZEC')),
+          hidden ? findsNothing : findsWidgets,
+        );
+        expect(find.text('0.0008 ZEC'), findsNothing);
+        expect(find.text('Network fee'), findsNothing);
+        if (hidden) expect(find.text('••• ZEC'), findsOneWidget);
       }
     },
   );
@@ -1030,6 +1140,7 @@ void main() {
 }
 
 rust_sync.TransactionInfo _transaction({
+  bool? hybridEncryption,
   required String txKind,
   BigInt? minedHeight,
   bool expiredUnmined = false,
@@ -1045,6 +1156,7 @@ rust_sync.TransactionInfo _transaction({
   int accountBalanceDelta = 0,
 }) {
   return rust_sync.TransactionInfo(
+    hybridEncryption: hybridEncryption,
     txidHex: 'ab12cd34',
     minedHeight: minedHeight ?? BigInt.from(2500000),
     expiredUnmined: expiredUnmined,
@@ -1060,6 +1172,7 @@ rust_sync.TransactionInfo _transaction({
     blockTime: BigInt.from(1750000000),
     isTransparent: displayPool == 'transparent',
     txKind: txKind,
+    consolidationInputCount: txKind == 'consolidation' ? 16 : null,
     displayAmount: displayAmount ?? BigInt.from(12000000000),
     displayPool: displayPool,
     activityPool: activityPool,

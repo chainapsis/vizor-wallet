@@ -10,7 +10,7 @@ use orchard::{
     Note,
 };
 use rust_lib_zcash_wallet::{
-    api::sync::{get_balance, get_orchard_migration_immediate_plan},
+    api::{pool_migration::get_pool_migration_plan, sync::get_balance},
     wallet::{
         keys::{import_hardware_account, HardwareSignerKind},
         network::WalletNetwork,
@@ -137,8 +137,15 @@ pub(super) fn prepare_wallet(
             balance.spendable
         ));
     }
-    get_orchard_migration_immediate_plan(path.into(), "main".into(), account_uuid.clone())?
-        .ok_or("Orchard migration fixture has no Immediate migration plan")?;
+    let plan = get_pool_migration_plan(
+        path.into(),
+        "main".into(),
+        account_uuid.clone(),
+        "orchard_to_ironwood".into(),
+    )?;
+    if plan.len() != 1 {
+        return Err("Orchard migration fixture must move in one transaction".to_string());
+    }
     println!("orchard_migration_fixture={NOTE_VALUE} spendable Orchard zatoshi");
     Ok(account_uuid)
 }

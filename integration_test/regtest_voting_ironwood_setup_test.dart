@@ -8,6 +8,7 @@ import 'package:zcash_wallet/app.dart';
 import 'package:zcash_wallet/src/core/storage/wallet_paths.dart';
 import 'package:zcash_wallet/src/providers/chain_upgrade_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
+import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
 import 'support/desktop_regtest_flow.dart';
@@ -68,25 +69,31 @@ void main() {
 
       final account = (await desktopRegtestAccounts()).single;
       final dbPath = await getWalletDbPath();
-      final plan = await rust_sync.getOrchardMigrationImmediatePlan(
+      const crossing = 'orchard_to_ironwood';
+      const sendFlowId = 'voting-setup';
+      final [batch] = await rust_pool.getPoolMigrationPlan(
         dbPath: dbPath,
         network: 'regtest',
         accountUuid: account.uuid,
+        crossing: crossing,
       );
-      expect(plan, isNotNull);
-      final approved = plan!;
-      final result = await rust_sync.migrateOrchardToIronwoodImmediately(
+      final proposal = await rust_pool.proposePoolMigrationBatch(
+        dbPath: dbPath,
+        network: 'regtest',
+        accountUuid: account.uuid,
+        crossing: crossing,
+        sendFlowId: sendFlowId,
+        approvedInputZatoshi: batch.inputZatoshi,
+        approvedFeeZatoshi: batch.feeZatoshi,
+      );
+      final result = await rust_sync.executeProposal(
         dbPath: dbPath,
         lightwalletdUrl: _lightwalletdUrl,
-        network: 'regtest',
-        accountUuid: account.uuid,
+        proposalId: proposal.proposalId,
+        sendFlowId: sendFlowId,
         mnemonicBytes: utf8.encode(desktopRegtestMnemonic),
-        approvedTotalInputZatoshi: approved.totalInputZatoshi,
-        approvedFeeZatoshi: approved.feeZatoshi,
-        approvedMigratedZatoshi: approved.migratedZatoshi,
-        approvedInputNoteCount: approved.inputNoteCount,
       );
-      expect(result.broadcastedCount, 1);
+      expect(result.status, 'broadcasted', reason: result.message);
 
       await ironwoodDriverPost(
         _driverUrl,

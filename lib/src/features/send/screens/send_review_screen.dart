@@ -1,4 +1,3 @@
-import '../../../providers/privacy_mode_provider.dart';
 import 'dart:async';
 import 'dart:typed_data';
 import '../widgets/vault_sign_dialog.dart';
@@ -13,6 +12,7 @@ import '../../quantum_safe/quantum_safe_navigation.dart';
 import '../../quantum_safe/quantum_vault_proposal_cleanup.dart';
 import '../../ledger/services/ledger_failure_guidance.dart';
 import '../../../../main.dart' show log;
+import '../../../core/widgets/hybrid_encryption_indicator.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_desktop_shell.dart';
@@ -40,6 +40,7 @@ import '../../address_book/models/address_book_contact.dart';
 import '../../address_book/providers/address_book_provider.dart';
 import '../../keystone/services/keystone_batch_signing.dart';
 import '../../keystone/services/keystone_qr_config.dart';
+import '../../migration/widgets/pool_migration_text.dart';
 import '../../donation/widgets/donation_views.dart';
 import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../../ledger/ledger_bonsai.dart';
@@ -97,21 +98,39 @@ final ledgerSendTexPcztsCreatorProvider = Provider<LedgerSendTexPcztsCreator>(
 
 class SendReviewScreen extends ConsumerStatefulWidget {
   const SendReviewScreen({super.key, required this.args})
-    : vaultReview = null,
-      onCancelled = null;
+    : hostReview = null,
+      onCancelled = null,
+      onSigned = null;
 
   /// A Vault move already has its own review. Only present the signer over it.
   const SendReviewScreen.vaultKeystone({
     super.key,
     required this.args,
-    required Widget this.vaultReview,
+    required Widget vaultReview,
     required VoidCallback this.onCancelled,
+  }) : hostReview = vaultReview,
+       onSigned = null;
+
+  /// Only the signer, over the review of a flow that broadcasts by itself.
+  const SendReviewScreen.signer({
+    super.key,
+    required this.args,
+    required Widget this.hostReview,
+    required VoidCallback this.onCancelled,
+    required ValueChanged<Object> this.onSigned,
   });
 
-  final Widget? vaultReview;
+  /// The review the signer stands over, or null when this is the review.
+  final Widget? hostReview;
 
-  /// Called once a cancelled Vault signing request has released its proposal.
+  /// Called once a cancelled signing request has released its proposal.
   final VoidCallback? onCancelled;
+
+  /// Takes the [KeystoneBroadcastArgs] or [LedgerBroadcastArgs]. Without it
+  /// they open the payment's status.
+  final ValueChanged<Object>? onSigned;
+
+  bool get _isVault => hostReview != null && onSigned == null;
 
   final SendReviewArgs args;
 
@@ -146,6 +165,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
   List<KeystoneBatchSigningRequest?> _keystoneBatchRequestsByRound = const [];
   bool _keystoneQuantumSafe = false;
   rust_sync.ApiKeystoneSigningTime? _keystoneSigningTime;
+
+  /// What the reviewed payment moves to the account's new keys.
+  BigInt _movedZatoshi = BigInt.zero;
   bool get _keystoneRequestReady =>
       _keystoneQuantumSafe || _keystonePcztsWithProofs.isNotEmpty;
   List<List<int>> _keystonePcztsWithProofs = const [];
@@ -174,7 +196,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
   void initState() {
     super.initState();
     _reviewArgs = widget.args;
-    if (widget.vaultReview != null) {
+    if (widget._isVault) {
       _vaultCleanup = ref.read(quantumVaultProposalCleanupProvider);
     }
     _externalActionGuard = ref.read(externalActionGuardProvider.notifier);
@@ -188,7 +210,14 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       _externalActionLease ??= _externalActionGuard.acquire();
       ref.read(appLayoutProvider.notifier).setMode(AppLayoutMode.large);
       unawaited(_loadKeystoneSigningTime());
-      if (widget.vaultReview != null) _showAirgappedSigningModal();
+      unawaited(_loadMovedToNewKeys());
+      if (widget.hostReview != null) {
+        ref
+                .read(accountProvider.notifier)
+                .isLedgerAccount(widget.args.proposalAccountUuid)
+            ? _showLedgerSigningModal()
+            : _showAirgappedSigningModal();
+      }
     });
   }
 
@@ -214,6 +243,21 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       setState(() => _keystoneSigningTime = time);
     } catch (error) {
       log('SendReview: Keystone signing time unavailable: $error');
+    }
+  }
+
+  /// Reads what a payment from old keys leaves for the new ones.
+  Future<void> _loadMovedToNewKeys() async {
+    final args = _reviewArgs;
+    try {
+      final moved = await rust_sync.paymentMovedToNewKeys(
+        proposalId: args.proposalId,
+        sendFlowId: args.sendFlowId,
+      );
+      if (!mounted || !identical(args, _reviewArgs)) return;
+      setState(() => _movedZatoshi = moved ?? BigInt.zero);
+    } catch (error) {
+      log('SendReview: amount moved to new keys unavailable: $error');
     }
   }
 
@@ -794,19 +838,22 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       reviewArgs: _reviewArgs,
       operationId: _ledgerOperationId,
     );
-    ref.read(sendStatusRoutePayloadProvider.notifier).retain(statusArgs);
-    if (!mounted) return;
     await _openHardwareStatus(statusArgs);
   }
 
   Future<void> _openHardwareStatus(Object statusArgs) async {
+    if (widget.onSigned case final onSigned?) {
+      onSigned(statusArgs);
+      return;
+    }
+    ref.read(sendStatusRoutePayloadProvider.notifier).retain(statusArgs);
     final location = sendStatusRouteLocation(_reviewArgs.sendFlowId);
     if (_reviewArgs.flowKind == SendFlowKind.consolidation) {
       // Preserve the composer below review. Once status owns this proposal,
       // never return the user to a review that could submit it again.
       final result = await context.push<Object?>(location, extra: statusArgs);
       _returnConsolidationResult(result);
-    } else if (widget.vaultReview != null) {
+    } else if (widget._isVault) {
       unawaited(context.push<void>(location, extra: statusArgs));
     } else {
       context.go(location, extra: statusArgs);
@@ -899,7 +946,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       return;
     }
     _ledgerAttemptGeneration++;
-    unawaited(_leaveReview(_returnToSend));
+    unawaited(_leaveReview(widget.onCancelled ?? _returnToSend));
   }
 
   void _handleLedgerRecoveryAction() {
@@ -1217,7 +1264,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     _resolveSaplingParamsDialog(false);
     final released = await _scheduleDiscard();
     if (!mounted) return;
-    if (!released) {
+    // A host has no Retry for a Ledger; it releases the proposal once more.
+    if (!released && !(isLedger && widget.onCancelled != null)) {
       setState(() {
         _cancelling = false;
         if (isLedger ||
@@ -1245,7 +1293,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       return;
     }
     if (widget.onCancelled case final onCancelled?) {
-      // A cancelled Vault move must be recreated by the Vault, never by
+      // A cancelled transaction must be recreated by its own flow, never by
       // ordinary Send with a different funding selection.
       onCancelled();
       return;
@@ -1304,28 +1352,31 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       setState(() {
         _reviewArgs = refreshed;
         _keystoneSigningTime = null;
+        _movedZatoshi = BigInt.zero;
         _discardFuture = null;
         _proposalConsumption = null;
         _proposalAbandoned = false;
         _cancelling = false;
       });
       unawaited(_loadKeystoneSigningTime());
+      unawaited(_loadMovedToNewKeys());
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _cancelling = false;
         _reviewRecoveryFailed = true;
       });
+      final message = previous.flowKind == SendFlowKind.consolidation
+          ? SendErrorMessage(friendlyConsolidationError(context.l10n, error))
+          : SendErrorMessage.proposal(
+              context.l10n,
+              error,
+              fromVault: previous.fromVault,
+            );
       showAppToast(
         context,
-        previous.flowKind == SendFlowKind.consolidation
-            ? friendlyConsolidationError(context.l10n, error)
-            : friendlyProposeSendError(
-                context.l10n,
-                error,
-                privacyModeEnabled: ref.read(privacyModeProvider),
-                fromVault: previous.fromVault,
-              ),
+        message.visible,
+        hiddenMessage: message.hidden,
         iconName: AppIcons.warningCircle,
         tone: AppToastTone.destructive,
       );
@@ -1393,6 +1444,13 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                       : null,
                   suppressSidebarSelection:
                       _reviewArgs.flowKind == SendFlowKind.donation,
+                  check: _keystoneQuantumSafe
+                      ? (reply) => rust_sync.bonsaiKeystoneCheckReply(
+                          proposalId: _reviewArgs.proposalId,
+                          sendFlowId: _reviewArgs.sendFlowId,
+                          reply: reply,
+                        )
+                      : null,
                 )
               : KeystoneSendScanArgs.batch(
                   suppressSidebarSelection:
@@ -1483,7 +1541,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     }
     if (!mounted) return;
 
-    if (widget.vaultReview != null &&
+    if (widget.hostReview != null &&
         ref.read(accountProvider).value?.activeAccountUuid !=
             _reviewArgs.proposalAccountUuid) {
       await _cancelSigningAndRefreshReview();
@@ -1497,9 +1555,38 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       pcztWithProofs: _keystonePcztsWithProofs,
       pcztWithSignatures: List<List<int>>.of(_keystoneSignatures),
     );
-    ref.read(sendStatusRoutePayloadProvider.notifier).retain(statusArgs);
     await _openHardwareStatus(statusArgs);
   }
+
+  List<Widget> _ledgerOverlays() => [
+    if (_ledgerPhase case final ledgerPhase?)
+      AppPaneModalOverlay(
+        onDismiss: !_ledgerSigningComplete
+            ? () => unawaited(_dismissLedgerSigningModal())
+            : () {},
+        child: LedgerSigningModal(
+          connectionScope: _connectionScope,
+          accountUuid: _reviewArgs.proposalAccountUuid,
+          phase: ledgerPhase,
+          failure: _ledgerFailure,
+          cancelling: _cancelling || _ledgerDrainingFailure,
+          resumingApproval: _ledgerResumingApproval,
+          onCancel:
+              !_ledgerSigningComplete && !_cancelling && !_ledgerDrainingFailure
+              ? () => unawaited(_dismissLedgerSigningModal())
+              : null,
+          onFailureAction:
+              !_cancelling &&
+                  !_ledgerDrainingFailure &&
+                  ledgerPhase == LedgerSigningModalPhase.failed &&
+                  _ledgerRecoveryAction != null
+              ? _handleLedgerRecoveryAction
+              : null,
+          roundNumber: _ledgerRound + 1,
+          roundCount: _ledgerBasePczts?.length ?? 1,
+        ),
+      ),
+  ];
 
   List<Widget> _keystoneOverlays(AirgappedSigningModalPhase? keystonePhase) => [
     // The review's outer hold protects its proposal inputs. This
@@ -1565,11 +1652,16 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.vaultReview case final review?) {
+    if (widget.hostReview case final review?) {
       return PopScope<Object?>(
         canPop: _handoffToHardware,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) unawaited(_cancelSigningAndRefreshReview());
+          if (didPop) return;
+          unawaited(
+            _ledgerPhase != null
+                ? _dismissLedgerSigningModal()
+                : _cancelSigningAndRefreshReview(),
+          );
         },
         child: Stack(
           fit: StackFit.expand,
@@ -1582,7 +1674,10 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
               sidebar: const SizedBox.shrink(),
               pane: Stack(
                 fit: StackFit.expand,
-                children: _keystoneOverlays(_keystonePhase),
+                children: [
+                  ..._ledgerOverlays(),
+                  ..._keystoneOverlays(_keystonePhase),
+                ],
               ),
             ),
           ],
@@ -1738,12 +1833,18 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                           _reviewArgs.amountZatoshi,
                           zecUsdUnitPrice: zecUsdUnitPrice,
                         ),
+                        hybridEncryption: usesHybridEncryption(
+                          _reviewArgs.address,
+                        ),
                         recipient: recipient,
                         feeText: _formatFee(_reviewArgs.feeZatoshi),
                         isShieldedRecipient: _reviewArgs.isShielded,
                         recipientAddressType: _reviewArgs.addressType,
                         memoText: hasMemo ? memo : null,
                         memoExpanded: _messageExpanded,
+                        movedText: _movedZatoshi > BigInt.zero
+                            ? poolMigrationAmountText(ref, _movedZatoshi)
+                            : null,
                         signingTimeText: isLedger
                             ? ledgerSigningTimeText(context.l10n, ledgerCoins)
                             : _keystoneSigningTime == null
@@ -1790,35 +1891,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                       _reviewArgs.addressType == 'quantum_safe',
                   onClose: () => setState(() => _showVerifyAddress = false),
                 ),
-              if (_ledgerPhase case final ledgerPhase?)
-                AppPaneModalOverlay(
-                  onDismiss: !_ledgerSigningComplete
-                      ? () => unawaited(_dismissLedgerSigningModal())
-                      : () {},
-                  child: LedgerSigningModal(
-                    connectionScope: _connectionScope,
-                    accountUuid: _reviewArgs.proposalAccountUuid,
-                    phase: ledgerPhase,
-                    failure: _ledgerFailure,
-                    cancelling: _cancelling || _ledgerDrainingFailure,
-                    resumingApproval: _ledgerResumingApproval,
-                    onCancel:
-                        !_ledgerSigningComplete &&
-                            !_cancelling &&
-                            !_ledgerDrainingFailure
-                        ? () => unawaited(_dismissLedgerSigningModal())
-                        : null,
-                    onFailureAction:
-                        !_cancelling &&
-                            !_ledgerDrainingFailure &&
-                            ledgerPhase == LedgerSigningModalPhase.failed &&
-                            _ledgerRecoveryAction != null
-                        ? _handleLedgerRecoveryAction
-                        : null,
-                    roundNumber: _ledgerRound + 1,
-                    roundCount: _ledgerBasePczts?.length ?? 1,
-                  ),
-                ),
+              ..._ledgerOverlays(),
               ..._keystoneOverlays(keystonePhase),
             ],
           ),

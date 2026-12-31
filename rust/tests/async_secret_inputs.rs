@@ -233,6 +233,7 @@ fn unpolled_and_rejected_api_inputs_are_erased_before_free() {
         hotkey(),
         0,
         None,
+        Some(vec!["reviewed".into()]),
     )
     .is_err());
     assert_erased();
@@ -245,6 +246,7 @@ fn unpolled_and_rejected_api_inputs_are_erased_before_free() {
             password(),
             0,
             None,
+            Some(vec!["reviewed".into()]),
         )
         .is_err()
     );

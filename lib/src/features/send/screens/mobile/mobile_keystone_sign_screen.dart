@@ -360,9 +360,21 @@ class _MobileKeystoneSignScreenState
   Future<Uint8List> _decodeKeystoneResponse(List<int> cbor) async {
     final batchRequest = _batchRequests?[_rounds.index];
     if (batchRequest == null) {
-      return Uint8List.fromList(
+      final reply = Uint8List.fromList(
         await rust_keystone.decodePcztFromCbor(cbor: cbor),
       );
+      if (_rounds.quantumSafe) {
+        try {
+          await rust_sync.bonsaiKeystoneCheckReply(
+            proposalId: widget.args.proposalId,
+            sendFlowId: widget.args.sendFlowId,
+            reply: reply,
+          );
+        } catch (error) {
+          throw KeystoneReplyMismatch(error);
+        }
+      }
+      return reply;
     }
     final signatureBlobs = await batchRequest.decodeResponse(cbor);
     if (signatureBlobs.length != 1) {

@@ -37,7 +37,7 @@ impl From<&Withdrawal> for PoolMigrationBatch {
             input_zatoshi: withdrawal.input,
             fee_zatoshi: FEE,
             note_count: withdrawal.inputs.len() as u32,
-            public_zatoshi: withdrawal.input - FEE,
+            public_zatoshi: withdrawal.input,
             needs_note_recovery: true,
         }
     }
@@ -134,6 +134,7 @@ pub(in super::super) fn propose(
         proposal_id: transfer.reserve(db, db_path)?,
         batch: withdrawal.into(),
         remaining_batches: batches.len() as u32 - 1,
+        needs_sapling_params: false,
     })
 }
 

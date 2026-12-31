@@ -57,8 +57,10 @@ import '../../../rust/api/sync.dart' as rust_sync;
 import '../../activity/activity_feed_sections.dart';
 import '../../activity/gift_card_activity_index.dart';
 import '../../activity/activity_eta_provider.dart';
+import '../../activity/consolidation_activity.dart';
 import '../../activity/activity_row_mapper.dart';
 import '../../activity/models/activity_row_data.dart';
+import '../../activity/widgets/hybrid_activity_tag.dart';
 import '../../activity/screens/activity_transaction_status_screen.dart';
 import '../../activity/swap_activity_row_items_provider.dart';
 import '../../activity/swap_activity_row_mapper.dart';
@@ -68,6 +70,7 @@ import '../../swap/models/swap_fiat_value_formatting.dart';
 import '../../swap/providers/swap_activity_tracker.dart';
 import '../../swap/providers/swap_payout_discovery_provider.dart';
 import '../widgets/desktop_home_setup_carousel.dart';
+import '../widgets/nu9_preparation_card.dart';
 import '../../swap/providers/swap_state_provider.dart';
 import '../services/home_displayed_balance.dart';
 import '../services/transparent_balance_display.dart';
@@ -598,7 +601,14 @@ class _HomePaneState extends ConsumerState<_HomePane> {
             ],
           );
 
+    final poolMigrationCtas = watchPoolMigrationHomeCtas(ref, context.l10n);
     final content = _HomeDesktopPane(
+      preparationCard:
+          !isImporting &&
+              !widget.ironwoodMigrationCta.visible &&
+              !poolMigrationCtas.any((cta) => cta.blocksNu9Preparation)
+          ? watchNu9PreparationCard(context, ref)
+          : null,
       hasSetupReminders: ref.watch(showDesktopHomeSetupCarouselProvider),
       isImporting: isImporting,
       importingAccountName: activeAccountName,
@@ -633,7 +643,7 @@ class _HomePaneState extends ConsumerState<_HomePane> {
       onPay: payAvailable ? _openPay : null,
       onActivity: () => context.push('/activity'),
       ironwoodMigrationCta: widget.ironwoodMigrationCta,
-      poolMigrationCtas: watchPoolMigrationHomeCtas(ref, context.l10n),
+      poolMigrationCtas: poolMigrationCtas,
       animateMigrationCta: animateMigrationCta,
       onIronwoodMigrationCta: widget.onIronwoodMigrationCta,
     );
@@ -750,6 +760,7 @@ class _HomePaneState extends ConsumerState<_HomePane> {
           giftCard?.activityTimestamp ??
           transactionActivityTimestamp(transaction),
       row: () => buildTransactionActivityRow(
+        consolidation: ConsolidationActivity.watch(ref, transaction),
         homeStyle: true,
         context: context,
         transaction: transaction,
@@ -1151,6 +1162,7 @@ class _HomeDesktopPane extends StatelessWidget {
   const _HomeDesktopPane({
     required this.isImporting,
     required this.hasSetupReminders,
+    required this.preparationCard,
     required this.importingAccountName,
     required this.hasBalance,
     this.hasVaultBalance = false,
@@ -1187,6 +1199,7 @@ class _HomeDesktopPane extends StatelessWidget {
 
   final bool isImporting;
   final bool hasSetupReminders;
+  final Widget? preparationCard;
   final String? importingAccountName;
   final bool hasBalance;
 
@@ -1317,11 +1330,15 @@ class _HomeDesktopPane extends StatelessWidget {
                     child: _HomeNoticeCard(data: notice!),
                   ),
                 ],
-                if (hasSetupReminders)
-                  const SliverToBoxAdapter(
+                if (hasSetupReminders || preparationCard != null)
+                  SliverToBoxAdapter(
                     child: Padding(
-                      padding: EdgeInsets.only(top: AppSpacing.xs),
-                      child: Center(child: DesktopHomeSetupCarousel()),
+                      padding: const EdgeInsets.only(top: AppSpacing.xs),
+                      child: Center(
+                        child: DesktopHomeSetupCarousel(
+                          preparationCard: preparationCard,
+                        ),
+                      ),
                     ),
                   ),
                 SliverPadding(
@@ -1376,6 +1393,9 @@ class _HomeDesktopPane extends StatelessWidget {
                       builder: (context, ref, _) => _HomeImportingContent(
                         progress: ref.watch(syncDisplayPercentageProvider),
                         accountName: importingAccountName,
+                        findingFunds: ref
+                            .watch(homeInitializationPresentationProvider)
+                            .findingFunds,
                         height: hasSetupReminders ? 520 : 624,
                       ),
                     ),
@@ -1421,11 +1441,13 @@ class _HomeImportingContent extends StatelessWidget {
   const _HomeImportingContent({
     required this.progress,
     this.accountName,
+    this.findingFunds = false,
     this.height = 624,
   });
 
   final double progress;
   final String? accountName;
+  final bool findingFunds;
   final double height;
 
   @override
@@ -1434,7 +1456,9 @@ class _HomeImportingContent extends StatelessWidget {
     final pct = (progress.clamp(0.0, 0.99) * 100).round();
     final normalizedAccountName = accountName?.trim();
     final detailText =
-        normalizedAccountName != null && normalizedAccountName.isNotEmpty
+        !findingFunds &&
+            normalizedAccountName != null &&
+            normalizedAccountName.isNotEmpty
         ? context.l10n.homeImportingDetailNamed(normalizedAccountName)
         : context.l10n.homeImportingDetail;
     return SizedBox(
@@ -1477,7 +1501,9 @@ class _HomeImportingContent extends StatelessWidget {
                   width: 246,
                   height: 60,
                   child: Text(
-                    context.l10n.homeImportingTitle,
+                    findingFunds
+                        ? context.l10n.homeFindingFundsTitle
+                        : context.l10n.homeImportingTitle,
                     textAlign: TextAlign.center,
                     style: AppTypography.headlineMedium.copyWith(
                       color: colors.text.accent,
@@ -2923,6 +2949,7 @@ class _HomeDesktopActivityRowContent extends StatelessWidget {
                               ),
                             ),
                           ),
+                          if (row.hybridEncryption) const HybridActivityTag(),
                         ],
                       ),
                     ],

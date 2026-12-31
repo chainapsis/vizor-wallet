@@ -218,6 +218,7 @@ class _MobilePasscodeScreenState extends ConsumerState<MobilePasscodeScreen> {
                 seedFingerprint: args.requiredKeystoneSeedFingerprint,
                 zip32Index: args.requiredKeystoneZip32Index,
                 birthdayHeight: args.importBirthdayHeight,
+                newKeys: args.keystoneNewKeys,
               );
             case SetPasswordFlow.importWalletLink:
               walletLinkAccountImportResult = await accountNotifier

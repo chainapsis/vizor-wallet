@@ -439,6 +439,7 @@ async fn imported_receive_key_survives_disconnect_and_account_write_failure() {
                 Some(2),
                 kind,
                 key,
+                None,
             )
         })
     };

@@ -4580,19 +4580,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   FigmaCompareScenario(
     id: 'ironwood-migration-immediate-review',
     description: 'Ironwood immediate migration review screen',
-    builder: buildIronwoodMigrationImmediateReviewUseCase,
-  ),
-  FigmaCompareScenario(
-    id: 'ironwood-migration-immediate-keystone-request',
-    description: 'Immediate migration Keystone request modal',
-    builder: buildIronwoodMigrationImmediateKeystoneRequestUseCase,
-    allowPointer: true,
-    allowFocus: true,
-  ),
-  FigmaCompareScenario(
-    id: 'ironwood-migration-immediate-keystone-scanner',
-    description: 'Immediate migration Keystone signature scanner',
-    builder: buildIronwoodMigrationImmediateKeystoneScannerUseCase,
+    builder: buildOrchardMigrationReviewUseCase,
   ),
   FigmaCompareScenario(
     id: 'ironwood-migration-private-keystone-request',
@@ -4775,8 +4763,14 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   ),
   FigmaCompareScenario(
     id: 'key-switch-home',
-    description: 'Home with funds at old keys, after NU9',
+    description: 'Home with Ironwood funds at old keys, after NU9',
     builder: buildKeySwitchHomeUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-home-orchard',
+    description: 'Home with Orchard and Ironwood funds at old keys, after NU9',
+    builder: buildOrchardKeySwitchHomeUseCase,
     mobile: true,
   ),
   FigmaCompareScenario(
@@ -4786,9 +4780,27 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     mobile: true,
   ),
   FigmaCompareScenario(
+    id: 'key-switch-intro-orchard',
+    description: 'Why funds leave Orchard after NU9',
+    builder: buildOrchardKeySwitchIntroUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
     id: 'key-switch-review',
     description: 'Key switch that makes no amount public',
     builder: buildKeySwitchReviewUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-review-orchard',
+    description: 'Key switch that makes the amount from Orchard public',
+    builder: buildOrchardKeySwitchReviewUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-review-keystone',
+    description: 'Key switch on a Keystone, with its signing time',
+    builder: buildKeystoneKeySwitchReviewUseCase,
     mobile: true,
   ),
   FigmaCompareScenario(
@@ -4829,7 +4841,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   FigmaCompareScenario(
     id: 'mobile-ironwood-migration-fast-review',
     description: 'Mobile immediate Ironwood migration review screen',
-    builder: buildMobileIronwoodMigrationFastReviewUseCase,
+    builder: buildOrchardMigrationReviewUseCase,
     desktop: false,
     mobile: true,
   ),

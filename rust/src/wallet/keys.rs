@@ -769,6 +769,7 @@ pub fn import_hardware_account(
         birthday_height,
         hardware_signer_kind,
         None,
+        None,
     )
 }
 
@@ -782,6 +783,7 @@ pub(crate) fn import_hardware_account_with_key(
     birthday_height: Option<u64>,
     hardware_signer_kind: HardwareSignerKind,
     hardware_receive_key: Option<&HardwareReceiveKey>,
+    new_keys: Option<&[u8]>,
 ) -> Result<(String, String), String> {
     let key_source = hardware_signer_kind.legacy_key_source()?;
     import_external_account(
@@ -803,6 +805,7 @@ pub(crate) fn import_hardware_account_with_key(
         None,
         None,
         hardware_receive_key,
+        new_keys,
     )
 }
 
@@ -839,6 +842,7 @@ pub fn import_vault_account(
         DUPLICATE_VAULT_ACCOUNT_MESSAGE,
         vault_quantum_safe_keys(account, network).map(|keys| (account.commitment(), keys)),
         vault_shielded_viewing_keys(account, network)?,
+        None,
         None,
     )
 }
@@ -883,6 +887,7 @@ fn import_external_account(
     vault_pq_keys: Option<(&[u8; 32], &[[u8; 40]])>,
     shielded: Option<zcash_client_backend::pq_shielded::ViewingKeys>,
     hardware_receive_key: Option<&HardwareReceiveKey>,
+    new_keys: Option<&[u8]>,
 ) -> Result<(String, String), String> {
     #[cfg(not(feature = "bonsai-hardware"))]
     if hardware_receive_key.is_some() {
@@ -895,6 +900,9 @@ fn import_external_account(
     // Parse UFVK from string
     let ufvk = zcash_keys::keys::UnifiedFullViewingKey::decode(&network, ufvk_string)
         .map_err(|e| format!("Failed to parse UFVK: {e}"))?;
+
+    let new_keys = new_keys.map(|shared| key_switch::connected_keys(network, &ufvk, shared));
+    let new_keys = new_keys.transpose()?.flatten();
 
     // Build seed fingerprint from bytes
     let fp_bytes: [u8; 32] = seed_fingerprint_bytes
@@ -913,16 +921,14 @@ fn import_external_account(
 
     let account_id = with_wallet_db_write_lock("keys.import_hardware_account", || {
         addresses::ensure_receive_table(db_path)?;
-        if shielded.is_some() {
-            open_wallet_raw_conn_with_timeout(db_path, WALLET_DB_BUSY_TIMEOUT)?
-                .execute_batch(key_switch::PROFILE_SCHEMA)
-                .map_err(|e| e.to_string())?;
-        }
         if vault_pq_keys.is_some() {
             // The import's own transaction cannot create tables.
             open_wallet_raw_conn_with_timeout(db_path, WALLET_DB_BUSY_TIMEOUT)?
                 .execute_batch(VAULT_KEYS_SCHEMA)
                 .map_err(|e| e.to_string())?;
+        }
+        if new_keys.is_some() || shielded.is_some() {
+            key_switch::ensure_keys_table(db_path)?;
         }
         #[cfg(feature = "bonsai-hardware")]
         let prepared = hardware_receive_key
@@ -972,6 +978,10 @@ fn import_external_account(
                         ],
                     )?;
                 }
+            }
+            if let Some(keys) = &new_keys {
+                db.set_switched_ironwood_key(account.id(), keys.payment_viewing_key())?;
+                key_switch::save_keys(ext, account.id(), keys)?;
             }
             #[cfg(feature = "bonsai-hardware")]
             if let Some((key, receiver)) = &prepared {
