@@ -156,7 +156,7 @@ fn validate_hybrid_block(network: WalletNetwork, block: &CompactBlock) -> Result
     let height =
         u32::try_from(block.height).map_err(|_| SyncError::parse("Invalid block height"))?;
     if hybrid_sync_enabled(network, height.into()) {
-        zcash_client_backend::sync::validate_ironwood_payloads(block)
+        crate::wallet::sync_engine::hybrid_validation::validate_block(block)
             .map_err(|e| SyncError::parse(format!("NU9 compact block {height}: {e}")))?;
     }
     Ok(())
