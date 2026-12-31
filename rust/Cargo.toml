@@ -20,7 +20,7 @@ zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev 
 zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries", rev = "9bd2a41c2021aca8a2b6cc26bbfaa7c6dfe04fcf", default-features = false, features = ["http-endpoint"] }
 zakura-pir-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "9bd2a41c2021aca8a2b6cc26bbfaa7c6dfe04fcf" }
 zakura-service-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "9bd2a41c2021aca8a2b6cc26bbfaa7c6dfe04fcf" }
-zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "9bd2a41c2021aca8a2b6cc26bbfaa7c6dfe04fcf", default-features = false, features = ["enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet", "recovery-witness-wallet"] }
+zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "9bd2a41c2021aca8a2b6cc26bbfaa7c6dfe04fcf", default-features = false, features = ["discovery", "enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet", "recovery-witness-wallet"] }
 zakura-one-time-ivk = { git = "https://github.com/zakura-core/wallet-libraries", rev = "9bd2a41c2021aca8a2b6cc26bbfaa7c6dfe04fcf" }
 zakura-near-intents = { git = "https://github.com/zakura-core/wallet-libraries", rev = "9bd2a41c2021aca8a2b6cc26bbfaa7c6dfe04fcf" }
 zcash_note_encryption = { package = "zakura-note-encryption", version = "=8.0.0-alpha.13" }

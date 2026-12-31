@@ -23,6 +23,7 @@ use zcash_protocol::consensus::{BlockHeight, BranchId};
 use crate::wallet::{db::with_wallet_db_write_lock, network::WalletNetwork};
 
 use crate::wallet::sync_engine::{
+    discovery,
     enhancement::{auxiliary::fees::fill_missing_fee, transport::cancelable},
     SyncError, TransparentLookupGate, WalletDatabase,
 };
@@ -128,6 +129,18 @@ impl PublicPayloadExecutor {
                     Err(e) => {
                         self.local_error = Some(SyncError::db(format!("Local transaction: {e}")));
                         return;
+                    }
+                }
+                // Asking for a payment that a private search found would show whose it is. It stays
+                // queued without its memo. A restored wallet must read what it sent itself.
+                if !discovery::Mode::current(network).scans() {
+                    match discovery::spends_own_note(db_path, txid) {
+                        Ok(true) => (),
+                        Ok(false) => continue,
+                        Err(e) => {
+                            self.local_error = Some(e);
+                            return;
+                        }
                     }
                 }
             }
