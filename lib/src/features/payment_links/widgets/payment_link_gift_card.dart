@@ -47,11 +47,7 @@ enum PaymentLinkCardArtwork {
 
   /// Clear this list after the promotion. Keep the enum entries and assets
   /// so existing cards continue to display their original designs.
-  static const featuredArtworks = <PaymentLinkCardArtwork>[
-    christmasRide,
-    goldenOrnament,
-    snowAngel,
-  ];
+  static const featuredArtworks = <PaymentLinkCardArtwork>[];
 
   /// New cards only, in picker order. Mixed groups shuffle this entire list.
   static const selectableArtworks = [

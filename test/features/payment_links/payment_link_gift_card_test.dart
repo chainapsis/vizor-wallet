@@ -29,7 +29,7 @@ void main() {
     );
   });
 
-  test('Christmas IDs remain readable independently of the picker order', () {
+  test('Christmas designs remain readable but unavailable for new cards', () {
     const christmas = {
       'christmasRide': PaymentLinkCardArtwork.christmasRide,
       'goldenOrnament': PaymentLinkCardArtwork.goldenOrnament,
@@ -38,14 +38,10 @@ void main() {
     for (final entry in christmas.entries) {
       expect(PaymentLinkCardArtwork.fromProtocolId(entry.key), entry.value);
     }
-    const featured = PaymentLinkCardArtwork.featuredArtworks;
-    if (featured.isNotEmpty) expect(featured, christmas.values);
-    expect(PaymentLinkCardArtwork.selectableArtworks, [
-      ...featured,
-      ...PaymentLinkCardArtwork.values.where(
-        (a) => !christmas.containsValue(a),
-      ),
-    ]);
+    expect(
+      PaymentLinkCardArtwork.selectableArtworks,
+      PaymentLinkCardArtwork.values.where((a) => !christmas.containsValue(a)),
+    );
   });
 
   test(
