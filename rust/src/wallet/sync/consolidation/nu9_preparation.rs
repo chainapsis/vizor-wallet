@@ -6,19 +6,19 @@ mod estimate;
 use super::*;
 use crate::wallet::keys::HardwareSignerKind;
 use continuation::{batch_id, History};
-use estimate::{Estimates, PoolEstimate};
+use estimate::Estimates;
 use sha2::{Digest, Sha256};
 
 const GROUP: u32 = 10;
 const MAX_BATCHES: u32 = 32;
 pub(super) const CHANGED: &str = "NU9 preparation plan changed";
 
-/// Each switch takes up to two input groups from one pool. Every
-/// Orchard switch also pays for one Ironwood output JoinSplit.
+/// The switches and their proofs. Each switch takes one input group from one
+/// pool. An Orchard switch also pays for one Ironwood output JoinSplit.
 fn switch_cost(orchard: u32, ironwood: u32) -> (u32, u32) {
     let o = orchard.div_ceil(GROUP);
     let i = ironwood.div_ceil(GROUP);
-    (o.div_ceil(2) + i.div_ceil(2), o + i + o.div_ceil(2))
+    (o + i, 2 * o + i)
 }
 
 /// Leave as many inputs untouched as fit in the lowest reachable number
@@ -98,7 +98,7 @@ impl Target {
 /// reduce future groups, then minimize today's actions and linked inputs.
 fn recommended_target(orchard: u32, ironwood: u32) -> Option<Target> {
     let (before, _) = switch_cost(orchard, ironwood);
-    if orchard.max(ironwood) <= 2 * GROUP {
+    if orchard.max(ironwood) <= GROUP {
         return None;
     }
     let mut best = None;
@@ -125,56 +125,6 @@ fn recommended_target(orchard: u32, ironwood: u32) -> Option<Target> {
         }
     }
     best.map(|(_, target)| target)
-}
-
-/// Try increasing reductions in a single pool. Each full batch is
-/// applied once, with its output kept out of subsequent batches.
-fn fallback_target(
-    pool: ShieldedPool,
-    notes: &[ConsolidationCandidate],
-    before: &PoolEstimate,
-    marginal: u64,
-    budget: u32,
-) -> Option<u32> {
-    if !before.can_reduce_switches() {
-        return None;
-    }
-    let cap = max_inputs_per_batch_for_pool(pool, true);
-    let mut remaining = notes.to_vec();
-    // Reuse the planner's sort order across all candidate batch sizes.
-    // The original indices still identify the notes when replaying the plan.
-    remaining.sort_unstable_by_key(|n| (n.value_zatoshi, n.index));
-    let mut outputs = Vec::new();
-    for _ in 0..budget {
-        for inputs in 2..=cap {
-            // Reserve an original note, even when the remaining balance is small.
-            if inputs as usize >= remaining.len() {
-                return None;
-            }
-            let Some(plan) = (Shape { pool, inputs }).plan(&remaining, marginal) else {
-                if inputs == cap {
-                    return None;
-                }
-                continue;
-            };
-            let mut rest = remaining.clone();
-            remove_spent_inputs(&mut rest, &plan);
-            let output = plan.output_value_zatoshi;
-            let amounts = rest
-                .iter()
-                .map(|n| n.value_zatoshi)
-                .chain(outputs.iter().copied())
-                .chain(std::iter::once(output));
-            if PoolEstimate::new(pool, amounts).improves_on(before) {
-                return Some((rest.len() + outputs.len() + 1) as u32);
-            }
-            if inputs == cap {
-                remaining = rest;
-                outputs.push(output);
-            }
-        }
-    }
-    None
 }
 
 /// The live branch is checked separately by Home before showing this quote,
@@ -428,79 +378,6 @@ impl<'a> Quote<'a> {
             .get_or_init(|| Estimates::new(&self.ironwood, &self.orchard, &[]))
     }
 
-    fn alternative(
-        &self,
-        preferred: Target,
-        preview: impl Fn(Target) -> Option<PreparedPlan>,
-    ) -> Option<Target> {
-        let o = self.orchard.len() as u32;
-        let i = self.ironwood.len() as u32;
-        let budget = shapes(o, i, preferred).len() as u32;
-        // Preserve a valid preferred side. A fallback may use unneeded
-        // batches from the other side, up to the shared review budget.
-        let valid = |single: Target| single != preferred && preview(single).is_some();
-        let orchard = if preferred.orchard < o
-            && valid(Target {
-                ironwood: i,
-                ..preferred
-            }) {
-            preferred.orchard
-        } else {
-            fallback_target(
-                ShieldedPool::Orchard,
-                &self.orchard,
-                &self.before().orchard,
-                self.marginal,
-                budget,
-            )
-            .unwrap_or(o)
-        };
-        let ironwood = if preferred.ironwood < i
-            && valid(Target {
-                orchard: o,
-                ..preferred
-            }) {
-            preferred.ironwood
-        } else {
-            fallback_target(
-                ShieldedPool::Ironwood,
-                &self.ironwood,
-                &self.before().ironwood,
-                self.marginal,
-                budget,
-            )
-            .unwrap_or(i)
-        };
-        if orchard == o && ironwood == i {
-            return None;
-        }
-        let both = Target { orchard, ironwood };
-        if shapes(o, i, both).len() <= budget as usize {
-            return Some(both);
-        }
-        // Both fallback plans fit independently but not together.
-        // Prefer fewer transactions, then fewer linked inputs and actions.
-        [
-            Target {
-                orchard,
-                ironwood: i,
-            },
-            Target {
-                orchard: o,
-                ironwood,
-            },
-        ]
-        .into_iter()
-        .min_by_key(|target| {
-            let batches = shapes(o, i, *target).len();
-            (
-                batches,
-                (o - target.orchard) + (i - target.ironwood),
-                target.orchard < o,
-            )
-        })
-    }
-
     fn select_plan(&self, o: u32, i: u32, keystone: bool) -> Option<(Target, PreparedPlan)> {
         let preferred = recommended_target(o, i)?;
         if !self.before().can_reduce_switches() {
@@ -513,11 +390,21 @@ impl<'a> Quote<'a> {
                 History::new(self.spendable.anchor_height),
             )
         };
-        // Start with the fully validated recommendation or its fee-aware fallback.
-        let (base, original) = preview(preferred).map(|p| (preferred, p)).or_else(|| {
-            let target = self.alternative(preferred, preview)?;
-            preview(target).map(|p| (target, p))
-        })?;
+        // If only one pool has savings of its own, leave the other untouched.
+        let candidates = [
+            preferred,
+            Target {
+                ironwood: i,
+                ..preferred
+            },
+            Target {
+                orchard: o,
+                ..preferred
+            },
+        ];
+        let (base, original) = candidates
+            .into_iter()
+            .find_map(|target| Some((target, preview(target)?)))?;
         let after = original.after.as_ref()?;
         // More inputs could split a packed Keystone QR round. Only extend
         // plans that still fit a single request under conservative byte limits.
@@ -734,34 +621,22 @@ mod tests {
 
     #[test]
     fn only_reduce_pools_that_need_multiple_switches() {
-        for (o, i) in [
-            (0, 0),
-            (0, 20),
-            (20, 0),
-            (20, 10),
-            (10, 20),
-            (11, 10),
-            (11, 11),
-            (11, 20),
-            (20, 20),
-        ] {
+        for (o, i) in [(0, 0), (0, 10), (10, 0), (10, 10)] {
             assert_eq!(recommended_target(o, i), None);
         }
         for (o, i, ot, it, batches) in [
-            (0, 21, 0, 10, 1),
+            (0, 11, 0, 10, 1),
             (0, 25, 0, 10, 1),
-            (0, 26, 0, 20, 1),
-            (0, 35, 0, 20, 1),
-            (0, 36, 0, 10, 2),
+            (0, 26, 0, 10, 2),
             (0, 40, 0, 10, 2),
-            (0, 50, 0, 20, 2),
-            (0, 80, 0, 20, 4),
+            (0, 41, 0, 10, 3),
             (0, 100, 0, 10, 6),
-            (21, 0, 10, 0, 1),
+            (11, 0, 10, 0, 1),
             (24, 0, 10, 0, 1),
-            (25, 0, 20, 0, 1),
-            (19, 31, 19, 20, 1),
-            (31, 19, 20, 19, 1),
+            (25, 0, 10, 0, 2),
+            (9, 31, 9, 10, 2),
+            (31, 9, 10, 9, 2),
+            (11, 11, 10, 10, 2),
             (35, 21, 10, 10, 3),
         ] {
             let target = recommended_target(o, i).unwrap();
@@ -773,17 +648,19 @@ mod tests {
     #[test]
     fn headroom_shares_three_inputs_across_pools_without_extra_batches() {
         let base = recommended_target(21, 26).unwrap();
-        assert_eq!((base.orchard, base.ironwood), (10, 20));
+        assert_eq!((base.orchard, base.ironwood), (10, 10));
+        // Both pools get room for a new note.
         let best = base.buffered_targets(21, 26)[0];
-        assert_eq!((best.orchard, best.ironwood), (10, 17));
-        // All three additional inputs go to the pool at the 20-note boundary.
-        assert!(recommended_target(10, 21)
+        assert_eq!(best.orchard + best.ironwood, 17);
+        assert!(best.orchard < 10 && best.ironwood < 10);
+        // Only a pool that is consolidated anyway gets room.
+        let one = recommended_target(10, 21).unwrap().buffered_targets(10, 21)[0];
+        assert_eq!((one.orchard, one.ironwood), (10, 7));
+        // A full batch has none to give.
+        assert!(recommended_target(0, 25)
             .unwrap()
-            .buffered_targets(10, 21)
+            .buffered_targets(0, 25)
             .is_empty());
-        let both = recommended_target(26, 26).unwrap().buffered_targets(26, 26)[0];
-        assert_eq!(both.orchard + both.ironwood, 37);
-        assert!(both.orchard < 20 && both.ironwood < 20);
         for (o, i) in [(21, 26), (26, 21), (35, 21), (0, 51), (500, 500)] {
             let base = recommended_target(o, i).unwrap();
             let original = shapes(o, i, base);
@@ -806,57 +683,11 @@ mod tests {
     }
 
     #[test]
-    fn fallback_matches_the_first_valid_replayed_plan_within_budget() {
-        for pool in [ShieldedPool::Orchard, ShieldedPool::Ironwood] {
-            for count in [21, 26, 35, 55, 85] {
-                let notes: Vec<_> = (0..count)
-                    .map(|index| ConsolidationCandidate {
-                        index,
-                        value_zatoshi: [6_000, 100_000, 13_100, 15_500, 45_000][index as usize % 5],
-                    })
-                    .collect();
-                let before = PoolEstimate::new(pool, notes.iter().map(|n| n.value_zatoshi));
-                let counts = |n| match pool {
-                    ShieldedPool::Ironwood => (0, n),
-                    _ => (n, 0),
-                };
-                let (o, i) = counts(count);
-                for budget in 0..=4 {
-                    let expected = (1..count).rev().find(|&target| {
-                        let (orchard, ironwood) = counts(target);
-                        let plan = shapes(o, i, Target { orchard, ironwood });
-                        if plan.len() > budget as usize {
-                            return false;
-                        }
-                        let mut remaining = notes.clone();
-                        let mut outputs = Vec::new();
-                        for shape in plan {
-                            let Some(batch) = shape.plan(&remaining, 1_000) else {
-                                return false;
-                            };
-                            remove_spent_inputs(&mut remaining, &batch);
-                            outputs.push(batch.output_value_zatoshi);
-                        }
-                        let amounts = remaining.iter().map(|n| n.value_zatoshi).chain(outputs);
-                        !remaining.is_empty()
-                            && PoolEstimate::new(pool, amounts).improves_on(&before)
-                    });
-                    assert_eq!(
-                        fallback_target(pool, &notes, &before, 1_000, budget),
-                        expected,
-                        "{pool:?}, count={count}, budget={budget}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
     fn bounded_to_a_disjoint_wave_with_liquidity() {
         for o in [0, 1, 21, 150, 301, 303, 500, 1024, 50_000] {
             for i in [0, 1, 20, 36, 159, 301, 499, 500, 512, 750, 50_000] {
                 let Some(target) = recommended_target(o, i) else {
-                    assert!(o.max(i) <= 2 * GROUP);
+                    assert!(o.max(i) <= GROUP);
                     continue;
                 };
                 assert!(switch_cost(target.orchard, target.ironwood).0 < switch_cost(o, i).0);

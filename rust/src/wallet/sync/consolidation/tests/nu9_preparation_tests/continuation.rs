@@ -95,15 +95,15 @@ fn nu9_continues_after_reviewed_change_becomes_spendable() {
     let ironwood = [[35_000; 16].as_slice(), &[1_000_000; 20]].concat();
     let orchard = [[60_000; 15].as_slice(), &[1_000_000; 20]].concat();
     for (o, i, first_count, last_fee) in [
-        (&[][..], ironwood.as_slice(), 16, 12_000),
-        (orchard.as_slice(), &[][..], 15, 13_000),
+        (&[][..], ironwood.as_slice(), 16, 15_000),
+        (orchard.as_slice(), &[][..], 15, 16_000),
     ] {
         let (_dir, path, account, seed, _) = seed_regtest_wallet(o, i, None);
         let id = parse_account_uuid(&account).unwrap();
         let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
             .unwrap()
             .unwrap();
-        assert_eq!((tokens.len(), status.target_notes_max), (2, 10));
+        assert_eq!((tokens.len(), status.target_notes_max), (2, 7));
         let target = Some(status.target_notes_max);
         let mut db = open_wallet_db(&path, network).unwrap();
         let read = |db: &WalletDatabase| {
@@ -137,7 +137,7 @@ fn nu9_continues_after_reviewed_change_becomes_spendable() {
             .any(|n| n.txid() == &txid));
         let remaining = approve(&db, &mut confirmed, &tokens[1..]).unwrap();
         assert_eq!(remaining[0].plan, pending[0].plan);
-        assert_eq!(remaining[0].plan.input_indices.len(), 12);
+        assert_eq!(remaining[0].plan.input_indices.len(), 15);
         assert_eq!(confirmed.orchard.len() + confirmed.ironwood.len(), 20);
         assert!(confirmed
             .orchard
@@ -176,7 +176,7 @@ fn nu9_continues_after_reviewed_change_becomes_spendable() {
         assert!(approve(&db, &mut confirmed, &tokens[1..]).is_err());
 
         // The same proposal path used by Ledger and Vault must continue
-        // with exactly eight untouched originals and two projected outputs.
+        // with exactly five untouched originals and two projected outputs.
         let last = propose_consolidation_batch_at_live_tip(
             &path,
             network,
@@ -188,8 +188,8 @@ fn nu9_continues_after_reviewed_change_becomes_spendable() {
             Some(regtest_network(17)),
         )
         .unwrap();
-        assert_eq!((last.inputs_count, last.fee_zatoshi), (12, last_fee));
-        assert_eq!(last.remaining_spendable_note_count, 8);
+        assert_eq!((last.inputs_count, last.fee_zatoshi), (15, last_fee));
+        assert_eq!(last.remaining_spendable_note_count, 5);
         assert!(!last.needs_more_batches && !last.needs_more_after_confirmation);
         crate::wallet::sync::pczt::discard_proposal(last.proposal_id, "last").unwrap();
 
@@ -204,10 +204,10 @@ fn nu9_continues_after_reviewed_change_becomes_spendable() {
             Some(&tokens[1..]),
         )
         .unwrap();
-        assert_eq!(round.remaining_spendable_note_count, 8);
+        assert_eq!(round.remaining_spendable_note_count, 5);
         assert_eq!(
             (round.total_inputs_count, round.total_fee_zatoshi),
-            (12, last_fee)
+            (15, last_fee)
         );
         assert!(!round.needs_more_rounds);
         discard_keystone_consolidation_round(&round.request_id).unwrap();
@@ -259,7 +259,7 @@ fn nu9_continues_when_only_the_second_output_has_confirmed() {
     )
     .unwrap();
     assert_eq!(notes.ironwood.len(), 20);
-    assert_eq!(last[0].plan.input_indices.len(), 13);
+    assert_eq!(last[0].plan.input_indices.len(), 16);
 
     // Changing the previous input commitments must invalidate the suffix
     // even if the output being checked is the other one.

@@ -614,7 +614,7 @@ pub(super) mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(proposal.inputs_count, 12);
+        assert_eq!(proposal.inputs_count, 15);
         let mut payment = Payment::prepare(
             path.into(),
             &server.url,
