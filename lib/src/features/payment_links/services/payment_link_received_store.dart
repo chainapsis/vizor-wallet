@@ -78,6 +78,7 @@ class PaymentLinkReceivedRecord {
     required this.network,
     required this.address,
     required this.amountZatoshi,
+    this.claimedZatoshi,
     required this.createdAt,
     this.isCreatedAtProvisional = false,
     required this.artworkId,
@@ -121,6 +122,10 @@ class PaymentLinkReceivedRecord {
   final String network;
   final String address;
   final BigInt amountZatoshi;
+
+  /// What the last claim sent. Null before one, and in records from builds
+  /// that always sent [amountZatoshi].
+  final BigInt? claimedZatoshi;
   final DateTime createdAt;
   final bool isCreatedAtProvisional;
   final String? artworkId;
@@ -162,6 +167,10 @@ class PaymentLinkReceivedRecord {
   /// [destinationAccountUuid] scopes submitted Cards in the Received list.
   final String? setupAccountUuid;
 
+  /// What the claim pays the account, less than the card's amount if the fee
+  /// took part of it.
+  BigInt get receivedZatoshi => claimedZatoshi ?? amountZatoshi;
+
   bool get canArchive =>
       !isClaimInFlight &&
       (availability == PaymentLinkAvailability.noBalance ||
@@ -201,12 +210,14 @@ class PaymentLinkReceivedRecord {
     bool? archived,
     bool? claimRecoveryConfirmed,
     Object? claimPriorTxids = _fieldNotProvided,
+    BigInt? claimedZatoshi,
   }) {
     return PaymentLinkReceivedRecord(
       setupAccountUuid: setupAccountUuid,
       network: network,
       address: address,
       amountZatoshi: amountZatoshi,
+      claimedZatoshi: claimedZatoshi ?? this.claimedZatoshi,
       createdAt: createdAt ?? this.createdAt,
       isCreatedAtProvisional:
           isCreatedAtProvisional ?? this.isCreatedAtProvisional,
@@ -413,6 +424,7 @@ class PaymentLinkReceivedStore {
         artworkId: link.presentation?.artworkId,
         message: link.presentation?.message,
         fiatSnapshot: existing?.fiatSnapshot ?? link.presentation?.fiatSnapshot,
+        claimedZatoshi: existing?.claimedZatoshi,
         status: existing?.status ?? PaymentLinkReceivedStatus.readyToClaim,
         claimLink: link,
         destinationAccountUuid: existing?.destinationAccountUuid,
@@ -490,6 +502,7 @@ class PaymentLinkReceivedStore {
         artworkId: existing.artworkId,
         message: existing.message,
         fiatSnapshot: existing.fiatSnapshot,
+        claimedZatoshi: existing.claimedZatoshi,
         status: PaymentLinkReceivedStatus.receiving,
         claimLink: existing.claimLink,
         destinationAccountUuid: destinationAccountUuid.trim(),
@@ -513,6 +526,7 @@ class PaymentLinkReceivedStore {
     required String destinationAccountUuid,
     DateTime? updatedAt,
     List<String> priorTxids = const [],
+    BigInt? claimedZatoshi,
     PaymentLinkFiatSnapshot? fiatSnapshot,
   }) {
     return _runExclusive(() async {
@@ -546,6 +560,7 @@ class PaymentLinkReceivedStore {
         availability: PaymentLinkAvailability.checking,
         archived: false,
         claimPriorTxids: List<String>.unmodifiable(priorTxids),
+        claimedZatoshi: claimedZatoshi,
         destinationAccountUuid: normalizedAccountUuid,
         claimTxids: null,
         updatedAt: submissionTime,
@@ -574,6 +589,7 @@ class PaymentLinkReceivedStore {
         artworkId: existing.artworkId,
         message: existing.message,
         fiatSnapshot: existing.fiatSnapshot,
+        claimedZatoshi: existing.claimedZatoshi,
         status: PaymentLinkReceivedStatus.received,
         claimLink: existing.claimLink,
         destinationAccountUuid: existing.destinationAccountUuid,
@@ -841,6 +857,7 @@ Map<String, Object?> _recordToJson(PaymentLinkReceivedRecord record) {
     'network': record.network,
     'address': record.address,
     'amountZatoshi': record.amountZatoshi.toString(),
+    'claimedZatoshi': ?record.claimedZatoshi?.toString(),
     'createdAt': record.createdAt.toUtc().toIso8601String(),
     'isCreatedAtProvisional': record.isCreatedAtProvisional,
     'artworkId': record.artworkId,
@@ -870,6 +887,7 @@ PaymentLinkReceivedRecord _recordFromJson(Object? value) {
   final network = value['network'];
   final address = value['address'];
   final amountRaw = value['amountZatoshi'];
+  final claimedRaw = value['claimedZatoshi'];
   final createdAtRaw = value['createdAt'];
   final provisionalRaw = value['isCreatedAtProvisional'];
   final artworkId = value['artworkId'];
@@ -891,6 +909,7 @@ PaymentLinkReceivedRecord _recordFromJson(Object? value) {
       address is! String ||
       address.isEmpty ||
       amountRaw is! String ||
+      (claimedRaw != null && claimedRaw is! String) ||
       createdAtRaw is! String ||
       (provisionalRaw != null && provisionalRaw is! bool) ||
       (artworkId != null && artworkId is! String) ||
@@ -909,6 +928,9 @@ PaymentLinkReceivedRecord _recordFromJson(Object? value) {
     );
   }
   final amountZatoshi = BigInt.tryParse(amountRaw);
+  final claimedZatoshi = claimedRaw == null
+      ? null
+      : BigInt.tryParse(claimedRaw as String);
   final createdAt = DateTime.tryParse(createdAtRaw);
   final updatedAt = DateTime.tryParse(updatedAtRaw);
   final claimSubmittedAt = claimSubmittedAtRaw == null
@@ -916,6 +938,7 @@ PaymentLinkReceivedRecord _recordFromJson(Object? value) {
       : DateTime.tryParse(claimSubmittedAtRaw);
   if (amountZatoshi == null ||
       amountZatoshi <= BigInt.zero ||
+      (claimedRaw != null && claimedZatoshi == null) ||
       createdAt == null ||
       updatedAt == null) {
     throw const PaymentLinkReceivedStoreFormatException(
@@ -1023,6 +1046,7 @@ PaymentLinkReceivedRecord _recordFromJson(Object? value) {
     network: network,
     address: address,
     amountZatoshi: amountZatoshi,
+    claimedZatoshi: claimedZatoshi,
     createdAt: createdAt.toUtc(),
     isCreatedAtProvisional: provisionalRaw == true,
     artworkId: artworkId as String?,

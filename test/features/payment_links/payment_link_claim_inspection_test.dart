@@ -371,6 +371,32 @@ void main() {
     );
 
     test(
+      'a card that covers only part of the fee sends what is left',
+      () async {
+        accounts.select('receiver', 'u1receiveraddress');
+        api.maxClaimable = BigInt.from(80000);
+        api.fee = BigInt.from(30000);
+
+        final session = await service.prepareClaim(_link());
+        expect(session.canClaim, isTrue);
+        expect(session.paysLess, isTrue);
+        expect(session.claimableZatoshi, BigInt.from(80000));
+
+        await expectLater(
+          service.claimPreparedLink(session),
+          throwsA(isA<_ClaimProposed>()),
+        );
+        expect(api.proposedAmounts, [BigInt.from(80000)]);
+
+        // The fee rose after the amount was shown.
+        api.maxClaimable = BigInt.from(70000);
+        api.fee = BigInt.from(40000);
+        await expectLater(service.claimPreparedLink(session), throwsStateError);
+        expect(api.proposedAmounts, hasLength(1));
+      },
+    );
+
+    test(
       'existing preparation estimates once for the active receiving account',
       () async {
         accounts.select('receiver', 'u1staleaddress');
@@ -876,6 +902,9 @@ void main() {
   });
 }
 
+/// Stops a claim at the amount it would send.
+class _ClaimProposed implements Exception {}
+
 VizorPaymentLink _link() {
   return VizorPaymentLink(
     network: 'main',
@@ -992,6 +1021,7 @@ class _InspectRustApi implements RustLibApi {
   int tipHeight = 3_456_900;
   BigInt? maxClaimable;
   BigInt fee = BigInt.from(10000);
+  final proposedAmounts = <BigInt>[];
   BigInt total = BigInt.from(110000);
   final estimateDestinations = <String>[];
   int mainWalletLookups = 0;
@@ -1134,6 +1164,19 @@ class _InspectRustApi implements RustLibApi {
     locked: BigInt.zero,
     total: total,
   );
+
+  @override
+  Future<rust_sync.ProposalResult> crateApiSyncProposePaymentLinkClaim({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+    required String sendFlowId,
+    required String toAddress,
+    required BigInt amountZatoshi,
+  }) async {
+    proposedAmounts.add(amountZatoshi);
+    throw _ClaimProposed();
+  }
 
   @override
   Future<rust_sync.SendMaxEstimateResult>

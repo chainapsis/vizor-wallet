@@ -77,8 +77,10 @@ never takes Orchard notes, because their total is public. It takes one group of
 ten old notes when those cover the payment, and a second only if they don't.
 
 From NU9 on a send can pay only addresses with an Ironwood receiver, so shielded
-funds can't go to the vault either. A Gift Card holds its funds at an old
-address, so it can't be redeemed from NU9 on yet.
+funds can't go to the vault either.
+
+A Gift Card can be redeemed before and after NU9, see [Gift Cards](#gift-cards).
+One transaction can't create several cards from NU9 on yet.
 
 A key switch takes one or two groups of ten notes from one pool. The total of
 each Orchard group is public, so two groups share the notes evenly. A payment
@@ -113,6 +115,29 @@ a signature and takes seconds.
 A Ledger or a Vizor Vault can't approve a key switch yet. The Vault signer doesn't
 know NU9 at all, so it refuses every transaction from then on.
 
+## Gift Cards
+
+A Gift Card is a link with the keys of a small wallet. A card holds its funds at
+an old address, whenever it was made, so redeeming it after NU9 spends old
+notes with the link's own keys. Three things differ from a payment:
+
+- **It spends the notes that the claim just checked**, after two confirmations.
+  The claim skips the blocks after the funding when it looks for a card, so it
+  scans them before it pays. A proof needs the note tree of a scanned block.
+- **The link's keys can't read who was paid.** The library's
+  `unreadable_by_sender` leaves out the copy that a sender normally keeps.
+  Everyone with the link has those keys.
+- **It leaves nothing on the card.** Only if someone added funds to it does a
+  rest stay, which moves to the new keys of the link's own wallet.
+
+Redeeming costs 120,000 zatoshi, and a new card sets that aside. A card made
+before NU9 set aside 10,000 or 2,000, so it pays what the fee leaves, and the app
+says so before the user claims it. A card that holds no more than the fee can't
+be redeemed.
+
+Two people who open the same link can both send a claim, and only one of them is
+mined. A person who comes later finds the notes spent and sends nothing.
+
 ## Where the code is
 
 | Part | Place |
@@ -120,6 +145,7 @@ know NU9 at all, so it refuses every transaction from then on.
 | Choosing notes, building, proving and storing key switches and payments, and the Keystone request | The wallet library's `pq_shielded` module |
 | Reserving, broadcasting and sending them again | `key_switch` in `rust/src/wallet/sync` |
 | Merkle paths in the rehashed note trees | The wallet library's `recovery` module, updated from the server |
+| Redeeming a Gift Card | `propose_card_claim` and `claim_card` in `key_switch.rs`, and `gift_card_claim` in `rust/src/wallet/sync_engine` |
 | Banner, screens and progress | `PoolCrossing.orchardToNewKeys` and `PoolCrossing.ironwoodToNewKeys` in `lib/src/features/migration`, with the words for each in `PoolCrossingFunds` |
 | Keystone dialogs | `keystone_approval_dialog.dart` and `keystone_new_keys.dart` |
 

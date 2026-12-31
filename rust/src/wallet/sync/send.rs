@@ -76,7 +76,7 @@ use zcash_client_backend::{
         DustOutputPolicy, SplitPolicy, TransactionBalance,
     },
     proposal::{Proposal, ProposalError, ShieldedInputs},
-    wallet::{Note, OutputRef, OvkPolicy, ReceivedNote, WalletTransparentOutput},
+    wallet::{Note, NoteId, OutputRef, OvkPolicy, ReceivedNote, WalletTransparentOutput},
     zip321::{Payment, TransactionRequest},
 };
 use zcash_client_sqlite::{
@@ -120,6 +120,7 @@ use crate::wallet::sync_engine::enhancement::private_queries_active;
 use crate::wallet::{confirmations_policy, payment_link_claim_confirmations_policy};
 
 mod gift_card_input;
+pub(super) use gift_card_input::CardInput;
 mod owned_sapling_padding;
 
 use super::broadcast_notice::BroadcastNotice;
@@ -1077,6 +1078,16 @@ fn propose_send_with_request(
     if let Some((account, to_address, amount_zatoshi, memo)) =
         request.from_new_keys(db_path, network, account_uuid)?
     {
+        if purpose == SendPurpose::PaymentLinkClaim {
+            return super::key_switch::propose_card_claim(
+                db_path,
+                network,
+                account,
+                send_flow_id,
+                to_address,
+                amount_zatoshi,
+            );
+        }
         return super::key_switch::propose_payment(
             db_path,
             network,
@@ -1514,9 +1525,11 @@ pub(crate) fn estimate_send_max_for_purpose(
 ) -> Result<SendMaxEstimateResult, WalletFailure> {
     let account_id = parse_account_uuid(account_uuid)?;
     if super::key_switch::pays_from_new_keys(db_path, network)? {
-        return super::key_switch::estimate_largest_payment(
-            db_path, network, account_id, to_address,
-        );
+        let estimate = match purpose {
+            SendPurpose::Ordinary => super::key_switch::estimate_largest_payment,
+            SendPurpose::PaymentLinkClaim => super::key_switch::estimate_card_claim,
+        };
+        return estimate(db_path, network, account_id, to_address);
     }
     let mut db = open_wallet_db_for_read(db_path, network)?;
     if purpose == SendPurpose::PaymentLinkClaim {

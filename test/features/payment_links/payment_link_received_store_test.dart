@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/features/activity/gift_card_activity_index.dart';
 import 'package:zcash_wallet/src/features/payment_links/models/vizor_payment_link.dart';
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_lifecycle_revision.dart';
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_received_store.dart';
@@ -53,6 +54,34 @@ void main() {
       expect((await store.load()).single.createdAt, minedTime);
     },
   );
+
+  test('activity shows what a claim sent, also after a restart', () async {
+    final storage = _FakePaymentLinkReceivedStorage();
+    final store = PaymentLinkReceivedStore(storage);
+    final link = _link();
+    final sent = link.amountZatoshi - BigInt.from(1000);
+    await store.saveReady(link);
+    await store.markClaimStarted(
+      address: link.address,
+      destinationAccountUuid: 'receiver',
+      claimedZatoshi: sent,
+    );
+    await store.markReceiving(
+      address: link.address,
+      destinationAccountUuid: 'receiver',
+      claimTxids: 'claim',
+    );
+    await store.markReceived(address: link.address);
+
+    final records = await PaymentLinkReceivedStore(storage).load();
+    expect(records.single.amountZatoshi, link.amountZatoshi);
+    final activity = GiftCardActivityIndex.forAccount(
+      createdRecords: const [],
+      receivedRecords: records,
+      accountUuid: 'receiver',
+    );
+    expect(activity.redeemedMetadataByTxid['claim']!.amountZatoshi, sent);
+  });
 
   test(
     'setup account survives restart, claim submission, and receipt updates',

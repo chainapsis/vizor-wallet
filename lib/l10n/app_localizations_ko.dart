@@ -7347,7 +7347,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get paymentLinkAvailabilityNoBalanceDescription =>
-      '지‍금‍은 받‍을 수 있‍는 잔‍액‍이 없‍어‍요.';
+      '기‍프‍트 카‍드‍가 비‍어 있‍거‍나 잔‍액‍이 네‍트‍워‍크 수‍수‍료‍에 못 미‍쳐‍요.';
 
   @override
   String get paymentLinkAvailabilityReadyDescription =>
@@ -7658,6 +7658,11 @@ class AppLocalizationsKo extends AppLocalizations {
   String get paymentLinkClaimActionExistingWallet => '기‍존 지‍갑‍으‍로 받‍기';
 
   @override
+  String paymentLinkClaimAfterFee(String amount) {
+    return '수‍수‍료‍를 빼‍고 $amount ZEC 받‍기';
+  }
+
+  @override
   String get paymentLinkClaimCheckingDescription =>
       '이 기‍프‍트 카‍드‍를 이‍미\n받‍았‍는‍지 확‍인‍하‍고 있‍어‍요.';
 
@@ -7720,6 +7725,11 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get paymentLinkClaimStatusGiftFound => '선‍물‍을 찾‍았‍어‍요';
+
+  @override
+  String paymentLinkClaimStatusGiftFoundAfterFee(String amount) {
+    return '선‍물‍을 찾‍았‍어‍요. 수‍수‍료‍를 빼‍고 $amount ZEC‍를 받‍을 수 있‍어‍요.';
+  }
 
   @override
   String get paymentLinkClaimStatusMayNotBeFunded =>

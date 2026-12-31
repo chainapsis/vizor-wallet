@@ -1080,7 +1080,11 @@ class _GiftClaimStatus extends ConsumerWidget {
         if ((inspection.claimableZatoshi > BigInt.zero &&
             !inspection.waitingForFundingConfirmations)) {
           return (
-            l10n.paymentLinkClaimStatusGiftFound,
+            inspection.claimableZatoshi < inspection.link.amountZatoshi
+                ? l10n.paymentLinkClaimStatusGiftFoundAfterFee(
+                    formatZecAmount(inspection.claimableZatoshi),
+                  )
+                : l10n.paymentLinkClaimStatusGiftFound,
             addingAccount
                 ? l10n.paymentLinkClaimStatusCreateAccountOrUseOne
                 : l10n.paymentLinkClaimStatusCreateWalletOrUseOne,

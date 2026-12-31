@@ -4,13 +4,13 @@ use super::*;
 use crate::wallet::sync_engine::gift_card_claim;
 use zcash_client_backend::data_api::{wallet::input_selection::InputSelectorError, PoolMeta};
 
-pub(super) struct CardInput {
+pub(in crate::wallet::sync) struct CardInput {
     account: AccountUuid,
     state: gift_card_claim::Snapshot,
     notes: Vec<ReceivedNote<ReceivedNoteId, orchard::Note>>,
 }
 impl CardInput {
-    pub(super) fn load(
+    pub(in crate::wallet::sync) fn load(
         db: &WalletDatabase,
         path: &str,
         account: AccountUuid,
@@ -69,6 +69,13 @@ impl CardInput {
             state,
             notes,
         }))
+    }
+    /// The card's unspent notes.
+    pub(in crate::wallet::sync) fn note_ids(&self) -> Vec<NoteId> {
+        let id = |note: &ReceivedNote<_, _>| {
+            NoteId::new(*note.txid(), ShieldedPool::Ironwood, note.output_index())
+        };
+        self.notes.iter().map(id).collect()
     }
     pub(super) fn propose(
         &self,
