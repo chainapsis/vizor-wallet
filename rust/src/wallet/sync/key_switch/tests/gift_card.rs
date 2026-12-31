@@ -225,6 +225,31 @@ fn a_claim_survives_a_replaced_block() {
     });
 }
 
+/// The block that replaces the last one of a check has someone else's claim, and another follows.
+#[test]
+fn a_claim_finds_a_spend_in_a_replaced_block() {
+    run(async {
+        let mut f = Fixture::new(Signer::Software, 1).await;
+        f.mine(None, 120);
+        let [first, late] = [(); 2].map(|_| Claimer::open(7, 6));
+        first.check(&f.server).await.unwrap();
+        let claim = first.propose(880_000).unwrap();
+        first.send(&f.server, claim.proposal_id).await.unwrap();
+        f.mine(Some(&f.sent()), 0);
+        let mut blocks = f.blocks();
+        let replaced = blocks.last_mut().unwrap();
+        replaced.vtx.clear();
+        replaced.hash[0] ^= 1;
+        f.server.set_blocks(blocks);
+        assert_eq!(late.check(&f.server).await.unwrap().unspent, 1_000_000);
+        let claim = late.propose(880_000).unwrap();
+        f.mine(None, 1);
+        let error = late.send(&f.server, claim.proposal_id).await.err().unwrap();
+        assert_eq!(error.message, "Transaction inputs changed. Review again");
+        assert_eq!(f.server.sent_transactions().len(), 1);
+    });
+}
+
 /// Someone moved the card's note with two others, as its third input. A block lists that one
 /// apart from the outputs.
 #[test]

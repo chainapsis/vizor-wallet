@@ -824,10 +824,27 @@ async fn run_inner(
     Ok(CheckResult::Complete(state))
 }
 
+/// The heights and hashes of the blocks from `first` through `last` that the check of the Gift Card
+/// at `path` remembers, newest first.
+fn checked_blocks(path: &str, first: u32, last: u32) -> Result<Vec<(u32, Vec<u8>)>, String> {
+    let c = crate::wallet::sync::open_readonly_conn(path)?;
+    let mut blocks = c
+        .prepare(
+            "SELECT height,hash FROM vizor_giftcard_blocks WHERE height BETWEEN ?1 AND ?2
+             ORDER BY height DESC",
+        )
+        .map_err(|e| e.to_string())?;
+    let blocks = blocks
+        .query_map([first, last], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(|e| e.to_string())?;
+    blocks.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
 /// Scans the blocks after the last check of the Gift Card at `path` through the newest one, which
 /// a claim needs from NU9 on. Its proof refers to the note tree of a block that the wallet has
 /// scanned, and the tree server only has that of the newest block. This also finds a spend by
-/// someone who redeemed the card since the check.
+/// someone who redeemed the card since the check. If the chain replaced blocks that the check
+/// read, the scan starts with those.
 pub(crate) async fn scan_to_tip(
     db: &mut WalletDatabase,
     path: &str,
@@ -844,7 +861,7 @@ pub(crate) async fn scan_to_tip(
         // The endpoint's servers can differ by a block. The caller asks again.
         return Ok(());
     }
-    let mut last = state.checked_height;
+    let mut last = None;
     if let Some(block) = db.block_max_scanned().map_err(|e| e.to_string())? {
         let height = u32::from(block.block_height());
         let hash = get_compact_block_hash(&mut client, height.into())
@@ -856,10 +873,26 @@ pub(crate) async fn scan_to_tip(
                 .map_err(|e| e.to_string())?;
         } else if height == tip {
             return Ok(());
-        } else {
-            last = last.max(height);
+        } else if height >= state.checked_height {
+            last = Some(height);
         }
     }
+    let last = match last {
+        Some(last) => last,
+        None => {
+            let mut last = state.anchor_height;
+            for (height, stored) in checked_blocks(path, last + 1, tip)? {
+                let hash = get_compact_block_hash(&mut client, height.into())
+                    .await
+                    .map_err(|e| e.to_string())?;
+                if hash.0[..] == stored[..] {
+                    last = height;
+                    break;
+                }
+            }
+            last
+        }
+    };
     // As in the check, later blocks must not push out the witnesses of the funding.
     db.set_anchor_retention_interval(AnchorRetentionInterval::custom(NonZeroU32::new(1).unwrap()));
     db.update_chain_tip(tip.into()).map_err(|e| e.to_string())?;
