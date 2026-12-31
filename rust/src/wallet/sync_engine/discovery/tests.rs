@@ -325,6 +325,34 @@ fn a_new_account_never_counts_as_restored_later() {
     assert_eq!(restored_at(&new.path), None);
 }
 
+#[tokio::test]
+async fn without_accounts_that_can_have_such_payments_no_difference_stays() {
+    let _turn = shared();
+    let wallet = wallet(NU9);
+    let conn = open_conn(&wallet.path).unwrap();
+    conn.execute("DELETE FROM switched_ironwood_keys", [])
+        .unwrap();
+    report_comparison(State::Differs(TIP.into(), 2));
+    let mut client = Server::client(Some(TIP));
+    let result = compare_with(&mut client, &wallet.db, NETWORK, &wallet.path, &mut None).await;
+    report_comparison(result.unwrap());
+    assert_eq!(state(), State::Pending);
+}
+
+#[test]
+fn the_restore_check_of_a_deleted_account_is_forgotten() {
+    let _turn = shared();
+    let wallet = wallet(NU9);
+    note_restore(NETWORK, &wallet.path, TIP.into()).unwrap();
+    let conn = open_conn(&wallet.path).unwrap();
+    let sql = "INSERT INTO ext_vizor_restore_checks VALUES (x'01')";
+    conn.execute(sql, []).unwrap();
+    note_restore(NETWORK, &wallet.path, TIP.into()).unwrap();
+    let sql = "SELECT COUNT(*) FROM ext_vizor_restore_checks";
+    let left: u32 = conn.query_row(sql, [], |row| row.get(0)).unwrap();
+    assert_eq!(left, 1);
+}
+
 #[test]
 fn a_new_wallet_has_a_balance_after_its_first_sync() {
     use zcash_client_backend::data_api::wallet::ConfirmationsPolicy;

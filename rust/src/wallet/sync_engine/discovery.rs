@@ -407,6 +407,8 @@ where
     let keys = db.get_switched_ironwood_keys().map_err(text)?;
     let ids: BTreeSet<_> = keys.iter().map(|(account, _)| *account).collect();
     if ids.is_empty() {
+        // Nothing is left that an earlier difference could be about.
+        report(State::Pending);
         return Ok(State::Pending);
     }
     // An account that was added since can have payments in blocks that were compared without it.
@@ -522,6 +524,12 @@ fn note_restore_in(conn: &mut rusqlite::Connection, tip: BlockHeight) -> rusqlit
     )?;
     tx.execute(
         "INSERT OR IGNORE INTO ext_vizor_restore_checks SELECT uuid FROM accounts",
+        [],
+    )?;
+    // Forget deleted accounts.
+    tx.execute(
+        "DELETE FROM ext_vizor_restore_checks
+         WHERE account_uuid NOT IN (SELECT uuid FROM accounts)",
         [],
     )?;
     tx.commit()
