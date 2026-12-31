@@ -1587,6 +1587,14 @@ Future<EnhanceRecoveryStatus> getEnhanceRecoveryStatus({
 void setNearSwapPrivacyEnabled({required bool enabled}) => RustLib.instance.api
     .crateApiSyncSetNearSwapPrivacyEnabled(enabled: enabled);
 
+/// Sets how post-quantum payments are found. A sync that is running finishes as it began.
+void setPqDiscoveryMode({required ApiPqDiscoveryMode mode}) =>
+    RustLib.instance.api.crateApiSyncSetPqDiscoveryMode(mode: mode);
+
+/// In memory only. No wallet read or network request on the UI thread.
+ApiPqDiscoveryStatus pqDiscoveryStatus() =>
+    RustLib.instance.api.crateApiSyncPqDiscoveryStatus();
+
 /// Same software send lifecycle, with an authenticated refund record on change.
 Future<ProposalResult> proposeSwapFunding({
   required String dbPath,
@@ -2104,6 +2112,49 @@ class ApiPaymentKeySwitch {
           runtimeType == other.runtimeType &&
           movedZatoshi == other.movedZatoshi &&
           keystoneTime == other.keystoneTime;
+}
+
+/// How the wallet finds the post-quantum payments that it receives. Only devnet has them.
+enum ApiPqDiscoveryMode {
+  /// Downloads everyone's payment payloads and tries each.
+  scanning,
+
+  /// Looks the wallet's own payments up on a private server, and never downloads the others.
+  pir,
+
+  /// Scans, and compares the result with the private server.
+  both,
+}
+
+/// What the last private search for post-quantum payments came to.
+class ApiPqDiscoveryStatus {
+  /// The last block that the server answered for, if the last search worked.
+  final int? searchedTo;
+
+  /// Whether the last search failed, so newer payments can be missing in PIR mode.
+  final bool failed;
+
+  /// How many payments the server and the full scan disagree about, if both are used.
+  final int differences;
+
+  const ApiPqDiscoveryStatus({
+    this.searchedTo,
+    required this.failed,
+    required this.differences,
+  });
+
+  @override
+  int get hashCode =>
+      searchedTo.hashCode ^ failed.hashCode ^ differences.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ApiPqDiscoveryStatus &&
+          runtimeType == other.runtimeType &&
+          searchedTo == other.searchedTo &&
+          failed == other.failed &&
+          differences == other.differences;
 }
 
 /// How far a hardware wallet's limit on coins per Quantum-Safe payment falls

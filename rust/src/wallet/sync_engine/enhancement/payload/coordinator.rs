@@ -239,6 +239,7 @@ impl EnhancementEffects<WalletDatabase> for ProductionEnhancementEffects<'_> {
                     start,
                     end,
                     self.network,
+                    crate::wallet::sync_engine::discovery::Mode::current(self.network).scans(),
                 ),
                 should_exit,
                 "rediscovery download timed out",

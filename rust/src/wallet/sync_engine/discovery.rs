@@ -1,0 +1,476 @@
+//! Finds post-quantum payments by their tags on a private lookup server.
+//!
+//! The user picks how the wallet finds these payments ([`Mode`]):
+//!
+//! - Scanning downloads everyone's payloads and tries each. This module does nothing then.
+//! - PIR asks the server for the wallet's own tags, privately, and scans ordinary blocks with the
+//!   payloads that it returned. It never downloads the others, also not when the server fails: the
+//!   blocks then count as not searched, and a later sync searches them.
+//! - Both scans in full, and only compares that with what the server knows.
+//!
+//! What the server returns is untrusted. The scan checks it against the blocks.
+
+use std::{
+    collections::BTreeSet,
+    sync::{
+        atomic::{AtomicBool, AtomicU8, Ordering},
+        Mutex as SyncMutex, PoisonError,
+    },
+    time::Duration,
+};
+
+use http::Method;
+use tokio::sync::Mutex;
+use zakura_pir_client::discovery::{Client, Error, Transport};
+use zcash_client_backend::{
+    data_api::{
+        chain::{self, error::Error as ChainError, scan_cached_blocks},
+        DiscoveryStore, WalletRead, RESTORE_SCAN_MARGIN,
+    },
+    pq_shielded::hybrid_ironwood::{
+        self, DiscoveryAnswer, DiscoverySession, SupplementalPayloadError, TagDiscovery,
+    },
+};
+use zcash_client_sqlite::{error::SqliteClientError, AccountUuid};
+use zcash_keys::hybrid::delivery::tags;
+use zcash_protocol::{
+    consensus::{BlockHeight, NetworkUpgrade, Parameters},
+    TxId,
+};
+
+use super::{
+    block_source::{MemoryBlockSource, MemoryBlockSourceError},
+    enhancement::transport::{RoutedHttpError, RoutedTransport},
+    unless_exiting, SyncError, WalletDatabase,
+};
+use crate::wallet::{
+    db::{
+        open_existing_wallet_raw_conn_with_timeout, with_wallet_db_write_lock,
+        WALLET_DB_BUSY_TIMEOUT,
+    },
+    network::WalletNetwork,
+    pir_config::{client_origin, PirProduct},
+};
+
+/// How the wallet finds the post-quantum payments that it receives.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum Mode {
+    #[default]
+    Scanning,
+    Pir,
+    Both,
+}
+
+static MODE: AtomicU8 = AtomicU8::new(Mode::Scanning as u8);
+
+impl Mode {
+    /// The user's choice. Only devnet has these payments, so others always scan.
+    pub(crate) fn current(network: WalletNetwork) -> Self {
+        if network != WalletNetwork::Test {
+            return Self::Scanning;
+        }
+        match MODE.load(Ordering::SeqCst) {
+            mode if mode == Self::Pir as u8 => Self::Pir,
+            mode if mode == Self::Both as u8 => Self::Both,
+            _ => Self::Scanning,
+        }
+    }
+
+    /// Whether to download everyone's payloads.
+    pub(crate) fn scans(self) -> bool {
+        self != Self::Pir
+    }
+}
+
+/// Changes how payments are found, from the next sync on.
+pub(crate) fn set_mode(mode: Mode) {
+    if MODE.swap(mode as u8, Ordering::SeqCst) != mode as u8 {
+        report(State::Pending);
+    }
+}
+
+/// What the last search of this process came to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum State {
+    /// None finished yet.
+    #[default]
+    Pending,
+    /// The server answered up to this block.
+    SearchedTo(BlockHeight),
+    /// The server gave no usable answer.
+    Failed,
+    /// The server and the full scan disagree about this many payments up to this block.
+    Differs(BlockHeight, u32),
+}
+
+static STATE: SyncMutex<State> = SyncMutex::new(State::Pending);
+
+pub(crate) fn state() -> State {
+    *STATE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn report(state: State) {
+    *STATE.lock().unwrap_or_else(PoisonError::into_inner) = state;
+}
+
+fn failed(error: &dyn std::fmt::Display) {
+    log::warn!("sync: post-quantum payments were not looked up: {error}");
+    report(State::Failed);
+}
+
+/// The server of devnet, which has no list of PIR servers to choose from.
+const DEVNET_SERVER: &str = "https://nu9-pir.fastz.cash";
+/// How long the server may stay silent, and how long one request may take.
+const IDLE: Duration = Duration::from_secs(20);
+const REQUEST: Duration = Duration::from_secs(60);
+/// How long the sync waits for a whole search. The next one goes on where it stopped.
+const SEARCH: Duration = Duration::from_secs(90);
+
+/// Requests on the route that the user chose. Dropping the search cancels them.
+struct Routed(RoutedTransport<'static, fn() -> bool>);
+
+impl Routed {
+    fn new() -> Self {
+        static NEVER: fn() -> bool = || false;
+        Self(RoutedTransport::new(&NEVER))
+    }
+}
+
+impl Transport for Routed {
+    type Error = RoutedHttpError;
+
+    async fn get(&self, url: &str, limit: usize) -> Result<Vec<u8>, Self::Error> {
+        let request = self.0.bytes(Method::GET, url, vec![], limit, IDLE, REQUEST);
+        request.await
+    }
+
+    async fn post(&self, url: &str, body: Vec<u8>, limit: usize) -> Result<Vec<u8>, Self::Error> {
+        let request = self.0.bytes(Method::POST, url, body, limit, IDLE, REQUEST);
+        request.await
+    }
+}
+
+/// What the server answered so far, for one wallet.
+struct Lookups<T> {
+    wallet: String,
+    server: String,
+    client: Client<T>,
+    /// The first block that was not compared with a full scan yet.
+    compared: Option<BlockHeight>,
+}
+
+static LOOKUPS: Mutex<Option<Lookups<Routed>>> = Mutex::const_new(None);
+/// Whether a scan refused something that the server returned.
+static REFUSED: AtomicBool = AtomicBool::new(false);
+
+impl Lookups<Routed> {
+    /// Keeps what the server said before, unless it is another one or for another wallet.
+    fn open(kept: Option<Self>, wallet: &str) -> Result<Self, String> {
+        let server = client_origin(PirProduct::Discovery).unwrap_or_else(|| DEVNET_SERVER.into());
+        let refused = REFUSED.swap(false, Ordering::SeqCst);
+        if let Some(mut kept) = kept.filter(|k| k.wallet == wallet && k.server == server) {
+            if refused {
+                kept.client.forget();
+            }
+            return Ok(kept);
+        }
+        let network = hybrid_ironwood::Network::TESTNET;
+        let client = Client::new(&server, Routed::new(), network).map_err(|e| e.to_string())?;
+        Ok(Self {
+            wallet: wallet.into(),
+            server,
+            client,
+            compared: None,
+        })
+    }
+}
+
+fn open_conn(wallet: &str) -> Result<rusqlite::Connection, String> {
+    open_existing_wallet_raw_conn_with_timeout(wallet, WALLET_DB_BUSY_TIMEOUT)
+}
+
+fn wallet_error(error: SqliteClientError) -> SyncError {
+    SyncError::db(format!("Look up post-quantum payments: {error}"))
+}
+
+/// The search of one sync in PIR mode.
+pub(super) struct Search {
+    answer: Option<DiscoveryAnswer>,
+}
+
+impl Search {
+    /// Looks for payments in the blocks that were not searched, and queues those of them that were
+    /// scanned already. Without a usable answer the sync goes on, since the wallet's other funds do
+    /// not depend on this server.
+    pub(super) async fn start(
+        db: &mut WalletDatabase,
+        wallet: &str,
+        should_exit: &impl Fn() -> bool,
+    ) -> Result<Self, SyncError> {
+        let mut lookups = LOOKUPS.lock().await;
+        let open = match Lookups::open(lookups.take(), wallet) {
+            Ok(open) => open,
+            Err(error) => {
+                failed(&error);
+                return Ok(Self { answer: None });
+            }
+        };
+        let client = &mut lookups.insert(open).client;
+        let answer = Self::ask(client, db, should_exit).await?;
+        Ok(Self { answer })
+    }
+
+    async fn ask<T: Transport>(
+        client: &mut Client<T>,
+        db: &mut WalletDatabase,
+        should_exit: &impl Fn() -> bool,
+    ) -> Result<Option<DiscoveryAnswer>, SyncError>
+    where
+        Error<T::Error>: std::fmt::Display,
+    {
+        let network = hybrid_ironwood::Network::TESTNET;
+        let Some(mut session) = DiscoverySession::resume(&*db, network).map_err(wallet_error)?
+        else {
+            return Ok(None);
+        };
+        let first = session.first();
+        let find = tokio::time::timeout(SEARCH, client.find(&mut session.tags, first));
+        let found = match unless_exiting(should_exit, find).await {
+            Some(Ok(Ok(found))) => found,
+            Some(Ok(Err(error))) => {
+                failed(&error);
+                return Ok(None);
+            }
+            Some(Err(_)) => {
+                failed(&"the search took too long");
+                return Ok(None);
+            }
+            None => return Ok(None),
+        };
+        let last = found.last.0;
+        if last < first {
+            // The server has nothing newer than what was searched before.
+            report(State::SearchedTo(last));
+            return Ok(None);
+        }
+        let answer = session.answered(found.last, found.outputs);
+        let queued = with_wallet_db_write_lock("sync_engine.queue_discovery", || {
+            db.queue_discovery(&answer).map_err(wallet_error)
+        })?;
+        if !queued {
+            failed(&"the server follows another chain than the wallet");
+            return Ok(None);
+        }
+        report(State::SearchedTo(last));
+        Ok(Some(answer))
+    }
+
+    /// Whether blocks must be scanned with [`Self::scan`].
+    pub(super) fn has_answer(&self) -> bool {
+        self.answer.is_some()
+    }
+
+    /// Scans blocks without payloads, together with what the server found in them, and records
+    /// that they were searched. If the answer does not fit the blocks, it scans them without it.
+    pub(super) fn scan<P: Parameters + Send + 'static>(
+        &mut self,
+        network: &P,
+        blocks: &MemoryBlockSource,
+        db: &mut WalletDatabase,
+        start: BlockHeight,
+        from_state: &chain::ChainState,
+        limit: usize,
+    ) -> Result<chain::ScanSummary, ChainError<SqliteClientError, MemoryBlockSourceError>> {
+        if let Some(answer) = self.answer.take() {
+            let filled = answer.payloads().over(blocks);
+            match scan_cached_blocks(network, &filled, db, start, from_state, limit) {
+                Ok(summary) => {
+                    // Otherwise the chain or the wallet's addresses changed: the next sync asks again.
+                    if answer.record(db, blocks, start, limit)? {
+                        self.answer = Some(answer);
+                    } else {
+                        report(State::Pending);
+                    }
+                    return Ok(summary);
+                }
+                Err(ChainError::Wallet(error)) => return Err(ChainError::Wallet(error)),
+                Err(ChainError::BlockSource(SupplementalPayloadError::Source(error))) => {
+                    return Err(ChainError::BlockSource(error))
+                }
+                Err(ChainError::Scan(error)) if error.is_continuity_error() => {
+                    return Err(ChainError::Scan(error))
+                }
+                Err(error) => {
+                    REFUSED.store(true, Ordering::SeqCst);
+                    failed(&error);
+                }
+            }
+        }
+        scan_cached_blocks(network, blocks, db, start, from_state, limit)
+    }
+}
+
+/// How many blocks below the tip to compare again, since a reorg can replace them.
+const RECENT: u32 = 100;
+
+/// Compares what the server knows with a wallet that just finished a full scan. It changes nothing
+/// in the wallet, and a failure only shows in [`state`].
+pub(super) async fn compare(
+    db: &WalletDatabase,
+    network: WalletNetwork,
+    wallet: &str,
+    should_exit: &impl Fn() -> bool,
+) {
+    let mut lookups = LOOKUPS.lock().await;
+    let result = match Lookups::open(lookups.take(), wallet) {
+        Ok(open) => {
+            let open = lookups.insert(open);
+            let work = compare_with(&mut open.client, db, network, wallet, open.compared);
+            match unless_exiting(should_exit, tokio::time::timeout(SEARCH, work)).await {
+                Some(Ok(result)) => result.map(|compared| {
+                    if let Some((last, differences)) = compared {
+                        open.compared = Some(last + 1);
+                        report(match differences {
+                            0 => State::SearchedTo(last),
+                            n => State::Differs(last, n),
+                        });
+                    }
+                }),
+                Some(Err(_)) => Err("the comparison took too long".into()),
+                None => Ok(()),
+            }
+        }
+        Err(error) => Err(error),
+    };
+    if let Err(error) = result {
+        failed(&error);
+    }
+}
+
+/// The last block that was compared and the number of differences, or nothing if the server has no
+/// block to compare.
+async fn compare_with<T: Transport>(
+    client: &mut Client<T>,
+    db: &WalletDatabase,
+    network: WalletNetwork,
+    wallet: &str,
+    compared: Option<BlockHeight>,
+) -> Result<Option<(BlockHeight, u32)>, String>
+where
+    Error<T::Error>: std::fmt::Display,
+{
+    let text = |e: SqliteClientError| e.to_string();
+    let (Some(tip), Some(birthday), Some(activation)) = (
+        db.chain_height().map_err(text)?,
+        db.get_wallet_birthday().map_err(text)?,
+        network.activation_height(NetworkUpgrade::Nu9),
+    ) else {
+        return Ok(None);
+    };
+    let start = birthday.max(activation);
+    let first = compared.map_or(start, |next| next.min(tip - RECENT).max(start));
+
+    let issued = db.hybrid_address_counts().map_err(text)?;
+    let keys = db.get_switched_ironwood_keys().map_err(text)?;
+    let accounts = keys.into_iter().map(|(account, key)| {
+        let issued = issued.get(&account).copied().unwrap_or_default();
+        (account, key, issued)
+    });
+    let mut tags: TagDiscovery<AccountUuid> =
+        TagDiscovery::new(hybrid_ironwood::Network::TESTNET, accounts);
+    for (height, tx) in db.discovered_transactions(first).map_err(text)? {
+        tags.read_known(height, &tx);
+    }
+    let found = client.find(&mut tags, first).await;
+    let found = found.map_err(|e| e.to_string())?;
+    let (last, hash) = found.last;
+    if last < first || db.get_block_hash(last).map_err(text)? != Some(hash) {
+        return Ok(None);
+    }
+
+    // The payments that the scan found and the server should have, since they have a tag that the
+    // wallet expects. Senders that were not asked for a tag use another one.
+    let expected = tags.lookups();
+    let mut scanned = BTreeSet::new();
+    for (height, tx) in db.discovered_transactions(last + 1).map_err(text)? {
+        if height < first {
+            continue;
+        }
+        let outputs = tx.ironwood_join_splits.iter().flat_map(|j| &j.outputs);
+        for (output, compact) in outputs.enumerate() {
+            let payload = compact.opaque_payload.clone().try_into();
+            if payload.is_ok_and(|p| expected.contains(&tags::lookup(&tags::tag(&p)))) {
+                scanned.insert((u32::from(height), tx.index, output));
+            }
+        }
+    }
+    let conn = open_conn(wallet)?;
+    let mut stored = conn
+        .prepare(
+            "SELECT EXISTS (SELECT 1 FROM ironwood_received_notes n
+                JOIN transactions t ON t.id_tx = n.transaction_id
+                WHERE t.mined_height = ?1 AND t.tx_index = ?2 AND n.action_index = ?3)",
+        )
+        .map_err(|e| e.to_string())?;
+    let mut unknown = 0;
+    for output in &found.outputs {
+        let at = (
+            u32::from(output.height),
+            output.tx_index,
+            output.output_index,
+        );
+        let known = stored
+            .query_row(rusqlite::params![at.0, at.1 as i64, at.2 as i64], |row| {
+                row.get::<_, bool>(0)
+            })
+            .map_err(|e| e.to_string())?;
+        unknown += u32::from(!known);
+        scanned.remove(&at);
+    }
+    let missing = scanned.len() as u32;
+    if unknown + missing > 0 {
+        log::warn!(
+            "sync: to block {last}, the lookup server lacks {missing} payment(s) that the scan \
+             found, and has {unknown} that the scan did not find"
+        );
+    }
+    Ok(Some((last, unknown + missing)))
+}
+
+/// Notes the height at which a wallet was restored, once it learns the tip and before it scans.
+///
+/// Its seed may have been in use before. A search by tag does not show all of that, so in PIR mode
+/// the wallet library then lets it send only after a full scan to this height and a bit further.
+/// A wallet that is new, or that already scanned, is left alone.
+pub(super) fn note_restore(wallet: &str, tip: BlockHeight) -> Result<(), SyncError> {
+    with_wallet_db_write_lock("sync_engine.note_restore", || {
+        let conn = open_conn(wallet).map_err(SyncError::db)?;
+        conn.execute(
+            "UPDATE accounts SET recover_until_height = ?1
+             WHERE recover_until_height IS NULL AND birthday_height + ?2 < ?1
+             AND NOT EXISTS (SELECT 1 FROM hybrid_scanned_blocks s
+                             WHERE s.height >= accounts.birthday_height)
+             AND NOT EXISTS (SELECT 1 FROM hybrid_discovered_blocks d
+                             WHERE d.height >= accounts.birthday_height)",
+            [u32::from(tip) + 1, RESTORE_SCAN_MARGIN],
+        )
+        .map_err(|e| SyncError::db(format!("Note the height of a restore: {e}")))?;
+        Ok(())
+    })
+}
+
+/// Whether a transaction spends a note of the wallet.
+pub(super) fn spends_own_note(wallet: &str, txid: TxId) -> Result<bool, SyncError> {
+    let conn = open_conn(wallet).map_err(SyncError::db)?;
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM ironwood_received_note_spends s
+            JOIN transactions t ON t.id_tx = s.transaction_id WHERE t.txid = ?1)",
+        [txid.as_ref()],
+        |row| row.get(0),
+    )
+    .map_err(|e| SyncError::db(format!("Read what a payment spends: {e}")))
+}
+
+#[cfg(test)]
+mod tests;

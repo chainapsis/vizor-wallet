@@ -62,7 +62,7 @@ use crate::wallet::{
     failure::{FailureCode, WalletFailure},
     network::WalletNetwork,
     pir_config::selected_server_base,
-    sync_engine::{enhancement::RecoveryTransport, gift_card_claim, open_lwd_transport},
+    sync_engine::{discovery, enhancement::RecoveryTransport, gift_card_claim, open_lwd_transport},
 };
 
 /// How often work on a note tree runs when a new block or another writer gets in its way.
@@ -778,7 +778,12 @@ impl Transfer {
     ) -> Result<hybrid_ironwood::WalletHistory<AccountUuid>, String> {
         let birthday = db.get_wallet_birthday().map_err(|e| e.to_string())?;
         let birthday = birthday.ok_or(MUST_SYNC)?;
-        let history = hybrid_ironwood::WalletHistory::restore(db, network, birthday);
+        // The change of a wallet that finds its payments by tag needs a tag too.
+        let history = if discovery::Mode::current(self.network).scans() {
+            hybrid_ironwood::WalletHistory::restore(db, network, birthday)
+        } else {
+            hybrid_ironwood::WalletHistory::restore_for_discovery(db, network, birthday)
+        };
         let history = history.map_err(message)?;
         if !history.sender_ready(self.account) {
             return Err(MUST_SYNC.into());

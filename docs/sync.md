@@ -295,6 +295,42 @@ still completes. The rules:
   queued parents through the existing public/private route policy, so no
   address-query or Tor gate is bypassed.
 
+### Hybrid payment discovery
+
+On NU9 devnet an Ironwood output can carry a 1,690-byte post-quantum payload,
+which the scanner needs to recognize a payment to the wallet's PQ address. How
+the wallet gets those payloads is a choice of the user
+(`sync_engine/discovery.rs`, `Mode`). Every other network always scans.
+
+- **Scanning** (default) downloads everyone's payloads with the blocks and tries
+  each. It also queues blocks that were read without payloads before, so
+  changing back to it recovers what a search missed.
+- **PIR** never asks for everyone's payloads. Before the scan, the wallet asks a
+  private lookup server for the tags that it expects (`Search::start`). The
+  ordinary blocks then go through the ordinary scanner, with the payloads that
+  the server returned put in place, and count as searched. A search is never
+  counted as a full scan.
+- **Both** scans in full, and after completion compares the result with the
+  server (`compare`). The comparison writes nothing to the wallet.
+
+The rules in PIR mode:
+
+- If the server fails, lags, or follows another chain, the sync completes for all
+  other funds and `state()` says so. Nothing is downloaded instead. The blocks
+  stay unsearched, and a later sync searches them.
+- What the server returns is untrusted. If it does not fit the blocks, the batch
+  is scanned without it and the next search asks for everything again.
+- One search takes at most 90 s of a sync, and the next one goes on where it
+  stopped. Requests follow the user's network route.
+- A received payment is not fetched by its transaction ID, which would show whose
+  it is. Its amount shows, and its memo stays pending.
+- A restored wallet may have sent payments that a search doesn't show, so it can
+  send only after the blocks that it restored were scanned in full.
+  `note_restore` stores where they end, before the first scan.
+- A sync finishes in the mode in which it began.
+
+Debug builds can use another server with `VIZOR_DISCOVERY_PIR_URL`.
+
 ## When a balance can still change
 
 Block completion releases the scan as before. Each live account balance also
