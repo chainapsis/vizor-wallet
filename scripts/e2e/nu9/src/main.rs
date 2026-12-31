@@ -319,13 +319,19 @@ async fn run(request: Request) -> Result<()> {
 fn main() -> Result<()> {
     let mut line = String::new();
     std::io::stdin().read_line(&mut line)?;
-    let request =
+    let request: Request =
         serde_json::from_str(&line).map_err(|_| anyhow::anyhow!("Invalid driver request"))?;
+    // A fresh wallet may need hundreds of thousands of compact blocks to
+    // recover the last Sapling or Orchard section over the public endpoint.
+    let timeout = match (request.flow.as_str(), request.broadcast) {
+        ("Sapling" | "Orchard", true) => Duration::from_secs(45 * 60),
+        _ => Duration::from_secs(10 * 60),
+    };
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
         .block_on(async {
-            tokio::time::timeout(Duration::from_secs(600), run(request))
+            tokio::time::timeout(timeout, run(request))
                 .await
                 .context("Driver timed out. Check the saved ID before continuing")?
         })

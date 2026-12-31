@@ -118,7 +118,9 @@ pub async fn tree(
     wallet: &mut Wallet,
     pool: Pool,
 ) -> Result<zakura_recovery_tree::TreeState> {
+    use tonic::Code;
     use zakura_pir_client::recovery_witness::ztreamer::Error;
+    use zcash_client_backend::recovery::UpdateError;
     let service = Ztreamer::new(channel, "Testnet", RootTrust::TrustedEndpoint);
     for attempt in 0..=10 {
         let update = match pool {
@@ -129,12 +131,20 @@ pub async fn tree(
                     .await
             }
         };
-        match update {
-            Err(Error::Behind) if attempt < 10 => {
-                tokio::time::sleep(std::time::Duration::from_secs(2)).await
+        // The library saves completed batches, so another read continues at
+        // the last checkpoint and still verifies the root against the scanned tip.
+        let retry = match &update {
+            Err(Error::Behind) => attempt < 10,
+            Err(Error::Rpc(Code::DeadlineExceeded | Code::Unavailable)) => attempt < 3,
+            Err(Error::Compact(UpdateError::Server(status))) => {
+                attempt < 3 && matches!(status.code(), Code::DeadlineExceeded | Code::Unavailable)
             }
-            result => return result?.context("Missing recovery root"),
+            _ => false,
+        };
+        if !retry {
+            return update?.context("Missing recovery root");
         }
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     }
     unreachable!()
 }

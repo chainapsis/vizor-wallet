@@ -49,7 +49,13 @@ def network(generation):
     """
     deadline = time.monotonic() + SYNC_SECONDS
     while True:
-        data = json.loads(read(DEVNET))
+        try:
+            data = json.loads(read(DEVNET))
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(2)
+            continue
         chain = data["network"]
         if (
             chain["generation"] != generation
@@ -73,6 +79,8 @@ def page_text(url):
         read(url),
         flags=re.DOTALL | re.IGNORECASE,
     )
+    # Only the status badge counts. The navigation also says "Confirmed transactions".
+    body = re.sub(r'<span class="badge-text">Confirmed</span>', " CONFIRMED ", body)
     return " ".join(html.unescape(re.sub("<[^>]*>", " ", body)).split())
 
 

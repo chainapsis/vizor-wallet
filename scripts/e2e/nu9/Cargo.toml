@@ -18,17 +18,17 @@ serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 tonic = { version = "0.14", default-features = false, features = ["channel", "tls-ring", "tls-webpki-roots"] }
 zip32 = "0.2"
-orchard = { package = "zakura-orchard", git = "https://github.com/zakura-core/common.git", rev = "739961f3ec7e176bb11fa53984548c3939093be7", features = ["zip32-addresses"] }
-sapling = { package = "zakura-sapling-crypto", git = "https://github.com/zakura-core/common.git", rev = "739961f3ec7e176bb11fa53984548c3939093be7", features = ["wallet"] }
-zcash_primitives = { package = "zakura-primitives", git = "https://github.com/zakura-core/common.git", rev = "739961f3ec7e176bb11fa53984548c3939093be7" }
-transparent = { package = "zakura-transparent", git = "https://github.com/zakura-core/common.git", rev = "739961f3ec7e176bb11fa53984548c3939093be7" }
-zcash_keys = { package = "zakura-keys", git = "https://github.com/zakura-core/common.git", rev = "739961f3ec7e176bb11fa53984548c3939093be7" }
-zcash_protocol = { package = "zakura-protocol", git = "https://github.com/zakura-core/common.git", rev = "739961f3ec7e176bb11fa53984548c3939093be7", features = ["local-consensus"] }
-zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev = "6087d783f018e0e534f63e5e1442717dabbe43f3" }
-zcash_client_backend = { package = "zakura-client-backend", git = "https://github.com/zakura-core/wallet-libraries", rev = "6087d783f018e0e534f63e5e1442717dabbe43f3", features = ["orchard", "test-dependencies", "pq-shielded-transactions", "hybrid-kem", "sync"] }
-zcash_client_sqlite = { package = "zakura-client-sqlite", git = "https://github.com/zakura-core/wallet-libraries", rev = "6087d783f018e0e534f63e5e1442717dabbe43f3", features = ["orchard", "test-dependencies", "transparent-inputs", "unstable", "recovery-trees"] }
-zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "6087d783f018e0e534f63e5e1442717dabbe43f3", default-features = false, features = ["recovery-witness-wallet", "sqlite", "lightwalletd"] }
-zakura-recovery-tree = { git = "https://github.com/zakura-core/wallet-libraries", rev = "6087d783f018e0e534f63e5e1442717dabbe43f3" }
+orchard = { package = "zakura-orchard", git = "https://github.com/zakura-core/common.git", rev = "083e57e692feafe8e07011faf296d0e7ba94ece2", features = ["zip32-addresses"] }
+sapling = { package = "zakura-sapling-crypto", git = "https://github.com/zakura-core/common.git", rev = "083e57e692feafe8e07011faf296d0e7ba94ece2", features = ["wallet"] }
+zcash_primitives = { package = "zakura-primitives", git = "https://github.com/zakura-core/common.git", rev = "083e57e692feafe8e07011faf296d0e7ba94ece2" }
+transparent = { package = "zakura-transparent", git = "https://github.com/zakura-core/common.git", rev = "083e57e692feafe8e07011faf296d0e7ba94ece2" }
+zcash_keys = { package = "zakura-keys", git = "https://github.com/zakura-core/common.git", rev = "083e57e692feafe8e07011faf296d0e7ba94ece2" }
+zcash_protocol = { package = "zakura-protocol", git = "https://github.com/zakura-core/common.git", rev = "083e57e692feafe8e07011faf296d0e7ba94ece2", features = ["local-consensus"] }
+zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev = "5e53902f2f9d847b321d23377439d3d308340428" }
+zcash_client_backend = { package = "zakura-client-backend", git = "https://github.com/zakura-core/wallet-libraries", rev = "5e53902f2f9d847b321d23377439d3d308340428", features = ["orchard", "test-dependencies", "pq-shielded-transactions", "hybrid-kem", "sync"] }
+zcash_client_sqlite = { package = "zakura-client-sqlite", git = "https://github.com/zakura-core/wallet-libraries", rev = "5e53902f2f9d847b321d23377439d3d308340428", features = ["orchard", "test-dependencies", "transparent-inputs", "unstable", "recovery-trees"] }
+zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "5e53902f2f9d847b321d23377439d3d308340428", default-features = false, features = ["recovery-witness-wallet", "sqlite", "lightwalletd"] }
+zakura-recovery-tree = { git = "https://github.com/zakura-core/wallet-libraries", rev = "5e53902f2f9d847b321d23377439d3d308340428" }
 
 [workspace]
 

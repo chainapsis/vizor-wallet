@@ -12,6 +12,7 @@ from suite import (
     execute,
     network,
     node_block,
+    page_text,
     request_for,
 )
 
@@ -69,6 +70,15 @@ class DevnetTests(unittest.TestCase):
             ):
                 check_explorer(tx, block, RECEIPT)
 
+    def test_explorer_reads_the_confirmation_badge_not_the_navigation(self):
+        page = "Confirmed transactions " + TX.removesuffix("CONFIRMED")
+        with patch("suite.read", return_value=page):
+            with self.assertRaises(ValueError):
+                check_explorer(page_text("tx"), BLOCK, RECEIPT)
+        badge = '<span class="badge-text">Confirmed</span>'
+        with patch("suite.read", return_value=page + badge):
+            self.assertEqual(check_explorer(page_text("tx"), BLOCK, RECEIPT)["id"], TXID)
+
     def test_node_must_have_mined_the_same_block(self):
         block = {"height": 4796000, "hash": HASH, "transactions": 1}
         status = {"network": {"blocks": [block], "height": 4796000}}
@@ -113,7 +123,7 @@ class DevnetTests(unittest.TestCase):
         behind = json.dumps({"network": dict(chain, synced=False)})
         reset = json.dumps({"network": dict(chain, generation="new", synced=False)})
         with patch("suite.time.sleep") as sleep:
-            with patch("suite.read", side_effect=[behind, behind, good]):
+            with patch("suite.read", side_effect=[TimeoutError(), behind, good]):
                 self.assertEqual(network("dev")["network"], chain)
             self.assertEqual(sleep.call_count, 2)
             with (
