@@ -122,7 +122,7 @@ fn failed(error: &dyn std::fmt::Display) {
 }
 
 /// The server of devnet, which has no list of PIR servers to choose from.
-const DEVNET_SERVER: &str = "https://nu9-pir.fastz.cash";
+const DEVNET_SERVER: &str = "https://nu9-pir.valargroup.org";
 /// How long the server may stay silent, and how long one request may take.
 const IDLE: Duration = Duration::from_secs(20);
 const REQUEST: Duration = Duration::from_secs(60);
