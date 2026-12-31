@@ -339,7 +339,7 @@ const RECENT: u32 = 100;
 
 /// Compares what the server knows with a wallet that just finished a full scan. It changes nothing
 /// in the wallet, and a failure only shows in [`state`]. The next sync has to wait for it, so it is
-/// short, and pauses after a failure.
+/// short, and pauses after a failure. A difference stays reported until a comparison finds none.
 pub(super) async fn compare(
     db: &WalletDatabase,
     network: WalletNetwork,
@@ -354,13 +354,13 @@ pub(super) async fn compare(
                 .comparison_failed
                 .is_some_and(|at| at.elapsed() < PAUSE)
             {
-                report(State::Failed);
+                report_comparison(State::Failed);
                 return;
             }
             let work = compare_with(&mut open.client, db, network, wallet, &mut open.compared);
             let result =
                 match unless_exiting(should_exit, tokio::time::timeout(COMPARISON, work)).await {
-                    Some(Ok(result)) => result.map(report),
+                    Some(Ok(result)) => result.map(report_comparison),
                     Some(Err(_)) => Err("the comparison took too long".into()),
                     None => Ok(()),
                 };
@@ -370,7 +370,16 @@ pub(super) async fn compare(
         Err(error) => Err(error),
     };
     if let Err(error) = result {
-        failed(&error);
+        log::warn!("sync: post-quantum payments were not compared: {error}");
+        report_comparison(State::Failed);
+    }
+}
+
+/// A comparison that came to nothing does not hide a difference that an earlier one found.
+fn report_comparison(result: State) {
+    let inconclusive = matches!(result, State::Pending | State::Failed);
+    if !(inconclusive && matches!(state(), State::Differs(..))) {
+        report(result);
     }
 }
 
@@ -482,7 +491,8 @@ where
 ///
 /// The seed of a restored account may have been in use before. A search by tag does not show all of
 /// that, so in PIR mode the wallet library then lets it send only after a full scan to this height
-/// and a bit further. Height 0 stands for an account that is new, which has nothing to scan first.
+/// and [`RESTORE_SCAN_MARGIN`] further. An account whose birthday is within that margin counts as
+/// new, since the app starts a new wallet at the tip.
 pub(super) fn note_restore(
     network: WalletNetwork,
     wallet: &str,
@@ -493,24 +503,37 @@ pub(super) fn note_restore(
         return Ok(());
     }
     with_wallet_db_write_lock("sync_engine.note_restore", || {
-        let conn = open_conn(wallet).map_err(SyncError::db)?;
-        conn.execute(
-            "UPDATE accounts SET recover_until_height =
-                 CASE WHEN birthday_height + ?2 < ?1 THEN ?1 ELSE 0 END
-             WHERE recover_until_height IS NULL",
-            [u32::from(tip) + 1, RESTORE_SCAN_MARGIN],
-        )
-        .map_err(|e| SyncError::db(format!("Note the height of a restore: {e}")))?;
-        Ok(())
+        let mut conn = open_conn(wallet).map_err(SyncError::db)?;
+        note_restore_in(&mut conn, tip)
+            .map_err(|e| SyncError::db(format!("Note the height of a restore: {e}")))
     })
+}
+
+fn note_restore_in(conn: &mut rusqlite::Connection, tip: BlockHeight) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS ext_vizor_restore_checks (account_uuid BLOB PRIMARY KEY)",
+    )?;
+    tx.execute(
+        "UPDATE accounts SET recover_until_height = ?1
+         WHERE recover_until_height IS NULL AND birthday_height + ?2 < ?1
+         AND uuid NOT IN (SELECT account_uuid FROM ext_vizor_restore_checks)",
+        [u32::from(tip) + 1, RESTORE_SCAN_MARGIN],
+    )?;
+    tx.execute(
+        "INSERT OR IGNORE INTO ext_vizor_restore_checks SELECT uuid FROM accounts",
+        [],
+    )?;
+    tx.commit()
 }
 
 /// Whether asking a server for this transaction by its ID would show that a payment which a private
 /// search found belongs to the wallet. `context` is what the wallet has of it.
 ///
-/// A transaction that is not mined, for example after a reorg, no longer has the block data that
-/// tells a found payment from others, so this holds back all of those. What the wallet sent itself
-/// is not held back, since a restored wallet must read it.
+/// After a reorg a found payment is no longer mined and has lost the block data that tells it from
+/// others. This then holds back every payment to the wallet. It does not hold back what the wallet
+/// sent itself, which a restored wallet must read, nor transactions that only fund a transparent
+/// input.
 pub(super) fn withholds_lookup(
     mode: Mode,
     wallet: &str,
@@ -521,15 +544,18 @@ pub(super) fn withholds_lookup(
         return Ok(false);
     }
     let conn = open_conn(wallet).map_err(SyncError::db)?;
-    let spends_own_note: bool = conn
+    let (received, sent): (bool, bool) = conn
         .query_row(
-            "SELECT EXISTS (SELECT 1 FROM ironwood_received_note_spends s
-                JOIN transactions t ON t.id_tx = s.transaction_id WHERE t.txid = ?1)",
+            "SELECT
+                EXISTS (SELECT 1 FROM ironwood_received_notes n
+                    JOIN transactions t ON t.id_tx = n.transaction_id WHERE t.txid = ?1),
+                EXISTS (SELECT 1 FROM ironwood_received_note_spends s
+                    JOIN transactions t ON t.id_tx = s.transaction_id WHERE t.txid = ?1)",
             [txid.as_ref()],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .map_err(|e| SyncError::db(format!("Read what a payment spends: {e}")))?;
-    Ok(!spends_own_note)
+        .map_err(|e| SyncError::db(format!("Read what a payment is to the wallet: {e}")))?;
+    Ok(!sent && (received || context.compact.is_some()))
 }
 
 #[cfg(test)]

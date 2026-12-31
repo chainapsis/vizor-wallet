@@ -333,7 +333,10 @@ The rules in PIR mode:
 - A restored wallet may have sent payments that a search doesn't show, so it can
   send only after the blocks that it restored were scanned in full.
   `note_restore` decides once per account whether it was restored and stores where
-  its history ends, before the first scan.
+  its history ends, before the first scan. The full scan must also cover the next
+  122 blocks, about 50 minutes, since another copy of the seed may have sent
+  something just before. An account whose birthday is in the last 122 blocks counts
+  as new.
 - A sync goes on downloading blocks in the mode in which it began. Lookups by
   transaction ID follow a new mode at once.
 - Gift Card and payment link claims always scan in full. They use a wallet of
