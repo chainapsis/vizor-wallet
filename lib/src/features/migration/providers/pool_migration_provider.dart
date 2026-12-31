@@ -18,16 +18,20 @@ class PoolMigrationOffer {
     required this.amount,
     required this.plan,
     this.paused = false,
-  });
+  }) : confirming = false;
 
-  PoolMigrationOffer.of(PoolMigrationPlan this.plan, {this.paused = false})
-    : amount = plan.inputZatoshi;
+  PoolMigrationOffer.of(PoolMigrationPlan plan, {this.paused = false})
+    : amount = plan.heldZatoshi,
+      confirming = plan.batches.isEmpty,
+      plan = plan.batches.isEmpty ? null : plan;
 
   /// What the pool still holds. Home shows it nowhere else.
   final BigInt amount;
 
-  /// The move it can make now, or null while a refused one holds the notes.
+  /// The move it can make now, or null while a refused one holds the notes or
+  /// the last key switch is [confirming].
   final PoolMigrationPlan? plan;
+  final bool confirming;
 
   /// Whether a node said the pool is frozen, and no move was mined since.
   final bool paused;
@@ -58,7 +62,7 @@ final poolMigrationOfferProvider =
       );
       if (held > BigInt.zero) {
         return PoolMigrationOffer(
-          amount: held + (plan?.inputZatoshi ?? BigInt.zero),
+          amount: held + (plan?.heldZatoshi ?? BigInt.zero),
           plan: null,
           paused: true,
         );
@@ -69,9 +73,10 @@ final poolMigrationOfferProvider =
     });
 
 /// The move to open for a payment of this amount that needs a key switch
-/// first, or null when the account can't make it now.
+/// first, or null when the account can't make it now. It can't yet while the
+/// last one is confirming.
 final keySwitchBeforePaymentProvider = Provider.autoDispose
-    .family<PoolCrossing?, BigInt>((ref, amount) {
+    .family<({PoolCrossing? move, bool confirming}), BigInt>((ref, amount) {
       final account = _watchActiveAccount(ref);
       final crossing = ref.watch(
         syncProvider.select(
@@ -82,7 +87,10 @@ final keySwitchBeforePaymentProvider = Provider.autoDispose
         ),
       );
       final offer = ref.watch(poolMigrationOfferProvider(crossing));
-      return offer?.plan == null ? null : crossing;
+      return (
+        move: offer?.plan == null ? null : crossing,
+        confirming: offer?.confirming ?? false,
+      );
     });
 
 /// What the active account holds in the source when its hardware wallet can't
@@ -193,7 +201,7 @@ class _OfferedPlanNotifier extends AsyncNotifier<PoolMigrationPlan?> {
     final plan = await ref
         .watch(poolMigrationServiceProvider)
         .readPlan(account, crossing);
-    if (plan.batches.isNotEmpty) return plan;
+    if (plan.batches.isNotEmpty || plan.keySwitches != null) return plan;
     return sync.syncing ? held : null;
   }
 }

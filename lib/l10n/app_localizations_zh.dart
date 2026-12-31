@@ -2498,10 +2498,23 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get keySwitchConfirming => '正在等待升级的区块确认';
+
+  @override
   String get keySwitchDone => '已迁移到新密钥';
 
   @override
   String get keySwitchFrom => '旧密钥';
+
+  @override
+  String keySwitchHomeFirst(String pool, String total) {
+    return '$pool：第 1/$total 次升级';
+  }
+
+  @override
+  String keySwitchHomeProgress(String done, String pool, String total) {
+    return '$pool：已完成 $done/$total 次升级';
+  }
 
   @override
   String get keySwitchIronwoodSwitchedTagline => '你的其他资金已在使用新密钥。';
@@ -2538,6 +2551,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get keySwitchScanKeysMismatch =>
       '此二维码中没有该账户的新密钥。请使用该账户的 Keystone，并更新到最新固件。';
+
+  @override
+  String keySwitchStepTagline(String amount, String step, String total) {
+    return '第 $step 次升级（共 $total 次）现在转移 $amount。';
+  }
 
   @override
   String keySwitchSubmittedBody(String amount) {

@@ -2626,10 +2626,23 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get keySwitchConfirming => 'Confirming your upgrade';
+
+  @override
   String get keySwitchDone => 'Migrated to new keys';
 
   @override
   String get keySwitchFrom => 'old keys';
+
+  @override
+  String keySwitchHomeFirst(String pool, String total) {
+    return '$pool: upgrade 1 of $total';
+  }
+
+  @override
+  String keySwitchHomeProgress(String done, String pool, String total) {
+    return '$pool: $done of $total upgraded';
+  }
 
   @override
   String get keySwitchIronwoodSwitchedTagline =>
@@ -2669,6 +2682,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get keySwitchScanKeysMismatch =>
       'This code has no new keys for this account. Use this account\'s Keystone with its latest firmware.';
+
+  @override
+  String keySwitchStepTagline(String amount, String step, String total) {
+    return 'Upgrade $step of $total moves $amount now.';
+  }
 
   @override
   String keySwitchSubmittedBody(String amount) {

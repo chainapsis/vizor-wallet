@@ -55,6 +55,17 @@ PoolMigrationPlan poolMigrationTestPlan(
   ],
 );
 
+/// An offer that waits for the account's last key switch.
+PoolMigrationOffer confirmingKeySwitchTestOffer() => PoolMigrationOffer.of(
+  PoolMigrationPlan.nextKeySwitch(
+    crossing: PoolCrossing.ironwoodToNewKeys,
+    accountUuid: 'account',
+    all: poolMigrationTestPlan([900000000]).batches,
+    done: 0,
+    confirming: true,
+  ),
+);
+
 /// A page with what Home says, and the migration screens behind it, with no
 /// wallet.
 class PoolMigrationHarness {
@@ -282,7 +293,7 @@ class PoolMigrationHarness {
             ),
           ),
           poolMigrationServiceProvider.overrideWithValue(_Service(this)),
-          poolMigrationOfferProvider(poolMigrationTestCrossing).overrideWith(
+          poolMigrationOfferProvider(crossing).overrideWith(
             (_) => offered ? PoolMigrationOffer.of(plan, paused: paused) : null,
           ),
           unmovablePoolBalanceProvider(

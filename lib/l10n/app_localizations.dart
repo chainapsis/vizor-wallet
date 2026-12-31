@@ -4526,6 +4526,12 @@ abstract class AppLocalizations {
   /// **'Your {amount} in {from} is still held by your old keys. Your new quantum-safe keys come from the same secret passphrase, so there\'s nothing new to back up. You\'ll review the migration plan before any funds move.'**
   String keySwitchBody(String amount, String from);
 
+  /// Home banner that can't be tapped, in place of keySwitchHomeProgress until the last key switch is mined, about a minute. Also on Send, for a payment that needs the next one.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirming your upgrade'**
+  String get keySwitchConfirming;
+
   /// Title of an activity row or receipt for funds moved from the account's old keys to its new ones.
   ///
   /// In en, this message translates to:
@@ -4538,7 +4544,19 @@ abstract class AppLocalizations {
   /// **'old keys'**
   String get keySwitchFrom;
 
-  /// Line under keySwitchTitle, in place of keySwitchIronwoodTagline, for an account that already has funds at its new keys. Someone paid an old address since, or the first upgrade did not take everything.
+  /// Home banner in place of keySwitchUpgradeIronwood when the funds take several transactions, which the user starts one at a time. Tapping it starts the first. On one line. {pool} is Orchard or Ironwood.
+  ///
+  /// In en, this message translates to:
+  /// **'{pool}: upgrade 1 of {total}'**
+  String keySwitchHomeFirst(String pool, String total);
+
+  /// Home banner after keySwitchHomeFirst: {done} of {total} transactions are confirmed. Tapping it starts the next. On one line. {pool} is Orchard or Ironwood.
+  ///
+  /// In en, this message translates to:
+  /// **'{pool}: {done} of {total} upgraded'**
+  String keySwitchHomeProgress(String done, String pool, String total);
+
+  /// Line under keySwitchTitle, in place of keySwitchIronwoodTagline, for an account that already has funds at its new keys. Those came from its Orchard funds, for example.
   ///
   /// In en, this message translates to:
   /// **'You already use new keys for other funds.'**
@@ -4603,6 +4621,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This code has no new keys for this account. Use this account\'s Keystone with its latest firmware.'**
   String get keySwitchScanKeysMismatch;
+
+  /// Line under keySwitchTitle or orchardMigrationTitle when the funds take several transactions. The user starts each one. {amount} is what this one moves, with its ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade {step} of {total} moves {amount} now.'**
+  String keySwitchStepTagline(String amount, String step, String total);
 
   /// Mobile page shown once a key switch was sent. {amount} is a ZEC amount with its ticker.
   ///

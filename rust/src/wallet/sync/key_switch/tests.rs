@@ -766,6 +766,8 @@ async fn pay_from_old_keys(signer: Signer) {
     f.scanned = ChainState::empty(0.into(), BlockHash([0; 32]));
     f.scan();
     assert_eq!(f.spendable(), left);
+    let progress = progress(&path, NETWORK, &f.account, OldPool::Ironwood).unwrap();
+    assert_eq!((progress.mined, progress.confirming), (1, false));
 
     // The change pays the next one without a key switch, and only the Orchard note is left.
     assert_eq!(moves(&f, 100_000), None);
@@ -844,35 +846,62 @@ fn the_connect_code_fills_in_missing_keys() {
     assert_eq!(saved_balance(), None);
 }
 
-/// A wallet with more old notes than one key switch takes sends the others before the first is
-/// mined, and then has nothing left to move.
+/// A wallet with more old notes than one key switch takes moves them in groups, and counts the
+/// ones that are mined.
 #[test]
 fn many_notes_take_several_key_switches() {
     run(async {
         let mut f = Fixture::new(Signer::Software, 25).await;
         let path = f.path();
         let pool = OldPool::Ironwood;
+        let progress = |f: &Fixture, pool| {
+            let progress = progress(&path, NETWORK, &f.account, pool).unwrap();
+            (progress.mined, progress.confirming)
+        };
         let plan = get_plan(&path, NETWORK, &f.account, pool).unwrap();
         let counts: Vec<_> = plan.iter().map(|batch| batch.note_count).collect();
         assert_eq!(counts, [10, 10, 5]);
         for (index, batch) in plan.iter().enumerate() {
             let left = get_plan(&path, NETWORK, &f.account, pool).unwrap();
             assert_eq!(left, plan[index..]);
+            assert_eq!(progress(&f, pool), (index as u32, false));
             let (value, fee) = (batch.input_zatoshi, batch.fee_zatoshi);
             let proposal = propose(&path, NETWORK, &f.account, pool, FLOW, value, fee).unwrap();
             assert_eq!(proposal.remaining_batches as usize, plan.len() - index - 1);
             f.approve(proposal.proposal_id).await.unwrap();
+            assert_eq!(progress(&f, pool), (index as u32, true));
+            // An Orchard move waits for it too, but isn't further along.
+            assert_eq!(progress(&f, OldPool::Orchard), (0, true));
+            f.mine(Some(&f.sent()), 3);
+            f.scan();
         }
-        assert_eq!(get_plan(&path, NETWORK, &f.account, pool).unwrap(), []);
-        for raw in f.server.sent_transactions() {
-            let tx = read_history_transaction(&raw[..], BranchId::Nu9).unwrap();
-            f.mine(Some(&tx), 0);
-        }
-        f.mine(None, 3);
-        f.scan();
+        assert_eq!(progress(&f, pool), (3, false));
+        assert_eq!(progress(&f, OldPool::Orchard), (0, false));
         let moved: u64 = plan.iter().map(|b| b.input_zatoshi - b.fee_zatoshi).sum();
         assert_eq!(f.spendable(), moved);
         assert_eq!(get_plan(&path, NETWORK, &f.account, pool).unwrap(), []);
+    });
+}
+
+/// A key switch that expires doesn't hold the next one back, and its notes can move again.
+#[test]
+fn an_expired_key_switch_can_be_made_again() {
+    run(async {
+        let mut f = Fixture::new(Signer::Software, 1).await;
+        let (path, pool) = (f.path(), OldPool::Ironwood);
+        let plan = |f: &Fixture| get_plan(&path, NETWORK, &f.account, pool).unwrap();
+        let (value, fee) = (plan(&f)[0].input_zatoshi, plan(&f)[0].fee_zatoshi);
+        let proposal = propose(&path, NETWORK, &f.account, pool, FLOW, value, fee).unwrap();
+        f.approve(proposal.proposal_id).await.unwrap();
+        assert_eq!(plan(&f), []);
+        let expiry = u32::from(f.sent().expiry_height());
+        while f.tip() < expiry {
+            f.mine(None, 50.min(expiry - f.tip()) as usize);
+            f.scan();
+        }
+        assert_eq!(plan(&f)[0].input_zatoshi, value);
+        let progress = progress(&path, NETWORK, &f.account, pool).unwrap();
+        assert_eq!(progress, Progress::default());
     });
 }
 

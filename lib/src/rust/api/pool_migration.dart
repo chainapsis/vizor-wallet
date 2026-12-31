@@ -57,6 +57,19 @@ Future<List<PoolMigrationBatch>> getPoolMigrationPlan({
   crossing: crossing,
 );
 
+/// The progress with `crossing`, which must be a key switch.
+Future<KeySwitchProgress> getKeySwitchProgress({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required String crossing,
+}) => RustLib.instance.api.crateApiPoolMigrationGetKeySwitchProgress(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  crossing: crossing,
+);
+
 /// Proposes the first batch of the current plan. Fails with an error starting
 /// "POOL_MIGRATION_PLAN_CHANGED:" unless it still spends and pays what the
 /// user approved.
@@ -77,6 +90,28 @@ Future<PoolMigrationBatchProposal> proposePoolMigrationBatch({
   approvedInputZatoshi: approvedInputZatoshi,
   approvedFeeZatoshi: approvedFeeZatoshi,
 );
+
+/// How far an account is with moving a pool's funds to its new keys.
+class KeySwitchProgress {
+  /// Transactions that did so and are mined, payments among them.
+  final int mined;
+
+  /// Whether a key switch of either pool can still be mined.
+  final bool confirming;
+
+  const KeySwitchProgress({required this.mined, required this.confirming});
+
+  @override
+  int get hashCode => mined.hashCode ^ confirming.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is KeySwitchProgress &&
+          runtimeType == other.runtimeType &&
+          mined == other.mined &&
+          confirming == other.confirming;
+}
 
 /// One transaction of a move. The account receives `input_zatoshi` less
 /// `fee_zatoshi`.

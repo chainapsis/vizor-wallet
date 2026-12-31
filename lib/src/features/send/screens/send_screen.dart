@@ -879,9 +879,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         ),
       );
 
-  /// The move that the amount error asks for, or null when it asks for none or
-  /// the account can't make it now. Call from build.
-  PoolCrossing? _watchUpgradeFirst() =>
+  /// The move that the amount error asks for, or null when it asks for none.
+  /// Call from build.
+  ({PoolCrossing? move, bool confirming})? _watchUpgradeFirst() =>
       _amountError == context.l10n.sendMigrateOldKeysFirst
       ? ref.watch(
           keySwitchBeforePaymentProvider(
@@ -930,14 +930,17 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       : context.l10n.sendInsufficientBalanceSentenceShielded;
 
   /// The amount error that asks for an upgrade, with what the account can send
-  /// without one. Null for any other error, and while that isn't known. Call
-  /// from build.
+  /// without one, or that the last upgrade is confirming. Null for any other
+  /// error, and while the amount isn't known. Call from build.
   String? get _upgradeOrLessText {
     final account = widget.activeAccountUuid;
     if (_amountError != context.l10n.sendMigrateOldKeysFirst ||
         account == null ||
         !_hasValidAddress) {
       return null;
+    }
+    if (_watchUpgradeFirst()!.confirming) {
+      return context.l10n.keySwitchConfirming;
     }
     final amount = watchSendableNowText(ref, (
       account: account,
@@ -1893,7 +1896,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     final hideMemoControls =
         _isTransparentLikeAddress ||
         (_funding != SendFunding.shielded && _memoController.text.isEmpty);
-    final upgradeFirst = _watchUpgradeFirst();
+    final upgradeFirst = _watchUpgradeFirst()?.move;
     final showMemoPrompt =
         !hideMemoControls && !_messageExpanded && _memoController.text.isEmpty;
     final VoidCallback? memoPromptOnTap = _isShieldedAddress

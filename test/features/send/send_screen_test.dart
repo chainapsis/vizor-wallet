@@ -160,6 +160,7 @@ void main() {
       WidgetTester tester, {
       int old = 900000000,
       bool privacyModeEnabled = false,
+      PoolMigrationOffer? keySwitch,
     }) async {
       await _setDesktopViewport(tester);
       final balance = BigInt.from(900000000);
@@ -176,7 +177,8 @@ void main() {
         _sendHarness(
           syncNotifier: sync,
           privacyModeEnabled: privacyModeEnabled,
-          keySwitch: PoolMigrationOffer.of(poolMigrationTestPlan([old])),
+          keySwitch:
+              keySwitch ?? PoolMigrationOffer.of(poolMigrationTestPlan([old])),
         ),
       );
       await tester.pumpAndSettle();
@@ -218,6 +220,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(_fieldText(tester, 'send_amount_field'), '7.9988');
       expect(error, findsNothing);
+    });
+
+    testWidgets('waits for the last upgrade before the next', (tester) async {
+      await open(tester, keySwitch: confirmingKeySwitchTestOffer());
+      await tester.enterText(_editableIn('send_amount_field'), '8.5');
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(error).data, testL10n.keySwitchConfirming);
+      final review = find.byKey(const ValueKey('send_review_button'));
+      expect(tester.widget<AppButton>(review).onPressed, isNull);
     });
 
     testWidgets('keeps the short message when nothing can be sent now', (

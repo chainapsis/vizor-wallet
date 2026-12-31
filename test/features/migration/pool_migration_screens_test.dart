@@ -80,6 +80,7 @@ void main() {
     await harness.pump(tester, location: location);
   }
 
+  final next = find.byKey(const ValueKey('pool_migration_continue'));
   final confirm = find.byKey(const ValueKey('pool_migration_confirm'));
 
   testWidgets('waiting for paths refreshes review without proposing a spend', (
@@ -247,6 +248,41 @@ void main() {
     await tester.pumpAndSettle();
     expect(harness.proposed, harness.plan.batches);
     expect(harness.reportedPauses, isEmpty);
+    expect(harness.location, '/home');
+  });
+
+  testWidgets('moves one group of old notes and leaves the rest', (
+    tester,
+  ) async {
+    const keys = PoolCrossing.ironwoodToNewKeys;
+    rust.harness = harness = PoolMigrationHarness(
+      crossing: keys,
+      intro: const PoolMigrationIntroScreen(crossing: keys),
+      review: (broadcast) =>
+          PoolMigrationReviewScreen(crossing: keys, broadcast: broadcast),
+    );
+    final all = poolMigrationTestPlan([200004000, 50004000]).batches;
+    harness
+      ..plan = PoolMigrationPlan.nextKeySwitch(
+        crossing: keys,
+        accountUuid: 'account',
+        all: all,
+        done: 1,
+        confirming: false,
+      )
+      ..outcomes = [PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded)];
+    await pump(tester);
+    await tester.tap(find.text('Ironwood: 1 of 3 upgraded'));
+    await tester.pumpAndSettle();
+    expect(find.text('Upgrade 2 of 3 moves 2.00004 ZEC now.'), findsOneWidget);
+    expect(find.textContaining('Your 2.50008 ZEC in Ironwood'), findsOneWidget);
+
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('2.00 ZEC'), findsOneWidget);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(harness.proposed, [all.first]);
     expect(harness.location, '/home');
   });
 

@@ -8,6 +8,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../models/pool_crossing.dart';
+import '../services/pool_migration_service.dart';
 
 /// [zatoshi] with its ticker, masked in privacy mode. Call from build.
 String poolMigrationAmountText(WidgetRef ref, BigInt zatoshi) =>
@@ -24,20 +25,31 @@ PoolCrossingFunds watchPoolCrossingFunds(
   syncProvider.select((sync) => crossing.funds(sync.value ?? SyncState())),
 );
 
-/// What [crossing]'s introduction says about moving [amount], as of the last
-/// sync. Call from build.
+/// What the introduction to [plan] says, as of the last sync. Call from build.
 ({String title, String tagline, String body}) watchPoolCrossingIntroduction(
   WidgetRef ref,
   AppLocalizations l10n,
-  PoolCrossing crossing,
-  String amount,
-) => watchPoolCrossingFunds(ref, crossing).introduction(
-  l10n,
-  amount,
-  switched: ref.watch(
-    syncProvider.select((sync) => sync.value?.oldKeys?.switched ?? false),
-  ),
-);
+  PoolMigrationPlan plan,
+) {
+  final keySwitches = plan.keySwitches;
+  final text = watchPoolCrossingFunds(ref, plan.crossing).introduction(
+    l10n,
+    poolMigrationAmountText(ref, plan.heldZatoshi),
+    switched: ref.watch(
+      syncProvider.select((sync) => sync.value?.oldKeys?.switched ?? false),
+    ),
+  );
+  if (keySwitches == null || keySwitches.total == 1) return text;
+  return (
+    title: text.title,
+    tagline: l10n.keySwitchStepTagline(
+      poolMigrationAmountText(ref, plan.inputZatoshi),
+      '${keySwitches.done + 1}',
+      '${keySwitches.total}',
+    ),
+    body: text.body,
+  );
+}
 
 /// Marks what a move gives away, on a card that is dark on a light page and
 /// light on a dark one.

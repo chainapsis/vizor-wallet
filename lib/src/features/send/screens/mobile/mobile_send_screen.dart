@@ -948,9 +948,9 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     ));
   }
 
-  /// The move that the amount error asks for, or null when it asks for none or
-  /// the account can't make it now. Call from build.
-  PoolCrossing? _watchUpgradeFirst() =>
+  /// The move that the amount error asks for, or null when it asks for none.
+  /// Call from build.
+  ({PoolCrossing? move, bool confirming})? _watchUpgradeFirst() =>
       _amountError == context.l10n.sendMigrateOldKeysFirst
       ? ref.watch(
           keySwitchBeforePaymentProvider(
@@ -3814,10 +3814,13 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
             privacyModeEnabled: ref.watch(privacyModeProvider),
           );
     final limitNotice = _signerLimitNotice;
-    final upgradeFirst = _watchUpgradeFirst();
+    final upgrade = _watchUpgradeFirst();
+    final upgradeFirst = upgrade?.move;
     final sendable = _watchSendableWithoutUpgrade();
     // The button says the rest.
-    final notice = sendable == null
+    final notice = upgrade != null && upgrade.confirming
+        ? context.l10n.keySwitchConfirming
+        : sendable == null
         ? _reviewFeeNotice
         : context.l10n.sendUpToNow(sendable);
     final showError =

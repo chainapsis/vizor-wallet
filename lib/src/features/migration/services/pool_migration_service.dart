@@ -15,11 +15,33 @@ class PoolMigrationPlan {
     required this.crossing,
     required this.accountUuid,
     required this.batches,
-  });
+  }) : keySwitches = null;
+
+  /// The first of the key switches in [all], which must not be empty. The user
+  /// starts each one, and none while another is [confirming]: two in a row
+  /// could share an expiry and a recent block, which would link them.
+  PoolMigrationPlan.nextKeySwitch({
+    required this.crossing,
+    required this.accountUuid,
+    required List<rust_pool.PoolMigrationBatch> all,
+    required int done,
+    required bool confirming,
+  }) : batches = confirming ? const [] : [all.first],
+       keySwitches = (
+         done: done,
+         total: done + all.length,
+         left: all.fold(BigInt.zero, (sum, batch) => sum + batch.inputZatoshi),
+       );
 
   final PoolCrossing crossing;
   final String accountUuid;
   final List<rust_pool.PoolMigrationBatch> batches;
+
+  /// Null unless the move is a key switch.
+  final KeySwitchProgress? keySwitches;
+
+  /// What the source holds until [batches] and any later key switches move it.
+  BigInt get heldZatoshi => keySwitches?.left ?? inputZatoshi;
 
   /// What leaves the source, fees included.
   BigInt get inputZatoshi =>
@@ -54,16 +76,35 @@ class PoolMigrationService {
   Future<PoolMigrationPlan> readPlan(
     String accountUuid,
     PoolCrossing crossing,
-  ) async => PoolMigrationPlan(
-    crossing: crossing,
-    accountUuid: accountUuid,
-    batches: await rust_pool.getPoolMigrationPlan(
-      dbPath: await getWalletDbPath(),
+  ) async {
+    final dbPath = await getWalletDbPath();
+    final batches = await rust_pool.getPoolMigrationPlan(
+      dbPath: dbPath,
       network: _network,
       accountUuid: accountUuid,
       crossing: crossing.id,
-    ),
-  );
+    );
+    if (!crossing.switchesKeys || batches.isEmpty) {
+      return PoolMigrationPlan(
+        crossing: crossing,
+        accountUuid: accountUuid,
+        batches: batches,
+      );
+    }
+    final progress = await rust_pool.getKeySwitchProgress(
+      dbPath: dbPath,
+      network: _network,
+      accountUuid: accountUuid,
+      crossing: crossing.id,
+    );
+    return PoolMigrationPlan.nextKeySwitch(
+      crossing: crossing,
+      accountUuid: accountUuid,
+      all: batches,
+      done: progress.mined,
+      confirming: progress.confirming,
+    );
+  }
 
   /// The plan to approve. Waits for a running sync to finish, and throws when
   /// it does not in time.

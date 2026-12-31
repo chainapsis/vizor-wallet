@@ -6004,19 +6004,29 @@ void main() {
     Future<void> enterTooMuch(
       WidgetTester tester, {
       bool privacyModeEnabled = false,
+      PoolMigrationOffer? keySwitch,
     }) async {
       await tester.pumpWidget(
         _app(
           syncNotifier: _OldNotesSyncNotifier.new,
           estimateFee: tooManyNotes,
           privacyModeEnabled: privacyModeEnabled,
-          keySwitch: PoolMigrationOffer.of(poolMigrationTestPlan([900000000])),
+          keySwitch:
+              keySwitch ??
+              PoolMigrationOffer.of(poolMigrationTestPlan([900000000])),
         ),
       );
       await tester.pumpAndSettle();
       await _toAmountStep(tester, _shieldedAddress);
       await _enterAmount(tester, '8.5');
     }
+
+    testWidgets('waits for the last upgrade before the next', (tester) async {
+      await enterTooMuch(tester, keySwitch: confirmingKeySwitchTestOffer());
+      expect(tester.widget<Text>(notice).data, testL10n.keySwitchConfirming);
+      final review = find.byKey(const ValueKey('mobile_send_review_button'));
+      expect(tester.widget<AppButton>(review).onPressed, isNull);
+    });
 
     testWidgets('fits an iPhone SE with the keyboard up', (tester) async {
       _sendMaxEstimateBuilder = ({required toAddress, memo}) =>

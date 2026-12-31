@@ -12,7 +12,9 @@ This is a draft. NU9 runs on test networks only, and its formats still change.
 1. **Home** shows a banner for each pool that still has funds under the old
    keys, after the one for Sapling: "Migrate 3 ZEC from Orchard" and "Upgrade
    3 ZEC in Ironwood". Each moves its own pool only. The balance is one number
-   over old and new keys.
+   over old and new keys. If a pool's notes need several switches, its banner
+   counts them instead: "Ironwood: upgrade 1 of 3", then "Ironwood: 1 of 3
+   upgraded". See [One switch at a time](#one-switch-at-a-time).
 2. **A switch** has the screens of the other one-step moves: an
    introduction, a review with the fee, one button, and a page that says it was
    sent. A Keystone account scans in between, see below.
@@ -25,10 +27,24 @@ This is a draft. NU9 runs on test networks only, and its formats still change.
    that fits neither, but would fit after an upgrade, asks for the upgrade
    first. The button opens it, and the payment is still filled in afterwards.
 6. **A late payment to an old address** raises the balance and brings the
-   banner back with that amount.
+   banner back.
 
-A wallet with many notes needs more than one transaction. The review shows the
-total, and one button runs them all.
+## One switch at a time
+
+A switch moves at most ten notes, so an account with 25 needs three. The user
+starts each one, and can stop after any of them. The others wait at the old
+keys until the user continues, or a payment spends them.
+
+Vizor offers the next one once the last is mined, about a minute later. Two
+switches made within seconds could have the same expiry height and refer to the
+same recent block, which would suggest that they belong to one account. So both
+pools wait for a switch of either, and for a payment that is one. Until then
+Home says "Confirming your upgrade", and so does Send for a payment that needs
+the next one.
+
+The count comes from the wallet's own transactions, so it survives a restore.
+Payments from old notes count, and a late payment to an old address raises the
+total.
 
 ## One account, two viewing keys
 
@@ -73,9 +89,8 @@ it did before.
 | Sapling move after NU9 | Sapling notes, see [Sapling migration](sapling-migration.md#after-nu9) |
 
 One transaction can't spend notes under both keys, so from NU9 on an account can
-send the larger of what its new keys and its old Ironwood notes hold. A send
-never takes Orchard notes, because their total is public. It takes one group of
-ten old notes when those cover the payment, and a second only if they don't.
+send the larger of what its new keys and its ten largest old Ironwood notes
+hold. A send never takes Orchard notes, because their total is public.
 
 From NU9 on, what a send can pay depends on the notes it spends:
 

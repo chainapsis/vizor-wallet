@@ -339,6 +339,64 @@ pub(crate) fn get_plan(
     Ok(plan.iter().map(Into::into).collect())
 }
 
+/// How far an account is with the key switches of a pool.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Progress {
+    /// Transactions that moved notes of the pool and are mined, payments among them.
+    pub mined: u32,
+    /// Whether a key switch of either pool can still be mined.
+    pub confirming: bool,
+}
+
+/// The [`Progress`] with `pool`. From NU9 on every transaction that spends notes at old addresses
+/// is a key switch.
+pub(crate) fn progress(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+    pool: OldPool,
+) -> Result<Progress, String> {
+    let account = parse_account_uuid(account_uuid)?;
+    let target = target_height(&open_wallet_db_for_read(db_path, network)?, network)?;
+    let nu9 = network.activation_height(NetworkUpgrade::Nu9);
+    let Some((target, nu9)) = target.zip(nu9) else {
+        return Ok(Progress::default());
+    };
+    open_readonly_conn(db_path)?
+        .query_row(
+            "WITH switches AS (
+                 SELECT spent.transaction_id, note.account_id, 0 AS orchard
+                 FROM ironwood_received_note_spends spent
+                 JOIN ironwood_received_notes note ON note.id = spent.ironwood_received_note_id
+                 WHERE note.switched_recipient IS NULL
+                 UNION
+                 SELECT spent.transaction_id, note.account_id, 1
+                 FROM orchard_received_note_spends spent
+                 JOIN orchard_received_notes note ON note.id = spent.orchard_received_note_id
+             )
+             SELECT COUNT(CASE WHEN switches.orchard = ?2 THEN tx.mined_height END),
+                 COUNT(*) > COUNT(tx.mined_height)
+             FROM switches
+             JOIN accounts ON accounts.id = switches.account_id
+             JOIN transactions tx ON tx.id_tx = switches.transaction_id
+             WHERE accounts.uuid = ?1
+                 AND (tx.mined_height >= ?3 OR (tx.mined_height IS NULL AND tx.expiry_height >= ?4))",
+            rusqlite::params![
+                account.expose_uuid(),
+                pool == OldPool::Orchard,
+                u32::from(nu9),
+                u32::from(target),
+            ],
+            |row| {
+                Ok(Progress {
+                    mined: row.get(0)?,
+                    confirming: row.get(1)?,
+                })
+            },
+        )
+        .map_err(|e| format!("Read the account's key switches: {e}"))
+}
+
 /// Reserves the notes of the first key switch of the current plan for `pool` for
 /// `execute_proposal`. Fails with [`PLAN_CHANGED`] unless it still spends and pays what the user
 /// approved.

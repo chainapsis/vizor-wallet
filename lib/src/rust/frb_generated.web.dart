@@ -766,6 +766,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_isize(dynamic raw);
 
   @protected
+  KeySwitchProgress dco_decode_key_switch_progress(dynamic raw);
+
+  @protected
   KeystoneAccountInfo dco_decode_keystone_account_info(dynamic raw);
 
   @protected
@@ -2736,6 +2739,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 sse_decode_isize(SseDeserializer deserializer);
+
+  @protected
+  KeySwitchProgress sse_decode_key_switch_progress(
+    SseDeserializer deserializer,
+  );
 
   @protected
   KeystoneAccountInfo sse_decode_keystone_account_info(
@@ -5218,6 +5226,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_isize(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_key_switch_progress(
+    KeySwitchProgress self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_keystone_account_info(

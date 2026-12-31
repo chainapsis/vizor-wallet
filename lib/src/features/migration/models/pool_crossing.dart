@@ -244,6 +244,10 @@ enum PoolCrossing {
       : orchardToNewKeys;
 }
 
+/// How many of the key switches that empty a pool are [done], and the funds
+/// that the others have [left] to move.
+typedef KeySwitchProgress = ({int done, int total, BigInt left});
+
 /// The funds a crossing moves, with the words for them.
 enum PoolCrossingFunds {
   sapling,
@@ -257,16 +261,30 @@ enum PoolCrossingFunds {
   ironwood;
 
   /// What the funds leave, inside a sentence.
-  String from(AppLocalizations l10n) => switch (this) {
-    sapling || saplingToVault => 'Sapling', // l10n-ignore: product name
-    orchard => 'Orchard', // l10n-ignore: product name
-    ironwood => l10n.keySwitchFrom,
+  String from(AppLocalizations l10n) =>
+      this == ironwood ? l10n.keySwitchFrom : _pool;
+
+  /// What Home calls the move of [amount], or how far it is if it takes more
+  /// than one of [keySwitches].
+  String offer(
+    AppLocalizations l10n,
+    String amount, [
+    KeySwitchProgress? keySwitches,
+  ]) => switch (keySwitches) {
+    (:final done, :final total, left: _) when total > 1 =>
+      done == 0
+          ? l10n.keySwitchHomeFirst(_pool, '$total')
+          : l10n.keySwitchHomeProgress('$done', _pool, '$total'),
+    _ when this == ironwood => l10n.keySwitchUpgradeIronwood(amount),
+    _ => l10n.poolMigrationBannerTitle(amount, from(l10n)),
   };
 
-  /// What Home calls the move of [amount].
-  String offer(AppLocalizations l10n, String amount) => this == ironwood
-      ? l10n.keySwitchUpgradeIronwood(amount)
-      : l10n.poolMigrationBannerTitle(amount, from(l10n));
+  /// The pool that holds them.
+  String get _pool => switch (this) {
+    sapling || saplingToVault => 'Sapling', // l10n-ignore: product name
+    orchard => 'Orchard', // l10n-ignore: product name
+    ironwood => 'Ironwood', // l10n-ignore: product name
+  };
 
   /// The two sides of the diagram.
   ({String source, String destination}) sides(AppLocalizations l10n) => (
@@ -310,10 +328,7 @@ enum PoolCrossingFunds {
       tagline: switched
           ? l10n.keySwitchIronwoodSwitchedTagline
           : l10n.keySwitchIronwoodTagline,
-      body: l10n.keySwitchBody(
-        amount,
-        'Ironwood', // l10n-ignore: product name
-      ),
+      body: l10n.keySwitchBody(amount, _pool),
     ),
   };
 

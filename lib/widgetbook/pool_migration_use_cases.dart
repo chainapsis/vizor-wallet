@@ -20,37 +20,53 @@ import 'screen_use_cases.dart' show buildHomeCaptureScope;
 const _sapling = PoolCrossing.saplingToIronwood;
 const _mobile = kAppFormFactor == AppFormFactor.mobile;
 
-/// 3.067 ZEC, in one transaction or three.
-PoolMigrationPlan _plan(int batches, [PoolCrossing crossing = _sapling]) =>
-    PoolMigrationPlan(
-      crossing: crossing,
-      accountUuid: 'preview-account-1',
-      batches: [
-        for (final zatoshi
-            in batches == 1
-                ? const [306700000]
-                : const [250000000, 51200000, 5500000])
-          rust_pool.PoolMigrationBatch(
-            inputZatoshi: BigInt.from(zatoshi),
-            feeZatoshi: BigInt.from(6000),
-            noteCount: 4,
-            needsNoteRecovery: false,
-            publicZatoshi: switch (crossing) {
-              PoolCrossing.orchardToIronwood ||
-              PoolCrossing.saplingToIronwood => BigInt.from(zatoshi - 6000),
-              PoolCrossing.orchardToNewKeys => BigInt.from(zatoshi),
-              PoolCrossing.ironwoodToNewKeys => BigInt.zero,
-            },
-            keystoneSigningTime: crossing.switchesKeys
-                ? const rust_sync.ApiKeystoneSigningTime(
-                    coins: 0,
-                    signSeconds: 105,
-                    scanSeconds: 60,
-                  )
-                : null,
-          ),
-      ],
-    );
+/// 3.067 ZEC, in one transaction or three. Key switches come after [done] and
+/// possibly another that is [confirming].
+PoolMigrationPlan _plan(
+  int batches, [
+  PoolCrossing crossing = _sapling,
+  int done = 0,
+  bool confirming = false,
+]) {
+  final all = [
+    for (final zatoshi
+        in batches == 1
+            ? const [306700000]
+            : const [250000000, 51200000, 5500000])
+      rust_pool.PoolMigrationBatch(
+        inputZatoshi: BigInt.from(zatoshi),
+        feeZatoshi: BigInt.from(6000),
+        noteCount: 4,
+        needsNoteRecovery: false,
+        publicZatoshi: switch (crossing) {
+          PoolCrossing.orchardToIronwood ||
+          PoolCrossing.saplingToIronwood => BigInt.from(zatoshi - 6000),
+          PoolCrossing.orchardToNewKeys => BigInt.from(zatoshi),
+          PoolCrossing.ironwoodToNewKeys => BigInt.zero,
+        },
+        keystoneSigningTime: crossing.switchesKeys
+            ? const rust_sync.ApiKeystoneSigningTime(
+                coins: 0,
+                signSeconds: 105,
+                scanSeconds: 60,
+              )
+            : null,
+      ),
+  ];
+  return crossing.switchesKeys
+      ? PoolMigrationPlan.nextKeySwitch(
+          crossing: crossing,
+          accountUuid: 'preview-account-1',
+          all: all,
+          done: done,
+          confirming: confirming,
+        )
+      : PoolMigrationPlan(
+          crossing: crossing,
+          accountUuid: 'preview-account-1',
+          batches: all,
+        );
+}
 
 Widget buildPoolMigrationHomeUseCase(BuildContext context) => _scope();
 
@@ -88,8 +104,26 @@ Widget buildOrchardKeySwitchHomeUseCase(BuildContext context) => _scope(
   alsoOffered: PoolCrossing.ironwoodToNewKeys,
 );
 
+/// The first of four key switches is mined.
+Widget buildKeySwitchHomeProgressUseCase(BuildContext context) => _scope(
+  crossing: PoolCrossing.ironwoodToNewKeys,
+  batches: 3,
+  keySwitchesDone: 1,
+);
+
+/// The first of four key switches was just sent.
+Widget buildKeySwitchHomeConfirmingUseCase(BuildContext context) => _scope(
+  crossing: PoolCrossing.ironwoodToNewKeys,
+  batches: 3,
+  confirming: true,
+);
+
 Widget buildKeySwitchIntroUseCase(BuildContext context) =>
     _intro(PoolCrossing.ironwoodToNewKeys);
+
+/// The first of three.
+Widget buildKeySwitchIntroManyUseCase(BuildContext context) =>
+    _intro(PoolCrossing.ironwoodToNewKeys, batches: 3);
 
 Widget buildOrchardKeySwitchIntroUseCase(BuildContext context) =>
     _intro(PoolCrossing.orchardToNewKeys);
@@ -114,13 +148,15 @@ Widget buildKeySwitchSentUseCase(BuildContext context) => _review(
   crossing: PoolCrossing.ironwoodToNewKeys,
 );
 
-Widget _intro(PoolCrossing crossing, {bool nu9 = false}) => _scope(
-  crossing: crossing,
-  nu9: nu9,
-  screen: _mobile
-      ? MobilePoolMigrationIntroScreen(crossing: crossing)
-      : PoolMigrationIntroScreen(crossing: crossing),
-);
+Widget _intro(PoolCrossing crossing, {int batches = 1, bool nu9 = false}) =>
+    _scope(
+      crossing: crossing,
+      batches: batches,
+      nu9: nu9,
+      screen: _mobile
+          ? MobilePoolMigrationIntroScreen(crossing: crossing)
+          : PoolMigrationIntroScreen(crossing: crossing),
+    );
 
 Widget buildPoolMigrationReviewUseCase(BuildContext context) =>
     _review(null, batches: 1);
@@ -239,6 +275,8 @@ class _ApproveState extends State<_Approve> {
 Widget _scope({
   PoolCrossing crossing = _sapling,
   int batches = 1,
+  int keySwitchesDone = 0,
+  bool confirming = false,
   bool paused = false,
   bool blocked = false,
   bool leavesOrchard = false,
@@ -263,7 +301,10 @@ Widget _scope({
     poolMigrationOfferProvider(crossing).overrideWithValue(
       blocked
           ? null
-          : PoolMigrationOffer.of(_plan(batches, crossing), paused: paused),
+          : PoolMigrationOffer.of(
+              _plan(batches, crossing, keySwitchesDone, confirming),
+              paused: paused,
+            ),
     ),
     if (alsoOffered != null)
       poolMigrationOfferProvider(

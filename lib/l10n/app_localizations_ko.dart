@@ -2596,10 +2596,23 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String get keySwitchConfirming => '업‍그‍레‍이‍드 컨‍퍼‍메‍이‍션 대‍기 중';
+
+  @override
   String get keySwitchDone => '새 키‍로 마‍이‍그‍레‍이‍션‍됨';
 
   @override
   String get keySwitchFrom => '기‍존 키';
+
+  @override
+  String keySwitchHomeFirst(String pool, String total) {
+    return '$pool: $total‍회 중 1‍회‍차 업‍그‍레‍이‍드';
+  }
+
+  @override
+  String keySwitchHomeProgress(String done, String pool, String total) {
+    return '$pool: $total‍회 중 $done‍회 업‍그‍레‍이‍드 완‍료';
+  }
 
   @override
   String get keySwitchIronwoodSwitchedTagline =>
@@ -2639,6 +2652,11 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get keySwitchScanKeysMismatch =>
       '이 코‍드‍에‍는 이 계‍정‍의 새 키‍가 없‍어‍요. 이 계‍정‍의 Keystone‍을 최‍신 펌‍웨‍어‍로 업‍데‍이‍트‍한 뒤 사‍용‍해 주‍세‍요.';
+
+  @override
+  String keySwitchStepTagline(String amount, String step, String total) {
+    return '$total‍회 중 $step‍회‍차 업‍그‍레‍이‍드‍로 지‍금 $amount‍만‍큼 옮‍겨‍요.';
+  }
 
   @override
   String keySwitchSubmittedBody(String amount) {

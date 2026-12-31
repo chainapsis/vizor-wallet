@@ -140,6 +140,32 @@ pub fn get_pool_migration_plan(
     })
 }
 
+/// How far an account is with moving a pool's funds to its new keys.
+pub struct KeySwitchProgress {
+    /// Transactions that did so and are mined, payments among them.
+    pub mined: u32,
+    /// Whether a key switch of either pool can still be mined.
+    pub confirming: bool,
+}
+
+/// The progress with `crossing`, which must be a key switch.
+pub fn get_key_switch_progress(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    crossing: String,
+) -> Result<KeySwitchProgress, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let pool = key_switch::old_pool(&crossing).ok_or("Not a key switch")?;
+        let progress = key_switch::progress(&db_path, network, &account_uuid, pool)?;
+        Ok(KeySwitchProgress {
+            mined: progress.mined,
+            confirming: progress.confirming,
+        })
+    })
+}
+
 /// Proposes the first batch of the current plan. Fails with an error starting
 /// "POOL_MIGRATION_PLAN_CHANGED:" unless it still spends and pays what the
 /// user approved.

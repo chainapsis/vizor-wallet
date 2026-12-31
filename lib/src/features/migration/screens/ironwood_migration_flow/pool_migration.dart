@@ -15,14 +15,16 @@ class PoolMigrationIntroScreen extends ConsumerWidget {
         ? ''
         : poolMigrationAmountText(ref, plan.inputZatoshi);
     final funds = watchPoolCrossingFunds(ref, crossing);
-    final text = watchPoolCrossingIntroduction(ref, l10n, crossing, amount);
+    final text = plan == null
+        ? null
+        : watchPoolCrossingIntroduction(ref, l10n, plan);
     return _IronwoodMigrationFrame(
       toolbar: const AppPaneToolbar(leading: AppRouteBackLink()),
       disableSidebarActions: false,
       child: SizedBox(
         width: 420,
         height: 656,
-        child: plan == null
+        child: text == null
             ? Center(
                 child: Text(
                   l10n.poolMigrationNothing(funds.from(l10n)),

@@ -467,6 +467,83 @@ void main() {
     expect(offered(orchard: 2, nu9: false), isEmpty);
   });
 
+  group('key switches', () {
+    const keys = PoolCrossing.ironwoodToNewKeys;
+
+    /// Home's banners, with whether each opens something.
+    Future<List<(String, bool)>> banners(WidgetTester tester) async {
+      late List<PoolMigrationHomeCta> ctas;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: Consumer(
+            builder: (_, ref, _) {
+              ctas = watchPoolMigrationHomeCtas(ref, testL10n);
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      await tester.runAsync(settle);
+      await tester.pumpAndSettle();
+      return [for (final cta in ctas) (cta.label, cta.route != null)];
+    }
+
+    SyncState funds({bool syncing = false, int orchard = 0}) => _state(
+      syncing: syncing,
+      oldKeys: rust_sync.OldKeysBalance(
+        spendable: BigInt.from(300),
+        pending: BigInt.zero,
+        switched: false,
+      ),
+    ).copyWith(orchardBalance: BigInt.from(orchard));
+
+    test('are made one at a time', () async {
+      service.keySwitches = [100, 100, 50];
+      final plan = await service.readPlan(_software, keys);
+      expect(plan.batches, hasLength(1));
+      expect(plan.inputZatoshi, BigInt.from(100));
+      expect(plan.heldZatoshi, BigInt.from(250));
+      expect(plan.keySwitches?.total, 3);
+    });
+
+    testWidgets('count up on Home, each once the last is mined', (
+      tester,
+    ) async {
+      service.keySwitches = [100, 100, 50];
+      await tester.runAsync(() => launch(funds(), listen: false));
+      expect(await banners(tester), [('Ironwood: upgrade 1 of 3', true)]);
+
+      // The first is sent.
+      service
+        ..keySwitches = [100, 50]
+        ..confirming = true;
+      sync.emit(funds(syncing: true));
+      expect(await banners(tester), [('Confirming your upgrade', false)]);
+
+      // The next block has it. The balance at old keys stays the same.
+      service
+        ..done = 1
+        ..confirming = false;
+      sync.emit(funds());
+      expect(await banners(tester), [('Ironwood: 1 of 3 upgraded', true)]);
+    });
+
+    testWidgets('of both pools wait for the last one', (tester) async {
+      service
+        ..keySwitches = [300]
+        ..confirming = true;
+      await tester.runAsync(() => launch(funds(orchard: 200), listen: false));
+      expect(await banners(tester), [('Confirming your upgrade', false)]);
+    });
+
+    testWidgets('name the amount if one is enough', (tester) async {
+      service.keySwitches = [300000000];
+      await tester.runAsync(() => launch(funds(), listen: false));
+      expect(await banners(tester), [('Upgrade 3.00 ZEC in Ironwood', true)]);
+    });
+  });
+
   test('offers a Vault move without the unsupported device warning', () async {
     await launch(_state(account: _vault, spendable: 300), account: _vault);
     expect(offer()?.plan?.accountUuid, _vault);
@@ -495,6 +572,11 @@ class _Service extends Fake implements PoolMigrationService {
   int worth = 300;
   int reads = 0;
 
+  /// What the key switches that are left move, after those that are [done].
+  List<int> keySwitches = [];
+  int done = 0;
+  bool confirming = false;
+
   /// One batch of the whole balance, for a fee of 4.
   @override
   Future<PoolMigrationPlan> readPlan(
@@ -502,19 +584,27 @@ class _Service extends Fake implements PoolMigrationService {
     PoolCrossing crossing,
   ) async {
     reads++;
+    rust_pool.PoolMigrationBatch batch(int value) =>
+        rust_pool.PoolMigrationBatch(
+          inputZatoshi: BigInt.from(value),
+          feeZatoshi: BigInt.from(4),
+          noteCount: 1,
+          needsNoteRecovery: false,
+          publicZatoshi: BigInt.zero,
+        );
+    if (crossing.switchesKeys && keySwitches.isNotEmpty) {
+      return PoolMigrationPlan.nextKeySwitch(
+        crossing: crossing,
+        accountUuid: accountUuid,
+        all: [for (final value in keySwitches) batch(value)],
+        done: done,
+        confirming: confirming,
+      );
+    }
     return PoolMigrationPlan(
       crossing: crossing,
       accountUuid: accountUuid,
-      batches: [
-        if (worthMoving)
-          rust_pool.PoolMigrationBatch(
-            inputZatoshi: BigInt.from(accountUuid == _other ? 70 : worth),
-            feeZatoshi: BigInt.from(4),
-            noteCount: 1,
-            needsNoteRecovery: false,
-            publicZatoshi: BigInt.zero,
-          ),
-      ],
+      batches: [if (worthMoving) batch(accountUuid == _other ? 70 : worth)],
     );
   }
 }

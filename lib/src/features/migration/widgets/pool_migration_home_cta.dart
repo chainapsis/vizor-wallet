@@ -60,6 +60,7 @@ List<PoolMigrationHomeCta> watchPoolMigrationHomeCtas(
   WidgetRef ref,
   AppLocalizations l10n,
 ) {
+  var confirming = false;
   PoolMigrationHomeCta? watch(PoolCrossing crossing) {
     final offer = ref.watch(poolMigrationOfferProvider(crossing));
     final held =
@@ -68,6 +69,15 @@ List<PoolMigrationHomeCta> watchPoolMigrationHomeCtas(
     final amount = poolMigrationAmountText(ref, held);
     final paused = offer?.paused ?? false;
     final funds = watchPoolCrossingFunds(ref, crossing);
+    if (offer != null && offer.confirming) {
+      // Every pool waits for the same key switch.
+      if (confirming) return null;
+      confirming = true;
+      return PoolMigrationHomeCta(
+        crossing: crossing,
+        label: l10n.keySwitchConfirming,
+      );
+    }
     return offer?.plan == null
         ? PoolMigrationHomeCta(
             crossing: crossing,
@@ -80,7 +90,7 @@ List<PoolMigrationHomeCta> watchPoolMigrationHomeCtas(
             crossing: crossing,
             label: paused
                 ? l10n.poolMigrationRetryTitle(amount, funds.from(l10n))
-                : funds.offer(l10n, amount),
+                : funds.offer(l10n, amount, offer?.plan?.keySwitches),
             warns: paused,
             route: crossing.introRoute,
           );

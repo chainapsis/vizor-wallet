@@ -81,12 +81,7 @@ class MobilePoolMigrationIntroScreen extends ConsumerWidget {
   ) {
     final colors = context.colors;
     final amount = poolMigrationAmountText(ref, plan.inputZatoshi);
-    final text = watchPoolCrossingIntroduction(
-      ref,
-      context.l10n,
-      crossing,
-      amount,
-    );
+    final text = watchPoolCrossingIntroduction(ref, context.l10n, plan);
     return Column(
       children: [
         PoolMigrationScene(crossing: crossing, amount: amount),

@@ -3468,6 +3468,10 @@
       }
     }
   },
+  "keySwitchConfirming": "Confirming your upgrade",
+  "@keySwitchConfirming": {
+    "description": "Home banner that can't be tapped, in place of keySwitchHomeProgress until the last key switch is mined, about a minute. Also on Send, for a payment that needs the next one."
+  },
   "keySwitchDone": "Migrated to new keys",
   "@keySwitchDone": {
     "description": "Title of an activity row or receipt for funds moved from the account's old keys to its new ones."
@@ -3476,9 +3480,36 @@
   "@keySwitchFrom": {
     "description": "Fills {from} in the poolMigration messages for a key switch of Ironwood funds, such as \"Retry 3 ZEC from old keys\"."
   },
+  "keySwitchHomeFirst": "{pool}: upgrade 1 of {total}",
+  "@keySwitchHomeFirst": {
+    "description": "Home banner in place of keySwitchUpgradeIronwood when the funds take several transactions, which the user starts one at a time. Tapping it starts the first. On one line. {pool} is Orchard or Ironwood.",
+    "placeholders": {
+      "pool": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "keySwitchHomeProgress": "{pool}: {done} of {total} upgraded",
+  "@keySwitchHomeProgress": {
+    "description": "Home banner after keySwitchHomeFirst: {done} of {total} transactions are confirmed. Tapping it starts the next. On one line. {pool} is Orchard or Ironwood.",
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "pool": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
   "keySwitchIronwoodSwitchedTagline": "You already use new keys for other funds.",
   "@keySwitchIronwoodSwitchedTagline": {
-    "description": "Line under keySwitchTitle, in place of keySwitchIronwoodTagline, for an account that already has funds at its new keys. Someone paid an old address since, or the first upgrade did not take everything."
+    "description": "Line under keySwitchTitle, in place of keySwitchIronwoodTagline, for an account that already has funds at its new keys. Those came from its Orchard funds, for example."
   },
   "keySwitchIronwoodTagline": "Do it now, or with your next payment.",
   "@keySwitchIronwoodTagline": {
@@ -3519,6 +3550,21 @@
   "keySwitchScanKeysMismatch": "This code has no new keys for this account. Use this account's Keystone with its latest firmware.",
   "@keySwitchScanKeysMismatch": {
     "description": "Camera page opened from keySwitchScanKeys, after it read a code from another wallet or from a Keystone with older firmware. The user can scan again."
+  },
+  "keySwitchStepTagline": "Upgrade {step} of {total} moves {amount} now.",
+  "@keySwitchStepTagline": {
+    "description": "Line under keySwitchTitle or orchardMigrationTitle when the funds take several transactions. The user starts each one. {amount} is what this one moves, with its ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "step": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
   },
   "keySwitchSubmittedBody": "{amount} is on its way to your new keys.",
   "@keySwitchSubmittedBody": {

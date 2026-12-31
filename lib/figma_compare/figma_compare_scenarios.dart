@@ -4768,6 +4768,18 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     mobile: true,
   ),
   FigmaCompareScenario(
+    id: 'key-switch-home-progress',
+    description: 'Home after one of several key switches',
+    builder: buildKeySwitchHomeProgressUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-home-confirming',
+    description: 'Home until the last key switch is mined',
+    builder: buildKeySwitchHomeConfirmingUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
     id: 'key-switch-home-orchard',
     description: 'Home with Orchard and Ironwood funds at old keys, after NU9',
     builder: buildOrchardKeySwitchHomeUseCase,
@@ -4777,6 +4789,12 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     id: 'key-switch-intro',
     description: 'Why funds move to new keys, and what moves',
     builder: buildKeySwitchIntroUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-intro-many',
+    description: 'The first of several key switches',
+    builder: buildKeySwitchIntroManyUseCase,
     mobile: true,
   ),
   FigmaCompareScenario(
