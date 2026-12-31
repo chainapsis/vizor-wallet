@@ -13,6 +13,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
 import '../widgets/hardware_receive_prompt.dart';
 import '../widgets/receive_key_help.dart';
+import '../widgets/vault_hybrid_address_qr.dart';
 import '../widgets/post_quantum_receive_content.dart';
 import '../../../../main.dart' show log;
 import '../../../core/l10n/l10n.dart';
@@ -102,6 +103,9 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
   }
 
   String? _transparentLoadingAccountUuid;
+  String? _verificationAddress;
+  void _closeVerification() => setState(() => _verificationAddress = null);
+
   HardwareSignerKind? _helpSigner;
   void _closeKeyHelp() => setState(() => _helpSigner = null);
 
@@ -617,6 +621,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     ref.listen(accountProvider, (previous, next) {
       final nextUuid = next.value?.activeAccountUuid;
       if (nextUuid != _activeAccountUuid) {
+        _verificationAddress = null;
         _helpSigner = null;
         _transparentKind = TransparentReceiveKind.quantumSafe;
         // The request modal covers only the trailing pane, so the sidebar's
@@ -755,6 +760,13 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                               : null
                         : _transparentErrorDetails,
                     onCopy: () => _copyAddress(_selectedAddress),
+                    onVerifyPq:
+                        hybridAddress != null &&
+                            activeAccount?.isVaultSigner == true
+                        ? () => setState(
+                            () => _verificationAddress = hybridAddress,
+                          )
+                        : null,
                     onCopyPq: hybridAddress == null || account == null
                         ? null
                         : () => _copyHybridAddress(account, hybridAddress),
@@ -805,6 +817,16 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                 onSaveQrImage: (png) =>
                     _saveRequestQrImage(png, shownRequest.amountZec),
                 onSaveQrImageError: _reportRequestQrSaveFailed,
+              ),
+            if (hybridAddress != null &&
+                _verificationAddress == hybridAddress &&
+                activeAccount?.isVaultSigner == true)
+              AppPaneModalOverlay(
+                onDismiss: _closeVerification,
+                child: VaultHybridAddressQr(
+                  address: hybridAddress,
+                  onClose: _closeVerification,
+                ),
               ),
             if (_helpSigner case final signer?)
               AppPaneModalOverlay(

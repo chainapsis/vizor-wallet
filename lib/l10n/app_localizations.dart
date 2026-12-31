@@ -14906,6 +14906,12 @@ abstract class AppLocalizations {
   /// **'Copy post-quantum address'**
   String get receiveCopyPostQuantumAddress;
 
+  /// [security] Show a Testnet shielded hybrid receive address for offline verification with Vizor Vault. Keep PQ uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify PQ Address'**
+  String get receiveVerifyPqAddress;
+
   /// NU9 devnet shielded receive menu action to copy the hybrid post-quantum address. Keep PQ uppercase.
   ///
   /// In en, this message translates to:

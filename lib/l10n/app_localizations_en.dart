@@ -9099,6 +9099,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get receiveCopyPostQuantumAddress => 'Copy post-quantum address';
 
   @override
+  String get receiveVerifyPqAddress => 'Verify PQ Address';
+
+  @override
   String get receiveCopyPqAddress => 'Copy PQ Address';
 
   @override

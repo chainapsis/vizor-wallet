@@ -11670,6 +11670,10 @@
   "@receiveCopyPostQuantumAddress": {
     "description": "Receive: accessibility label of Copy address when Post-quantum is selected."
   },
+  "receiveVerifyPqAddress": "Verify PQ Address",
+  "@receiveVerifyPqAddress": {
+    "description": "[security] Show a Testnet shielded hybrid receive address for offline verification with Vizor Vault. Keep PQ uppercase."
+  },
   "receiveCopyPqAddress": "Copy PQ Address",
   "@receiveCopyPqAddress": {
     "description": "NU9 devnet shielded receive menu action to copy the hybrid post-quantum address. Keep PQ uppercase."

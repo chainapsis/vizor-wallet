@@ -1,5 +1,10 @@
+import 'dart:io';
+import 'dart:math';
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show CircularProgressIndicator;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -8,6 +13,7 @@ import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/core/widgets/app_modal_card.dart';
+import 'package:zcash_wallet/src/features/keystone/widgets/keystone_pczt_qr_stage.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_device_selection.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_mobile_ble_service.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
@@ -19,6 +25,7 @@ import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
 import '../../support/app_test_fonts.dart';
+import '../../support/keystone_qr_capture.dart';
 import '../../support/test_l10n.dart';
 
 class _ReceiveApi extends Fake implements RustLibApi {
@@ -327,4 +334,94 @@ void registerHardwareReceiveTests(
           : const DefaultTestVariant(),
     );
   }
+}
+
+void registerVaultHybridQrTest(Widget Function(List<Override>) app) {
+  testWidgets('Vault hybrid receive QR preserves all 2625 bytes', (
+    tester,
+  ) async {
+    await loadAppTestFonts();
+    const mobile = kAppFormFactor == AppFormFactor.mobile;
+    const size = mobile ? Size(393, 852) : Size(1080, 720);
+    const ratio = mobile ? 3.0 : 2.0;
+    tester.view.devicePixelRatio = ratio;
+    tester.view.physicalSize = size * ratio;
+    addTearDown(tester.view.reset);
+    final random = Random(42);
+    // Synthetic, non-payable address with the same length and byte mode.
+    const prefix = 'zutest1';
+    final payload = List.generate(
+      2625 - prefix.length,
+      (_) => 97 + random.nextInt(26),
+    );
+    final address = '$prefix${String.fromCharCodes(payload)}';
+    final boundary = GlobalKey();
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: boundary,
+        child: app([
+          accountProvider.overrideWithBuild(
+            (_, _) => const AccountState(
+              accounts: [
+                AccountInfo(
+                  uuid: 'account-1',
+                  name: 'Test Vault',
+                  order: 0,
+                  isHardware: true,
+                  hardwareSignerKind: HardwareSignerKind.vault,
+                  zip32AccountIndex: 0,
+                ),
+              ],
+              activeAccountUuid: 'account-1',
+              activeAddress: 'u1tvg2412a23kshieldedaddressk64123hhq6d',
+            ),
+          ),
+          hybridReceiveAddressProvider.overrideWith((_, _) async => address),
+        ]),
+      ),
+    );
+    Future<void> settle() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    await settle();
+    await tester.tap(find.byKey(const ValueKey('receive_options')));
+    await settle();
+    await tester.tap(find.byKey(const ValueKey('receive_verifyPq_button')));
+    await settle();
+    await settle();
+    expect(find.text(testL10n.vaultScanWithVizorVault), findsOneWidget);
+    final qr = find.byType(KeystonePcztQrStage);
+    await checkKeystoneQrFrames(
+      tester,
+      boundary,
+      ratio,
+      qr: qr,
+      frames: [address],
+      moduleCount: 169,
+    );
+    final output = Platform.environment['VIZOR_PQ_QR_CAPTURE_DIR'];
+    if (output != null) {
+      final render = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(boundary),
+      );
+      await tester.runAsync(() async {
+        final image = await render.toImage(pixelRatio: ratio);
+        try {
+          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+          final lane = mobile ? 'mobile' : 'desktop';
+          File(
+            '$output/$lane-hybrid.png',
+          ).writeAsBytesSync(bytes!.buffer.asUint8List());
+        } finally {
+          image.dispose();
+        }
+      });
+    }
+    await tester.binding.handlePopRoute();
+    await settle();
+    expect(qr, findsNothing);
+  });
 }

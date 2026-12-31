@@ -48,6 +48,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
     this.postQuantumAddress,
     required this.onCopy,
     this.onCopyPq,
+    this.onVerifyPq,
     this.scrollingHeader,
     this.onMobileOptions,
     this.onRequest,
@@ -80,6 +81,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
   final ValueChanged<HardwareSignerKind> onKeyHelp;
   final VoidCallback onCopy, onAbout;
   final VoidCallback? onCopyPq;
+  final VoidCallback? onVerifyPq;
   final VoidCallback? onRequest;
 
   /// Desktop only: shares the address from the options menu. Null hides it.
@@ -288,6 +290,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
                 : l.poolTransparent,
             quantumSafe: pq,
             onShare: onShare,
+            onVerifyPq: type == ReceiveAddressType.shielded ? onVerifyPq : null,
             onCopyPq: type == ReceiveAddressType.shielded ? onCopyPq : null,
             onRequest: onRequest!,
             onAbout: onAbout,
@@ -557,6 +560,7 @@ class _ReceiveOptions extends StatefulWidget {
     required this.quantumSafe,
     required this.onShare,
     required this.onCopyPq,
+    required this.onVerifyPq,
     required this.onRequest,
     required this.onAbout,
   });
@@ -564,6 +568,7 @@ class _ReceiveOptions extends StatefulWidget {
   final bool quantumSafe;
   final ValueChanged<BuildContext>? onShare;
   final VoidCallback? onCopyPq;
+  final VoidCallback? onVerifyPq;
   final VoidCallback onRequest, onAbout;
   @override
   State<_ReceiveOptions> createState() => _OptionsState();
@@ -628,6 +633,16 @@ class _OptionsState extends State<_ReceiveOptions> {
                       iconName: AppIcons.copy,
                       label: context.l10n.receiveCopyPqAddress,
                       onTap: () => _action(copy),
+                    ),
+                    const SizedBox(height: AppSpacing.xxs),
+                  ],
+                  if (widget.onVerifyPq case final verify?) ...[
+                    AppContextMenuItem(
+                      key: const ValueKey('receive_verifyPq_button'),
+                      height: 32,
+                      iconName: AppIcons.vizorVault,
+                      label: context.l10n.receiveVerifyPqAddress,
+                      onTap: () => _action(verify),
                     ),
                     const SizedBox(height: AppSpacing.xxs),
                   ],

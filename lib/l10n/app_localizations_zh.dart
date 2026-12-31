@@ -8431,6 +8431,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveCopyPostQuantumAddress => '复制后量子地址';
 
   @override
+  String get receiveVerifyPqAddress => '验证 PQ 地址';
+
+  @override
   String get receiveCopyPqAddress => '复制 PQ 地址';
 
   @override

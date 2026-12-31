@@ -8973,6 +8973,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get receiveCopyPostQuantumAddress => '포‍스‍트‍퀀‍텀 주‍소 복‍사';
 
   @override
+  String get receiveVerifyPqAddress => 'PQ 주‍소 확‍인';
+
+  @override
   String get receiveCopyPqAddress => 'PQ 주‍소 복‍사';
 
   @override

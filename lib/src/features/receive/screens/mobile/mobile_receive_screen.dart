@@ -27,6 +27,8 @@ import '../../widgets/mobile/receive_address_actions_sheet.dart';
 import '../../widgets/mobile/receive_address_info_sheet.dart';
 import '../../widgets/hardware_receive_prompt.dart';
 import '../../widgets/receive_key_help.dart';
+import '../../widgets/vault_hybrid_address_qr.dart';
+import '../../../../core/layout/mobile/app_mobile_sheet.dart';
 import '../../widgets/post_quantum_receive_content.dart';
 import '../../widgets/receive_address_widgets.dart';
 import '../../widgets/receive_qr_card.dart';
@@ -269,6 +271,9 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
       type: type,
       quantumSafe: pq,
       canCopyPq: hybridAddress != null,
+      canVerifyPq:
+          hybridAddress != null &&
+          ref.read(accountProvider).value?.activeAccount?.isVaultSigner == true,
     );
     if (!mounted ||
         action == null ||
@@ -278,6 +283,39 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
       return;
     }
     switch (action) {
+      case ReceiveAddressAction.verifyPq:
+        if (hybridAddress == null ||
+            ref.read(hybridReceiveAddressProvider(account)).asData?.value !=
+                hybridAddress) {
+          return;
+        }
+        await showAppMobileSheet<void>(
+          context: context,
+          builder: (sheet) => Consumer(
+            builder: (context, ref, _) {
+              final owner = ref.watch(accountProvider).value?.activeAccount;
+              if (owner?.uuid != account ||
+                  owner?.isVaultSigner != true ||
+                  ref
+                          .watch(hybridReceiveAddressProvider(account))
+                          .asData
+                          ?.value !=
+                      hybridAddress) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (sheet.mounted &&
+                      ModalRoute.of(sheet)?.isCurrent == true) {
+                    Navigator.of(sheet).pop();
+                  }
+                });
+                return const SizedBox.shrink();
+              }
+              return VaultHybridAddressQr(
+                address: hybridAddress,
+                onClose: () => Navigator.of(sheet).pop(),
+              );
+            },
+          ),
+        );
       case ReceiveAddressAction.copyPq:
         if (hybridAddress != null &&
             ref.read(hybridReceiveAddressProvider(account)).asData?.value ==

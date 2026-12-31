@@ -10,13 +10,14 @@ import '../../../../core/widgets/app_icon.dart';
 import '../../../../core/widgets/mobile/mobile_action_card.dart';
 import '../receive_address_widgets.dart';
 
-enum ReceiveAddressAction { share, request, about, copyPq }
+enum ReceiveAddressAction { share, request, about, copyPq, verifyPq }
 
 Future<ReceiveAddressAction?> showReceiveAddressActions(
   BuildContext context, {
   required ReceiveAddressType type,
   required bool quantumSafe,
   bool canCopyPq = false,
+  bool canVerifyPq = false,
 }) async {
   final l = context.l10n;
   final shielded = type == ReceiveAddressType.shielded;
@@ -67,6 +68,12 @@ Future<ReceiveAddressAction?> showReceiveAddressActions(
                 ReceiveAddressAction.copyPq,
                 AppIcons.copy,
                 l.receiveCopyPqAddress,
+              ),
+            if (shielded && canVerifyPq)
+              card(
+                ReceiveAddressAction.verifyPq,
+                AppIcons.vizorVault,
+                l.receiveVerifyPqAddress,
               ),
             card(
               ReceiveAddressAction.share,

@@ -2456,6 +2456,7 @@
   "receiveAddressLoadFailed": "주소를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
   "receiveBonsaiTransparent": "Post-quantum",
   "receiveCopyPostQuantumAddress": "포스트퀀텀 주소 복사",
+  "receiveVerifyPqAddress": "PQ 주소 확인",
   "receiveCopyPqAddress": "PQ 주소 복사",
   "receiveCopyTransparentAddress": "공개 주소 복사",
   "receiveGenerateNewShieldedAddress": "새 비공개 주소 만들기",

@@ -226,6 +226,7 @@ Widget _app(
       ...extraOverrides,
     ],
     child: MaterialApp.router(
+      debugShowCheckedModeBanner: false,
       localizationsDelegates: appLocalizationsDelegates,
       builder: (_, child) => AppTheme(data: AppThemeData.dark, child: child!),
       routerConfig: GoRouter(
@@ -281,6 +282,10 @@ void main() {
       extraOverrides: overrides,
     ),
     screen: find.byType(MobileReceiveScreen),
+  );
+  registerVaultHybridQrTest(
+    (overrides) =>
+        _app(_FakeReceiveAddressService(), extraOverrides: overrides),
   );
   registerHardwareReceiveTests((tester, ledger, address) async {
     await _pumpReceive(
