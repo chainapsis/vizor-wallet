@@ -317,13 +317,52 @@ fn a_new_account_never_counts_as_restored_later() {
     let _turn = shared();
     let mut new = wallet(TIP - 5);
     note_restore(NETWORK, &new.path, TIP.into()).unwrap();
-    assert_eq!(restored_at(&new.path), Some(0));
+    assert_eq!(restored_at(&new.path), None);
     // The lookup server stays away for a long time, so no block counts as searched. The import of an
     // older account can also make the wallet forget which blocks were.
     scan(&mut Search { answer: None }, &mut new.db);
     note_restore(NETWORK, &new.path, (TIP + 5_000).into()).unwrap();
-    assert_eq!(restored_at(&new.path), Some(0));
+    assert_eq!(restored_at(&new.path), None);
 }
+
+#[test]
+fn a_new_wallet_has_a_balance_after_its_first_sync() {
+    use zcash_client_backend::data_api::wallet::ConfirmationsPolicy;
+    let _turn = shared();
+    let mut new = wallet(TIP);
+    note_restore(NETWORK, &new.path, TIP.into()).unwrap();
+    let from = ChainState::empty((TIP - 1).into(), hash(TIP - 1));
+    let mut search = Search { answer: None };
+    search
+        .scan(
+            &NETWORK,
+            &blocks(TIP..=TIP),
+            &mut new.db,
+            TIP.into(),
+            &from,
+            1,
+        )
+        .unwrap();
+    let summary = new.db.get_wallet_summary(ConfirmationsPolicy::MIN).unwrap();
+    assert!(summary.is_some());
+}
+
+#[test]
+fn a_failed_comparison_does_not_hide_a_known_difference() {
+    let _turn = shared();
+    let difference = State::Differs(TIP.into(), 2);
+    report_comparison(difference);
+    for inconclusive in [State::Failed, State::Pending] {
+        report_comparison(inconclusive);
+        assert_eq!(state(), difference);
+    }
+    report_comparison(State::SearchedTo(TIP.into()));
+    assert_eq!(state(), State::SearchedTo(TIP.into()));
+    report_comparison(State::Failed);
+    assert_eq!(state(), State::Failed);
+}
+
+const PAYMENT: [u8; 32] = [1; 32];
 
 fn context(mined: bool, compact: bool) -> EnhancementContext {
     EnhancementContext {
@@ -332,46 +371,59 @@ fn context(mined: bool, compact: bool) -> EnhancementContext {
     }
 }
 
+fn withheld(mode: Mode, wallet: &Wallet, mined: bool, compact: bool) -> bool {
+    let txid = TxId::from_bytes(PAYMENT);
+    withholds_lookup(mode, &wallet.path, txid, &context(mined, compact)).unwrap()
+}
+
+/// A wallet that received a payment, with only the columns that matter here.
+fn wallet_with_payment() -> (Wallet, rusqlite::Connection) {
+    let wallet = wallet(NU9);
+    let conn = open_conn(&wallet.path).unwrap();
+    conn.execute(
+        "INSERT INTO transactions (id_tx, txid, min_observed_height) VALUES (1, ?1, ?2)",
+        rusqlite::params![PAYMENT, TIP],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO ironwood_received_notes
+             (id, transaction_id, action_index, account_id, diversifier, value, rho, rseed,
+              is_change, note_version)
+         SELECT 1, 1, 0, id, x'', 5, x'', x'', 0, 3 FROM accounts",
+        [],
+    )
+    .unwrap();
+    (wallet, conn)
+}
+
 #[test]
 fn a_payment_that_a_search_found_is_not_looked_up_by_id_also_after_a_reorg() {
     let _turn = shared();
-    let wallet = wallet(NU9);
-    let txid = TxId::from_bytes([1; 32]);
-    let withheld = |mode, mined, compact| {
-        withholds_lookup(mode, &wallet.path, txid, &context(mined, compact)).unwrap()
-    };
-    assert!(withheld(Mode::Pir, true, true));
+    let (wallet, _) = wallet_with_payment();
+    assert!(withheld(Mode::Pir, &wallet, true, true));
     // A reorg removes the block data together with the height.
-    assert!(withheld(Mode::Pir, false, false));
+    assert!(withheld(Mode::Pir, &wallet, false, false));
     // Without a post-quantum payload it was not found by a search.
-    assert!(!withheld(Mode::Pir, true, false));
+    assert!(!withheld(Mode::Pir, &wallet, true, false));
     for mode in [Mode::Scanning, Mode::Both] {
-        assert!(!withheld(mode, true, true));
-        assert!(!withheld(mode, false, false));
+        assert!(!withheld(mode, &wallet, true, true));
+        assert!(!withheld(mode, &wallet, false, false));
     }
 }
 
 #[test]
 fn what_the_wallet_sent_can_be_looked_up_by_id() {
     let _turn = shared();
-    let wallet = wallet(NU9);
-    let txid = TxId::from_bytes([1; 32]);
-    let conn = open_conn(&wallet.path).unwrap();
-    // Only the link between the payment and a note matters here.
-    conn.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
-    conn.execute(
-        "INSERT INTO transactions (id_tx, txid, min_observed_height) VALUES (1, ?1, ?2)",
-        rusqlite::params![txid.as_ref(), TIP],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO ironwood_received_note_spends (ironwood_received_note_id, transaction_id)
-         VALUES (1, 1)",
-        [],
-    )
-    .unwrap();
-    for (mined, compact) in [(true, true), (false, false)] {
-        let context = context(mined, compact);
-        assert!(!withholds_lookup(Mode::Pir, &wallet.path, txid, &context).unwrap());
-    }
+    let (wallet, conn) = wallet_with_payment();
+    let sql = "INSERT INTO ironwood_received_note_spends VALUES (1, 1)";
+    conn.execute(sql, []).unwrap();
+    assert!(!withheld(Mode::Pir, &wallet, true, true));
+    assert!(!withheld(Mode::Pir, &wallet, false, false));
+}
+
+#[test]
+fn the_source_of_a_transparent_input_can_be_looked_up_by_id() {
+    let _turn = shared();
+    // The wallet knows nothing of this transaction yet.
+    assert!(!withheld(Mode::Pir, &wallet(NU9), false, false));
 }
