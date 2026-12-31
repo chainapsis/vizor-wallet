@@ -2468,6 +2468,7 @@
   "receivePostQuantumChangeServer": "서버 변경",
   "receivePostQuantumServerFailedBody": "비공개 조회 서버가 응답하지 않거나 호환되지 않아요. 다시 시도하거나 서버를 변경해 주세요.",
   "receivePostQuantumServerFailedTitle": "주소를 비공개로 불러오지 못했어요",
+  "receivePostQuantumServerSlowBody": "평소보다 오래 걸리고 있어요. 잠시 후 다시 시도하거나 서버를 변경해 주세요.",
   "receivePrepareAddress": "주소 준비",
   "receivePrepareLedgerBody": "Ledger 공개키를 공유하면\n금고 주소를 볼 수 있어요.",
   "receiveQrSaveFailed": "QR 이미지를 저장하지 못했어요. 다른 폴더를 선택하거나 요청 링크를 대신 복사해 주세요.",

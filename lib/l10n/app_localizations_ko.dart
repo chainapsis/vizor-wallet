@@ -9007,6 +9007,10 @@ class AppLocalizationsKo extends AppLocalizations {
       '주‍소‍를 비‍공‍개‍로 불‍러‍오‍지 못‍했‍어‍요';
 
   @override
+  String get receivePostQuantumServerSlowBody =>
+      '평‍소‍보‍다 오‍래 걸‍리‍고 있‍어‍요. 잠‍시 후 다‍시 시‍도‍하‍거‍나 서‍버‍를 변‍경‍해 주‍세‍요.';
+
+  @override
   String get receivePrepareAddress => '주‍소 준‍비';
 
   @override

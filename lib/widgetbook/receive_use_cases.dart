@@ -59,11 +59,25 @@ Widget buildReceiveDesktopPrivateQueriesUseCase(BuildContext context) =>
       bonsai: true,
       privateQueries: true,
     );
+Widget buildReceiveDesktopPrivateQueriesSlowUseCase(BuildContext context) =>
+    const _ReceiveDesktopLiveHarness(
+      type: ReceiveAddressType.transparent,
+      bonsai: true,
+      privateQueries: true,
+      slowServer: true,
+    );
 Widget buildReceiveMobilePrivateQueriesUseCase(BuildContext context) =>
     const _ReceiveMobileHarness(
       type: ReceiveAddressType.transparent,
       bonsai: true,
       privateQueries: true,
+    );
+Widget buildReceiveMobilePrivateQueriesSlowUseCase(BuildContext context) =>
+    const _ReceiveMobileHarness(
+      type: ReceiveAddressType.transparent,
+      bonsai: true,
+      privateQueries: true,
+      slowServer: true,
     );
 Widget buildReceiveDesktopLegacyUseCase(BuildContext context) =>
     const _ReceiveDesktopLiveHarness(
@@ -104,6 +118,7 @@ class _ReceiveDesktopLiveHarness extends StatefulWidget {
     required this.type,
     this.bonsai = false,
     this.privateQueries = false,
+    this.slowServer = false,
     this.kind = TransparentReceiveKind.quantumSafe,
   });
 
@@ -112,6 +127,9 @@ class _ReceiveDesktopLiveHarness extends StatefulWidget {
 
   /// No private query server could load the Post-quantum address.
   final bool privateQueries;
+
+  /// The server works but has not finished, rather than failing.
+  final bool slowServer;
   final TransparentReceiveKind kind;
 
   @override
@@ -148,7 +166,10 @@ class _ReceiveDesktopLiveHarnessState
       if (widget.bonsai)
         bonsaiReceiveAddressProvider.overrideWith2(
           widget.privateQueries
-              ? _WidgetbookPrivateQueriesBonsai.new
+              ? (uuid) => _WidgetbookPrivateQueriesBonsai(
+                  uuid,
+                  slow: widget.slowServer,
+                )
               : _WidgetbookBonsaiAddress.new,
         ),
       syncProvider.overrideWith(() => _WidgetbookSyncNotifier()),
@@ -273,6 +294,7 @@ class _ReceiveMobileHarness extends StatelessWidget {
     required this.type,
     this.bonsai = false,
     this.privateQueries = false,
+    this.slowServer = false,
     this.kind = TransparentReceiveKind.quantumSafe,
   });
 
@@ -281,6 +303,9 @@ class _ReceiveMobileHarness extends StatelessWidget {
 
   /// No private query server could load the Post-quantum address.
   final bool privateQueries;
+
+  /// The server works but has not finished, rather than failing.
+  final bool slowServer;
   final TransparentReceiveKind kind;
 
   @override
@@ -292,7 +317,8 @@ class _ReceiveMobileHarness extends StatelessWidget {
         if (bonsai)
           bonsaiReceiveAddressProvider.overrideWith2(
             privateQueries
-                ? _WidgetbookPrivateQueriesBonsai.new
+                ? (uuid) =>
+                      _WidgetbookPrivateQueriesBonsai(uuid, slow: slowServer)
                 : _WidgetbookBonsaiAddress.new,
           ),
         syncProvider.overrideWith(() => _WidgetbookSyncNotifier()),
@@ -441,11 +467,14 @@ class _WidgetbookReceiveAddressService implements ReceiveAddressService {
 }
 
 class _WidgetbookPrivateQueriesBonsai extends BonsaiReceiveAddressNotifier {
-  _WidgetbookPrivateQueriesBonsai(super.accountUuid);
+  _WidgetbookPrivateQueriesBonsai(super.accountUuid, {required this.slow});
+  final bool slow;
   @override
   AsyncValue<String> build() => AsyncError(
-    // l10n-ignore: Rust's error, matched rather than shown
-    'private post-quantum discovery failed: server unavailable',
+    // l10n-ignore: Rust's errors, matched rather than shown
+    slow
+        ? 'private post-quantum discovery is still catching up' // l10n-ignore
+        : 'private post-quantum discovery failed: server unavailable',
     StackTrace.empty,
   );
 }

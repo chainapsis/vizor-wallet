@@ -14960,6 +14960,12 @@ abstract class AppLocalizations {
   /// **'Couldn’t load this address privately'**
   String get receivePostQuantumServerFailedTitle;
 
+  /// Receive, Post-quantum tab: replaces receivePostQuantumServerFailedBody under the same title when the private query server works but has not finished yet. Do not say that it failed. Keep it short: the card has a fixed height.
+  ///
+  /// In en, this message translates to:
+  /// **'This is taking longer than usual. Try again in a moment or change the server.'**
+  String get receivePostQuantumServerSlowBody;
+
   /// Button to start a user-approved Ledger address request.
   ///
   /// In en, this message translates to:

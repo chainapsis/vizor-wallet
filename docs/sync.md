@@ -323,6 +323,8 @@ would learn every PQ address.
   10 s and Receive, which keeps loading, after 5 s for about three minutes.
 - Receive asks a failing service three times, then offers another try and the
   server list. A service older than v13 has no PQ data, so that shows at once.
+  A discovery that only took too long gets the same actions, but isn't called a
+  failure.
   Sharing Keystone keys ends once the keys are stored, even when the service
   has no answer; Receive then explains the server.
 - A service that stays busy counts as a refusal of the transparent product, the

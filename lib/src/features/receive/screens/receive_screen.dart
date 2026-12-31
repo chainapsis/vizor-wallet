@@ -591,11 +591,14 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     );
   }
 
-  PrivateServerFailure _privateServerFailure(String account) {
+  PrivateServerFailure? _privateServerFailure(String account, Object? error) {
+    final reason = privateDiscoveryFailure(error);
+    if (reason == null) return null;
     void retry() => unawaited(
       ref.read(bonsaiReceiveAddressProvider(account).notifier).retryAddress(),
     );
     return (
+      reason: reason,
       onRetry: retry,
       onChangeServer: () async {
         await showWalletPirServerPopup(context);
@@ -660,12 +663,8 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     );
     final quantumSafe = _usesQuantumSafe;
     // Discovery stays private: offer another try or server, not a public one.
-    final serverFailure =
-        quantumSafe &&
-            prompt == null &&
-            account != null &&
-            privateDiscoveryFailure(quantumAddress.error) != null
-        ? _privateServerFailure(account)
+    final serverFailure = quantumSafe && prompt == null && account != null
+        ? _privateServerFailure(account, quantumAddress.error)
         : null;
     final isShielded = _selectedType == ReceiveAddressType.shielded;
     final transparentLoading = quantumSafe

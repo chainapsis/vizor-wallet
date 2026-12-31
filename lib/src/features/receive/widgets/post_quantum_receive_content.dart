@@ -12,6 +12,7 @@ import '../../../core/widgets/app_profile_picture.dart';
 import '../../../core/widgets/app_context_menu.dart';
 import '../../../core/widgets/app_tappable.dart';
 import '../../../core/widgets/untranslated_details.dart';
+import '../../quantum_safe/private_retrieval.dart';
 import 'receive_address_widgets.dart';
 import 'transparent_receive_selector.dart';
 import 'receive_qr_card.dart';
@@ -715,6 +716,7 @@ class _ReceivePagerFade extends StatelessWidget {
 
 /// What a user can do when no server answered private discovery.
 typedef PrivateServerFailure = ({
+  PrivateDiscoveryFailure reason,
   VoidCallback onRetry,
   VoidCallback onChangeServer,
 });
@@ -764,7 +766,9 @@ class _PrivateServerPlaceholder extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              l.receivePostQuantumServerFailedBody,
+              failure.reason == PrivateDiscoveryFailure.pending
+                  ? l.receivePostQuantumServerSlowBody
+                  : l.receivePostQuantumServerFailedBody,
               textAlign: TextAlign.center,
               style: body.copyWith(color: c.text.secondary),
             ),

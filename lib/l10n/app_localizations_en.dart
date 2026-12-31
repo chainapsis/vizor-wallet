@@ -9132,6 +9132,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn’t load this address privately';
 
   @override
+  String get receivePostQuantumServerSlowBody =>
+      'This is taking longer than usual. Try again in a moment or change the server.';
+
+  @override
   String get receivePrepareAddress => 'Prepare address';
 
   @override

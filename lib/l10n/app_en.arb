@@ -11694,6 +11694,10 @@
   "@receivePostQuantumServerFailedTitle": {
     "description": "Receive, Post-quantum tab: title in place of the QR code when the private query server failed. Keep it short: the card has a fixed height."
   },
+  "receivePostQuantumServerSlowBody": "This is taking longer than usual. Try again in a moment or change the server.",
+  "@receivePostQuantumServerSlowBody": {
+    "description": "Receive, Post-quantum tab: replaces receivePostQuantumServerFailedBody under the same title when the private query server works but has not finished yet. Do not say that it failed. Keep it short: the card has a fixed height."
+  },
   "receivePrepareAddress": "Prepare address",
   "@receivePrepareAddress": {
     "description": "Button to start a user-approved Ledger address request."

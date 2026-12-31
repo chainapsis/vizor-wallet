@@ -8460,6 +8460,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receivePostQuantumServerFailedTitle => '无法通过隐私查询获取此地址';
 
   @override
+  String get receivePostQuantumServerSlowBody => '加载时间比平时长。请稍后重试或更换服务器。';
+
+  @override
   String get receivePrepareAddress => '准备地址';
 
   @override

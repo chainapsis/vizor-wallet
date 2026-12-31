@@ -758,6 +758,46 @@ void main() {
   for (final (label, accountState) in [
     ('software', _accountState),
     ('Keystone', _keystoneAccountState),
+  ]) {
+    testWidgets(
+      'a private query server that is only slow is not called failed ($label)',
+      (tester) async {
+        await _pumpReceive(
+          tester,
+          _FakeReceiveAddressService(),
+          accountState: accountState,
+          extraOverrides: [
+            quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+            bonsaiReceiveAddressProvider('account-1').overrideWith(
+              () => _PrivateServerFailed(
+                'account-1',
+                'private post-quantum discovery is still catching up',
+              ),
+            ),
+          ],
+        );
+        await tester.tap(find.text('Transparent'));
+        await _settle(tester);
+        expect(
+          find.text(testL10n.receivePostQuantumServerSlowBody),
+          findsOneWidget,
+        );
+        expect(
+          find.text(testL10n.receivePostQuantumServerFailedBody),
+          findsNothing,
+        );
+        for (final action in ['retry', 'change']) {
+          expect(
+            find.byKey(ValueKey('receive_private_server_$action')),
+            findsOneWidget,
+          );
+        }
+      },
+    );
+  }
+  for (final (label, accountState) in [
+    ('software', _accountState),
+    ('Keystone', _keystoneAccountState),
     ('Ledger', _ledgerAccountState),
   ]) {
     testWidgets(
@@ -1986,14 +2026,15 @@ Future<void> _openRequestFromSheet(WidgetTester tester) async {
 }
 
 class _PrivateServerFailed extends BonsaiReceiveAddressNotifier {
-  _PrivateServerFailed(super.accountUuid);
+  _PrivateServerFailed(
+    super.accountUuid, [
+    this.error = 'private post-quantum discovery failed: server unavailable',
+  ]);
+  final String error;
   var retries = 0;
 
   @override
-  AsyncValue<String> build() => AsyncError(
-    'private post-quantum discovery failed: server unavailable',
-    StackTrace.current,
-  );
+  AsyncValue<String> build() => AsyncError(error, StackTrace.current);
 
   @override
   Future<void> retryAddress() async => retries++;

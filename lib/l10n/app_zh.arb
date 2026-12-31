@@ -2468,6 +2468,7 @@
   "receivePostQuantumChangeServer": "更换服务器",
   "receivePostQuantumServerFailedBody": "隐私查询服务器没有响应或不兼容。请重试或更换服务器。",
   "receivePostQuantumServerFailedTitle": "无法通过隐私查询获取此地址",
+  "receivePostQuantumServerSlowBody": "加载时间比平时长。请稍后重试或更换服务器。",
   "receivePrepareAddress": "准备地址",
   "receivePrepareLedgerBody": "共享 Ledger 公钥即可查看金库地址。",
   "receiveQrSaveFailed": "无法保存二维码图片。请尝试其他文件夹，或改为复制收款链接。",
