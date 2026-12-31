@@ -1,3 +1,8 @@
+import 'network_config.dart';
+
+bool supportsPqDiscovery(String network) =>
+    kZcashNu9Devnet && (network.isEmpty || network == 'test');
+
 /// How the wallet finds the post-quantum (PQ) payments that it receives.
 enum PqDiscoveryMode {
   /// Downloads everyone's payment payloads and tries each.
@@ -16,7 +21,8 @@ enum PqDiscoveryMode {
   /// can look up. Payments to either address reach the same account.
   bool get requestDiscoveryTags => this == pir;
 
-  /// The saved [name], or [scanning] for anything else, which misses nothing.
-  static PqDiscoveryMode decode(String? saved) =>
-      values.asNameMap()[saved] ?? scanning;
+  /// Only a wallet with no saved preference starts in scanning mode.
+  /// An unrecognized value needs a fresh choice before sync can run.
+  static PqDiscoveryMode? decode(String? saved) =>
+      saved == null ? scanning : values.asNameMap()[saved];
 }

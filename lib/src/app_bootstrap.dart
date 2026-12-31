@@ -101,9 +101,11 @@ class AppBootstrapState {
   /// (see `NearSwapPrivacyNotifier`).
   final bool? nearSwapPrivacyEnabled;
 
-  /// How PQ payments are found. Scanning when nothing is saved or it cannot be
-  /// read.
-  final PqDiscoveryMode pqDiscoveryMode;
+  /// A new wallet scans all payloads by default.
+  /// Null when the wallet must ask again before starting sync.
+  final PqDiscoveryMode? pqDiscoveryMode;
+
+  bool get canStartDiscovery => !hasBlockingFailure && pqDiscoveryMode != null;
 
   /// Whether biometric unlock was enabled at startup, read synchronously from
   /// secure storage. The unlock screen uses this to paint the biometric
@@ -336,7 +338,9 @@ Future<AppBootstrapState> loadAppBootstrap({
     );
     final enhancePirEnabled = await readEnhancePirEnabledPreference(storage);
     final nearSwapPrivacyEnabled = await readNearSwapPrivacyPreference();
-    final pqDiscoveryMode = await _readPqDiscoveryMode(storage);
+    final pqDiscoveryMode = supportsPqDiscovery(network)
+        ? await readPqDiscoveryMode(storage)
+        : PqDiscoveryMode.scanning;
     var isPasswordConfigured = await storage.isPasswordConfigured();
     var isUnlocked = storage.hasSessionPassword;
     final dbPath = await _getDbPath();
@@ -700,15 +704,15 @@ Future<ThemeMode> _readThemeMode(AppSecureStore storage) async {
   }
 }
 
-Future<PqDiscoveryMode> _readPqDiscoveryMode(AppSecureStore storage) async {
-  if (!kZcashNu9Devnet) return PqDiscoveryMode.scanning;
+/// A read failure must not turn a previous PIR choice into a full download.
+Future<PqDiscoveryMode?> readPqDiscoveryMode(AppSecureStore storage) async {
   try {
     return PqDiscoveryMode.decode(await storage.readPlain(kPqDiscoveryModeKey));
   } on SecureStorageUnavailableException {
     rethrow;
-  } catch (e) {
-    log('bootstrap: failed to read PQ discovery mode: $e');
-    return PqDiscoveryMode.scanning;
+  } catch (_) {
+    log('bootstrap: cannot read PQ discovery mode, waiting for user choice');
+    return null;
   }
 }
 

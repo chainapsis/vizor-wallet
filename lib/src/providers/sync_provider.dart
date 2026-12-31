@@ -2431,6 +2431,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   @override
   Future<SyncState> build() async {
     final bootstrap = ref.watch(appBootstrapProvider);
+    // Recovery replaces the provider scope after reading a valid preference.
+    // Until then do not install sync listeners, timers or background tasks.
+    if (!bootstrap.canStartDiscovery) return SyncState();
     // Publish whether the active account's transparent balance reads
     // privately, so Settings can offer to lower a durably private wallet
     // without depending on this notifier.
@@ -2886,7 +2889,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// Fire-and-forget: sets up FRB stream and returns immediately.
   /// Stream events update state via _onSyncProgress. Completion handled by _onSyncDone.
   void startSync({int? latestTipHeight}) {
-    if (_isShuttingDown) return;
+    if (_isShuttingDown || !ref.read(appBootstrapProvider).canStartDiscovery) {
+      return;
+    }
     if (_privateStatusCoverageNeedsSettings()) {
       _stopPolling();
       log(
