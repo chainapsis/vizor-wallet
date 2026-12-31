@@ -1996,7 +1996,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                 inlinePicker: true,
               );
         }
-        await _registerRecoveryPrompt(ref, args, () => recoveryDeclined = true);
+        await registerIronwoodRecoveryPrompt(
+          ref,
+          args,
+          () => recoveryDeclined = true,
+        );
         if (await abortRequested()) throw const _SendAborted();
         if (Platform.isMacOS && !guard.enabled) {
           final password = ref
@@ -2343,7 +2347,7 @@ class PublicRecoveryCancelled implements Exception {
 
 /// Only Rust knows whether this proposal needs the Ironwood tree. It retains the
 /// callback only then and invokes it only when PIR is unavailable.
-Future<void> _registerRecoveryPrompt(
+Future<void> registerIronwoodRecoveryPrompt(
   WidgetRef ref,
   SendReviewArgs args,
   void Function() onDeclined,
@@ -2382,7 +2386,7 @@ Future<Uint8List?> prepareKeystoneSignRequest(
   required String lightwalletdUrl,
 }) async {
   var declined = false;
-  await _registerRecoveryPrompt(ref, args, () => declined = true);
+  await registerIronwoodRecoveryPrompt(ref, args, () => declined = true);
   try {
     return await rust_sync.bonsaiKeystoneSignRequest(
       dbPath: dbPath,

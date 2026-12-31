@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/l10n/l10n.dart';
 import '../../keystone/widgets/keystone_new_keys.dart';
+import '../../onboarding/vault/vault_account_scan_screen.dart'
+    show kVaultHomeScanLocation;
+import '../../onboarding/vault/vault_new_keys_provider.dart';
 import '../models/pool_crossing.dart';
 import '../providers/pool_migration_provider.dart';
 import 'pool_migration_text.dart';
@@ -86,8 +89,17 @@ List<PoolMigrationHomeCta> watchPoolMigrationHomeCtas(
           );
   }
 
+  // One rescan restores both pools. Suppress both offers until the lookup settles.
+  final missing = ref.watch(vaultNewKeysMissingProvider);
   final moves = [
-    for (final crossing in PoolCrossing.introduced) ?watch(crossing),
+    for (final crossing in PoolCrossing.introduced)
+      if (!crossing.switchesKeys || missing == false) ?watch(crossing),
+    if (missing == true)
+      PoolMigrationHomeCta(
+        crossing: PoolCrossing.ironwoodToNewKeys,
+        label: l10n.vaultUpdateKeysTitle,
+        route: kVaultHomeScanLocation,
+      ),
   ];
   // Either key switch gets the new keys from the Keystone along the way.
   final switches = moves.any((move) => move.crossing.switchesKeys);

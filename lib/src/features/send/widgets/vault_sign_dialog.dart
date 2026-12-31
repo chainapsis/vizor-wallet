@@ -5,6 +5,7 @@ import 'package:pretty_qr_code/pretty_qr_code.dart' show QrImage;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/network_config.dart';
 import '../../../core/formatting/vault_qr_frame.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/l10n/vault_copy.dart';
@@ -53,7 +54,7 @@ Future<SendReviewArgs?> prepareSendStatus(
     valid: () =>
         ref.read(accountProvider).value?.activeAccountUuid ==
         args.proposalAccountUuid,
-    open: (profile) async {
+    open: (profile, signingPage) async {
       final dbPath = await getWalletDbPath();
       // Automatic stores a placeholder URL. Only the active route can prepare a payment.
       // Automatic discovery can fail before Rust sees the proposal. It is
@@ -64,15 +65,33 @@ Future<SendReviewArgs?> prepareSendStatus(
       if (ready.networkName != network) {
         throw StateError('Vault account changed');
       }
-      return prepareVaultPayment(
-        dbPath: dbPath,
-        lightwalletdUrl: ready.normalizedLightwalletdUrl,
-        network: network,
-        accountUuid: args.proposalAccountUuid,
-        proposalId: args.proposalId,
-        sendFlowId: args.sendFlowId,
-        qrProfile: profile,
-      );
+      // The review is covered now. Ask for public recovery only while the
+      // signing page itself is current, before Rust claims the transfer.
+      var declined = false;
+      if (network == ZcashNetwork.testnet.name) {
+        if (!signingPage.context.mounted) {
+          throw StateError('Vault signing closed');
+        }
+        await registerIronwoodRecoveryPrompt(
+          signingPage,
+          args,
+          () => declined = true,
+        );
+      }
+      try {
+        return await prepareVaultPayment(
+          dbPath: dbPath,
+          lightwalletdUrl: ready.normalizedLightwalletdUrl,
+          network: network,
+          accountUuid: args.proposalAccountUuid,
+          proposalId: args.proposalId,
+          sendFlowId: args.sendFlowId,
+          qrProfile: profile,
+        );
+      } catch (_) {
+        if (declined) throw const PublicRecoveryCancelled();
+        rethrow;
+      }
     },
   );
   return payment == null
@@ -85,7 +104,10 @@ const _requestNetworkUnavailable = 'vault_request_network_unavailable';
 /// Opens the Vault owner for one signing round at the QR profile the page
 /// picked. A transient preflight failure leaves the proposal ready to reopen.
 typedef VaultPaymentOpener =
-    Future<VaultPayment> Function(VaultRequestQrProfile profile);
+    Future<VaultPayment> Function(
+      VaultRequestQrProfile profile,
+      WidgetRef signingPage,
+    );
 
 /// [signWithVault]'s shape, for features that take it from
 /// [vaultSignerProvider].
@@ -118,6 +140,7 @@ Future<VaultPayment?> signWithVault(
   required VaultPaymentOpener open,
   bool Function()? valid,
   String? guidance,
+  VaultScanCamera Function() camera = NativeVaultScanCamera.signingResponse,
 }) async {
   final host = ref.context;
   final network = ref.read(rpcEndpointProvider).networkName;
@@ -138,17 +161,23 @@ Future<VaultPayment?> signWithVault(
         (valid?.call() ?? true);
   }
 
-  Future<VaultPayment> start(VaultRequestQrProfile profile) async {
+  Future<VaultPayment> start(
+    VaultRequestQrProfile profile,
+    WidgetRef scope,
+  ) async {
     if (!stillValid()) throw StateError('Vault account changed');
-    return open(profile);
+    return open(profile, scope);
   }
 
   // One owner survives QR decoder replacement and provider rebuilds.
   Future<VaultPayment>? pending;
   VaultPayment? payment;
-  Future<VaultRoundPlan> prepare(VaultRequestQrProfile profile) async {
+  Future<VaultRoundPlan> prepare(
+    VaultRequestQrProfile profile,
+    WidgetRef scope,
+  ) async {
     try {
-      payment = await (pending ??= start(profile));
+      payment = await (pending ??= start(profile, scope));
     } catch (error) {
       // Only a failed preflight, before Rust handed us an owner, can reopen.
       if (error == _requestNetworkUnavailable) pending = null;
@@ -172,8 +201,9 @@ Future<VaultPayment?> signWithVault(
             scope.watch(appSecurityProvider.select((s) => s.requiresUnlock));
             scope.watch(rpcEndpointProvider.select((s) => s.networkName));
             return VaultSigningPage(
+              camera: camera,
               guidance: guidance,
-              prepare: prepare,
+              prepare: (profile) => prepare(profile, scope),
               valid: stillValid,
               accept: (transport, progress) async {
                 final owner = payment!;
@@ -327,6 +357,8 @@ class _VaultSigningPageState extends State<VaultSigningPage>
       if (!_active || !identical(transport, _transport)) return;
       _position = VaultQrPlayback(layout);
       await _next();
+    } on PublicRecoveryCancelled {
+      _close();
     } catch (error) {
       _requestTooLarge =
           error == 'vault_request_too_large' ||

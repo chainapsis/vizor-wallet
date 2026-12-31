@@ -86,6 +86,7 @@ class VaultBirthdayArgs {
     this.initialBirthdayHeight,
     this.addQuantumSafeTo,
     this.shieldedOnly = false,
+    this.fromHome = false,
   });
 
   final VaultAccountDraft draft;
@@ -96,6 +97,7 @@ class VaultBirthdayArgs {
 
   /// A rescan can add switched shielded keys without a new public receiver.
   final bool shieldedOnly;
+  final bool fromHome;
 
   /// The height confirmed on an earlier visit, restored by Back.
   final int? initialBirthdayHeight;

@@ -173,15 +173,17 @@ enum PoolCrossing {
 
   /// Whether an account in [sync] with this [signer], null for software, can
   /// sign the move. Before NU9 every device signs an Orchard spend. Only a
-  /// Vault signs a Sapling spend, until NU9 needs the seed for it, and only a
-  /// Keystone approves a key switch.
+  /// Vault signs a Sapling spend, until NU9 needs the seed for it, and both
+  /// Keystone and Vault approve key switches.
   bool movableBy(HardwareSignerKind? signer, SyncState sync) => switch (this) {
     orchardToIronwood => signer != HardwareSignerKind.unavailable,
     saplingToIronwood =>
       signer == null ||
           (signer == HardwareSignerKind.vault && !endsInVault(sync)),
     orchardToNewKeys || ironwoodToNewKeys =>
-      signer == null || signer == HardwareSignerKind.keystone,
+      signer == null ||
+          signer == HardwareSignerKind.keystone ||
+          signer == HardwareSignerKind.vault,
   };
 
   BigInt spendable(SyncState sync) => switch (this) {

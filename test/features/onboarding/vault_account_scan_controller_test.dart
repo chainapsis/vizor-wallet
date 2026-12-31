@@ -22,6 +22,7 @@ native.VaultAccountExport account({
   accountCommitment: Uint8List(32),
 
   quantumSafeKeys: 0,
+  hasShieldedKeys: false,
   displayName: name,
 );
 

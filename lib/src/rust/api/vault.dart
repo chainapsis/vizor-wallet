@@ -87,6 +87,17 @@ Future<String> addVaultAccountQuantumSafeKeys({
   canonicalBytes: canonicalBytes,
 );
 
+/// Whether this Testnet Vault account needs another export with shielded keys.
+Future<bool> vaultNewKeysMissing({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+}) => RustLib.instance.api.crateApiVaultVaultNewKeysMissing(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+);
+
 Future<bool> vaultAccountIdentityMatches({
   required String dbPath,
   required String walletNetwork,
@@ -113,6 +124,7 @@ class VaultAccountExport {
 
   /// How many Quantum-Safe keys the QR carries that this build will use.
   final int quantumSafeKeys;
+  final bool hasShieldedKeys;
 
   const VaultAccountExport({
     required this.canonicalBytes,
@@ -122,6 +134,7 @@ class VaultAccountExport {
     required this.accountCommitment,
     this.displayName,
     required this.quantumSafeKeys,
+    required this.hasShieldedKeys,
   });
 
   @override
@@ -132,7 +145,8 @@ class VaultAccountExport {
       seedFingerprint.hashCode ^
       accountCommitment.hashCode ^
       displayName.hashCode ^
-      quantumSafeKeys.hashCode;
+      quantumSafeKeys.hashCode ^
+      hasShieldedKeys.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -145,7 +159,8 @@ class VaultAccountExport {
           seedFingerprint == other.seedFingerprint &&
           accountCommitment == other.accountCommitment &&
           displayName == other.displayName &&
-          quantumSafeKeys == other.quantumSafeKeys;
+          quantumSafeKeys == other.quantumSafeKeys &&
+          hasShieldedKeys == other.hasShieldedKeys;
 }
 
 /// A match can belong to any signer. A software account has no hardware signer.

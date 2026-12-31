@@ -26,6 +26,8 @@ static REGTEST_NU7_ACTIVATION_HEIGHT: AtomicU32 =
 
 #[cfg(test)]
 thread_local! {
+    // Short synthetic Testnet chains can serve the full Ironwood recovery range.
+    pub(crate) static TESTNET_IRONWOOD_START: Cell<Option<BlockHeight>> = const { Cell::new(None) };
     static REGTEST_NU6_3_ACTIVATION_HEIGHT: Cell<u32> =
         const { Cell::new(DEFAULT_REGTEST_NU6_3_ACTIVATION_HEIGHT) };
     static REGTEST_NU7_ACTIVATION_HEIGHT: Cell<u32> =
@@ -275,6 +277,17 @@ impl Parameters for WalletNetwork {
             // use compiled-in heights (Ironwood migrations, the iOS background
             // outbox) on the NU8 branch after activation.
             Self::Test => {
+                #[cfg(test)]
+                if let Some(height) = TESTNET_IRONWOOD_START.get() {
+                    // Compact recovery scans from each pool's first block.
+                    // The synthetic chain starts one block before Ironwood.
+                    use NetworkUpgrade::*;
+                    match nu {
+                        Nu5 | Nu6 | Nu6_1 | Nu6_2 => return Some(height - 1),
+                        Nu6_3 | Nu7 | Nu8 => return Some(height),
+                        _ => {}
+                    }
+                }
                 #[cfg(feature = "bonsai-regtest")]
                 if nu == NetworkUpgrade::Nu8 {
                     if let Some(activation) = configured_bonsai(*self) {

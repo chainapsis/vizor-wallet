@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.11.1";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -150089139;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 505099498;
 
 // Section: executor
 
@@ -77,7 +77,8 @@ fn wire__crate__api__vault_send__VaultPayment_accept_impl(
             let api_transport = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VaultRoundTransport>,
             >>::sse_decode(&mut deserializer);
-            let api_response = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
+            let mut api_response =
+                zeroize::Zeroizing::new(<Option<Vec<u8>>>::sse_decode(&mut deserializer));
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -108,7 +109,7 @@ fn wire__crate__api__vault_send__VaultPayment_accept_impl(
                     let output_ok = crate::api::vault_send::VaultPayment::accept(
                         &*api_that_guard,
                         &*api_transport_guard,
-                        api_response,
+                        std::mem::take(&mut *api_response),
                     )?;
                     Ok(output_ok)
                 })())
@@ -527,7 +528,7 @@ fn wire__crate__api__vault_batch__VaultRoundTransport_receive_response_frame_imp
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VaultRoundTransport>,
             >>::sse_decode(&mut deserializer);
-            let api_frame = <Vec<u8>>::sse_decode(&mut deserializer);
+            let mut api_frame = zeroize::Zeroizing::new(<Vec<u8>>::sse_decode(&mut deserializer));
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::api::vault_batch::VaultRoundTransportError>(
@@ -549,7 +550,7 @@ fn wire__crate__api__vault_batch__VaultRoundTransport_receive_response_frame_imp
                         let output_ok =
                             crate::api::vault_batch::VaultRoundTransport::receive_response_frame(
                                 &*api_that_guard,
-                                api_frame,
+                                std::mem::take(&mut *api_frame),
                             )?;
                         Ok(output_ok)
                     })(),
@@ -695,7 +696,8 @@ fn wire__crate__api__vault_voting__VaultVoting_accept_impl(
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VaultVoting>,
             >>::sse_decode(&mut deserializer);
-            let api_response = <Vec<u8>>::sse_decode(&mut deserializer);
+            let mut api_response =
+                zeroize::Zeroizing::new(<Vec<u8>>::sse_decode(&mut deserializer));
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::wallet::vault::voting::VotingFailure>(
@@ -716,7 +718,7 @@ fn wire__crate__api__vault_voting__VaultVoting_accept_impl(
                         let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::api::vault_voting::VaultVoting::accept(
                             &*api_that_guard,
-                            api_response,
+                            std::mem::take(&mut *api_response),
                         )?;
                         Ok(output_ok)
                     })(),
@@ -3838,14 +3840,14 @@ fn wire__crate__api__secret__decrypt_secret_payload_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_payload_json = <String>::sse_decode(&mut deserializer);
-            let api_password = <String>::sse_decode(&mut deserializer);
+            let mut api_password = zeroize::Zeroizing::new(<String>::sse_decode(&mut deserializer));
             let api_salt_base64 = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
                     let output_ok = crate::api::secret::decrypt_secret_payload(
                         api_payload_json,
-                        api_password,
+                        std::mem::take(&mut *api_password),
                         api_salt_base64,
                     )?;
                     Ok(output_ok)
@@ -3993,13 +3995,13 @@ fn wire__crate__api__secret__derive_secret_password_verifier_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_password = <String>::sse_decode(&mut deserializer);
+            let mut api_password = zeroize::Zeroizing::new(<String>::sse_decode(&mut deserializer));
             let api_salt_base64 = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
                     let output_ok = crate::api::secret::derive_secret_password_verifier(
-                        api_password,
+                        std::mem::take(&mut *api_password),
                         api_salt_base64,
                     )?;
                     Ok(output_ok)
@@ -4394,15 +4396,16 @@ fn wire__crate__api__secret__encrypt_secret_payload_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_plain_bytes = <Vec<u8>>::sse_decode(&mut deserializer);
-            let api_password = <String>::sse_decode(&mut deserializer);
+            let mut api_plain_bytes =
+                zeroize::Zeroizing::new(<Vec<u8>>::sse_decode(&mut deserializer));
+            let mut api_password = zeroize::Zeroizing::new(<String>::sse_decode(&mut deserializer));
             let api_salt_base64 = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
                     let output_ok = crate::api::secret::encrypt_secret_payload(
-                        api_plain_bytes,
-                        api_password,
+                        std::mem::take(&mut *api_plain_bytes),
+                        std::mem::take(&mut *api_password),
                         api_salt_base64,
                     )?;
                     Ok(output_ok)
@@ -5090,7 +5093,8 @@ fn wire__crate__api__sync__execute_proposal_impl(
             let api_lightwalletd_url = <String>::sse_decode(&mut deserializer);
             let api_proposal_id = <u64>::sse_decode(&mut deserializer);
             let api_send_flow_id = <String>::sse_decode(&mut deserializer);
-            let api_mnemonic_bytes = <Vec<u8>>::sse_decode(&mut deserializer);
+            let mut api_mnemonic_bytes =
+                zeroize::Zeroizing::new(<Vec<u8>>::sse_decode(&mut deserializer));
             let api_spend_params_path = <Option<String>>::sse_decode(&mut deserializer);
             let api_output_params_path = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -5101,7 +5105,7 @@ fn wire__crate__api__sync__execute_proposal_impl(
                         api_lightwalletd_url,
                         api_proposal_id,
                         api_send_flow_id,
-                        api_mnemonic_bytes,
+                        std::mem::take(&mut *api_mnemonic_bytes),
                         api_spend_params_path,
                         api_output_params_path,
                     )?;
@@ -5137,7 +5141,7 @@ fn wire__crate__api__sync__execute_proposal_with_macos_stored_mnemonic_impl(
             let api_lightwalletd_url = <String>::sse_decode(&mut deserializer);
             let api_proposal_id = <u64>::sse_decode(&mut deserializer);
             let api_send_flow_id = <String>::sse_decode(&mut deserializer);
-            let api_password = <String>::sse_decode(&mut deserializer);
+            let mut api_password = zeroize::Zeroizing::new(<String>::sse_decode(&mut deserializer));
             let api_spend_params_path = <Option<String>>::sse_decode(&mut deserializer);
             let api_output_params_path = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -5148,7 +5152,7 @@ fn wire__crate__api__sync__execute_proposal_with_macos_stored_mnemonic_impl(
                         api_lightwalletd_url,
                         api_proposal_id,
                         api_send_flow_id,
-                        api_password,
+                        std::mem::take(&mut *api_password),
                         api_spend_params_path,
                         api_output_params_path,
                     )?;
@@ -14344,6 +14348,45 @@ fn wire__crate__api__vault_send__vault_deposit_attempt_impl(
         },
     )
 }
+fn wire__crate__api__vault__vault_new_keys_missing_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "vault_new_keys_missing",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_db_path = <String>::sse_decode(&mut deserializer);
+            let api_network = <String>::sse_decode(&mut deserializer);
+            let api_account_uuid = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::vault::vault_new_keys_missing(
+                        api_db_path,
+                        api_network,
+                        api_account_uuid,
+                    )?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__vault_batch__vault_round_transport_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -21363,6 +21406,7 @@ impl SseDecode for crate::api::vault::VaultAccountExport {
         let mut var_accountCommitment = <Vec<u8>>::sse_decode(deserializer);
         let mut var_displayName = <Option<String>>::sse_decode(deserializer);
         let mut var_quantumSafeKeys = <u32>::sse_decode(deserializer);
+        let mut var_hasShieldedKeys = <bool>::sse_decode(deserializer);
         return crate::api::vault::VaultAccountExport {
             canonical_bytes: var_canonicalBytes,
             ufvk: var_ufvk,
@@ -21371,6 +21415,7 @@ impl SseDecode for crate::api::vault::VaultAccountExport {
             account_commitment: var_accountCommitment,
             display_name: var_displayName,
             quantum_safe_keys: var_quantumSafeKeys,
+            has_shielded_keys: var_hasShieldedKeys,
         };
     }
 }
@@ -22200,11 +22245,12 @@ fn pde_ffi_dispatcher_primary_impl(
 354 => wire__crate__api__vault__vault_account_identity_matches_impl(port, ptr, rust_vec_len, data_len),
 355 => wire__crate__api__vault__vault_account_quantum_safe_keys_impl(port, ptr, rust_vec_len, data_len),
 356 => wire__crate__api__vault_send__vault_deposit_attempt_impl(port, ptr, rust_vec_len, data_len),
-357 => wire__crate__api__vault_batch__vault_round_transport_impl(port, ptr, rust_vec_len, data_len),
-359 => wire__crate__api__voting__voting_proposal_id_range_impl(port, ptr, rust_vec_len, data_len),
-364 => wire__crate__api__voting__warm_pir_proof_cache_impl(port, ptr, rust_vec_len, data_len),
-366 => wire__crate__api__sync__write_block_metadata_impl(port, ptr, rust_vec_len, data_len),
-367 => wire__crate__api__keystone__zcash_sign_batch_round_message_counts_impl(port, ptr, rust_vec_len, data_len),
+357 => wire__crate__api__vault__vault_new_keys_missing_impl(port, ptr, rust_vec_len, data_len),
+358 => wire__crate__api__vault_batch__vault_round_transport_impl(port, ptr, rust_vec_len, data_len),
+360 => wire__crate__api__voting__voting_proposal_id_range_impl(port, ptr, rust_vec_len, data_len),
+365 => wire__crate__api__voting__warm_pir_proof_cache_impl(port, ptr, rust_vec_len, data_len),
+367 => wire__crate__api__sync__write_block_metadata_impl(port, ptr, rust_vec_len, data_len),
+368 => wire__crate__api__keystone__zcash_sign_batch_round_message_counts_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -22415,22 +22461,22 @@ fn pde_ffi_dispatcher_sync_impl(
             data_len,
         ),
         352 => wire__crate__api__wallet__validate_mnemonic_impl(ptr, rust_vec_len, data_len),
-        358 => wire__crate__api__vault_voting__vault_voting_round_name_valid_impl(
+        359 => wire__crate__api__vault_voting__vault_voting_round_name_valid_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        360 => wire__crate__api__wallet__wallet_exists_impl(ptr, rust_vec_len, data_len),
-        361 => wire__crate__api__pir_config__wallet_pir_probes_impl(ptr, rust_vec_len, data_len),
-        362 => wire__crate__api__pir_config__wallet_pir_server_ping_url_impl(
+        361 => wire__crate__api__wallet__wallet_exists_impl(ptr, rust_vec_len, data_len),
+        362 => wire__crate__api__pir_config__wallet_pir_probes_impl(ptr, rust_vec_len, data_len),
+        363 => wire__crate__api__pir_config__wallet_pir_server_ping_url_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        363 => {
+        364 => {
             wire__crate__api__sync__warm_orchard_proving_key_cache_impl(ptr, rust_vec_len, data_len)
         }
-        365 => {
+        366 => {
             wire__crate__api__voting__warm_voting_proving_caches_impl(ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -28049,6 +28095,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::vault::VaultAccountExport {
             self.account_commitment.into_into_dart().into_dart(),
             self.display_name.into_into_dart().into_dart(),
             self.quantum_safe_keys.into_into_dart().into_dart(),
+            self.has_shielded_keys.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -33375,6 +33422,7 @@ impl SseEncode for crate::api::vault::VaultAccountExport {
         <Vec<u8>>::sse_encode(self.account_commitment, serializer);
         <Option<String>>::sse_encode(self.display_name, serializer);
         <u32>::sse_encode(self.quantum_safe_keys, serializer);
+        <bool>::sse_encode(self.has_shielded_keys, serializer);
     }
 }
 

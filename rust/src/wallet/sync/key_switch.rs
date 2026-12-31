@@ -12,6 +12,10 @@ pub(super) mod sapling;
 #[cfg(feature = "bonsai-regtest")]
 pub(super) mod shield;
 mod transfer;
+mod vault;
+
+pub(crate) use vault::vault_new_keys_missing;
+pub(super) use vault::VaultTransfer;
 
 use orchard::keys::{FullViewingKey, Scope};
 use secrecy::{ExposeSecret, SecretVec};
@@ -294,8 +298,19 @@ fn signer(account: &zcash_client_sqlite::wallet::Account) -> Option<HardwareSign
 }
 
 /// Whether the holder of the account's keys can approve a key switch.
-pub(super) fn approves_key_switches(account: &zcash_client_sqlite::wallet::Account) -> bool {
-    matches!(signer(account), None | Some(HardwareSignerKind::Keystone))
+pub(super) fn approves_key_switches<D: WalletRead<AccountId = AccountUuid>>(
+    db: &D,
+    network: WalletNetwork,
+    owner: Option<&zcash_client_sqlite::wallet::Account>,
+) -> Result<bool, D::Error> {
+    let Some(owner) = owner else { return Ok(false) };
+    match signer(owner) {
+        None | Some(HardwareSignerKind::Keystone) => Ok(true),
+        Some(HardwareSignerKind::Vault) if network == WalletNetwork::Test => {
+            Ok(db.get_switched_ironwood_keys()?.contains_key(&owner.id()))
+        }
+        _ => Ok(false),
+    }
 }
 
 /// The key switches that move the account's spendable funds in `pool` to its new keys now. None
@@ -308,7 +323,7 @@ fn plan(
 ) -> Result<Vec<ReviewedTerms>, String> {
     let owner = db.get_account(account).map_err(|e| e.to_string())?;
     if target_height(db, network)?.is_none()
-        || !owner.is_some_and(|owner| approves_key_switches(&owner))
+        || !approves_key_switches(db, network, owner.as_ref()).map_err(|e| e.to_string())?
     {
         return Ok(vec![]);
     }
@@ -427,12 +442,32 @@ pub(super) fn hybrid_network(
 }
 
 fn check_recipient(
+    sender: Option<(&WalletDatabase, AccountUuid)>,
     network: WalletNetwork,
     address: &str,
 ) -> Result<Option<hybrid_ironwood::Network>, WalletFailure> {
     let Address::Unified(ua) = Address::decode(&network, address).ok_or("Bad address")? else {
         return Err(shielded_recipient_only());
     };
+    // Vault reviews the full UA. An Orchard receiver cannot authorize ignoring
+    // another delivery scheme, even when the wallet could pay Orchard alone.
+    use zcash_address::unified::Typecode;
+    if ua.receiver_types().iter().any(|receiver| {
+        !matches!(
+            *receiver,
+            Typecode::ORCHARD | Typecode::SAPLING | Typecode::P2PKH | Typecode::P2SH
+        )
+    }) {
+        if let Some((db, account)) = sender {
+            let owner = db
+                .get_account(account)
+                .map_err(|e| e.to_string())?
+                .ok_or("Account not found")?;
+            if signer(&owner) == Some(HardwareSignerKind::Vault) {
+                return Err("Vault cannot review the additional receivers in this address".into());
+            }
+        }
+    }
     let hybrid = hybrid_network(network, &ua)?;
     if hybrid.is_none() && !ua.has_orchard() {
         return Err(shielded_recipient_only());
@@ -488,8 +523,8 @@ fn largest_payments(
     let policy = confirmations_policy();
     let new = largest_payment(db, account, policy).map_err(message)?;
     let owner = db.get_account(account).map_err(|e| e.to_string())?;
-    let switched = owner
-        .is_some_and(|owner| approves_key_switches(&owner))
+    let switched = approves_key_switches(db, network, owner.as_ref())
+        .map_err(|e| e.to_string())?
         .then(|| largest_key_switch_payment(db, &network, account, policy).map_err(message));
     Ok([new, switched.transpose()?.flatten()])
 }
@@ -504,7 +539,7 @@ fn payment(
     amount: u64,
     memo: Option<&str>,
 ) -> Result<Proposal<AccountUuid>, WalletFailure> {
-    let hybrid = check_recipient(network, address)?.is_some();
+    let hybrid = check_recipient(Some((db, account)), network, address)?.is_some();
     if hybrid {
         let sender = db
             .get_account(account)
@@ -595,8 +630,8 @@ pub(super) fn estimate_largest_payment(
     account: AccountUuid,
     to_address: &str,
 ) -> Result<SendMaxEstimateResult, WalletFailure> {
-    let hybrid = check_recipient(network, to_address)?.is_some();
     let db = open_wallet_db_for_read(db_path, network)?;
+    let hybrid = check_recipient(Some((&db, account)), network, to_address)?.is_some();
     let largest = largest_payments(&db, network, account)?
         .into_iter()
         .take(if hybrid { 1 } else { 2 })
@@ -613,3 +648,7 @@ pub(super) fn estimate_largest_payment(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(in crate::wallet) use tests::vault_rounds::{activate_testnet, funded_from_qr, HEIGHT};
+#[cfg(test)]
+pub(in crate::wallet) use tests::Fixture;

@@ -282,15 +282,11 @@ class PoolMigrationHarness {
             ),
           ),
           poolMigrationServiceProvider.overrideWithValue(_Service(this)),
-          poolMigrationOfferProvider(poolMigrationTestCrossing).overrideWith(
+          poolMigrationOfferProvider(crossing).overrideWith(
             (_) => offered ? PoolMigrationOffer.of(plan, paused: paused) : null,
           ),
-          unmovablePoolBalanceProvider(
-            poolMigrationTestCrossing,
-          ).overrideWith((_) => unmovable),
-          poolPauseProvider(
-            poolMigrationTestCrossing,
-          ).overrideWith(() => _Pause(this)),
+          unmovablePoolBalanceProvider(crossing).overrideWith((_) => unmovable),
+          poolPauseProvider(crossing).overrideWith(() => _Pause(this)),
         ],
         child: MaterialApp.router(
           routerConfig: router,
@@ -383,14 +379,15 @@ class _Service implements PoolMigrationService {
       addressType: 'unified',
       amountZatoshi: batch.inputZatoshi - batch.feeZatoshi,
       feeZatoshi: batch.feeZatoshi,
-      needsSaplingParams: plan.crossing == PoolCrossing.saplingToIronwood,
+      needsSaplingParams:
+          plan.crossing == PoolCrossing.saplingToIronwood && !harness.nu9,
       flowKind: SendFlowKind.poolMigration,
     );
   }
 }
 
 class _Pause extends PoolPauseNotifier {
-  _Pause(this.harness) : super(poolMigrationTestCrossing);
+  _Pause(this.harness) : super(harness.crossing);
 
   final PoolMigrationHarness harness;
 
@@ -430,9 +427,9 @@ AppBootstrapState _bootstrap(PoolMigrationHarness it) => AppBootstrapState(
     activeAccountUuid: 'account',
   ),
   initialSyncSnapshot: AppSyncSnapshot.empty,
-  network: 'main',
-  rpcEndpointConfig: const RpcEndpointConfig(
-    networkName: 'main',
+  network: it.nu9 ? 'test' : 'main',
+  rpcEndpointConfig: RpcEndpointConfig(
+    networkName: it.nu9 ? 'test' : 'main',
     lightwalletdUrl: 'https://zec.example:443',
     presetId: kCustomRpcEndpointPresetId,
   ),

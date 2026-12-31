@@ -95,6 +95,7 @@ else
   fi
   [[ -x "$bin" && ! -L "$bin" ]] || exit 1
   export VIZOR_VAULT_SIM="$bin"
+  export VIZOR_VAULT_HWKS_FIXTURES="$tree/crates/vizor-vault-store/tests/hwks"
   echo "vault-sim=$bin"
 fi
 python3 "$here/authority.py" "$root" "$tree"
@@ -107,7 +108,16 @@ if ((ffi)); then
   esac
   cargo build --locked -j 2 --manifest-path rust/Cargo.toml --target-dir "$root/rust/target" --lib
   export VIZOR_WALLET_FFI="$root/rust/target/debug/librust_lib_zcash_wallet.$ext"
-  exec fvm flutter test -j 2 test/features/send/vault_simulator_ffi_test.dart
+  export VIZOR_NU9_WIDGET_INPUT
+  VIZOR_NU9_WIDGET_INPUT=$(mktemp)
+  trap 'rm -f "$VIZOR_NU9_WIDGET_INPUT"' EXIT
+  cargo test --locked -j 2 --manifest-path rust/Cargo.toml --lib export_nu9_widget_frames -- --ignored
+  fvm flutter test --concurrency=2 test/features/send/vault_simulator_ffi_test.dart
+  for form in desktop mobile; do
+    fvm flutter test --concurrency=2 --dart-define="VIZOR_FORM_FACTOR=$form" \
+      test/features/send/vault_sign_dialog_test.dart --plain-name 'NU9 native 65-frame'
+  done
+  exit 0
 fi
 if [ "$png" = 1 ]; then
   optical_target="$root/tools/vault-e2e-optical/target"
@@ -120,7 +130,12 @@ if [ "$flutter" = 0 ]; then
     cargo test --locked -j 2 --lib wallet::vault::signing::round_plan::simulator:: -- --ignored --test-threads=1 2>&1 | python3 "$here/results.py" --simulator
   else
     set --
-    if ((legacy)); then set -- --skip external_peer::parity::mobile_; fi
+    if ((legacy)); then
+      set -- --skip external_peer::parity::mobile_ --skip external_peer::nu9::
+    elif [[ -z "$local_tree" && "$filter" == external_peer:: ]]; then
+      echo "Run the pinned NU9 scenarios separately with scripts/vault-e2e/run.sh -- nu9."
+      set -- --skip external_peer::nu9::
+    fi
     cargo test --locked -j 2 --lib "$filter" -- --ignored --test-threads=1 "$@" 2>&1 | python3 "$here/results.py"
   fi
   exit

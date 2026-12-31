@@ -58,6 +58,7 @@ struct Uses<'a> {
     bindings: usize,
     calls: Vec<syn::ExprCall>,
     macros: bool,
+    opaque_method: bool,
 }
 impl<'ast> Visit<'ast> for Uses<'_> {
     fn visit_expr_path(&mut self, e: &'ast syn::ExprPath) {
@@ -78,11 +79,40 @@ impl<'ast> Visit<'ast> for Uses<'_> {
         }
         syn::visit::visit_expr_call(self, e);
     }
-    fn visit_macro(&mut self, _: &'ast syn::Macro) {
+    fn visit_macro(&mut self, m: &'ast syn::Macro) {
+        // FRB locks opaque receivers in argument order. Permit only its
+        // literal lock descriptors, never arbitrary expressions in vec!.
+        if self.opaque_method {
+            if m.path.is_ident("unreachable") && m.tokens.is_empty() {
+                return;
+            }
+            if m.path.is_ident("vec") {
+                let args = syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated;
+                if let Ok(entries) = m.parse_body_with(args) {
+                    let handles = ["api_that", "api_transport"];
+                    if (1..=handles.len()).contains(&entries.len())
+                        && entries.iter().enumerate().all(|(i, entry)| {
+                            let Expr::Call(call) = entry else {
+                                return false;
+                            };
+                            path(
+                                &call.func,
+                                "flutter_rust_bridge::for_generated::LockableOrderInfo::new",
+                            ) && call.args.len() == 3
+                                && text(&call.args[0]) == format!("&{}", handles[i])
+                                && text(&call.args[1]) == i.to_string()
+                                && text(&call.args[2]) == "false"
+                        })
+                    {
+                        return;
+                    }
+                }
+            }
+        }
         self.macros = true;
     }
 }
-fn uses<'a>(variable: &'a str, target: &'a str, b: &syn::Block) -> Uses<'a> {
+fn uses<'a>(variable: &'a str, target: &'a str, opaque_method: bool, b: &syn::Block) -> Uses<'a> {
     let mut u = Uses {
         variable,
         target,
@@ -90,6 +120,7 @@ fn uses<'a>(variable: &'a str, target: &'a str, b: &syn::Block) -> Uses<'a> {
         bindings: 0,
         calls: vec![],
         macros: false,
+        opaque_method,
     };
     u.visit_block(b);
     u
@@ -121,7 +152,11 @@ fn inspect(source: &str, guarded: bool) -> Result<Vec<Edit>> {
     let file = syn::parse_file(source).map_err(|e| format!("Invalid Rust: {e}"))?;
     let mut edits = vec![];
     for input in inputs() {
-        let name = format!("wire__crate__api__{}__{}_impl", input.namespace, input.name);
+        let name = format!(
+            "wire__crate__api__{}__{}_impl",
+            input.namespace,
+            input.name.replace("::", "_")
+        );
         let functions: Vec<_> = file
             .items
             .iter()
@@ -188,8 +223,9 @@ fn inspect(source: &str, guarded: bool) -> Result<Vec<Edit>> {
         };
         let variable = format!("api_{}", input.parameter);
         let target = format!("crate::api::{}::{}", input.namespace, input.name);
-        let all = uses(&variable, &target, prepare_block);
-        let queued = uses(&variable, &target, queue_block);
+        let method = input.name.contains("::");
+        let all = uses(&variable, &target, method, prepare_block);
+        let queued = uses(&variable, &target, method, queue_block);
         need(
             !all.macros
                 && all.bindings == 1
@@ -293,24 +329,41 @@ pub fn project(source: &str) -> Result<String> {
                 .ok_or_else(|| format!("Unexpanded API module: {namespace}"))?
                 .1;
         }
-        let found: Vec<_> = items
-            .iter()
-            .filter_map(|i| match i {
-                Item::Fn(f) if f.sig.ident == input.name => Some(f),
-                _ => None,
-            })
-            .collect();
+        let mut found = vec![];
+        if let Some((owner, method)) = input.name.split_once("::") {
+            need(input.normal, "Expected synchronous method")?;
+            for item in items {
+                let Item::Impl(imp) = item else { continue };
+                if imp.trait_.is_some() || text(&imp.self_ty) != owner {
+                    continue;
+                }
+                for member in &imp.items {
+                    if let syn::ImplItem::Fn(f) = member {
+                        if f.sig.ident == method && f.sig.receiver().is_some() {
+                            found.push((&f.vis, &f.sig));
+                        }
+                    }
+                }
+            }
+        } else {
+            for item in items {
+                if let Item::Fn(f) = item {
+                    if f.sig.ident == input.name {
+                        found.push((&f.vis, &f.sig));
+                    }
+                }
+            }
+        }
         need(
             found.len() == 1,
-            format!("Expected one future factory: {}", input.name),
+            format!("Expected one API function: {}", input.name),
         )?;
-        let f = found[0];
+        let (vis, sig) = found[0];
         need(
-            matches!(f.vis, syn::Visibility::Public(_)) && f.sig.asyncness.is_none(),
+            matches!(vis, syn::Visibility::Public(_)) && sig.asyncness.is_none(),
             format!("Expected public synchronous factory: {}", input.name),
         )?;
-        let param = f
-            .sig
+        let param = sig
             .inputs
             .iter()
             .find_map(|arg| match arg {
@@ -325,7 +378,7 @@ pub fn project(source: &str) -> Result<String> {
         if input.normal {
             continue;
         }
-        let result = match &f.sig.output {
+        let result = match &sig.output {
             syn::ReturnType::Type(_, ty) => match &**ty {
                 syn::Type::ImplTrait(t) if t.bounds.len() == 1 => match t.bounds.first().unwrap() {
                     syn::TypeParamBound::Trait(t)
@@ -355,11 +408,11 @@ pub fn project(source: &str) -> Result<String> {
             },
             _ => return Err("Expected owned future return".into()),
         };
-        let mut signature = f.sig.clone();
+        let mut signature = sig.clone();
         signature.asyncness = Some(Default::default());
         signature.output = syn::parse_quote!(-> #result);
         edits.push(Edit {
-            span: f.sig.span(),
+            span: sig.span(),
             replacement: signature.to_token_stream().to_string(),
         });
     }

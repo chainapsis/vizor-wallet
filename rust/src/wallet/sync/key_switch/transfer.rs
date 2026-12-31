@@ -73,7 +73,7 @@ pub(in super::super) struct Transfer {
     pub(super) network: WalletNetwork,
     pub(super) send_flow_id: String,
     pub(super) target_height: BlockHeight,
-    what: What,
+    pub(super) what: What,
     /// How far a Keystone's approval is. `None` until [`sign_request`].
     pub(super) device: Option<Device>,
     pub(super) confirm_public: Option<ironwood::Prompt>,
@@ -618,8 +618,8 @@ impl Transfer {
                 What::Library(proposal) => {
                     if let Request::IronwoodPayment(payment) = proposal.terms().request() {
                         let address = payment.recipient_address().to_string();
-                        if let Some(domain) =
-                            super::check_recipient(self.network, &address).map_err(|e| e.message)?
+                        if let Some(domain) = super::check_recipient(None, self.network, &address)
+                            .map_err(|e| e.message)?
                         {
                             return self
                                 .make_hybrid(db_path, lightwalletd_url, id, proposal, keys, domain)
@@ -728,7 +728,7 @@ impl Transfer {
     /// Has `step` build the transaction of `proposal`, up to its approval, and reserves its notes
     /// until it expires. It refers to the newest note trees that the server at `lightwalletd_url`
     /// and the wallet both have, the Ironwood tree and maybe one of a frozen pool.
-    async fn build<T: Send + 'static>(
+    pub(super) async fn build<T: Send + 'static>(
         &self,
         db_path: &str,
         lightwalletd_url: &str,
@@ -765,7 +765,12 @@ impl Transfer {
     }
 
     /// Stores a complete transaction, with the account's new keys if its Keystone shared them.
-    async fn store(&self, db_path: &str, id: u64, made: Arc<Made>) -> Result<TxId, String> {
+    pub(super) async fn store(
+        &self,
+        db_path: &str,
+        id: u64,
+        made: Arc<Made>,
+    ) -> Result<TxId, String> {
         let (db_path, network) = (db_path.to_owned(), self.network);
         let (account, flow) = (self.account, self.send_flow_id.clone());
         let stored = tokio::task::spawn_blocking(move || {
@@ -793,7 +798,7 @@ impl Transfer {
     }
 
     /// Sends the transaction that was `made` and stored, or frees its notes if it wasn't.
-    async fn settle(
+    pub(super) async fn settle(
         &self,
         db_path: &str,
         lightwalletd_url: &str,
@@ -834,7 +839,7 @@ impl From<rusqlite::Error> for Unstored {
 
 /// Makes the proofs of what `approve` returns, which takes a while, so it runs on a thread that
 /// may block. The account's new keys are `shared` if they came from its Keystone.
-async fn prove(
+pub(super) async fn prove(
     shared: bool,
     approve: impl FnOnce() -> Result<(Unsigned<AccountUuid>, Approval), Error> + Send + 'static,
 ) -> Result<Arc<Made>, String> {

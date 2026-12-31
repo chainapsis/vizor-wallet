@@ -31,6 +31,7 @@ class VaultAccountDraft {
     this.walletNetwork,
     this.displayName,
     this.quantumSafeKeys,
+    this.hasShieldedKeys,
     Uint8List bytes,
   ) : _bytes = Uint8List.fromList(bytes);
 
@@ -46,6 +47,7 @@ class VaultAccountDraft {
       walletNetwork,
       _safeAccountName(account.displayName),
       account.quantumSafeKeys,
+      account.hasShieldedKeys,
       account.canonicalBytes,
     );
   }
@@ -67,6 +69,7 @@ class VaultAccountDraft {
   /// How many Quantum-Safe keys the QR carries that this build uses; 0 when the
   /// Vault shared the shielded account only.
   final int quantumSafeKeys;
+  final bool hasShieldedKeys;
 
   final Uint8List _bytes;
 

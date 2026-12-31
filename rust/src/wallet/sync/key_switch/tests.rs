@@ -82,9 +82,9 @@ fn hybrid_receive_address_uses_the_active_accounts_switched_key_only_on_nu9() {
     );
     assert!(Address::parse(network.network_type(), &address).is_some());
     assert_ne!(standard, address);
-    assert!(check_recipient(network, &standard).unwrap().is_none());
-    assert!(check_recipient(network, &address).unwrap().is_some());
-    assert!(check_recipient(WalletNetwork::Main, &address).is_err());
+    assert!(check_recipient(None, network, &standard).unwrap().is_none());
+    assert!(check_recipient(None, network, &address).unwrap().is_some());
+    assert!(check_recipient(None, WalletNetwork::Main, &address).is_err());
     assert!(matches!(
         crate::wallet::sync::validate_address(&address, network).unwrap(),
         crate::wallet::sync::AddressValidation::Valid { address_type, vault_unsupported: true, .. }
@@ -137,17 +137,19 @@ enum Signer {
     Keystone,
     /// Connected by a wallet or firmware that knew nothing of them.
     OldKeystone,
+    Vault,
 }
 
 /// An account and the chain that its server has.
-struct Fixture {
+pub(in crate::wallet) struct Fixture {
+    network: WalletNetwork,
     dir: tempfile::TempDir,
-    account: String,
+    pub(in crate::wallet) account: String,
     signer: Signer,
     chain: TestState<BlockCache, TestDb, LocalNetwork>,
     /// The chain after the last block that the wallet scanned.
     scanned: ChainState,
-    server: CapturingLwd,
+    pub(in crate::wallet) server: CapturingLwd,
 }
 
 impl Fixture {
@@ -205,6 +207,7 @@ impl Fixture {
             chain.generate_next_block(&old, external, Zatoshis::const_from_u64(1_000_000));
         }
         let mut fixture = Self {
+            network: NETWORK,
             dir,
             account,
             signer,
@@ -217,7 +220,7 @@ impl Fixture {
         fixture
     }
 
-    fn path(&self) -> String {
+    pub(in crate::wallet) fn path(&self) -> String {
         self.dir.path().join("wallet.db").display().to_string()
     }
 
@@ -226,15 +229,15 @@ impl Fixture {
     }
 
     fn balance(&self) -> WalletBalance {
-        get_wallet_balance(&self.path(), NETWORK, &self.account).unwrap()
+        get_wallet_balance(&self.path(), self.network, &self.account).unwrap()
     }
 
-    fn spendable(&self) -> u64 {
+    pub(in crate::wallet) fn spendable(&self) -> u64 {
         self.balance().spendable
     }
 
     /// Mines `tx` and then `empty` blocks, which the wallet doesn't scan yet.
-    fn mine(&mut self, tx: Option<&Transaction>, empty: usize) {
+    pub(in crate::wallet) fn mine(&mut self, tx: Option<&Transaction>, empty: usize) {
         if let Some(tx) = tx {
             self.chain.generate_next_block_from_tx(1, tx);
         }
@@ -250,15 +253,23 @@ impl Fixture {
             })
             .unwrap();
         self.server.set_blocks(blocks);
-        let mut db = open_wallet_db(&self.path(), NETWORK).unwrap();
+        let mut db = open_wallet_db(&self.path(), self.network).unwrap();
         db.update_chain_tip(self.tip().into()).unwrap();
     }
 
     /// Scans the new blocks.
-    fn scan(&mut self) {
-        let mut db = open_wallet_db(&self.path(), NETWORK).unwrap();
+    pub(in crate::wallet) fn scan(&mut self) {
+        let mut db = open_wallet_db(&self.path(), self.network).unwrap();
         let (cache, from) = (self.chain.cache(), self.scanned.block_height() + 1);
-        scan_cached_blocks(&NETWORK, cache, &mut db, from, &self.scanned, 100).unwrap();
+        scan_cached_blocks(
+            &self.network,
+            cache,
+            &mut db,
+            from,
+            &self.scanned,
+            (self.tip() - u32::from(from) + 1) as usize,
+        )
+        .unwrap();
         let tip = self.chain.latest_cached_block().unwrap();
         self.scanned = tip.chain_state().clone();
     }
@@ -323,7 +334,7 @@ impl Fixture {
         };
 
         let account = parse_account_uuid(&self.account).unwrap();
-        let mut db = open_wallet_db(&self.path(), NETWORK).unwrap();
+        let mut db = open_wallet_db(&self.path(), self.network).unwrap();
         db.enable_one_time_recovery(account).unwrap();
         db.begin_one_time_recovery(account, publication, false)
             .unwrap();
@@ -382,7 +393,7 @@ impl Fixture {
                 Ok(())
             })
             .unwrap();
-        let mut db = open_wallet_db(&self.path(), NETWORK).unwrap();
+        let mut db = open_wallet_db(&self.path(), self.network).unwrap();
         scan_cached_blocks(
             &NETWORK,
             blocks.block_source(),
@@ -398,6 +409,20 @@ impl Fixture {
             .unwrap()
             .chain_state()
             .clone();
+    }
+
+    /// Reserves a payment to `to`.
+    pub(in crate::wallet) fn vault_pay(&self, to: &str) -> Result<ProposalResult, WalletFailure> {
+        let account = parse_account_uuid(&self.account).unwrap();
+        propose_payment(
+            &self.path(),
+            self.network,
+            account,
+            FLOW,
+            to,
+            200_000,
+            Some("Lunch"),
+        )
     }
 
     /// Reserves a payment of `amount` to [`someone`].
@@ -443,7 +468,7 @@ impl Fixture {
     }
 
     /// The last transaction that the server got.
-    fn sent(&self) -> Transaction {
+    pub(in crate::wallet) fn sent(&self) -> Transaction {
         let sent = self.server.sent_transactions();
         read_history_transaction(sent.last().unwrap(), BranchId::Nu9).unwrap()
     }
@@ -869,6 +894,31 @@ fn an_account_from_an_older_version_gets_its_new_keys_from_the_seed() {
 }
 
 #[test]
+fn mainnet_vault_pairing_never_offers_a_shielded_key_update() {
+    use crate::{api::vault, wallet::vault::synthetic_account_qr};
+    use vizor_vault_protocol::NetworkId;
+
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().to_str().unwrap();
+    let qr = synthetic_account_qr(NetworkId::Mainnet, false);
+    let draft = vault::validate_vault_account_export(qr.clone(), "main".into()).unwrap();
+    assert!(!draft.has_shielded_keys);
+    let account = vault::import_vault_account(
+        path.into(),
+        "main".into(),
+        "Vault".into(),
+        draft.canonical_bytes,
+        4_800_000,
+    )
+    .unwrap();
+    assert!(!vault_new_keys_missing(path, WalletNetwork::Main, &account.account_uuid).unwrap());
+    assert_eq!(
+        vault::vault_account_quantum_safe_keys(path.into(), "main".into(), qr).unwrap(),
+        "none"
+    );
+}
+
+#[test]
 fn vault_rescan_upgrades_in_place_and_finds_a_previously_scanned_switched_note() {
     use crate::api::vault;
     use crate::wallet::{
@@ -899,6 +949,7 @@ fn vault_rescan_upgrades_in_place_and_finds_a_previously_scanned_switched_note()
     .unwrap();
     let uuid = account.account_uuid;
     let id = parse_account_uuid(&uuid).unwrap();
+    assert!(vault_new_keys_missing(path, network, &uuid).unwrap());
     let seed = bip0039::Mnemonic::<bip0039::English>::from_entropy([0; 32])
         .unwrap()
         .to_seed("");
@@ -951,6 +1002,7 @@ fn vault_rescan_upgrades_in_place_and_finds_a_previously_scanned_switched_note()
     );
     assert_eq!(add(uuid.clone()).unwrap(), uuid);
     assert_eq!(status(), "same");
+    assert!(!vault_new_keys_missing(path, network, &uuid).unwrap());
     assert_eq!(add(uuid.clone()).unwrap(), uuid);
     assert_eq!(
         keys::list_account_uuids_from_db(path).unwrap(),
@@ -973,3 +1025,5 @@ fn vault_rescan_upgrades_in_place_and_finds_a_previously_scanned_switched_note()
     scan(&mut db);
     assert!(has_switched(path, network, id).unwrap());
 }
+
+pub(super) mod vault_rounds;

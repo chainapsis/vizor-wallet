@@ -185,7 +185,7 @@ class RustSwapVaultDepositService implements SwapVaultDepositService {
   VaultPaymentOpener opener(
     SwapVaultDeposit deposit, {
     required String intentId,
-  }) => (profile) async {
+  }) => (profile, _) async {
     final endpoint = _ref.read(rpcEndpointFailoverProvider).current;
     return prepareVaultPayment(
       dbPath: await getWalletDbPath(),

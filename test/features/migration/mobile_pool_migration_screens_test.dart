@@ -57,6 +57,46 @@ void main() {
   final next = find.byKey(const ValueKey('pool_migration_continue'));
   final confirm = find.byKey(const ValueKey('pool_migration_confirm'));
 
+  testWidgets('review passes the signed Vault payment to broadcast', (
+    tester,
+  ) async {
+    const crossing = PoolCrossing.orchardToNewKeys;
+    final payment = _Payment();
+    harness =
+        PoolMigrationHarness(
+            crossing: crossing,
+            intro: const MobilePoolMigrationIntroScreen(crossing: crossing),
+            review: (broadcast) => MobilePoolMigrationReviewScreen(
+              crossing: crossing,
+              broadcast: broadcast,
+            ),
+          )
+          ..nu9 = true
+          ..plan = poolMigrationTestPlan([300004000], crossing: crossing)
+          ..vaultSigner =
+              (
+                ref, {
+                required accountUuid,
+                required open,
+                valid,
+                guidance,
+              }) async {
+                expect(accountUuid, 'account');
+                expect(valid!(), isTrue);
+                return payment;
+              }
+          ..outcomes = [
+            PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+          ];
+    rust.harness = harness;
+    await pump(tester, location: crossing.reviewRoute);
+    await tester.tap(confirm);
+    await harness.settleVault(tester, () => harness.broadcasts.isNotEmpty);
+    final signed = harness.broadcasts.single as VaultSignedReview;
+    expect(signed.payment, same(payment));
+    expect(signed.needsSaplingParams, isFalse);
+  });
+
   testWidgets('canceling the second Vault round keeps the first transfer', (
     tester,
   ) async {
@@ -351,9 +391,16 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await pump(tester);
     expect(tester.takeException(), isNull);
-    for (final route in [_crossing.introRoute, _crossing.reviewRoute]) {
-      harness.router.go(route);
+    for (final (route, action) in [
+      ('/home', find.text('Migrate 3.00004 ZEC from Sapling')),
+      (_crossing.introRoute, next),
+      (_crossing.reviewRoute, confirm),
+    ]) {
+      if (route != harness.location) harness.router.go(route);
       await tester.pumpAndSettle();
+      await tester.ensureVisible(action);
+      await tester.pumpAndSettle();
+      expect(action.hitTestable(), findsOneWidget, reason: route);
       expect(tester.takeException(), isNull, reason: route);
     }
   });

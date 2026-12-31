@@ -1,6 +1,8 @@
 @Tags(['mobile'])
 library;
 
+import '../../support/vault_ui_capture.dart';
+import 'package:zcash_wallet/src/features/onboarding/vault/vault_new_keys_provider.dart';
 import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart'
     show VaultSigningPage;
 import 'dart:async';
@@ -261,6 +263,7 @@ Widget _app(
   AsyncValue<IronwoodMigrationCompletionState>? migrationCompletion,
   Future<IronwoodMigrationCompletionState>? migrationCompletionFuture,
   bool useShellRouter = false,
+  Widget home = const MobileHomeScreen(),
   IronwoodMigrationCoordinator Function()? migrationCoordinator,
   Set<String> seenMigrationAttentionFingerprints = const {},
   SwapActivityStore? swapActivityStore,
@@ -306,7 +309,7 @@ Widget _app(
           ],
         )
       else
-        GoRoute(path: '/home', builder: (_, _) => const MobileHomeScreen()),
+        GoRoute(path: '/home', builder: (_, _) => home),
       GoRoute(
         path: '/setup/backup',
         builder: (_, state) => Text('backup route ${state.extra}'),
@@ -327,6 +330,11 @@ Widget _app(
             first: args.first,
           );
         },
+      ),
+      GoRoute(
+        path: '/onboarding/vault/scan',
+        builder: (_, state) =>
+            Text('Vault scan ${state.uri.queryParameters['entry']}'),
       ),
       GoRoute(path: '/receive', builder: (_, _) => const Text('receive route')),
       GoRoute(
@@ -490,6 +498,7 @@ Widget _app(
         ),
     ],
     child: MaterialApp.router(
+      debugShowCheckedModeBanner: false,
       localizationsDelegates: appLocalizationsDelegates,
       routerConfig: router,
       builder: (_, child) => AppTheme(data: theme, child: child!),
@@ -758,6 +767,64 @@ class _DeferredVotingStore implements VotingHomeCacheStore {
 }
 
 void main() {
+  testWidgets('Home offers Update Vault keys for missing NU9 keys', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(393, 852));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final state = _syncedState().copyWith(
+      oldKeys: rust_sync.OldKeysBalance(
+        spendable: BigInt.zero,
+        pending: BigInt.zero,
+        switched: false,
+      ),
+    );
+    final overrides = [
+      vaultShieldedKeysMissingProvider(
+        'account-1',
+      ).overrideWith((_) async => true),
+    ];
+    const capture = ValueKey('vault_home_capture');
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: capture,
+        child: _app(
+          state,
+          home: Material(
+            color: AppThemeData.dark.colors.background.window,
+            child: const MobileHomeScreen(),
+          ),
+          accountState: _accountState.copyWith(
+            accounts: [
+              const AccountInfo(
+                uuid: 'account-1',
+                name: 'Vault',
+                order: 0,
+                isHardware: true,
+                hardwareSignerKind: HardwareSignerKind.vault,
+              ),
+            ],
+          ),
+          showVoting: false,
+          overrides: overrides,
+        ),
+      ),
+    );
+    // The migration banner pulses continuously.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Update Vault keys'), findsOneWidget);
+    await saveVaultUiCapture(
+      tester,
+      find.byKey(capture),
+      'home-mobile',
+      settle: false,
+    );
+    await tester.tap(find.text('Update Vault keys'));
+    await tester.pumpAndSettle();
+    expect(find.text('Vault scan home'), findsOneWidget);
+  });
+
   registerHomeKeystoneAddressChecks(
     (signer, active, funded, overrides) => _app(
       _syncedState(orchardBalance: funded ? BigInt.one : BigInt.zero),

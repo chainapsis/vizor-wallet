@@ -105,6 +105,14 @@ pub(super) fn viewing_keys(
     db_path: &str,
     account: AccountUuid,
 ) -> Result<Option<ViewingKeys>, String> {
+    profile(db_path, account, crate::wallet::keys::KEY_SOURCE_KEYSTONE)
+}
+
+pub(super) fn profile(
+    db_path: &str,
+    account: AccountUuid,
+    source: &str,
+) -> Result<Option<ViewingKeys>, String> {
     let conn = open_readonly_conn(db_path)?;
     const READ_PROFILE: &str = "SELECT k.profile FROM ext_vizor_new_keys k
         JOIN accounts a ON a.uuid = k.account_uuid WHERE a.uuid = ?1 AND a.key_source = ?2";
@@ -114,14 +122,14 @@ pub(super) fn viewing_keys(
         }
         conn.query_row(
             READ_PROFILE,
-            params![
-                account.expose_uuid(),
-                crate::wallet::keys::KEY_SOURCE_KEYSTONE
-            ],
-            |row| row.get(0),
+            params![account.expose_uuid(), source],
+            |row| row.get::<_, Vec<u8>>(0),
         )
         .optional()
     };
     let stored = read().map_err(|e: rusqlite::Error| format!("Read the new keys: {e}"))?;
-    Ok(stored.and_then(|bytes| ViewingKeys::from_bytes(&bytes)))
+    Ok(stored.and_then(|bytes| {
+        let bytes = zeroize::Zeroizing::new(bytes);
+        ViewingKeys::from_bytes(bytes.as_slice().try_into().ok()?)
+    }))
 }

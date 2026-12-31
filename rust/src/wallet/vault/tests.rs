@@ -927,6 +927,7 @@ fn shielded_pq_pairing_retains_the_profile_with_or_without_public_keys() {
             )
             .unwrap();
             assert!(scanned.shielded_viewing_keys().unwrap().is_some());
+            assert_eq!(draft.has_shielded_keys, network == WalletNetwork::Test);
             assert!(draft.canonical_bytes == *bytes);
             let file = tempfile::NamedTempFile::new().unwrap();
             let path = file.path().to_str().unwrap();

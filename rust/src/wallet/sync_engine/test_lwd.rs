@@ -486,7 +486,11 @@ impl CapturingLwd {
                                         block_range(&blocks, BlockRange::decode(body).unwrap())
                                     } else {
                                         let block = recovery::Block::decode(body).unwrap();
-                                        grpc_frame(&tree_state(&blocks, block.selector.unwrap()))
+                                        grpc_frame(&tree_state(
+                                            network,
+                                            &blocks,
+                                            block.selector.unwrap(),
+                                        ))
                                     };
                                     return Ok(hyper::Response::builder()
                                         .header("content-type", "application/grpc")
@@ -748,7 +752,11 @@ fn block_range(blocks: &[CompactBlock], range: BlockRange) -> Bytes {
 }
 
 /// The note trees after the selected one of `blocks`. Sapling's is left out.
-fn tree_state(blocks: &[CompactBlock], selector: Selector) -> recovery::TreeState {
+fn tree_state(
+    network: WalletNetwork,
+    blocks: &[CompactBlock],
+    selector: Selector,
+) -> recovery::TreeState {
     let last = blocks.iter().position(|block| match &selector {
         Selector::Height(height) => block.height == u64::from(*height),
         Selector::Hash(hash) => block.hash == *hash,
@@ -782,7 +790,12 @@ fn tree_state(blocks: &[CompactBlock], selector: Selector) -> recovery::TreeStat
     });
     let tip = blocks.last().unwrap();
     recovery::TreeState {
-        network: "Regtest".into(),
+        network: match network {
+            WalletNetwork::Test => "Testnet",
+            WalletNetwork::Regtest => "Regtest",
+            WalletNetwork::Main => "Mainnet",
+        }
+        .into(),
         height: tip.height as u32,
         hash: tip.hash.clone(),
         sapling: None,

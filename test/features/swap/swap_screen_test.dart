@@ -12887,7 +12887,7 @@ void main() {
           (ref, {required accountUuid, required open, valid, guidance}) async {
             savedWhenSigning = [...sessionStore.savedIntents];
             expect(accountUuid, 'account-1');
-            return open(VaultRequestQrProfile.desktop);
+            return open(VaultRequestQrProfile.desktop, ref);
           },
     );
 
@@ -12929,7 +12929,7 @@ void main() {
       swapProvider: _FakeSwapProvider(),
       signer:
           (ref, {required accountUuid, required open, valid, guidance}) async =>
-              open(VaultRequestQrProfile.desktop),
+              open(VaultRequestQrProfile.desktop, ref),
     );
     final notifier = tester
         .widget<UncontrolledProviderScope>(
@@ -13127,7 +13127,7 @@ void main() {
       swapProvider: _FakeSwapProvider(),
       signer:
           (ref, {required accountUuid, required open, valid, guidance}) async =>
-              open(VaultRequestQrProfile.desktop),
+              open(VaultRequestQrProfile.desktop, ref),
     );
     // Rust allowed the first signature; the deposit then reached the
     // network and its result never came back.
@@ -13170,7 +13170,7 @@ void main() {
       swapProvider: _FakeSwapProvider(),
       signer:
           (ref, {required accountUuid, required open, valid, guidance}) async =>
-              open(VaultRequestQrProfile.desktop),
+              open(VaultRequestQrProfile.desktop, ref),
     );
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
@@ -13229,7 +13229,7 @@ void main() {
       signer:
           (ref, {required accountUuid, required open, valid, guidance}) async {
             approvals++;
-            return open(VaultRequestQrProfile.desktop);
+            return open(VaultRequestQrProfile.desktop, ref);
           },
     );
     await tester.pumpAndSettle();
@@ -15708,7 +15708,7 @@ class _FakeVaultDepositService implements SwapVaultDepositService {
   VaultPaymentOpener opener(
     SwapVaultDeposit deposit, {
     required String intentId,
-  }) => (_) async {
+  }) => (_, _) async {
     expect(intentId, 't1live-deposit');
     calls.add('open');
     return _FakeVaultPayment();

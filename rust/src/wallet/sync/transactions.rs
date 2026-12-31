@@ -499,7 +499,7 @@ fn read_wallet_balances_with_pending(
                     // A key switch can pay someone from old Ironwood notes.
                     let account = db.get_account(*target_id)?;
                     let pays_from_old =
-                        account.is_some_and(|a| super::key_switch::approves_key_switches(&a));
+                        super::key_switch::approves_key_switches(db, network, account.as_ref())?;
                     let old_spendable = pays_from_old.then_some(old_ironwood.spendable);
                     balance.spendable = new_ironwood.spendable.max(old_spendable.unwrap_or(0));
                     balance.old_keys = Some(OldKeysBalance {

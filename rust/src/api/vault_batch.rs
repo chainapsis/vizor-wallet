@@ -91,7 +91,11 @@ pub(crate) fn pending_round_transport(
     } else {
         None
     };
-    let decoder = SigningRoundResponseReassembler::for_pending_untimed(has_bonsai);
+    // HWKS authorizations use the PQ budget and their own typed response.
+    // Select the decoder from the local request before admitting any frames.
+    let pending = vizor_vault_protocol::signing_round::SigningRoundRequest::decode(request)
+        .map_err(request_error)?;
+    let decoder = SigningRoundResponseReassembler::for_request_untimed(&pending, has_bonsai);
     Ok(VaultRoundTransport {
         inner: Mutex::new(Some(Transport {
             low_density,
@@ -308,6 +312,55 @@ mod tests {
 
     const REQUEST: &[u8] = include_bytes!("../wallet/vault/fixtures/independent/request.pb");
     const RESPONSE: &[u8] = include_bytes!("../wallet/vault/fixtures/independent/response.pb");
+    // Exercise the 65-frame boundary deterministically, independent of the
+    // variable proof length in the separate real signer and broadcast suite.
+    #[test]
+    #[ignore = "temporary public widget input for vault-e2e/run.sh --ffi"]
+    fn export_nu9_widget_frames() {
+        use vizor_vault_protocol::{
+            logical_manifest::LogicalOperationId,
+            signing_round::{SigningRoundRequestChild, SigningRoundResponseItem},
+            AccountCommitment, NetworkId, RequestFormat, RequestId, ReviewHash, SigningRequest,
+        };
+        let account = AccountCommitment::new([1; 32]);
+        let child = SigningRequest::with_format(
+            RequestId::new([2; 32]),
+            NetworkId::Testnet,
+            account,
+            RequestFormat::HwksKeySwitch,
+            include_bytes!("../wallet/vault/fixtures/pay-and-upgrade.hwks").to_vec(),
+        )
+        .unwrap();
+        let request = SigningRoundRequest::new(
+            LogicalOperationId::new([3; 32]),
+            NetworkId::Testnet,
+            account,
+            vec![SigningRoundRequestChild::new(0, child)],
+        )
+        .unwrap();
+        let response = SigningRoundResponse::new(
+            &request,
+            ReviewHash::new([4; 32]),
+            vec![SigningRoundResponseItem::key_switch(vec![5; 57_000]).unwrap()],
+        )
+        .unwrap();
+        let mut encoder = QrFrameEncoder::for_signing_round_response(&response, 882).unwrap();
+        assert_eq!(encoder.fragment_count(), 65);
+        let frames: Vec<_> = (0..65)
+            .map(|_| encoder.next_frame().unwrap().to_vec())
+            .collect();
+        let data = serde_json::json!({
+            "request": request.encode().unwrap(),
+            "frames": frames,
+            "responseLength": response.encode_sensitive().unwrap().len(),
+        });
+        std::fs::write(
+            std::env::var_os("VIZOR_NU9_WIDGET_INPUT").unwrap(),
+            serde_json::to_vec(&data).unwrap(),
+        )
+        .unwrap();
+    }
+
     #[test]
     fn exported_request_uses_each_captured_profile_and_exact_canonical_bytes() {
         let mut counts = Vec::new();

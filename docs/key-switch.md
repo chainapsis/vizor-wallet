@@ -15,7 +15,7 @@ This is a draft. NU9 runs on test networks only, and its formats still change.
    over old and new keys.
 2. **A switch** has the screens of the other one-step moves: an
    introduction, a review with the fee, one button, and a page that says it was
-   sent. A Keystone account scans in between, see below.
+   sent. Keystone and Vizor Vault accounts approve by QR.
 3. **Activity** shows one row for it, and the balance drops by the fee.
 4. **Receive** shows a new address after the first switch, or once nothing is
    left at the old ones. The old address keeps working.
@@ -115,8 +115,27 @@ a signature and takes seconds.
   keeps the finished transaction and tries again. Sync sends it again if no
   server took it, so an unclear answer cannot lose it.
 
-Ledger and Vizor Vault cannot approve a key switch yet. Vault NU9 transaction
-signing, including key switches and shielded payments, follows in Step 2.
+Ledger cannot approve a key switch yet.
+
+## A Vizor Vault account
+
+On Testnet, **Update Vault keys** on Home opens the account scanner when the
+paired account lacks field 25, even if it has no visible old funds. Scan a new
+export from the same account and confirm the update to return to Home.
+
+- **Upgrade without paying** (`SelfUpgrade`) uses the key switch review. Vault
+  proves the switch and returns a roughly 55 KB authorization proof.
+- **Pay and upgrade at once** (`PayAndUpgrade`) uses the same Vault approval
+  format. Wallet builds a `Request::KeySwitchPayment` draft that pays the
+  recipient and moves the change to the account's new keys.
+- **Send after upgrading** uses `PqShielded` (HWKS v15 kind 3). Vault returns
+  an 8,954-byte Bonsai Lite signature.
+
+The Vault signing page shows each request as animated QR frames, then scans
+the response. Wallet checks the network, account commitment, operation ID,
+round digest and authorization against the reserved transaction before it
+finalizes, stores and broadcasts it. Closing the page releases the reservation.
+Vault Mainnet key switches remain disabled pending the Hinoki audit.
 
 ## Where the code is
 
@@ -126,6 +145,7 @@ signing, including key switches and shielded payments, follows in Step 2.
 | Reserving, broadcasting and sending them again | `key_switch` in `rust/src/wallet/sync` |
 | Merkle paths in the rehashed note trees | The wallet library's `recovery` module, updated from the server |
 | Banner, screens and progress | `PoolCrossing.orchardToNewKeys` and `PoolCrossing.ironwoodToNewKeys` in `lib/src/features/migration`, with the words for each in `PoolCrossingFunds` |
+| Vault approvals | `wallet/vault/hwks.rs`, `wallet/sync/key_switch/vault.rs` and `vault_sign_dialog.dart` |
 | Keystone dialogs | `keystone_approval_dialog.dart` and `keystone_new_keys.dart` |
 
 ## Testing

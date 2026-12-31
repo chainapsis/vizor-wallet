@@ -47,7 +47,7 @@ void main() {
     final signing = signWithVault(
       widgetRef,
       accountUuid: 'vault-account',
-      open: (_) async => payment,
+      open: (_, _) async => payment,
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
