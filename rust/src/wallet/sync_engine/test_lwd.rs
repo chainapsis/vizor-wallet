@@ -8,18 +8,22 @@ use std::sync::{
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::service::service_fn;
+use incrementalmerkletree::frontier::CommitmentTree;
+use orchard::{note::ExtractedNoteCommitment, tree::MerkleHashOrchard};
 use prost::Message;
 use tonic::transport::Channel;
 use zcash_client_backend::data_api::transparent_ledger::{
     TransparentLedgerMode, TransparentLedgerWrite,
 };
-use zcash_client_backend::proto::compact_formats::CompactBlock;
+use zcash_client_backend::proto::compact_formats::{CompactBlock, CompactOrchardAction, CompactTx};
 use zcash_client_backend::proto::recovery::{self, block::Selector};
 use zcash_client_backend::proto::service::{
     compact_tx_streamer_client::CompactTxStreamerClient, BlockId, BlockRange, LightdInfo,
-    RawTransaction, SendResponse, TxFilter,
+    RawTransaction, SendResponse, TreeState, TxFilter,
 };
 use zcash_client_backend::recovery::zakura_recovery_tree::{Leaf, Pool, RecoveryFrontier};
+
+use zcash_primitives::merkle_tree::write_commitment_tree;
 
 use crate::wallet::{db::open_wallet_db_with_timeout, network::WalletNetwork};
 
@@ -476,17 +480,41 @@ impl CapturingLwd {
                                     };
                                     return Ok::<_, std::convert::Infallible>(response.unwrap());
                                 }
-                                if !blocks.is_empty()
-                                    && (path.ends_with("/GetBlockRange")
-                                        || path.ends_with("/GetRecoveryTreeState"))
-                                {
+                                let chain_rpc = path.rsplit('/').next().filter(|rpc| {
+                                    [
+                                        "GetBlock",
+                                        "GetBlockRange",
+                                        "GetBlockRangeNullifiers",
+                                        "GetTreeState",
+                                        "GetRecoveryTreeState",
+                                    ]
+                                    .contains(rpc)
+                                });
+                                if let Some(rpc) = chain_rpc.filter(|_| !blocks.is_empty()) {
                                     let body = request.into_body().collect().await.unwrap();
                                     let body = body.to_bytes().slice(5..);
-                                    let reply = if path.ends_with("/GetBlockRange") {
-                                        block_range(&blocks, BlockRange::decode(body).unwrap())
-                                    } else {
-                                        let block = recovery::Block::decode(body).unwrap();
-                                        grpc_frame(&tree_state(&blocks, block.selector.unwrap()))
+                                    let reply = match rpc {
+                                        "GetBlockRange" => {
+                                            block_range(&blocks, BlockRange::decode(body).unwrap())
+                                        }
+                                        "GetBlockRangeNullifiers" => block_range(
+                                            &blocks.iter().map(nullifiers).collect::<Vec<_>>(),
+                                            BlockRange::decode(body).unwrap(),
+                                        ),
+                                        "GetBlock" => {
+                                            let height = BlockId::decode(body).unwrap().height;
+                                            let block = blocks.iter().find(|b| b.height == height);
+                                            grpc_frame(block.unwrap())
+                                        }
+                                        "GetTreeState" => grpc_frame(&chain_state(
+                                            &blocks,
+                                            BlockId::decode(body).unwrap(),
+                                        )),
+                                        _ => {
+                                            let block = recovery::Block::decode(body).unwrap();
+                                            let block = block.selector.unwrap();
+                                            grpc_frame(&tree_state(&blocks, block))
+                                        }
                                     };
                                     return Ok(hyper::Response::builder()
                                         .header("content-type", "application/grpc")
@@ -745,6 +773,54 @@ fn block_range(blocks: &[CompactBlock], range: BlockRange) -> Bytes {
         .iter()
         .filter(|block| heights.contains(&block.height));
     wanted.flat_map(grpc_frame).collect()
+}
+
+/// What `GetBlockRangeNullifiers` leaves of `block`.
+fn nullifiers(block: &CompactBlock) -> CompactBlock {
+    let mut block = block.clone();
+    for tx in &mut block.vtx {
+        for action in tx.actions.iter_mut().chain(&mut tx.ironwood_actions) {
+            action.cmx.clear();
+            action.ephemeral_key.clear();
+            action.ciphertext.clear();
+        }
+    }
+    block
+}
+
+/// The note commitment trees after the one of `blocks` with this `id`, or before the first.
+/// Sapling's is always empty.
+fn chain_state(blocks: &[CompactBlock], id: BlockId) -> TreeState {
+    let display = |hash: &[u8]| hash.iter().rev().copied().collect::<Vec<_>>();
+    let last = blocks
+        .iter()
+        .position(|block| block.height == id.height || display(&block.hash) == id.hash);
+    let blocks_before = &blocks[..last.map_or(0, |last| last + 1)];
+    let tree = |actions: fn(&CompactTx) -> &Vec<CompactOrchardAction>| {
+        let mut tree = CommitmentTree::<MerkleHashOrchard, 32>::empty();
+        for tx in blocks_before.iter().flat_map(|block| &block.vtx) {
+            for action in actions(tx) {
+                let cmx = ExtractedNoteCommitment::from_bytes(action.cmx[..].try_into().unwrap());
+                tree.append(MerkleHashOrchard::from_cmx(&cmx.unwrap()))
+                    .unwrap();
+            }
+        }
+        let mut bytes = vec![];
+        write_commitment_tree(&tree, &mut bytes).unwrap();
+        hex::encode(bytes)
+    };
+    let (height, hash) = blocks_before.last().map_or_else(
+        || (blocks[0].height - 1, &blocks[0].prev_hash),
+        |last| (last.height, &last.hash),
+    );
+    TreeState {
+        network: "regtest".into(),
+        height,
+        hash: hex::encode(display(hash)),
+        orchard_tree: tree(|tx| &tx.actions),
+        ironwood_tree: tree(|tx| &tx.ironwood_actions),
+        ..Default::default()
+    }
 }
 
 /// The note trees after the selected one of `blocks`.

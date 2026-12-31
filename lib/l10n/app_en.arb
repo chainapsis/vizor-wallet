@@ -9566,9 +9566,9 @@
   "@paymentLinkAvailabilityNoBalance": {
     "description": "Status label of a received Gift Card that currently holds no balance."
   },
-  "paymentLinkAvailabilityNoBalanceDescription": "There is currently no balance available to claim.",
+  "paymentLinkAvailabilityNoBalanceDescription": "This gift card is empty, or its balance doesn’t cover the network fee.",
   "@paymentLinkAvailabilityNoBalanceDescription": {
-    "description": "Explanation shown for a received Gift Card that holds no balance."
+    "description": "Explanation shown for a received Gift Card that pays nothing, because it holds no balance or no more than the fee to claim it."
   },
   "paymentLinkAvailabilityReadyDescription": "This gift card is ready to claim.",
   "@paymentLinkAvailabilityReadyDescription": {
@@ -9978,6 +9978,15 @@
   "@paymentLinkClaimActionExistingWallet": {
     "description": "Button that claims a received Gift Card with a wallet the user already has."
   },
+  "paymentLinkClaimAfterFee": "Claim {amount} ZEC after the fee",
+  "@paymentLinkClaimAfterFee": {
+    "description": "Button that claims a received Gift Card when the network fee takes part of its amount; {amount} is what the user gets in ZEC. Replaces Claim the gift card.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "paymentLinkClaimCheckingDescription": "Checking whether this gift card\nhas already been claimed.",
   "@paymentLinkClaimCheckingDescription": {
     "description": "Two-line description shown while the app checks whether a received Gift Card was already claimed; the line break is intentional."
@@ -10049,6 +10058,15 @@
   "paymentLinkClaimStatusGiftFound": "Gift found",
   "@paymentLinkClaimStatusGiftFound": {
     "description": "Status title shown when a received Gift Card holds a balance that can be claimed."
+  },
+  "paymentLinkClaimStatusGiftFoundAfterFee": "Gift found: {amount} ZEC after the fee",
+  "@paymentLinkClaimStatusGiftFoundAfterFee": {
+    "description": "Status title shown instead of Gift found when the network fee takes part of the Gift Card amount; {amount} is what the user gets in ZEC.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
   },
   "paymentLinkClaimStatusMayNotBeFunded": "The sender may not have funded it yet.",
   "@paymentLinkClaimStatusMayNotBeFunded": {

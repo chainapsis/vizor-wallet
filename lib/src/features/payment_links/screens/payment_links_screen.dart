@@ -89,9 +89,12 @@ part 'payment_links_batch_creation.dart';
 // Use the network's minimum until an exact quote is available.
 BigInt _giftFeeReserve(WidgetRef ref, int count) {
   final nu7 = ref.read(walletFeePolicyEpochProvider).nu7;
+  final nu9 = ref.read(syncProvider).value?.oldKeys != null;
   return BigInt.from(
     (count + 1) *
-        (nu7
+        (nu9
+            ? kPaymentLinkNu9ClaimFeeReserveZatoshi
+            : nu7
             ? kPaymentLinkNu7ClaimFeeReserveZatoshi
             : kPaymentLinkClaimFeeReserveZatoshi),
   );
@@ -2780,7 +2783,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
     try {
       final confirmed = await showPaymentLinkClaimAccountSheet(
         context: context,
-        amountZatoshi: link.amountZatoshi,
+        amountZatoshi: session.claimableZatoshi,
         accounts: accountState.accounts,
         activeAccountUuid: activeAccountUuid,
         onConfirm: (uuid) => _prepareMobileClaimDestination(link, uuid),
@@ -4101,7 +4104,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
       key: ValueKey('payment_link_received_${record.address}'),
       thumbnail: _cardThumbnail(record.artworkId, dimmed: record.canRemove),
       amountText: hideAmountIfPrivacyMode(
-        '${formatZecAmount(record.amountZatoshi)} ZEC', // l10n-ignore: amount format
+        '${formatZecAmount(record.receivedZatoshi)} ZEC', // l10n-ignore: amount format
         privacyModeEnabled: ref.watch(privacyModeProvider),
       ),
       dateText: _formatCardDate(record.createdAt),
@@ -4118,7 +4121,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
       key: ValueKey('payment_link_mobile_received_${record.address}'),
       thumbnail: _cardThumbnail(record.artworkId, dimmed: record.canRemove),
       amountText: hideAmountIfPrivacyMode(
-        '${formatZecAmount(record.amountZatoshi)} ZEC', // l10n-ignore: amount format
+        '${formatZecAmount(record.receivedZatoshi)} ZEC', // l10n-ignore: amount format
         privacyModeEnabled: ref.watch(privacyModeProvider),
       ),
       dateText: _formatCardDate(record.createdAt),
@@ -4403,6 +4406,10 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
           : null,
       claimLabel: _operationInProgress
           ? context.l10n.paymentLinkClaiming
+          : session?.paysLess ?? false
+          ? context.l10n.paymentLinkClaimAfterFee(
+              formatZecAmount(session!.claimableZatoshi),
+            )
           : context.l10n.paymentLinkClaimTheGiftCard,
     );
   }

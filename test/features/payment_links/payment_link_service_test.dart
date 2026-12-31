@@ -2241,7 +2241,7 @@ void main() {
     );
   });
 
-  for (final reserve in [2000, 10000]) {
+  for (final reserve in [2000, 10000, 120000]) {
     test('external card with $reserve reserve remains recognizable', () {
       final tx = _transaction(
         txid: 'funding',
@@ -2579,6 +2579,7 @@ void main() {
       paymentLinkClaimableAmountZatoshi(
         recipientAmountZatoshi: recipientAmount,
         maxSpendableZatoshi: BigInt.from(100000000),
+        feeZatoshi: BigInt.from(10000),
       ),
       recipientAmount,
     );
@@ -2586,16 +2587,34 @@ void main() {
       paymentLinkClaimableAmountZatoshi(
         recipientAmountZatoshi: recipientAmount,
         maxSpendableZatoshi: BigInt.from(120000000),
+        feeZatoshi: BigInt.from(10000),
       ),
       recipientAmount,
     );
     expect(
       paymentLinkClaimableAmountZatoshi(
         recipientAmountZatoshi: recipientAmount,
-        maxSpendableZatoshi: BigInt.from(99999999),
+        maxSpendableZatoshi: BigInt.from(99989999),
+        feeZatoshi: BigInt.from(10000),
       ),
       BigInt.zero,
     );
+  });
+
+  test('a card that set aside less than the fee pays what is left', () {
+    // The card holds its amount and the 10,000 that it set aside.
+    BigInt pays(int amount) {
+      final max = amount + 10000 - 120000;
+      return paymentLinkClaimableAmountZatoshi(
+        recipientAmountZatoshi: BigInt.from(amount),
+        maxSpendableZatoshi: BigInt.from(max > 0 ? max : 0),
+        feeZatoshi: BigInt.from(max > 0 ? 120000 : 0),
+      );
+    }
+
+    expect(pays(1000000), BigInt.from(890000));
+    expect(pays(110001), BigInt.one);
+    expect(pays(110000), BigInt.zero);
   });
 
   test('recognizes every accepted claim broadcast status', () {

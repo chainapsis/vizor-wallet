@@ -6,7 +6,8 @@ use prost::Message;
 use rusqlite::{Connection, OptionalExtension};
 use std::num::NonZeroU32;
 use zcash_client_backend::{
-    data_api::anchor_retention::AnchorRetentionInterval, proto::compact_formats::CompactBlock,
+    data_api::anchor_retention::AnchorRetentionInterval,
+    proto::compact_formats::{CompactBlock, CompactTx},
 };
 
 mod recovery;
@@ -191,16 +192,19 @@ pub(crate) fn snapshot(path: &str) -> Result<Option<Snapshot>, String> {
     snapshot_from_conn(&c)
 }
 
+/// Whether the wallet that `c` reads is a Gift Card's, which a check has opened.
+pub(crate) fn is_card(c: &Connection) -> Result<bool, String> {
+    c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='vizor_giftcard_check')",
+        [],
+        |r| r.get(0),
+    )
+    .map_err(|e| e.to_string())
+}
+
 /// Read all observer state on the caller's existing SQLite snapshot.
 pub(crate) fn snapshot_from_conn(c: &Connection) -> Result<Option<Snapshot>, String> {
-    if !c
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='vizor_giftcard_check')",
-            [],
-            |r| r.get::<_, bool>(0),
-        )
-        .map_err(|e| e.to_string())?
-    {
+    if !is_card(c)? {
         return Ok(None);
     }
     read_snapshot(c).map_err(|e| e.to_string())
@@ -709,11 +713,11 @@ async fn run_inner(
                     )
                     .map_err(|e| e.to_string())?;
                 }
-                for action in &compact_tx.ironwood_actions {
-                    if nfs.contains(&action.nullifier) {
+                for nullifier in ironwood_nullifiers(compact_tx) {
+                    if nfs.contains(nullifier) {
                         tx.execute(
                             "INSERT OR REPLACE INTO vizor_giftcard_spends VALUES(?1,?2,?3)",
-                            rusqlite::params![action.nullifier, compact_tx.txid, block.height],
+                            rusqlite::params![nullifier, compact_tx.txid, block.height],
                         )
                         .map_err(|e| e.to_string())?;
                     }
@@ -820,6 +824,90 @@ async fn run_inner(
     Ok(CheckResult::Complete(state))
 }
 
+/// The heights and hashes of the blocks from `first` through `last` that the check of the Gift Card
+/// at `path` remembers, newest first.
+fn checked_blocks(path: &str, first: u32, last: u32) -> Result<Vec<(u32, Vec<u8>)>, String> {
+    let c = crate::wallet::sync::open_readonly_conn(path)?;
+    let mut blocks = c
+        .prepare(
+            "SELECT height,hash FROM vizor_giftcard_blocks WHERE height BETWEEN ?1 AND ?2
+             ORDER BY height DESC",
+        )
+        .map_err(|e| e.to_string())?;
+    let blocks = blocks
+        .query_map([first, last], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(|e| e.to_string())?;
+    blocks.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// Scans the blocks after the last check of the Gift Card at `path` through the newest one, which
+/// a claim needs from NU9 on. Its proof refers to the note tree of a block that the wallet has
+/// scanned, and the tree server only has that of the newest block. This also finds a spend by
+/// someone who redeemed the card since the check. If the chain replaced blocks that the check
+/// read, the scan starts with those.
+pub(crate) async fn scan_to_tip(
+    db: &mut WalletDatabase,
+    path: &str,
+    network: WalletNetwork,
+    server: &Channel,
+) -> Result<(), String> {
+    let state = snapshot(path)?.ok_or("Gift Card check pending")?;
+    let mut client = CompactTxStreamerClient::new(server.clone());
+    let tip = get_latest_block(&mut client)
+        .await
+        .map_err(|e| e.to_string())?;
+    let tip = u32::try_from(tip.height).map_err(|_| "Invalid Gift Card tip")?;
+    if db.chain_height().map_err(|e| e.to_string())? > Some(tip.into()) {
+        // The endpoint's servers can differ by a block. The caller asks again.
+        return Ok(());
+    }
+    let mut last = None;
+    if let Some(block) = db.block_max_scanned().map_err(|e| e.to_string())? {
+        let height = u32::from(block.block_height());
+        let hash = get_compact_block_hash(&mut client, height.into())
+            .await
+            .map_err(|e| e.to_string())?;
+        if hash != block.block_hash() {
+            // The chain changed above the blocks that the check relies on.
+            db.truncate_to_height(state.anchor_height.into())
+                .map_err(|e| e.to_string())?;
+        } else if height == tip {
+            return Ok(());
+        } else if height >= state.checked_height {
+            last = Some(height);
+        }
+    }
+    let last = match last {
+        Some(last) => last,
+        None => {
+            let mut last = state.anchor_height;
+            for (height, stored) in checked_blocks(path, last + 1, tip)? {
+                let hash = get_compact_block_hash(&mut client, height.into())
+                    .await
+                    .map_err(|e| e.to_string())?;
+                if hash.0[..] == stored[..] {
+                    last = height;
+                    break;
+                }
+            }
+            last
+        }
+    };
+    // As in the check, later blocks must not push out the witnesses of the funding.
+    db.set_anchor_retention_interval(AnchorRetentionInterval::custom(NonZeroU32::new(1).unwrap()));
+    db.update_chain_tip(tip.into()).map_err(|e| e.to_string())?;
+    let start = BlockHeight::from_u32(tip.min(last + 1));
+    let tip = BlockHeight::from_u32(tip);
+    let (source, from) = download_scan_batch(&mut client, start, tip, network)
+        .await
+        .map_err(|e| e.to_string())?;
+    validate_scan_batch(&source, &from, start, tip + 1).map_err(|e| e.to_string())?;
+    let blocks = (tip - start + 1) as usize;
+    scan_cached_blocks(&network, &source, db, start, &from, blocks)
+        .map_err(|e| format!("Scan the newest blocks: {e}"))?;
+    Ok(())
+}
+
 fn canary_matches(full: &CompactBlock, probe: &CompactBlock) -> bool {
     let values = |b: &CompactBlock| {
         b.vtx
@@ -837,6 +925,13 @@ fn canary_matches(full: &CompactBlock, probe: &CompactBlock) -> bool {
         && full.hash.len() == 32
         && full.hash == probe.hash
         && expected == values(probe)
+}
+
+/// The Ironwood notes that `tx` spends. From NU9 on a transaction can spend more notes than it
+/// makes, and lists the rest apart from its outputs.
+fn ironwood_nullifiers(tx: &CompactTx) -> impl Iterator<Item = &Vec<u8>> {
+    let paired = tx.ironwood_actions.iter().map(|action| &action.nullifier);
+    paired.chain(&tx.ironwood_spend_nullifiers)
 }
 
 fn validate_observation(
@@ -858,7 +953,7 @@ fn validate_observation(
             return Err("Gift Card nullifier range is not contiguous".into());
         }
         if b.vtx.iter().any(|t| {
-            t.txid.len() != 32 || t.ironwood_actions.iter().any(|a| a.nullifier.len() != 32)
+            t.txid.len() != 32 || ironwood_nullifiers(t).any(|nullifier| nullifier.len() != 32)
         }) {
             return Err("Gift Card nullifier data malformed".into());
         }

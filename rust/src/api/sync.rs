@@ -2251,10 +2251,17 @@ pub fn get_wallet_fee_policy(db_path: String, network: String) -> Result<WalletF
             &network,
             zcash_protocol::consensus::BlockHeight::from_u32(target_height),
         );
+        // The app sets this aside on a new Gift Card, for the fee to redeem it.
+        let minimum_fee_zatoshi = if wallet_sync::key_switch::pays_from_new_keys(&db_path, network)?
+        {
+            wallet_sync::key_switch::CARD_CLAIM_FEE
+        } else {
+            2 * marginal_fee
+        };
         Ok(WalletFeePolicy {
             target_height,
             marginal_fee_zatoshi: marginal_fee,
-            minimum_fee_zatoshi: 2 * marginal_fee,
+            minimum_fee_zatoshi,
         })
     })
 }

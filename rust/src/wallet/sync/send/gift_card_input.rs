@@ -2,15 +2,18 @@
 //! spendability is established by the card observer, not the wallet scan queue.
 use super::*;
 use crate::wallet::sync_engine::gift_card_claim;
-use zcash_client_backend::data_api::{wallet::input_selection::InputSelectorError, PoolMeta};
+use zcash_client_backend::{
+    data_api::{wallet::input_selection::InputSelectorError, PoolMeta},
+    pq_shielded::Spendable,
+};
 
-pub(super) struct CardInput {
+pub(in crate::wallet::sync) struct CardInput {
     account: AccountUuid,
     state: gift_card_claim::Snapshot,
     notes: Vec<ReceivedNote<ReceivedNoteId, orchard::Note>>,
 }
 impl CardInput {
-    pub(super) fn load(
+    pub(in crate::wallet::sync) fn load(
         db: &WalletDatabase,
         path: &str,
         account: AccountUuid,
@@ -69,6 +72,16 @@ impl CardInput {
             state,
             notes,
         }))
+    }
+    /// The card's unspent notes, for a key switch that pays.
+    pub(in crate::wallet::sync) fn spendable(&self) -> Spendable {
+        let id = |note: &ReceivedNote<_, _>| {
+            NoteId::new(*note.txid(), ShieldedPool::Ironwood, note.output_index())
+        };
+        Spendable::Checked {
+            notes: self.notes.iter().map(id).collect(),
+            through: self.state.checked_height.into(),
+        }
     }
     pub(super) fn propose(
         &self,

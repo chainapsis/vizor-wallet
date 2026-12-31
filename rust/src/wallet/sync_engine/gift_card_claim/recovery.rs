@@ -223,10 +223,13 @@ pub(super) fn resubmittable_claims(
             ) else {
                 return false;
             };
+            // From NU9 on a proof refers to another tree, whose roots the check doesn't have.
+            // Nodes refuse it if its block is gone.
             tx.txid().as_ref().as_slice() == candidate.txid_bytes.as_slice()
-                && tx
-                    .ironwood_bundle()
-                    .is_some_and(|b| roots.contains(&b.anchor().to_bytes()))
+                && (tx.ironwood_joinsplits().is_some()
+                    || tx
+                        .ironwood_bundle()
+                        .is_some_and(|b| roots.contains(&b.anchor().to_bytes())))
         })
         .collect())
 }

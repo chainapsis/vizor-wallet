@@ -221,7 +221,9 @@ class _PaymentLinkKeystoneSigningOverlayState
     }
     final responseCbor = await context.push<List<int>>(
       '/send/keystone/scan',
-      extra: const KeystoneSendScanArgs.batch(),
+      extra: _draft?.keystoneRequest == null
+          ? const KeystoneSendScanArgs.batch()
+          : const KeystoneSendScanArgs(decodePcztResponse: false),
     );
     if (responseCbor == null || !mounted || _cancelled) return;
     final service = _signingService;
@@ -374,6 +376,8 @@ class _PaymentLinkKeystoneSigningOverlayState
       await _discardDraft();
       throw const MobileKeystonePcztSigningAborted();
     }
+    // The draft decides which QR code the scanner expects.
+    setState(() {});
 
     SaplingParamsStatus? saplingParams;
     if (draft.needsSaplingParams) {
@@ -588,7 +592,9 @@ class _PaymentLinkKeystoneSigningOverlayState
                   context.l10n.paymentLinkKeystoneCreatingGiftCard,
               keyPrefix: 'payment_link_keystone_sign',
               logTag: 'PaymentLinkKeystoneSigning',
-              expectedSignedUrType: 'zcash-batch-sig-result',
+              expectedSignedUrType: _draft?.keystoneRequest == null
+                  ? 'zcash-batch-sig-result'
+                  : 'zcash-pczt',
               preparePczt: _prepareMobilePczt,
               signedPcztDecoder: _decodeMobileSigningResponse,
               onSigned: _handleMobileSigned,
