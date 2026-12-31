@@ -370,6 +370,10 @@ name = "nu7_regtest_upgrade"
 required-features = ["regtest-tests"]
 
 [[test]]
+name = "nu9_devnet_round_trip"
+required-features = ["regtest-tests"]
+
+[[test]]
 name = "regtest_gift_card_tracking"
 required-features = ["regtest-tests"]
 
