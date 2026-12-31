@@ -4369,7 +4369,8 @@ async fn run_sync_impl(
                     .map_err(|e| SyncError::db(format!("Queue missing Ironwood payloads: {e}")))
             })?;
         } else {
-            search = Some(discovery::Search::start(&mut db, db_data_path, &should_exit).await?);
+            let started = discovery::Search::start(&mut db, db_data_path, &should_exit);
+            search = Some(Box::pin(started).await?);
             if should_exit() {
                 return Ok(());
             }
@@ -6717,7 +6718,7 @@ async fn run_sync_impl(
         && lwd::hybrid_sync_enabled(network, tip_height)
         && !should_exit()
     {
-        discovery::compare(&db, network, db_data_path, &should_exit).await;
+        Box::pin(discovery::compare(&db, network, db_data_path, &should_exit)).await;
     }
 
     // A late raw detail lookup can introduce older shielded ownership. Withdraw

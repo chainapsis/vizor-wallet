@@ -155,14 +155,14 @@ impl Transport for Routed {
     type Error = RoutedHttpError;
 
     async fn get(&self, url: &str, limit: usize) -> Result<Vec<u8>, Self::Error> {
-        let request = self.0.bytes(Method::GET, url, vec![], limit, IDLE, REQUEST);
-        request.await
+        // A request is large, and everything that waits for it would hold it on the stack.
+        Box::pin(self.0.bytes(Method::GET, url, vec![], limit, IDLE, REQUEST)).await
     }
 
     async fn post(&self, url: &str, body: Vec<u8>, limit: usize) -> Result<Vec<u8>, Self::Error> {
         let send = || {
             let body = body.clone();
-            self.0.bytes(Method::POST, url, body, limit, IDLE, REQUEST)
+            Box::pin(self.0.bytes(Method::POST, url, body, limit, IDLE, REQUEST))
         };
         while_busy(send).await
     }
