@@ -114,18 +114,24 @@ impl Transport for Server {
         self.requests.borrow_mut().push(url.into());
         let last = self.last.ok_or("out of reach")?;
         let zeros = hex::encode([0; 32]);
-        let span = serde_json::json!({
-            "epoch_id": 0, "start_height": NU9, "end_height": last, "entries_count": 0,
-            "pir_entries_count": 0, "spill_entries_count": 0, "spill_sha256": zeros,
-            "n_buckets": 1, "scope_seed": 0, "tables": [],
-        });
+        let protocol = zakura_pir_protocol::discovery::PROTOCOL;
+        let genesis = hex::encode(hybrid_ironwood::Network::TESTNET.genesis());
+        // As text, since the digest covers the order of the fields.
+        let spans = format!(
+            r#"[{{"epoch_id":0,"start_height":{NU9},"end_height":{last},"entries_count":0,"pir_entries_count":0,"spill_entries_count":0,"spill_sha256":"{zeros}","state":"open","n_buckets":1,"scope_seed":0,"tables":[]}}]"#
+        );
+        let chunk = format!(
+            r#"{{"protocol":"{protocol}","genesis_hash":"{genesis}","chunk_id":0,"chunk_size":256,"epochs":{spans}}}"#
+        );
         let map = serde_json::json!({
-            "protocol": zakura_pir_protocol::discovery::PROTOCOL,
+            "protocol": protocol,
             "profile": zakura_pir_protocol::discovery::PROFILE,
-            "genesis_hash": hex::encode(hybrid_ironwood::Network::TESTNET.genesis()),
+            "genesis_hash": genesis,
             "activation_height": NU9, "anchor_height": last,
             "anchor_hash": hex::encode(hash(last).0),
-            "chunk_sha256s": [zeros], "epochs": [span],
+            "total_entries_count": 0, "chunk_size": 256, "chunks_count": 1, "tail_chunk_id": 0,
+            "chunk_sha256s": [hex::encode(Sha256::digest(chunk))],
+            "epochs": serde_json::from_str::<serde_json::Value>(&spans).unwrap(),
         });
         Ok(map.to_string().into_bytes())
     }
