@@ -43,9 +43,6 @@ pub fn seed_from_macos_stored_mnemonic(
 fn secure_store_service_for_network(network: WalletNetwork) -> String {
     match network {
         WalletNetwork::Main => "com.keplr.vizor.secure_store".to_string(),
-        WalletNetwork::Test if crate::wallet::network::nu9_voting_enabled() => {
-            "com.keplr.vizor.nu9.voting.secure_store".to_string()
-        }
         WalletNetwork::Test if testnet_nu9_activation_height().is_some() => {
             "com.keplr.vizor.nu9.secure_store".to_string()
         }

@@ -110,8 +110,6 @@ const kZcashTestnetNu9ActivationHeight = int.fromEnvironment(
 );
 const kZcashNu9Devnet =
     kZcashDefaultNetworkRaw == 'test' && kZcashTestnetNu9ActivationHeight > 0;
-const kNu9Voting =
-    kZcashNu9Devnet && String.fromEnvironment('VIZOR_NU9_VOTING') == '1';
 
 const kZcashFastTestnetMigrationEnvKey = 'ZCASH_FAST_TESTNET_MIGRATION';
 const kZcashFastTestnetMigration = bool.fromEnvironment(
@@ -153,7 +151,6 @@ String secureStoreServiceForNetwork(String networkName) {
   final network = normalizeZcashNetworkName(networkName);
   // The macOS signer reads the same names in `rust/src/wallet/secret_store.rs`.
   if (kZcashNu9Devnet && network == 'test') {
-    if (kNu9Voting) return 'com.keplr.vizor.nu9.voting.secure_store';
     return 'com.keplr.vizor.nu9.secure_store';
   }
   return network == 'main'

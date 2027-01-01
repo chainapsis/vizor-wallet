@@ -211,16 +211,6 @@ fn verify_header(
     now: i64,
 ) -> Result<(), String> {
     let set = checked_validator_set(validators)?;
-    if network == "test" && crate::wallet::network::nu9_voting_enabled() {
-        let anchor: TrustAnchor = serde_json::from_str(include_str!(
-            "../../../../scripts/nu9-devnet/vote-chain.json"
-        ))
-        .map_err(|_| INVALID)?;
-        if set.hash().to_string() != anchor.validator_set_hash {
-            return Err(INVALID.into());
-        }
-        return verify_header_with_trust(commit, &set, &anchor.chain_id, &set, now);
-    }
     let (chain, trusted) = match network {
         "main" => ("zvote-1", bundled_validators("main")?),
         "test" => ("svote-1", bundled_validators("test")?),
@@ -517,18 +507,6 @@ mod tests {
             serde_json::from_value(value["commit"]["result"]["signed_header"].clone()).unwrap();
         let now = header.header.time.unix_timestamp();
         (value, keys, now)
-    }
-
-    #[test]
-    fn voting_build_rejects_stage_on_the_nu9_fork() {
-        if option_env!("VIZOR_NU9_VOTING") != Some("1") {
-            return;
-        }
-        let (evidence, keys, now) = fixture("test");
-        let evidence = evidence.to_string();
-        assert!(verify(&keys, "test", &evidence, now).is_ok());
-        crate::wallet::network::configure_testnet_nu9_activation_height(4_795_153).unwrap();
-        assert!(verify(&keys, "test", &evidence, now).is_err());
     }
 
     #[test]

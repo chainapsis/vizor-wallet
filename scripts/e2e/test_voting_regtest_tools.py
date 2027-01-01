@@ -106,18 +106,14 @@ class DiscoveryTests(unittest.TestCase):
                 with urllib.request.urlopen(url + '/v1/voting/discovery/prod') as response:
                     second = json.load(response)
                 self.assertNotEqual(first['revision'], second['revision'])
-                with urllib.request.urlopen(url + '/v1/voting/discovery/stage') as response:
-                    stage = json.load(response)
-                self.assertEqual(stage['scope'], 'stage')
-                self.assertEqual(stage['revision'], second['revision'])
-                self.assertEqual(handler.discovery_successes, 3)
+                self.assertEqual(handler.discovery_successes, 2)
                 (root / "dynamic-voting-config.json").write_text('invalid-json')
                 with self.assertRaises(urllib.error.HTTPError) as failed:
                     urllib.request.urlopen(url + '/v1/voting/discovery/prod')
                 self.assertEqual(failed.exception.code, 503)
                 self.assertEqual(failed.exception.headers['Cache-Control'], 'no-store')
-                self.assertEqual(handler.discovery_requests, 4)
-                self.assertEqual(handler.discovery_successes, 3)
+                self.assertEqual(handler.discovery_requests, 3)
+                self.assertEqual(handler.discovery_successes, 2)
                 for name in ['signing.seed', 'same-round.json']:
                     with self.assertRaises(urllib.error.HTTPError) as error:
                         urllib.request.urlopen(url + '/config.vizor-vote.invalid/' + name)

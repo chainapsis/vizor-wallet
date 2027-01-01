@@ -44,7 +44,6 @@ xcodebuild \
   -configuration Debug \
   -destination 'platform=macOS' \
   SYMROOT="$SYMROOT" \
-  VIZOR_NU9_VOTING="${VIZOR_NU9_VOTING:-0}" \
   ONLY_ACTIVE_ARCH=YES \
   CODE_SIGNING_ALLOWED=NO \
   PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \

@@ -388,6 +388,11 @@ mod tests {
             db_path: file.path().to_str().unwrap().to_owned(),
             network: zcash_voting::Network::Testnet,
         };
+        zcash_client_sqlite::wallet::init::init_wallet_db(
+            &mut opener.open_for_read().unwrap(),
+            None,
+        )
+        .unwrap();
         let height = || {
             opener
                 .open_for_read()

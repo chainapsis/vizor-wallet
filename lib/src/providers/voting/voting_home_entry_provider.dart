@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/config/network_config.dart';
 import '../../features/voting/voting_poll_ordering.dart';
 
 import '../../services/voting/resolved_voting_config_extensions.dart';
@@ -60,12 +59,6 @@ VotingDiscoveryScope? votingDiscoveryScopeForSource(
   if (network == 'main' &&
       kProductionStaticVotingConfigMirrors.contains(source)) {
     return VotingDiscoveryScope.prod;
-  }
-  if (kNu9Voting && network == 'test') {
-    return kStageVotingHarnessConfigEnabled &&
-            source == kStageVotingHarnessStaticConfigSource
-        ? VotingDiscoveryScope.stage
-        : null;
   }
   if (network == 'test' && kStageStaticVotingConfigMirrors.contains(source)) {
     return VotingDiscoveryScope.stage;

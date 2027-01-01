@@ -77,11 +77,6 @@ static TESTNET_NU9_ACTIVATION_HEIGHT: AtomicU32 = AtomicU32::new(0);
 #[cfg(test)]
 thread_local! { static TESTNET_NU9_ACTIVATION_HEIGHT: Cell<u32> = const { Cell::new(0) }; }
 
-/// Only the dedicated macOS voting build on the private Testnet fork.
-pub(crate) fn nu9_voting_enabled() -> bool {
-    option_env!("VIZOR_NU9_VOTING") == Some("1") && testnet_nu9_activation_height().is_some()
-}
-
 /// Activates NU9 at `height` on a private fork of public Testnet. Call once at startup.
 /// Public Testnet has no NU9 height, so a process that never calls this keeps its schedule.
 pub(crate) fn configure_testnet_nu9_activation_height(height: u32) -> Result<(), String> {

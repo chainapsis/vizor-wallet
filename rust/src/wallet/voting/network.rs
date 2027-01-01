@@ -15,7 +15,9 @@ pub(crate) fn open_voting_wallet_db(
     network: zcash_voting::Network,
 ) -> Result<VotingWalletDb, String> {
     let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
-    if network == zcash_voting::Network::Testnet && crate::wallet::network::nu9_voting_enabled() {
+    if network == zcash_voting::Network::Testnet
+        && crate::wallet::network::testnet_nu9_activation_height().is_some()
+    {
         pin_voting_read(&conn, Duration::from_secs(15), || {
             let db = WalletDb::from_connection(&conn, wallet_network(network), SystemClock, OsRng);
             let tip = db.chain_height().map_err(|e| e.to_string())?;
