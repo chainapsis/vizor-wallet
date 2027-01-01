@@ -8,7 +8,7 @@ bool supportsPqDiscovery(
   String network, {
   bool enabled = kPqDiscoveryEnabled,
   bool nu9Devnet = kZcashNu9Devnet,
-}) => enabled && nu9Devnet && (network.isEmpty || network == 'test');
+}) => enabled && isNu9Devnet(network, nu9Devnet: nu9Devnet);
 
 /// How the wallet finds the post-quantum (PQ) payments that it receives.
 enum PqDiscoveryMode {

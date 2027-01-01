@@ -41,7 +41,7 @@ final quantumSafeReceiveAvailableProvider = Provider<bool>((ref) {
 /// Whether this build has PQ addresses. Overridable in tests.
 final hybridReceiveAddressAvailableProvider = Provider<bool>((ref) {
   final network = ref.watch(appBootstrapProvider.select((s) => s.network));
-  return kZcashNu9Devnet && (network.isEmpty || network == 'test');
+  return isNu9Devnet(network);
 });
 
 /// Reads an account's PQ address from Rust. Overridable in tests.
