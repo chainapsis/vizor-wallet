@@ -52,6 +52,7 @@ pub(super) fn enqueue(
         if tx.sapling_bundle().is_some()
             || tx.orchard_bundle().is_some()
             || tx.ironwood_bundle().is_some()
+            || tx.ironwood_joinsplits().is_some()
             || tx
                 .pq_parts()
                 .is_none_or(|pq| !pq.inputs().is_empty() || pq.outputs().is_empty())

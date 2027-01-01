@@ -22,7 +22,8 @@ fn only_external_zip333_paths_select_a_wallet_key() {
     assert_eq!(key(999, vec![coin, 2, 0, 7]), None);
 }
 
-/// Vault payments are signed and checked under the branch of the block they target.
+/// Vault payments are signed and checked under the branch of the block they target, and from NU9
+/// on the ones built here no longer go to a shielded address.
 #[test]
 fn vault_payments_follow_the_network_into_nu9() {
     use crate::wallet::network::{configure_testnet_nu9_activation_height, enter_pq_network};
@@ -40,6 +41,126 @@ fn vault_payments_follow_the_network_into_nu9() {
     };
     assert_eq!(branch_after(nu9 - 2), BranchId::Nu8);
     assert_eq!(branch_after(nu9 - 1), BranchId::Nu9);
+
+    let network = WalletNetwork::Test.network_type();
+    let key = orchard::keys::SpendingKey::from_bytes([7; 32]).unwrap();
+    let shielded = Destination::Ironwood {
+        network,
+        address: orchard::keys::FullViewingKey::from(&key)
+            .address_at(0u32, orchard::keys::Scope::External),
+        ovk: None,
+        user_address: None,
+    };
+    let transparent = Destination::Legacy {
+        network,
+        address: transparent::address::TransparentAddress::PublicKeyHash([1; 20]),
+    };
+    refuse_shielding_after_nu9(&shielded, (nu9 - 1).into()).unwrap();
+    refuse_shielding_after_nu9(&transparent, nu9.into()).unwrap();
+    let refusal = refuse_shielding_after_nu9(&shielded, nu9.into()).unwrap_err();
+    assert_eq!(refusal.code, Some(FailureCode::HardwareShieldingAfterNu9));
+}
+
+/// Gives the account a transparent coin of `value`, whose funding transaction spends `prevout`.
+/// The null outpoint makes it a coinbase.
+pub(in crate::wallet::sync) fn receive_transparent(
+    path: &str,
+    uuid: &str,
+    value: u64,
+    prevout: OutPoint,
+) {
+    use zcash_client_backend::wallet::WalletTransparentOutput;
+    let id = keys::parse_account_uuid(uuid).unwrap();
+    let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest).unwrap();
+    let receivers = db.get_transparent_receivers(id, true, false).unwrap();
+    let address = *receivers
+        .iter()
+        .find(|(_, m)| {
+            m.scope() == Some(TransparentKeyScope::EXTERNAL)
+                && m.address_index().is_some_and(|i| i.index() == 0)
+        })
+        .unwrap()
+        .0;
+    let coin = transparent::bundle::TxOut::new(
+        Zatoshis::from_u64(value).unwrap(),
+        address.script().into(),
+    );
+    let funding = TransactionData::<Authorized>::from_parts(
+        zcash_primitives::transaction::TxVersion::V5,
+        zcash_protocol::consensus::BranchId::Nu8,
+        0,
+        0.into(),
+        Some(transparent::bundle::Bundle {
+            vin: vec![transparent::bundle::TxIn::from_parts(
+                prevout,
+                transparent::address::Script::default(),
+                u32::MAX,
+            )],
+            vout: vec![coin.clone()],
+            authorization: transparent::bundle::Authorized,
+        }),
+        None,
+        None,
+        None,
+    )
+    .freeze()
+    .unwrap();
+    let point = OutPoint::new(*funding.txid().as_ref(), 0);
+    db.put_received_transparent_utxo(
+        &WalletTransparentOutput::from_parts(point, coin, Some(10.into()), None, None, None)
+            .unwrap(),
+    )
+    .unwrap();
+    let mut raw = vec![];
+    funding.write(&mut raw).unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT).unwrap();
+    conn.execute(
+        "UPDATE transactions SET raw=?2 WHERE txid=?1",
+        params![funding.txid().as_ref(), raw],
+    )
+    .unwrap();
+}
+
+/// The first vault receiver of the wallet with this `seed`, whose next block is at `next`.
+pub(in crate::wallet::sync) fn vault_receiver(
+    seed: &SecretVec<u8>,
+    next: BlockHeight,
+) -> BonsaiReceiver {
+    let network = WalletNetwork::Regtest;
+    let [first, end] = [0, 1].map(|index| PqKeyIndex::new(index).unwrap());
+    let mut signer = SeedPqSigner::new(seed, &network, next).unwrap();
+    let policy = PqKeyPolicy::first_slice();
+    let keys = signer.keygen_public(zip32::AccountId::ZERO, policy, first..end);
+    BonsaiReceiver::from_provisioned_key(&network, &keys.unwrap()[0], next).unwrap()
+}
+
+/// Gives the account this many vault coins of 1,000,000 zatoshi at its first `receiver`.
+pub(in crate::wallet::sync) fn receive_vault(
+    path: &str,
+    uuid: &str,
+    receiver: &BonsaiReceiver,
+    coins: u32,
+) {
+    let id = keys::parse_account_uuid(uuid).unwrap();
+    let funding = Fixture::funding(receiver, coins);
+    let mut raw = vec![];
+    funding.write(&mut raw).unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT).unwrap();
+    conn.execute(
+        "INSERT INTO pq_transparent_transactions(txid,mined_height,raw) VALUES(?1,10,?2)",
+        params![funding.txid().as_ref(), raw],
+    )
+    .unwrap();
+    for index in 0..coins {
+        conn.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat) SELECT ?2,?3,id,0,0,1000000 FROM accounts WHERE uuid=?1",params![id.expose_uuid(),funding.txid().as_ref(),index]).unwrap();
+    }
+}
+
+/// Marks the vault as searched up to the scanned block at `tip`.
+pub(in crate::wallet::sync) fn index_vault(conn: &rusqlite::Connection, tip: u32) {
+    conn.execute("UPDATE pq_transparent_accounts SET initial_scan_required=0,target_height=?1,target_hash=(SELECT hash FROM blocks WHERE height=?1)",[tip]).unwrap();
+    let first = WalletNetwork::Regtest.activation_height(NetworkUpgrade::Nu8);
+    conn.execute("UPDATE pq_transparent_keys SET scanned_start=?2,scanned_height=?1,scanned_hash=(SELECT hash FROM blocks WHERE height=?1)",[tip, first.unwrap().into()]).unwrap();
 }
 
 pub(super) struct Fixture {
@@ -109,56 +230,7 @@ impl Fixture {
     /// Adds a legacy coin whose funding transaction spends `prevout`. The null outpoint
     /// makes it a coinbase.
     fn add_legacy_spending(&self, value: u64, prevout: OutPoint) {
-        use zcash_client_backend::wallet::WalletTransparentOutput;
-        let id = keys::parse_account_uuid(&self.uuid).unwrap();
-        let mut db = open_wallet_db_for_read(self.path(), WalletNetwork::Regtest).unwrap();
-        let receivers = db.get_transparent_receivers(id, true, false).unwrap();
-        let address = *receivers
-            .iter()
-            .find(|(_, m)| {
-                m.scope() == Some(TransparentKeyScope::EXTERNAL)
-                    && m.address_index().is_some_and(|i| i.index() == 0)
-            })
-            .unwrap()
-            .0;
-        let coin = transparent::bundle::TxOut::new(
-            Zatoshis::from_u64(value).unwrap(),
-            address.script().into(),
-        );
-        let funding = TransactionData::<Authorized>::from_parts(
-            zcash_primitives::transaction::TxVersion::V5,
-            zcash_protocol::consensus::BranchId::Nu8,
-            0,
-            0.into(),
-            Some(transparent::bundle::Bundle {
-                vin: vec![transparent::bundle::TxIn::from_parts(
-                    prevout,
-                    transparent::address::Script::default(),
-                    u32::MAX,
-                )],
-                vout: vec![coin.clone()],
-                authorization: transparent::bundle::Authorized,
-            }),
-            None,
-            None,
-            None,
-        )
-        .freeze()
-        .unwrap();
-        let point = OutPoint::new(*funding.txid().as_ref(), 0);
-        db.put_received_transparent_utxo(
-            &WalletTransparentOutput::from_parts(point, coin, Some(10.into()), None, None, None)
-                .unwrap(),
-        )
-        .unwrap();
-        let mut raw = vec![];
-        funding.write(&mut raw).unwrap();
-        let conn = open_wallet_raw_conn_with_timeout(self.path(), READ_DB_BUSY_TIMEOUT).unwrap();
-        conn.execute(
-            "UPDATE transactions SET raw=?2 WHERE txid=?1",
-            params![funding.txid().as_ref(), raw],
-        )
-        .unwrap();
+        receive_transparent(self.path(), &self.uuid, value, prevout);
     }
     fn new() -> Self {
         Self::build(false)
@@ -246,9 +318,6 @@ impl Fixture {
         let receiver =
             BonsaiReceiver::from_provisioned_key(&WalletNetwork::Regtest, &keys[0], 21.into())
                 .unwrap();
-        let funding = Self::funding(&receiver, coins);
-        let mut raw = vec![];
-        funding.write(&mut raw).unwrap();
         let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT).unwrap();
         conn.execute(
             "INSERT INTO blocks(height,hash,time,sapling_tree) VALUES(20,?1,1000,X'000000')",
@@ -260,14 +329,7 @@ impl Fixture {
             [vec![0u8; 32]],
         )
         .unwrap();
-        conn.execute(
-            "INSERT INTO pq_transparent_transactions(txid,mined_height,raw) VALUES(?1,10,?2)",
-            params![funding.txid().as_ref(), raw],
-        )
-        .unwrap();
-        for index in 0..coins {
-            conn.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat) SELECT ?2,?3,id,0,0,1000000 FROM accounts WHERE uuid=?1",params![id.expose_uuid(),funding.txid().as_ref(),index]).unwrap();
-        }
+        receive_vault(path, &uuid, &receiver, coins);
         Self {
             file,
             uuid,
@@ -2130,6 +2192,8 @@ async fn spend_only_height_does_not_follow_the_scan_tip() {
 
 #[path = "cross_pool_tests.rs"]
 mod cross_pool_tests;
+#[path = "shield_tests.rs"]
+mod shield_tests;
 
 #[test]
 fn pq_receipt_admission_queues_parents_once_without_inventing_ownership() {

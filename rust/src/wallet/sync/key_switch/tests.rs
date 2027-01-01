@@ -359,7 +359,7 @@ impl Fixture {
             }
             let request = sign_request(&path, &url, id, FLOW).await?.unwrap();
             assert_eq!(sign_request(&path, &url, id, FLOW).await?.unwrap(), request);
-            let reply = answer(id);
+            let reply = answer(&path, id);
             let mut damaged = reply.clone();
             *damaged.last_mut().unwrap() ^= 1;
             // Neither of these ends the wait for the right reply.
@@ -401,12 +401,17 @@ fn with_memo(address: &str, amount: u64, memo: &str) -> NotePayment {
 }
 
 /// The reply of the account's Keystone to the request of the reserved transaction `id`.
-fn answer(id: u64) -> Vec<u8> {
+fn answer(db_path: &str, id: u64) -> Vec<u8> {
     let transfer = transfer::peek(id, FLOW).unwrap().unwrap();
     let Some(transfer::Device::Asked(draft)) = &transfer.device else {
         panic!("not asked");
     };
-    let reply = spending_keys(7).keystone_approval_reply(draft, |_, _| panic!("no coins"));
+    let seed = SecretVec::new(vec![7; 64]);
+    let reply = spending_keys(7).keystone_approval_reply(draft, |coins, effects| {
+        let index = zip32::AccountId::ZERO;
+        let signed = transfer.coin_scripts(db_path, coins, effects, &seed, index);
+        Ok(signed.unwrap())
+    });
     reply.unwrap()
 }
 
@@ -564,7 +569,7 @@ fn a_finished_transaction_waits_for_the_wallet_to_scan() {
         let (path, url) = (f.path(), f.server.url.clone());
         let id = f.pay(200_000).unwrap().proposal_id;
         sign_request(&path, &url, id, FLOW).await.unwrap().unwrap();
-        let reply = answer(id);
+        let reply = answer(&path, id);
         f.mine(None, 1);
         let late = finish(&path, &url, id, FLOW, &reply).await.err().unwrap();
         assert_eq!(late.code, Some(FailureCode::RetryAfterRecovery));
@@ -776,4 +781,218 @@ fn an_account_from_an_older_version_gets_its_new_keys_from_the_seed() {
     assert!(needs_seed(&db_path, network, &account).unwrap());
     store_seed_keys(&db_path, network, &account, &seed).unwrap();
     assert!(!needs_seed(&db_path, network, &account).unwrap());
+}
+
+/// A transparent address of another wallet.
+#[cfg(feature = "bonsai-regtest")]
+fn transparent_address() -> String {
+    let address = transparent::address::TransparentAddress::PublicKeyHash([9; 20]);
+    Address::Transparent(address).encode(&NETWORK)
+}
+
+/// What a transparent coin or a vault coin of a [`Fixture`] is worth.
+#[cfg(feature = "bonsai-regtest")]
+const COIN: u64 = 1_000_000;
+
+#[cfg(feature = "bonsai-regtest")]
+impl Fixture {
+    /// Gives the account a transparent coin and two vault coins. Returns its vault address.
+    fn receive_coins(&self) -> String {
+        use super::super::bonsai::tests::{receive_transparent, receive_vault, vault_receiver};
+        use zakura_pq_keys::SeedPqSigner;
+        use zcash_client_sqlite::wallet::pq_transparent::IssuedReceiver;
+
+        let (path, next) = (self.path(), BlockHeight::from(self.tip() + 1));
+        let outpoint = transparent::bundle::OutPoint::new([9; 32], 0);
+        receive_transparent(&path, &self.account, COIN, outpoint);
+
+        let account = parse_account_uuid(&self.account).unwrap();
+        let seed = SecretVec::new(vec![7; 64]);
+        let mut signer = SeedPqSigner::new(&seed, &NETWORK, next).unwrap();
+        let mut db = open_wallet_db(&path, NETWORK).unwrap();
+        let range = db.pq_transparent_refill_range(account).unwrap().unwrap();
+        db.provision_pq_transparent_keys(account, &mut signer, range)
+            .unwrap();
+        self.search_vault();
+        let IssuedReceiver::Fresh(address) = db.issue_pq_transparent_receiver(account).unwrap()
+        else {
+            panic!("The first address is a new one");
+        };
+        receive_vault(&path, &self.account, &vault_receiver(&seed, next), 2);
+        address
+    }
+
+    /// Lets the vault catch up with the last block, as a sync does.
+    fn search_vault(&self) {
+        let conn = rusqlite::Connection::open(self.path()).unwrap();
+        super::super::bonsai::tests::index_vault(&conn, self.tip());
+    }
+
+    /// Reserves a payment of `amount` to `to` from `pool`, as the app does.
+    fn send(&self, to: &str, amount: u64, pool: &str) -> crate::api::sync::ProposalResult {
+        let (path, account) = (self.path(), self.account.clone());
+        let (network, flow) = ("regtest".into(), FLOW.into());
+        let pool = Some(pool.into());
+        crate::api::sync::propose_send(path, network, account, flow, to.into(), amount, None, pool)
+            .unwrap()
+    }
+
+    /// Approves the reserved transaction `id`, mines it, and returns it.
+    async fn finish(&mut self, id: u64) -> Transaction {
+        self.approve(id).await.unwrap();
+        let sent = self.sent();
+        self.mine(Some(&sent), 3);
+        self.scan();
+        self.search_vault();
+        sent
+    }
+}
+
+/// Shields the coins of an account, whose new keys then pay every kind of address.
+#[cfg(feature = "bonsai-regtest")]
+async fn shield_and_pay(signer: Signer) {
+    use super::super::send;
+
+    let mut f = Fixture::new(signer, 0).await;
+    let vault = f.receive_coins();
+    let (path, url) = (f.path(), f.server.url.clone());
+
+    // The Shield action takes the transparent coin and leaves the vault alone.
+    let (shielded, fee) = if signer == Signer::Software {
+        let seed = || Ok(SecretVec::new(vec![7; 64]));
+        let sent = send::shield_transparent_balance(&path, &url, NETWORK, &f.account, seed);
+        let sent = sent.await.unwrap();
+        let tx = f.sent();
+        f.mine(Some(&tx), 3);
+        f.scan();
+        f.search_vault();
+        (sent.shielded_zatoshi, sent.fee_zatoshi)
+    } else {
+        let account = f.account.clone();
+        let request = send::create_shield_transparent_pczt(&path, &url, NETWORK, &account, FLOW);
+        let request = request.await.unwrap();
+        assert!(request.pczt_bytes.is_none());
+        f.finish(request.proposal_id).await;
+        (request.shielded_zatoshi, request.fee_zatoshi)
+    };
+    assert_eq!((shielded, fee), (COIN - 64_400, 64_400));
+    assert_eq!(f.spendable(), shielded);
+
+    // The vault pays someone, and what is left of the coin goes back to the vault.
+    let payment = f.send(&someone(), 300_000, "quantum_safe_only");
+    let sent = f.finish(payment.proposal_id).await;
+    let left = sent.pq_parts().unwrap().outputs()[0].value();
+    assert_eq!(left.into_u64(), COIN - 300_000 - payment.fee_zatoshi);
+    assert_eq!(f.spendable(), shielded);
+
+    // The other vault coin moves to the shielded balance, which then pays from the new keys.
+    let own = address_of(7);
+    let move_all = COIN - 68_000;
+    let withdrawal = f.send(&own, move_all, "quantum_safe_only");
+    f.finish(withdrawal.proposal_id).await;
+    let mut balance = shielded + COIN - withdrawal.fee_zatoshi;
+    assert_eq!(f.spendable(), balance);
+    let transparent = transparent_address();
+    for (to, pool) in [(&transparent, "shielded_only"), (&vault, "ironwood")] {
+        let payment = f.send(to, 100_000, pool);
+        let sent = f.finish(payment.proposal_id).await;
+        let paid = if to == &vault {
+            sent.pq_parts().unwrap().outputs()[0].value()
+        } else {
+            sent.transparent_bundle().unwrap().vout[0].value()
+        };
+        assert_eq!(paid.into_u64(), 100_000);
+        balance -= 100_000 + payment.fee_zatoshi;
+        assert_eq!(f.spendable(), balance);
+    }
+
+    // Activity shows the last one as a move to the vault.
+    let (network, account) = ("regtest".into(), f.account.clone());
+    let rows = crate::api::sync::get_transaction_history(path.clone(), network, None, account);
+    let row = &rows.unwrap()[0];
+    let shown = (row.tx_kind.as_str(), row.display_amount, row.fee);
+    assert_eq!(shown, ("vault_deposit", 100_000, 64_800));
+
+    // One transaction funds several Gift Cards.
+    let cards = [9, 10, 11, 12].map(|seed| (address_of(seed), 50_000));
+    let payment = send::propose_payment_link_batch(&path, NETWORK, &f.account, FLOW, &cards);
+    let payment = payment.unwrap();
+    f.finish(payment.proposal_id).await;
+    balance -= 200_000 + payment.fee_zatoshi;
+    assert_eq!(f.spendable(), balance);
+    let cards = [9, 10, 11, 12, 13].map(|seed| (address_of(seed), 50_000));
+    let refusal = send::propose_payment_link_batch(&path, NETWORK, &f.account, FLOW, &cards);
+    let code = refusal.err().unwrap().code;
+    assert_eq!(code, Some(FailureCode::PaymentLinkBatchNotOneTransaction));
+}
+
+#[cfg(feature = "bonsai-regtest")]
+#[test]
+fn a_software_account_shields_and_pays_every_address() {
+    run(shield_and_pay(Signer::Software));
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn a_keystone_shields_and_pays_every_address() {
+    run(shield_and_pay(Signer::Keystone));
+}
+
+/// The change of a swap deposit has a memo that names the refund address, so a wallet restored
+/// from the seed finds that address again.
+#[cfg(feature = "bonsai-regtest")]
+#[test]
+fn a_restored_wallet_finds_the_refund_address_of_a_swap() {
+    use super::super::send;
+    use zcash_client_backend::data_api::wallet::decrypt_and_store_transaction;
+
+    run(async {
+        let mut f = Fixture::new(Signer::Software, 0).await;
+        f.receive_coins();
+        let (path, url) = (f.path(), f.server.url.clone());
+        let seed = || Ok(SecretVec::new(vec![7; 64]));
+        let sent = send::shield_transparent_balance(&path, &url, NETWORK, &f.account, seed);
+        sent.await.unwrap();
+        f.mine(Some(&f.sent()), 3);
+        f.scan();
+
+        let deposit = transparent_address();
+        let account = parse_account_uuid(&f.account).unwrap();
+        let now = crate::wallet::one_time_ivk::now().unwrap();
+        let mut db = open_wallet_db(&path, NETWORK).unwrap();
+        db.enable_one_time_recovery(account).unwrap();
+        let refund = db.reserve_refund_key(account, f.tip().into());
+        let refund = refund.unwrap().unwrap().key_id().index();
+        db.record_refund_operation(account, refund, &deposit, now + 3_600, now)
+            .unwrap();
+        drop(db);
+        // Nothing is left over, but the memo still needs a note.
+        let fee = send::estimate_fee_with_swap_refund(&path, NETWORK, &f.account, &deposit, 1_000);
+        let amount = f.spendable() - fee.unwrap();
+        let propose = send::propose_send_with_swap_refund;
+        let payment = propose(&path, NETWORK, &f.account, FLOW, &deposit, amount, refund).unwrap();
+        f.approve(payment.proposal_id).await.unwrap();
+        let sent = f.sent();
+        f.mine(Some(&sent), 0);
+        let height = f.tip();
+        f.mine(None, 3);
+
+        let restored = f.dir.path().join("restored.db").display().to_string();
+        let seed = SecretVec::new(vec![7; 64]);
+        keys::init_db_and_create_account(&restored, NETWORK, &seed, Some(1), "Restored").unwrap();
+        let mut db = open_wallet_db(&restored, NETWORK).unwrap();
+        db.update_chain_tip(f.tip().into()).unwrap();
+        let genesis = ChainState::empty(0.into(), BlockHash([0; 32]));
+        scan_cached_blocks(&NETWORK, f.chain.cache(), &mut db, 1.into(), &genesis, 100).unwrap();
+        decrypt_and_store_transaction(&NETWORK, &mut db, &sent, Some(height.into())).unwrap();
+        let conn = rusqlite::Connection::open(&restored).unwrap();
+        let found: Vec<u8> = conn
+            .query_row(
+                "SELECT key_index FROM ironwood_one_time_keys WHERE purpose = 0",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(found, refund.to_be_bytes());
+    });
 }

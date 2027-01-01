@@ -2347,6 +2347,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeShieldErrorGeneric => '无法将余额转为隐私余额。请重试。';
 
   @override
+  String get homeShieldErrorHardware => '这款硬件钱包目前还不能转为隐私余额。';
+
+  @override
   String get homeShieldErrorNotFinalized => '无法完成隐私转换交易。';
 
   @override
@@ -2730,6 +2733,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get keystoneImReadyNow => '我已准备好';
+
+  @override
+  String get keystoneNewKeysNeeded => 'Vizor 需要你的 Keystone 的新密钥。请先在首页扫描。';
 
   @override
   String get keystoneOnVizor => '在 Vizor 中';

@@ -2396,6 +2396,14 @@ enum ApiWalletErrorCode {
   /// recipient needs another address.
   newKeysCantPayAddress,
 
+  /// A move of vault or transparent funds to a shielded address after NU9
+  /// with a hardware wallet that can't approve it. Retrying cannot help.
+  hardwareShieldingAfterNu9,
+
+  /// The same with a Keystone whose new keys the wallet lacks. The user
+  /// scans them from the device first.
+  keystoneNewKeysMissing,
+
   /// A Quantum-Safe payment needing more coins than the account's hardware
   /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
   /// many fit and how much the account can send now.
@@ -4054,14 +4062,17 @@ class SendMaxEstimateResult {
 
 class ShieldTransparentPcztResult {
   final BigInt proposalId;
-  final Uint8List pcztBytes;
+
+  /// The PCZT to sign, or `None` if a Keystone approves the proposal's
+  /// [`bonsai_keystone_sign_request`] instead, as after NU9.
+  final Uint8List? pcztBytes;
   final BigInt feeZatoshi;
   final BigInt shieldedZatoshi;
   final bool needsSaplingParams;
 
   const ShieldTransparentPcztResult({
     required this.proposalId,
-    required this.pcztBytes,
+    this.pcztBytes,
     required this.feeZatoshi,
     required this.shieldedZatoshi,
     required this.needsSaplingParams,
@@ -4131,6 +4142,8 @@ class ShieldTransparentResult {
 }
 
 class ShieldTransparentStatus {
+  /// Whether to offer Shield. A hardware account keeps the offer after NU9,
+  /// so that trying says why it can't.
   final bool canShield;
   final BigInt feeZatoshi;
   final BigInt shieldedZatoshi;

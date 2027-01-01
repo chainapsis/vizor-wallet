@@ -5,7 +5,10 @@ use orchard::keys::{FullViewingKey, Scope};
 use zcash_client_backend::data_api::{MaxSpendMode, TargetValue};
 use zcash_protocol::ShieldedPool;
 
-pub(super) fn fvk(db: &WalletDatabase, id: AccountUuid) -> Result<FullViewingKey, String> {
+pub(in super::super) fn fvk(
+    db: &WalletDatabase,
+    id: AccountUuid,
+) -> Result<FullViewingKey, String> {
     db.get_account(id)
         .map_err(error)?
         .and_then(|a| a.ufvk().and_then(|k| k.orchard()).cloned())

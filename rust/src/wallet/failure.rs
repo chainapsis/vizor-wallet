@@ -75,6 +75,12 @@ pub enum FailureCode {
     /// A payment from an account's new keys to a Sapling or TEX address, which NU9's Bonsai
     /// payments can't make. The recipient needs another address.
     NewKeysCantPayAddress,
+    /// A move of a hardware account's vault or transparent funds to a shielded address, which a
+    /// device other than a Keystone can't approve from NU9 on.
+    HardwareShieldingAfterNu9,
+    /// A move of a Keystone account's vault or transparent funds to a shielded address before the
+    /// wallet has its new keys. The user scans them from the device first.
+    KeystoneNewKeysMissing,
     /// A Quantum-Safe payment that spends more coins than the account's
     /// hardware wallet signs in one payment.
     QuantumSafeSignerLimit(SignerLimit),

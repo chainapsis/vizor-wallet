@@ -307,6 +307,8 @@ fn legacy_payments(
 
 pub(super) struct Withdrawal {
     pub destination: &'static str,
+    /// The address it paid, if that isn't the account's own.
+    pub recipient: Option<String>,
     pub txid: String,
     pub height: u64,
     pub expiry: u64,
@@ -314,7 +316,8 @@ pub(super) struct Withdrawal {
     pub fee: u64,
 }
 
-/// Establish the complete account effect of a restored vault withdrawal.
+/// Establish the complete account effect of a restored vault withdrawal, or of a
+/// payment from the vault to someone else's transparent address.
 /// Every public input must belong to this account, and its decrypted Ironwood
 /// receipts must explain the entire shielded value balance without own spends.
 pub(super) fn withdrawals(
@@ -323,9 +326,14 @@ pub(super) fn withdrawals(
 ) -> Result<Vec<Withdrawal>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT DISTINCT p.txid,p.raw,p.mined_height FROM transactions p
-         JOIN pq_transparent_receipts r ON r.spent_by=p.txid
-         JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1 AND p.mined_height>0 AND p.raw IS NOT NULL",
+            // A restored wallet has a payment to someone else only from its vault scan.
+            "SELECT DISTINCT r.spent_by,COALESCE(t.raw,p.raw),COALESCE(t.mined_height,p.mined_height)
+         FROM pq_transparent_receipts r
+         JOIN accounts a ON a.id=r.account_id
+         LEFT JOIN transactions t ON t.txid=r.spent_by
+         LEFT JOIN pq_transparent_transactions p ON p.txid=r.spent_by
+         WHERE a.uuid=?1 AND COALESCE(t.mined_height,p.mined_height)>0
+           AND COALESCE(t.raw,p.raw) IS NOT NULL",
         )
         .map_err(error)?;
     let mut rows = stmt.query([account.expose_uuid()]).map_err(error)?;
@@ -376,8 +384,9 @@ pub(super) fn withdrawals(
             funding = funding.and_then(|sum| sum.checked_sub(change.value().into_u64()));
         }
         let Some(funding) = funding else { continue };
-        let (destination, received) = if let Some(ironwood) = tx.ironwood_bundle() {
-            let net = i64::from(ironwood.value_balance());
+        let shields = tx.ironwood_bundle().is_some() || tx.ironwood_joinsplits().is_some();
+        let (destination, received, recipient) = if shields {
+            let net = i64::from(tx.ironwood_value_balance());
             if net >= 0 || tx.transparent_bundle().is_some_and(|b| !b.vout.is_empty()) {
                 continue;
             }
@@ -393,7 +402,7 @@ pub(super) fn withdrawals(
             if spent || received == 0 || received != net.unsigned_abs() {
                 continue;
             }
-            ("ironwood", received)
+            ("ironwood", received, None)
         } else if let Some(legacy) = tx.transparent_bundle() {
             let [output] = legacy.vout.as_slice() else {
                 continue;
@@ -405,10 +414,30 @@ pub(super) fn withdrawals(
                  WHERE a.uuid=?1 AND t.txid=?2 AND o.output_index=0 AND o.value_zat=?3 AND o.script=?4)",
                 params![account.expose_uuid(), &txid, value, &output.script_pubkey().0.0], |r|r.get(0)
             ).map_err(error)?;
-            if !owned || value == 0 {
+            if value == 0 {
                 continue;
             }
-            ("transparent", value)
+            let recipient = if owned {
+                None
+            } else {
+                let Some(address) = output.recipient_address() else {
+                    continue;
+                };
+                let address =
+                    zcash_keys::encoding::encode_transparent_address_p(&bonsai_network(), &address);
+                // The wallet hasn't found this coin of its own yet.
+                let own_address: bool = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM addresses d JOIN accounts a ON a.id=d.account_id
+                     WHERE a.uuid=?1 AND d.cached_transparent_receiver_address=?2)",
+                    params![account.expose_uuid(), address],
+                    |r| r.get(0),
+                ).map_err(error)?;
+                if own_address {
+                    continue;
+                }
+                Some(address)
+            };
+            ("transparent", value, recipient)
         } else {
             continue;
         };
@@ -417,6 +446,7 @@ pub(super) fn withdrawals(
         };
         result.push(Withdrawal {
             destination,
+            recipient,
             txid: hex::encode(txid),
             height: row.get(2).map_err(error)?,
             expiry: u64::from(u32::from(tx.expiry_height())),

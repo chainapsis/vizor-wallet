@@ -3256,6 +3256,10 @@
   "@homeShieldErrorGeneric": {
     "description": "Generic error on the desktop Keystone shield dialog."
   },
+  "homeShieldErrorHardware": "This hardware wallet can't shield funds yet.",
+  "@homeShieldErrorHardware": {
+    "description": "Error when a Ledger or Vizor Vault account tries to move transparent or vault funds to its shielded balance after the NU9 network upgrade. Retrying cannot help. One line in the vault's amount card at the mobile width; keep it short."
+  },
   "homeShieldErrorNotFinalized": "Shield transaction could not be finalized.",
   "@homeShieldErrorNotFinalized": {
     "description": "Error on the mobile Keystone shield screen when the signed transaction could not be extracted."
@@ -3804,6 +3808,10 @@
   "keystoneImReadyNow": "I'm ready now",
   "@keystoneImReadyNow": {
     "description": "Primary button on the Keystone how-to-connect screen; continues to the QR scan step once the user has followed the instructions."
+  },
+  "keystoneNewKeysNeeded": "Vizor needs the new keys from your Keystone. Scan it from Home first.",
+  "@keystoneNewKeysNeeded": {
+    "description": "Error when a Keystone account shields funds after the NU9 network upgrade, but Vizor doesn't have its new keys yet. Home then shows keySwitchScanKeys, which gets them."
   },
   "keystoneOnVizor": "On Vizor",
   "@keystoneOnVizor": {

@@ -1093,7 +1093,7 @@ String _otherProposalError(
     final refusal = SignerCapabilityException(comingToVault: comingToVault);
     if (raw.contains(refusal.toString())) return refusal.text(l10n);
   }
-  final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
+  final upgradeHold = networkUpgradeHoldMessage(l10n, error);
   if (upgradeHold != null) return upgradeHold;
   if (isTransparentLedgerNeedsNewerBuildError(raw)) {
     return transparentLedgerNeedsNewerBuildMessage(l10n);

@@ -32,8 +32,16 @@ NetworkUpgradeHold? networkUpgradeHoldKind(Object error) {
 }
 
 /// User copy for Rust's network upgrade refusals, or null for other errors.
+/// Retrying cannot help a hardware wallet that can't shield after NU9 or whose
+/// new keys the wallet lacks, so those refusals are no [NetworkUpgradeHold].
 String? networkUpgradeHoldMessage(AppLocalizations l10n, Object error) =>
-    networkUpgradeHoldKind(error)?.message(l10n);
+    switch (walletErrorCode(error)) {
+      rust_sync.ApiWalletErrorCode.hardwareShieldingAfterNu9 =>
+        l10n.homeShieldErrorHardware,
+      rust_sync.ApiWalletErrorCode.keystoneNewKeysMissing =>
+        l10n.keystoneNewKeysNeeded,
+      _ => networkUpgradeHoldKind(error)?.message(l10n),
+    };
 
 /// Recovery instructions for a reviewed Keystone payment before showing a QR.
 String? keystoneRequestErrorMessage(AppLocalizations l10n, Object error) =>

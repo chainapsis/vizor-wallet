@@ -168,7 +168,7 @@ pub(crate) fn rows_on(
         local.entry(withdrawal.txid).or_insert(PaymentSummary {
             amount: withdrawal.amount,
             fee: withdrawal.fee,
-            owned: true,
+            owned: withdrawal.recipient.is_none(),
             source: "quantum_safe".into(),
             expiry: withdrawal.expiry,
             destination: withdrawal.destination.into(),
@@ -363,6 +363,7 @@ fn shielded_receipt_outputs(
     expected: u64,
 ) -> Result<Vec<TransactionDetailOutput>, String> {
     use orchard::keys::{Diversifier, Scope};
+    use zcash_keys::address::UnifiedAddress;
     let db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
         path,
         bonsai_network(),
@@ -371,7 +372,7 @@ fn shielded_receipt_outputs(
     let fvk = shielded::fvk(&db, id)?;
     let mut stmt = conn
         .prepare(
-            "SELECT n.diversifier,n.value,n.recipient_key_scope,n.one_time_key_id
+            "SELECT n.diversifier,n.value,n.recipient_key_scope,n.one_time_key_id,n.switched_recipient
         FROM ironwood_received_notes n JOIN transactions t ON t.id_tx=n.transaction_id
         JOIN accounts a ON a.id=n.account_id WHERE a.uuid=?1 AND t.txid=?2 AND n.value>0
         ORDER BY n.action_index",
@@ -395,16 +396,17 @@ fn shielded_receipt_outputs(
             _ => None,
         };
         let ordinary_key = row.get::<_, Option<i64>>(3).map_err(error)?.is_none();
-        let address = scope
-            .filter(|_| ordinary_key)
-            .and_then(|scope| {
-                zcash_keys::address::UnifiedAddress::from_receivers(
-                    Some(fvk.address(Diversifier::from_bytes(diversifier), scope)),
-                    None,
-                    None,
-                    None,
-                    None,
-                )
+        let switched = row.get::<_, Option<[u8; 43]>>(4).map_err(error)?;
+        let receiver = match switched {
+            Some(bytes) => orchard::Address::from_raw_address_bytes(&bytes).into_option(),
+            None => scope
+                .filter(|_| ordinary_key)
+                .map(|scope| fvk.address(Diversifier::from_bytes(diversifier), scope)),
+        };
+        let address = receiver
+            .and_then(|receiver| {
+                let receiver = Some(receiver);
+                UnifiedAddress::from_receivers(receiver, None, None, None, None)
             })
             .map(|a| {
                 a.to_zcash_address(bonsai_network().network_type())
@@ -512,6 +514,18 @@ pub(crate) fn detail(
     {
         source_pool = Some(recovered.source);
         outputs = recovered.outputs;
+    } else if let Some(paid) = recovered::withdrawals(&conn, id)?
+        .into_iter()
+        .find(|paid| paid.txid == txid && paid.recipient.is_some())
+    {
+        source_pool = Some("quantum_safe".into());
+        outputs.push(TransactionDetailOutput {
+            address: paid.recipient,
+            amount_zatoshi: paid.amount,
+            pool: paid.destination.into(),
+            activity_pool: Some(paid.destination.into()),
+            uses_orchard_receiver: false,
+        });
     } else if info.tx_kind == "received" || ordinary.is_some() {
         let bytes = hex::decode(txid).map_err(error)?;
         let mut stmt=conn.prepare("SELECT k.commitment,r.value_zat FROM pq_transparent_receipts r JOIN pq_transparent_keys k USING(account_id,key_index) JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1 AND r.txid=?2").map_err(error)?;

@@ -2458,6 +2458,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Shield balance failed. Please try again.';
 
   @override
+  String get homeShieldErrorHardware =>
+      'This hardware wallet can\'t shield funds yet.';
+
+  @override
   String get homeShieldErrorNotFinalized =>
       'Shield transaction could not be finalized.';
 
@@ -2881,6 +2885,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get keystoneImReadyNow => 'I\'m ready now';
+
+  @override
+  String get keystoneNewKeysNeeded =>
+      'Vizor needs the new keys from your Keystone. Scan it from Home first.';
 
   @override
   String get keystoneOnVizor => 'On Vizor';
