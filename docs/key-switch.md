@@ -193,6 +193,14 @@ is found by looking at the card's own history, as for a software account.
 
 ## Testing
 
+`scripts/nu9-devnet/run-macos.sh` opens the app on the NU9 test network with a
+picker of funded test wallets.
+
+The Keystone simulator can stand in for the device. With `NU9_QR_BRIDGE` set to
+a folder, the app writes its QR codes to `vizor_out.txt` there and reads the
+simulator's from `sim_out.txt`, so neither needs a camera. Only debug builds
+have this bridge.
+
 The device needs the test build of its firmware, whose connect screen has a
 Testnet switch. Without it a Keystone shows a Mainnet viewing key, which a
 Testnet wallet refuses. Enter 4793853 as the wallet birthday height, or the sync

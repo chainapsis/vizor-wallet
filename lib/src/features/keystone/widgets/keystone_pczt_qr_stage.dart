@@ -7,6 +7,7 @@ import 'package:pretty_qr_code/pretty_qr_code.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icon.dart';
+import '../../../services/qr_bridge.dart';
 import '../../airgapped_signing/services/airgapped_qr_encoder.dart';
 import 'keystone_qr_painter.dart';
 
@@ -164,6 +165,7 @@ class _AnimatedKeystoneQrState extends State<_AnimatedKeystoneQr> {
     super.initState();
     widget.playback?.addListener(_onPlayback);
     _startTimer();
+    if (qrBridgeEnabled) showOnQrBridge(widget.urParts);
   }
 
   @override
@@ -180,6 +182,7 @@ class _AnimatedKeystoneQrState extends State<_AnimatedKeystoneQr> {
       _index = 0;
       _frames.clear();
       _startTimer();
+      if (qrBridgeEnabled) showOnQrBridge(widget.urParts);
     }
   }
 
