@@ -9,6 +9,7 @@ import 'package:zcash_wallet/src/providers/account_initialization_provider.dart'
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 
 import '../fakes/fake_sync_notifier.dart';
+import 'test_l10n.dart';
 
 void registerHomeInitializationChecks({
   required bool mobile,
@@ -132,6 +133,32 @@ void registerHomeInitializationChecks({
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('a scan for new keys looks for funds and imports nothing', (
+    tester,
+  ) async {
+    await viewport(tester);
+    final initial = SyncState(accountUuid: 'account-1', isSyncing: true);
+    await tester.pumpWidget(
+      app(
+        initial,
+        FakeSyncNotifier(initial),
+        Future.value(GiftCardActivityIndex.empty),
+      ),
+    );
+    await pumpFrames(tester);
+    ProviderScope.containerOf(tester.element(home()))
+        .read(accountInitializationProvider.notifier)
+        .register('account-1', AccountInitializationKind.newKeys);
+    await pumpFrames(tester);
+    expect(find.text(testL10n.homeFindingFundsTitle), findsOneWidget);
+    expect(
+      find.textContaining(RegExp('importing', caseSensitive: false)),
+      findsNothing,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
 
   testWidgets(
     'initial Home read failure is unavailable rather than stuck importing',

@@ -13,6 +13,8 @@ import 'package:zcash_wallet/src/features/send/widgets/sapling_params_prompt.dar
 import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
+import 'package:zcash_wallet/src/rust/api/sync.dart'
+    show ApiKeystoneSigningTime;
 import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
@@ -359,6 +361,26 @@ void main() {
       await pump(tester, location: _crossing.reviewRoute);
       expect(find.text('3.49812 ZEC'), findsOneWidget);
       expect(find.textContaining('is public'), findsNothing);
+    });
+
+    testWidgets('says how long a Keystone takes over all of it', (
+      tester,
+    ) async {
+      const time = ApiKeystoneSigningTime(
+        coins: 0,
+        signSeconds: 150,
+        scanSeconds: 60,
+      );
+      harness
+        ..signer = HardwareSignerKind.keystone
+        ..plan = poolMigrationTestPlan([
+          300004000,
+          200004000,
+        ], signingTime: time);
+      await pump(tester, location: _crossing.reviewRoute);
+      await tester.pumpAndSettle();
+      expect(find.text('Signing time'), findsOneWidget);
+      expect(find.text('About 7 min'), findsOneWidget);
     });
 
     testWidgets('shows which transaction it is on', (tester) async {

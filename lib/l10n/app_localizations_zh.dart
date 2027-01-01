@@ -2111,6 +2111,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeEducationTitle => '了解 Zcash';
 
   @override
+  String get homeFindingFundsTitle => '正在查找\n你的资金...';
+
+  @override
   String get homeImportingBodyMobile => '请稍候...这可能需要一些时间。请保持 Vizor 打开并运行。';
 
   @override
@@ -2524,6 +2527,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get keySwitchPublicRecoveryTitle => 'Ironwood 隐私恢复暂不可用';
+
+  @override
+  String get keySwitchScanKeys => '扫描 Keystone 以查看全部余额';
+
+  @override
+  String get keySwitchScanKeysHint =>
+      '在 Keystone 上依次点按 •••、Connect software wallet 和 Vizor。';
+
+  @override
+  String get keySwitchScanKeysMismatch =>
+      '此二维码中没有该账户的新密钥。请使用该账户的 Keystone，并更新到最新固件。';
 
   @override
   String keySwitchStepTagline(String amount, String step, String total) {

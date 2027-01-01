@@ -83,6 +83,7 @@ import '../../widgets/send_recipient_input_formatter.dart';
 import '../../widgets/send_recipient_resolver.dart';
 import '../../widgets/send_review_layout.dart' show SendReviewContactRecipient;
 import '../../widgets/spendable_wait_breakdown.dart';
+import '../keystone_send_scan_screen.dart' show keystoneSigningTimeText;
 import 'mobile_send_scan_screen.dart';
 
 enum _SendStep { recipient, amount, review }
@@ -4672,10 +4673,12 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                               ref,
                               keySwitch.movedZatoshi,
                             ),
-                      signingTime: ledgerSigningTimeText(
-                        context.l10n,
-                        coins ?? 0,
-                      ),
+                      signingTime: keySwitch != null && isKeystone
+                          ? keystoneSigningTimeText(
+                              context.l10n,
+                              keySwitch.keystoneTime,
+                            )
+                          : ledgerSigningTimeText(context.l10n, coins ?? 0),
                       feeText: feeText,
                       onMemoTap:
                           _isConfirmingSend || _pendingCancellation != null

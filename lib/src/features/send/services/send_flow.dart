@@ -2338,6 +2338,10 @@ Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
   }
 }
 
+class PublicRecoveryCancelled implements Exception {
+  const PublicRecoveryCancelled();
+}
+
 /// Only Rust knows whether this proposal needs the Ironwood tree. It retains the
 /// callback only then and invokes it only when PIR is unavailable.
 Future<void> _registerRecoveryPrompt(
@@ -2371,6 +2375,38 @@ Future<void> _registerRecoveryPrompt(
       return false;
     },
   );
+}
+
+/// What the account's Keystone signs for a reserved proposal, or null if that
+/// is a PCZT. Throws [PublicRecoveryCancelled] if the user declines to read
+/// the note tree without PIR.
+Future<Uint8List?> prepareKeystoneSignRequest(
+  WidgetRef ref, {
+  required BigInt proposalId,
+  required String sendFlowId,
+  required String accountUuid,
+  required String dbPath,
+  required String lightwalletdUrl,
+}) async {
+  var declined = false;
+  await _registerRecoveryPrompt(
+    ref,
+    proposalId: proposalId,
+    sendFlowId: sendFlowId,
+    accountUuid: accountUuid,
+    onDeclined: () => declined = true,
+  );
+  try {
+    return await rust_sync.bonsaiKeystoneSignRequest(
+      dbPath: dbPath,
+      lightwalletdUrl: lightwalletdUrl,
+      proposalId: proposalId,
+      sendFlowId: sendFlowId,
+    );
+  } catch (_) {
+    if (declined) throw const PublicRecoveryCancelled();
+    rethrow;
+  }
 }
 
 class _SendAborted implements Exception {

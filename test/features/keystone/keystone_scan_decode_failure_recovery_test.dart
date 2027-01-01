@@ -9,24 +9,42 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/features/keystone/widgets/keystone_new_keys.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_qr_scanner_card.dart';
 import 'package:zcash_wallet/src/features/onboarding/keystone/keystone_scan_qr_screen.dart';
 import 'package:zcash_wallet/src/features/send/screens/keystone_send_scan_screen.dart';
+import 'package:zcash_wallet/src/providers/account_initialization_provider.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
+import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/rust/wallet/keystone.dart';
 import 'package:zcash_wallet/src/services/qr_scanner.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
+import '../../support/test_l10n.dart';
 
 class _RustApiFake implements RustLibApi {
   int urPartCalls = 0;
   int payloadDecodeCalls = 0;
   bool completes = true;
 
+  /// The accounts in a connect code, or null for one that can't be read.
+  List<KeystoneAccountInfo>? accounts;
+
+  /// The wallet's answers to the new keys of [accounts], in order.
+  List<bool> stores = [];
+
   @override
   void crateApiKeystoneResetUrSession() {}
+
+  @override
+  Future<bool> crateApiSyncStoreKeystoneNewKeys({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+    required List<KeystoneAccountInfo> accounts,
+  }) async => stores.removeAt(0);
 
   @override
   Future<UrDecodeResult> crateApiKeystoneDecodeUrPart({
@@ -47,7 +65,7 @@ class _RustApiFake implements RustLibApi {
     required List<int> cbor,
   }) async {
     payloadDecodeCalls++;
-    throw StateError('malformed account CBOR');
+    return accounts ?? (throw StateError('malformed account CBOR'));
   }
 
   @override
@@ -100,14 +118,30 @@ AppBootstrapState _bootstrap() => AppBootstrapState(
   passwordRotationRecoveryFailed: false,
 );
 
-Widget _host(Widget child) {
+/// [child] as the only page, or pushed over [below].
+Widget _host(Widget child, {Widget? below, FakeSyncNotifier? sync}) {
   final router = GoRouter(
-    routes: [GoRoute(path: '/', builder: (_, _) => child)],
+    initialLocation: below == null ? '/' : '/scan',
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (_, _) => below ?? child,
+        routes: [GoRoute(path: 'scan', builder: (_, _) => child)],
+      ),
+      GoRoute(
+        path: '/send/keystone/scan',
+        builder: (_, state) =>
+            KeystoneSendScanScreen(args: state.extra! as KeystoneSendScanArgs),
+      ),
+    ],
   );
   return ProviderScope(
     overrides: [
       appBootstrapProvider.overrideWithValue(_bootstrap()),
-      syncProvider.overrideWith(FakeSyncNotifier.new),
+      syncProvider.overrideWith(() => sync ?? FakeSyncNotifier()),
+      quantumSafeWalletDbPathProvider.overrideWithValue(
+        () async => 'wallet.db',
+      ),
     ],
     child: AppTheme(
       data: AppThemeData.dark,
@@ -168,7 +202,8 @@ void main() {
     _rust
       ..urPartCalls = 0
       ..payloadDecodeCalls = 0
-      ..completes = true;
+      ..completes = true
+      ..accounts = null;
   });
 
   testWidgets('account scan reads the next QR after an unusable payload', (
@@ -206,6 +241,100 @@ void main() {
     await _expectRecovery(
       tester,
       'This QR code could not be decoded as a Keystone transaction signature.',
+    );
+    _drainFrameworkErrors(tester);
+  });
+
+  testWidgets('send scan says how much of a long reply it has read', (
+    tester,
+  ) async {
+    _rust.completes = false;
+    await tester.pumpWidget(_host(const KeystoneSendScanScreen()));
+    await tester.pump();
+    _drainFrameworkErrors(tester);
+    const hint = 'Hold the QR code steady in front of your camera';
+    expect(find.text(hint), findsOneWidget);
+    await _detect(tester, 'ur:type/part-1');
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Scanning... 10%'), findsOneWidget);
+    expect(find.text(hint), findsNothing);
+
+    // A reply it can't use starts over with the hint.
+    _rust.completes = true;
+    await _detect(tester, 'ur:type/malformed');
+    expect(find.text(hint), findsOneWidget);
+    _drainFrameworkErrors(tester);
+  });
+
+  testWidgets('a reply to another request can be scanned again', (
+    tester,
+  ) async {
+    final checked = <String>[];
+    await tester.pumpWidget(
+      _host(
+        KeystoneSendScanScreen(
+          args: KeystoneSendScanArgs(
+            decodePcztResponse: false,
+            check: (reply) async {
+              checked.add(String.fromCharCodes(reply));
+              if (checked.length == 1) throw StateError('another request');
+            },
+          ),
+        ),
+        below: const Text('review'),
+      ),
+    );
+    await tester.pump();
+    _drainFrameworkErrors(tester);
+
+    await _detect(tester, 'ur:type/other');
+    expect(find.text(testL10n.sendKeystoneQrMismatch), findsOneWidget);
+    await _detect(tester, 'ur:type/right');
+    await tester.pump(const Duration(seconds: 1));
+    expect(checked, ['ur:type/other', 'ur:type/right']);
+    expect(find.text('review'), findsOneWidget);
+    _drainFrameworkErrors(tester);
+  });
+
+  testWidgets("missing new keys come from the account's connect code", (
+    tester,
+  ) async {
+    final sync = FakeSyncNotifier();
+    _rust
+      ..accounts = []
+      ..stores = [false, true];
+    await tester.pumpWidget(
+      _host(
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => scanKeystoneNewKeys(context),
+            child: const Text('home'),
+          ),
+        ),
+        sync: sync,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('home'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    _drainFrameworkErrors(tester);
+    expect(find.text(testL10n.keySwitchScanKeysHint), findsOneWidget);
+
+    await _detect(tester, 'ur:type/another-account');
+    expect(find.text(testL10n.keySwitchScanKeysMismatch), findsOneWidget);
+    expect(sync.startSyncs, 0);
+    final initializations = ProviderScope.containerOf(
+      tester.element(find.byType(KeystoneSendScanScreen)),
+    ).read(accountInitializationProvider.notifier);
+    expect(initializations.state, isEmpty);
+    await _detect(tester, 'ur:type/this-account');
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('home'), findsOneWidget);
+    expect(sync.startSyncs, 1);
+    expect(
+      initializations.state['account-1']?.kind,
+      AccountInitializationKind.newKeys,
     );
     _drainFrameworkErrors(tester);
   });

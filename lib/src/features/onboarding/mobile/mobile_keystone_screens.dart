@@ -4,13 +4,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/zcash/wallet_error_code.dart';
 import 'mobile_onboarding_progress.dart';
 import 'mobile_onboarding_progress_scope.dart';
 
 import 'package:mobile_scanner/mobile_scanner.dart';
 
-import '../../../../main.dart' show log;
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/mobile/app_mobile_sheet.dart';
 import '../../../core/theme/app_theme.dart';
@@ -18,11 +16,9 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/mobile/mobile_radio_card.dart';
 import '../../../core/widgets/mobile/mobile_surface_card.dart';
-import '../../../rust/api/keystone.dart' as rust_keystone;
-import '../../../services/qr_scanner.dart'
-    show AnimatedUrScannerView, ScanResult;
-import '../../address_scan/widgets/mobile_address_scan_card.dart';
+import '../../../rust/wallet/keystone.dart' show KeystoneAccountInfo;
 import '../../about/about_content.dart' show launchAboutUrl;
+import '../../address_scan/widgets/mobile_address_scan_card.dart';
 import '../keystone/keystone_onboarding_flow.dart'
     show
         KeystoneOnboardingStep,
@@ -258,8 +254,7 @@ class _SectionHeading extends StatelessWidget {
 }
 
 /// Step 2 — Figma `Keystone Scan 1-3` / `Scan Widget` / `Scan Error`:
-/// the shared scanner card handles camera permission states and the
-/// animated-UR progress; this screen decodes the completed payload.
+/// [MobileKeystoneAccountsScanCard] reads the code.
 class MobileKeystoneScanScreen extends ConsumerStatefulWidget {
   const MobileKeystoneScanScreen({this.scannerController, super.key});
 
@@ -272,127 +267,22 @@ class MobileKeystoneScanScreen extends ConsumerStatefulWidget {
 
 class _MobileKeystoneScanScreenState
     extends ConsumerState<MobileKeystoneScanScreen> {
-  bool _decoding = false;
-  String? _error;
-  int _scanProgress = 0;
-  int _scanSessionResetToken = 0;
-
-  Future<void> _handleScanComplete(ScanResult result) async {
-    if (_decoding) return;
-    setState(() {
-      _decoding = true;
-      _error = null;
-      _scanProgress = 100;
-    });
-
-    try {
-      final accounts = await rust_keystone.decodeAccountsFromCbor(
-        cbor: result.data,
-      );
-      if (!mounted) return;
-      if (accounts.isEmpty) {
-        setState(() {
-          _decoding = false;
-          _error = context.l10n.keystoneScanNoAccounts;
-          _scanProgress = 0;
-          _scanSessionResetToken++;
-        });
-        return;
-      }
-
-      ref.read(keystoneOnboardingProvider.notifier).setAccounts(accounts);
-      if (mounted) setState(() => _decoding = false);
-      // push() resolves when select-account pops back to this still-mounted
-      // scan screen. Reset the UR session/progress on return so a second
-      // Keystone QR can be scanned — otherwise the scanner stays in its
-      // completed state and ignores new frames.
-      await context.pushOnboarding(
-        KeystoneOnboardingStep.selectAccount.routePath,
-      );
-      if (!mounted) return;
-      setState(() {
-        _scanProgress = 0;
-        _scanSessionResetToken++;
-        _error = null;
-      });
-    } catch (e, st) {
-      log('MobileKeystoneScan: account decode error: $e\n$st');
-      if (!mounted) return;
-      setState(() {
-        _decoding = false;
-        _scanProgress = 0;
-        _scanSessionResetToken++;
-        _error = context.l10n.keystoneScanDecodeFailed;
-      });
-    }
-  }
-
-  void _handleScanProgress(int progress) {
-    final clamped = progress.clamp(0, 100);
-    if (!mounted || _scanProgress == clamped) return;
-    setState(() {
-      _scanProgress = clamped;
-      if (clamped > 0) _error = null;
-    });
-  }
-
-  void _handleDecodeError(Object error) {
-    if (!mounted || _decoding) return;
-    final message = isUnexpectedUrTypeError(error)
-        ? context.l10n.keystoneScanOpenAccountQr
-        : context.l10n.commonKeepQrSteady;
-    if (_error == message) return;
-    setState(() => _error = message);
-  }
-
-  String? get _scanCaptionOverride {
-    if (_decoding) return context.l10n.keystoneScanReadingAccounts;
-    if (_error != null) return _error;
-    if (_scanProgress > 0 && _scanProgress < 100) {
-      return context.l10n.keystoneScanProgress(_scanProgress);
-    }
-    return null;
-  }
-
-  double _scanModalHeight(BuildContext context) {
-    return MobileAddressScanCardContent.modalCameraHeight(context);
-  }
-
-  Widget _buildScanCard(double cameraHeight) {
-    return MobileQrScanCard(
-      key: const ValueKey('mobile_keystone_scan_card'),
-      controller: widget.scannerController,
-      cameraHeight: cameraHeight,
-      caption: context.l10n.keystoneScanCaption,
-      permissionTitle: context.l10n.commonScanQrCode,
-      error: _scanCaptionOverride,
-      unavailableDescription: context.l10n.keystoneScanCameraRequired,
-      onClose: () => Navigator.of(context).maybePop(),
-      permissionBuilder:
-          (context, status, unavailableDescription, onRetry, onClose) =>
-              MobileKeystoneScanPermissionCard(
-                status: status,
-                unavailableDescription: unavailableDescription,
-                onRetry: onRetry,
-                cameraHeight: cameraHeight,
-              ),
-      cameraViewBuilder: (context, controller) => AnimatedUrScannerView(
-        key: const ValueKey('mobile_keystone_scan_camera'),
-        controller: controller,
-        expectedUrType: 'zcash-accounts',
-        scanSessionResetToken: _scanSessionResetToken,
-        errorBuilder: (context, error) => const SizedBox.shrink(),
-        onProgress: _handleScanProgress,
-        onDecodeError: _handleDecodeError,
-        onComplete: (result) => unawaited(_handleScanComplete(result)),
-      ),
+  Future<String?> _selectAccount(List<KeystoneAccountInfo> accounts) async {
+    ref.read(keystoneOnboardingProvider.notifier).setAccounts(accounts);
+    // push() resolves when select-account pops back to this still-mounted
+    // scan screen, where a second Keystone QR can be scanned.
+    await context.pushOnboarding(
+      KeystoneOnboardingStep.selectAccount.routePath,
     );
+    return null;
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final cameraHeight = _scanModalHeight(context);
+    final cameraHeight = MobileAddressScanCardContent.modalCameraHeight(
+      context,
+    );
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -415,7 +305,14 @@ class _MobileKeystoneScanScreenState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Spacer(),
-              MobileModalCard(child: _buildScanCard(cameraHeight)),
+              MobileModalCard(
+                child: MobileKeystoneAccountsScanCard(
+                  cameraHeight: cameraHeight,
+                  controller: widget.scannerController,
+                  onClose: () => Navigator.of(context).maybePop(),
+                  onAccounts: _selectAccount,
+                ),
+              ),
             ],
           ),
         ),
@@ -546,6 +443,7 @@ class MobileKeystoneBirthdayScreen extends ConsumerWidget {
       seedFingerprint: account.seedFingerprint.toList(),
       zip32Index: account.index,
       birthdayHeight: height,
+      newKeys: account.newKeys,
     );
     context.pushOnboarding(
       '/onboarding/customise-account',

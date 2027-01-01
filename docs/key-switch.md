@@ -17,7 +17,7 @@ This is a draft. NU9 runs on test networks only, and its formats still change.
    upgraded". See [One switch at a time](#one-switch-at-a-time).
 2. **A switch** has the screens of the other one-step moves: an
    introduction, a review with the fee, one button, and a page that says it was
-   sent.
+   sent. A Keystone account scans in between, see below.
 3. **Activity** shows one row for it, and the balance drops by the fee.
 4. **Receive** shows a new address after the first switch, or once nothing is
    left at the old ones. The old address keeps working.
@@ -68,6 +68,13 @@ Where the new viewing key comes from:
   is how a second device finds funds that the first one switched. That step
   does not run with Private queries on, and the wallet then learns the key at
   its own first key switch.
+- **A Keystone account** gets it from the code that connects the device. An
+  account that was connected with older firmware gets it from the reply to its
+  first key switch. If neither happened and nothing is left at old addresses,
+  Home shows "Scan Keystone to see full balance", which reads the connect code
+  again. Until then the balance leaves out what the new addresses hold. After
+  it, Home says that it is finding the funds until the blocks since NU9 are
+  scanned.
 
 Blocks before NU9 are not tried with the new key, so scanning them costs what
 it did before.
@@ -103,24 +110,50 @@ at one-time addresses, one for each address. The total that leaves the Orchard
 pool is public. A payment takes up to 15 notes, which stays under the 320,000
 bytes that nodes relay. The largest seen on the test network was 257,018 bytes.
 
-## Hardware wallets
+## A Keystone account
 
-A hardware wallet can't approve any of these yet. The Vault signer doesn't know
-NU9 at all, so it refuses every transaction from then on.
+Every transaction takes one request and one scanned reply, a key switch that
+pays someone included. So an account with funds in Orchard and in Ironwood
+approves two key switches, or one and a payment. The request has the notes to
+spend and what each output is: an address with its text, the account's own
+change, or padding. The device fills in its new keys, builds the transaction,
+shows what is sent, what moves to the new keys and the fee, and makes the proof
+that approves it. This takes about three and a half minutes with the scan, which
+the reviews of Send and of a migration say. A payment from new keys only needs
+a signature and takes seconds.
+
+- **The reply has the new keys.** The phone rebuilds the transaction with them
+  and checks the proof before it trusts them. A swapped key changes the
+  transaction, so its proof fails.
+- **A phone that has the new keys** also sends the transaction's hash, and the
+  device refuses before the long proof if it built another one.
+- **A reply that doesn't match** changes nothing. The camera stays open and the
+  user can scan again. Closing the dialog frees the notes and returns to the
+  review.
+- **The transaction and the new keys are stored together**, before anything is
+  sent. If the wallet first has to scan the blocks that arrived meanwhile, it
+  keeps the finished transaction and tries again. Sync sends it again if no
+  server took it, so an unclear answer cannot lose it.
+
+A Ledger or a Vizor Vault can't approve any of these yet. The Vault signer doesn't
+know NU9 at all, so it refuses every transaction from then on.
 
 ## Where the code is
 
 | Part | Place |
 | --- | --- |
-| Choosing notes, and building, proving and storing key switches and payments | The wallet library's `pq_shielded` module |
+| Choosing notes, building, proving and storing key switches and payments, and the Keystone request | The wallet library's `pq_shielded` module |
 | Reserving, broadcasting and sending them again | `key_switch` in `rust/src/wallet/sync` |
 | Merkle paths in the rehashed note trees | The wallet library's `recovery` module, updated from the server |
 | Banner, screens and progress | `PoolCrossing.orchardToNewKeys` and `PoolCrossing.ironwoodToNewKeys` in `lib/src/features/migration`, with the words for each in `PoolCrossingFunds` |
+| Keystone dialogs | `keystone_approval_dialog.dart` and `keystone_new_keys.dart` |
 
 ## Testing
 
-Enter 4793853 as the wallet birthday height, or the sync starts far before the
-network's own blocks.
+The device needs the test build of its firmware, whose connect screen has a
+Testnet switch. Without it a Keystone shows a Mainnet viewing key, which a
+Testnet wallet refuses. Enter 4793853 as the wallet birthday height, or the sync
+starts far before the network's own blocks.
 
 ### How Vizor recovers spend paths
 

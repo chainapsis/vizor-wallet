@@ -12,16 +12,25 @@ class KeystoneAccountInfo {
   final int index;
   final Uint8List seedFingerprint;
 
+  /// What the wallet needs for the account's key switches and later payments, see
+  /// `docs/key-switch.md`. `None` from older firmware.
+  final Uint8List? newKeys;
+
   const KeystoneAccountInfo({
     required this.name,
     required this.ufvk,
     required this.index,
     required this.seedFingerprint,
+    this.newKeys,
   });
 
   @override
   int get hashCode =>
-      name.hashCode ^ ufvk.hashCode ^ index.hashCode ^ seedFingerprint.hashCode;
+      name.hashCode ^
+      ufvk.hashCode ^
+      index.hashCode ^
+      seedFingerprint.hashCode ^
+      newKeys.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -31,7 +40,8 @@ class KeystoneAccountInfo {
           name == other.name &&
           ufvk == other.ufvk &&
           index == other.index &&
-          seedFingerprint == other.seedFingerprint;
+          seedFingerprint == other.seedFingerprint &&
+          newKeys == other.newKeys;
 }
 
 class UrDecodeResult {

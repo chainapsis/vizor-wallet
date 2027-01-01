@@ -8,6 +8,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/features/keystone/widgets/keystone_new_keys.dart';
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
@@ -25,11 +26,13 @@ const _software = 'software';
 const _other = 'other';
 const _vault = 'vault';
 const _ledger = 'ledger';
+const _keystone = 'keystone';
 
 void main() {
   late _Service service;
   late FakeSyncNotifier sync;
   late ProviderContainer container;
+  var keysMissing = false;
 
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
@@ -54,6 +57,7 @@ void main() {
         accountProvider.overrideWith(_Accounts.new),
         syncProvider.overrideWith(() => sync = FakeSyncNotifier(state)),
         poolMigrationServiceProvider.overrideWithValue(service),
+        keystoneNewKeysLookupProvider.overrideWith((_, _) async => keysMissing),
         poolPauseProvider.overrideWith2(
           (crossing) => PoolPauseNotifier(
             crossing,
@@ -379,6 +383,33 @@ void main() {
     });
   });
 
+  test('scans a Keystone for its new keys once there are any', () async {
+    await launch(_state(account: _keystone), account: _keystone);
+    keysMissing = true;
+    bool missing() => container.read(keystoneNewKeysMissingProvider);
+    container.listen(keystoneNewKeysMissingProvider, (_, _) {});
+    await settle();
+    expect(missing(), isFalse);
+
+    sync.emit(
+      _state(
+        account: _keystone,
+        oldKeys: rust_sync.OldKeysBalance(
+          spendable: BigInt.zero,
+          pending: BigInt.zero,
+          switched: false,
+        ),
+      ),
+    );
+    await settle();
+    expect(missing(), isTrue);
+
+    keysMissing = false;
+    container.invalidate(keystoneNewKeysLookupProvider(_keystone));
+    await settle();
+    expect(missing(), isFalse);
+  });
+
   test('knows which signers can make each move', () {
     Set<HardwareSignerKind?> movers(PoolCrossing crossing, SyncState sync) => {
       for (final signer in [null, ...HardwareSignerKind.values])
@@ -401,8 +432,8 @@ void main() {
       vault,
     });
     expect(movers(PoolCrossing.saplingToIronwood, _state()), {null, vault});
-    expect(movers(PoolCrossing.orchardToNewKeys, nu9), {null});
-    expect(movers(PoolCrossing.ironwoodToNewKeys, nu9), {null});
+    expect(movers(PoolCrossing.orchardToNewKeys, nu9), {null, keystone});
+    expect(movers(PoolCrossing.ironwoodToNewKeys, nu9), {null, keystone});
   });
 
   test('moves the Orchard and the Ironwood funds of old keys apart', () {
@@ -660,6 +691,13 @@ AppBootstrapState _bootstrap(String account) => AppBootstrapState(
         order: 2,
         isHardware: true,
         hardwareSignerKind: HardwareSignerKind.ledger,
+      ),
+      AccountInfo(
+        uuid: _keystone,
+        name: 'Keystone',
+        order: 3,
+        isHardware: true,
+        hardwareSignerKind: HardwareSignerKind.keystone,
       ),
     ],
     activeAccountUuid: account,

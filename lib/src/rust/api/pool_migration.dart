@@ -5,6 +5,7 @@
 
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'sync.dart';
 
 int noteRecoveryGeneration() =>
     RustLib.instance.api.crateApiPoolMigrationNoteRecoveryGeneration();
@@ -125,12 +126,16 @@ class PoolMigrationBatch {
   /// Only Orchard spends require these paths.
   final bool needsNoteRecovery;
 
+  /// How long a Keystone account takes to approve it, or `None` if no Keystone can.
+  final ApiKeystoneSigningTime? keystoneSigningTime;
+
   const PoolMigrationBatch({
     required this.inputZatoshi,
     required this.feeZatoshi,
     required this.noteCount,
     required this.publicZatoshi,
     required this.needsNoteRecovery,
+    this.keystoneSigningTime,
   });
 
   @override
@@ -139,7 +144,8 @@ class PoolMigrationBatch {
       feeZatoshi.hashCode ^
       noteCount.hashCode ^
       publicZatoshi.hashCode ^
-      needsNoteRecovery.hashCode;
+      needsNoteRecovery.hashCode ^
+      keystoneSigningTime.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -150,7 +156,8 @@ class PoolMigrationBatch {
           feeZatoshi == other.feeZatoshi &&
           noteCount == other.noteCount &&
           publicZatoshi == other.publicZatoshi &&
-          needsNoteRecovery == other.needsNoteRecovery;
+          needsNoteRecovery == other.needsNoteRecovery &&
+          keystoneSigningTime == other.keystoneSigningTime;
 }
 
 class PoolMigrationBatchProposal {

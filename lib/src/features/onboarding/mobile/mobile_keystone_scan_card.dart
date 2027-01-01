@@ -1,15 +1,154 @@
-import 'package:flutter/widgets.dart';
+import 'dart:async';
 
+import 'package:flutter/widgets.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+
+import '../../../../main.dart' show log;
 import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
+import '../../../core/zcash/wallet_error_code.dart';
+import '../../../rust/api/keystone.dart' as rust_keystone;
+import '../../../rust/wallet/keystone.dart' show KeystoneAccountInfo;
+import '../../../services/qr_scanner.dart'
+    show AnimatedUrScannerView, ScanResult;
 import '../../address_scan/widgets/address_qr_scan_modal.dart'
     show AddressQrCameraStatus;
 import '../../address_scan/widgets/mobile_address_scan_card.dart';
 
 const _keystoneScannerCardHeight = 464.0;
 const _keystoneScannerFooterHeight = 68.0;
+
+/// The camera card that reads the connect code a Keystone shows for its
+/// accounts.
+class MobileKeystoneAccountsScanCard extends StatefulWidget {
+  const MobileKeystoneAccountsScanCard({
+    required this.onAccounts,
+    required this.onClose,
+    this.caption,
+    this.cameraHeight,
+    this.controller,
+    super.key,
+  });
+
+  /// Takes the accounts in the code, and returns why it can't use them, or
+  /// null. The card scans again once it completes.
+  final Future<String?> Function(List<KeystoneAccountInfo> accounts) onAccounts;
+  final VoidCallback onClose;
+  final String? caption;
+
+  /// The default leaves room for the status bar, so a caller that has already
+  /// consumed the safe area passes its own.
+  final double? cameraHeight;
+  final MobileScannerController? controller;
+
+  @override
+  State<MobileKeystoneAccountsScanCard> createState() =>
+      _MobileKeystoneAccountsScanCardState();
+}
+
+class _MobileKeystoneAccountsScanCardState
+    extends State<MobileKeystoneAccountsScanCard> {
+  bool _decoding = false;
+  String? _error;
+  int _scanProgress = 0;
+  int _scanSessionResetToken = 0;
+
+  Future<void> _handleScanComplete(ScanResult result) async {
+    if (_decoding) return;
+    setState(() {
+      _decoding = true;
+      _error = null;
+      _scanProgress = 100;
+    });
+
+    String? error;
+    try {
+      final accounts = await rust_keystone.decodeAccountsFromCbor(
+        cbor: result.data,
+      );
+      if (!mounted) return;
+      error = accounts.isEmpty
+          ? context.l10n.keystoneScanNoAccounts
+          : await widget.onAccounts(accounts);
+    } catch (e, st) {
+      log('MobileKeystoneScan: account decode error: $e\n$st');
+      if (!mounted) return;
+      error = context.l10n.keystoneScanDecodeFailed;
+    }
+    if (!mounted) return;
+    setState(() {
+      _decoding = false;
+      _error = error;
+      _scanProgress = 0;
+      _scanSessionResetToken++;
+    });
+  }
+
+  void _handleScanProgress(int progress) {
+    final clamped = progress.clamp(0, 100);
+    if (!mounted || _scanProgress == clamped) return;
+    setState(() {
+      _scanProgress = clamped;
+      if (clamped > 0) _error = null;
+    });
+  }
+
+  void _handleDecodeError(Object error) {
+    if (!mounted || _decoding) return;
+    final message = isUnexpectedUrTypeError(error)
+        ? context.l10n.keystoneScanOpenAccountQr
+        : context.l10n.commonKeepQrSteady;
+    if (_error == message) return;
+    setState(() => _error = message);
+  }
+
+  String? get _captionOverride {
+    if (_decoding) return context.l10n.keystoneScanReadingAccounts;
+    if (_error != null) return _error;
+    if (_scanProgress > 0 && _scanProgress < 100) {
+      return context.l10n.keystoneScanProgress(_scanProgress);
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cameraHeight =
+        widget.cameraHeight ??
+        MobileAddressScanCardContent.modalCameraHeight(context);
+    return MobileQrScanCard(
+      key: const ValueKey('mobile_keystone_scan_card'),
+      controller: widget.controller,
+      cameraHeight: cameraHeight,
+      caption: widget.caption ?? context.l10n.keystoneScanCaption,
+      captionBelowViewfinder: widget.caption != null,
+      permissionTitle: context.l10n.commonScanQrCode,
+      error: _captionOverride,
+      unavailableDescription: context.l10n.keystoneScanCameraRequired,
+      onClose: widget.onClose,
+      permissionBuilder:
+          (context, status, unavailableDescription, onRetry, onClose) =>
+              MobileKeystoneScanPermissionCard(
+                status: status,
+                unavailableDescription: unavailableDescription,
+                onRetry: onRetry,
+                cameraHeight: cameraHeight,
+              ),
+      cameraViewBuilder: (context, controller) => AnimatedUrScannerView(
+        key: const ValueKey('mobile_keystone_scan_camera'),
+        controller: controller,
+        expectedUrType: 'zcash-accounts',
+        scanSessionResetToken: _scanSessionResetToken,
+        errorBuilder: (context, error) => const SizedBox.shrink(),
+        onProgress: _handleScanProgress,
+        onDecodeError: _handleDecodeError,
+        onComplete: (result) => unawaited(_handleScanComplete(result)),
+      ),
+    );
+  }
+}
 
 class MobileKeystoneScanCardContent extends StatelessWidget {
   const MobileKeystoneScanCardContent({

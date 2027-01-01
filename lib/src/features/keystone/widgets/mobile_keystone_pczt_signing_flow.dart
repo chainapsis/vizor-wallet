@@ -106,6 +106,17 @@ const _mobileKeystoneScanProgressHold = Duration(milliseconds: 360);
 const _mobileKeystoneLightText = Color(0xFFFFFFFF);
 const _mobileKeystoneOrange = Color(0xFFF98F0E);
 
+/// Thrown by a [MobileKeystonePcztDecoder] for a reply to another request. The
+/// user can scan again.
+class KeystoneReplyMismatch implements Exception {
+  const KeystoneReplyMismatch(this.cause);
+
+  final Object cause;
+
+  @override
+  String toString() => 'KeystoneReplyMismatch: $cause'; // l10n-ignore: goes to the log
+}
+
 /// Shared mobile Keystone PCZT round trip.
 ///
 /// Callers own domain-specific PCZT creation and broadcast; this widget owns the
@@ -352,7 +363,9 @@ class _MobileKeystonePcztSigningFlowState
         _scanSessionResetToken++;
         _scanProgressStarted = false;
         _scanProgress = 0;
-        _scanHint = context.l10n.commonThisQRCodeCouldNotBe;
+        _scanHint = e is KeystoneReplyMismatch
+            ? context.l10n.commonThisQRCodeDoesNotMatch
+            : context.l10n.commonThisQRCodeCouldNotBe;
       });
       return;
     }

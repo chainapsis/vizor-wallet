@@ -11,8 +11,11 @@ import '../../../providers/account_provider.dart';
 import '../../../providers/block_spacing_provider.dart';
 import '../../../providers/signer_capabilities.dart';
 import '../../../providers/sync_provider.dart';
+import '../../send/screens/keystone_send_scan_screen.dart'
+    show keystoneSigningTimeText;
 import '../../send/services/sapling_params.dart';
 import '../../send/services/send_flow.dart';
+import '../../send/widgets/keystone_approval_dialog.dart';
 import '../../send/widgets/vault_sign_dialog.dart';
 import '../models/ironwood_migration_presentation.dart';
 import '../models/pool_crossing.dart';
@@ -79,6 +82,7 @@ class PoolMigrationReview {
     required this.amount,
     required this.fee,
     required this.completion,
+    required this.signingTime,
     required this.tradeoffTitle,
     required this.tradeoff,
     required this.privateWay,
@@ -92,6 +96,9 @@ class PoolMigrationReview {
   final String amount;
   final String fee;
   final String completion;
+
+  /// How long approving it takes, or null when that takes no while.
+  final String? signingTime;
 
   /// What the move makes public, or null when it is no amount. A crossing with
   /// a private way puts a title over it.
@@ -123,7 +130,8 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   Future<bool> confirmSaplingParamsDownload();
 
   /// Has the account's device sign [args]. Returns the [KeystoneBroadcastArgs]
-  /// or [LedgerBroadcastArgs] to send, or null when the user cancelled.
+  /// or [LedgerBroadcastArgs] to send, or null when the user cancelled. A key
+  /// switch goes through [approveWithKeystone] instead.
   Future<Object?> signOnDevice(HardwareSignerKind signer, SendReviewArgs args);
 
   /// Called once, when the run stops while the screen is still open, unless
@@ -174,6 +182,12 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       syncProvider.select((sync) => sync.value?.chainTipHeight ?? 0),
     );
     final total = plan?.batches.length ?? 0;
+    final signingTime = plan?.batches.firstOrNull?.keystoneSigningTime;
+    final signer = ref.watch(
+      accountProvider.select(
+        (accounts) => accounts.value?.activeAccount?.hardwareSignerKind,
+      ),
+    );
     final action = stuck || empty
         ? PoolMigrationAction.leave
         : unreadable
@@ -209,6 +223,9 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         l10n,
         ref.watch(blockSpacingProvider).fromTip(tip),
       ),
+      signingTime: signingTime == null || signer != HardwareSignerKind.keystone
+          ? null
+          : keystoneSigningTimeText(l10n, signingTime, approvals: total),
       tradeoffTitle: hasPrivateWay
           ? l10n.migrationImmediateTradeoffTitle
           : null,
@@ -356,9 +373,20 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           return;
         }
       } else if (signer != null) {
-        deviceResult = await signOnDevice(signer, args);
-        if (!mounted) return;
-        if (deviceResult == null) {
+        final switchesKeys = crossing.switchesKeys;
+        try {
+          deviceResult = switchesKeys
+              ? await approveWithKeystone(ref, args)
+              : await signOnDevice(signer, args);
+        } catch (error) {
+          log('PoolMigration: the device could not be asked: $error');
+          await release();
+          _end(PoolMigrationPhase.failed, poolMigrationErrorText(l10n, error));
+          return;
+        }
+        // The signer of another move releases the notes when it closes.
+        if (!mounted && !switchesKeys) return;
+        if (deviceResult == null || !mounted) {
           final released = await release();
           _end(
             released && current()
@@ -368,15 +396,26 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           return;
         }
       }
-      final outcome = await broadcast(
-        ref: ref,
-        l10n: l10n,
-        args: signed ?? args,
-        keystone: deviceResult is KeystoneBroadcastArgs ? deviceResult : null,
-        ledger: deviceResult is LedgerBroadcastArgs ? deviceResult : null,
-        confirmSaplingParamsDownload: confirmSaplingParamsDownload,
-        shouldAbort: () async => !current(),
-      );
+      var keystone = deviceResult is KeystoneBroadcastArgs
+          ? deviceResult
+          : null;
+      SendBroadcastOutcome outcome;
+      for (var attempts = 5; ; attempts--) {
+        outcome = await broadcast(
+          ref: ref,
+          l10n: l10n,
+          args: signed ?? args,
+          keystone: keystone,
+          ledger: deviceResult is LedgerBroadcastArgs ? deviceResult : null,
+          confirmSaplingParamsDownload: confirmSaplingParamsDownload,
+          shouldAbort: () async => !current(),
+        );
+        if (!outcome.canRetryBroadcast || attempts == 1) break;
+        // What the Keystone took minutes to approve is finished, but the wallet
+        // has to scan the newest blocks before it can save and send it.
+        sync.startSync();
+        keystone = keystone?.forRecoveryRetry();
+      }
       if (!outcome.proposalConsumed) await release();
       if (!mounted) return;
       switch (outcome.phase) {

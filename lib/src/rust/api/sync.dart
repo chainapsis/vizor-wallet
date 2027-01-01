@@ -4,12 +4,13 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import '../wallet/keystone.dart';
 import 'keystone.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `active_sync_account`, `api_broadcast_notices`, `api_proposal_result`, `api_send_max_result`, `api_transaction_info`, `catch`, `enhance_pir_enabled`, `fetch_block_time`, `migration_status_from_balance`, `near_swap_privacy_enabled`, `parse_network_and_migrate`, `payment_link_batch_pairs`, `require_bonsai_funding`, `run_full_sync_internal`, `to_wallet_action_sigs`, `to_wallet_migration_schedule`, `to_wallet_signed_messages`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `MempoolObserverState`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Set the desired sync mode. 0=none, 1=foreground, 2=background.
 /// The running sync loop checks this each batch and exits if mismatched.
@@ -1674,6 +1675,10 @@ Future<void> bonsaiKeystoneProvision({
 /// when the proposal is an ordinary one, as every proposal is without `bonsai-hardware`.
 /// With `signed_pczt`, the payload Keystone signed first, returns instead the second
 /// payload of a payment to a TEX address, or `None` for any other payment.
+///
+/// A key switch or a payment from new keys returns its own payload, built on the newest block
+/// of `lightwalletd_url`.
+///
 /// Checks the selected server's branch and expiry window before releasing the QR payload.
 Future<Uint8List?> bonsaiKeystoneSignRequest({
   required String dbPath,
@@ -1687,6 +1692,45 @@ Future<Uint8List?> bonsaiKeystoneSignRequest({
   proposalId: proposalId,
   sendFlowId: sendFlowId,
   signedPczt: signedPczt,
+);
+
+/// Whether the wallet lacks the new keys of a Keystone account, and so can't see what the
+/// account holds at its new addresses.
+Future<bool> keystoneNewKeysMissing({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+}) => RustLib.instance.api.crateApiSyncKeystoneNewKeysMissing(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+);
+
+/// Stores the account's new keys from the `accounts` in its Keystone's connect code. Returns
+/// false if the code has none for this account.
+Future<bool> storeKeystoneNewKeys({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required List<KeystoneAccountInfo> accounts,
+}) => RustLib.instance.api.crateApiSyncStoreKeystoneNewKeys(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  accounts: accounts,
+);
+
+/// Checks a Keystone's scanned `reply` to the payload of a key switch or a payment from new
+/// keys, and keeps it for [`bonsai_keystone_finish`]. After an error the same payload can be
+/// answered again. Other replies are only checked at the end.
+Future<void> bonsaiKeystoneCheckReply({
+  required BigInt proposalId,
+  required String sendFlowId,
+  required List<int> reply,
+}) => RustLib.instance.api.crateApiSyncBonsaiKeystoneCheckReply(
+  proposalId: proposalId,
+  sendFlowId: sendFlowId,
+  reply: reply,
 );
 
 /// The key switch that a payment which isn't reserved yet makes along the way, if any.
@@ -1713,9 +1757,9 @@ Future<BigInt?> paymentMovedToNewKeys({
   sendFlowId: sendFlowId,
 );
 
-/// How long the Keystone takes to sign a reviewed Quantum-Safe proposal and Vizor to scan
-/// its reply, or `None` when the proposal is an ordinary one or not a Keystone account's,
-/// as every proposal is without `bonsai-hardware`.
+/// How long the Keystone takes to approve a reviewed key switch or Quantum-Safe proposal and
+/// Vizor to scan its reply, or `None` for any other proposal, or one that is not a Keystone
+/// account's.
 Future<ApiKeystoneSigningTime?> bonsaiKeystoneSigningTime({
   required String dbPath,
   required BigInt proposalId,
@@ -1729,6 +1773,9 @@ Future<ApiKeystoneSigningTime?> bonsaiKeystoneSigningTime({
 /// Stores and broadcasts a Quantum-Safe payment from the PCZT Keystone signed for
 /// [`bonsai_keystone_sign_request`]. A payment to a TEX address also needs
 /// `payment_pczt`, the PCZT Keystone signed second.
+///
+/// The reply to the payload of a key switch or a payment from new keys goes in
+/// `signed_pczt`.
 Future<ExecuteProposalResult> bonsaiKeystoneFinish({
   required String dbPath,
   required String lightwalletdUrl,
@@ -1944,9 +1991,9 @@ class ApiGiftCardCheckProgress {
           complete == other.complete;
 }
 
-/// How long a Keystone takes over a reviewed Quantum-Safe payment.
+/// How long a Keystone takes over a reviewed Quantum-Safe payment or key switch.
 class ApiKeystoneSigningTime {
-  /// The coins the payment spends.
+  /// The coins a Quantum-Safe payment spends.
   final int coins;
 
   /// About how many seconds the Keystone takes to sign them.
@@ -2036,17 +2083,24 @@ class ApiPaymentKeySwitch {
   /// What the payment leaves, which moves to the account's new keys.
   final BigInt movedZatoshi;
 
-  const ApiPaymentKeySwitch({required this.movedZatoshi});
+  /// How long it takes if a Keystone approves it.
+  final ApiKeystoneSigningTime keystoneTime;
+
+  const ApiPaymentKeySwitch({
+    required this.movedZatoshi,
+    required this.keystoneTime,
+  });
 
   @override
-  int get hashCode => movedZatoshi.hashCode;
+  int get hashCode => movedZatoshi.hashCode ^ keystoneTime.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is ApiPaymentKeySwitch &&
           runtimeType == other.runtimeType &&
-          movedZatoshi == other.movedZatoshi;
+          movedZatoshi == other.movedZatoshi &&
+          keystoneTime == other.keystoneTime;
 }
 
 /// How far a hardware wallet's limit on coins per Quantum-Safe payment falls

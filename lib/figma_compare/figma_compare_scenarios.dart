@@ -4803,6 +4803,12 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     mobile: true,
   ),
   FigmaCompareScenario(
+    id: 'key-switch-review-keystone',
+    description: 'Key switch on a Keystone, with its signing time',
+    builder: buildKeystoneKeySwitchReviewUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
     id: 'key-switch-sent',
     description: 'Key switch submitted; desktop returns Home instead',
     builder: buildKeySwitchSentUseCase,

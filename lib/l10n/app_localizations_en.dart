@@ -2196,6 +2196,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeEducationTitle => 'Learn about Zcash';
 
   @override
+  String get homeFindingFundsTitle => 'We\'re finding\nyour funds...';
+
+  @override
   String get homeImportingBodyMobile =>
       'Hang tight ... It might take some time. Keep Vizor open & running.';
 
@@ -2654,6 +2657,17 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get keySwitchPublicRecoveryTitle =>
       'Private Ironwood recovery is unavailable';
+
+  @override
+  String get keySwitchScanKeys => 'Scan Keystone to see full balance';
+
+  @override
+  String get keySwitchScanKeysHint =>
+      'On your Keystone, tap •••, then Connect software wallet and Vizor.';
+
+  @override
+  String get keySwitchScanKeysMismatch =>
+      'This code has no new keys for this account. Use this account\'s Keystone with its latest firmware.';
 
   @override
   String keySwitchStepTagline(String amount, String step, String total) {

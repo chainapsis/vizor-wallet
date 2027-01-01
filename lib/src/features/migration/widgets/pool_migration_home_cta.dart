@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/l10n/l10n.dart';
+import '../../keystone/widgets/keystone_new_keys.dart';
 import '../models/pool_crossing.dart';
 import '../providers/pool_migration_provider.dart';
 import 'pool_migration_text.dart';
@@ -14,6 +15,7 @@ class PoolMigrationHomeCta {
     this.warns = false,
     this.blocksNu9Preparation = true,
     this.route,
+    this.action,
   });
 
   final PoolCrossing crossing;
@@ -26,9 +28,19 @@ class PoolMigrationHomeCta {
   /// coexist with preparation. A refused or paused migration keeps priority.
   final bool blocksNu9Preparation;
 
-  /// Where the move starts. Null when this account cannot move the funds, or not
-  /// yet.
+  /// Where the move starts.
   final String? route;
+
+  /// What has to come before a move, in place of [route].
+  final void Function(BuildContext context)? action;
+
+  /// Null when this account cannot move the funds, or not yet.
+  VoidCallback? onTap(BuildContext context, void Function(String route) open) =>
+      switch ((action, route)) {
+        (final action?, _) => () => action(context),
+        (_, final route?) => () => open(route),
+        _ => null,
+      };
 
   Key get key => ValueKey('pool_migration_banner_${crossing.id}');
 
@@ -84,5 +96,18 @@ List<PoolMigrationHomeCta> watchPoolMigrationHomeCtas(
           );
   }
 
-  return [for (final crossing in PoolCrossing.introduced) ?watch(crossing)];
+  final moves = [
+    for (final crossing in PoolCrossing.introduced) ?watch(crossing),
+  ];
+  // Either key switch gets the new keys from the Keystone along the way.
+  final switches = moves.any((move) => move.crossing.switchesKeys);
+  return [
+    ...moves,
+    if (!switches && ref.watch(keystoneNewKeysMissingProvider))
+      PoolMigrationHomeCta(
+        crossing: PoolCrossing.ironwoodToNewKeys,
+        label: l10n.keySwitchScanKeys,
+        action: scanKeystoneNewKeys,
+      ),
+  ];
 }
