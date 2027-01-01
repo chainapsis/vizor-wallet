@@ -55,8 +55,10 @@ xcodebuild \
 # to apps that ask for it.
 plutil -replace NSCameraUseContinuityCameraDeviceType -bool YES "$APP/Contents/Info.plist"
 
-pkill -f "$APP/Contents/MacOS/Vizor" || true
-sleep 1
+if lsof -t "$APP/Contents/MacOS/Vizor" >/dev/null; then
+  echo "Quit this test build before opening a new voting session." >&2
+  exit 1
+fi
 if [ -n "${SSH_CONNECTION:-}" ]; then
   # Over SSH, `open` starts the app outside the desktop session. Terminal
   # runs the open inside it instead.
@@ -65,6 +67,15 @@ if [ -n "${SSH_CONNECTION:-}" ]; then
   chmod +x "$launcher"
   open -a Terminal "$launcher"
 else
-  open -F -n "$APP"
+  if [[ -n ${VIZOR_LEDGER_SPECULOS_UFVK_API_URL:-} && -n ${VIZOR_LEDGER_SPECULOS_SIGNING_API_URL:-} ]]; then
+    local_env=(--env "VIZOR_LEDGER_SPECULOS_UFVK_API_URL=$VIZOR_LEDGER_SPECULOS_UFVK_API_URL")
+    if [[ -n ${VIZOR_NU9_SIMULATOR_DIR:-} ]]; then
+      local_env+=(--env "VIZOR_NU9_SIMULATOR_DIR=$VIZOR_NU9_SIMULATOR_DIR")
+    fi
+    open -F -n "${local_env[@]}" \
+      --env "VIZOR_LEDGER_SPECULOS_SIGNING_API_URL=$VIZOR_LEDGER_SPECULOS_SIGNING_API_URL" "$APP"
+  else
+    open -F -n "$APP"
+  fi
 fi
 echo "Opened $APP ($BUNDLE_ID)"

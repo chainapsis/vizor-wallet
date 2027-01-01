@@ -153,7 +153,7 @@ String secureStoreServiceForNetwork(String networkName) {
   final network = normalizeZcashNetworkName(networkName);
   // The macOS signer reads the same names in `rust/src/wallet/secret_store.rs`.
   if (kZcashNu9Devnet && network == 'test') {
-    if (kNu9Voting) return 'com.keplr.vizor.nu9.voting.secure_store';
+    if (kNu9Voting) return 'com.keplr.vizor.nu9.receivers.secure_store';
     return 'com.keplr.vizor.nu9.secure_store';
   }
   return network == 'main'

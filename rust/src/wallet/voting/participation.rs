@@ -386,11 +386,7 @@ pub fn evaluate(
         .zip(&used)
         .filter_map(|(n, used)| (*used == Some(false)).then_some(n))
         .collect();
-    let policy = match max_real_notes {
-        None => zcash_voting::recoverable_bundle_policy_v1(),
-        Some(n) => zcash_voting::BundlePolicy::from_optional_max_real_notes_per_bundle(Some(n))
-            .map_err(|_| INVALID)?,
-    };
+    let policy = super::delegation_policy(max_real_notes).map_err(|_| INVALID)?;
     let eligible = if remaining.is_empty() {
         false
     } else {

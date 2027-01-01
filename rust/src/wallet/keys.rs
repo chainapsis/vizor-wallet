@@ -936,6 +936,32 @@ fn import_external_account(
 
     let new_keys = new_keys.map(|shared| key_switch::connected_keys(network, &ufvk, shared));
     let new_keys = new_keys.transpose()?.flatten();
+    // Simulator pairing supplies the original account. Read its switched viewing
+    // key from the matching watch-only fixture before the first devnet scan.
+    #[cfg(debug_assertions)]
+    let fixture_key = if new_keys.is_none()
+        && network == WalletNetwork::Test
+        && crate::wallet::network::nu9_voting_enabled()
+        && matches!(key_source, KEY_SOURCE_LEDGER | KEY_SOURCE_KEYSTONE)
+    {
+        if let Some(root) = std::env::var_os("VIZOR_NU9_SIMULATOR_DIR") {
+            let device = if key_source == KEY_SOURCE_LEDGER {
+                "ledger"
+            } else {
+                "keystone"
+            };
+            let path = Path::new(&root).join(device).join("wallet.db");
+            let db =
+                open_wallet_db_for_read(path.to_str().ok_or("Invalid fixture path")?, network)?;
+            let matching = db.get_account_for_ufvk(&ufvk).map_err(|e| e.to_string())?;
+            let keys = db.get_switched_ironwood_keys().map_err(|e| e.to_string())?;
+            matching.and_then(|other| keys.get(&other.id()).cloned())
+        } else {
+            None
+        }
+    } else {
+        None
+    };
 
     // Build seed fingerprint from bytes
     let fp_bytes: [u8; 32] = seed_fingerprint_bytes
@@ -1003,6 +1029,10 @@ fn import_external_account(
             }
             if let Some(keys) = &new_keys {
                 db.set_switched_viewing_keys(account.id(), keys)?;
+            }
+            #[cfg(debug_assertions)]
+            if let Some(key) = &fixture_key {
+                db.set_switched_ironwood_key(account.id(), key)?;
             }
             #[cfg(feature = "bonsai-hardware")]
             if let Some((key, receiver)) = &prepared {

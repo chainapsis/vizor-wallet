@@ -181,7 +181,7 @@ features = [
 
 [dependencies.zcash_voting]
 git = "https://github.com/valargroup/zcash_voting.git"
-rev = "b944d191a5789b1ae77c9a939bbaa8918d73cbdc"
+rev = "7eb866ffb99d4b747ca57a26f76ad886fba0b815"
 
 [dependencies.orchard]
 package = "zakura-orchard"
@@ -267,7 +267,7 @@ features = ["test-dependencies"]
 
 [dev-dependencies.zcash_voting]
 git = "https://github.com/valargroup/zcash_voting.git"
-rev = "b944d191a5789b1ae77c9a939bbaa8918d73cbdc"
+rev = "7eb866ffb99d4b747ca57a26f76ad886fba0b815"
 features = ["test-fixtures"]
 
 # Real adapter batches for the coordinator's fixture source, the fake txid
@@ -291,7 +291,7 @@ version = "=0.1.0-rc.8"
 
 [dev-dependencies.vote-commitment-tree]
 git = "https://github.com/valargroup/zcash_voting.git"
-rev = "b944d191a5789b1ae77c9a939bbaa8918d73cbdc"
+rev = "7eb866ffb99d4b747ca57a26f76ad886fba0b815"
 default-features = false
 features = ["zakura"]
 
@@ -393,6 +393,6 @@ required-features = ["regtest-tests"]
 # newer Common's. This is that release with the three symbols renamed.
 zakura-pasta-curves-7 = { git = "https://github.com/zakura-core/common.git", rev = "f7fd8904dee54fc3276ef31b9323b5417994f895", package = "zakura-pasta-curves" }
 
-# Match the delegation circuit used by zcash_voting PR #494.
-voting-circuits = { git = "https://github.com/valargroup/voting-circuits.git", rev = "cb1c03b18666002dbbde16d530bdef091e242108" }
-voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits.git", rev = "cb1c03b18666002dbbde16d530bdef091e242108" }
+# Match the receiver builder used by zcash_voting.
+voting-circuits = { git = "https://github.com/valargroup/voting-circuits.git", rev = "c6b5b7154378e4f4fc216369bd7737a1b1d27816" }
+voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits.git", rev = "c6b5b7154378e4f4fc216369bd7737a1b1d27816" }

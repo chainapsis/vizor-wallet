@@ -3467,6 +3467,7 @@ void main() {
     WidgetTester tester,
     BigInt droppedZatoshi, {
     bool privacyModeEnabled = false,
+    BigInt? eligibleWeight,
   }) async {
     await tester.binding.setSurfaceSize(const Size(1152, 768));
     addTearDown(() async {
@@ -3474,7 +3475,7 @@ void main() {
     });
 
     final recoveryApi = _MutableVotingRecoveryApi();
-    final rust = _VotingStatusRustApi(recoveryApi)
+    final rust = _VotingStatusRustApi(recoveryApi, eligibilityWeightZatoshi: eligibleWeight)
       ..privacyTrimDroppedValueZatoshi = droppedZatoshi;
     final container = _statusContainer(
       accountOverride: _MnemonicAccountNotifier.new,
@@ -3496,6 +3497,20 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('poll displays the rounded receiver weight without a notice', (
+    tester,
+  ) async {
+    await pumpPollWithPrivacyTrim(
+      tester,
+      BigInt.zero,
+      eligibleWeight: BigInt.from(112_500_000),
+    );
+
+    expect(find.text('Voting power 1.125 ZEC'), findsOneWidget);
+    expect(find.textContaining('is left out of this vote'), findsNothing);
+    expect(find.text('Retry eligibility'), findsNothing);
+  });
 
   const privacyTrimNotice =
       '0.19 ZEC is left out of this vote to keep your submission less '
