@@ -2,15 +2,18 @@
 //! Do not replace these with a hand-built self-transfer: The device must review the
 //! SDK's 1-zatoshi output to a separate voting hotkey and its authorization memo.
 
-use orchard::{
-    keys::Scope,
-    note::{NoteVersion, RandomSeed, Rho},
-    value::NoteValue,
-    Note,
-};
 use rand::{rngs::OsRng, RngCore};
-use zcash_keys::keys::UnifiedFullViewingKey;
+// The SDK builds on an older Common than the app, so its notes and keys are its own.
 use zcash_voting::{
+    backend::{
+        orchard::{
+            keys::{FullViewingKey, Scope},
+            note::{NoteVersion, RandomSeed, Rho},
+            value::NoteValue,
+            Note,
+        },
+        zcash_keys::keys::UnifiedFullViewingKey,
+    },
     delegate::{
         DelegationKeys, KeystoneSigningRequest, LightwalletdBranchIdProvider,
         PreparedDelegationBundle,
@@ -142,10 +145,7 @@ fn build_requests(
 /// A distinct note to the account's first external address. Only public
 /// constructors are used: a small integer is a canonical rho, and a random
 /// seed is redrawn until it is valid for that rho.
-fn synthetic_note(
-    fvk: &orchard::keys::FullViewingKey,
-    position: u64,
-) -> Result<Note, Box<dyn std::error::Error>> {
+fn synthetic_note(fvk: &FullViewingKey, position: u64) -> Result<Note, Box<dyn std::error::Error>> {
     let mut rho_bytes = [0u8; 32];
     rho_bytes[..8].copy_from_slice(&(position + 1).to_le_bytes());
     let rho = Option::<Rho>::from(Rho::from_bytes(&rho_bytes)).ok_or("invalid synthetic rho")?;

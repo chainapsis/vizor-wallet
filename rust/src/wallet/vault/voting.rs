@@ -264,7 +264,7 @@ impl VotingRoundPlan {
             return Err(Preparation);
         }
         let source = identity(&inputs)?;
-        let full = zcash_keys::keys::UnifiedFullViewingKey::decode(
+        let full = zcash_voting::backend::zcash_keys::keys::UnifiedFullViewingKey::decode(
             &inputs.network,
             &source
                 .effective_watch_ufvk()

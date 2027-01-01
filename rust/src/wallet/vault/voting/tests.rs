@@ -27,7 +27,7 @@ fn fixture_for(source: AccountExport) -> (VotingDb, String, AccountExport, Vec<M
     let m: Value =
         serde_json::from_slice(&std::fs::read(root.join("manifest.json")).unwrap()).unwrap();
     let network = Network::Mainnet;
-    let full = zcash_keys::keys::UnifiedFullViewingKey::decode(
+    let full = zcash_voting::backend::zcash_keys::keys::UnifiedFullViewingKey::decode(
         &network,
         &source.effective_watch_ufvk().unwrap(),
     )

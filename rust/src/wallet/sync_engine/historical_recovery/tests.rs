@@ -21,6 +21,7 @@ fn network() -> LocalNetwork {
         nu6_3: Some(2u32.into()),
         nu7: None,
         nu8: None,
+        nu9: None,
     }
 }
 

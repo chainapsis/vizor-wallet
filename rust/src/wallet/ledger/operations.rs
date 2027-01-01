@@ -1029,7 +1029,10 @@ mod tests {
 
         fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
             match nu {
-                NetworkUpgrade::Nu6_3 | NetworkUpgrade::Nu7 | NetworkUpgrade::Nu8 => None,
+                NetworkUpgrade::Nu6_3
+                | NetworkUpgrade::Nu7
+                | NetworkUpgrade::Nu8
+                | NetworkUpgrade::Nu9 => None,
                 _ => Some(BlockHeight::from_u32(1)),
             }
         }
@@ -1143,8 +1146,7 @@ mod tests {
                 NetworkType::Test
             }
             fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
-                let _ = nu;
-                Some(BlockHeight::from_u32(1))
+                (nu != NetworkUpgrade::Nu9).then(|| BlockHeight::from_u32(1))
             }
         }
         let fvk = orchard::keys::FullViewingKey::from(

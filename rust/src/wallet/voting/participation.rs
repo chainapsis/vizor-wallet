@@ -9,7 +9,7 @@ use evidence::*;
 use zcash_client_backend::data_api::{Account, WalletRead};
 use zcash_voting::{governance, selection::select_snapshot_note_infos, types::NoteInfo};
 
-use super::network::{voting_network, wallet_network};
+use super::network::{open_voting_wallet_db, voting_network, wallet_network};
 use crate::wallet::sync::open_wallet_db_for_read;
 
 // Explicit consensus-key trust, independent of the server returning a proof.
@@ -85,7 +85,9 @@ fn notes(
         return Err(INVALID.into());
     }
     let dom = governance::compute_nullifier_domain(&round_bytes).map_err(|_| INVALID)?;
-    let mut notes = select_snapshot_note_infos(&db, account, snapshot).map_err(|_| INVALID)?;
+    let voting_db = open_voting_wallet_db(db_path, net)?;
+    let mut notes =
+        select_snapshot_note_infos(&voting_db, account, snapshot).map_err(|_| INVALID)?;
     notes.sort_by(|a, b| a.nullifier.cmp(&b.nullifier));
     notes.dedup_by(|a, b| a.nullifier == b.nullifier);
     if notes.len() > MAX_NOTES {

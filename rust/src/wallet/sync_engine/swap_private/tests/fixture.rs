@@ -71,6 +71,7 @@ fn local_network() -> LocalNetwork {
         nu6_3: Some(activation().into()),
         nu7: None,
         nu8: None,
+        nu9: None,
     }
 }
 

@@ -1,4 +1,21 @@
+use voting_crypto_deps::rand::rngs::OsRng;
+use zcash_voting::backend::zcash_client_sqlite::{util::SystemClock, WalletDb};
+
+use crate::wallet::db::{open_wallet_raw_conn_with_timeout, READ_DB_BUSY_TIMEOUT};
 use crate::wallet::network::WalletNetwork;
+
+/// The wallet database as the voting SDK's own wallet library, on an older Common, reads it.
+pub(crate) type VotingWalletDb =
+    WalletDb<rusqlite::Connection, zcash_voting::Network, SystemClock, OsRng>;
+
+/// Opens the wallet at `db_path` for the voting SDK to read, with Vizor's busy timeout.
+pub(crate) fn open_voting_wallet_db(
+    db_path: &str,
+    network: zcash_voting::Network,
+) -> Result<VotingWalletDb, String> {
+    let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
+    Ok(WalletDb::from_connection(conn, network, SystemClock, OsRng))
+}
 
 /// Convert wallet-network enum values to vote-protocol network values.
 pub(crate) fn voting_network(network: WalletNetwork) -> zcash_voting::Network {
