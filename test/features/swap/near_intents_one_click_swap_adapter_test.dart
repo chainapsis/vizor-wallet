@@ -274,7 +274,7 @@ void main() {
           destinationAsset: '1cs_v1:btc:native:coin',
           amountInFormatted: '1.5',
           amountOutFormatted: '0.00096',
-          minAmountOut: '95000',
+          minAmountOut: '95040',
           depositAddress: 't1deposit',
           quoteRequestRecipient: 'bc1recipient',
           status: null,
@@ -1085,13 +1085,209 @@ void main() {
     );
   });
 
+  group('quote guarantees', () {
+    Future<SwapQuote> quoteFor({
+      required SwapQuoteMode mode,
+      SwapDirection direction = SwapDirection.zecToExternal,
+      required String amountIn,
+      required String amountOut,
+      String? minAmountIn,
+      String? minAmountOut,
+      int slippageBps = 100,
+    }) {
+      final sendsZec = direction.sendsZec;
+      final transport = _FakeOneClickTransport([
+        _FakeResponse.get('/v0/tokens', _tokens),
+        _FakeResponse.post(
+          '/v0/quote',
+          _quoteResponse(
+            originAsset: sendsZec
+                ? 'nep141:zec.omft.near'
+                : 'nep141:usdc.example',
+            destinationAsset: sendsZec
+                ? 'nep141:usdc.example'
+                : 'nep141:zec.omft.near',
+            swapType: mode.oneClickSwapType,
+            amountInFormatted: amountIn,
+            amountOutFormatted: amountOut,
+            minAmountIn: minAmountIn,
+            minAmountOut: minAmountOut,
+            slippageTolerance: slippageBps,
+            depositAddress: 't1deposit',
+            status: null,
+          ),
+        ),
+      ]);
+      final amountText = mode == SwapQuoteMode.exactOutput
+          ? amountOut
+          : amountIn;
+      return NearIntentsOneClickSwapAdapter(transport: transport).quote(
+        SwapQuoteRequest(
+          direction: direction,
+          externalAsset: SwapAsset.usdc,
+          mode: mode,
+          amount: double.parse(amountText),
+          amountText: amountText,
+          destination: '0xrecipient',
+          refundAddress: 'u1refund',
+          slippageBps: slippageBps,
+        ),
+      );
+    }
+
+    Matcher throwsUnverified(String detail) => throwsA(
+      isA<OneClickApiException>()
+          .having((error) => error.message, 'message', contains(detail))
+          .having((error) => error.operation, 'operation', 'quote')
+          .having(
+            (error) => swapFailureCategory(SwapFailureOperation.quote, error),
+            'category',
+            SwapFailureCategory.unverifiedResponse,
+          ),
+    );
+
+    for (final (mode, direction) in [
+      (SwapQuoteMode.exactInput, SwapDirection.zecToExternal),
+      (SwapQuoteMode.flexInput, SwapDirection.externalToZec),
+    ]) {
+      final sendsZec = direction.sendsZec;
+      final amountIn = sendsZec ? '1' : '9.897372';
+      final amountOut = sendsZec ? '9.897372' : '0.09897372';
+
+      test('${mode.name} accepts the floor of the slippage bound', () async {
+        // 9897372 x 0.7 is 6928160.4, and the provider truncates it.
+        final quote = await quoteFor(
+          mode: mode,
+          direction: direction,
+          amountIn: amountIn,
+          amountOut: amountOut,
+          minAmountOut: '6928160',
+          slippageBps: 3000,
+        );
+
+        expect(
+          quote.minimumReceiveText,
+          sendsZec ? '6.92816 USDC' : '0.0692816 ZEC',
+        );
+      });
+
+      test('${mode.name} refuses less than the slippage allows', () async {
+        await expectLater(
+          quoteFor(
+            mode: mode,
+            direction: direction,
+            amountIn: amountIn,
+            amountOut: amountOut,
+            minAmountOut: '6928159',
+            slippageBps: 3000,
+          ),
+          throwsUnverified('minAmountOut'),
+        );
+      });
+
+      test('${mode.name} refuses a missing minimum output', () async {
+        await expectLater(
+          quoteFor(
+            mode: mode,
+            direction: direction,
+            amountIn: amountIn,
+            amountOut: amountOut,
+          ),
+          throwsUnverified('minAmountOut'),
+        );
+      });
+    }
+
+    for (final (name, minAmountIn, accepted) in [
+      ('the floor of the slippage bound', '6928160', true),
+      ('a minimum equal to the deposit', '9897372', true),
+      ('a buffer wider than the slippage', '6928159', false),
+      ('a minimum above the deposit', '9897373', false),
+      ('a missing minimum input', null, false),
+    ]) {
+      test('exactOutput ${accepted ? 'accepts' : 'refuses'} $name', () async {
+        final quote = quoteFor(
+          mode: SwapQuoteMode.exactOutput,
+          amountIn: '0.09897372',
+          amountOut: '10',
+          minAmountIn: minAmountIn,
+          minAmountOut: '10000000',
+          slippageBps: 3000,
+        );
+
+        if (accepted) {
+          expect((await quote).sellAmountBaseUnits, BigInt.from(9897372));
+        } else {
+          await expectLater(quote, throwsUnverified('minAmountIn'));
+        }
+      });
+    }
+
+    for (final decimals in [7, 9, 10]) {
+      for (final mode in [
+        SwapQuoteMode.exactInput,
+        SwapQuoteMode.exactOutput,
+      ]) {
+        test(
+          '${mode.name} refuses ZEC listed with $decimals decimals',
+          () async {
+            // The provider's numbers agree with each other, in its own unit.
+            final transport = _FakeOneClickTransport([
+              _FakeResponse.get('/v0/tokens', [
+                for (final token in _tokens)
+                  token['symbol'] == 'ZEC'
+                      ? {...token, 'decimals': decimals}
+                      : token,
+              ]),
+              _FakeResponse.post(
+                '/v0/quote',
+                _quoteResponse(
+                  originAsset: 'nep141:zec.omft.near',
+                  destinationAsset: 'nep141:usdc.example',
+                  swapType: mode.oneClickSwapType,
+                  amountIn: _testDecimalStringToBaseUnits('0.1', decimals),
+                  amountInFormatted: '0.1',
+                  amountOutFormatted: '7',
+                  minAmountIn: _testDecimalStringToBaseUnits('0.099', decimals),
+                  minAmountOut: '6930000',
+                  depositAddress: 't1deposit',
+                  status: null,
+                ),
+              ),
+            ]);
+
+            await expectLater(
+              NearIntentsOneClickSwapAdapter(transport: transport).quote(
+                SwapQuoteRequest(
+                  direction: SwapDirection.zecToExternal,
+                  externalAsset: SwapAsset.usdc,
+                  mode: mode,
+                  amount: mode.usesInputAmount ? 0.1 : 7,
+                  amountText: mode.usesInputAmount ? '0.1' : '7',
+                  destination: '0xrecipient',
+                  refundAddress: 'u1refund',
+                ),
+              ),
+              throwsUnverified('decimals'),
+            );
+            expect(
+              transport.requests.map((request) => request.uri.path),
+              everyElement(endsWith('/v0/tokens')),
+              reason: 'nothing is requested in the wrong unit',
+            );
+          },
+        );
+      }
+    }
+  });
+
   test(
-    'quote derives minimum receive from response slippage if min amount is missing',
+    'status derives minimum receive from response slippage if min amount is missing',
     () async {
       final transport = _FakeOneClickTransport([
         _FakeResponse.get('/v0/tokens', _tokensWithPrices('70')),
-        _FakeResponse.post(
-          '/v0/quote',
+        _FakeResponse.get(
+          '/v0/status',
           _quoteResponse(
             originAsset: 'nep141:zec.omft.near',
             destinationAsset: 'nep141:usdc.example',
@@ -1099,31 +1295,44 @@ void main() {
             amountOutFormatted: '100',
             slippageTolerance: 125,
             depositAddress: 't1deposit',
-            status: null,
+            status: 'PENDING_DEPOSIT',
           ),
         ),
       ]);
-      final provider = NearIntentsOneClickSwapAdapter(
-        transport: transport,
-        now: () => DateTime.utc(2026, 5, 7, 10),
-      );
+      final provider = NearIntentsOneClickSwapAdapter(transport: transport);
 
-      final quote = await provider.quote(
-        const SwapQuoteRequest(
-          direction: SwapDirection.zecToExternal,
-          externalAsset: SwapAsset.usdc,
-          sellAmount: 1,
-          sellAmountText: '1',
-          destination: '0xrecipient',
-          refundAddress: 'u1refund',
-          slippageBps: 125,
-        ),
-      );
+      final status = await provider.getStatus('t1deposit');
 
-      expect(quote.minimumReceiveText, '98.75 USDC');
-      expect(quote.slippageToleranceText, '0.0125 ZEC (1.3%)');
+      expect(status.minimumReceiveText, '98.75 USDC');
+      expect(status.slippageToleranceText, '0.0125 ZEC (1.3%)');
     },
   );
+
+  test('status stays readable when ZEC is listed in another unit', () async {
+    final transport = _FakeOneClickTransport([
+      _FakeResponse.get('/v0/tokens', [
+        for (final token in _tokens)
+          token['symbol'] == 'ZEC' ? {...token, 'decimals': 9} : token,
+      ]),
+      _FakeResponse.get(
+        '/v0/status',
+        _quoteResponse(
+          originAsset: 'nep141:zec.omft.near',
+          destinationAsset: 'nep141:usdc.example',
+          amountInFormatted: '1',
+          amountOutFormatted: '70',
+          minAmountOut: '69300000',
+          depositAddress: 't1deposit',
+          status: 'PROCESSING',
+        ),
+      ),
+    ]);
+    final provider = NearIntentsOneClickSwapAdapter(transport: transport);
+
+    final status = await provider.getStatus('t1deposit');
+
+    expect(status.status, SwapIntentStatus.processing);
+  });
 
   test(
     'quote posts exact-output payload using receive asset decimals',
@@ -1496,7 +1705,7 @@ void main() {
             destinationAsset: 'nep141:btc.omft.near',
             amountInFormatted: '1.5',
             amountOutFormatted: '0.00096',
-            minAmountOut: '95000',
+            minAmountOut: '95040',
             depositAddress: 't1deposit',
             quoteRequestRecipient: 'bc1recipient',
             status: null,
@@ -1724,6 +1933,22 @@ void main() {
         blockchain: 'near',
         decimals: 24,
       ),
+      for (final (symbol, blockchain) in const [
+        ('nTTWO', 'near'),
+        ('nZHIPU', 'near'),
+        ('near-aUSDT0', 'pol'),
+        ('TAUWETHBASE', 'base'),
+        // Deprecated assets keep the logo in saved swaps.
+        ('USDC(DEPRECATED)', 'pol'),
+        ('USDT0(DEPRECATED)', 'plasma'),
+        ('XPL_(DEPRECATED)', 'plasma'),
+      ])
+        SwapAsset.live(
+          assetId: 'test:$blockchain:$symbol',
+          symbol: symbol,
+          blockchain: blockchain,
+          decimals: 8,
+        ),
     ];
 
     for (final asset in assets) {

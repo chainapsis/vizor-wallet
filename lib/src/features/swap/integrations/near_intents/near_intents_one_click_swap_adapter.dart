@@ -883,6 +883,11 @@ class NearIntentsOneClickSwapAdapter
         operation: 'quote',
       );
     }
+    _validateQuoteGuarantee(
+      quote,
+      mode: expectedMode,
+      slippageBps: expectedSlippageBps,
+    );
     if (actual.refundTo?.trim() != expectedRefundTo ||
         actual.recipient?.trim() != expectedRecipient) {
       throw const OneClickApiException(
@@ -890,6 +895,37 @@ class NearIntentsOneClickSwapAdapter
         operation: 'quote',
       );
     }
+  }
+
+  /// Refuses a quote whose guaranteed minimum is missing or outside the
+  /// requested slippage: the output when the input is fixed, the input when
+  /// the output is.
+  void _validateQuoteGuarantee(
+    _OneClickQuote quote, {
+    required SwapQuoteMode mode,
+    required int slippageBps,
+  }) {
+    final (name, quoted, guaranteed) = mode.usesInputAmount
+        ? ('minAmountOut', quote.amountOut, quote.minAmountOut)
+        : ('minAmountIn', quote.amountIn, quote.minAmountIn);
+    if (guaranteed != null) {
+      final amount = _parseQuoteResponseBaseUnits(quoted, name);
+      final minimum = _parseQuoteResponseBaseUnits(guaranteed, name);
+      // 1Click truncates its minimum to whole base units, so the bound is
+      // rounded down as well.
+      final bound =
+          amount * BigInt.from(10000 - slippageBps) ~/ BigInt.from(10000);
+      // The wallet deposits amountIn, and 1Click refunds a deposit below its
+      // minimum. An output minimum above the quoted output harms nobody.
+      if (minimum >= bound && (mode.usesInputAmount || minimum <= amount)) {
+        return;
+      }
+    }
+    // Worded as malformed so failures classify as unverified.
+    throw OneClickApiException(
+      'Malformed 1Click quote: $name does not hold the requested slippage',
+      operation: 'quote',
+    );
   }
 
   BigInt _parseQuoteResponseBaseUnits(String? value, String fieldName) {
@@ -913,6 +949,13 @@ class NearIntentsOneClickSwapAdapter
     if (token == null) {
       throw OneClickApiException(
         'NEAR Intents does not currently list ${asset.symbol}',
+        operation: operation,
+      );
+    }
+    // The wallet deposits ZEC in zatoshi, so the list must use the same unit.
+    if (asset == SwapAsset.zec && token.decimals != SwapAsset.zec.decimals) {
+      throw OneClickApiException(
+        'Malformed 1Click token list: ZEC has ${token.decimals} decimals',
         operation: operation,
       );
     }

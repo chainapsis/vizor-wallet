@@ -16,7 +16,8 @@ class AddressBookNetworkIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox.square(
       dimension: size,
-      child: ClipOval(child: Image.asset(network.assetPath, fit: BoxFit.cover)),
+      // The logo files are round already (see swap_logo_assets_test).
+      child: Image.asset(network.assetPath, fit: BoxFit.cover),
     );
   }
 }

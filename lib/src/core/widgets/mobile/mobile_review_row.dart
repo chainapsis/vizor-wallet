@@ -11,16 +11,14 @@ class MobileReviewZecBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadii.full),
-      child: Image.asset(
-        'assets/swap/tokens/zec.webp',
-        // Same leading size as the icon badge and the contact avatar, so the
-        // review rows share one edge and centre.
-        width: AppAssetSize.size,
-        height: AppAssetSize.size,
-        fit: BoxFit.cover,
-      ),
+    // The file is round already (see swap_logo_assets_test).
+    return Image.asset(
+      'assets/swap/tokens/zec.webp',
+      // Same leading size as the icon badge and the contact avatar, so the
+      // review rows share one edge and centre.
+      width: AppAssetSize.size,
+      height: AppAssetSize.size,
+      fit: BoxFit.cover,
     );
   }
 }

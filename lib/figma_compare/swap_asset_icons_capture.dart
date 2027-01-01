@@ -5,7 +5,7 @@ import '../src/core/theme/app_theme.dart';
 import '../src/features/swap/domain/swap_asset.dart';
 import '../src/features/swap/widgets/swap_asset_icon.dart';
 
-/// The missing-logo combinations from the October and November 2026 provider
+/// The missing-logo combinations from the October to December 2026 provider
 /// catalogs.
 /// Kept independent of the live API so both form factors can be inspected.
 List<SwapAsset> swapAssetIconCaptureAssets() => [
@@ -32,6 +32,12 @@ List<SwapAsset> swapAssetIconCaptureAssets() => [
     ('PRL', 'near', 8),
     ('USDT', 'miden', 6),
     ('WBTC', 'miden', 8),
+    ('nTTWO', 'near', 8),
+    ('nZHIPU', 'near', 8),
+    ('near-aUSDT0', 'pol', 12),
+    ('TAUWETHBASE', 'base', 20),
+    ('USDC(DEPRECATED)', 'pol', 6),
+    ('XPL_(DEPRECATED)', 'plasma', 18),
   ])
     SwapAsset.live(
       assetId: 'capture:$chain:$symbol',
