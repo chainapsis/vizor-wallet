@@ -28,7 +28,8 @@ void main() {
   late ProviderContainer container;
   late PaymentLinkHardwareSigningService service;
   late PaymentLinkRecoveryStore store;
-  late FakeSyncNotifier sync;
+  late _CardService cards;
+  late _SyncNotifier sync;
 
   setUpAll(() => RustLib.initMock(api: api));
   tearDownAll(RustLib.dispose);
@@ -46,7 +47,8 @@ void main() {
       ..calls.clear()
       ..finishErrors.clear();
     store = PaymentLinkRecoveryStore(LedgerGiftStorage());
-    sync = FakeSyncNotifier(SyncState(scannedHeight: 100, chainTipHeight: 100));
+    cards = _CardService(store);
+    sync = _SyncNotifier(SyncState(scannedHeight: 100, chainTipHeight: 100));
     container = ProviderContainer(
       overrides: [
         bonsaiHardwareEnabledProvider.overrideWithValue(true),
@@ -59,7 +61,7 @@ void main() {
           (_, _) async => BigInt.from(100),
         ),
         paymentLinkRecoveryStoreProvider.overrideWithValue(store),
-        paymentLinkServiceProvider.overrideWithValue(_CardService(store)),
+        paymentLinkServiceProvider.overrideWithValue(cards),
       ],
     );
     addTearDown(container.dispose);
@@ -116,6 +118,29 @@ void main() {
 
     expect(api.calls, ['propose', 'request', 'finish', 'discard']);
   });
+
+  test('a group is reviewed again if NU9 activates during the sync', () async {
+    // The reserve is only wrong once the wallet has synced past the upgrade.
+    cards.reserveChanged = () => sync.waited;
+    final batch = PaymentLinkBatchDraft(
+      id: 'group',
+      quote: PaymentLinkBatchQuote(
+        sourceAccountUuid: 'keystone-account',
+        count: 1,
+        recipientAmountZatoshi: _link.amountZatoshi,
+        fundingFeeZatoshi: BigInt.from(80000),
+        perCardClaimFeeReserveZatoshi: BigInt.from(2000),
+      ),
+      links: [_link],
+    );
+
+    await expectLater(
+      service.createBatchFundingPczt(batch),
+      throwsA(isA<PaymentLinkBatchQuoteChanged>()),
+    );
+
+    expect(api.calls, isEmpty);
+  });
 }
 
 final _link = VizorPaymentLink(
@@ -136,17 +161,36 @@ class _RpcNotifier extends RpcEndpointNotifier {
   );
 }
 
+class _SyncNotifier extends FakeSyncNotifier {
+  _SyncNotifier(super.initialState);
+
+  /// Whether funding has waited for the wallet to sync.
+  bool waited = false;
+
+  @override
+  Future<void> waitForAuthoritativeSpendable({
+    required String accountUuid,
+    Duration timeout = const Duration(seconds: 30),
+    bool requireScanComplete = false,
+  }) async => waited = true;
+}
+
 class _CardService implements PaymentLinkService {
   _CardService(this.store);
 
   final PaymentLinkRecoveryStore store;
+
+  /// Whether the reserve no longer covers the fee to redeem a card.
+  bool Function() reserveChanged = () => false;
 
   @override
   Future<void> validateFundingReserve(
     BigInt reserve, {
     required BigInt fundingFeeZatoshi,
     String? network,
-  }) async {}
+  }) async {
+    if (reserveChanged()) throw const PaymentLinkBatchQuoteChanged();
+  }
 
   @override
   Future<VizorPaymentLink> createFundingDraft({

@@ -232,18 +232,20 @@ class RustPaymentLinkHardwareSigningService
     if (batch.links.any((link) => link.network != endpoint.networkName)) {
       throw StateError('The Gift Card network changed.');
     }
-    await _paymentLinkService.validateFundingReserve(
-      batch.quote.claimFeeReserveZatoshi ~/ BigInt.from(batch.quote.count),
-      fundingFeeZatoshi: batch.quote.fundingFeeZatoshi,
-      network: endpoint.networkName,
-    );
+    final reserve =
+        batch.quote.claimFeeReserveZatoshi ~/ BigInt.from(batch.quote.count);
     try {
       return await _createPczt(
         accountUuid: batch.quote.sourceAccountUuid,
         links: batch.links,
         batch: batch,
         propose: (dbPath, sendFlowId) async {
-          final proposal = await rust_sync.proposePaymentLinkBatch(
+          await _paymentLinkService.validateFundingReserve(
+            reserve,
+            fundingFeeZatoshi: batch.quote.fundingFeeZatoshi,
+            network: endpoint.networkName,
+          );
+          return rust_sync.proposePaymentLinkBatch(
             dbPath: dbPath,
             network: endpoint.networkName,
             accountUuid: batch.quote.sourceAccountUuid,
@@ -251,12 +253,9 @@ class RustPaymentLinkHardwareSigningService
             addresses: [for (final link in batch.links) link.address],
             amountZatoshi: paymentLinkFundingAmountZatoshi(
               batch.quote.recipientAmountZatoshi,
-              claimFeeReserveZatoshi:
-                  batch.quote.claimFeeReserveZatoshi ~/
-                  BigInt.from(batch.quote.count),
+              claimFeeReserveZatoshi: reserve,
             ),
           );
-          return proposal;
         },
         checkProposal: (proposal) {
           if (proposal.feeZatoshi != batch.quote.fundingFeeZatoshi) {
