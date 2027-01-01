@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_form_factor.dart';
 import '../../../core/layout/mobile/app_mobile_sheet.dart';
+import '../../../core/layout/mobile/mobile_scroll_edge_fades.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
@@ -344,58 +345,66 @@ class _PqDiscoveryChoiceScreenState extends State<PqDiscoveryChoiceScreen> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final selected = _selected;
+    final background = context.colors.background.ground;
+    const mobile = kAppFormFactor == AppFormFactor.mobile;
     return Scaffold(
-      backgroundColor: context.colors.background.ground,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            child: SizedBox(
-              width: 400,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    l10n.lockSyncPausedTitle,
-                    style: AppTypography.headlineLarge.copyWith(
-                      color: context.colors.text.accent,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    l10n.settingsPqDiscoveryCopy,
-                    style: AppTypography.bodyMedium.copyWith(
-                      color: context.colors.text.secondary,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.s),
-                  _Options(
-                    selected: selected,
-                    onSelect: _busy
-                        ? null
-                        : (mode) => setState(() => _selected = mode),
-                  ),
-                  if (_failed)
+      backgroundColor: background,
+      // This route sits outside the mobile page viewport, so it installs the
+      // page fades itself.
+      body: MobileScrollEdgeFades(
+        // No color, no fades.
+        color: mobile ? background : null,
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: SizedBox(
+                width: 400,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                     Text(
-                      l10n.settingsPqDiscoveryUpdateFailed,
-                      style: AppTypography.bodyMedium.copyWith(
-                        color: context.colors.text.destructive,
+                      l10n.lockSyncPausedTitle,
+                      style: AppTypography.headlineLarge.copyWith(
+                        color: context.colors.text.accent,
                       ),
                     ),
-                  const SizedBox(height: AppSpacing.md),
-                  AppButton(
-                    key: const ValueKey('pq_discovery_update'),
-                    onPressed: _busy || selected == null
-                        ? null
-                        : () => _run(() => widget.onSave(selected)),
-                    child: Text(l10n.commonSave),
-                  ),
-                  AppButton(
-                    variant: AppButtonVariant.ghost,
-                    onPressed: _busy ? null : () => _run(widget.onRetry),
-                    child: Text(l10n.commonRetry),
-                  ),
-                ],
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      l10n.settingsPqDiscoveryCopy,
+                      style: AppTypography.bodyMedium.copyWith(
+                        color: context.colors.text.secondary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.s),
+                    _Options(
+                      selected: selected,
+                      onSelect: _busy
+                          ? null
+                          : (mode) => setState(() => _selected = mode),
+                    ),
+                    if (_failed)
+                      Text(
+                        l10n.settingsPqDiscoveryUpdateFailed,
+                        style: AppTypography.bodyMedium.copyWith(
+                          color: context.colors.text.destructive,
+                        ),
+                      ),
+                    const SizedBox(height: AppSpacing.md),
+                    AppButton(
+                      key: const ValueKey('pq_discovery_update'),
+                      onPressed: _busy || selected == null
+                          ? null
+                          : () => _run(() => widget.onSave(selected)),
+                      child: Text(l10n.commonSave),
+                    ),
+                    AppButton(
+                      variant: AppButtonVariant.ghost,
+                      onPressed: _busy ? null : () => _run(widget.onRetry),
+                      child: Text(l10n.commonRetry),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

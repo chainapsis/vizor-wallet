@@ -27,6 +27,7 @@ import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/near_swap_privacy_info.dart';
+import 'package:zcash_wallet/src/features/settings/widgets/pq_discovery_setting.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/swap_history_check_control.dart';
 import 'package:zcash_wallet/src/core/widgets/app_profile_picture.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_list_row.dart';
@@ -423,6 +424,33 @@ void main() {
     const Size(393, 852),
   );
   runPirEndpointTests((overrides) => _routedApp(extraOverrides: overrides));
+  testWidgets('the PQ discovery recovery screen fades where it is cut', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        home: AppTheme(
+          data: AppThemeData.dark,
+          child: PqDiscoveryChoiceScreen(
+            onRetry: () async {},
+            onSave: (_) async {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final top = find.byKey(const ValueKey('mobile_scroll_edge_fade_top'));
+    final bottom = find.byKey(const ValueKey('mobile_scroll_edge_fade_bottom'));
+    expect(top, findsNothing);
+    expect(bottom, findsOneWidget);
+    await tester.ensureVisible(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(top, findsOneWidget);
+  });
+
   testWidgets('PQ payment discovery changes in its sheet', (tester) async {
     await tester.binding.setSurfaceSize(const Size(393, 852));
     addTearDown(() => tester.binding.setSurfaceSize(null));
