@@ -12,18 +12,21 @@ doctest = false
 [dependencies]
 vizor-vault-core = { git = "https://github.com/chainapsis/vizor-vault.git", rev = "e97868ad17393bc47cd06e9432d05b66a5a9beb6" }
 vizor-vault-protocol = { git = "https://github.com/chainapsis/vizor-vault.git", rev = "e97868ad17393bc47cd06e9432d05b66a5a9beb6" }
+# Vault still validates signing requests with Common 7 and its matching PCZT format.
+vault-orchard = { package = "zakura-orchard", version = "=7.0.1-rc.3", default-features = false }
+vault-pczt = { package = "zakura-pczt", version = "=0.2.0-rc.9", default-features = false }
 postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
 blake2s_simd = { version = "1", optional = true }
 polyval = { version = "=0.6.2", features = ["zeroize"] }
 ghash = { version = "=0.5.1", features = ["zeroize"] }
-zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97", optional = true }
-zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97", default-features = false, features = ["http-endpoint"] }
-zakura-pir-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97" }
-zakura-service-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97" }
-zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97", default-features = false, features = ["enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet", "recovery-witness-wallet"] }
-zakura-one-time-ivk = { git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97" }
-zakura-near-intents = { git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97" }
-zcash_note_encryption = { package = "zakura-note-encryption", version = "=8.0.0-alpha.11" }
+zakura-pq-keys = { version = "=0.3.0-alpha.2", optional = true }
+zakura-pir-protocol = { version = "=0.3.0-alpha.2", default-features = false, features = ["http-endpoint"] }
+zakura-pir-config = { version = "=0.3.0-alpha.2" }
+zakura-service-config = "=0.1.0"
+zakura-pir-client = { version = "=0.3.0-alpha.2", default-features = false, features = ["enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet", "recovery-witness-wallet"] }
+zakura-one-time-ivk = { version = "=0.3.0-alpha.2" }
+zakura-near-intents = { version = "=0.3.0-alpha.2" }
+zcash_note_encryption = { package = "zakura-note-encryption", version = "=8.0.0-alpha.12" }
 # The app installs its own redacting logger and panic hook.
 # Supported targets provide the atomic widths used by FRB.
 flutter_rust_bridge = { version = "=2.11.1", default-features = false, features = [
@@ -38,14 +41,14 @@ flutter_rust_bridge = { version = "=2.11.1", default-features = false, features 
 # Common uses the Zakura script fork; keep the upstream lib name.
 zcash_script = { package = "zakura-zcash-script", version = "=0.0.5" }
 voting-crypto-deps = { version = "=0.6.1-rc.3" }
-sapling-crypto = { package = "zakura-sapling-crypto", version = "=8.0.0-alpha.11", default-features = false, features = ["circuit"] }
+sapling-crypto = { package = "zakura-sapling-crypto", version = "=8.0.0-alpha.12", default-features = false, features = ["circuit"] }
 uuid = "1.1"
 zip32 = "0.2"
-pasta_curves = { package = "zakura-pasta-curves", version = "=8.0.0-alpha.11" }
+pasta_curves = { package = "zakura-pasta-curves", version = "=8.0.0-alpha.12" }
 ff = "0.14"
 # Required by no-op Sapling prover trait impls
-jubjub = { package = "zakura-jubjub", version = "=8.0.0-alpha.11" }
-bls12_381 = { package = "zakura-bls12-381", version = "=8.0.0-alpha.11" }
+jubjub = { package = "zakura-jubjub", version = "=8.0.0-alpha.12" }
+bls12_381 = { package = "zakura-bls12-381", version = "=8.0.0-alpha.12" }
 rand_core = "0.6"
 secp256k1 = "0.33"
 
@@ -128,30 +131,29 @@ tendermint-light-client-verifier = "0.40.4"
 # `use orchard` / `use zcash_client_backend` keep working.
 [dependencies.zcash_primitives]
 package = "zakura-primitives"
-version = "=8.0.0-alpha.11"
+version = "=8.0.0-alpha.12"
 features = ["non-standard-fees"]
 
 [dependencies.zcash_address]
 package = "zakura-address"
-version = "=8.0.0-alpha.11"
+version = "=8.0.0-alpha.12"
 
 [dependencies.zcash_keys]
 package = "zakura-keys"
-version = "=8.0.0-alpha.11"
+version = "=8.0.0-alpha.12"
 features = ["orchard"]
 
 [dependencies.zcash_protocol]
 package = "zakura-protocol"
-version = "=8.0.0-alpha.11"
+version = "=8.0.0-alpha.12"
 
 [dependencies.transparent]
 package = "zakura-transparent"
-version = "=8.0.0-alpha.11"
+version = "=8.0.0-alpha.12"
 
 [dependencies.zcash_client_backend]
 package = "zakura-client-backend"
-git = "https://github.com/zakura-core/wallet-libraries"
-rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97"
+version = "=0.3.0-alpha.2"
 features = [
     "orchard",
     "transparent-inputs",
@@ -167,8 +169,7 @@ features = [
 
 [dependencies.zcash_client_sqlite]
 package = "zakura-client-sqlite"
-git = "https://github.com/zakura-core/wallet-libraries"
-rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97"
+version = "=0.3.0-alpha.2"
 features = [
     "orchard",
     "pq-shielded-transactions",
@@ -180,23 +181,22 @@ features = [
 
 [dependencies.zcash_voting]
 git = "https://github.com/valargroup/zcash_voting.git"
-tag = "v5.5.2-rc.11"
+rev = "b944d191a5789b1ae77c9a939bbaa8918d73cbdc"
 
 [dependencies.orchard]
 package = "zakura-orchard"
-version = "=8.0.0-alpha.11"
+version = "=8.0.0-alpha.12"
 # Cargo unifies this feature with wallet-library Orchard and Ironwood tree hashing.
 features = ["weighted-merkle"]
 
 [dependencies.zcash_proofs]
 package = "zakura-proofs"
-version = "=8.0.0-alpha.11"
+version = "=8.0.0-alpha.12"
 features = ["local-prover"]
 
 [dependencies.pczt]
 package = "zakura-pczt"
-git = "https://github.com/zakura-core/wallet-libraries"
-rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97"
+version = "=0.3.0-alpha.2"
 features = [
     "orchard",
     "io-finalizer",
@@ -257,38 +257,33 @@ regex = "1"
 # Builds wallets through real private recovery for the history mapping tests.
 [dev-dependencies.zcash_client_sqlite]
 package = "zakura-client-sqlite"
-git = "https://github.com/zakura-core/wallet-libraries"
-rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97"
+version = "=0.3.0-alpha.2"
 features = ["test-dependencies"]
 
 [dev-dependencies.zcash_client_backend]
 package = "zakura-client-backend"
-git = "https://github.com/zakura-core/wallet-libraries"
-rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97"
+version = "=0.3.0-alpha.2"
 features = ["test-dependencies"]
 
 [dev-dependencies.zcash_voting]
 git = "https://github.com/valargroup/zcash_voting.git"
-tag = "v5.5.2-rc.11"
+rev = "b944d191a5789b1ae77c9a939bbaa8918d73cbdc"
 features = ["test-fixtures"]
 
 # Real adapter batches for the coordinator's fixture source, the fake txid
 # display publication the loop-4 tests serve, and a real shard service in
 # process. Keep the version aligned with the runtime dependency above.
 [dev-dependencies.zakura-pir-client]
-git = "https://github.com/zakura-core/wallet-libraries"
-rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97"
+version = "=0.3.0-alpha.2"
 default-features = false
 features = ["testing"]
 
 [dev-dependencies.zakura-pir-query-server]
-git = "https://github.com/zakura-core/wallet-libraries"
-rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97"
+version = "=0.3.0-alpha.2"
 features = ["receiver"]
 
 [dev-dependencies.zakura-pir-publisher]
-git = "https://github.com/zakura-core/wallet-libraries"
-rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97"
+version = "=0.3.0-alpha.2"
 features = ["receiver-crypto"]
 
 [dev-dependencies.ipir-sp]
@@ -296,7 +291,7 @@ version = "=0.1.0-rc.8"
 
 [dev-dependencies.vote-commitment-tree]
 git = "https://github.com/valargroup/zcash_voting.git"
-tag = "v5.5.2-rc.11"
+rev = "b944d191a5789b1ae77c9a939bbaa8918d73cbdc"
 default-features = false
 features = ["zakura"]
 
@@ -397,3 +392,7 @@ required-features = ["regtest-tests"]
 # Voting still links Common 7.0.1-rc.3, whose Arm assembly symbols have the same names as the
 # newer Common's. This is that release with the three symbols renamed.
 zakura-pasta-curves-7 = { git = "https://github.com/zakura-core/common.git", rev = "f7fd8904dee54fc3276ef31b9323b5417994f895", package = "zakura-pasta-curves" }
+
+# Match the delegation circuit used by zcash_voting PR #494.
+voting-circuits = { git = "https://github.com/valargroup/voting-circuits.git", rev = "cb1c03b18666002dbbde16d530bdef091e242108" }
+voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits.git", rev = "cb1c03b18666002dbbde16d530bdef091e242108" }
