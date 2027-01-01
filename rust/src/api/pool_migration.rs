@@ -135,7 +135,7 @@ pub fn get_pool_migration_plan(
 
 /// How far an account is with moving a pool's funds to its new keys.
 pub struct KeySwitchProgress {
-    /// Transactions that did so and are mined.
+    /// Transactions that did so and are mined, payments among them.
     pub mined: u32,
     /// Whether a key switch of either pool can still be mined.
     pub confirming: bool,

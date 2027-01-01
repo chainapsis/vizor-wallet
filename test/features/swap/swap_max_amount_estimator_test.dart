@@ -42,9 +42,9 @@ void main() {
     const limitError =
         'TX_LIMIT_EXCEEDED:actions_required=80:actions_max=32:'
         'bytes_estimated=255300:bytes_max=240000:consolidatable=true Insufficient room';
-    expect(isSwapMaxProbeInsufficientFundsError(Exception(limitError)), isFalse);
+    expect(isSwapMaxProbeTooLargeError(Exception(limitError)), isFalse);
     expect(
-      isSwapMaxProbeInsufficientFundsError(
+      isSwapMaxProbeTooLargeError(
         Exception('Propose failed: Insufficient balance (have 1, need 2)'),
       ),
       isTrue,
@@ -62,5 +62,22 @@ void main() {
       throwsA(predicate<Object>((e) => e.toString().contains('TX_LIMIT_EXCEEDED:'))),
     );
     expect(probeCount, 1);
+  });
+
+  test('findMaxZecAmountByFeeProbe stays under a limit that combining notes '
+      'cannot lift', () async {
+    final max = await findMaxZecAmountByFeeProbe(
+      spendableZatoshi: BigInt.from(2000000),
+      canSend: (amount) async {
+        if (amount <= BigInt.from(1259500)) return true;
+        final error = Exception(
+          'TX_LIMIT_EXCEEDED:actions_required=16:actions_max=15:'
+          'bytes_estimated=0:bytes_max=320000:consolidatable=false Too many notes',
+        );
+        if (isSwapMaxProbeTooLargeError(error)) return false;
+        throw error;
+      },
+    );
+    expect(max, BigInt.from(1259500));
   });
 }

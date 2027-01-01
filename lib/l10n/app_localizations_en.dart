@@ -10031,6 +10031,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Network error. Check your connection and try again.';
 
   @override
+  String get sendErrorNewKeysAddress =>
+      'Your new keys can\'t pay this type of address yet. Ask the recipient for a different one.';
+
+  @override
   String get sendErrorPartiallySent =>
       'Some parts of this transaction were sent. Open Activity to see what went through before you try again.';
 
@@ -10278,6 +10282,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendMemoWhitespaceOnly => 'Whitespace only';
+
+  @override
+  String get sendMigrateOldKeysFirst => 'Upgrade your old funds first';
+
+  @override
+  String sendMigrateOldKeysFirstOrLess(String amount) {
+    return 'Upgrade your old funds first. You can send up to $amount now.';
+  }
 
   @override
   String get sendOpenContacts => 'Open contacts';
@@ -10581,6 +10593,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendReviewFinishingSyncButton => 'Finishing wallet sync...';
 
   @override
+  String get sendReviewMovedToNewKeys => 'Moved to new keys';
+
+  @override
   String sendReviewRequestedAmount(String amount) {
     return 'Requested $amount';
   }
@@ -10803,6 +10818,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sendTxLimitExceededTooLarge =>
       'This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.';
+
+  @override
+  String sendUpToNow(String amount) {
+    return 'You can send up to $amount now.';
+  }
+
+  @override
+  String get sendUpgradeOldFunds => 'Upgrade old funds';
 
   @override
   String get sendUseMax => 'Use Max';

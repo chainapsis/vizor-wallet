@@ -39,6 +39,7 @@ import '../../address_book/models/address_book_contact.dart';
 import '../../address_book/providers/address_book_provider.dart';
 import '../../keystone/services/keystone_batch_signing.dart';
 import '../../keystone/services/keystone_qr_config.dart';
+import '../../migration/widgets/pool_migration_text.dart';
 import '../../donation/widgets/donation_views.dart';
 import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../../ledger/ledger_bonsai.dart';
@@ -163,6 +164,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
   List<KeystoneBatchSigningRequest?> _keystoneBatchRequestsByRound = const [];
   bool _keystoneQuantumSafe = false;
   rust_sync.ApiKeystoneSigningTime? _keystoneSigningTime;
+
+  /// What the reviewed payment moves to the account's new keys.
+  BigInt _movedZatoshi = BigInt.zero;
   bool get _keystoneRequestReady =>
       _keystoneQuantumSafe || _keystonePcztsWithProofs.isNotEmpty;
   List<List<int>> _keystonePcztsWithProofs = const [];
@@ -205,6 +209,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       _externalActionLease ??= _externalActionGuard.acquire();
       ref.read(appLayoutProvider.notifier).setMode(AppLayoutMode.large);
       unawaited(_loadKeystoneSigningTime());
+      unawaited(_loadMovedToNewKeys());
       if (widget.hostReview != null) {
         ref
                 .read(accountProvider.notifier)
@@ -237,6 +242,21 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       setState(() => _keystoneSigningTime = time);
     } catch (error) {
       log('SendReview: Keystone signing time unavailable: $error');
+    }
+  }
+
+  /// Reads what a payment from old keys leaves for the new ones.
+  Future<void> _loadMovedToNewKeys() async {
+    final args = _reviewArgs;
+    try {
+      final moved = await rust_sync.paymentMovedToNewKeys(
+        proposalId: args.proposalId,
+        sendFlowId: args.sendFlowId,
+      );
+      if (!mounted || !identical(args, _reviewArgs)) return;
+      setState(() => _movedZatoshi = moved ?? BigInt.zero);
+    } catch (error) {
+      log('SendReview: amount moved to new keys unavailable: $error');
     }
   }
 
@@ -1329,12 +1349,14 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       setState(() {
         _reviewArgs = refreshed;
         _keystoneSigningTime = null;
+        _movedZatoshi = BigInt.zero;
         _discardFuture = null;
         _proposalConsumption = null;
         _proposalAbandoned = false;
         _cancelling = false;
       });
       unawaited(_loadKeystoneSigningTime());
+      unawaited(_loadMovedToNewKeys());
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -1807,6 +1829,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                         recipientAddressType: _reviewArgs.addressType,
                         memoText: hasMemo ? memo : null,
                         memoExpanded: _messageExpanded,
+                        movedText: _movedZatoshi > BigInt.zero
+                            ? poolMigrationAmountText(ref, _movedZatoshi)
+                            : null,
                         signingTimeText: isLedger
                             ? ledgerSigningTimeText(context.l10n, ledgerCoins)
                             : _keystoneSigningTime == null

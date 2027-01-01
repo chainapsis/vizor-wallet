@@ -1,4 +1,4 @@
-//! One reserved key switch, from its notes to a stored transaction.
+//! One reserved key switch or payment, from its notes to a stored transaction.
 
 use std::{
     cell::Cell,
@@ -65,7 +65,7 @@ pub(in super::super) struct Transfer {
     pub(super) network: WalletNetwork,
     pub(super) send_flow_id: String,
     pub(super) target_height: BlockHeight,
-    /// The key switch, as the user reviewed it.
+    /// The key switch or the payment from the new keys, as the user reviewed it.
     proposal: Proposal<AccountUuid>,
     pub(super) confirm_public: Option<ironwood::Prompt>,
 }
@@ -387,6 +387,13 @@ pub(in super::super) fn claim(id: u64, send_flow_id: &str) -> Result<Option<Tran
     }
 }
 
+/// What the reserved payment `id` moves to the account's new keys, or `None` if it doesn't
+/// switch them.
+pub(crate) fn moved_by_payment(id: u64, send_flow_id: &str) -> Result<Option<u64>, String> {
+    let transfer = peek(id, send_flow_id)?;
+    Ok(transfer.and_then(|transfer| transfer.proposal.terms().key_switch_change()))
+}
+
 /// A prompt lives only as long as the proposal and only on public networks.
 pub(crate) fn set_recovery_prompt(
     id: u64,
@@ -405,6 +412,18 @@ pub(crate) fn set_recovery_prompt(
         }
     }
     Ok(())
+}
+
+/// The reserved transaction `id`, which stays in the proposal store. `None` if `id` is an
+/// ordinary proposal.
+fn peek(id: u64, send_flow_id: &str) -> Result<Option<Transfer>, String> {
+    let store = PROPOSAL_STORE
+        .lock()
+        .map_err(|e| format!("Lock proposal store: {e}"))?;
+    match store.transfers.get(&id) {
+        Some(transfer) if transfer.send_flow_id != send_flow_id => Err("Send flow mismatch".into()),
+        transfer => Ok(transfer.cloned()),
+    }
 }
 
 impl Transfer {

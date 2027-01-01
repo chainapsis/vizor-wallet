@@ -12780,6 +12780,10 @@
   "@sendErrorNetwork": {
     "description": "Error shown when the wallet could not reach the network while sending."
   },
+  "sendErrorNewKeysAddress": "Your new keys can't pay this type of address yet. Ask the recipient for a different one.",
+  "@sendErrorNewKeysAddress": {
+    "description": "Error when an account that switched to its new keys pays a Sapling or TEX address. Retrying cannot help."
+  },
   "sendErrorPartiallySent": "Some parts of this transaction were sent. Open Activity to see what went through before you try again.",
   "@sendErrorPartiallySent": {
     "description": "[security] Error when part of a multi-transaction send was already broadcast; the user must check Activity before retrying to avoid paying twice."
@@ -13092,6 +13096,20 @@
   "sendMemoWhitespaceOnly": "Whitespace only",
   "@sendMemoWhitespaceOnly": {
     "description": "Muted value shown in place of a message that consists only of spaces or blank lines."
+  },
+  "sendMigrateOldKeysFirst": "Upgrade your old funds first",
+  "@sendMigrateOldKeysFirst": {
+    "description": "Shown on Send in place of a shortfall after the NU9 network upgrade, when the payment would fit if the funds at the account's old keys were moved first. Home has the migration. On mobile this is a button label, so keep it short."
+  },
+  "sendMigrateOldKeysFirstOrLess": "Upgrade your old funds first. You can send up to {amount} now.",
+  "@sendMigrateOldKeysFirstOrLess": {
+    "description": "Send amount error, sendMigrateOldKeysFirst with what the account can send without the upgrade. The user either lowers the amount or upgrades. {amount} is that most, after the fee, with its ticker. Match the wording of sendErrorQuantumSafeSignerLimit.",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "7.9988 ZEC"
+      }
+    }
   },
   "sendOpenContacts": "Open contacts",
   "@sendOpenContacts": {
@@ -13456,6 +13474,10 @@
   "@sendReviewFinishingSyncButton": {
     "description": "Label of the disabled review button while the wallet finishes syncing."
   },
+  "sendReviewMovedToNewKeys": "Moved to new keys",
+  "@sendReviewMovedToNewKeys": {
+    "description": "Send review row label for the part of the user's own funds that a payment moves to the account's new keys along the way; the amount sits next to it. The Keystone shows a row with the same words."
+  },
   "sendReviewRequestedAmount": "Requested {amount}",
   "@sendReviewRequestedAmount": {
     "description": "Line under the amount on the payment-request review screen showing the amount the requester asked for; {amount} is a formatted amount with currency.",
@@ -13745,6 +13767,20 @@
   "sendTxLimitExceededTooLarge": "This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.",
   "@sendTxLimitExceededTooLarge": {
     "description": "Error message shown when a transaction exceeds shielded action or size limits and cannot be resolved by consolidating notes."
+  },
+  "sendUpToNow": "You can send up to {amount} now.",
+  "@sendUpToNow": {
+    "description": "Line above the mobile Send button that says sendMigrateOldKeysFirst: what the account can send without the upgrade. {amount} is that most, after the fee, with its ticker. Match the wording of sendErrorQuantumSafeSignerLimit.",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "7.9988 ZEC"
+      }
+    }
+  },
+  "sendUpgradeOldFunds": "Upgrade old funds",
+  "@sendUpgradeOldFunds": {
+    "description": "Button in place of Review on the desktop send form when sendMigrateOldKeysFirst shows. It opens the upgrade, and the payment is still filled in afterwards. Keep it short, the button is narrow."
   },
   "sendUseMax": "Use Max",
   "@sendUseMax": {

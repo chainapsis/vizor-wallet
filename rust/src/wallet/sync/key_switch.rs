@@ -1,9 +1,10 @@
 //! An account's new keys after NU9, see `docs/key-switch.md` for the whole story.
 //!
 //! An account keeps its viewing key and gets a second one, whose addresses commit to a
-//! Bonsai public key. A key switch moves the notes at old addresses to it. The wallet library
-//! picks the notes, and builds, proves and stores the transaction. This module reserves the notes
-//! like any other proposal, brings the note trees up to date, and broadcasts what was made.
+//! Bonsai public key. A key switch moves the notes at old addresses to it, and can pay someone
+//! at the same time. Payments then spend the notes at new addresses. The wallet library picks the
+//! notes, and builds, proves and stores all of these. This module reserves the notes like any other
+//! proposal, brings the note trees up to date, and broadcasts what was made.
 
 mod ironwood;
 mod transfer;
@@ -12,29 +13,47 @@ use orchard::keys::Scope;
 use secrecy::SecretVec;
 use zcash_client_backend::{
     data_api::{Account as _, WalletRead},
-    pq_shielded::{self, plan_key_switches, Error, OldPool, Request, ReviewedTerms},
+    pq_shielded::{
+        self, plan_key_switches, propose_max_payment, propose_payment as choose_notes, Error,
+        OldPool, Payment, Proposal, Request, ReviewedTerms, PAYMENT_RECIPIENTS,
+    },
 };
 use zcash_client_sqlite::AccountUuid;
 use zcash_keys::address::{Address, UnifiedAddress};
-use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters};
+use zcash_protocol::{
+    consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters},
+    memo::MemoBytes,
+    value::Zatoshis,
+};
 
 pub(super) use transfer::{claim, Transfer};
-pub(crate) use transfer::{prepare_note_recovery, set_recovery_prompt};
+pub(crate) use transfer::{moved_by_payment, prepare_note_recovery, set_recovery_prompt};
 
 use super::{
     open_readonly_conn, open_wallet_db, open_wallet_db_for_read,
     pool_migration::one_step::{PoolMigrationBatch, PoolMigrationBatchProposal, PLAN_CHANGED},
-    proposal_locks, wallet_target_height, WalletDatabase,
+    proposal_locks,
+    send::payment_link_batch_not_one_transaction,
+    tx_limits::format_tx_limit_exceeded_error,
+    wallet_target_height, ProposalResult, SendMaxEstimateResult, WalletDatabase,
 };
 use crate::wallet::{
     confirmations_policy,
     db::with_wallet_db_write_lock,
+    failure::{FailureCode, WalletFailure},
     keys::{hardware_signer_kind, parse_account_uuid, HardwareSignerKind},
     network::WalletNetwork,
 };
 
+/// Dart shows its own copy for a message with "insufficient funds", also while it looks for the
+/// most that a swap can take.
+const INSUFFICIENT: &str = "Insufficient funds in the shielded balance for the payment and its fee";
+
 /// Dart asks to wait for the sync at a message with "wallet must sync".
 const MUST_SYNC: &str = "Wallet must sync before it spends shielded funds";
+
+/// The most notes that one payment spends.
+const PAYMENT_NOTES: u32 = 15;
 
 /// The pool that a key switch empties, if `crossing` is the app's name for one among its pool
 /// migrations.
@@ -60,6 +79,7 @@ pub(super) fn relay_limit(raw: &[u8]) -> Option<u32> {
 fn message<E: std::fmt::Debug>(error: Error<E>) -> String {
     match error {
         Error::NotScanned => MUST_SYNC.into(),
+        Error::InsufficientFunds => INSUFFICIENT.into(),
         error => error.to_string(),
     }
 }
@@ -107,6 +127,16 @@ pub(super) const HAS_SWITCHED: &str = "SELECT EXISTS(
     JOIN accounts ON accounts.id = rn.account_id
     WHERE accounts.uuid = ?1 AND rn.switched_recipient IS NOT NULL
 )";
+
+/// Whether payments spend only funds at new addresses. From NU9 on nodes refuse any other
+/// payment, so what is left at old addresses needs a key switch first.
+pub(super) fn pays_from_new_keys(db_path: &str, network: WalletNetwork) -> Result<bool, String> {
+    if network.activation_height(NetworkUpgrade::Nu9).is_none() {
+        return Ok(false);
+    }
+    let db = open_wallet_db_for_read(db_path, network)?;
+    Ok(target_height(&db, network)?.is_some())
+}
 
 /// Whether the account has received funds at its new addresses.
 fn has_switched(
@@ -187,7 +217,7 @@ fn signer(account: &zcash_client_sqlite::wallet::Account) -> Option<HardwareSign
 }
 
 /// Whether the holder of the account's keys can approve a key switch. No hardware wallet can.
-fn approves_key_switches(account: &zcash_client_sqlite::wallet::Account) -> bool {
+pub(super) fn approves_key_switches(account: &zcash_client_sqlite::wallet::Account) -> bool {
     signer(account).is_none()
 }
 
@@ -248,7 +278,7 @@ pub(crate) fn get_plan(
 /// How far an account is with the key switches of a pool.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Progress {
-    /// Transactions that moved notes of the pool and are mined.
+    /// Transactions that moved notes of the pool and are mined, payments among them.
     pub mined: u32,
     /// Whether a key switch of either pool can still be mined.
     pub confirming: bool,
@@ -304,7 +334,7 @@ pub(crate) fn progress(
 }
 
 /// Reserves the notes of the first key switch of the current plan for `pool` for
-/// `execute_proposal`. Fails with [`PLAN_CHANGED`] unless it still moves and costs what the user
+/// `execute_proposal`. Fails with [`PLAN_CHANGED`] unless it still spends and pays what the user
 /// approved, and while another key switch is confirming.
 pub(crate) fn propose(
     db_path: &str,
@@ -346,6 +376,190 @@ pub(crate) fn propose(
             remaining_batches: plan.len() as u32 - 1,
             needs_sapling_params: false,
         })
+    })
+}
+
+/// Refuses an `address` that new keys can't pay: one without an Ironwood receiver, a transparent
+/// or a Quantum-Safe one.
+fn check_recipient(network: WalletNetwork, address: &str) -> Result<(), WalletFailure> {
+    match Address::decode(&network, address).ok_or("Bad address")? {
+        Address::Unified(ua) => {
+            // Funds for an address with a shielded receiver never go to its transparent one.
+            let coins = ua.has_transparent() || ua.pq_transparent().is_some();
+            let coins = coins && !ua.has_sapling();
+            if ua.has_orchard() || coins {
+                return Ok(());
+            }
+        }
+        Address::Transparent(_) => return Ok(()),
+        Address::Sapling(_) | Address::Tex(_) => {}
+    }
+    Err(WalletFailure::coded(
+        FailureCode::NewKeysCantPayAddress,
+        "New keys can't pay a Sapling or TEX address",
+    ))
+}
+
+/// A payment from an account's notes, as the user entered it.
+pub(super) struct NotePayment {
+    /// Whom it pays.
+    pub(super) payments: Vec<Payment>,
+    /// A memo to the account itself, which comes with its change.
+    pub(super) change_memo: Option<MemoBytes>,
+}
+
+impl NotePayment {
+    /// Pays `amount_zatoshi` to `address`, without a memo.
+    pub(super) fn to(address: &str, amount_zatoshi: u64) -> Result<Self, String> {
+        let to = address.parse().map_err(|e| format!("Bad address: {e}"))?;
+        let amount = Zatoshis::from_u64(amount_zatoshi).map_err(|_| "Bad amount")?;
+        Ok(Self {
+            payments: vec![Payment::without_memo(to, amount)],
+            change_memo: None,
+        })
+    }
+}
+
+/// The most payments that one transaction from new keys makes.
+pub(super) const MOST_PAYMENTS: usize = PAYMENT_RECIPIENTS;
+
+/// Reserves notes that make `payment`, for `execute_proposal`.
+pub(super) fn propose_payment(
+    db_path: &str,
+    network: WalletNetwork,
+    account: AccountUuid,
+    send_flow_id: &str,
+    payment: NotePayment,
+) -> Result<ProposalResult, WalletFailure> {
+    with_wallet_db_write_lock("key_switch.propose_payment", || {
+        proposal_locks::require_active_session()?;
+        let mut db = open_wallet_db(db_path, network)?;
+        let proposal = plan_payment(&db, network, account, payment)?;
+        let fee_zatoshi = proposal.terms().fee();
+        let transfer = Transfer::new(
+            account,
+            network,
+            send_flow_id,
+            target_height(&db, network)?.ok_or("The network is not at NU9")?,
+            proposal,
+        );
+        Ok(ProposalResult {
+            proposal_id: transfer.reserve(&mut db, db_path)?,
+            needs_sapling_params: false,
+            fee_zatoshi,
+        })
+    })
+}
+
+/// Whether the holder of the keys of `account` can approve a key switch.
+fn switches(db: &WalletDatabase, account: AccountUuid) -> Result<bool, String> {
+    let owner = db.get_account(account).map_err(|e| e.to_string())?;
+    Ok(owner.is_some_and(|owner| approves_key_switches(&owner)))
+}
+
+/// The payment of `payments`. The new keys make it if they can, and otherwise a key switch that
+/// moves the change to them, which can only pay one shielded address.
+fn plan_payment(
+    db: &WalletDatabase,
+    network: WalletNetwork,
+    account: AccountUuid,
+    NotePayment {
+        mut payments,
+        change_memo,
+    }: NotePayment,
+) -> Result<Proposal<AccountUuid>, WalletFailure> {
+    for payment in &payments {
+        check_recipient(network, &payment.recipient_address().to_string())?;
+    }
+    let (policy, several) = (confirmations_policy(), payments.len() > 1);
+    let proposal = if !several {
+        // A key switch has no change to put a memo on.
+        let key_switch = change_memo.is_none() && switches(db, account)?;
+        choose_notes(
+            db,
+            &network,
+            account,
+            payments.remove(0),
+            key_switch,
+            policy,
+        )
+    } else {
+        let request = Request::IronwoodPayment(payments);
+        pq_shielded::propose(db, &network, account, request, policy)
+    };
+    match proposal {
+        Ok(proposal) => Ok(match change_memo {
+            Some(memo) => proposal.with_change_memo(memo),
+            None => proposal,
+        }),
+        Err(Error::TooManyNotes) if several => Err(payment_link_batch_not_one_transaction()),
+        Err(Error::TooManyNotes) => Err(format_tx_limit_exceeded_error(
+            PAYMENT_NOTES + 1,
+            PAYMENT_NOTES,
+            0,
+            RELAY_LIMIT,
+            false,
+        )
+        .into()),
+        Err(error) => Err(message(error).into()),
+    }
+}
+
+/// The fee of `payment`.
+pub(super) fn estimate_payment_fee(
+    db_path: &str,
+    network: WalletNetwork,
+    account: AccountUuid,
+    payment: NotePayment,
+) -> Result<u64, WalletFailure> {
+    let db = open_wallet_db_for_read(db_path, network)?;
+    Ok(plan_payment(&db, network, account, payment)?.terms().fee())
+}
+
+/// What a payment of `amount_zatoshi` would move to the account's new keys, or `None` if it
+/// wouldn't switch them.
+pub(crate) fn estimate_moved_by_payment(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+    to_address: &str,
+    amount_zatoshi: u64,
+) -> Result<Option<u64>, WalletFailure> {
+    if !pays_from_new_keys(db_path, network)? {
+        return Ok(None);
+    }
+    let account = parse_account_uuid(account_uuid)?;
+    let db = open_wallet_db_for_read(db_path, network)?;
+    let payment = NotePayment::to(to_address, amount_zatoshi)?;
+    let proposal = plan_payment(&db, network, account, payment)?;
+    Ok(proposal.terms().key_switch_change())
+}
+
+/// The largest payment to `to_address` that the account can make now.
+pub(super) fn estimate_largest_payment(
+    db_path: &str,
+    network: WalletNetwork,
+    account: AccountUuid,
+    to_address: &str,
+) -> Result<SendMaxEstimateResult, WalletFailure> {
+    check_recipient(network, to_address)?;
+    let db = open_wallet_db_for_read(db_path, network)?;
+    let to = to_address
+        .parse()
+        .map_err(|e| format!("Bad address: {e}"))?;
+    let (switches, policy) = (switches(&db, account)?, confirmations_policy());
+    let most = propose_max_payment(&db, &network, account, to, None, switches, policy);
+    let most = most.map_err(message)?;
+    let terms = most.terms();
+    let paid = match terms.request() {
+        Request::IronwoodPayment(payments) => payments.first().and_then(Payment::amount),
+        Request::KeySwitchPayment(payment) => payment.amount(),
+        _ => None,
+    };
+    Ok(SendMaxEstimateResult {
+        amount_zatoshi: paid.ok_or(INSUFFICIENT)?.into_u64(),
+        fee_zatoshi: terms.fee(),
+        needs_sapling_params: false,
     })
 }
 

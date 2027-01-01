@@ -1008,6 +1008,13 @@ bool sendNeedsWalletSync(String raw) {
       lower.contains('wallet must sync');
 }
 
+/// User copy for Rust's refusal to pay a kind of address from an account's new
+/// keys, or null for other errors.
+String? newKeysRecipientMessage(AppLocalizations l10n, Object error) =>
+    walletErrorCode(error) == rust_sync.ApiWalletErrorCode.newKeysCantPayAddress
+    ? l10n.sendErrorNewKeysAddress
+    : null;
+
 bool isSendShortfall(String lower) =>
     lower.contains('insufficient') || lower.contains('not enough');
 
@@ -1067,6 +1074,8 @@ String _otherProposalError(
   required SendFlowKind flowKind,
   required bool fromVault,
 }) {
+  final newKeysRecipient = newKeysRecipientMessage(l10n, error);
+  if (newKeysRecipient != null) return newKeysRecipient;
   final raw = error.toString();
   final txLimit = parseTxLimitExceededError(raw);
   if (txLimit != null) {

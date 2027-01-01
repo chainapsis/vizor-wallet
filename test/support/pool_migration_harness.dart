@@ -27,6 +27,8 @@ import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 import 'package:zcash_wallet/src/features/migration/providers/note_recovery_provider.dart';
 
+import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
+
 import '../fakes/fake_sync_notifier.dart';
 import 'wallet_path_read_blocker.dart';
 
@@ -49,6 +51,26 @@ PoolMigrationPlan poolMigrationTestPlan(
         publicZatoshi: BigInt.from(value),
       ),
   ],
+);
+
+/// An offer that waits for the account's last key switch.
+PoolMigrationOffer confirmingKeySwitchTestOffer() => PoolMigrationOffer.of(
+  PoolMigrationPlan.nextKeySwitch(
+    crossing: PoolCrossing.ironwoodToNewKeys,
+    accountUuid: 'account',
+    all: poolMigrationTestPlan([900000000]).batches,
+    done: 0,
+    confirming: true,
+  ),
+);
+
+/// The wait of an account with 9 ZEC at old keys while an upgrade brings 10 ZEC
+/// to its new ones.
+SpendableWait upgradeWaitingTestWait() => SpendableWait(
+  availableNow: BigInt.from(900000000),
+  changeWaiting: BigInt.from(1000000000),
+  receivedWaiting: BigInt.zero,
+  changeWait: const AvailableIn.minutes(1, 3),
 );
 
 /// A page with what Home says, and the migration screens behind it, with no

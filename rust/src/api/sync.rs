@@ -139,6 +139,9 @@ pub enum ApiWalletErrorCode {
     /// A payment into Sapling after NU8, which consensus refuses. Retrying
     /// cannot help; the recipient needs another address.
     SaplingDepositAfterNu8,
+    /// A payment from an account's new keys to a Sapling or TEX address. The
+    /// recipient needs another address.
+    NewKeysCantPayAddress,
     /// A Quantum-Safe payment needing more coins than the account's hardware
     /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
     /// many fit and how much the account can send now.
@@ -229,6 +232,9 @@ impl From<WalletFailure> for ApiWalletError {
                 }
                 Some(FailureCode::SaplingDepositAfterNu8) => {
                     ApiWalletErrorCode::SaplingDepositAfterNu8
+                }
+                Some(FailureCode::NewKeysCantPayAddress) => {
+                    ApiWalletErrorCode::NewKeysCantPayAddress
                 }
             },
             message: failure.message,
@@ -1016,8 +1022,9 @@ pub struct WalletBalance {
     pub value_pending_spendability: u64,
     /// Notes at or below the ZIP-317 marginal fee, excluded from normal spendability.
     pub uneconomic_value: u64,
-    /// The shielded balance an ordinary send can spend, which from NU9 on is what the
-    /// account's new keys hold. Use this for "available to send".
+    /// The shielded balance an ordinary send can spend, which from NU9 on is the larger of
+    /// what the account's new keys and its old Ironwood notes can pay. Use this for
+    /// "available to send".
     pub spendable: u64,
     /// The funds that need a key switch, part of `orchard` and `ironwood`. Null
     /// before NU9.
@@ -5173,6 +5180,41 @@ pub struct ApiKeystoneSigningTime {
     pub sign_seconds: u32,
     /// About how many seconds scanning the Keystone's signed reply takes.
     pub scan_seconds: u32,
+}
+
+/// A payment from an account's old keys, which switches them too.
+pub struct ApiPaymentKeySwitch {
+    /// What the payment leaves, which moves to the account's new keys.
+    pub moved_zatoshi: u64,
+}
+
+/// The key switch that a payment which isn't reserved yet makes along the way, if any.
+pub fn estimate_payment_key_switch(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    to_address: String,
+    amount_zatoshi: u64,
+) -> Result<Option<ApiPaymentKeySwitch>, ApiWalletError> {
+    catch(|| {
+        let network = crate::wallet::keys::parse_network(&network)?;
+        let moved = wallet_sync::key_switch::estimate_moved_by_payment(
+            &db_path,
+            network,
+            &account_uuid,
+            &to_address,
+            amount_zatoshi,
+        )?;
+        Ok(moved.map(|moved_zatoshi| ApiPaymentKeySwitch { moved_zatoshi }))
+    })
+}
+
+/// What a reviewed payment moves to the account's new keys, or `None` if it doesn't switch them.
+pub fn payment_moved_to_new_keys(
+    proposal_id: u64,
+    send_flow_id: String,
+) -> Result<Option<u64>, String> {
+    catch(|| wallet_sync::key_switch::moved_by_payment(proposal_id, &send_flow_id))
 }
 
 /// How long the Keystone takes to sign a reviewed Quantum-Safe proposal and Vizor to scan
