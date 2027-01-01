@@ -50,8 +50,8 @@ use std::time::{Duration, Instant};
 
 use tokio::runtime::Handle;
 use zakura_pir_client::transparent::{
-    Applied, ApplyFailure, Companion, CompanionDir, Interrupted, OpenError, PassError, PassReport,
-    RecoveryError, TransparentHistoryRecoveryConfig, Trust, WalletChain, WriteGate,
+    Applied, ApplyFailure, Companion, CompanionDir, Interrupted, NetworkType, OpenError, PassError,
+    PassReport, RecoveryError, TransparentHistoryRecoveryConfig, Trust, WalletChain, WriteGate,
 };
 use zcash_client_backend::data_api::{transparent_ledger::TransparentAddressWatchSet, WalletRead};
 use zcash_client_sqlite::AccountUuid;
@@ -583,6 +583,7 @@ pub(super) fn recovery_config(
     origin: &str,
 ) -> TransparentHistoryRecoveryConfig {
     TransparentHistoryRecoveryConfig {
+        network: NetworkType::Main,
         source: SOURCE.to_vec(),
         account_binding: account.expose_uuid().as_bytes().to_vec(),
         origin: origin.to_owned(),

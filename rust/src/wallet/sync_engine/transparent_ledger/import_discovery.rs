@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use transparent::address::TransparentAddress;
 use zakura_pir_client::transparent::{
-    discover_active_addresses, Discovery, DiscoveryLimits, Outcome, RecoveryError,
+    discover_active_addresses, Discovery, DiscoveryLimits, NetworkType, Outcome, RecoveryError,
     TransparentPirHttp,
 };
 
@@ -171,6 +171,7 @@ impl PrivateAccountDiscovery {
                         // The caller chose the candidates; the script limit is
                         // theirs.
                         let limits = DiscoveryLimits {
+                            network: NetworkType::Main,
                             scripts: addresses.len(),
                             shards: MAX_SHARDS,
                             queries: MAX_QUERIES,

@@ -1701,6 +1701,7 @@ async fn parent_filter_preflight_holds_on_the_first_pass() {
         0,
         0,
         &DiscoveryLimits {
+            network: zcash_protocol::consensus::NetworkType::Main,
             scripts: 1,
             shards: 1,
             queries: 1,
