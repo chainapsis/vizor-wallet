@@ -23,6 +23,25 @@ const kPaymentLinkClaimRecoveryConfirmationTarget = 6;
 /// passes the minimum fee from Rust's target-height policy explicitly.
 const kPaymentLinkClaimFeeReserveZatoshi = 10000;
 const kPaymentLinkNu7ClaimFeeReserveZatoshi = 2000;
+const kPaymentLinkNu9ClaimFeeReserveZatoshi = 120000;
+
+/// Whether [transaction] funded a card of [recipientAmountZatoshi], with any
+/// fee reserve that Vizor has set aside on one.
+bool _isCardFunding(
+  rust_sync.TransactionInfo transaction,
+  BigInt recipientAmountZatoshi,
+) =>
+    !transaction.expiredUnmined &&
+    transaction.txKind == 'received' &&
+    const [
+      kPaymentLinkClaimFeeReserveZatoshi,
+      kPaymentLinkNu7ClaimFeeReserveZatoshi,
+      kPaymentLinkNu9ClaimFeeReserveZatoshi,
+    ].any(
+      (reserve) =>
+          BigInt.from(transaction.accountBalanceDelta) ==
+          recipientAmountZatoshi + BigInt.from(reserve),
+    );
 
 @visibleForTesting
 Future<T> runPaymentLinkFundingSubmission<T>(
@@ -85,20 +104,9 @@ int paymentLinkFundingConfirmationCountForClaim({
   required List<rust_sync.TransactionInfo> transactions,
   required BigInt chainTipHeight,
 }) {
-  final expectedFunding = paymentLinkFundingAmountZatoshi(
-    recipientAmountZatoshi,
-  );
   var confirmationCount = 0;
   for (final transaction in transactions) {
-    if (transaction.expiredUnmined ||
-        transaction.txKind != 'received' ||
-        ![
-          expectedFunding,
-          recipientAmountZatoshi +
-              BigInt.from(kPaymentLinkNu7ClaimFeeReserveZatoshi),
-        ].contains(BigInt.from(transaction.accountBalanceDelta))) {
-      continue;
-    }
+    if (!_isCardFunding(transaction, recipientAmountZatoshi)) continue;
     confirmationCount = max(
       confirmationCount,
       paymentLinkConfirmationCount(
@@ -134,18 +142,9 @@ DateTime? paymentLinkFundingCreatedAt({
   required BigInt recipientAmountZatoshi,
   required List<rust_sync.TransactionInfo> transactions,
 }) {
-  final expectedFunding = paymentLinkFundingAmountZatoshi(
-    recipientAmountZatoshi,
-  );
   DateTime? createdAt;
   for (final transaction in transactions) {
-    if (transaction.expiredUnmined ||
-        transaction.txKind != 'received' ||
-        ![
-          expectedFunding,
-          recipientAmountZatoshi +
-              BigInt.from(kPaymentLinkNu7ClaimFeeReserveZatoshi),
-        ].contains(BigInt.from(transaction.accountBalanceDelta)) ||
+    if (!_isCardFunding(transaction, recipientAmountZatoshi) ||
         transaction.blockTime <= BigInt.zero) {
       continue;
     }
@@ -302,14 +301,21 @@ bool isPaymentLinkFundingBroadcastAccepted(String status) {
   return status == 'broadcasted' || status == 'broadcasted_storage_failed';
 }
 
+/// What a claim pays out. A card pays its amount and never a top-up. One that
+/// set aside less than the fee is now pays what the fee leaves, and one that
+/// doesn't hold its amount pays nothing.
 @visibleForTesting
 BigInt paymentLinkClaimableAmountZatoshi({
   required BigInt recipientAmountZatoshi,
   required BigInt maxSpendableZatoshi,
+  required BigInt feeZatoshi,
 }) {
-  return maxSpendableZatoshi >= recipientAmountZatoshi
-      ? recipientAmountZatoshi
-      : BigInt.zero;
+  if (maxSpendableZatoshi + feeZatoshi < recipientAmountZatoshi) {
+    return BigInt.zero;
+  }
+  return maxSpendableZatoshi < recipientAmountZatoshi
+      ? maxSpendableZatoshi
+      : recipientAmountZatoshi;
 }
 
 @visibleForTesting

@@ -63,7 +63,11 @@ older transactions, retransmit them, or release account-deletion protection.
 Its bearer link and retained claim database remain available for manual
 investigation. Adding an empty baseline by hand is not a safe recovery step.
 
-No reset is needed solely because these three fields are absent. Present but
+`claimedZatoshi` is optional too. It is what a claim sent when the network fee took
+part of the card, and activity shows it. Without it a card counts as its full
+amount.
+
+No reset is needed solely because these fields are absent. Present but
 malformed fields still fail decoding. This is not a general migration for older
 incompatible formats: the existing timestamp, transaction-ID, link, and other
 record validations remain in force.

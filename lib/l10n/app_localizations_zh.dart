@@ -6942,7 +6942,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentLinkAvailabilityNoBalance => '无余额';
 
   @override
-  String get paymentLinkAvailabilityNoBalanceDescription => '目前没有可领取的余额。';
+  String get paymentLinkAvailabilityNoBalanceDescription =>
+      '礼品卡为空，或余额不足以支付网络手续费。';
 
   @override
   String get paymentLinkAvailabilityReadyDescription => '此礼品卡可以领取。';
@@ -7235,6 +7236,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentLinkClaimActionExistingWallet => '使用已有钱包领取';
 
   @override
+  String paymentLinkClaimAfterFee(String amount) {
+    return '领取 $amount ZEC（已扣手续费）';
+  }
+
+  @override
   String get paymentLinkClaimCheckingDescription => '正在检查这张礼品卡\n是否已被领取。';
 
   @override
@@ -7287,6 +7293,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get paymentLinkClaimStatusGiftFound => '找到礼物';
+
+  @override
+  String paymentLinkClaimStatusGiftFoundAfterFee(String amount) {
+    return '找到礼物：扣除手续费后可领取 $amount ZEC';
+  }
 
   @override
   String get paymentLinkClaimStatusMayNotBeFunded => '发送者可能尚未充值。';

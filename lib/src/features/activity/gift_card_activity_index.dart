@@ -155,7 +155,7 @@ class GiftCardActivityIndex {
       for (final txid in _splitTxids(record.claimTxids)) {
         redeemedMetadata[txid] = GiftCardActivityMetadata(
           kind: GiftCardActivityKind.redeemed,
-          amountZatoshi: record.amountZatoshi,
+          amountZatoshi: record.receivedZatoshi,
           artworkId: record.artworkId,
           message: record.message,
           fiatSnapshot: record.fiatSnapshot,
@@ -222,7 +222,7 @@ class GiftCardActivityIndex {
           txidHex: txids.first,
           minedHeight: BigInt.zero,
           expiredUnmined: false,
-          accountBalanceDelta: record.amountZatoshi.toInt(),
+          accountBalanceDelta: record.receivedZatoshi.toInt(),
           fee: BigInt.zero,
           feeState: rust_sync.TransactionFeeState.notApplicable,
           detailsComplete: true,
@@ -231,7 +231,7 @@ class GiftCardActivityIndex {
           blockTime: BigInt.zero,
           isTransparent: false,
           txKind: 'receiving',
-          displayAmount: record.amountZatoshi,
+          displayAmount: record.receivedZatoshi,
           // Keep the locally observed output pool stable while the receiver's
           // history catches up. A missing value may be enriched later.
           displayPool: record.claimDestinationPool ?? 'unknown',

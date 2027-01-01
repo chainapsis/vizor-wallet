@@ -49,6 +49,8 @@ use crate::wallet::{
     sync_engine::test_lwd::CapturingLwd,
 };
 
+mod gift_card;
+
 #[test]
 fn hybrid_receive_address_uses_the_active_accounts_switched_key_only_on_nu9() {
     use crate::wallet::network::configure_testnet_nu9_activation_height;
@@ -266,6 +268,19 @@ impl Fixture {
         self.balance().spendable
     }
 
+    /// The blocks of the chain.
+    fn blocks(&self) -> Vec<CompactBlock> {
+        let mut blocks = vec![];
+        let cache = self.chain.cache();
+        cache
+            .with_blocks::<_, ()>(None, None, |block| {
+                blocks.push(block.clone());
+                Ok(())
+            })
+            .unwrap();
+        blocks
+    }
+
     /// Mines `tx` and then `empty` blocks, which the wallet doesn't scan yet.
     fn mine(&mut self, tx: Option<&Transaction>, empty: usize) {
         if let Some(tx) = tx {
@@ -274,15 +289,7 @@ impl Fixture {
         for _ in 0..empty {
             self.chain.generate_empty_block();
         }
-        let mut blocks = Vec::<CompactBlock>::new();
-        let cache = self.chain.cache();
-        cache
-            .with_blocks::<_, ()>(None, None, |block| {
-                blocks.push(block.clone());
-                Ok(())
-            })
-            .unwrap();
-        self.server.set_blocks(blocks);
+        self.server.set_blocks(self.blocks());
         let mut db = open_wallet_db(&self.path(), NETWORK).unwrap();
         db.update_chain_tip(self.tip().into()).unwrap();
     }

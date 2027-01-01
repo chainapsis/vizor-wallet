@@ -16,9 +16,17 @@ void main() {
   setUpAll(loadFigmaCompareFonts);
 
   test('Ledger review budget leaves other signers unchanged', () {
-    expect(paymentLinkBatchMaxCount(HardwareSignerKind.ledger), 4);
-    expect(paymentLinkBatchMaxCount(HardwareSignerKind.keystone), 30);
-    expect(paymentLinkBatchMaxCount(null), 50);
+    int most(HardwareSignerKind? signer) =>
+        paymentLinkBatchMaxCount(signer, newKeys: false);
+    expect(most(HardwareSignerKind.ledger), 4);
+    expect(most(HardwareSignerKind.keystone), 30);
+    expect(most(null), 50);
+  });
+
+  test('new keys fund up to four cards at once', () {
+    for (final signer in [null, HardwareSignerKind.keystone]) {
+      expect(paymentLinkBatchMaxCount(signer, newKeys: true), 4);
+    }
   });
 
   testWidgets(

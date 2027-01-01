@@ -17,6 +17,7 @@ import '../../../core/zcash/send_funding.dart';
 import '../../../core/zcash/wallet_error_code.dart';
 import '../../ledger/ledger_capability.dart';
 import '../../../providers/zec_price_change_provider.dart';
+import '../../../providers/post_quantum_activation_provider.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
@@ -521,6 +522,9 @@ class PaymentLinkClaimSession {
 
   bool get canClaim =>
       claimableZatoshi > BigInt.zero && !waitingForFundingConfirmations;
+
+  /// Whether the fee leaves less than the card's amount.
+  bool get paysLess => canClaim && claimableZatoshi < link.amountZatoshi;
 }
 
 @visibleForTesting
@@ -958,7 +962,11 @@ class PaymentLinkService
         .read(accountProvider.notifier)
         .hardwareSignerKindForAccount(sourceAccountUuid);
     if (count < kPaymentLinkBatchMinCount ||
-        count > paymentLinkBatchMaxCount(signer) ||
+        count >
+            paymentLinkBatchMaxCount(
+              signer,
+              newKeys: _ref.read(postQuantumActiveProvider),
+            ) ||
         amountZatoshi <= BigInt.zero ||
         sourceAccountUuid.isEmpty ||
         (artworkIds != null && artworkIds.length != count)) {
@@ -2046,6 +2054,7 @@ class PaymentLinkService
       claimableZatoshi: paymentLinkClaimableAmountZatoshi(
         recipientAmountZatoshi: inspection.link.amountZatoshi,
         maxSpendableZatoshi: estimate?.amountZatoshi ?? BigInt.zero,
+        feeZatoshi: estimate?.feeZatoshi ?? BigInt.zero,
       ),
       feeZatoshi: estimate?.feeZatoshi ?? BigInt.zero,
       isSetupClaim: saved?.setupAccountUuid != null,
@@ -2254,6 +2263,7 @@ class PaymentLinkService
       final claimableZatoshi = paymentLinkClaimableAmountZatoshi(
         recipientAmountZatoshi: link.amountZatoshi,
         maxSpendableZatoshi: estimate?.amountZatoshi ?? BigInt.zero,
+        feeZatoshi: estimate?.feeZatoshi ?? BigInt.zero,
       );
 
       final transactions = await rust_sync.getTransactionHistory(
@@ -2357,7 +2367,9 @@ class PaymentLinkService
   ) async {
     // Freeze the available preview price before the first await. Submission
     // never waits for pricing or changes its saved value after a late response.
-    final claimFiatSnapshot = _availableClaimFiatSnapshot(session.link);
+    final claimFiatSnapshot = _availableClaimFiatSnapshot(
+      session.claimableZatoshi,
+    );
     _requireWalletUnlocked();
     _requireSetupClaimDestination(
       await _receivedStore.find(session.link.address),
@@ -2378,6 +2390,7 @@ class PaymentLinkService
       address: session.link.address,
       destinationAccountUuid: session.destinationAccountUuid,
       priorTxids: priorEvidence.localClaimTxids,
+      claimedZatoshi: session.claimableZatoshi,
       fiatSnapshot: claimFiatSnapshot,
     );
     var submissionStarted = false;
@@ -2404,7 +2417,7 @@ class PaymentLinkService
         accountUuid: session.accountUuid,
         destinationAddress: session.destinationAddress,
         claimTxids: claimTxids,
-        expectedAmountZatoshi: session.link.amountZatoshi,
+        expectedAmountZatoshi: session.claimableZatoshi,
       );
       final metadataSaved = await _saveClaimMetadata(
         session: session,
@@ -2443,7 +2456,7 @@ class PaymentLinkService
     }
   }
 
-  PaymentLinkFiatSnapshot? _availableClaimFiatSnapshot(VizorPaymentLink link) {
+  PaymentLinkFiatSnapshot? _availableClaimFiatSnapshot(BigInt amountZatoshi) {
     if (!_ref.read(swapFeatureEnabledProvider) ||
         !_ref.exists(zecHomeMarketDataStateProvider)) {
       return null;
@@ -2456,7 +2469,7 @@ class PaymentLinkService
     // values and unavailable prices leave the card's enclosed fiat value intact.
     if (age.isNegative || age >= zecMarketDataRefreshInterval) return null;
     return PaymentLinkFiatSnapshot.capture(
-      amountZatoshi: link.amountZatoshi,
+      amountZatoshi: amountZatoshi,
       zecUsdUnitPrice: marketData.liveData?.usdPrice,
     );
   }
@@ -2486,21 +2499,23 @@ class PaymentLinkService
       accountUuid: session.accountUuid,
       toAddress: session.destinationAddress,
     );
-    if (estimate.amountZatoshi < session.link.amountZatoshi) {
+    // The fee can change after the preview. Send only the amount it showed.
+    if (paymentLinkClaimableAmountZatoshi(
+          recipientAmountZatoshi: session.link.amountZatoshi,
+          maxSpendableZatoshi: estimate.amountZatoshi,
+          feeZatoshi: estimate.feeZatoshi,
+        ) !=
+        session.claimableZatoshi) {
       throw StateError(
-        'Payment link does not yet have enough spendable shielded balance.',
+        'Payment link does not have the spendable shielded balance shown.',
       );
     }
-
-    // A Vizor-created Gift Card funds exactly the advertised amount plus its
-    // claim fee. Keep that advertised amount as the Card contract instead of
-    // sweeping unrelated top-ups; the bearer link can recover this wallet.
     _requireWalletUnlocked();
     final sendResult = await _sendShielded(
       dbPath: session.dbPath,
       fromAccountUuid: session.accountUuid,
       toAddress: session.destinationAddress,
-      amountZatoshi: session.link.amountZatoshi,
+      amountZatoshi: session.claimableZatoshi,
       memo: null,
       mnemonic: session.link.mnemonic,
       paymentLinkClaim: true,
@@ -3071,7 +3086,7 @@ class PaymentLinkService
         accountUuid: claimAccount.uuid,
         destinationAddress: destinationAddress,
         claimTxids: claimTxids,
-        expectedAmountZatoshi: record.amountZatoshi,
+        expectedAmountZatoshi: record.receivedZatoshi,
       );
     } catch (error, stackTrace) {
       log(

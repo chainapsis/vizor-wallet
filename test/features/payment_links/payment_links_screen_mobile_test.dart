@@ -685,7 +685,9 @@ void main() {
         incomingLink.toUri(),
       );
       expect(
-        find.text('There is currently no balance available to claim.'),
+        find.text(
+          'This gift card is empty, or its balance doesn’t cover the network fee.',
+        ),
         findsOneWidget,
       );
     },
@@ -1058,6 +1060,14 @@ void main() {
     );
     expect(operations.receivedRecords.single.claimTxids, 'claim-tx');
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the claim button says what the fee leaves', (tester) async {
+    final operations = FakePaymentLinkOperations()
+      ..claimableZatoshi = incomingLink.amountZatoshi - BigInt.from(110000);
+    await _openReceivedCard(tester, operations);
+
+    expect(find.text('Claim 4.4489 ZEC after the fee'), findsOneWidget);
   });
 
   for (final waiting in [false, true]) {

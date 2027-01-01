@@ -6,13 +6,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../main.dart' show log;
 import '../../../core/storage/wallet_paths.dart';
 import '../../../core/zcash/send_funding.dart';
+import '../../../core/zcash/wallet_error_code.dart';
 import '../../../core/config/rpc_endpoint_config.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/sync_provider.dart';
+import '../../../rust/api/keystone.dart' as rust_keystone;
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../../rust/api/vault_send.dart';
 import '../../send/widgets/vault_sign_dialog.dart' show VaultPaymentOpener;
 import '../../keystone/services/keystone_batch_signing.dart';
+import '../../keystone/services/keystone_qr_config.dart';
+import '../../keystone/widgets/mobile_keystone_pczt_signing_flow.dart'
+    show KeystoneReplyMismatch;
+import '../../quantum_safe/quantum_safe_hardware.dart';
 import '../models/vizor_payment_link.dart';
 import 'payment_link_recovery_store.dart';
 import 'payment_link_service.dart';
@@ -148,10 +154,18 @@ class PaymentLinkHardwarePcztDraft {
     required this.sendFlowId,
     this.batch,
     this.sourceAccountUuid,
+    this.keystoneRequest,
   });
 
   final VizorPaymentLink link;
+
+  /// Empty when Vault or [keystoneRequest] builds the transaction.
   final List<int> pcztBytes;
+
+  /// What a Keystone answers to fund the card from the account's new keys.
+  /// Rust proves and builds that transaction after the Keystone approves it,
+  /// so the recovery draft has no transaction id until it was sent.
+  final Uint8List? keystoneRequest;
   final bool needsSaplingParams;
   final BigInt feeZatoshi;
   final BigInt proposalId;
@@ -366,7 +380,16 @@ class RustPaymentLinkHardwareSigningService
                 final proposal = await propose(dbPath, sendFlowId);
                 proposalId = proposal.proposalId;
                 checkProposal?.call(proposal);
-                final pcztBytes = pczt
+                final keystoneRequest =
+                    pczt && _ref.read(bonsaiHardwareEnabledProvider)
+                    ? await rust_sync.bonsaiKeystoneSignRequest(
+                        dbPath: dbPath,
+                        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+                        proposalId: proposal.proposalId,
+                        sendFlowId: sendFlowId,
+                      )
+                    : null;
+                final pcztBytes = pczt && keystoneRequest == null
                     ? await rust_sync.createPcztFromProposal(
                         dbPath: dbPath,
                         lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
@@ -381,6 +404,7 @@ class RustPaymentLinkHardwareSigningService
                   sourceAccountUuid: accountUuid,
                   batch: batch,
                   pcztBytes: pcztBytes,
+                  keystoneRequest: keystoneRequest,
                   needsSaplingParams: proposal.needsSaplingParams,
                   feeZatoshi: proposal.feeZatoshi,
                   proposalId: proposal.proposalId,
@@ -426,6 +450,12 @@ class RustPaymentLinkHardwareSigningService
   Future<List<String>> encodeSigningUrParts({
     required PaymentLinkHardwarePcztDraft draft,
   }) async {
+    if (draft.keystoneRequest case final request?) {
+      return rust_keystone.encodePcztUrParts(
+        pcztBytes: request,
+        maxFragmentLen: BigInt.from(keystoneQrFragmentLength),
+      );
+    }
     final request = await buildKeystoneBatchSigningRequest(
       requestId: _paymentLinkKeystoneRequestId(draft),
       pczts: [
@@ -443,6 +473,19 @@ class RustPaymentLinkHardwareSigningService
     required PaymentLinkHardwarePcztDraft draft,
     required List<int> responseCbor,
   }) async {
+    if (draft.keystoneRequest != null) {
+      final reply = await rust_keystone.decodePcztFromCbor(cbor: responseCbor);
+      try {
+        await rust_sync.bonsaiKeystoneCheckReply(
+          proposalId: draft.proposalId,
+          sendFlowId: draft.sendFlowId,
+          reply: reply,
+        );
+      } catch (error) {
+        throw KeystoneReplyMismatch(error);
+      }
+      return reply;
+    }
     final prepared = await rust_sync.preparePcztForKeystoneBatch(
       pcztBytes: draft.pcztBytes,
     );
@@ -467,6 +510,7 @@ class RustPaymentLinkHardwareSigningService
     String? spendParamsPath,
     String? outputParamsPath,
   }) async {
+    if (draft.keystoneRequest != null) return const [];
     final pcztWithProofs = await rust_sync.addProofsToPczt(
       pcztBytes: draft.pcztBytes,
       spendParamsPath: draft.needsSaplingParams ? spendParamsPath : null,
@@ -593,19 +637,77 @@ class RustPaymentLinkHardwareSigningService
   }) => _submitFunding(
     draft: draft,
     onSubmissionStarted: onSubmissionStarted,
-    send: (dbPath, endpoint) =>
-        rust_sync.storeAndBroadcastPcztsWithKeystoneSignaturesForProposal(
+    send: (dbPath, endpoint) => draft.keystoneRequest != null
+        ? _finishFromNewKeys(
+            draft,
+            dbPath: dbPath,
+            lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+            reply: Uint8List.fromList(pcztWithSignaturesBytes),
+          )
+        : rust_sync.storeAndBroadcastPcztsWithKeystoneSignaturesForProposal(
+            dbPath: dbPath,
+            lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+            network: endpoint.networkName,
+            proposalId: draft.proposalId,
+            sendFlowId: draft.sendFlowId,
+            pcztWithProofs: [Uint8List.fromList(pcztWithProofsBytes)],
+            signatureBlobs: [Uint8List.fromList(pcztWithSignaturesBytes)],
+            spendParamsPath: spendParamsPath,
+            outputParamsPath: outputParamsPath,
+          ),
+  );
+
+  /// Proves, stores and broadcasts the funding that the Keystone approved with
+  /// [reply]. Rust keeps it if new blocks have to be scanned first, so this
+  /// syncs and tries once more. After a failure nothing was sent, and the
+  /// reserved notes are free again.
+  Future<rust_sync.StoreAndBroadcastPcztsResult> _finishFromNewKeys(
+    PaymentLinkHardwarePcztDraft draft, {
+    required String dbPath,
+    required String lightwalletdUrl,
+    required Uint8List reply,
+  }) async {
+    Future<rust_sync.ExecuteProposalResult> finish() =>
+        rust_sync.bonsaiKeystoneFinish(
           dbPath: dbPath,
-          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-          network: endpoint.networkName,
+          lightwalletdUrl: lightwalletdUrl,
           proposalId: draft.proposalId,
           sendFlowId: draft.sendFlowId,
-          pcztWithProofs: [Uint8List.fromList(pcztWithProofsBytes)],
-          signatureBlobs: [Uint8List.fromList(pcztWithSignaturesBytes)],
-          spendParamsPath: spendParamsPath,
-          outputParamsPath: outputParamsPath,
-        ),
-  );
+          signedPczt: reply,
+        );
+    try {
+      rust_sync.ExecuteProposalResult sent;
+      try {
+        sent = await finish();
+      } catch (error) {
+        if (walletErrorCode(error) !=
+            rust_sync.ApiWalletErrorCode.retryAfterRecovery) {
+          rethrow;
+        }
+        await _ref
+            .read(syncProvider.notifier)
+            .catchUpToTip(accountUuid: draft.sourceAccountUuid!);
+        sent = await finish();
+      }
+      return rust_sync.StoreAndBroadcastPcztsResult(
+        txids: sent.txids,
+        status: sent.status,
+        broadcastedCount: sent.broadcastedCount,
+        totalCount: sent.totalCount,
+        message: sent.message,
+        notices: sent.notices,
+        broadcastFailureKind: sent.broadcastFailureKind,
+        frozenPool: sent.frozenPool,
+      );
+    } catch (error, stackTrace) {
+      try {
+        await _discardProposal(draft);
+      } catch (_) {
+        // Already logged; the send error is the one to show.
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
 
   @override
   Future<PaymentLinkHardwareFundingResult> broadcastVaultPayment({

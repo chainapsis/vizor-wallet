@@ -12323,10 +12323,10 @@ abstract class AppLocalizations {
   /// **'No balance'**
   String get paymentLinkAvailabilityNoBalance;
 
-  /// Explanation shown for a received Gift Card that holds no balance.
+  /// Explanation shown for a received Gift Card that pays nothing, because it holds no balance or no more than the fee to claim it.
   ///
   /// In en, this message translates to:
-  /// **'There is currently no balance available to claim.'**
+  /// **'This gift card is empty, or its balance doesn’t cover the network fee.'**
   String get paymentLinkAvailabilityNoBalanceDescription;
 
   /// Explanation shown for a received Gift Card that is ready to be claimed.
@@ -12795,6 +12795,12 @@ abstract class AppLocalizations {
   /// **'Claim with an existing wallet'**
   String get paymentLinkClaimActionExistingWallet;
 
+  /// Button that claims a received Gift Card when the network fee takes part of its amount; {amount} is what the user gets in ZEC. Replaces Claim the gift card.
+  ///
+  /// In en, this message translates to:
+  /// **'Claim {amount} ZEC after the fee'**
+  String paymentLinkClaimAfterFee(String amount);
+
   /// Two-line description shown while the app checks whether a received Gift Card was already claimed; the line break is intentional.
   ///
   /// In en, this message translates to:
@@ -12902,6 +12908,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Gift found'**
   String get paymentLinkClaimStatusGiftFound;
+
+  /// Status title shown instead of Gift found when the network fee takes part of the Gift Card amount; {amount} is what the user gets in ZEC.
+  ///
+  /// In en, this message translates to:
+  /// **'Gift found: {amount} ZEC after the fee'**
+  String paymentLinkClaimStatusGiftFoundAfterFee(String amount);
 
   /// Detail under the no-balance status of a received Gift Card.
   ///
