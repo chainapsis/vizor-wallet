@@ -1398,8 +1398,10 @@ pub fn import_hardware_account(
         let network = parse_network_and_migrate(&db_path, &network)?;
         let birthday_height = restored_birthday(network, birthday_height);
         let hardware_signer_kind = keys::HardwareSignerKind::parse(&hardware_signer_kind)?;
+        let keystone_ufvk = (hardware_signer_kind == keys::HardwareSignerKind::Keystone)
+            .then_some(ufvk_string.as_str());
         let (account_uuid, unified_address) =
-            keys::with_receive_key(hardware_receive_key.as_deref(), |key| {
+            keys::with_receive_key(hardware_receive_key.as_deref(), keystone_ufvk, |key| {
                 keys::import_hardware_account_with_key(
                     &db_path,
                     network,

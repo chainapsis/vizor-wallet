@@ -330,6 +330,18 @@ pub fn decode_accounts_from_cbor(cbor: Vec<u8>) -> Result<Vec<KeystoneAccountInf
         .try_into()
         .map_err(|e: ur_registry::error::URError| format!("CBOR decode: {e:?}"))?;
     let seed_fp = accounts.get_seed_fingerprint();
+    #[cfg(feature = "bonsai-hardware")]
+    if let (Some(account), Some(reply)) = (
+        accounts.get_accounts().first(),
+        accounts.get_bonsai_keys().first(),
+    ) {
+        crate::wallet::sync::bonsai::keystone::stage_connect_key(
+            &seed_fp,
+            account.get_index(),
+            &account.get_ufvk(),
+            reply,
+        );
+    }
     Ok(accounts
         .get_accounts()
         .iter()
