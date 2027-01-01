@@ -25,7 +25,7 @@ use zakura_pir_client::enhance::transport::{self, PendingClient};
 use zakura_pir_client::enhance::wallet::{Acceptance, PreparedWork};
 use zakura_pir_client::enhance::{ClientError, Manifest, RECORDS_PER_ROW};
 use zcash_client_backend::data_api::enhance_pir::{
-    EnhancePirStoreResult, IronwoodEnhanceDiscoveryRequest,
+    EnhancePirStoreResult, EnhancementMode, IronwoodEnhanceDiscoveryRequest,
 };
 use zcash_primitives::transaction::TxId;
 use zcash_protocol::consensus::BlockHeight;
@@ -186,13 +186,19 @@ fn enhance_outcome(error: &ClientError) -> Option<Outcome> {
 impl RoutedPayloadEnhancement {
     pub(in crate::wallet::sync_engine) fn new(
         network: WalletNetwork,
-        enabled: bool,
+        mode: EnhancementMode,
         db_path: &str,
     ) -> Self {
         Self {
             network,
             db_path: db_path.into(),
-            endpoint: (enabled && network == WalletNetwork::Main).then(enhance_endpoint),
+            endpoint: match (network, mode) {
+                (WalletNetwork::Main, EnhancementMode::PrivateIronwood) => Some(enhance_endpoint()),
+                (WalletNetwork::Test, EnhancementMode::PrivateIronwood) => {
+                    Some("https://nu9-pir.fastz.cash".into())
+                }
+                _ => None,
+            },
             pending_routing: None,
             accepted_routing: None,
             private_failed_for_sync: false,
@@ -819,11 +825,47 @@ mod tests {
     }
 
     #[test]
-    fn only_mainnet_is_enabled() {
-        assert!(RoutedPayloadEnhancement::new(WalletNetwork::Main, true, "test").enabled());
-        assert!(!RoutedPayloadEnhancement::new(WalletNetwork::Main, false, "test").enabled());
-        assert!(!RoutedPayloadEnhancement::new(WalletNetwork::Test, true, "test").enabled());
-        assert!(!RoutedPayloadEnhancement::new(WalletNetwork::Regtest, true, "test").enabled());
+    fn only_the_nu9_devnet_uses_private_payloads_independently_of_mainnet_settings() {
+        use crate::wallet::{
+            network::configure_testnet_nu9_activation_height,
+            sync_engine::enhancement::{EnhancementPolicy, EnhancementSession},
+        };
+        use zcash_client_backend::data_api::{
+            status::TransactionStatusMode, transparent_ledger::TransparentLedgerMode,
+        };
+
+        let session = |network, preference| {
+            EnhancementSession::with_policy(
+                network,
+                "test",
+                EnhancementPolicy::for_preference(network, preference),
+            )
+        };
+        assert!(session(WalletNetwork::Main, true).payload.enabled());
+        assert!(!session(WalletNetwork::Main, false).payload.enabled());
+        assert!(!session(WalletNetwork::Test, true).payload.enabled());
+        configure_testnet_nu9_activation_height(4_795_152).unwrap();
+        assert!(!session(WalletNetwork::Test, true).payload.enabled());
+        configure_testnet_nu9_activation_height(4_795_153).unwrap();
+        for preference in [true, false] {
+            let devnet = session(WalletNetwork::Test, preference);
+            assert_eq!(
+                devnet.payload.endpoint.as_deref(),
+                Some("https://nu9-pir.fastz.cash")
+            );
+            assert_eq!(
+                devnet.policy().payload_mode(),
+                EnhancementMode::PrivateIronwood
+            );
+            assert_eq!(devnet.policy().status_mode(), TransactionStatusMode::Public);
+            assert_eq!(
+                devnet.policy().transparent_mode(),
+                TransparentLedgerMode::Public
+            );
+            assert!(!session(WalletNetwork::Regtest, preference)
+                .payload
+                .enabled());
+        }
     }
 
     const NU7_ACTIVATION: u32 = 3_543_405;

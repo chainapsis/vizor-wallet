@@ -24,7 +24,7 @@ use zakura_pir_client::enhance::{
 use zcash_client_backend::data_api::{
     enhance_pir::{
         EnhancePirRequest, EnhancePirStoreResult, EnhancePirSuspension, EnhancePirWork,
-        IronwoodEnhanceDiscoveryRequest, IronwoodEnhanceRequestId,
+        EnhancementMode, IronwoodEnhanceDiscoveryRequest, IronwoodEnhanceRequestId,
     },
     PublicTransactionEnhancementRequest,
 };
@@ -367,7 +367,11 @@ fn next_block(tip: u64) {
 }
 
 fn sync() -> RoutedPayloadEnhancement {
-    let mut sync = RoutedPayloadEnhancement::new(WalletNetwork::Main, true, &wallet_path());
+    let mut sync = RoutedPayloadEnhancement::new(
+        WalletNetwork::Main,
+        EnhancementMode::PrivateIronwood,
+        &wallet_path(),
+    );
     sync.endpoint = Some("https://example.test".into());
     sync
 }
@@ -438,7 +442,11 @@ async fn public_only_work_never_initializes_pir() {
         let mut sync = if enabled {
             sync()
         } else {
-            RoutedPayloadEnhancement::new(WalletNetwork::Main, false, "scripted-pir-wallet")
+            RoutedPayloadEnhancement::new(
+                WalletNetwork::Main,
+                EnhancementMode::Standard,
+                "scripted-pir-wallet",
+            )
         };
         sync.run(&mut wallet, &service, &mut effects, &|| false)
             .await
@@ -1184,10 +1192,10 @@ impl RecoveryWallet for RealWallet {
 /// No lightwalletd work: the real wallet's private query is all there is.
 #[derive(Default)]
 struct NoEffects;
-impl EnhancementEffects<RealWallet> for NoEffects {
+impl<W> EnhancementEffects<W> for NoEffects {
     async fn rediscover(
         &mut self,
-        _: &mut RealWallet,
+        _: &mut W,
         _: IronwoodEnhanceDiscoveryRequest,
         _: &impl Fn() -> bool,
     ) -> Result<(), EnhancePirRunError> {
@@ -1195,10 +1203,11 @@ impl EnhancementEffects<RealWallet> for NoEffects {
     }
     async fn public(
         &mut self,
-        _: &mut RealWallet,
+        _: &mut W,
         _: &[PublicTransactionEnhancementRequest],
         _: &impl Fn() -> bool,
     ) {
+        unreachable!("no public transaction lookups expected")
     }
 }
 
@@ -1245,4 +1254,197 @@ async fn three_unreadable_rows_suspend_the_position_in_the_wallet() {
         )),
         "{work:?}"
     );
+}
+
+/// Use a fresh SQLite backup of a synced NU9 test receiver with a single
+/// pending hybrid receipt, sent with an empty memo. The backup must cover
+/// the current Enhance anchor. Only a temporary copy is modified.
+#[tokio::test]
+#[ignore = "requires a synced NU9_ENHANCE_TEST_DB and the live devnet service"]
+async fn nu9_devnet_recovers_a_hybrid_memo_without_a_public_lookup() {
+    use super::super::{transport::RoutedTransport, EnhancementSession};
+    use crate::wallet::{db, network::configure_testnet_nu9_activation_height};
+    use zcash_client_backend::data_api::enhance_pir::{EnhancePirRead, TransactionEnhancementWork};
+
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("receiver.db");
+    std::fs::copy(std::env::var_os("NU9_ENHANCE_TEST_DB").unwrap(), &copy).unwrap();
+    let path = copy.to_str().unwrap();
+    configure_testnet_nu9_activation_height(4_795_153).unwrap();
+    let mut wallet = db::open_existing_wallet_db_with_timeout(
+        path,
+        WalletNetwork::Test,
+        db::SYNC_DB_BUSY_TIMEOUT,
+    )
+    .unwrap();
+    zcash_client_sqlite::wallet::init::init_wallet_db(&mut wallet, None).unwrap();
+    let mut session = EnhancementSession::new(WalletNetwork::Test, path);
+    session.policy().configure_db(&mut wallet);
+    let work = wallet.transaction_enhancement_work().unwrap();
+    let [TransactionEnhancementWork::Private(EnhancePirWork::Query(request))] = work.as_slice()
+    else {
+        panic!("expected one private query");
+    };
+    let id = request.request_id();
+    let memo = || {
+        rusqlite::Connection::open(path)
+            .unwrap()
+            .query_row(
+                "SELECT n.memo FROM ironwood_received_notes n
+             JOIN transactions t ON t.id_tx = n.transaction_id
+             WHERE t.txid = ?1 AND n.action_index = ?2 AND t.raw IS NULL
+               AND n.switched_recipient IS NOT NULL",
+                rusqlite::params![id.txid().as_ref(), id.output_index()],
+                |row| row.get::<_, Option<Vec<u8>>>(0),
+            )
+            .unwrap()
+    };
+    assert!(memo().is_none());
+    let route = RoutedTransport::new(&|| false);
+    session
+        .payload
+        .run(&mut wallet, &route, &mut NoEffects, &|| false)
+        .await
+        .unwrap();
+    assert!(
+        memo().as_deref() == Some(&[0xf6][..]),
+        "expected an authenticated empty memo"
+    );
+    assert!(wallet.transaction_enhancement_work().unwrap().is_empty());
+}
+
+/// Rewind a copy of a devnet sender before its last two-output payment.
+/// Discard the local send, including the transaction body and all sent notes.
+/// Only the block range and private output queries may rebuild it.
+#[tokio::test]
+#[ignore = "requires NU9_ENHANCE_SENDER_DB and live NU9 devnet services"]
+async fn nu9_devnet_recovers_a_spend_without_a_public_lookup() {
+    use super::super::{transport::RoutedTransport, EnhancementSession};
+    use crate::wallet::{
+        db,
+        network::configure_testnet_nu9_activation_height,
+        sync_engine::{download_scan_batch, lwd, validate_scan_batch},
+    };
+    use zcash_client_backend::{
+        data_api::{
+            chain::scan_cached_blocks,
+            enhance_pir::{EnhancePirRead, TransactionEnhancementWork},
+            WalletRead, WalletWrite,
+        },
+        pq_shielded::hybrid_ironwood::WalletHistory,
+    };
+
+    configure_testnet_nu9_activation_height(4_795_153).unwrap();
+    let network = WalletNetwork::Test;
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("sender.db");
+    std::fs::copy(std::env::var_os("NU9_ENHANCE_SENDER_DB").unwrap(), &copy).unwrap();
+    let path = copy.to_str().unwrap();
+    let open = || {
+        db::open_existing_wallet_db_with_timeout(path, network, db::SYNC_DB_BUSY_TIMEOUT).unwrap()
+    };
+    let mut wallet = open();
+    zcash_client_sqlite::wallet::init::init_wallet_db(&mut wallet, None).unwrap();
+    let sql = rusqlite::Connection::open(path).unwrap();
+    sql.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+    let (txid,height): (Vec<u8>,u32) = sql.query_row(
+        "SELECT t.txid, t.block FROM transactions t JOIN sent_notes s ON t.id_tx = s.transaction_id
+         WHERE t.raw IS NOT NULL AND s.to_account_id IS NULL AND t.block > 4795153
+         ORDER BY t.block DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    let payment = || {
+        sql.query_row(
+            "SELECT s.value, s.memo, t.fee, n.value FROM transactions t
+         JOIN sent_notes s ON t.id_tx = s.transaction_id AND s.to_account_id IS NULL
+         JOIN ironwood_received_notes n ON n.transaction_id = t.id_tx
+         WHERE t.txid = ?1",
+            [&txid],
+            |r| {
+                Ok((
+                    r.get::<_, u64>(0)?,
+                    r.get::<_, Vec<u8>>(1)?,
+                    r.get::<_, u64>(2)?,
+                    r.get::<_, u64>(3)?,
+                ))
+            },
+        )
+    };
+    let expected = payment().unwrap();
+    let start = wallet.truncate_to_height((height - 1).into()).unwrap() + 1;
+    sql.execute("DELETE FROM transactions WHERE txid = ?1", [&txid])
+        .unwrap();
+    assert!(matches!(
+        payment(),
+        Err(rusqlite::Error::QueryReturnedNoRows)
+    ));
+    let mut session = EnhancementSession::new(network, path);
+    session.policy().configure_db(&mut wallet);
+    let mut client = lwd::open_lwd_channel("https://nu9-devnet.valargroup.dev:443")
+        .await
+        .unwrap();
+    let tip = BlockHeight::from_u32(
+        lwd::get_latest_block(&mut client)
+            .await
+            .unwrap()
+            .height
+            .try_into()
+            .unwrap(),
+    );
+    wallet.update_chain_tip(tip).unwrap();
+    let (blocks, from) = download_scan_batch(&mut client, start, tip, network)
+        .await
+        .unwrap();
+    validate_scan_batch(&blocks, &from, start, tip + 1).unwrap();
+    scan_cached_blocks(
+        &network,
+        &blocks,
+        &mut wallet,
+        start,
+        &from,
+        (tip - start + 1) as usize,
+    )
+    .unwrap();
+    drop(client);
+    let ready = |wallet: &db::WalletDatabase| {
+        let birthday = wallet.get_wallet_birthday().unwrap().unwrap();
+        let account = wallet.get_account_ids().unwrap()[0];
+        WalletHistory::restore(wallet, network.hybrid_domain().unwrap(), birthday)
+            .unwrap()
+            .sender_ready(account)
+    };
+    assert!(!ready(&wallet));
+    let work = wallet.transaction_enhancement_work().unwrap();
+    assert_eq!(work.len(), 2);
+    for item in work {
+        let TransactionEnhancementWork::Private(EnhancePirWork::Query(request)) = item else {
+            panic!("expected only private output queries");
+        };
+        assert!(request.request_id().txid().as_ref().as_slice() == txid);
+    }
+    session
+        .payload
+        .run(
+            &mut wallet,
+            &RoutedTransport::new(&|| false),
+            &mut NoEffects,
+            &|| false,
+        )
+        .await
+        .unwrap();
+    assert!(wallet.transaction_enhancement_work().unwrap().is_empty());
+    drop(wallet);
+    drop(session);
+    let wallet = open();
+    assert!(ready(&wallet));
+    assert!(
+        payment().unwrap() == expected,
+        "sent amount, memo, fee or change did not match"
+    );
+    assert!(sql
+        .query_row(
+            "SELECT raw IS NULL FROM transactions WHERE txid = ?1",
+            [&txid],
+            |r| r.get::<_, bool>(0)
+        )
+        .unwrap());
+    eprintln!("Private sender recovery verified at height {height}, scanned through {tip}");
 }
