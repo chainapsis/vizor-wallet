@@ -4235,6 +4235,7 @@ Widget buildHomeCaptureScope({
   Widget? child,
   bool leavesOrchard = false,
   BigInt? saplingOnly,
+  rust_sync.OldKeysBalance? oldKeys,
   bool keystone = false,
   List<Override> overrides = const [],
 }) {
@@ -4253,6 +4254,7 @@ Widget buildHomeCaptureScope({
         )
       : _accountsDesignState;
   final sync = _homeSyncedState(
+    oldKeys: oldKeys,
     saplingBalance: saplingOnly,
     orchardBalance: leavesOrchard ? BigInt.from(14_323_000_000) : null,
     ironwoodBalance: leavesOrchard || saplingOnly != null
@@ -6232,6 +6234,7 @@ SyncState _homeSyncedState({
   BigInt? ironwoodBalance,
   BigInt? transparentBalance,
   bool canShieldTransparentBalance = false,
+  rust_sync.OldKeysBalance? oldKeys,
   List<rust_sync.TransactionInfo> recentTransactions = const [],
 }) {
   final resolvedOrchardBalance = orchardBalance ?? BigInt.zero;
@@ -6248,6 +6251,7 @@ SyncState _homeSyncedState({
     orchardBalance: resolvedOrchardBalance,
     ironwoodBalance: resolvedIronwoodBalance,
     transparentBalance: resolvedTransparentBalance,
+    oldKeys: oldKeys,
     canShieldTransparentBalance: canShieldTransparentBalance,
     spendableBalance: resolvedOrchardBalance + resolvedIronwoodBalance,
     totalBalance:

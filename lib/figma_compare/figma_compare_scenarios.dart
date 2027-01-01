@@ -4749,6 +4749,19 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     mobile: true,
   ),
   FigmaCompareScenario(
+    id: 'sapling-vault-intro',
+    description: 'Move out of Sapling after NU9: introduction',
+    builder: buildSaplingVaultIntroUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'sapling-vault-sent',
+    description: 'Move out of Sapling after NU9: sent',
+    builder: buildSaplingVaultSentUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
     id: 'key-switch-home',
     description: 'Home with Ironwood funds at old keys, after NU9',
     builder: buildKeySwitchHomeUseCase,

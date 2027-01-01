@@ -123,7 +123,7 @@ class PoolMigrationBatch {
   /// The amount that anyone can read off the blockchain, or zero.
   final BigInt publicZatoshi;
 
-  /// Only Orchard spends require these paths.
+  /// Only Orchard spends and post-NU9 Sapling withdrawals require these paths.
   final bool needsNoteRecovery;
 
   /// How long a Keystone account takes to approve it, or `None` if no Keystone can.

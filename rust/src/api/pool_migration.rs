@@ -92,7 +92,7 @@ pub struct PoolMigrationBatch {
     pub note_count: u32,
     /// The amount that anyone can read off the blockchain, or zero.
     pub public_zatoshi: u64,
-    /// Only Orchard spends require these paths.
+    /// Only Orchard spends and post-NU9 Sapling withdrawals require these paths.
     pub needs_note_recovery: bool,
     /// How long a Keystone account takes to approve it, or `None` if no Keystone can.
     pub keystone_signing_time: Option<ApiKeystoneSigningTime>,

@@ -68,6 +68,7 @@ enum PoolCrossing {
     hasPrivateWay: true,
   ),
 
+  /// From NU9 on it ends in the post-quantum vault, see [endsInVault].
   saplingToIronwood(
     id: 'sapling_to_ironwood',
     sourcePool: 'sapling',
@@ -157,17 +158,28 @@ enum PoolCrossing {
 
   /// What this crossing takes from [sync]'s account now.
   PoolCrossingFunds funds(SyncState sync) => switch (this) {
-    saplingToIronwood => PoolCrossingFunds.sapling,
+    saplingToIronwood =>
+      sync.oldKeys == null
+          ? PoolCrossingFunds.sapling
+          : PoolCrossingFunds.saplingToVault,
     orchardToIronwood || orchardToNewKeys => PoolCrossingFunds.orchard,
     ironwoodToNewKeys => PoolCrossingFunds.ironwood,
   };
 
+  /// Whether the move ends in the account's post-quantum vault. From NU9 on
+  /// Sapling funds can leave only that way.
+  bool endsInVault(SyncState sync) =>
+      funds(sync) == PoolCrossingFunds.saplingToVault;
+
   /// Whether an account in [sync] with this [signer], null for software, can
   /// sign the move. Before NU9 every device signs an Orchard spend. Only a
-  /// Vault signs a Sapling spend, and only a Keystone approves a key switch.
+  /// Vault signs a Sapling spend, until NU9 needs the seed for it, and only a
+  /// Keystone approves a key switch.
   bool movableBy(HardwareSignerKind? signer, SyncState sync) => switch (this) {
     orchardToIronwood => signer != HardwareSignerKind.unavailable,
-    saplingToIronwood => signer == null || signer == HardwareSignerKind.vault,
+    saplingToIronwood =>
+      signer == null ||
+          (signer == HardwareSignerKind.vault && !endsInVault(sync)),
     orchardToNewKeys || ironwoodToNewKeys =>
       signer == null || signer == HardwareSignerKind.keystone,
   };
@@ -197,9 +209,9 @@ enum PoolCrossing {
   bool holdsFundsIn(SyncState sync) =>
       spendable(sync) + pending(sync) > BigInt.zero;
 
-  /// Whether [transaction] is one of this crossing's moves.
+  /// Whether [transaction] is one of this crossing's moves. From NU9 on, a move out of
+  /// Sapling is a vault deposit.
   bool matches(rust_sync.TransactionInfo transaction) =>
-      transaction.txKind == 'migration' &&
       transaction.migrationSourcePool == sourcePool;
 
   /// What [sync]'s account can send once key switches have moved its old funds, or zero without
@@ -255,6 +267,9 @@ typedef KeySwitchProgress = ({int done, int total, BigInt left});
 enum PoolCrossingFunds {
   sapling,
 
+  /// Sapling from NU9 on, see [PoolCrossing.endsInVault].
+  saplingToVault,
+
   orchard,
 
   /// Those still held by old keys.
@@ -281,7 +296,7 @@ enum PoolCrossingFunds {
 
   /// The pool that holds them.
   String get _pool => switch (this) {
-    sapling => 'Sapling', // l10n-ignore: product name
+    sapling || saplingToVault => 'Sapling', // l10n-ignore: product name
     orchard => 'Orchard', // l10n-ignore: product name
     ironwood => 'Ironwood', // l10n-ignore: product name
   };
@@ -289,12 +304,13 @@ enum PoolCrossingFunds {
   /// The two sides of the diagram.
   ({String source, String destination}) sides(AppLocalizations l10n) => (
     source: switch (this) {
-      sapling => l10n.migrationPoolSapling,
+      sapling || saplingToVault => l10n.migrationPoolSapling,
       orchard => l10n.migrationPoolOrchard,
       ironwood => l10n.keySwitchOldKeys,
     },
     destination: switch (this) {
       sapling || orchard => l10n.migrationPoolIronwood,
+      saplingToVault => l10n.quantumSafeStorageTitle,
       ironwood => l10n.keySwitchNewKeys,
     },
   );
@@ -310,6 +326,11 @@ enum PoolCrossingFunds {
       title: l10n.saplingMigrationTitle,
       tagline: l10n.saplingMigrationTagline,
       body: l10n.saplingMigrationBody(amount),
+    ),
+    saplingToVault => (
+      title: l10n.saplingMigrationTitle,
+      tagline: l10n.saplingMigrationVaultTagline,
+      body: l10n.saplingMigrationVaultBody(amount),
     ),
     orchard => (
       title: l10n.orchardMigrationTitle,
@@ -329,6 +350,7 @@ enum PoolCrossingFunds {
   /// What the page says once the move is out.
   String submitted(AppLocalizations l10n, String amount) => switch (this) {
     sapling || orchard => l10n.migrationMobileFastSubmittedBody(amount),
+    saplingToVault => l10n.saplingMigrationVaultSubmitted(amount),
     ironwood => l10n.keySwitchSubmittedBody(amount),
   };
 }

@@ -5,6 +5,7 @@ import '../../rust/api/sync.dart' as rust_sync;
 enum VaultBalance {
   shielded(AppIcons.shieldKeyhole),
   transparent(AppIcons.transparentBalance),
+  sapling(AppIcons.shieldKeyhole),
   vault(AppIcons.postQuantum);
 
   const VaultBalance(this.icon);
@@ -13,18 +14,21 @@ enum VaultBalance {
   String pool(AppLocalizations l10n) => switch (this) {
     shielded => l10n.poolShielded,
     transparent => l10n.poolTransparent,
+    sapling => 'Sapling', // l10n-ignore: product name
     vault => l10n.poolQuantumSafe,
   };
 
   String nameForReceipt(AppLocalizations l10n) => switch (this) {
     shielded => l10n.commonShieldedBalance,
     transparent => l10n.activityBalanceTransparent,
+    sapling => l10n.activityBalanceSapling,
     vault => l10n.quantumSafeStorageTitle,
   };
 
   String fromLabel(AppLocalizations l10n) => switch (this) {
     shielded => l10n.activityBalanceFromShielded,
     transparent => l10n.activityBalanceFromTransparent,
+    sapling => l10n.activityBalanceSapling,
     vault => l10n.activityBalanceFromVault,
   };
 }
@@ -34,6 +38,7 @@ enum VaultBalance {
 enum VaultActivity {
   shieldedDeposit(VaultBalance.shielded, VaultBalance.vault),
   transparentDeposit(VaultBalance.transparent, VaultBalance.vault),
+  saplingDeposit(VaultBalance.sapling, VaultBalance.vault),
   shieldedWithdrawal(VaultBalance.vault, VaultBalance.shielded),
   transparentWithdrawal(VaultBalance.vault, VaultBalance.transparent);
 
@@ -45,6 +50,7 @@ enum VaultActivity {
       switch ((tx?.txKind, tx?.activityPool)) {
         ('vault_deposit', 'ironwood') => shieldedDeposit,
         ('vault_deposit', 'transparent') => transparentDeposit,
+        ('vault_deposit', 'sapling') => saplingDeposit,
         ('vault_withdrawal', 'ironwood') => shieldedWithdrawal,
         ('vault_withdrawal', 'transparent') => transparentWithdrawal,
         _ => null,

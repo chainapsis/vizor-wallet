@@ -373,7 +373,11 @@ void main() {
       sync.emit(
         _state(
           spendable: 300,
-          transactions: [_move(minedHeight: 0), _move(minedHeight: 61)],
+          transactions: [
+            _move(minedHeight: 0),
+            // As Rust reports a move from NU9 on.
+            _move(minedHeight: 61, kind: 'vault_deposit'),
+          ],
         ),
       );
       await settle();
@@ -432,6 +436,7 @@ void main() {
       vault,
     });
     expect(movers(PoolCrossing.saplingToIronwood, _state()), {null, vault});
+    expect(movers(PoolCrossing.saplingToIronwood, nu9), {null});
     expect(movers(PoolCrossing.orchardToNewKeys, nu9), {null, keystone});
     expect(movers(PoolCrossing.ironwoodToNewKeys, nu9), {null, keystone});
   });
@@ -648,6 +653,7 @@ final _retryInHistory = 'cd${'00' * 31}';
 rust_sync.TransactionInfo _move({
   required int minedHeight,
   bool expired = false,
+  String kind = 'migration',
   String source = 'sapling',
   String txid = 'ab',
   int amount = 296,
@@ -664,7 +670,7 @@ rust_sync.TransactionInfo _move({
   amountIncludesFee: false,
   blockTime: BigInt.zero,
   isTransparent: false,
-  txKind: 'migration',
+  txKind: kind,
   displayAmount: BigInt.from(amount),
   displayPool: 'ironwood',
   migrationSourcePool: source,

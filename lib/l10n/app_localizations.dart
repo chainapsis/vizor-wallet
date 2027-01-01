@@ -14660,7 +14660,7 @@ abstract class AppLocalizations {
   /// **'Withdraw'**
   String get quantumSafeStorageMoveOut;
 
-  /// Settings row, desktop sidebar item and page title of Quantum-Safe storage (Bonsai Regtest software accounts only).
+  /// Settings row, desktop sidebar item and page title of Quantum-Safe storage (Bonsai Regtest software accounts only). Also the destination in the picture of a move out of Sapling after NU9.
   ///
   /// In en, this message translates to:
   /// **'Post-quantum vault'**
@@ -15373,6 +15373,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The Sapling pool is closing'**
   String get saplingMigrationTitle;
+
+  /// [security] Replaces saplingMigrationBody from the NU9 network upgrade on, when Sapling funds can leave only to the account's post-quantum vault. The vault is public, unlike the pool. Private queries is a Vizor setting, and the vault can't find new funds while it is on. {amount} includes the ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Your {amount} is currently in Sapling. It can now move only to your post-quantum vault, where amounts and payments are visible to anyone. It won\'t show there while Private queries is on. From the vault, you can move it to your shielded balance.'**
+  String saplingMigrationVaultBody(String amount);
+
+  /// Under the heading of the mobile page that says a move out of Sapling was sent, from the NU9 network upgrade on. {amount} includes the ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} is on its way to your post-quantum vault.'**
+  String saplingMigrationVaultSubmitted(String amount);
+
+  /// Line under saplingMigrationTitle from the NU9 network upgrade on. Replaces saplingMigrationTagline. Keep it on one line.
+  ///
+  /// In en, this message translates to:
+  /// **'Move your funds to your post-quantum vault.'**
+  String get saplingMigrationVaultTagline;
 
   /// [security] Button that copies the seed phrase to the clipboard.
   ///

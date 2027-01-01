@@ -9386,6 +9386,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get saplingMigrationTitle => 'The Sapling pool is closing';
 
   @override
+  String saplingMigrationVaultBody(String amount) {
+    return 'Your $amount is currently in Sapling. It can now move only to your post-quantum vault, where amounts and payments are visible to anyone. It won\'t show there while Private queries is on. From the vault, you can move it to your shielded balance.';
+  }
+
+  @override
+  String saplingMigrationVaultSubmitted(String amount) {
+    return '$amount is on its way to your post-quantum vault.';
+  }
+
+  @override
+  String get saplingMigrationVaultTagline =>
+      'Move your funds to your post-quantum vault.';
+
+  @override
   String get secretPassphraseCopy => 'Copy secret passphrase';
 
   @override

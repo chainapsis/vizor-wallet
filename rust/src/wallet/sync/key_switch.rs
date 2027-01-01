@@ -8,6 +8,7 @@
 
 mod ironwood;
 mod keystone;
+pub(super) mod sapling;
 mod transfer;
 
 use orchard::keys::Scope;
@@ -49,6 +50,7 @@ use crate::wallet::{
     keys::{hardware_signer_kind, parse_account_uuid, HardwareSignerKind},
     network::WalletNetwork,
 };
+use transfer::What;
 
 /// Dart shows its own copy for a message with "insufficient funds", also while it looks for the
 /// most that a swap can take.
@@ -373,7 +375,7 @@ pub(crate) fn propose(
             network,
             send_flow_id,
             target_height(&db, network)?.ok_or(PLAN_CHANGED)?,
-            proposal,
+            What::Library(proposal),
         );
         Ok(PoolMigrationBatchProposal {
             proposal_id: transfer.reserve(&mut db, db_path)?,
@@ -446,7 +448,7 @@ pub(super) fn propose_payment(
             network,
             send_flow_id,
             target_height(&db, network)?.ok_or("The network is not at NU9")?,
-            proposal,
+            What::Library(proposal),
         );
         Ok(ProposalResult {
             proposal_id: transfer.reserve(&mut db, db_path)?,

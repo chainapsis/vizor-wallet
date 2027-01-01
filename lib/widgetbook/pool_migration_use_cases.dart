@@ -87,6 +87,14 @@ Widget buildPoolMigrationHomeBlockedUseCase(BuildContext context) =>
 
 Widget buildPoolMigrationIntroUseCase(BuildContext context) => _intro(_sapling);
 
+/// The introduction and the sent page from NU9 on, when the move ends in the
+/// post-quantum vault.
+Widget buildSaplingVaultIntroUseCase(BuildContext context) =>
+    _intro(_sapling, nu9: true);
+
+Widget buildSaplingVaultSentUseCase(BuildContext context) =>
+    _review(const [SendBroadcastPhase.succeeded], batches: 1, nu9: true);
+
 Widget buildKeySwitchHomeUseCase(BuildContext context) =>
     _scope(crossing: PoolCrossing.ironwoodToNewKeys);
 
@@ -140,13 +148,15 @@ Widget buildKeySwitchSentUseCase(BuildContext context) => _review(
   crossing: PoolCrossing.ironwoodToNewKeys,
 );
 
-Widget _intro(PoolCrossing crossing, {int batches = 1}) => _scope(
-  crossing: crossing,
-  batches: batches,
-  screen: _mobile
-      ? MobilePoolMigrationIntroScreen(crossing: crossing)
-      : PoolMigrationIntroScreen(crossing: crossing),
-);
+Widget _intro(PoolCrossing crossing, {int batches = 1, bool nu9 = false}) =>
+    _scope(
+      crossing: crossing,
+      batches: batches,
+      nu9: nu9,
+      screen: _mobile
+          ? MobilePoolMigrationIntroScreen(crossing: crossing)
+          : PoolMigrationIntroScreen(crossing: crossing),
+    );
 
 Widget buildPoolMigrationReviewUseCase(BuildContext context) =>
     _review(null, batches: 1);
@@ -183,6 +193,7 @@ Widget _review(
   PoolCrossing crossing = _sapling,
   int batches = 3,
   String? frozenPool,
+  bool nu9 = false,
   bool keystone = false,
 }) {
   var sent = 0;
@@ -215,6 +226,7 @@ Widget _review(
   return _scope(
     crossing: crossing,
     batches: batches,
+    nu9: nu9,
     keystone: keystone,
     screen: outcomes == null ? screen : _Approve(child: screen),
   );
@@ -269,6 +281,7 @@ Widget _scope({
   bool blocked = false,
   bool leavesOrchard = false,
   bool saplingOnly = false,
+  bool nu9 = false,
   bool keystone = false,
   PoolCrossing? alsoOffered,
   Widget? screen,
@@ -277,6 +290,13 @@ Widget _scope({
   leavesOrchard: leavesOrchard,
   keystone: keystone,
   saplingOnly: saplingOnly ? _plan(batches).inputZatoshi : null,
+  oldKeys: nu9
+      ? rust_sync.OldKeysBalance(
+          spendable: _plan(batches, crossing).inputZatoshi,
+          pending: BigInt.zero,
+          switched: false,
+        )
+      : null,
   overrides: [
     poolMigrationOfferProvider(crossing).overrideWithValue(
       blocked
