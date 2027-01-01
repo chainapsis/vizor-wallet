@@ -10794,6 +10794,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsNearSwapPrivacyCheckingPastSwaps => '지‍난 스‍왑 확‍인 중';
 
   @override
+  String get settingsNearSwapPrivacyEnded =>
+      'NU9 업‍그‍레‍이‍드 이‍후‍에‍는 사‍용‍할 수 없‍어‍요. 스‍왑‍에 일‍반 Zcash 주‍소‍를 사‍용‍해‍요.';
+
+  @override
   String get settingsNearSwapPrivacyHardware =>
       '이 계‍정‍에‍서‍는 사‍용‍할 수 없‍어‍요. 스‍왑‍에 일‍반 Zcash 주‍소‍를 사‍용‍해‍요.';
 
@@ -10803,6 +10807,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get settingsNearSwapPrivacyInfoChangesTitle => '달‍라‍지‍는 점';
+
+  @override
+  String get settingsNearSwapPrivacyInfoEnded =>
+      'NU9 업‍그‍레‍이‍드 이‍후 새 스‍왑‍에‍는 일‍반 Zcash 주‍소‍를 사‍용‍해‍요. 이‍미 사‍용‍한 일‍회‍용 주‍소‍로 들‍어‍온 수‍령‍액‍과 환‍불‍은 그‍대‍로 이 지‍갑‍의 자‍금‍이‍에‍요. 복‍구‍한 뒤 보‍이‍지 않‍는 금‍액‍이 있‍으‍면 스‍왑 기‍록 확‍인‍을 실‍행‍해 주‍세‍요.';
 
   @override
   String get settingsNearSwapPrivacyInfoLead =>

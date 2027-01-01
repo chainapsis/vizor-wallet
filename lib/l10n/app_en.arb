@@ -14169,6 +14169,10 @@
   "@settingsNearSwapPrivacyCheckingPastSwaps": {
     "description": "Progress line with a loader under the Enhance swap privacy setting while the wallet looks for past one-time swap payments."
   },
+  "settingsNearSwapPrivacyEnded": "Not available since the NU9 upgrade. Swaps use regular Zcash addresses.",
+  "@settingsNearSwapPrivacyEnded": {
+    "description": "Subtitle under Enhance swap privacy once the NU9 network upgrade is active, which turns it off for everyone."
+  },
   "settingsNearSwapPrivacyHardware": "Not available for this account. Its swaps use regular Zcash addresses.",
   "@settingsNearSwapPrivacyHardware": {
     "description": "Subtitle under Enhance swap privacy when the active account cannot spend one-time notes."
@@ -14180,6 +14184,10 @@
   "settingsNearSwapPrivacyInfoChangesTitle": "What changes",
   "@settingsNearSwapPrivacyInfoChangesTitle": {
     "description": "Section heading in the Enhance swap privacy explanation."
+  },
+  "settingsNearSwapPrivacyInfoEnded": "Since the NU9 upgrade, new swaps use regular Zcash addresses. Payouts and refunds to one-time addresses you already used still belong to this wallet. If one is missing after a restore, run Check swap history.",
+  "@settingsNearSwapPrivacyInfoEnded": {
+    "description": "[security] The whole Enhance swap privacy explanation once the NU9 network upgrade is active. \"Check swap history\" is the button name."
   },
   "settingsNearSwapPrivacyInfoLead": "Each swap gives NEAR Intents a one-time Zcash address for its ZEC side, the payout when you receive ZEC or the refund when you send it. Even a future quantum computer can't tie it to this wallet.",
   "@settingsNearSwapPrivacyInfoLead": {

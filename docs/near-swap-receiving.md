@@ -8,6 +8,8 @@ The feature runs on mainnet. It uses the selected private query server and waits
 
 Enhance swap privacy (`set_near_swap_privacy_enabled`) decides whether new swaps get one-time addresses. Turning it off blocks new reservations, but a quote for an address that's already reserved still finishes.
 
+From NU9 on the setting is off for everyone and Settings shows it as not available. A NU9 proof has room for one key besides the account's own, so a note at a one-time address can't be spent together with change or with another such note. New swaps use fresh ordinary addresses. Addresses already handed out stay watched, and a key switch moves their funds to the account's new keys. Rust keeps the saved choice, so an account that had the setting on stays in the set below. On a wallet restored after NU9, Check swap history finds payouts that nothing else points to.
+
 ## Account set
 
 Each round and each filter step works out which accounts to watch. An eligible account is in the set if any of these holds:
