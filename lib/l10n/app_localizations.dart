@@ -4016,7 +4016,7 @@ abstract class AppLocalizations {
   /// **'{amount} still migrating'**
   String homeMigrationStillMigrating(String amount);
 
-  /// Home reminder for hardware accounts. The benefit is an estimate.
+  /// Home reminder for hardware accounts, and for software accounts with one-time notes from swaps. The benefit is an estimate.
   ///
   /// In en, this message translates to:
   /// **'Fewer notes could save time during the NU9 key switch.'**

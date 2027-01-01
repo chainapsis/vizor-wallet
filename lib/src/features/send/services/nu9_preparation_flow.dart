@@ -33,7 +33,7 @@ Future<void> showNu9Preparation({
     final account = ref.read(accountProvider).asData?.value.activeAccount;
     if (account == null || account.uuid != accountUuid) return;
     final signer = account.hardwareSignerKind;
-    if (signer == null || signer == HardwareSignerKind.unavailable) return;
+    if (signer == HardwareSignerKind.unavailable) return;
 
     ({int sent, int total})? submitted;
     await showConsolidateNotesModal(
@@ -44,24 +44,25 @@ Future<void> showNu9Preparation({
       nu9Window: refreshWindow,
       onNu9Submitted: (sent, total) => submitted = (sent: sent, total: total),
       hardwareSignerKind: signer,
-      onStartHardwareBatch:
-          ({
-            required proposal,
-            required sendFlowId,
-            required ownUnifiedAddress,
-            required targetNotesMax,
-            required priorPendingOutputsCount,
-          }) => signNu9HardwareBatch(
-            context: context,
-            ref: ref,
-            accountUuid: accountUuid,
-            signer: signer,
-            proposal: proposal,
-            sendFlowId: sendFlowId,
-            ownUnifiedAddress: ownUnifiedAddress,
-            targetNotesMax: targetNotesMax,
-            priorPendingOutputsCount: priorPendingOutputsCount,
-          ),
+      onStartHardwareBatch: signer == null
+          ? null
+          : ({
+              required proposal,
+              required sendFlowId,
+              required ownUnifiedAddress,
+              required targetNotesMax,
+              required priorPendingOutputsCount,
+            }) => signNu9HardwareBatch(
+              context: context,
+              ref: ref,
+              accountUuid: accountUuid,
+              signer: signer,
+              proposal: proposal,
+              sendFlowId: sendFlowId,
+              ownUnifiedAddress: ownUnifiedAddress,
+              targetNotesMax: targetNotesMax,
+              priorPendingOutputsCount: priorPendingOutputsCount,
+            ),
     );
     final result = submitted;
     if (result != null &&

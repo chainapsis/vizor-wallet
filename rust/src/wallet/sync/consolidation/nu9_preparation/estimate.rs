@@ -3,6 +3,7 @@
 //! v7/pq_shielded/fees.rs (Regtest).
 //! Recheck both against the released NU9 rules before relying on new weights.
 use super::{ConsolidationCandidate, PlannedBatch, ShieldedPool, GROUP};
+use std::collections::HashMap;
 
 #[derive(Clone, Copy)]
 enum SwitchFees {
@@ -47,17 +48,39 @@ pub(super) struct PoolEstimate {
 }
 
 impl PoolEstimate {
-    pub(super) fn new(pool: ShieldedPool, amounts: impl Iterator<Item = u64>) -> Self {
-        let mut amounts: Vec<_> = amounts.collect();
-        amounts.sort_unstable_by(|a, b| b.cmp(a));
-        let groups: Vec<_> = amounts
-            .chunks(GROUP as usize)
-            .map(|chunk| chunk.iter().sum())
-            .collect();
+    /// The switches for `notes` and the `combined` outputs of today's transactions.
+    /// The notes at each one-time address take their own. Those count even if they
+    /// aren't worth their fee, since they would stay behind unless combined now.
+    pub(super) fn new(
+        pool: ShieldedPool,
+        notes: &[ConsolidationCandidate],
+        combined: impl Iterator<Item = u64>,
+    ) -> Self {
+        let mut amounts: Vec<_> = combined.collect();
+        let count = notes.len() + amounts.len();
+        let mut one_time = HashMap::<_, Vec<_>>::new();
+        for note in notes {
+            match note.one_time_key {
+                Some(key) => one_time.entry(key).or_default().push(note.value_zatoshi),
+                None => amounts.push(note.value_zatoshi),
+            }
+        }
+        let in_groups = |amounts: &mut Vec<u64>| -> Vec<u64> {
+            amounts.sort_unstable_by(|a, b| b.cmp(a));
+            let groups = amounts.chunks(GROUP as usize);
+            groups.map(|group| group.iter().sum()).collect()
+        };
+        let groups = in_groups(&mut amounts);
+        let apart: Vec<_> = one_time.values_mut().flat_map(in_groups).collect();
         Self {
-            count: amounts.len(),
-            projections: [SwitchFees::Sdk, SwitchFees::Fixed]
-                .map(|fees| project_groups(pool, &groups, fees)),
+            count,
+            projections: [SwitchFees::Sdk, SwitchFees::Fixed].map(|fees| {
+                let own = project_groups(pool, &groups, fees);
+                apart.iter().fold(own, |total, group| Projection {
+                    switches: total.switches + 1,
+                    net: total.net + group.saturating_sub(fees.fee(pool)),
+                })
+            }),
         }
     }
 
@@ -98,15 +121,8 @@ impl Estimates {
         outputs: &[PlannedBatch],
     ) -> Self {
         let estimate = |notes: &[ConsolidationCandidate], pool| {
-            PoolEstimate::new(
-                pool,
-                notes.iter().map(|n| n.value_zatoshi).chain(
-                    outputs
-                        .iter()
-                        .filter(|b| b.pool == pool)
-                        .map(|b| b.plan.output_value_zatoshi),
-                ),
-            )
+            let combined = outputs.iter().filter(|b| b.pool == pool);
+            PoolEstimate::new(pool, notes, combined.map(|b| b.plan.output_value_zatoshi))
         };
         Self {
             ironwood: estimate(ironwood, ShieldedPool::Ironwood),
@@ -144,7 +160,7 @@ mod tests {
     fn every_ten_notes_take_a_switch_that_pays_its_own_fee() {
         for (pool, sdk, fixed) in [(Ironwood, 120_000, 300_000), (Orchard, 188_000, 500_000)] {
             for (count, switches) in [(1, 1), (10, 1), (11, 2), (21, 3)] {
-                let estimate = PoolEstimate::new(pool, vec![1_000_000; count].into_iter());
+                let estimate = PoolEstimate::new(pool, &[], vec![1_000_000; count].into_iter());
                 assert_eq!(
                     estimate.projections,
                     [sdk, fixed].map(|fee| Projection {
@@ -174,11 +190,12 @@ mod tests {
     #[test]
     fn neither_pool_can_subsidize_the_other() {
         let before = Estimates {
-            ironwood: PoolEstimate::new(Ironwood, [600_000; 26].into_iter()),
-            orchard: PoolEstimate::new(Orchard, [6_000; 21].into_iter()),
+            ironwood: PoolEstimate::new(Ironwood, &[], [600_000; 26].into_iter()),
+            orchard: PoolEstimate::new(Orchard, &[], [6_000; 21].into_iter()),
         };
-        let ironwood = PoolEstimate::new(Ironwood, [600_000; 16].into_iter().chain([5_990_000]));
-        let orchard = PoolEstimate::new(Orchard, [6_000; 9].into_iter().chain([59_000]));
+        let ironwood =
+            PoolEstimate::new(Ironwood, &[], [600_000; 16].into_iter().chain([5_990_000]));
+        let orchard = PoolEstimate::new(Orchard, &[], [6_000; 9].into_iter().chain([59_000]));
         assert!(before.improved_by(&ironwood, &before.orchard));
         assert!(!before.improved_by(&ironwood, &orchard));
         assert!(!before.improves_on(&before));

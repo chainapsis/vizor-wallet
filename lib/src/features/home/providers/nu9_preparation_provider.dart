@@ -103,11 +103,14 @@ final nu9PreparationWindowProvider = FutureProvider.autoDispose<bool>((
 
 /// Cheap guards shared by Home and the explicit review action. The planner
 /// independently checks pool eligibility, pending transactions and note count.
+/// It also leaves out software accounts without notes at one-time addresses.
+/// Don't check that here, or only accounts with such notes would ask the
+/// server about the upgrade.
 final nu9PreparationAccountProvider = Provider.autoDispose<String?>((ref) {
   if (!ref.watch(appSecurityProvider.select((s) => s.isUnlocked))) return null;
   final account = ref.watch(accountProvider);
   final active = account.asData?.value.activeAccount;
-  if (account.isLoading || active == null || !active.isHardware) return null;
+  if (account.isLoading || active == null) return null;
   final network = ref.watch(
     rpcEndpointFailoverProvider.select((s) => s.current.networkName),
   );

@@ -8,28 +8,73 @@ use crate::wallet::keys::HardwareSignerKind;
 use continuation::{batch_id, History};
 use estimate::{Estimates, PoolEstimate};
 use sha2::{Digest, Sha256};
+use std::cmp::Reverse;
 
 const GROUP: u32 = 10;
 const MAX_BATCHES: u32 = 32;
 pub(super) const CHANGED: &str = "NU9 preparation plan changed";
 
-/// The switches and their proofs. Each switch takes one input group from one
-/// pool. An Orchard switch also pays for one Ironwood output JoinSplit.
-fn switch_cost(orchard: u32, ironwood: u32) -> (u32, u32) {
-    let o = orchard.div_ceil(GROUP);
-    let i = ironwood.div_ceil(GROUP);
-    (o + i, 2 * o + i)
+/// The notes an account holds, as the planner counts them. A switch takes one
+/// group of notes from one pool, and notes at a one-time address share a switch
+/// only with others at that address.
+struct Held {
+    orchard: u32,
+    /// Includes the notes at one-time addresses.
+    ironwood: u32,
+    /// How many one-time addresses still hold notes once a plan has combined
+    /// the first 0, 1, 2... of their notes. See [`Shape::plan`] for the order.
+    addresses: Vec<u32>,
 }
 
-/// Leave as many inputs untouched as fit in the lowest reachable number
-/// of groups. Reserve at least one liquid note in each affected pool.
-fn pool_target(count: u32, batches: u32, cap: u32) -> Option<u32> {
+impl Held {
+    fn new(orchard: u32, ironwood: &[ConsolidationCandidate]) -> Result<Self, String> {
+        let mut one_time: Vec<_> = ironwood
+            .iter()
+            .filter(|n| n.one_time_key.is_some())
+            .collect();
+        one_time.sort_unstable_by_key(|n| (n.value_zatoshi, n.index));
+        let mut left = HashSet::new();
+        let mut addresses = vec![0];
+        for note in one_time.iter().rev() {
+            left.insert(note.one_time_key);
+            addresses.push(left.len() as u32);
+        }
+        addresses.reverse();
+        Ok(Self {
+            orchard,
+            ironwood: to_u32(ironwood.len(), "Ironwood count")?,
+            addresses,
+        })
+    }
+
+    /// The switches for Ironwood once combining leaves `target` notes and
+    /// `added` more arrive.
+    fn ironwood_switches(&self, target: u32, added: u32) -> u32 {
+        let reduction = self.ironwood - target;
+        let spent = reduction + reduction.div_ceil(CONSOLIDATION_BATCH_INPUTS_MAX_SHARED - 1);
+        let one_time = self.addresses.len() as u32 - 1;
+        let left = one_time.saturating_sub(spent);
+        self.addresses[(one_time - left) as usize] + (target - left + added).div_ceil(GROUP)
+    }
+
+    /// The switches for `target` and their proofs. An Orchard switch also pays
+    /// for one Ironwood output JoinSplit.
+    fn switch_cost(&self, target: Target) -> (u32, u32) {
+        let o = target.orchard.div_ceil(GROUP);
+        let i = self.ironwood_switches(target.ironwood, 0);
+        (o + i, 2 * o + i)
+    }
+}
+
+/// Leave as many inputs untouched as the lowest reachable number of
+/// `switches` allows. Reserve at least one liquid note in each affected pool.
+fn pool_target(count: u32, batches: u32, cap: u32, switches: impl Fn(u32) -> u32) -> Option<u32> {
     if batches == 0 {
         return Some(count);
     }
     let lowest = count.saturating_sub(batches * (cap - 1)).max(batches + 1);
-    let target = lowest.div_ceil(GROUP).saturating_mul(GROUP).min(count);
-    ((count - target).div_ceil(cap - 1) == batches).then_some(target)
+    let highest = count.checked_sub((batches - 1) * (cap - 1) + 1)?;
+    (lowest..=highest).min_by_key(|&target| (switches(target), Reverse(target)))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,13 +88,13 @@ const HEADROOM: u32 = 3;
 impl Target {
     /// Sum the switch counts for every split of one to three new notes.
     /// Future values are unknown, so only use counts to rank candidates.
-    fn growth_cost(self) -> u64 {
+    fn growth_cost(self, held: &Held) -> u64 {
         let mut cost = 0;
         for added in 1..=HEADROOM {
             for o in 0..=added {
-                let orchard = self.orchard.saturating_add(o);
-                let ironwood = self.ironwood.saturating_add(added - o);
-                cost += u64::from(switch_cost(orchard, ironwood).0);
+                let orchard = self.orchard.saturating_add(o).div_ceil(GROUP);
+                let ironwood = held.ironwood_switches(self.ironwood, added - o);
+                cost += u64::from(orchard + ironwood);
             }
         }
         cost
@@ -57,7 +102,7 @@ impl Target {
 
     /// Extend only the final batch in each already selected pool. Keep
     /// one original note liquid in addition to each new batch output.
-    fn buffered_targets(self, orchard: u32, ironwood: u32) -> Vec<Target> {
+    fn buffered_targets(self, held: &Held) -> Vec<Target> {
         let spare = |count: u32, target: u32, cap: u32| {
             let reduction = count - target;
             let batches = reduction.div_ceil(cap - 1);
@@ -65,16 +110,16 @@ impl Target {
             unused.min(target.saturating_sub(batches + 1))
         };
         let o = spare(
-            orchard,
+            held.orchard,
             self.orchard,
             CONSOLIDATION_BATCH_INPUTS_MAX_ORCHARD_V3,
         );
         let i = spare(
-            ironwood,
+            held.ironwood,
             self.ironwood,
             CONSOLIDATION_BATCH_INPUTS_MAX_SHARED,
         );
-        let baseline = self.growth_cost();
+        let baseline = self.growth_cost(held);
         let mut ranked = Vec::new();
         for extra in 1..=HEADROOM {
             for from_orchard in extra.saturating_sub(i)..=extra.min(o) {
@@ -82,7 +127,7 @@ impl Target {
                     orchard: self.orchard - from_orchard,
                     ironwood: self.ironwood - (extra - from_orchard),
                 };
-                let cost = target.growth_cost();
+                let cost = target.growth_cost(held);
                 if cost < baseline {
                     ranked.push(((cost, extra), target));
                 }
@@ -96,31 +141,34 @@ impl Target {
 /// Search only bounded transaction counts, independently of wallet size.
 /// First avoid switches, then avoid current transactions. Within that budget
 /// reduce future groups, then minimize today's actions and linked inputs.
-fn recommended_target(orchard: u32, ironwood: u32) -> Option<Target> {
-    let (before, _) = switch_cost(orchard, ironwood);
-    if orchard.max(ironwood) <= GROUP {
+fn recommended_target(held: &Held) -> Option<Target> {
+    let &Held {
+        orchard, ironwood, ..
+    } = held;
+    let (before, _) = held.switch_cost(Target { orchard, ironwood });
+    if orchard <= GROUP && held.ironwood_switches(ironwood, 0) <= 1 {
         return None;
     }
     let mut best = None;
     for o in 0..=MAX_BATCHES.min(orchard / 2) {
-        let Some(ot) = pool_target(orchard, o, CONSOLIDATION_BATCH_INPUTS_MAX_ORCHARD_V3) else {
+        let cap = CONSOLIDATION_BATCH_INPUTS_MAX_ORCHARD_V3;
+        let Some(ot) = pool_target(orchard, o, cap, |n| n.div_ceil(GROUP)) else {
             continue;
         };
         for i in 0..=(MAX_BATCHES - o).min(ironwood / 2) {
-            let Some(it) = pool_target(ironwood, i, CONSOLIDATION_BATCH_INPUTS_MAX_SHARED) else {
+            let cap = CONSOLIDATION_BATCH_INPUTS_MAX_SHARED;
+            let Some(it) = pool_target(ironwood, i, cap, |n| held.ironwood_switches(n, 0)) else {
                 continue;
             };
-            let (after, groups) = switch_cost(ot, it);
+            let target = Target {
+                orchard: ot,
+                ironwood: it,
+            };
+            let (after, groups) = held.switch_cost(target);
             let inputs = (orchard - ot) + (ironwood - it) + o + i;
             let score = (after, o + i, groups, inputs + o, inputs);
             if after < before && best.as_ref().is_none_or(|(prev, _)| score < *prev) {
-                best = Some((
-                    score,
-                    Target {
-                        orchard: ot,
-                        ironwood: it,
-                    },
-                ));
+                best = Some((score, target));
             }
         }
     }
@@ -160,12 +208,8 @@ fn fallback_target(
             let mut rest = remaining.clone();
             remove_spent_inputs(&mut rest, &plan);
             let output = plan.output_value_zatoshi;
-            let amounts = rest
-                .iter()
-                .map(|n| n.value_zatoshi)
-                .chain(outputs.iter().copied())
-                .chain(std::iter::once(output));
-            if PoolEstimate::new(pool, amounts).improves_on(before) {
+            let combined = outputs.iter().copied().chain(std::iter::once(output));
+            if PoolEstimate::new(pool, &rest, combined).improves_on(before) {
                 return Some((rest.len() + outputs.len() + 1) as u32);
             }
             if inputs == cap {
@@ -281,11 +325,12 @@ fn eligible(
 
 /// Order ties by outpoint, independently of SQL row order. Indices remain
 /// local to this read and never cross the bridge.
-fn prepare_notes(spendable: &mut AuthoritativeSpendableNotes) {
+fn prepare_notes(spendable: &mut AuthoritativeSpendableNotes, software: bool) {
     for notes in [&mut spendable.orchard, &mut spendable.ironwood] {
-        // Vizor excludes one-time IVK notes only from optional NU9 preparation.
-        // Filter before indexing so review and execution use the same note set.
-        notes.retain(|note| note.one_time_key_id().is_none());
+        // No device signs for one-time addresses, which a Vizor Vault can hold from
+        // earlier versions. Filter before indexing so review and execution use the
+        // same note set.
+        notes.retain(|note| software || note.one_time_key_id().is_none());
         notes.sort_unstable_by(|a, b| {
             a.txid()
                 .as_ref()
@@ -320,7 +365,19 @@ fn shapes(orchard: u32, ironwood: u32, target: Target) -> Vec<Shape> {
 // The shape reproduces a partial final batch even after earlier inputs have
 // been spent. Neither note IDs nor values need to leave the wallet.
 impl Shape {
+    /// Takes notes at one-time addresses first, then smallest first. After NU9 each
+    /// of those addresses needs a switch of its own.
     fn plan(&self, remaining: &[ConsolidationCandidate], marginal: u64) -> Option<SingleBatchPlan> {
+        let mut one_time_first = Vec::new();
+        let remaining = if remaining.iter().any(|n| n.one_time_key.is_some()) {
+            one_time_first.extend_from_slice(remaining);
+            one_time_first
+                .sort_unstable_by_key(|n| (n.one_time_key.is_none(), n.value_zatoshi, n.index));
+            one_time_first.truncate(self.inputs as usize);
+            &one_time_first
+        } else {
+            remaining
+        };
         // Optional preparation must leave more value than it costs,
         // even when the individual notes clear the marginal dust rule.
         plan_single_consolidation_batch(
@@ -405,8 +462,9 @@ impl<'a> Quote<'a> {
         network: WalletNetwork,
         account: AccountUuid,
         spendable: &'a mut AuthoritativeSpendableNotes,
+        software: bool,
     ) -> Result<Self, String> {
-        prepare_notes(spendable);
+        prepare_notes(spendable, software);
         let marginal = crate::wallet::fees::marginal_fee(&network, spendable.target_height.into());
         let mut orchard = to_candidates(&spendable.orchard)?;
         let mut ironwood = to_candidates(&spendable.ironwood)?;
@@ -501,8 +559,9 @@ impl<'a> Quote<'a> {
         })
     }
 
-    fn select_plan(&self, o: u32, i: u32, keystone: bool) -> Option<(Target, PreparedPlan)> {
-        let preferred = recommended_target(o, i)?;
+    fn select_plan(&self, held: &Held, keystone: bool) -> Option<(Target, PreparedPlan)> {
+        let (o, i) = (held.orchard, held.ironwood);
+        let preferred = recommended_target(held)?;
         if !self.before().can_reduce_switches() {
             return None;
         }
@@ -524,7 +583,7 @@ impl<'a> Quote<'a> {
         if keystone && !original.fits_keystone_round() {
             return Some((base, original));
         }
-        for target in base.buffered_targets(o, i) {
+        for target in base.buffered_targets(held) {
             let Some(plan) = preview(target) else {
                 continue;
             };
@@ -648,11 +707,20 @@ pub(crate) fn get_nu9_preparation_status(
     {
         return Ok(None);
     }
-    let quote = Quote::new(network, account, &mut spendable)?;
-    let o = to_u32(quote.orchard.len(), "Orchard count")?;
-    let i = to_u32(quote.ironwood.len(), "Ironwood count")?;
+    let software = limits.hardware_signer.is_none();
+    let quote = Quote::new(network, account, &mut spendable, software)?;
+    // Without a device to approve on, switches are only worth saving for notes that
+    // can't share one.
+    if software && quote.ironwood.iter().all(|n| n.one_time_key.is_none()) {
+        return Ok(None);
+    }
+    let held = Held::new(
+        to_u32(quote.orchard.len(), "Orchard count")?,
+        &quote.ironwood,
+    )?;
+    let (o, i) = (held.orchard, held.ironwood);
     let total = o.checked_add(i).ok_or("Total note count overflow")?;
-    let Some((target, plan)) = quote.select_plan(o, i, limits.is_keystone()) else {
+    let Some((target, plan)) = quote.select_plan(&held, limits.is_keystone()) else {
         return Ok(None);
     };
     let target_notes_max = target.orchard + target.ironwood;
@@ -705,7 +773,10 @@ pub(super) fn approved_batches(
         .collect::<Result<Vec<_>, _>>()?;
     let history = History::read(&approval[0])?;
     history.exclude_confirmed(db_path, account, spendable)?;
-    let plan = Quote::new(network, account, spendable)?
+    let software = tx_limits_for_account(db, account)?
+        .hardware_signer
+        .is_none();
+    let plan = Quote::new(network, account, spendable, software)?
         .materialize(&shapes, target, history)
         .ok_or(CHANGED)?;
     if plan.tokens != approval {
@@ -716,6 +787,16 @@ pub(super) fn approved_batches(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zakura_one_time_ivk::{KeyId, Purpose};
+
+    /// An account without notes at one-time addresses.
+    fn held(orchard: u32, ironwood: u32) -> Held {
+        Held {
+            orchard,
+            ironwood,
+            addresses: vec![0],
+        }
+    }
 
     #[test]
     fn check_half_fee_guard_after_input_selection() {
@@ -725,6 +806,7 @@ mod tests {
                 .map(|index| ConsolidationCandidate {
                     index,
                     value_zatoshi: value,
+                    one_time_key: None,
                 })
                 .collect();
             let plan = plan_single_consolidation_batch(&notes, 12, 1_000, false).unwrap();
@@ -735,7 +817,7 @@ mod tests {
     #[test]
     fn only_reduce_pools_that_need_multiple_switches() {
         for (o, i) in [(0, 0), (0, 10), (10, 0), (10, 10)] {
-            assert_eq!(recommended_target(o, i), None);
+            assert_eq!(recommended_target(&held(o, i)), None);
         }
         for (o, i, ot, it, batches) in [
             (0, 11, 0, 10, 1),
@@ -752,35 +834,75 @@ mod tests {
             (11, 11, 10, 10, 2),
             (35, 21, 10, 10, 3),
         ] {
-            let target = recommended_target(o, i).unwrap();
+            let target = recommended_target(&held(o, i)).unwrap();
             assert_eq!((target.orchard, target.ironwood), (ot, it));
             assert_eq!(shapes(o, i, target).len(), batches);
         }
     }
 
     #[test]
+    fn every_one_time_address_takes_a_switch_of_its_own() {
+        // The ordinary notes, the address of each one-time note, and the plan.
+        for (own, one_time, expected) in [
+            (5, &[0, 1, 2, 3, 4][..], Some((6, 1))),
+            (3, &[0, 1, 2, 3, 4, 5, 6], Some((4, 1))),
+            (10, &[0], Some((10, 1))),
+            // Combining only one of the two would save nothing.
+            (10, &[0, 0], Some((10, 1))),
+            (2, &[0], Some((2, 1))),
+            (1, &[0], None),
+            (0, &[0, 1], None),
+            (0, &[0, 1, 2], Some((2, 1))),
+            (10, &[], None),
+        ] {
+            let keys = one_time
+                .iter()
+                .map(|&i| Some(KeyId::new(Purpose::Receive, i)));
+            let notes: Vec<_> = (0..)
+                .zip(std::iter::repeat_n(None, own).chain(keys))
+                .map(|(index, one_time_key)| ConsolidationCandidate {
+                    index,
+                    value_zatoshi: 1_000_000,
+                    one_time_key,
+                })
+                .collect();
+            let held = Held::new(0, &notes).unwrap();
+            let plan = recommended_target(&held).map(|target| {
+                let batches = shapes(0, held.ironwood, target).len();
+                (target.ironwood, batches)
+            });
+            assert_eq!(
+                plan, expected,
+                "{own} ordinary notes, one-time notes at {one_time:?}"
+            );
+        }
+    }
+
+    #[test]
     fn headroom_shares_three_inputs_across_pools_without_extra_batches() {
-        let base = recommended_target(21, 26).unwrap();
+        let base = recommended_target(&held(21, 26)).unwrap();
         assert_eq!((base.orchard, base.ironwood), (10, 10));
         // Both pools get room for a new note.
-        let best = base.buffered_targets(21, 26)[0];
+        let best = base.buffered_targets(&held(21, 26))[0];
         assert_eq!(best.orchard + best.ironwood, 17);
         assert!(best.orchard < 10 && best.ironwood < 10);
         // Only a pool that is consolidated anyway gets room.
-        let one = recommended_target(10, 21).unwrap().buffered_targets(10, 21)[0];
+        let one = recommended_target(&held(10, 21))
+            .unwrap()
+            .buffered_targets(&held(10, 21))[0];
         assert_eq!((one.orchard, one.ironwood), (10, 7));
         // A full batch has none to give.
-        assert!(recommended_target(0, 25)
+        assert!(recommended_target(&held(0, 25))
             .unwrap()
-            .buffered_targets(0, 25)
+            .buffered_targets(&held(0, 25))
             .is_empty());
         for (o, i) in [(21, 26), (26, 21), (35, 21), (0, 51), (500, 500)] {
-            let base = recommended_target(o, i).unwrap();
+            let base = recommended_target(&held(o, i)).unwrap();
             let original = shapes(o, i, base);
-            for target in base.buffered_targets(o, i) {
+            for target in base.buffered_targets(&held(o, i)) {
                 let extra = base.orchard - target.orchard + base.ironwood - target.ironwood;
                 assert!((1..=3).contains(&extra));
-                assert!(target.growth_cost() < base.growth_cost());
+                assert!(target.growth_cost(&held(o, i)) < base.growth_cost(&held(o, i)));
                 let plan = shapes(o, i, target);
                 assert_eq!(plan.len(), original.len());
                 let mut left = [o, i];
@@ -803,9 +925,10 @@ mod tests {
                     .map(|index| ConsolidationCandidate {
                         index,
                         value_zatoshi: [6_000, 100_000, 13_100, 15_500, 45_000][index as usize % 5],
+                        one_time_key: None,
                     })
                     .collect();
-                let before = PoolEstimate::new(pool, notes.iter().map(|n| n.value_zatoshi));
+                let before = PoolEstimate::new(pool, &notes, std::iter::empty());
                 let counts = |n| match pool {
                     ShieldedPool::Ironwood => (0, n),
                     _ => (n, 0),
@@ -827,9 +950,9 @@ mod tests {
                             remove_spent_inputs(&mut remaining, &batch);
                             outputs.push(batch.output_value_zatoshi);
                         }
-                        let amounts = remaining.iter().map(|n| n.value_zatoshi).chain(outputs);
                         !remaining.is_empty()
-                            && PoolEstimate::new(pool, amounts).improves_on(&before)
+                            && PoolEstimate::new(pool, &remaining, outputs.into_iter())
+                                .improves_on(&before)
                     });
                     assert_eq!(
                         fallback_target(pool, &notes, &before, 1_000, budget),
@@ -845,11 +968,15 @@ mod tests {
     fn bounded_to_a_disjoint_wave_with_liquidity() {
         for o in [0, 1, 21, 150, 301, 303, 500, 1024, 50_000] {
             for i in [0, 1, 20, 36, 159, 301, 499, 500, 512, 750, 50_000] {
-                let Some(target) = recommended_target(o, i) else {
+                let Some(target) = recommended_target(&held(o, i)) else {
                     assert!(o.max(i) <= GROUP);
                     continue;
                 };
-                assert!(switch_cost(target.orchard, target.ironwood).0 < switch_cost(o, i).0);
+                let all = Target {
+                    orchard: o,
+                    ironwood: i,
+                };
+                assert!(held(o, i).switch_cost(target).0 < held(o, i).switch_cost(all).0);
                 let plan = shapes(o, i, target);
                 assert!(plan.len() <= MAX_BATCHES as usize);
                 let mut remaining = [o, i];
