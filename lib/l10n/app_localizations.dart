@@ -4484,12 +4484,6 @@ abstract class AppLocalizations {
   /// **'Post-quantum encryption'**
   String get hybridEncryption;
 
-  /// Tooltip for the PIR badge on a received payment.
-  ///
-  /// In en, this message translates to:
-  /// **'This wallet found this payment using private information retrieval (PIR).'**
-  String get pirDiscoveryTooltip;
-
   /// Explains how the two encryption methods protect the contents of a shielded payment.
   ///
   /// In en, this message translates to:
@@ -14311,6 +14305,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This request link uses a feature Vizor doesn\'t support yet.'**
   String get paymentUriUnsupported;
+
+  /// Tooltip for the PIR badge on a received payment.
+  ///
+  /// In en, this message translates to:
+  /// **'This wallet found this payment using private information retrieval (PIR).'**
+  String get pirDiscoveryTooltip;
 
   /// Home banner that opens the migration out of an older pool, on one line. {amount} is a ZEC amount with its ticker; {from} is the pool name, such as Sapling.
   ///
