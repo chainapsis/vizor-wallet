@@ -384,6 +384,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityGiftTotalSubmitted => '已提交总额';
 
   @override
+  String get activityHybrid => 'PQ 加密';
+
+  @override
   String get activityLoadFailedDesktop => '无法加载活动记录。';
 
   @override
@@ -2466,6 +2469,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get homeVotingSubtitle => '参与塑造网络未来';
+
+  @override
+  String get hybridEncryption => '后量子加密';
+
+  @override
+  String get hybridEncryptionTooltip =>
+      '这笔付款结合了传统加密和后量子加密技术，帮助保护付款内容的隐私，即使面对未来的量子计算机也能提供保护。';
 
   @override
   String get incomingLinkGiftBusy => '请先完成或取消当前操作，再打开此礼品卡。';
@@ -8404,6 +8414,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveCopyPostQuantumAddress => '复制后量子地址';
 
   @override
+  String get receiveCopyPqAddress => '复制 PQ 地址';
+
+  @override
   String get receiveCopyTransparentAddress => '复制公开地址';
 
   @override
@@ -9202,6 +9215,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendErrorPartiallySent => '此交易的部分内容已发送。重试前，请在“活动记录”中查看已完成的部分。';
+
+  @override
+  String get sendErrorPqShieldedFunds => '只有隐私资金可以向此地址付款。请先将这笔资金转为隐私余额。';
 
   @override
   String sendErrorQuantumSafeSignerLimit(

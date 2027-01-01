@@ -75,6 +75,9 @@ pub enum FailureCode {
     /// A payment from an account's new keys to a Sapling or TEX address, which NU9's Bonsai
     /// payments can't make. The recipient needs another address.
     NewKeysCantPayAddress,
+    /// A payment from vault or transparent funds to a PQ shielded address. Only shielded funds
+    /// can pay one, so the funds have to move to the account's own shielded address first.
+    PqShieldedNeedsShieldedFunds,
     /// A move of a hardware account's vault or transparent funds to a shielded address, which a
     /// device other than a Keystone can't approve from NU9 on.
     HardwareShieldingAfterNu9,

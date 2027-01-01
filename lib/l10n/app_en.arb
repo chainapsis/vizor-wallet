@@ -527,6 +527,10 @@
   "@activityGiftTotalSubmitted": {
     "description": "Label of the total cost of a gift card batch that is pending."
   },
+  "activityHybrid": "PQ encrypted",
+  "@activityHybrid": {
+    "description": "Short tag beside Shielded on Home and Activity rows for payments using hybrid encryption."
+  },
   "activityLoadFailedDesktop": "Activity could not be loaded.",
   "@activityLoadFailedDesktop": {
     "description": "Error shown on the desktop activity screen when loading failed."
@@ -3423,6 +3427,14 @@
   "homeVotingSubtitle": "Help to shape the network",
   "@homeVotingSubtitle": {
     "description": "Subtitle of the Home coinholder voting card."
+  },
+  "hybridEncryption": "Post-quantum encryption",
+  "@hybridEncryption": {
+    "description": "Label for a payment using hybrid note encryption on review, confirmation and receipts."
+  },
+  "hybridEncryptionTooltip": "This payment combines traditional and post-quantum encryption to help keep its contents private, even against future quantum computers.",
+  "@hybridEncryptionTooltip": {
+    "description": "Explains how the two encryption methods protect the contents of a shielded payment."
   },
   "incomingLinkGiftBusy": "Finish or cancel your current task to open this gift card.",
   "@incomingLinkGiftBusy": {
@@ -11632,6 +11644,10 @@
   "@receiveCopyPostQuantumAddress": {
     "description": "Receive: accessibility label of Copy address when Post-quantum is selected."
   },
+  "receiveCopyPqAddress": "Copy PQ Address",
+  "@receiveCopyPqAddress": {
+    "description": "NU9 devnet shielded receive menu action to copy the hybrid post-quantum address. Keep PQ uppercase."
+  },
   "receiveCopyTransparentAddress": "Copy transparent address",
   "@receiveCopyTransparentAddress": {
     "description": "Button label and accessibility label that copies the transparent address."
@@ -12833,6 +12849,10 @@
   "sendErrorPartiallySent": "Some parts of this transaction were sent. Open Activity to see what went through before you try again.",
   "@sendErrorPartiallySent": {
     "description": "[security] Error when part of a multi-transaction send was already broadcast; the user must check Activity before retrying to avoid paying twice."
+  },
+  "sendErrorPqShieldedFunds": "Only shielded funds can pay this address. Shield these funds first.",
+  "@sendErrorPqShieldedFunds": {
+    "description": "Error when vault or transparent funds pay a post-quantum shielded address after the NU9 network upgrade."
   },
   "sendErrorQuantumSafeSignerLimit": "Your {device} can sign up to {coins} coins in one payment. This one needs {needed}. You can send up to {amount} now.",
   "@sendErrorQuantumSafeSignerLimit": {

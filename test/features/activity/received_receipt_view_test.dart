@@ -22,6 +22,24 @@ const _shieldedReceivingAddress =
     '73d57f73c6dc05121591a83861cd190592';
 
 void main() {
+  testWidgets('labels only payments with hybrid encryption', (tester) async {
+    for (final enabled in [true, false]) {
+      await _pump(
+        tester,
+        ReceivedReceiptView(
+          amountText: '0.10 TAZ',
+          hybridEncryption: enabled,
+          timestampText: '30 Dec',
+          txIdText: '1234',
+        ),
+      );
+      expect(
+        find.text('Post-quantum encryption'),
+        enabled ? findsOneWidget : findsNothing,
+      );
+    }
+  });
+
   testWidgets('renders the full received receipt', (tester) async {
     await _pump(
       tester,

@@ -133,16 +133,33 @@ pub(super) fn ironwood_sync_enabled(network: WalletNetwork, height: BlockHeight)
     network.is_nu_active(NetworkUpgrade::Nu6_3, height)
 }
 
+pub(super) fn hybrid_sync_enabled(network: WalletNetwork, height: BlockHeight) -> bool {
+    network == WalletNetwork::Test && network.is_nu_active(NetworkUpgrade::Nu9, height)
+}
+
 fn compact_block_pool_types(network: WalletNetwork, end_height: BlockHeight) -> Vec<i32> {
-    if ironwood_sync_enabled(network, end_height) {
-        vec![
-            service::PoolType::Sapling as i32,
-            service::PoolType::Orchard as i32,
-            service::PoolType::Ironwood as i32,
-        ]
-    } else {
-        Vec::new()
+    if !ironwood_sync_enabled(network, end_height) {
+        return Vec::new();
     }
+    let mut pools = vec![
+        service::PoolType::Sapling as i32,
+        service::PoolType::Orchard as i32,
+        service::PoolType::Ironwood as i32,
+    ];
+    if hybrid_sync_enabled(network, end_height) {
+        pools.push(service::PoolType::IronwoodOpaquePayloads as i32);
+    }
+    pools
+}
+
+fn validate_hybrid_block(network: WalletNetwork, block: &CompactBlock) -> Result<(), SyncError> {
+    let height =
+        u32::try_from(block.height).map_err(|_| SyncError::parse("Invalid block height"))?;
+    if hybrid_sync_enabled(network, height.into()) {
+        crate::wallet::sync_engine::hybrid_validation::validate_block(block)
+            .map_err(|e| SyncError::parse(format!("NU9 compact block {height}: {e}")))?;
+    }
+    Ok(())
 }
 
 async fn await_tonic_response<T, F>(label: &str, timeout: Duration, future: F) -> Result<T, Status>
@@ -1330,7 +1347,11 @@ pub(super) async fn download_blocks(
         LIGHTWALLETD_STREAM_IDLE_TIMEOUT,
         None,
         Some(DownloadBudget::FOREGROUND),
-        |block| source.push(block),
+        |block| {
+            validate_hybrid_block(network, &block)?;
+            source.push(block);
+            Ok(())
+        },
     )
     .await?;
 
@@ -1380,7 +1401,10 @@ where
         idle_timeout,
         byte_limit,
         download_budget,
-        |block| blocks.push(block),
+        |block| {
+            blocks.push(block);
+            Ok(())
+        },
     )
     .await?;
     Ok(blocks)
@@ -1396,7 +1420,7 @@ async fn for_each_compact_block<S>(
     idle_timeout: Duration,
     byte_limit: Option<usize>,
     download_budget: Option<DownloadBudget>,
-    mut keep: impl FnMut(CompactBlock),
+    mut keep: impl FnMut(CompactBlock) -> Result<(), SyncError>,
 ) -> Result<(), SyncError>
 where
     S: Stream<Item = Result<CompactBlock, Status>> + Unpin,
@@ -1454,7 +1478,7 @@ where
         if byte_limit.is_some_and(|limit| byte_count > limit) {
             return Err(SyncError::other("Gift Card range exceeds memory limit"));
         }
-        keep(block);
+        keep(block)?;
         received += 1;
     }
 
@@ -1702,6 +1726,28 @@ mod tests {
             .await
             .expect("accept task")
             .expect("accepted connection");
+    }
+
+    #[test]
+    fn devnet_requires_payload_coverage_only_from_the_activation_block() {
+        let network = WalletNetwork::Test;
+        let height = 4_795_153u32;
+        crate::wallet::network::configure_testnet_nu9_activation_height(height).unwrap();
+        let selector = service::PoolType::IronwoodOpaquePayloads as i32;
+        assert!(!compact_block_pool_types(network, (height - 1).into()).contains(&selector));
+        assert!(compact_block_pool_types(network, height.into()).contains(&selector));
+        assert!(!compact_block_pool_types(WalletNetwork::Main, height.into()).contains(&selector));
+        let mut block = CompactBlock {
+            height: u64::from(height - 1),
+            hash: vec![1; 32],
+            prev_hash: vec![2; 32],
+            ..Default::default()
+        };
+        validate_hybrid_block(network, &block).unwrap();
+        block.height += 1;
+        assert!(validate_hybrid_block(network, &block).is_err());
+        block.ironwood_opaque_payloads_included = true;
+        validate_hybrid_block(network, &block).unwrap();
     }
 
     #[test]

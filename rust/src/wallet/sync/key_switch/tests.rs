@@ -1,5 +1,6 @@
 use std::{collections::HashSet, future::Future, time::Duration};
 
+use secrecy::ExposeSecret;
 use zakura_one_time_ivk::{KeyId, Purpose};
 use zakura_pir_publisher::receiver::witness::payloads;
 use zcash_client_backend::{
@@ -22,7 +23,7 @@ use zcash_client_sqlite::testing::{
     db::{TestDb, TestDbFactory},
     BlockCache,
 };
-use zcash_keys::keys::UnifiedSpendingKey;
+use zcash_keys::keys::{UnifiedAddressRequest, UnifiedSpendingKey};
 use zcash_primitives::{block::BlockHash, transaction::Transaction};
 use zcash_protocol::local_consensus::LocalNetwork;
 
@@ -47,6 +48,75 @@ use crate::wallet::{
     },
     sync_engine::test_lwd::CapturingLwd,
 };
+
+#[test]
+fn hybrid_receive_address_uses_the_active_accounts_switched_key_only_on_nu9() {
+    use crate::wallet::network::configure_testnet_nu9_activation_height;
+    use zcash_client_backend::pq_shielded::hybrid_ironwood::{Address, ViewingKey};
+
+    let network = WalletNetwork::Test;
+    let height = 4_795_153u32;
+    configure_testnet_nu9_activation_height(height).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wallet.db").display().to_string();
+    let seed = SecretVec::new(vec![7; 64]);
+    let (uuid, _) = keys::init_db_and_create_account(&path, network, &seed, None, "test").unwrap();
+    let id = parse_account_uuid(&uuid).unwrap();
+    let set_tip = |tip: u32| {
+        open_wallet_db(&path, network)
+            .unwrap()
+            .update_chain_tip(tip.into())
+            .unwrap();
+    };
+    set_tip(height - 2);
+    assert!(hybrid_receive_address(&path, network, id)
+        .unwrap()
+        .is_none());
+    set_tip(height);
+    let standard = keys::get_address_from_db(&path, network, Some(&uuid)).unwrap();
+    let address = hybrid_receive_address(&path, network, id).unwrap().unwrap();
+    let key = SpendingKeys::from_seed(&network, seed.expose_secret(), zip32::AccountId::ZERO)
+        .unwrap()
+        .payment_viewing_key()
+        .unwrap();
+    assert_eq!(
+        address,
+        ViewingKey::new(key)
+            .receiver_at(0u32, zip32::Scope::External)
+            .encode(network.network_type())
+    );
+    assert!(Address::parse(network.network_type(), &address).is_some());
+    assert_ne!(standard, address);
+    assert!(check_recipient(network, &standard).unwrap().is_none());
+    assert!(check_recipient(network, &address).unwrap().is_some());
+    assert!(check_recipient(WalletNetwork::Main, &address).is_err());
+    // The library never pays the transparent part of an address that has a Sapling one.
+    let account =
+        UnifiedSpendingKey::from_seed(&network, seed.expose_secret(), zip32::AccountId::ZERO);
+    let account = account.unwrap().to_unified_full_viewing_key();
+    let all = account.default_address(UnifiedAddressRequest::AllAvailableKeys);
+    let all = all.unwrap().0;
+    let partial = |sapling| {
+        let to = all.transparent().copied();
+        let ua = UnifiedAddress::from_receivers(None, sapling, to, None, None).unwrap();
+        check_recipient(network, &ua.encode(&network))
+    };
+    assert!(partial(None).unwrap().is_none());
+    let refused = partial(all.sapling().copied()).err().unwrap();
+    assert_eq!(refused.code, Some(FailureCode::NewKeysCantPayAddress));
+    assert!(matches!(
+        crate::wallet::sync::validate_address(&address, network).unwrap(),
+        crate::wallet::sync::AddressValidation::Valid { address_type, vault_unsupported: true, .. }
+            if address_type == "unified"
+    ));
+    assert_eq!(
+        keys::get_address_from_db(&path, network, Some(&uuid)).unwrap(),
+        standard
+    );
+    assert!(hybrid_receive_address(&path, WalletNetwork::Main, id)
+        .unwrap()
+        .is_none());
+}
 
 const NETWORK: WalletNetwork = WalletNetwork::Regtest;
 const FLOW: &str = "flow";
@@ -329,6 +399,40 @@ impl Fixture {
         }
     }
 
+    /// Mirror the server's coverage marker on empty NU9 blocks as well as payments.
+    fn scan_with_payloads(&mut self, prior: &ChainState) {
+        use zcash_client_backend::data_api::testing::TestCache;
+        let mut blocks = BlockCache::new();
+        self.chain
+            .cache()
+            .with_blocks::<_, ()>(None, None, |block| {
+                let mut block = block.clone();
+                if NETWORK.is_nu_active(NetworkUpgrade::Nu9, block.height()) {
+                    block.ironwood_opaque_payloads_included = true;
+                    crate::wallet::sync_engine::hybrid_validation::validate_block(&block).unwrap();
+                }
+                blocks.insert(&block);
+                Ok(())
+            })
+            .unwrap();
+        let mut db = open_wallet_db(&self.path(), NETWORK).unwrap();
+        scan_cached_blocks(
+            &NETWORK,
+            blocks.block_source(),
+            &mut db,
+            prior.block_height() + 1,
+            prior,
+            100,
+        )
+        .unwrap();
+        self.scanned = self
+            .chain
+            .latest_cached_block()
+            .unwrap()
+            .chain_state()
+            .clone();
+    }
+
     /// Reserves a payment of `amount` to [`someone`].
     fn pay(&self, amount: u64) -> Result<ProposalResult, WalletFailure> {
         let account = parse_account_uuid(&self.account).unwrap();
@@ -493,6 +597,124 @@ async fn switch_and_pay(signer: Signer) {
     f.scan();
     let left = value - fee - 200_000 - payment.fee_zatoshi;
     assert_eq!(f.balance().ironwood, 1_000_000 + left);
+}
+
+#[test]
+fn hybrid_payment_uses_the_recipient_address_and_preserves_the_memo() {
+    run(pay_hybrid(Signer::Software));
+}
+
+#[test]
+fn a_keystone_pays_a_hybrid_address() {
+    run(pay_hybrid(Signer::Keystone));
+}
+
+/// Pays a hybrid address of another wallet, which finds the payment.
+async fn pay_hybrid(signer: Signer) {
+    use hybrid_ironwood::{AccountTracker, Network, ViewingKey};
+    {
+        let mut f = Fixture::new(signer, 1).await;
+        let path = f.path();
+        let pool = OldPool::Ironwood;
+        let plan = get_plan(&path, NETWORK, &f.account, pool).unwrap();
+        let batch = &plan[0];
+        let switch = propose(
+            &path,
+            NETWORK,
+            &f.account,
+            pool,
+            FLOW,
+            batch.input_zatoshi,
+            batch.fee_zatoshi,
+        )
+        .unwrap();
+        f.approve(switch.proposal_id).await.unwrap();
+        f.mine(Some(&f.sent()), 5);
+        f.scan_with_payloads(&ChainState::empty(0.into(), BlockHash([0; 32])));
+
+        // Simulate the last two blocks being scanned by a build without payloads.
+        let prior = f.scanned.clone();
+        f.mine(None, 2);
+        f.scan();
+        let account = parse_account_uuid(&f.account).unwrap();
+        let ready = || {
+            let db = open_wallet_db(&path, NETWORK).unwrap();
+            let birthday = db.get_wallet_birthday().unwrap().unwrap();
+            hybrid_ironwood::WalletHistory::restore(&db, Network::regtest([0; 32]), birthday)
+                .unwrap()
+                .sender_ready(account)
+        };
+        assert!(!ready());
+        {
+            let mut db = open_wallet_db(&path, NETWORK).unwrap();
+            assert!(db.suggest_scan_ranges().unwrap().is_empty());
+            db.queue_blocks_without_payloads().unwrap();
+            let ranges = db.suggest_scan_ranges().unwrap();
+            assert_eq!(ranges.len(), 1);
+            assert_eq!(
+                ranges[0].block_range(),
+                &(prior.block_height() + 1..f.scanned.block_height() + 1)
+            );
+        }
+        f.scan_with_payloads(&prior);
+        assert!(ready());
+        {
+            let mut db = open_wallet_db(&path, NETWORK).unwrap();
+            db.queue_blocks_without_payloads().unwrap();
+            assert!(db.suggest_scan_ranges().unwrap().is_empty());
+        }
+
+        let key = ViewingKey::new(spending_keys(9).payment_viewing_key().unwrap());
+        let to = key
+            .receiver_at(0u32, zip32::Scope::External)
+            .encode(NETWORK.network_type());
+        let mut recipient = AccountTracker::new(Network::regtest([0; 32]), key);
+        let account = parse_account_uuid(&f.account).unwrap();
+        let payment = || with_memo(&to, 200_000, "Lunch");
+        let estimate = estimate_payment_fee(&path, NETWORK, account, payment()).unwrap();
+        let max = estimate_largest_payment(&path, NETWORK, account, &to).unwrap();
+        assert!(max.amount_zatoshi >= 200_000);
+        let payment = propose_payment(&path, NETWORK, account, FLOW, payment()).unwrap();
+        assert_eq!(payment.fee_zatoshi, estimate);
+        let lookups = f.server.count("/GetTransaction");
+        let (sent, _) = f.approve(payment.proposal_id).await.unwrap();
+        assert_eq!(f.server.count("/GetTransaction"), lookups);
+        assert_eq!(sent.status, "broadcasted");
+        let found = recipient.read(&f.sent());
+        assert_eq!(found.received.len(), 1);
+        assert_eq!(found.received[0].note.value().inner(), 200_000);
+        assert!(found.received[0].memo.starts_with(b"Lunch"));
+
+        use crate::wallet::sync_engine::hybrid_validation::{is_compact_form, validate_block};
+        let tx = f.sent();
+        f.mine(Some(&tx), 0);
+        let mut matched = false;
+        f.chain
+            .cache()
+            .with_blocks::<_, ()>(None, None, |block| {
+                if let Some(index) = block
+                    .vtx
+                    .iter()
+                    .position(|item| item.txid == tx.txid().as_ref())
+                {
+                    matched = true;
+                    validate_block(block).unwrap();
+                    let mut changed = block.clone();
+                    let compact = &mut changed.vtx[index];
+                    assert!(is_compact_form(compact, &tx));
+                    compact.ironwood_opaque_payloads[0][0] ^= 1;
+                    assert!(!is_compact_form(compact, &tx));
+                    compact.ironwood_opaque_payloads.pop();
+                    assert!(validate_block(&changed).is_err());
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert!(
+            matched,
+            "the mined hybrid payment must appear in the compact block"
+        );
+    }
 }
 
 #[test]
