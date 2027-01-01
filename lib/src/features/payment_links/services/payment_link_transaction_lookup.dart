@@ -20,9 +20,21 @@ void addPaymentLinkTransactionIds(
   if (txids.isNotEmpty) (byAccount[accountUuid] ??= {}).add(txids.join(','));
 }
 
+/// Whether [error] says that the wallet does not have the account asked for.
+///
+/// Matches the text of `history_pages.rs`; the Rust guard test pins it.
+bool _isMissingAccountError(Object error) => error.toString().contains(
+  'Activity account no longer exists', // l10n-ignore: Rust error text
+);
+
 /// Values are comma-separated TXID groups, one funding/claim proposal each.
 /// Only requested rows cross the bridge. Batches normally contain at most 128
 /// IDs; a single larger proposal stays intact to preserve its DB snapshot.
+///
+/// Gift Card records outlive their account. An account that is no longer in
+/// the wallet has no entry in the result, so one old card does not stop the
+/// read for all others. No entry means "not read"; an empty list means that
+/// the wallet has none of the transactions. Any other error fails the read.
 Future<Map<String, List<rust_sync.TransactionInfo>>>
 loadPaymentLinkTransactionRows({
   required String dbPath,
@@ -41,8 +53,13 @@ loadPaymentLinkTransactionRows({
   final result = <String, List<rust_sync.TransactionInfo>>{};
   for (final entry in txidsByAccount.entries) {
     final rows = <rust_sync.TransactionInfo>[];
-    for (final batch in _transactionBatches(entry.value)) {
-      rows.addAll(await loader(entry.key, batch));
+    try {
+      for (final batch in _transactionBatches(entry.value)) {
+        rows.addAll(await loader(entry.key, batch));
+      }
+    } catch (error) {
+      if (!_isMissingAccountError(error)) rethrow;
+      continue;
     }
     result[entry.key] = rows;
   }
