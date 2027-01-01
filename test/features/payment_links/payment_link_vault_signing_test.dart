@@ -25,10 +25,13 @@ void main() {
     // Rust signs the largest group through Vault from either pool
     // (`the_largest_vault_gift_card_group_fits_four_change_outputs_from_either_pool`).
     expect(
-      paymentLinkBatchMaxCount(HardwareSignerKind.vault),
+      paymentLinkBatchMaxCount(HardwareSignerKind.vault, newKeys: false),
       kPaymentLinkBatchMaxCount,
     );
-    expect(paymentLinkBatchMaxCount(HardwareSignerKind.unavailable), 0);
+    expect(
+      paymentLinkBatchMaxCount(HardwareSignerKind.unavailable, newKeys: false),
+      0,
+    );
   });
 
   test('Vault group refusals have their own copy', () {

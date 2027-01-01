@@ -31,6 +31,7 @@ import '../../../core/zcash/network_upgrade_hold.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/block_spacing_provider.dart';
+import '../../../providers/post_quantum_activation_provider.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../send/services/note_consolidation_service.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
@@ -87,10 +88,12 @@ part 'payment_links_batch_creation.dart';
 // Each card needs a claim reserve in addition to the funding transaction.
 // Use the network's minimum until an exact quote is available.
 BigInt _giftFeeReserve(WidgetRef ref, int count) {
-  final nu7 = ref.read(walletFeePolicyEpochProvider).nu7;
+  final (network: _, :nu7, :nu9) = ref.read(walletFeePolicyEpochProvider);
   return BigInt.from(
     (count + 1) *
-        (nu7
+        (nu9
+            ? kPaymentLinkNu9ClaimFeeReserveZatoshi
+            : nu7
             ? kPaymentLinkNu7ClaimFeeReserveZatoshi
             : kPaymentLinkClaimFeeReserveZatoshi),
   );
@@ -2779,7 +2782,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
     try {
       final confirmed = await showPaymentLinkClaimAccountSheet(
         context: context,
-        amountZatoshi: link.amountZatoshi,
+        amountZatoshi: session.claimableZatoshi,
         accounts: accountState.accounts,
         activeAccountUuid: activeAccountUuid,
         onConfirm: (uuid) => _prepareMobileClaimDestination(link, uuid),
@@ -4100,7 +4103,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
       key: ValueKey('payment_link_received_${record.address}'),
       thumbnail: _cardThumbnail(record.artworkId, dimmed: record.canRemove),
       amountText: hideAmountIfPrivacyMode(
-        '${formatZecAmount(record.amountZatoshi)} ZEC', // l10n-ignore: amount format
+        '${formatZecAmount(record.receivedZatoshi)} ZEC', // l10n-ignore: amount format
         privacyModeEnabled: ref.watch(privacyModeProvider),
       ),
       dateText: _formatCardDate(record.createdAt),
@@ -4117,7 +4120,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
       key: ValueKey('payment_link_mobile_received_${record.address}'),
       thumbnail: _cardThumbnail(record.artworkId, dimmed: record.canRemove),
       amountText: hideAmountIfPrivacyMode(
-        '${formatZecAmount(record.amountZatoshi)} ZEC', // l10n-ignore: amount format
+        '${formatZecAmount(record.receivedZatoshi)} ZEC', // l10n-ignore: amount format
         privacyModeEnabled: ref.watch(privacyModeProvider),
       ),
       dateText: _formatCardDate(record.createdAt),
@@ -4402,6 +4405,10 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
           : null,
       claimLabel: _operationInProgress
           ? context.l10n.paymentLinkClaiming
+          : session?.paysOtherAmount ?? false
+          ? context.l10n.paymentLinkClaimAfterFee(
+              formatZecAmount(session!.claimableZatoshi),
+            )
           : context.l10n.paymentLinkClaimTheGiftCard,
     );
   }

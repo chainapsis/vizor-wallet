@@ -2181,7 +2181,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('There is currently no balance available to claim.'),
+      find.text(
+        'This gift card is empty, or its balance doesn’t cover the network fee.',
+      ),
       findsOneWidget,
     );
     expect(find.text('The link doesn’t look legit.'), findsNothing);
@@ -2228,6 +2230,24 @@ void main() {
       find.text('Your gift will be ready to claim shortly.'),
       findsNothing,
     );
+  });
+
+  testWidgets('the claim button says what the fee leaves', (tester) async {
+    await pumpPaymentLinksScreen(
+      tester,
+      operations: FakePaymentLinkOperations()
+        ..claimableZatoshi = incomingLink.amountZatoshi - BigInt.from(110000),
+      clipboard: FakePaymentLinkClipboard(
+        text: incomingLink.toUri().toString(),
+      ),
+    );
+
+    await tester.tap(find.text('Redeem a card'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Paste card link'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Claim 4.4489 ZEC after the fee'), findsOneWidget);
   });
 
   testWidgets(
@@ -4150,7 +4170,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('There is currently no balance available to claim.'),
+      find.text(
+        'This gift card is empty, or its balance doesn’t cover the network fee.',
+      ),
       findsOneWidget,
     );
     expect(operations.discardedClaimAddresses, isEmpty);
@@ -4171,43 +4193,44 @@ void main() {
     expect(operations.preparedLinks, hasLength(2));
   });
 
-  testWidgets(
-    'confirmation refresh keeps a saved Card when funding is absent',
-    (tester) async {
-      final operations = FakePaymentLinkOperations(
-        receivedRecords: [PaymentLinkReceivedRecord.fromLink(incomingLink)],
-        claimable: false,
-        waitingForFundingConfirmations: true,
-        fundingConfirmationCount: 1,
-      );
-      await pumpPaymentLinksScreen(tester, operations: operations);
-      await tester.tap(find.text('Received'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Claim'));
-      await tester.pumpAndSettle();
-      expect(find.text('Wait 1:15 to claim'), findsOneWidget);
+  testWidgets('confirmation refresh keeps a saved Card when funding is absent', (
+    tester,
+  ) async {
+    final operations = FakePaymentLinkOperations(
+      receivedRecords: [PaymentLinkReceivedRecord.fromLink(incomingLink)],
+      claimable: false,
+      waitingForFundingConfirmations: true,
+      fundingConfirmationCount: 1,
+    );
+    await pumpPaymentLinksScreen(tester, operations: operations);
+    await tester.tap(find.text('Received'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Claim'));
+    await tester.pumpAndSettle();
+    expect(find.text('Wait 1:15 to claim'), findsOneWidget);
 
-      operations.waitingForFundingConfirmations = false;
-      await tester.pump(const Duration(seconds: 10));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('There is currently no balance available to claim.'),
-        findsOneWidget,
-      );
-      expect(operations.discardedClaimAddresses, isEmpty);
-      expect(
-        operations.receivedRecords.single.claimLink?.toUri(),
-        incomingLink.toUri(),
-      );
+    operations.waitingForFundingConfirmations = false;
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'This gift card is empty, or its balance doesn’t cover the network fee.',
+      ),
+      findsOneWidget,
+    );
+    expect(operations.discardedClaimAddresses, isEmpty);
+    expect(
+      operations.receivedRecords.single.claimLink?.toUri(),
+      incomingLink.toUri(),
+    );
 
-      operations.claimable = true;
-      await tester.tap(find.widgetWithText(AppBackLink, 'My Cards'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Check status'));
-      await tester.pumpAndSettle();
-      expect(find.text('Claim the gift card'), findsOneWidget);
-    },
-  );
+    operations.claimable = true;
+    await tester.tap(find.widgetWithText(AppBackLink, 'My Cards'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Check status'));
+    await tester.pumpAndSettle();
+    expect(find.text('Claim the gift card'), findsOneWidget);
+  });
 
   testWidgets('shows an interrupted funding draft without reclaim controls', (
     tester,

@@ -2241,6 +2241,8 @@ pub struct WalletFeePolicy {
     pub target_height: u32,
     pub marginal_fee_zatoshi: u64,
     pub minimum_fee_zatoshi: u64,
+    /// Whether NU9 is active at `target_height`, so new Gift Cards get addresses of new keys.
+    pub new_keys: bool,
 }
 
 pub fn get_wallet_fee_policy(db_path: String, network: String) -> Result<WalletFeePolicy, String> {
@@ -2251,10 +2253,23 @@ pub fn get_wallet_fee_policy(db_path: String, network: String) -> Result<WalletF
             &network,
             zcash_protocol::consensus::BlockHeight::from_u32(target_height),
         );
+        // One height decides both, so a new Gift Card can't get the reserve of other keys.
+        let new_keys = zcash_protocol::consensus::Parameters::is_nu_active(
+            &network,
+            zcash_protocol::consensus::NetworkUpgrade::Nu9,
+            target_height.into(),
+        );
+        // The app sets this aside on a new Gift Card, for the fee to redeem it.
+        let minimum_fee_zatoshi = if new_keys {
+            wallet_sync::key_switch::CARD_CLAIM_FEE
+        } else {
+            2 * marginal_fee
+        };
         Ok(WalletFeePolicy {
             target_height,
             marginal_fee_zatoshi: marginal_fee,
-            minimum_fee_zatoshi: 2 * marginal_fee,
+            minimum_fee_zatoshi,
+            new_keys,
         })
     })
 }

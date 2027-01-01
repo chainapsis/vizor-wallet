@@ -398,6 +398,7 @@ impl ClaimFixture {
                 account: self.account(),
                 state,
                 notes,
+                new_notes: vec![],
             }
             .propose(
                 WalletNetwork::Main,

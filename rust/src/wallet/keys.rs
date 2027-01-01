@@ -12,8 +12,10 @@ use zcash_client_backend::data_api::{
     chain::ChainState, Account as _, AccountBirthday, AccountPurpose, AccountSource, WalletRead,
     WalletWrite, Zip32Derivation,
 };
+use zcash_client_backend::pq_shielded::SpendingKeys;
 use zcash_client_sqlite::{error::SqliteClientError, wallet::init::init_wallet_db, AccountUuid};
 use zcash_keys::{
+    address::UnifiedAddress,
     encoding::encode_transparent_address,
     keys::{UnifiedFullViewingKey, UnifiedSpendingKey},
 };
@@ -421,6 +423,30 @@ pub fn derive_gift_address(
     Ok(ua.encode(&network))
 }
 
+/// The address under the new keys of a Gift Card made from NU9 on. A wallet doesn't look for funds
+/// at it in earlier blocks.
+pub(crate) fn derive_new_gift_address(
+    network: WalletNetwork,
+    seed: &SecretVec<u8>,
+) -> Result<String, String> {
+    let address = new_viewing_key(network, seed)?.address_at(0u32, zip32::Scope::External);
+    UnifiedAddress::from_receivers(Some(address), None, None, None, None)
+        .map(|address| address.encode(&network))
+        .ok_or_else(|| "Failed to encode the Gift Card address".into())
+}
+
+/// The viewing key of the new keys of a Gift Card's `seed`.
+fn new_viewing_key(
+    network: WalletNetwork,
+    seed: &SecretVec<u8>,
+) -> Result<orchard::keys::FullViewingKey, String> {
+    SpendingKeys::from_seed(&network, seed.expose_secret(), zip32::AccountId::ZERO)
+        .and_then(|keys| keys.payment_viewing_key())
+        .ok_or_else(|| "Failed to derive the Gift Card's new keys".into())
+}
+
+/// The addresses under the old keys of a Gift Card's `seed`, its default one first. That one
+/// names a received card, whichever keys its funds are at.
 pub(crate) fn gift_address_variants(
     network: WalletNetwork,
     seed: &SecretVec<u8>,
@@ -429,14 +455,22 @@ pub(crate) fn gift_address_variants(
     addresses::gift_address_variants(&ufvk, network)
 }
 
-/// Validate a Gift Card identity against its current or historical default address.
+/// Validate a Gift Card identity against its current or historical default address, or the one
+/// under its new keys, which takes longer to derive.
 pub(crate) fn validate_gift_address(
     network: WalletNetwork,
     seed: &SecretVec<u8>,
     address: &str,
 ) -> Result<(), String> {
     let ufvk = software_account_ufvk(network, seed, 0)?;
-    addresses::validate_gift_address(&ufvk, network, address)
+    let old = addresses::validate_gift_address(&ufvk, network, address);
+    if old.is_err()
+        && network.activation_height(NetworkUpgrade::Nu9).is_some()
+        && derive_new_gift_address(network, seed)? == address
+    {
+        return Ok(());
+    }
+    old
 }
 
 #[cfg(test)]
@@ -594,26 +628,38 @@ pub(crate) fn register_gift_card_observer(
     }
     let seed = mnemonic_bytes_to_seed(mnemonic)?;
     let ufvk = software_account_ufvk(network, &seed, 0)?;
-    addresses::validate_gift_address(&ufvk, network, expected_address)?;
+    validate_gift_address(network, &seed, expected_address)?;
+    // A claim from NU9 on leaves a rest at the new keys, whichever keys the card was made with.
+    let new_key = network
+        .activation_height(NetworkUpgrade::Nu9)
+        .map(|_| new_viewing_key(network, &seed))
+        .transpose()?;
     drop(seed);
     ensure_db_migrated_once(db_path, network)?;
     let mut db = open_wallet_db_for_mutation(db_path, network)?;
-    if let Some(account) = db.get_account_for_ufvk(&ufvk).map_err(|e| e.to_string())? {
-        if !matches!(account.purpose(), AccountPurpose::ViewOnly) {
-            return Err("Gift Card observer must be view-only".into());
-        }
-        return Ok(account.id().expose_uuid().to_string());
+    let account =
+        if let Some(account) = db.get_account_for_ufvk(&ufvk).map_err(|e| e.to_string())? {
+            if !matches!(account.purpose(), AccountPurpose::ViewOnly) {
+                return Err("Gift Card observer must be view-only".into());
+            }
+            account.id()
+        } else {
+            db.import_account_ufvk(
+                "Gift Card observer",
+                &ufvk,
+                &make_birthday(network, Some(birthday_height))?,
+                AccountPurpose::ViewOnly,
+                None,
+            )
+            .map_err(|e| e.to_string())?
+            .id()
+        };
+    // A retry stores it if this fails.
+    if let Some(key) = new_key {
+        db.set_switched_ironwood_key(account, &key)
+            .map_err(|e| format!("Store the Gift Card's new viewing key: {e}"))?;
     }
-    let account = db
-        .import_account_ufvk(
-            "Gift Card observer",
-            &ufvk,
-            &make_birthday(network, Some(birthday_height))?,
-            AccountPurpose::ViewOnly,
-            None,
-        )
-        .map_err(|e| e.to_string())?;
-    Ok(account.id().expose_uuid().to_string())
+    Ok(account.expose_uuid().to_string())
 }
 
 /// Add an additional account (from a different seed) to the wallet database.

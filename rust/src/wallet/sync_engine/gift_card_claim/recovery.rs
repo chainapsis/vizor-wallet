@@ -13,6 +13,39 @@ const CLAIMS: &str = "SELECT DISTINCT t.id_tx FROM transactions t
     JOIN vizor_giftcard_check g ON g.funding_txid=funding.txid
     WHERE t.created IS NOT NULL AND t.raw IS NOT NULL";
 
+// The heights of spends of the card's funding by someone else, which `scan_to_tip` found, that the
+// observer doesn't see because a reorg removed them. Those in blocks that the observer hasn't
+// read, or that are still on its chain, don't count.
+const ORPHANED_SPENDS: &str = "SELECT t.mined_height FROM transactions t
+    JOIN v_received_output_spends spent ON spent.transaction_id=t.id_tx AND spent.pool=4
+    JOIN ironwood_received_notes n ON n.id=spent.received_output_id
+    JOIN transactions funding ON funding.id_tx=n.transaction_id
+    JOIN vizor_giftcard_check g ON g.funding_txid=funding.txid
+    WHERE t.created IS NULL AND t.mined_height<=g.checked_height
+      AND NOT EXISTS (SELECT 1 FROM vizor_giftcard_spends s WHERE s.nf=n.nf)
+      AND NOT EXISTS (
+        SELECT 1 FROM blocks b
+        JOIN vizor_giftcard_blocks seen ON seen.height=b.height AND seen.hash=b.hash
+        WHERE b.height=t.mined_height)";
+
+/// Forgets the spends by someone else that a rewind left without a block. The SDK would keep the
+/// funds reserved, though the observer has read every block and doesn't see them.
+pub(super) fn forget_orphaned_spends(c: &Connection) -> Result<(), String> {
+    c.execute(
+        "DELETE FROM ironwood_received_note_spends
+         WHERE ironwood_received_note_id IN (
+             SELECT n.id FROM ironwood_received_notes n
+             JOIN transactions funding ON funding.id_tx=n.transaction_id
+             JOIN vizor_giftcard_check g ON g.funding_txid=funding.txid
+             WHERE NOT EXISTS (SELECT 1 FROM vizor_giftcard_spends s WHERE s.nf=n.nf))
+           AND transaction_id IN (
+             SELECT id_tx FROM transactions WHERE created IS NULL AND mined_height IS NULL)",
+        [],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 pub(super) fn reconcile_mined_claims(
     path: &str,
     network: WalletNetwork,
@@ -26,10 +59,12 @@ pub(super) fn reconcile_mined_claims(
     let stale_height: Option<u32> = c
         .query_row(
             &format!(
-                "SELECT MIN(t.mined_height) FROM transactions t
-                 LEFT JOIN vizor_giftcard_mined m ON m.txid=t.txid
-                 WHERE t.id_tx IN ({CLAIMS}) AND t.mined_height IS NOT NULL
-                   AND (m.height IS NULL OR m.height!=t.mined_height)"
+                "SELECT MIN(mined_height) FROM (
+                   SELECT t.mined_height FROM transactions t
+                   LEFT JOIN vizor_giftcard_mined m ON m.txid=t.txid
+                   WHERE t.id_tx IN ({CLAIMS}) AND t.mined_height IS NOT NULL
+                     AND (m.height IS NULL OR m.height!=t.mined_height)
+                   UNION ALL {ORPHANED_SPENDS})"
             ),
             [],
             |r| r.get(0),
@@ -223,10 +258,13 @@ pub(super) fn resubmittable_claims(
             ) else {
                 return false;
             };
+            // From NU9 on a proof refers to another tree, whose roots the check doesn't have.
+            // Nodes refuse it if its block is gone.
             tx.txid().as_ref().as_slice() == candidate.txid_bytes.as_slice()
-                && tx
-                    .ironwood_bundle()
-                    .is_some_and(|b| roots.contains(&b.anchor().to_bytes()))
+                && (tx.ironwood_joinsplits().is_some()
+                    || tx
+                        .ironwood_bundle()
+                        .is_some_and(|b| roots.contains(&b.anchor().to_bytes())))
         })
         .collect())
 }

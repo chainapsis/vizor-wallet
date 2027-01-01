@@ -119,6 +119,7 @@ async fn settled_mixed_claims_record_the_mined_leg_without_rewinding_the_failed_
         account: card.account(),
         state,
         notes,
+        new_notes: vec![],
     }
     .propose(
         WalletNetwork::Main,
@@ -296,6 +297,7 @@ async fn settled_funding_preserves_a_later_top_up_spend_receipt() {
             checked_height: u32::from(card.height + 3),
             ..Default::default()
         },
+        new_notes: vec![],
     }
     .propose(
         WalletNetwork::Main,

@@ -17,6 +17,7 @@ import '../../../core/zcash/send_funding.dart';
 import '../../../core/zcash/wallet_error_code.dart';
 import '../../ledger/ledger_capability.dart';
 import '../../../providers/zec_price_change_provider.dart';
+import '../../../providers/post_quantum_activation_provider.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
@@ -521,6 +522,11 @@ class PaymentLinkClaimSession {
 
   bool get canClaim =>
       claimableZatoshi > BigInt.zero && !waitingForFundingConfirmations;
+
+  /// Whether the fee leaves another amount than the card's, which the user has
+  /// to see first.
+  bool get paysOtherAmount =>
+      canClaim && claimableZatoshi != link.amountZatoshi;
 }
 
 @visibleForTesting
@@ -813,18 +819,27 @@ class PaymentLinkService
   final PaymentLinkRecoveryReconciler _recoveryReconciler;
   late final PaymentLinkClaimWallet _claimWallet = PaymentLinkClaimWallet(_ref);
 
-  Future<BigInt> claimFeeReserve({String? network}) async {
-    final selectedNetwork =
-        network ?? _ref.read(rpcEndpointFailoverProvider).current.networkName;
-    final policy = await _ref.read(walletFeePolicyGetterProvider)(
-      dbPath: await getWalletDbPath(),
-      network: selectedNetwork,
-    );
-    return policy.minimumFeeZatoshi;
-  }
+  /// Decides both the keys of a new card and what it sets aside for its claim.
+  /// Read it once for both.
+  @visibleForTesting
+  Future<rust_sync.WalletFeePolicy> fundingPolicy({String? network}) async =>
+      _ref.read(walletFeePolicyGetterProvider)(
+        dbPath: await getWalletDbPath(),
+        network:
+            network ??
+            _ref.read(rpcEndpointFailoverProvider).current.networkName,
+      );
 
-  Future<void> validateFundingReserve(BigInt reserve, {String? network}) async {
-    if (await claimFeeReserve(network: network) != reserve) {
+  /// Checks just before funding that [reserve] still fits a card if funding it
+  /// costs [fundingFeeZatoshi]. No reserve fits both old and new keys, so this
+  /// also catches an upgrade since the card was made.
+  Future<void> validateFundingReserve(
+    BigInt reserve, {
+    required BigInt fundingFeeZatoshi,
+    String? network,
+  }) async {
+    final policy = await fundingPolicy(network: network);
+    if (!_reserveFits(reserve, policy, fundingFeeZatoshi)) {
       throw const PaymentLinkBatchQuoteChanged();
     }
   }
@@ -839,18 +854,26 @@ class PaymentLinkService
     );
   }
 
-  void _validateReviewedQuote(
+  /// The claim reserve of a card made under [policy] from the reviewed [quote].
+  /// New keys need one, since its fee tells how many notes the card gets.
+  BigInt _reviewedReserve(
     PaymentLinkFundingQuote? quote,
     String account,
     BigInt amount,
-    BigInt reserve,
+    rust_sync.WalletFeePolicy policy,
   ) {
-    if (quote != null &&
-        (quote.sourceAccountUuid != account ||
-            quote.recipientAmountZatoshi != amount ||
-            quote.claimFeeReserveZatoshi != reserve)) {
+    if (quote == null
+        ? policy.newKeys
+        : quote.sourceAccountUuid != account ||
+              quote.recipientAmountZatoshi != amount ||
+              !_reserveFits(
+                quote.claimFeeReserveZatoshi,
+                policy,
+                quote.fundingFeeZatoshi,
+              )) {
       throw const PaymentLinkBatchQuoteChanged();
     }
+    return quote?.claimFeeReserveZatoshi ?? policy.minimumFeeZatoshi;
   }
 
   @override
@@ -872,9 +895,7 @@ class PaymentLinkService
               network: endpoint.networkName,
               accountUuid: sourceAccountUuid,
             );
-            final reserve = await claimFeeReserve(
-              network: endpoint.networkName,
-            );
+            final policy = await fundingPolicy(network: endpoint.networkName);
             final estimate = await rust_sync.estimateSendMax(
               fundingPool: kShieldedOnlyFundingPool,
               dbPath: dbPath,
@@ -882,8 +903,13 @@ class PaymentLinkService
               accountUuid: sourceAccountUuid,
               toAddress: estimateAddress,
             );
+            final reserve = paymentLinkClaimFeeReserve(
+              policy,
+              estimate.feeZatoshi,
+            );
             await validateFundingReserve(
               reserve,
+              fundingFeeZatoshi: estimate.feeZatoshi,
               network: endpoint.networkName,
             );
             return paymentLinkMaxFundingQuote(
@@ -916,24 +942,29 @@ class PaymentLinkService
               network: endpoint.networkName,
               accountUuid: sourceAccountUuid,
             );
-            final reserve = await claimFeeReserve(
-              network: endpoint.networkName,
-            );
-            final fundingAmount = paymentLinkFundingAmountZatoshi(
-              amountZatoshi,
-              claimFeeReserveZatoshi: reserve,
-            );
-            final fundingFee = await rust_sync.estimateFee(
+            final policy = await fundingPolicy(network: endpoint.networkName);
+            Future<BigInt> estimateFee(BigInt reserve) => rust_sync.estimateFee(
               fundingPool: kShieldedOnlyFundingPool,
               dbPath: dbPath,
               network: endpoint.networkName,
               accountUuid: sourceAccountUuid,
               toAddress: estimateAddress,
-              amountZatoshi: fundingAmount,
+              amountZatoshi: paymentLinkFundingAmountZatoshi(
+                amountZatoshi,
+                claimFeeReserveZatoshi: reserve,
+              ),
               memo: null,
             );
+            var fundingFee = await estimateFee(policy.minimumFeeZatoshi);
+            final reserve = paymentLinkClaimFeeReserve(policy, fundingFee);
+            if (reserve != policy.minimumFeeZatoshi) {
+              // The larger amount can turn this into a key switch, which puts
+              // one note on the card. The larger reserve still fits it.
+              fundingFee = await estimateFee(reserve);
+            }
             await validateFundingReserve(
               reserve,
+              fundingFeeZatoshi: fundingFee,
               network: endpoint.networkName,
             );
             return PaymentLinkFundingQuote(
@@ -958,7 +989,11 @@ class PaymentLinkService
         .read(accountProvider.notifier)
         .hardwareSignerKindForAccount(sourceAccountUuid);
     if (count < kPaymentLinkBatchMinCount ||
-        count > paymentLinkBatchMaxCount(signer) ||
+        count >
+            paymentLinkBatchMaxCount(
+              signer,
+              newKeys: _ref.read(postQuantumActiveProvider),
+            ) ||
         amountZatoshi <= BigInt.zero ||
         sourceAccountUuid.isEmpty ||
         (artworkIds != null && artworkIds.length != count)) {
@@ -976,7 +1011,9 @@ class PaymentLinkService
       birthdayEpoch,
       network: endpoint.networkName,
     );
-    final reserve = await claimFeeReserve(network: endpoint.networkName);
+    final policy = await fundingPolicy(network: endpoint.networkName);
+    // A group is funded with one proof, so each card gets one note.
+    final reserve = policy.minimumFeeZatoshi;
     final links = <VizorPaymentLink>[];
     for (var index = 0; index < count; index++) {
       links.add(
@@ -991,6 +1028,7 @@ class PaymentLinkService
                   fiatSnapshot: presentation.fiatSnapshot,
                 ),
           birthday: birthday,
+          newKeys: policy.newKeys,
         )).link,
       );
     }
@@ -1019,7 +1057,11 @@ class PaymentLinkService
       }
       rethrow;
     }
-    await validateFundingReserve(reserve, network: endpoint.networkName);
+    await validateFundingReserve(
+      reserve,
+      fundingFeeZatoshi: fee,
+      network: endpoint.networkName,
+    );
     final batchId = _newSendFlowId();
     endpoints.requireGiftCardBirthdayCurrent(
       birthdayEpoch,
@@ -1073,6 +1115,7 @@ class PaymentLinkService
             await validateFundingReserve(
               draft.quote.claimFeeReserveZatoshi ~/
                   BigInt.from(draft.quote.count),
+              fundingFeeZatoshi: draft.quote.fundingFeeZatoshi,
               network: network,
             );
             return rust_sync.proposePaymentLinkBatch(
@@ -1178,17 +1221,18 @@ class PaymentLinkService
         'Keystone payment links require the hardware signing flow.',
       );
     }
-    final reserve = await claimFeeReserve();
-    _validateReviewedQuote(
+    final policy = await fundingPolicy();
+    final reserve = _reviewedReserve(
       expectedQuote,
       sourceAccountUuid,
       amountZatoshi,
-      reserve,
+      policy,
     );
     final prepared = await _createFundingLink(
       amountZatoshi: amountZatoshi,
       sourceAccountUuid: sourceAccountUuid,
       presentation: presentation,
+      newKeys: policy.newKeys,
     );
     final link = prepared.link;
     // Gift Card funding uses one generated shielded UA and one transaction.
@@ -1212,6 +1256,12 @@ class PaymentLinkService
                   claimFeeReserveZatoshi: reserve,
                 ),
                 memo: null,
+                beforePropose: () => validateFundingReserve(
+                  reserve,
+                  fundingFeeZatoshi:
+                      expectedQuote?.fundingFeeZatoshi ?? BigInt.zero,
+                  network: link.network,
+                ),
                 expectedFeeZatoshi: expectedQuote?.fundingFeeZatoshi,
                 onSubmissionStarted: () async {
                   // The durable trace has to land before the broadcast, and
@@ -1301,17 +1351,18 @@ class PaymentLinkService
     PaymentLinkPresentation? presentation,
     PaymentLinkFundingQuote? expectedQuote,
   }) async {
-    final reserve = await claimFeeReserve();
-    _validateReviewedQuote(
+    final policy = await fundingPolicy();
+    final reserve = _reviewedReserve(
       expectedQuote,
       sourceAccountUuid,
       amountZatoshi,
-      reserve,
+      policy,
     );
     final prepared = await _createFundingLink(
       amountZatoshi: amountZatoshi,
       sourceAccountUuid: sourceAccountUuid,
       presentation: presentation,
+      newKeys: policy.newKeys,
     );
     final link = prepared.link;
     await _recoveryStore.saveDraft(
@@ -1356,6 +1407,7 @@ class PaymentLinkService
     required String sourceAccountUuid,
     PaymentLinkPresentation? presentation,
     GiftCardFundingBirthday? birthday,
+    required bool newKeys,
   }) async {
     if (sourceAccountUuid.isEmpty) {
       throw StateError('No active account.');
@@ -1386,6 +1438,7 @@ class PaymentLinkService
     fundingBirthday.requireCurrent();
     final paymentAccount = await rust_wallet.generateSoftwareAccount(
       network: endpoint.networkName,
+      newKeys: newKeys,
     );
     final ephemeralAddress = paymentAccount.unifiedAddress;
     if (ephemeralAddress.isEmpty) {
@@ -2046,6 +2099,7 @@ class PaymentLinkService
       claimableZatoshi: paymentLinkClaimableAmountZatoshi(
         recipientAmountZatoshi: inspection.link.amountZatoshi,
         maxSpendableZatoshi: estimate?.amountZatoshi ?? BigInt.zero,
+        feeZatoshi: estimate?.feeZatoshi ?? BigInt.zero,
       ),
       feeZatoshi: estimate?.feeZatoshi ?? BigInt.zero,
       isSetupClaim: saved?.setupAccountUuid != null,
@@ -2139,7 +2193,6 @@ class PaymentLinkService
     var deleteOnError = !tempWallet.existed;
     try {
       requirePreparation();
-      final String importedAddress;
       final String importedAccountUuid;
       if (tempWallet.existed) {
         List<rust_wallet.AccountInfo>? accounts;
@@ -2177,14 +2230,8 @@ class PaymentLinkService
             dbPath: tempWallet.dbPath,
             network: endpoint.networkName,
           );
-          importedAddress = imported.address;
           importedAccountUuid = imported.accountUuid;
         } else {
-          importedAddress = await rust_wallet.getUnifiedAddress(
-            dbPath: tempWallet.dbPath,
-            network: endpoint.networkName,
-            accountUuid: accounts.single.uuid,
-          );
           importedAccountUuid = accounts.single.uuid;
         }
       } else {
@@ -2194,7 +2241,6 @@ class PaymentLinkService
           dbPath: tempWallet.dbPath,
           network: endpoint.networkName,
         );
-        importedAddress = imported.address;
         importedAccountUuid = imported.accountUuid;
       }
       requirePreparation();
@@ -2206,11 +2252,6 @@ class PaymentLinkService
             network: link.network,
             address: advertisedAddress,
           );
-          await rust_wallet.validateGiftAddress(
-            mnemonic: link.mnemonic,
-            network: link.network,
-            address: importedAddress,
-          );
         } catch (_) {
           throw const FormatException(
             'Payment link address does not match its recovery phrase.',
@@ -2218,8 +2259,17 @@ class PaymentLinkService
         }
       }
       requirePreparation();
+      // An old address names a received card even if its funds are at the new
+      // one, since the claim wallet can show either.
+      final names = await rust_wallet.getGiftAddressVariants(
+        mnemonic: link.mnemonic,
+        network: link.network,
+      );
+      requirePreparation();
       link = link.withResolvedMetadata(
-        address: advertisedAddress ?? importedAddress,
+        address: names.contains(advertisedAddress)
+            ? advertisedAddress
+            : names.first,
       );
       final existingRecord = await _receivedStore.find(link.address);
       requirePreparation();
@@ -2248,12 +2298,13 @@ class PaymentLinkService
         dbPath: tempWallet.dbPath,
         network: endpoint.networkName,
         accountUuid: importedAccountUuid,
-        toAddress: estimateDestinationAddress ?? importedAddress,
+        toAddress: estimateDestinationAddress ?? link.address,
       );
       requirePreparation();
       final claimableZatoshi = paymentLinkClaimableAmountZatoshi(
         recipientAmountZatoshi: link.amountZatoshi,
         maxSpendableZatoshi: estimate?.amountZatoshi ?? BigInt.zero,
+        feeZatoshi: estimate?.feeZatoshi ?? BigInt.zero,
       );
 
       final transactions = await rust_sync.getTransactionHistory(
@@ -2357,7 +2408,9 @@ class PaymentLinkService
   ) async {
     // Freeze the available preview price before the first await. Submission
     // never waits for pricing or changes its saved value after a late response.
-    final claimFiatSnapshot = _availableClaimFiatSnapshot(session.link);
+    final claimFiatSnapshot = _availableClaimFiatSnapshot(
+      session.claimableZatoshi,
+    );
     _requireWalletUnlocked();
     _requireSetupClaimDestination(
       await _receivedStore.find(session.link.address),
@@ -2378,6 +2431,7 @@ class PaymentLinkService
       address: session.link.address,
       destinationAccountUuid: session.destinationAccountUuid,
       priorTxids: priorEvidence.localClaimTxids,
+      claimedZatoshi: session.claimableZatoshi,
       fiatSnapshot: claimFiatSnapshot,
     );
     var submissionStarted = false;
@@ -2404,7 +2458,7 @@ class PaymentLinkService
         accountUuid: session.accountUuid,
         destinationAddress: session.destinationAddress,
         claimTxids: claimTxids,
-        expectedAmountZatoshi: session.link.amountZatoshi,
+        expectedAmountZatoshi: session.claimableZatoshi,
       );
       final metadataSaved = await _saveClaimMetadata(
         session: session,
@@ -2443,7 +2497,7 @@ class PaymentLinkService
     }
   }
 
-  PaymentLinkFiatSnapshot? _availableClaimFiatSnapshot(VizorPaymentLink link) {
+  PaymentLinkFiatSnapshot? _availableClaimFiatSnapshot(BigInt amountZatoshi) {
     if (!_ref.read(swapFeatureEnabledProvider) ||
         !_ref.exists(zecHomeMarketDataStateProvider)) {
       return null;
@@ -2456,7 +2510,7 @@ class PaymentLinkService
     // values and unavailable prices leave the card's enclosed fiat value intact.
     if (age.isNegative || age >= zecMarketDataRefreshInterval) return null;
     return PaymentLinkFiatSnapshot.capture(
-      amountZatoshi: link.amountZatoshi,
+      amountZatoshi: amountZatoshi,
       zecUsdUnitPrice: marketData.liveData?.usdPrice,
     );
   }
@@ -2486,21 +2540,23 @@ class PaymentLinkService
       accountUuid: session.accountUuid,
       toAddress: session.destinationAddress,
     );
-    if (estimate.amountZatoshi < session.link.amountZatoshi) {
+    // The fee can change after the preview. Send only the amount it showed.
+    if (paymentLinkClaimableAmountZatoshi(
+          recipientAmountZatoshi: session.link.amountZatoshi,
+          maxSpendableZatoshi: estimate.amountZatoshi,
+          feeZatoshi: estimate.feeZatoshi,
+        ) !=
+        session.claimableZatoshi) {
       throw StateError(
-        'Payment link does not yet have enough spendable shielded balance.',
+        'Payment link does not have the spendable shielded balance shown.',
       );
     }
-
-    // A Vizor-created Gift Card funds exactly the advertised amount plus its
-    // claim fee. Keep that advertised amount as the Card contract instead of
-    // sweeping unrelated top-ups; the bearer link can recover this wallet.
     _requireWalletUnlocked();
     final sendResult = await _sendShielded(
       dbPath: session.dbPath,
       fromAccountUuid: session.accountUuid,
       toAddress: session.destinationAddress,
-      amountZatoshi: session.link.amountZatoshi,
+      amountZatoshi: session.claimableZatoshi,
       memo: null,
       mnemonic: session.link.mnemonic,
       paymentLinkClaim: true,
@@ -2697,6 +2753,7 @@ class PaymentLinkService
     String? mnemonic,
     BigInt? expectedFeeZatoshi,
     bool paymentLinkClaim = false,
+    Future<void> Function()? beforePropose,
     Future<void> Function()? beforeExecute,
     FutureOr<void> Function()? onSubmissionStarted,
   }) async {
@@ -2707,25 +2764,28 @@ class PaymentLinkService
       fromAccountUuid: fromAccountUuid,
       // Claims use the claim confirmation policy and discard the link
       // wallet's OVK, so the shared seed cannot recover the recipient.
-      propose: (proposalDbPath, network, sendFlowId) => paymentLinkClaim
-          ? rust_sync.proposePaymentLinkClaim(
-              dbPath: proposalDbPath,
-              network: network,
-              accountUuid: fromAccountUuid,
-              sendFlowId: sendFlowId,
-              toAddress: toAddress,
-              amountZatoshi: amountZatoshi,
-            )
-          : rust_sync.proposeSend(
-              fundingPool: kShieldedOnlyFundingPool,
-              dbPath: proposalDbPath,
-              network: network,
-              accountUuid: fromAccountUuid,
-              sendFlowId: sendFlowId,
-              toAddress: toAddress,
-              amountZatoshi: amountZatoshi,
-              memo: memo,
-            ),
+      propose: (proposalDbPath, network, sendFlowId) async {
+        await beforePropose?.call();
+        return paymentLinkClaim
+            ? rust_sync.proposePaymentLinkClaim(
+                dbPath: proposalDbPath,
+                network: network,
+                accountUuid: fromAccountUuid,
+                sendFlowId: sendFlowId,
+                toAddress: toAddress,
+                amountZatoshi: amountZatoshi,
+              )
+            : rust_sync.proposeSend(
+                fundingPool: kShieldedOnlyFundingPool,
+                dbPath: proposalDbPath,
+                network: network,
+                accountUuid: fromAccountUuid,
+                sendFlowId: sendFlowId,
+                toAddress: toAddress,
+                amountZatoshi: amountZatoshi,
+                memo: memo,
+              );
+      },
       checkProposal: (proposal) {
         if (expectedFeeZatoshi != null &&
             proposal.feeZatoshi != expectedFeeZatoshi) {
@@ -3071,7 +3131,7 @@ class PaymentLinkService
         accountUuid: claimAccount.uuid,
         destinationAddress: destinationAddress,
         claimTxids: claimTxids,
-        expectedAmountZatoshi: record.amountZatoshi,
+        expectedAmountZatoshi: record.receivedZatoshi,
       );
     } catch (error, stackTrace) {
       log(

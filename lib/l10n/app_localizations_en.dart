@@ -7465,7 +7465,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get paymentLinkAvailabilityNoBalanceDescription =>
-      'There is currently no balance available to claim.';
+      'This gift card is empty, or its balance doesn’t cover the network fee.';
 
   @override
   String get paymentLinkAvailabilityReadyDescription =>
@@ -7778,6 +7778,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Claim with an existing wallet';
 
   @override
+  String paymentLinkClaimAfterFee(String amount) {
+    return 'Claim $amount ZEC after the fee';
+  }
+
+  @override
   String get paymentLinkClaimCheckingDescription =>
       'Checking whether this gift card\nhas already been claimed.';
 
@@ -7842,6 +7847,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get paymentLinkClaimStatusGiftFound => 'Gift found';
+
+  @override
+  String paymentLinkClaimStatusGiftFoundAfterFee(String amount) {
+    return 'Gift found: $amount ZEC after the fee';
+  }
 
   @override
   String get paymentLinkClaimStatusMayNotBeFunded =>

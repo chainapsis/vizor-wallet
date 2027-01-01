@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signing_progress.dart';
 import 'package:flutter/material.dart';
@@ -99,6 +100,27 @@ void main() {
       expect(operations.createdAmounts, isEmpty);
     },
   );
+
+  testWidgets('a card from new keys scans the reply to its own request', (
+    tester,
+  ) async {
+    await _pumpMobilePaymentLinks(
+      tester,
+      operations: _FakePaymentLinkOperations(),
+      hardwareSigning: _FakePaymentLinkHardwareSigningService()
+        ..keystoneRequest = Uint8List(1),
+    );
+    await _walkToApproveAndCreate(tester);
+
+    expect(
+      tester
+          .widget<MobileKeystonePcztSigningFlow>(
+            find.byType(MobileKeystonePcztSigningFlow),
+          )
+          .expectedSignedUrType,
+      'zcash-pczt',
+    );
+  });
 
   testWidgets(
     'cancelled gift card review remains inspectable when fee refresh fails',
@@ -537,6 +559,7 @@ class _FakePaymentLinkHardwareSigningService
   final createdFromAccounts = <String>[];
   final discardedDrafts = <BigInt>[];
   Completer<void>? releaseCompleter;
+  Uint8List? keystoneRequest;
 
   PaymentLinkHardwarePcztDraft get draft => PaymentLinkHardwarePcztDraft(
     link: _hardwareLink,
@@ -545,6 +568,7 @@ class _FakePaymentLinkHardwareSigningService
     feeZatoshi: BigInt.from(10000),
     proposalId: BigInt.one,
     sendFlowId: 'test-payment-link-hardware',
+    keystoneRequest: keystoneRequest,
   );
 
   @override
