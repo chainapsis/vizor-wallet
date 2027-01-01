@@ -25,11 +25,9 @@ use zcash_voting::{
 
 use zcash_client_backend::data_api::{Account, WalletRead};
 
-use crate::wallet::db::WalletDatabase;
 use crate::wallet::keys::{hardware_signer_kind, parse_account_uuid, HardwareSignerKind};
-use crate::wallet::network::WalletNetwork;
 use crate::wallet::sync::open_wallet_db_for_read;
-use crate::wallet::voting::network::wallet_network;
+use crate::wallet::voting::network::{open_voting_wallet_db, wallet_network, VotingWalletDb};
 
 use super::db::open_voting_db;
 use super::network_clients::pir_fleet;
@@ -64,17 +62,17 @@ pub struct RoundInputs {
 /// Opens the wallet database for reads through Vizor's busy-timeout settings.
 pub struct VizorWalletDbOpener {
     db_path: String,
-    network: WalletNetwork,
+    network: zcash_voting::Network,
 }
 
 impl WalletDbOpener for VizorWalletDbOpener {
     type Conn = rusqlite::Connection;
-    type Params = WalletNetwork;
-    type Clock = zcash_client_sqlite::util::SystemClock;
+    type Params = zcash_voting::Network;
+    type Clock = zcash_voting::backend::zcash_client_sqlite::util::SystemClock;
     type Rng = voting_crypto_deps::rand::rngs::OsRng;
 
-    fn open_for_read(&self) -> Result<WalletDatabase, VotingError> {
-        open_wallet_db_for_read(&self.db_path, self.network)
+    fn open_for_read(&self) -> Result<VotingWalletDb, VotingError> {
+        open_voting_wallet_db(&self.db_path, self.network)
             .map_err(|message| VotingError::Storage { message })
     }
 }
@@ -114,9 +112,10 @@ pub(crate) async fn open_pipeline_with_snapshot_error<E: From<VotingError>>(
     let voting_db = open_voting_db(&inputs.db_path, &inputs.account_uuid)?;
     let opener = VizorWalletDbOpener {
         db_path: inputs.db_path.clone(),
-        network: wallet_network(inputs.network),
+        network: inputs.network,
     };
-    let wallet = opener.open_for_read()?;
+    let wallet = open_wallet_db_for_read(&inputs.db_path, wallet_network(inputs.network))
+        .map_err(|message| VotingError::Storage { message })?;
     let account_id = parse_account_uuid(&inputs.account_uuid).map_err(invalid_input)?;
     let account = wallet
         .get_account(account_id)
@@ -330,10 +329,9 @@ pub async fn warm_pir_proof_cache(
         .map_err(|error| internal(format!("voting note selection failed: {error}")))?;
     let db_path = db_path.to_string();
     let account_uuid = account_uuid.to_string();
-    let wallet_net = wallet_network(network);
     blocking("PIR proof cache warm-up", move || {
         let voting_db = open_voting_db(&db_path, &account_uuid)?;
-        let wallet_db = open_wallet_db_for_read(&db_path, wallet_net)
+        let wallet_db = open_voting_wallet_db(&db_path, network)
             .map_err(|message| VotingError::Storage { message })?;
         let selected = select_notes_with_wallet_db(
             &wallet_db,

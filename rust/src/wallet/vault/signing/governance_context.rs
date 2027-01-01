@@ -6,13 +6,13 @@
 //! Owned fields and wire buffers clear on drop. Upstream PCZT/SDK allocations
 //! do not zeroize; residual private data in the native heap remains possible.
 
-use orchard::keys::FullViewingKey;
 use pczt::roles::updater::Updater;
 use vizor_vault_core::governance::{
     context_key, GovernanceBindings, GovernanceContext, PaddingOpening, RealNoteOpening, NOTE_SLOTS,
 };
 use vizor_vault_core::MAX_PCZT_BYTES;
 use zcash_voting::{
+    backend::orchard::keys::FullViewingKey,
     delegate::{KeystoneSigningRequest, PreparedDelegationBundle},
     storage::{queries, VotingDb},
     VotingError,

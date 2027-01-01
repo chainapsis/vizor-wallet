@@ -39,7 +39,10 @@ pub(in crate::wallet::sync::bonsai) fn child(
         None,
         None,
         fields,
-        parent.pq_transparent().extract_effects(),
+        parent
+            .pq_transparent()
+            .extract_effects()
+            .map_err(|_| "Invalid intermediate")?,
     )
     .map_err(|_| "Invalid TEX parent")?;
     let payment = tex::payment_pczt(db, id, leg, &tx, height)?;

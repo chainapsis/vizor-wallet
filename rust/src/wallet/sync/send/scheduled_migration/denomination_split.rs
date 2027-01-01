@@ -307,7 +307,9 @@ fn create_padded_orchard_denomination_pczts(
             0,
             0,
             MIGRATION_ORCHARD_ACTION_COUNT,
-            MIGRATION_IRONWOOD_ACTION_COUNT,
+            zcash_primitives::transaction::fees::IronwoodFeeInputs::without_payloads(
+                MIGRATION_IRONWOOD_ACTION_COUNT,
+            ),
         )
         .map_err(|e| format!("Failed to estimate migration fee: {e}"))?;
     let split_fee = fee_rule
@@ -319,7 +321,7 @@ fn create_padded_orchard_denomination_pczts(
             0,
             0,
             scheduled::DENOMINATION_SPLIT_ACTIONS,
-            0,
+            zcash_primitives::transaction::fees::IronwoodFeeInputs::default(),
         )
         .map_err(|e| format!("Failed to estimate padded denomination fee: {e}"))?;
     let padded_plan = match target_values_zatoshi {

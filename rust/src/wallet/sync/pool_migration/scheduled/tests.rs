@@ -1710,6 +1710,7 @@ fn unmined_transaction_branches_reads_v5_v6_and_v7_headers() {
             None,
             None,
         )
+        .unwrap()
         .freeze()
         .unwrap(),
     );

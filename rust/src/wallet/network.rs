@@ -275,6 +275,7 @@ impl Parameters for WalletNetwork {
                 NetworkUpgrade::Nu8 => configured_bonsai(*self).map(|a| a.nu8),
                 #[cfg(not(feature = "bonsai-regtest"))]
                 NetworkUpgrade::Nu8 => None,
+                NetworkUpgrade::Nu9 => None,
             },
         }
     }
@@ -339,6 +340,7 @@ fn preceding_upgrade(nu: NetworkUpgrade) -> Option<NetworkUpgrade> {
         NetworkUpgrade::Nu6_3 => Some(NetworkUpgrade::Nu6_2),
         NetworkUpgrade::Nu7 => Some(NetworkUpgrade::Nu6_3),
         NetworkUpgrade::Nu8 => Some(NetworkUpgrade::Nu7),
+        NetworkUpgrade::Nu9 => Some(NetworkUpgrade::Nu8),
     }
 }
 

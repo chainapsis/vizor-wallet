@@ -1938,6 +1938,7 @@ mod tests {
             None,
             Some(bundle),
         )
+        .unwrap()
         .freeze()
         .unwrap();
         let mut data = Vec::new();

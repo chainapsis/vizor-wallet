@@ -1668,7 +1668,7 @@ mod tests {
         net::TcpListener,
         thread,
     };
-    use zcash_client_backend::proto::service::TreeState;
+    use zcash_voting::backend::zcash_client_backend::proto::service::TreeState;
     use zcash_voting::BundlePolicy;
 
     /// Sets a bundle's delegation transaction hash directly.

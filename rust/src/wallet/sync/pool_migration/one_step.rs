@@ -29,7 +29,7 @@ use zcash_client_backend::{
     zip321::TransactionRequest,
 };
 use zcash_client_sqlite::{AccountUuid, ReceivedNoteId};
-use zcash_primitives::transaction::fees::{transparent::InputSize, FeeRule};
+use zcash_primitives::transaction::fees::{transparent::InputSize, FeeRule, IronwoodFeeInputs};
 use zcash_protocol::{
     consensus::{BlockHeight, NetworkUpgrade, Parameters},
     value::Zatoshis,
@@ -105,7 +105,7 @@ impl PoolCrossing {
                 sapling_outputs,
                 orchard_actions,
                 // One real output.
-                MIN_ACTIONS,
+                IronwoodFeeInputs::without_payloads(MIN_ACTIONS),
             )
             .map(u64::from)
             .map_err(|e| format!("Calculate pool migration fee: {e}"))
