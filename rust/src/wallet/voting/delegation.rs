@@ -343,7 +343,7 @@ pub async fn warm_pir_proof_cache(
         let notes = selected.voting_note_infos();
         let note_count = u32::try_from(notes.len())
             .map_err(|_| internal("selected note count does not fit in u32"))?;
-        let bundle_policy = zcash_voting::recoverable_bundle_policy_v1();
+        let bundle_policy = super::delegation_policy(None)?;
         let result = fleet.with_failover(|session| {
             observability::report(
                 "warm_pir_proof_cache",

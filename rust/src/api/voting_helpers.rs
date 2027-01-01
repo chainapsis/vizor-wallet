@@ -10,23 +10,7 @@ fn invalid_input(message: impl Into<String>) -> VotingError {
     }
 }
 
-/// Convert API bundle-size input into a validated voting bundle policy.
-///
-/// The normal `None` path selects the frozen policy used to reconstruct v1
-/// bundles after voting sidecar loss. Explicit test or development overrides
-/// select a custom policy outside that recovery contract.
-pub(super) fn bundle_policy(
-    max_real_notes_per_bundle: Option<u32>,
-) -> Result<zcash_voting::BundlePolicy, VotingError> {
-    match max_real_notes_per_bundle {
-        None => Ok(zcash_voting::recoverable_bundle_policy_v1()),
-        Some(max_real_notes_per_bundle) => {
-            zcash_voting::BundlePolicy::from_optional_max_real_notes_per_bundle(Some(
-                max_real_notes_per_bundle,
-            ))
-        }
-    }
-}
+pub(super) use crate::wallet::voting::delegation_policy as bundle_policy;
 
 /// Derive a wallet seed from a BIP-39 mnemonic while zeroizing mnemonic bytes.
 pub(super) fn seed_from_mnemonic(mnemonic: String) -> Result<SecretVec<u8>, VotingError> {
