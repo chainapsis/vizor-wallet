@@ -337,17 +337,27 @@ fn plan(
     network: WalletNetwork,
     account: AccountUuid,
     pool: OldPool,
-) -> Result<Vec<ReviewedTerms>, String> {
+) -> Result<(Vec<ReviewedTerms>, Spendable), String> {
     let owner = db.get_account(account).map_err(|e| e.to_string())?;
-    if target_height(db, network)?.is_none()
-        || !approves_key_switches(db, network, owner.as_ref()).map_err(|e| e.to_string())?
+    let policy = confirmations_policy();
+    let Some(target) = target_height(db, network)? else {
+        return Ok((vec![], policy.into()));
+    };
+    if !approves_key_switches(db, network, owner.as_ref()).map_err(|e| e.to_string())? {
+        return Ok((vec![], policy.into()));
+    }
+    let mut batches = match plan_key_switches(db, &network, account, pool, policy) {
+        Err(Error::NothingToMove | Error::NotesWaiting) => vec![],
+        plan => plan.map_err(message)?,
+    };
+    let inputs = if pool == OldPool::Ironwood
+        && owner.as_ref().and_then(signer) == Some(HardwareSignerKind::Vault)
     {
-        return Ok(vec![]);
-    }
-    match plan_key_switches(db, &network, account, pool, confirmations_policy()) {
-        Err(Error::NothingToMove | Error::NotesWaiting) => Ok(vec![]),
-        plan => plan.map_err(message),
-    }
+        vault::ordinary_switches(db, &mut batches, target - 1)?
+    } else {
+        policy.into()
+    };
+    Ok((batches, inputs))
 }
 
 /// The height of the next block, if NU9 is active there.
@@ -380,7 +390,7 @@ pub(crate) fn get_plan(
     pool: OldPool,
 ) -> Result<Vec<PoolMigrationBatch>, String> {
     let db = open_wallet_db_for_read(db_path, network)?;
-    let plan = plan(&db, network, parse_account_uuid(account_uuid)?, pool)?;
+    let (plan, _) = plan(&db, network, parse_account_uuid(account_uuid)?, pool)?;
     Ok(plan.iter().map(Into::into).collect())
 }
 
@@ -458,8 +468,8 @@ pub(crate) fn propose(
     with_wallet_db_write_lock("key_switch.propose", || {
         proposal_locks::require_active_session()?;
         let mut db = open_wallet_db(db_path, network)?;
-        let plan = plan(&db, network, account, pool)?;
-        let (request, policy) = (Request::KeySwitch(pool), confirmations_policy());
+        let (plan, policy) = plan(&db, network, account, pool)?;
+        let request = Request::KeySwitch(pool);
         let proposal = match pq_shielded::propose(&db, &network, account, request, policy) {
             Err(Error::NothingToMove | Error::NotesWaiting) => return Err(PLAN_CHANGED.into()),
             proposal => proposal.map_err(message)?,
@@ -517,8 +527,26 @@ pub(super) fn hybrid_network(
 fn check_recipient(
     network: WalletNetwork,
     address: &str,
+    vault: bool,
 ) -> Result<Option<hybrid_ironwood::Network>, WalletFailure> {
-    match Address::decode(&network, address).ok_or("Bad address")? {
+    use zcash_address::unified::Typecode;
+    let address = Address::decode(&network, address).ok_or("Bad address")?;
+    if vault {
+        let Address::Unified(ua) = &address else {
+            return Err("Vault requires a shielded recipient".into());
+        };
+        if !ua.has_orchard()
+            || ua.receiver_types().iter().any(|receiver| {
+                !matches!(
+                    *receiver,
+                    Typecode::ORCHARD | Typecode::SAPLING | Typecode::P2PKH | Typecode::P2SH
+                )
+            })
+        {
+            return Err("Vault cannot review the additional receivers in this address".into());
+        }
+    }
+    match address {
         Address::Unified(ua) => {
             let hybrid = hybrid_network(network, &ua)?;
             // Funds for an address with a shielded receiver never go to its transparent one.
@@ -537,35 +565,33 @@ fn check_recipient(
     ))
 }
 
-/// Vault reviews every receiver in the UA and supports a single shielded payment.
-fn check_payment_recipients(
+/// The old notes this signer can use if its new keys cannot cover a payment.
+/// Vault reviews every receiver in a single shielded destination.
+fn payment_inputs(
     db: &WalletDatabase,
     network: WalletNetwork,
     account: AccountUuid,
     addresses: impl IntoIterator<Item = String>,
-) -> Result<(), WalletFailure> {
-    use zcash_address::unified::Typecode;
+) -> Result<Option<Spendable>, WalletFailure> {
     let owner = db
         .get_account(account)
         .map_err(|e| e.to_string())?
         .ok_or("Account not found")?;
     let vault = signer(&owner) == Some(HardwareSignerKind::Vault);
     for (i, address) in addresses.into_iter().enumerate() {
-        if vault {
-            if i > 0 {
-                return Err(payment_link_batch_not_one_transaction());
-            }
-            let supported = matches!(Address::decode(&network, &address), Some(Address::Unified(ua))
-            if ua.has_orchard() && ua.receiver_types().iter().all(|receiver| matches!(
-                *receiver, Typecode::ORCHARD | Typecode::SAPLING | Typecode::P2PKH | Typecode::P2SH
-            )));
-            if !supported {
-                return Err("Vault cannot review the additional receivers in this address".into());
-            }
+        if vault && i > 0 {
+            return Err(payment_link_batch_not_one_transaction());
         }
-        check_recipient(network, &address)?;
+        check_recipient(network, &address, vault)?;
     }
-    Ok(())
+    if !approves_key_switches(db, network, Some(&owner)).map_err(|e| e.to_string())? {
+        return Ok(None);
+    }
+    if vault {
+        let (batches, inputs) = plan(db, network, account, OldPool::Ironwood)?;
+        return Ok((!batches.is_empty()).then_some(inputs));
+    }
+    Ok(Some(confirmations_policy().into()))
 }
 
 /// A payment from an account's notes, as the user entered it.
@@ -650,16 +676,6 @@ fn reserve_payment(
     })
 }
 
-/// Whether the holder of the keys of `account` can approve a key switch.
-fn switches(
-    db: &WalletDatabase,
-    network: WalletNetwork,
-    account: AccountUuid,
-) -> Result<bool, String> {
-    let owner = db.get_account(account).map_err(|e| e.to_string())?;
-    approves_key_switches(db, network, owner.as_ref()).map_err(|e| e.to_string())
-}
-
 /// The payment of `payments`. The new keys make it if they can, and otherwise a key switch that
 /// moves the change to them, which can only pay one shielded address.
 fn plan_payment(
@@ -671,7 +687,7 @@ fn plan_payment(
         change_memo,
     }: NotePayment,
 ) -> Result<Proposal<AccountUuid>, WalletFailure> {
-    check_payment_recipients(
+    let inputs = payment_inputs(
         db,
         network,
         account,
@@ -680,15 +696,24 @@ fn plan_payment(
     let (policy, several) = (confirmations_policy(), payments.len() > 1);
     let proposal = if !several {
         // A key switch has no change to put a memo on.
-        let key_switch = change_memo.is_none() && switches(db, network, account)?;
-        choose_notes(
-            db,
-            &network,
-            account,
-            payments.remove(0),
-            key_switch,
-            policy,
-        )
+        let inputs = inputs.filter(|_| change_memo.is_none());
+        let payment = payments.remove(0);
+        if let Some(checked @ Spendable::Checked { .. }) = inputs {
+            // Prefer switched funds as usual, but never let the library pick a
+            // recovered bundle when the payment needs a key switch.
+            match choose_notes(db, &network, account, payment.clone(), false, policy) {
+                Err(Error::InsufficientFunds | Error::TooManyNotes) => pq_shielded::propose(
+                    db,
+                    &network,
+                    account,
+                    Request::KeySwitchPayment(payment),
+                    checked,
+                ),
+                other => other,
+            }
+        } else {
+            choose_notes(db, &network, account, payment, inputs.is_some(), policy)
+        }
     } else {
         let request = Request::IronwoodPayment(payments);
         pq_shielded::propose(db, &network, account, request, policy)
@@ -732,7 +757,7 @@ fn claim_card(
     NotePayment { mut payments, .. }: NotePayment,
 ) -> Result<Proposal<AccountUuid>, WalletFailure> {
     let payment = payments.remove(0);
-    check_recipient(network, &payment.recipient_address().to_string())?;
+    check_recipient(network, &payment.recipient_address().to_string(), false)?;
     let request = if card.has_new_notes() {
         Request::IronwoodPayment(vec![payment])
     } else {
@@ -806,12 +831,24 @@ pub(super) fn estimate_largest_payment(
     to_address: &str,
 ) -> Result<SendMaxEstimateResult, WalletFailure> {
     let db = open_wallet_db_for_read(db_path, network)?;
-    check_payment_recipients(&db, network, account, [to_address.to_owned()])?;
+    let inputs = payment_inputs(&db, network, account, [to_address.to_owned()])?;
     let to = to_address
         .parse()
         .map_err(|e| format!("Bad address: {e}"))?;
-    let (switches, policy) = (switches(&db, network, account)?, confirmations_policy());
-    let most = propose_max_payment(&db, &network, account, to, None, switches, policy);
+    let policy = confirmations_policy();
+    let most = if let Some(checked @ Spendable::Checked { .. }) = inputs {
+        let new = pq_shielded::largest_payment(&db, &network, account, policy).map_err(message)?;
+        let old =
+            largest_key_switch_payment(&db, &network, account, checked.clone()).map_err(message)?;
+        if let Some(amount) = old.filter(|&amount| Some(amount) > new) {
+            let request = Request::KeySwitchPayment(Payment::without_memo(to, amount));
+            pq_shielded::propose(&db, &network, account, request, checked)
+        } else {
+            propose_max_payment(&db, &network, account, to, None, false, policy)
+        }
+    } else {
+        propose_max_payment(&db, &network, account, to, None, inputs.is_some(), policy)
+    };
     let most = most.map_err(message)?;
     let terms = most.terms();
     let paid = match terms.request() {

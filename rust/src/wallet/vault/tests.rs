@@ -842,16 +842,12 @@ fn shielded_pq_binding_rejects_tampering_high_s_and_wrong_domain() {
 }
 
 fn assert_no_shielded_keys(conn: &rusqlite::Connection) {
-    for table in ["switched_ironwood_keys"] {
-        if conn.table_exists(None, table).unwrap() {
-            let count: u32 = conn
-                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                    row.get(0)
-                })
-                .unwrap();
-            assert_eq!(count, 0, "{table}");
-        }
-    }
+    let count: u32 = conn
+        .query_row("SELECT COUNT(*) FROM switched_ironwood_keys", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(count, 0);
 }
 
 #[test]

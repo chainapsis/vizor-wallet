@@ -2,7 +2,7 @@
 use super::{
     message,
     transfer::{prove, Approved, Made, Transfer, What},
-    MUST_SYNC,
+    WalletDatabase, MUST_SYNC,
 };
 use crate::wallet::{
     failure::{FailureCode, WalletFailure},
@@ -17,8 +17,11 @@ use crate::wallet::{
 use std::sync::Arc;
 use vizor_vault_protocol::signing_round::SigningRoundRequest;
 use zcash_client_backend::{
-    data_api::{Account as _, WalletRead},
-    pq_shielded::{Draft, ViewingKeys},
+    data_api::{
+        wallet::input_selection::{LockFilter, LockedInputPolicy},
+        Account as _, InputSource, WalletRead,
+    },
+    pq_shielded::{Draft, ReviewedTerms, Spendable, ViewingKeys},
 };
 use zcash_client_sqlite::AccountUuid;
 use zcash_primitives::transaction::TxId;
@@ -51,6 +54,49 @@ fn viewing_keys(path: &str, account: AccountUuid) -> Result<Option<ViewingKeys>,
     }
     let switched = db.get_switched_ironwood_keys().map_err(|e| e.to_string())?;
     Ok((switched.get(&account) == Some(keys.payment_viewing_key())).then_some(keys))
+}
+
+/// The library groups each key switch by viewing key and ranks the largest
+/// proof first. Vault cannot sign a one-time key. Keep only ordinary proofs
+/// and bind proposal selection to the first remaining confirmed batch.
+pub(super) fn ordinary_switches(
+    db: &WalletDatabase,
+    batches: &mut Vec<ReviewedTerms>,
+    tip: zcash_protocol::consensus::BlockHeight,
+) -> Result<Spendable, String> {
+    let original_len = batches.len();
+    let mut ordinary = Vec::new();
+    for batch in batches.drain(..) {
+        // Every input of a proof has the same key.
+        let (id, _) = batch.inputs().first().ok_or(super::PLAN_CHANGED)?;
+        let note = db
+            .get_spendable_note(
+                id.txid(),
+                id.protocol(),
+                id.output_index().into(),
+                (tip + 1).into(),
+                LockFilter::Policy(&LockedInputPolicy::Exclude),
+            )
+            .map_err(|e| e.to_string())?
+            .ok_or(super::PLAN_CHANGED)?;
+        if note.one_time_key_id().is_none() {
+            ordinary.push(batch);
+        }
+    }
+    *batches = ordinary;
+    if batches.len() == original_len {
+        return Ok(super::confirmations_policy().into());
+    }
+    let notes = batches
+        .first()
+        .into_iter()
+        .flat_map(|batch| batch.inputs())
+        .map(|(id, _)| *id)
+        .collect();
+    Ok(Spendable::Checked {
+        notes,
+        through: tip,
+    })
 }
 
 pub(crate) struct VaultTransfer {
@@ -169,7 +215,7 @@ impl VaultTransfer {
         &self,
     ) -> Result<Vec<(TxId, u32)>, String> {
         self.check()?;
-        // HWKS v15 only produces a transaction ID after the draft is approved.
+        // HWKS v16 only produces a transaction ID after the draft is approved.
         let txid = match &self.stage {
             Stage::Approved(approved) => approved.0.effects().txid(),
             Stage::Proven { txid, .. } => *txid,

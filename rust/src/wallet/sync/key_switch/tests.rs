@@ -95,7 +95,13 @@ fn hybrid_receive_address_uses_the_active_accounts_switched_key_only_on_nu9() {
         .unwrap()
         .unwrap();
     assert_ne!(tagged, address);
-    assert!(check_recipient(network, &tagged).unwrap().is_some());
+    assert!(check_recipient(network, &tagged, false).unwrap().is_some());
+    // Vault cannot review PIR discovery addresses on either network.
+    assert!(check_recipient(network, &tagged, true).is_err());
+    let mainnet_tagged = receiver(1)
+        .with_pir_discovery(true)
+        .encode(WalletNetwork::Main.network_type());
+    assert!(check_recipient(WalletNetwork::Main, &mainnet_tagged, true).is_err());
     let tagged = Address::parse(network.network_type(), &tagged).unwrap();
     assert!(tagged.pir_discovery());
     assert_eq!(tagged, receiver(1).with_pir_discovery(true));
@@ -103,9 +109,11 @@ fn hybrid_receive_address_uses_the_active_accounts_switched_key_only_on_nu9() {
     let count = open_wallet_db(&path, network).unwrap().hybrid_address_count(id);
     assert_eq!(count.unwrap(), 2);
     assert_ne!(standard, address);
-    assert!(check_recipient(network, &standard).unwrap().is_none());
-    assert!(check_recipient(network, &address).unwrap().is_some());
-    assert!(check_recipient(WalletNetwork::Main, &address).is_err());
+    assert!(check_recipient(network, &standard, false)
+        .unwrap()
+        .is_none());
+    assert!(check_recipient(network, &address, false).unwrap().is_some());
+    assert!(check_recipient(WalletNetwork::Main, &address, false).is_err());
     // The library never pays the transparent part of an address that has a Sapling one.
     let account =
         UnifiedSpendingKey::from_seed(&network, seed.expose_secret(), zip32::AccountId::ZERO);
@@ -115,7 +123,7 @@ fn hybrid_receive_address_uses_the_active_accounts_switched_key_only_on_nu9() {
     let partial = |sapling| {
         let to = all.transparent().copied();
         let ua = UnifiedAddress::from_receivers(None, sapling, to, None, None).unwrap();
-        check_recipient(network, &ua.encode(&network))
+        check_recipient(network, &ua.encode(&network), false)
     };
     assert!(partial(None).unwrap().is_none());
     let refused = partial(all.sapling().copied()).err().unwrap();
@@ -343,8 +351,10 @@ impl Fixture {
     /// one block, and answers the wallet's lookups with them. Scanning alone doesn't find the
     /// notes at one-time addresses.
     fn receive_one_time(&mut self, payments: &[(u64, u64)]) {
-        let parent = usk(7).to_unified_full_viewing_key();
-        let parent = parent.orchard().unwrap();
+        let account = parse_account_uuid(&self.account).unwrap();
+        let db = open_wallet_db_for_read(&self.path(), self.network).unwrap();
+        let owner = db.get_account(account).unwrap().unwrap();
+        let parent = owner.ufvk().unwrap().orchard().unwrap();
         let key = |(index, _): &_| KeyId::new(Purpose::Receive, *index).derive(parent).unwrap();
         let keys: Vec<_> = payments.iter().map(key).collect();
         let outputs = keys.iter().zip(payments).map(|(key, (_, value))| {
@@ -401,11 +411,13 @@ impl Fixture {
         let publication = RecoveryPublication {
             id: [1; 32],
             history_revision: 0,
-            start_height: NETWORK.activation_height(NetworkUpgrade::Nu6_3).unwrap(),
+            start_height: self
+                .network
+                .activation_height(NetworkUpgrade::Nu6_3)
+                .unwrap(),
             end,
         };
 
-        let account = parse_account_uuid(&self.account).unwrap();
         let mut db = open_wallet_db(&self.path(), self.network).unwrap();
         db.enable_one_time_recovery(account).unwrap();
         db.begin_one_time_recovery(account, publication, false)

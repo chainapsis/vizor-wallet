@@ -194,7 +194,7 @@ async fn signed_payment(
     let reply = hwks::reply(&request, &keys, &response).unwrap();
     assert_eq!(&reply[6..42], &keys.to_bytes()[128..]);
     if mode.is_some() {
-        assert_eq!(&reply[..6], b"HWKS\x0f\x02");
+        assert_eq!(&reply[..6], b"HWKS\x10\x02");
         assert_eq!(&reply[42..74], &keys.to_bytes()[96..128]);
         assert_eq!(&reply[74..106], &sighash);
         assert_eq!(
@@ -203,7 +203,7 @@ async fn signed_payment(
         );
         assert!(reply.len() > 50_000);
     } else {
-        assert_eq!(&reply[..6], b"HWKS\x0f\x04");
+        assert_eq!(&reply[..6], b"HWKS\x10\x04");
         assert_eq!(&reply[42..46], &8954u32.to_le_bytes());
         assert_eq!(reply.len(), 6 + 36 + 4 + 8954);
     }
@@ -242,6 +242,61 @@ async fn approve(
     assert_eq!(sent.status, "broadcasted");
     assert_eq!(f.sent().txid().to_string(), expected.txid);
     assert!(owner.request().is_err());
+}
+
+#[test]
+fn vault_hwks_requires_one_shielded_recipient() {
+    use zcash_client_backend::pq_shielded::hybrid_ironwood::ViewingKey;
+
+    run_upgrade(async {
+        let f = funded().await;
+        let path = f.path();
+        let account = parse_account_uuid(&f.account).unwrap();
+        let transparent = Address::Transparent(
+            transparent::address::TransparentAddress::PublicKeyHash([9; 20]),
+        )
+        .encode(&TEST);
+        let switched = SpendingKeys::from_seed(&TEST, &[9; 64], zip32::AccountId::ZERO)
+            .unwrap()
+            .payment_viewing_key()
+            .unwrap();
+        let hybrid = ViewingKey::new(switched)
+            .receiver_at(0u32, zip32::Scope::External)
+            .encode(TEST.network_type());
+        for to in [transparent, hybrid] {
+            assert!(estimate_largest_payment(&path, TEST, account, &to).is_err());
+            assert!(propose_payment(
+                &path,
+                TEST,
+                account,
+                FLOW,
+                NotePayment::to(&to, 200_000).unwrap()
+            )
+            .is_err());
+        }
+        let mut batch = NotePayment::to(&address_of_testnet(9), 200_000).unwrap();
+        batch.payments.extend(
+            NotePayment::to(&address_of_testnet(10), 200_000)
+                .unwrap()
+                .payments,
+        );
+        let refusal = propose_payment(&path, TEST, account, FLOW, batch)
+            .err()
+            .unwrap();
+        assert_eq!(
+            refusal.code,
+            Some(FailureCode::PaymentLinkBatchNotOneTransaction)
+        );
+    });
+}
+
+fn address_of_testnet(seed: u8) -> String {
+    usk(seed)
+        .to_unified_full_viewing_key()
+        .default_address(receive_address_request())
+        .unwrap()
+        .0
+        .encode(&TEST)
 }
 
 #[test]
@@ -343,6 +398,57 @@ async fn signed_upgrade(f: &Fixture, id: u64) -> VaultPayment {
         VaultRequestQrProfile::Mobile,
     )
     .await
+}
+
+#[test]
+fn vault_key_switch_excludes_recovered_one_time_notes() {
+    run_upgrade(async {
+        let mut f = funded().await;
+        let path = f.path();
+        let account = parse_account_uuid(&f.account).unwrap();
+        let pool = OldPool::Ironwood;
+        let before = get_plan(&path, TEST, &f.account, pool).unwrap();
+        assert_eq!(before.len(), 1);
+        assert_eq!(before[0].input_zatoshi, 1_000_000);
+        // This recovered bundle ranks ahead of the ordinary note in the library.
+        f.receive_one_time(&[(0, 800_000), (0, 700_000)]);
+        let db = open_wallet_db_for_read(&path, TEST).unwrap();
+        let unfiltered =
+            plan_key_switches(&db, &TEST, account, pool, confirmations_policy()).unwrap();
+        assert_eq!(unfiltered.len(), 2);
+        assert_eq!(unfiltered[0].value(), 1_500_000);
+        assert_eq!(get_plan(&path, TEST, &f.account, pool).unwrap(), before);
+        let to = address_of_testnet(9);
+        let max = estimate_largest_payment(&path, TEST, account, &to).unwrap();
+        assert_eq!(max.amount_zatoshi + max.fee_zatoshi, 1_000_000);
+        let payment =
+            plan_payment(&db, TEST, account, NotePayment::to(&to, 200_000).unwrap()).unwrap();
+        assert_eq!(payment.terms().inputs(), unfiltered[1].inputs());
+        let stale = propose(
+            &path,
+            TEST,
+            &f.account,
+            pool,
+            FLOW,
+            1_500_000,
+            unfiltered[0].fee(),
+        );
+        assert_eq!(stale.err().as_deref(), Some(PLAN_CHANGED));
+        let reserved = propose(
+            &path,
+            TEST,
+            &f.account,
+            pool,
+            FLOW,
+            before[0].input_zatoshi,
+            before[0].fee_zatoshi,
+        )
+        .unwrap();
+        assert_eq!(reserved.remaining_batches, 0);
+        assert_eq!(reserved.batch, before[0]);
+        assert!(get_plan(&path, TEST, &f.account, pool).unwrap().is_empty());
+        crate::wallet::sync::discard_proposal(reserved.proposal_id, FLOW).unwrap();
+    });
 }
 
 #[test]
@@ -551,12 +657,15 @@ fn vault_pay_and_upgrade_authorization_for_external_recipient_fixture() {
         value::NoteValue,
         Address, Note, NoteVersion,
     };
-    // Vault's v15 tests/hwks/pay.hwks. The fixed first input determines the commitment.
+    // Vault's v16 tests/hwks/pay.hwks. The fixed first input determines the commitment.
     let body = include_bytes!("../../../vault/fixtures/pay-and-upgrade.hwks");
     let source = |network| AccountExport::decode(&synthetic_account_qr(network, false)).unwrap();
     assert!(hwks::request(&source(NetworkId::Mainnet), body.to_vec()).is_err());
     let source = source(NetworkId::Testnet);
     let keys = source.shielded_viewing_keys().unwrap().unwrap();
+    let mut invalid = *body;
+    invalid[4] = 0x0f;
+    assert!(hwks::request(&source, invalid.to_vec()).is_err());
     let mut invalid = *body;
     invalid[22] = 0;
     assert!(hwks::header(&invalid).is_err());

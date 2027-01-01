@@ -766,8 +766,12 @@ impl Transfer {
         let Some(payment) = payments.first() else {
             return Ok(None);
         };
-        super::check_recipient(self.network, &payment.recipient_address().to_string())
-            .map_err(|e| e.message)
+        super::check_recipient(
+            self.network,
+            &payment.recipient_address().to_string(),
+            false,
+        )
+        .map_err(|e| e.message)
     }
 
     /// What the wallet knows of the account's hybrid payments, once that is complete.

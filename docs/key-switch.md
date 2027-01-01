@@ -168,14 +168,17 @@ export from the same account and confirm the update to return to Home.
 - **Pay and upgrade at once** (`PayAndUpgrade`) uses the same Vault approval
   format. Wallet builds a `Request::KeySwitchPayment` draft that pays the
   recipient and moves the change to the account's new keys.
-- **Send after upgrading** uses `PqShielded` (HWKS v15 kind 3). Vault returns
+- **Send after upgrading** uses `PqShielded` (HWKS v16 kind 3). Vault returns
   an 8,954-byte Bonsai Lite signature.
 
 The Vault signing page shows each request as animated QR frames, then scans
 the response. Wallet checks the network, account commitment, operation ID,
 round digest and authorization against the reserved transaction before it
 finalizes, stores and broadcasts it. Closing the page releases the reservation.
-Vault Mainnet key switches remain disabled pending the Hinoki audit.
+Wallet only offers Vault key switches on Testnet. A Vault payment requires one
+shielded recipient. Recovered one-time notes stay in the account, but Vault
+cannot sign for them. Wallet skips those batches when it plans an upgrade or
+selects old notes for a payment.
 
 ## Gift Cards
 

@@ -72,7 +72,7 @@ standard proving parameters in SAPLING_PARAMS_DIR or ~/.zcash-params.
 
 ### NU9 approvals
 
-The pinned simulator supports HWKS v15. Select the NU9 group explicitly
+The pinned simulator supports HWKS v16. Select the NU9 group explicitly
 to run it with the pinned simulator, optionally with native PNG checks.
 
 ```sh

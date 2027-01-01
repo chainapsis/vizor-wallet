@@ -1,4 +1,4 @@
-//! Vault wraps one HWKS v15 request per independent signing round.
+//! Vault wraps one HWKS v16 request per independent signing round.
 use super::{signing::round_plan::random_id, AccountExport};
 use vizor_vault_protocol::{
     logical_manifest::LogicalOperationId,
@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 
 const INVALID: &str = "Invalid Vault shielded request";
 
-/// Vault always supplies the viewing keys, so the v15 header must bind a sighash.
+/// Vault always supplies the viewing keys, so the v16 header must bind a sighash.
 pub(crate) fn header(body: &[u8]) -> Result<(u32, &[u8; 32]), String> {
     let header = body.first_chunk::<55>().ok_or(INVALID)?;
     if header[22] != 1 {
@@ -31,8 +31,8 @@ pub(crate) fn request(
         return Err("Vault shielded approvals require Testnet".into());
     }
     let format = match body.get(..6) {
-        Some(b"HWKS\x0f\x01") => RequestFormat::HwksKeySwitch,
-        Some(b"HWKS\x0f\x03") => RequestFormat::HwksPqShielded,
+        Some(b"HWKS\x10\x01") => RequestFormat::HwksKeySwitch,
+        Some(b"HWKS\x10\x03") => RequestFormat::HwksPqShielded,
         _ => return Err(INVALID.into()),
     };
     let commitment = AccountCommitment::new(*account.commitment());
@@ -65,14 +65,14 @@ pub(crate) fn reply(
     let response =
         SigningRoundResponse::decode_for_request(response, request, false).map_err(|_| MISMATCH)?;
     let profile = Zeroizing::new(keys.to_bytes());
-    // The stored profile ends in secret || public. HWKS v15 puts public first.
+    // The stored profile ends in secret || public. HWKS v16 puts public first.
     let (secret, public) = profile[96..].split_at(32);
     let (magic, bytes, sighash) = match response.children()[0].authorization().ok_or(MISMATCH)? {
         ShieldedAuthorization::KeySwitch(proof) => {
             let (_, sighash) = header(request.children()[0].request().body())?;
-            (b"HWKS\x0f\x02", proof, Some(sighash))
+            (b"HWKS\x10\x02", proof, Some(sighash))
         }
-        ShieldedAuthorization::PqShielded(signature) => (b"HWKS\x0f\x04", signature, None),
+        ShieldedAuthorization::PqShielded(signature) => (b"HWKS\x10\x04", signature, None),
     };
     let mut reply = Zeroizing::new(Vec::with_capacity(6 + 36 + 64 + 4 + bytes.len()));
     reply.extend_from_slice(magic);
