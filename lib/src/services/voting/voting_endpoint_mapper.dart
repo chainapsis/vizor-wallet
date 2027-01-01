@@ -50,6 +50,7 @@ class VotingEndpointMapper {
   final Uri? _gateway;
 
   bool get isEnabled => _gateway != null;
+  Uri? get gateway => _gateway;
 
   Uri map(Uri logicalUri) {
     final gateway = _gateway;

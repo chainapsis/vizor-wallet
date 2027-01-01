@@ -1,6 +1,8 @@
 import 'dart:convert';
 
+import '../../core/config/network_config.dart';
 import '../../rust/api/voting.dart' as rust;
+import 'voting_endpoint_mapper.dart';
 import 'voting_http.dart';
 import 'voting_file_cache.dart';
 import 'voting_retry.dart';
@@ -139,6 +141,9 @@ class VotingParticipationClient {
   ) async {
     final endpoint = switch (context.network) {
       'main' => Uri.parse('https://vote-rpc-primary.valargroup.org'),
+      'test' when kNu9Voting =>
+        VotingEndpointMapper.forBuild().gateway ??
+            (throw StateError('NU9 voting requires a loopback gateway')),
       'test' => Uri.parse('https://stage.vote-rpc-primary.valargroup.org'),
       'regtest'
           when regtestEndpoint != null &&
