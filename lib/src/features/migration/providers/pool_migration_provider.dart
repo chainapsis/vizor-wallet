@@ -10,6 +10,7 @@ import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../models/pool_crossing.dart';
 import '../services/pool_migration_service.dart';
+import 'note_recovery_provider.dart';
 
 /// What the active account can do about a closing pool.
 class PoolMigrationOffer {
@@ -94,12 +95,21 @@ final unmovablePoolBalanceProvider = Provider.family<BigInt?, PoolCrossing>((
 
 /// The plan the user approves, read once a running sync has finished.
 final poolMigrationReviewPlanProvider = FutureProvider.autoDispose
-    .family<PoolMigrationPlan, PoolCrossing>((ref, crossing) {
+    .family<PoolMigrationPlan, PoolCrossing>((ref, crossing) async {
       final account = _watchActiveAccount(ref);
       if (account == null) throw StateError('No active account is selected.');
-      return ref
-          .watch(poolMigrationServiceProvider)
-          .reviewPlan(account, crossing);
+      final service = ref.watch(poolMigrationServiceProvider);
+      final plan = await service.reviewPlan(account, crossing);
+      if (!ref.mounted || !plan.batches.any((b) => b.needsNoteRecovery)) {
+        return plan;
+      }
+      if (!ref.read(syncProvider.notifier).canPrepareNotes) {
+        throw const NoteRecoveryUnavailable();
+      }
+      await ref.read(noteRecoveryProvider.notifier).prepare(crossing);
+      // Scan, account and fee state may have changed while downloading.
+      if (!ref.mounted) throw const NoteRecoveryUnavailable();
+      return service.reviewPlan(account, crossing);
     }, retry: (_, _) => null);
 
 // Functions, not providers: only Home's banner would listen to those. Changed

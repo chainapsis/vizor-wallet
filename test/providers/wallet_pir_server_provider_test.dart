@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/core/config/network_config.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
@@ -14,6 +15,8 @@ import 'package:zcash_wallet/src/features/settings/widgets/mobile/mobile_private
 import 'package:zcash_wallet/src/features/settings/widgets/wallet_pir_server_popup.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/wallet_pir_server_settings.dart';
 import 'package:zcash_wallet/src/providers/wallet_pir_server_provider.dart';
+import 'package:zcash_wallet/src/providers/app_security_provider.dart';
+import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
 import 'package:zcash_wallet/src/providers/wallet_pir_latency_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
@@ -293,6 +296,7 @@ class _NearSwapPrivacy extends NearSwapPrivacyNotifier {
 class _Harness {
   _Harness({
     String? source = _sourceA,
+    String network = 'mainnet',
     bool privateQueriesOn = true,
     bool nearSwapPrivacy = false,
   }) {
@@ -302,7 +306,7 @@ class _Harness {
         walletPirConfigResolverProvider.overrideWithValue(_Resolver()),
         walletPirConfigFetcherProvider.overrideWithValue(fetcher),
         walletPirConfigSourceProvider.overrideWithValue(source),
-        walletPirNetworkProvider.overrideWithValue('mainnet'),
+        walletPirNetworkProvider.overrideWithValue(network),
         walletPirRouteProvider.overrideWith((_) => route),
         walletPirClockProvider.overrideWithValue(() => now),
         walletPirIdleProvider.overrideWithValue(() => idle),
@@ -423,8 +427,40 @@ const _c = ['Server C', 'https://c.example'];
 
 String? _savedBase(_Harness h) => h.store.preference?.preset;
 
+class _Security extends AppSecurityNotifier {
+  @override
+  AppSecurityState build() =>
+      const AppSecurityState(isPasswordConfigured: true, isUnlocked: true);
+  @override
+  void lock() => state = state.copyWith(isUnlocked: false);
+}
+
+class _Direct extends NetworkPrivacyNotifier {
+  @override
+  NetworkPrivacyState build() => const NetworkPrivacyState.off();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'Mainnet keeps a PIR route while private queries are off but respects locking',
+    () {
+      final container = ProviderContainer(
+        overrides: [
+          walletPirConfigSourceProvider.overrideWithValue(_sourceA),
+          privateQueriesControlEnabledProvider.overrideWithValue(false),
+          swapRecoveryUsesServerProvider.overrideWith((_) async => false),
+          appSecurityProvider.overrideWith(_Security.new),
+          networkPrivacyProvider.overrideWith(_Direct.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      expect(container.read(walletPirRouteProvider), isFalse);
+      container.read(appSecurityProvider.notifier).lock();
+      expect(container.read(walletPirRouteProvider), isNull);
+    },
+  );
 
   group('PIR preference migration', () {
     test(
@@ -1843,6 +1879,53 @@ void main() {
     expect(restarted.state.selectedBaseUrl, 'https://b.example');
     expect(restarted.applied, isNot(contains('https://c.example')));
   });
+
+  if (kZcashNu9Devnet) {
+    test('The NU9 fork ignores a public Testnet PIR preference', () async {
+      final h = _Harness(source: null, network: 'testnet');
+      h.store.data['zcash_wallet_pir_preference_v1_testnet'] = jsonEncode({
+        'mode': 'custom',
+        'baseUrl': 'https://test.example',
+      });
+      await h.start();
+      expect(h.applied, [null]);
+      expect(h.store.reads, isEmpty);
+    });
+  } else {
+    test(
+      'Testnet restores only its custom endpoint without probing Mainnet',
+      () async {
+        _Harness testnet() =>
+            _Harness(source: null, network: 'testnet', privateQueriesOn: false);
+        final h = testnet();
+        h.store.data['zcash_wallet_pir_preference_v1_mainnet'] = jsonEncode({
+          'mode': 'custom',
+          'baseUrl': 'https://main.example',
+        });
+        await h.start();
+        expect(h.applied, [null]);
+        await expectLater(
+          h.notifier.selectCustomServer('http://test.example'),
+          throwsA(isA<WalletPirConfigException>()),
+        );
+        await h.notifier.selectCustomServer('https://TEST.example/pir/');
+        expect(h.applied.last, 'https://test.example/pir');
+        expect(h.probes, isEmpty);
+        final fresh = testnet();
+        fresh.store.data.addAll(h.store.data);
+        await fresh.start();
+        expect(fresh.applied, ['https://test.example/pir']);
+        expect(fresh.state.activeBaseUrl, 'https://test.example/pir');
+        await fresh.notifier.selectAutomatic();
+        expect(fresh.applied.last, isNull);
+        expect(fresh.probes, isEmpty);
+        expect(
+          fresh.store.data['zcash_wallet_pir_preference_v1_mainnet'],
+          contains('main.example'),
+        );
+      },
+    );
+  }
 
   test('with no source there is no server', () async {
     final h = _Harness(source: null);

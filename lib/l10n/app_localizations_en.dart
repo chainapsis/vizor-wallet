@@ -2607,6 +2607,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'Finish or cancel your current task to open this payment request.';
 
   @override
+  String get keySwitchPublicRecoveryBody =>
+      'Vizor can switch to public queries for this transaction. The server can see which block ranges you request. Cancel to retry privately later.';
+
+  @override
+  String get keySwitchPublicRecoveryConfirm => 'Use public queries';
+
+  @override
+  String get keySwitchPublicRecoveryTitle =>
+      'Private Ironwood recovery is unavailable';
+
+  @override
   String get keyringLockedBody =>
       'Vizor cannot access your system keyring. Unlock the keyring, then choose Retry. A system prompt may ask for your keyring password.';
 
@@ -8646,6 +8657,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'Not confirmed yet. Vizor will keep trying.';
 
   @override
+  String poolMigrationRecoveryBlocks(int count) {
+    return 'Preparing funds. Processed $count blocks.';
+  }
+
+  @override
+  String get poolMigrationRecoveryChecking => 'Checking recovery data…';
+
+  @override
+  String get poolMigrationRecoveryUnavailable =>
+      'Couldn’t verify recovery data. Try again or choose another server.';
+
+  @override
   String poolMigrationRefused(String from) {
     return '$from withdrawals look paused.';
   }
@@ -11136,7 +11159,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsPirCustomOnly =>
-      'Only this server will be used. If it’s unavailable, private queries will wait.';
+      'Private queries use only this server. If it’s unavailable, Ironwood recovery asks before switching to public queries.';
 
   @override
   String get settingsPirCustomServer => 'Custom server';
@@ -11150,13 +11173,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsPirEditCustomServer => 'Edit custom server…';
-
-  @override
-  String get settingsPirEnable => 'Turn on private queries';
-
-  @override
-  String get settingsPirEnableHint =>
-      'Turn on private queries to check servers and change the PIR endpoint.';
 
   @override
   String get settingsPirEndpoint => 'PIR endpoint';

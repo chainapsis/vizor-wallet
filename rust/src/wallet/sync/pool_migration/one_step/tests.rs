@@ -341,6 +341,7 @@ fn batch(input_zatoshi: u64, note_count: u32) -> PoolMigrationBatch {
         fee_zatoshi: fee(note_count.into()),
         note_count,
         public_zatoshi: input_zatoshi,
+        needs_note_recovery: false,
     }
 }
 
@@ -373,6 +374,21 @@ fn batches_take_the_largest_notes_and_leave_what_is_not_worth_its_fee() {
     };
     assert_eq!(counts(24), vec![24, 1]);
     assert_eq!(counts(8), vec![8, 8, 8, 1]);
+}
+
+#[tokio::test]
+async fn preparation_opens_a_connection_only_for_the_pool_with_notes() {
+    let wallet = wallet(&[1_000_000], &[], false);
+    let invalid_url = "invalid endpoint";
+    let check = |crossing| {
+        key_switch::prepare_note_recovery(&wallet.db_path, NET, invalid_url, crossing, |_| {
+            panic!("an invalid endpoint cannot deliver blocks")
+        })
+    };
+    check("orchard_to_new_keys").await.unwrap();
+    assert!(check("sapling_to_ironwood").await.is_err());
+    // An unavailable recovery server has no effect on the pre-NU9 plan.
+    assert!(!wallet.plan()[0].needs_note_recovery);
 }
 
 #[test]

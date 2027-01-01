@@ -12,13 +12,13 @@ use secrecy::{ExposeSecret, SecretVec};
 use tokio::runtime::Handle;
 use tonic::transport::Channel;
 use zakura_pir_client::recovery_witness::{
-    ztreamer::{Error as TreeError, RootTrust, Ztreamer},
+    ztreamer::{compact_preparation, Error as TreeError, Preparation, RootTrust, Ztreamer},
     TreeState,
 };
 use zcash_client_backend::{
     data_api::{Account as _, OutputLockStore, WalletRead},
-    pq_shielded::{draft, Draft, Error, Proposal, Proven, SpendingKeys, ViewingKeys},
-    recovery::zakura_recovery_tree::Pool,
+    pq_shielded::{draft, Draft, Error, OldPool, Proposal, Proven, SpendingKeys, ViewingKeys},
+    recovery::{zakura_recovery_tree::Pool, RecoveryTreeRead},
     wallet::{LockOwner, OutputRef},
 };
 use zcash_client_sqlite::{error::SqliteClientError, AccountUuid};
@@ -30,19 +30,25 @@ use zcash_protocol::{
 use super::super::{
     finish_stored_proposal,
     hardware_authority::CATCH_UP_WAIT,
-    open_wallet_db, open_wallet_db_for_read, proposal_locks, reserve_proposal_inputs,
+    open_wallet_db, open_wallet_db_for_read,
+    pool_migration::PoolCrossing,
+    proposal_locks, reserve_proposal_inputs,
     send::{
         broadcast_created_transactions, ensure_send_outside_upgrade_edge, live_context,
         send_proposal_lock_expiry, ExecuteProposalResult,
     },
     stored_proposal_lock, WalletDatabase, PROPOSAL_STORE,
 };
-use super::{message, MUST_SYNC};
+use super::{ironwood, message, MUST_SYNC};
 use crate::wallet::{
-    db::{with_wallet_db_write_lock, writers_waiting},
+    db::{
+        open_existing_wallet_db_with_timeout, open_wallet_db_readonly_with_timeout,
+        with_wallet_db_write_lock, writers_waiting, READ_DB_BUSY_TIMEOUT, WALLET_DB_BUSY_TIMEOUT,
+    },
     failure::WalletFailure,
     network::WalletNetwork,
-    sync_engine::open_lwd_transport,
+    pir_config::selected_server_base,
+    sync_engine::{enhancement::RecoveryTransport, open_lwd_transport},
 };
 
 /// How often work on a note tree runs when a new block or another writer gets in its way.
@@ -61,6 +67,7 @@ pub(in super::super) struct Transfer {
     pub(super) target_height: BlockHeight,
     /// The key switch, as the user reviewed it.
     proposal: Proposal<AccountUuid>,
+    pub(super) confirm_public: Option<ironwood::Prompt>,
 }
 
 impl Transfer {
@@ -78,6 +85,7 @@ impl Transfer {
             send_flow_id: send_flow_id.to_owned(),
             target_height,
             proposal,
+            confirm_public: None,
         }
     }
 
@@ -141,9 +149,91 @@ pub(super) fn once_scanned<T>(mut step: impl FnMut() -> Result<T, String>) -> Re
     }
 }
 
+// A new tip does not extend a frozen pool. Remember only the public closure
+// hash, never which notes were seen. A newly discovered note without its
+// leaf, or a different closure block after a rewind, needs another pass.
+// This is a scheduling hint only. Spending never consults it.
+static PREPARED_ORCHARD: std::sync::Mutex<Option<[u8; 32]>> = std::sync::Mutex::new(None);
+static PREPARED_SAPLING: std::sync::Mutex<Option<[u8; 32]>> = std::sync::Mutex::new(None);
+
+/// Prepare paths without opening a proposal or loading signing material. The
+/// actual spend still authenticates the frozen tree against its current tip.
+pub(crate) async fn prepare_note_recovery(
+    db_path: &str,
+    network: WalletNetwork,
+    lightwalletd_url: &str,
+    crossing: &str,
+    report: impl Fn(u32) + Sync,
+) -> Result<(), String> {
+    let (pool, prepared) = match super::old_pool(crossing) {
+        Some(OldPool::Orchard) => (Pool::Orchard, &PREPARED_ORCHARD),
+        // The spend itself gets the paths of Ironwood notes.
+        Some(OldPool::Ironwood) => return Ok(()),
+        None => match PoolCrossing::from_stored(crossing)? {
+            PoolCrossing::OrchardToIronwood => (Pool::Orchard, &PREPARED_ORCHARD),
+            PoolCrossing::SaplingToIronwood => (Pool::Sapling, &PREPARED_SAPLING),
+        },
+    };
+    proposal_locks::require_active_session()?;
+    let db = open_wallet_db_readonly_with_timeout(db_path, network, READ_DB_BUSY_TIMEOUT)?;
+    let Some(target) = compact_preparation(&network, &db, pool).map_err(|e| e.to_string())? else {
+        return Ok(());
+    };
+    let cached = *prepared.lock().unwrap_or_else(|e| e.into_inner());
+    if let (Preparation::Frozen(last), Some(hash)) = (target, cached) {
+        let closure = db.get_block_hash(last.into()).map_err(|e| e.to_string())?;
+        if closure.is_some_and(|block| block.0 == hash)
+            && db
+                .recovery_notes(pool)
+                .map_err(|e| e.to_string())?
+                .iter()
+                .all(|note| note.leaf.is_some())
+        {
+            return Ok(());
+        }
+    }
+    drop(db);
+    let channel = open_lwd_transport(lightwalletd_url)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut db = with_wallet_db_write_lock("key_switch.recovery", || {
+        open_existing_wallet_db_with_timeout(db_path, network, WALLET_DB_BUSY_TIMEOUT)
+    })?;
+    let trees = Trees::new(network, channel);
+    // Count work across ranges. A single range can end before other sections
+    // have even started, so a percentage of that range would be misleading.
+    let count = std::sync::atomic::AtomicU32::new(0);
+    let progress = |p: zcash_client_backend::recovery::RecoveryProgress| {
+        let n = count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        if n % 100 == 0 || p.height == p.end {
+            report(n);
+        }
+    };
+    let server = trees.server.with_progress(&progress);
+    let tree = write_between_waits(async {
+        match target {
+            Preparation::ScannedTip => server.update_compact(&network, &mut db, pool).await,
+            Preparation::Frozen(last) => {
+                server
+                    .update_compact_frozen(&network, &mut db, pool, last)
+                    .await
+            }
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let tree = tree.ok_or("The note tree is empty")?;
+    *prepared.lock().unwrap_or_else(|e| e.into_inner()) = match target {
+        Preparation::Frozen(_) => Some(tree.block_hash),
+        Preparation::ScannedTip => None,
+    };
+    Ok(())
+}
+
 /// The rehashed note trees, whose roots NU9 proofs refer to, as the server has them.
 pub(super) struct Trees<'a> {
     network: WalletNetwork,
+    recovery: ironwood::Recovery,
     server: Ztreamer<'a>,
     /// Since when the server and the wallet don't have the same newest block.
     apart_since: Cell<Option<tokio::time::Instant>>,
@@ -159,6 +249,7 @@ impl Trees<'_> {
         };
         Self {
             network,
+            recovery: ironwood::recovery(network, selected_server_base()),
             server: Ztreamer::new(channel, name, RootTrust::TrustedEndpoint),
             apart_since: Cell::new(None),
         }
@@ -179,26 +270,60 @@ impl Trees<'_> {
 
     /// The newest anchor of `pool`'s tree, once the wallet's part of it is up to date. The
     /// Sapling and Orchard trees stopped growing at NU9. The library takes an Ironwood anchor
-    /// only from the last update, even for a transaction that spends no Ironwood notes. Runs on a
-    /// thread that may block.
-    pub(super) fn newest(&self, db: &mut WalletDatabase, pool: Pool) -> Result<TreeState, String> {
-        Handle::current().block_on(self.update(db, pool))
+    /// only from the last update, even for a transaction that spends no Ironwood notes. `prompt`
+    /// asks before a public download of the Ironwood tree. Runs on a thread that may block.
+    pub(super) fn newest(
+        &self,
+        db: &mut WalletDatabase,
+        pool: Pool,
+        prompt: Option<&ironwood::Prompt>,
+    ) -> Result<TreeState, String> {
+        Handle::current().block_on(self.update(db, pool, prompt))
     }
 
     /// Updates the wallet's part of `pool`'s tree. Other writers can go first while this
     /// downloads. Each write checks what it extends, so an update that met a new block or
     /// another writer can start again.
-    async fn update(&self, db: &mut WalletDatabase, pool: Pool) -> Result<TreeState, String> {
+    async fn update(
+        &self,
+        db: &mut WalletDatabase,
+        pool: Pool,
+        prompt: Option<&ironwood::Prompt>,
+    ) -> Result<TreeState, String> {
         let last_frozen_block = self
             .network
             .activation_height(NetworkUpgrade::Nu9)
             .map(|height| u32::from(height) - 1)
             .ok_or("The network has no NU9")?;
         let mut attempt = 1;
+        let mut recovery = if pool == Pool::Ironwood {
+            &self.recovery
+        } else {
+            &ironwood::Recovery::Compact
+        };
         loop {
+            // Never hold the wallet write lock while a person considers the warning.
+            if *recovery == ironwood::Recovery::Unavailable {
+                proposal_locks::require_active_session()?;
+                ironwood::require_consent(prompt).await?;
+                proposal_locks::require_active_session()?;
+                recovery = &ironwood::Recovery::Compact;
+                attempt = 1;
+                self.apart_since.set(None);
+            }
             let updated = write_between_waits(async {
-                match pool {
-                    Pool::Ironwood => self.server.update_compact(&self.network, db, pool).await,
+                match (pool, recovery) {
+                    (Pool::Ironwood, ironwood::Recovery::Private(origin)) => self
+                        .server
+                        .update_private(db, origin, &RecoveryTransport::new())
+                        .await
+                        .map(Some),
+                    (Pool::Ironwood, ironwood::Recovery::Compact) => {
+                        self.server.update_compact(&self.network, db, pool).await
+                    }
+                    (_, ironwood::Recovery::Unavailable) => {
+                        unreachable!("missing server handled before update")
+                    }
                     _ => {
                         (self.server)
                             .update_compact_frozen(&self.network, db, pool, last_frozen_block)
@@ -212,7 +337,17 @@ impl Trees<'_> {
                     self.apart_since.set(None);
                     return tree.ok_or("The note tree is empty".into());
                 }
-                Err(TreeError::Behind) if self.wait_for_block().await => {}
+                // The private server is also unavailable while it publishes a new block.
+                Err(error)
+                    if (matches!(error, TreeError::Behind) || ironwood::unavailable(&error))
+                        && self.wait_for_block().await => {}
+                Err(error)
+                    if matches!(recovery, ironwood::Recovery::Private(_))
+                        && ironwood::unavailable(&error)
+                        && prompt.is_some() =>
+                {
+                    recovery = &ironwood::Recovery::Unavailable;
+                }
                 Err(TreeError::Wallet(_) | TreeError::Compact(_)) if attempt < TREE_ATTEMPTS => {
                     attempt += 1;
                     tokio::time::sleep(Duration::from_secs(1)).await;
@@ -250,6 +385,26 @@ pub(in super::super) fn claim(id: u64, send_flow_id: &str) -> Result<Option<Tran
         Some(transfer) if transfer.send_flow_id != send_flow_id => Err("Send flow mismatch".into()),
         _ => Ok(store.transfers.remove(&id)),
     }
+}
+
+/// A prompt lives only as long as the proposal and only on public networks.
+pub(crate) fn set_recovery_prompt(
+    id: u64,
+    send_flow_id: &str,
+    prompt: ironwood::Prompt,
+) -> Result<(), String> {
+    let mut store = PROPOSAL_STORE
+        .lock()
+        .map_err(|e| format!("Lock proposal store: {e}"))?;
+    if let Some(transfer) = store.transfers.get_mut(&id) {
+        if transfer.send_flow_id != send_flow_id {
+            return Err("Send flow mismatch".into());
+        }
+        if ironwood::recovery(transfer.network, None) == ironwood::Recovery::Unavailable {
+            transfer.confirm_public = Some(prompt);
+        }
+    }
+    Ok(())
 }
 
 impl Transfer {
@@ -321,10 +476,11 @@ impl Transfer {
         let drafted = tokio::task::spawn_blocking(move || {
             let mut db = open_wallet_db(&db_path, network)?;
             let trees = Trees::new(network, channel);
-            let ironwood = trees.newest(&mut db, Pool::Ironwood)?;
+            let prompt = transfer.confirm_public.as_ref();
+            let ironwood = trees.newest(&mut db, Pool::Ironwood, prompt)?;
             let proposal = &transfer.proposal;
             let frozen = proposal.terms().released();
-            let frozen = frozen.map(|(pool, _)| trees.newest(&mut db, pool));
+            let frozen = frozen.map(|(pool, _)| trees.newest(&mut db, pool, None));
             let frozen = frozen.transpose()?;
             let keys = Some(&keys);
             once_scanned(|| {

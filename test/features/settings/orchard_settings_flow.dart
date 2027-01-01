@@ -57,6 +57,7 @@ void runOrchardSettingsTests(
                       inputZatoshi: BigInt.from(amount),
                       feeZatoshi: BigInt.from(3000),
                       noteCount: 1,
+                      needsNoteRecovery: false,
                       publicZatoshi: BigInt.from(amount - 3000),
                     ),
                   ],

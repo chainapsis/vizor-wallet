@@ -25,6 +25,8 @@ import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
+import 'package:zcash_wallet/src/features/migration/providers/note_recovery_provider.dart';
+
 import '../fakes/fake_sync_notifier.dart';
 import 'wallet_path_read_blocker.dart';
 
@@ -43,6 +45,7 @@ PoolMigrationPlan poolMigrationTestPlan(
         inputZatoshi: BigInt.from(value),
         feeZatoshi: BigInt.from(4000),
         noteCount: 1,
+        needsNoteRecovery: false,
         publicZatoshi: BigInt.from(value),
       ),
   ],
@@ -64,6 +67,7 @@ class PoolMigrationHarness {
   late PoolMigrationPlan plan = poolMigrationTestPlan([
     300004000,
   ], crossing: crossing);
+  NoteRecovery? recovery;
 
   /// The device that signs for the account.
   HardwareSignerKind? signer;
@@ -121,7 +125,10 @@ class PoolMigrationHarness {
   }) => SendBroadcastOutcome(
     phase: phase,
     txid: txid,
-    proposalConsumed: phase != SendBroadcastPhase.failed,
+    proposalConsumed: switch (phase) {
+      SendBroadcastPhase.failed || SendBroadcastPhase.aborted => false,
+      _ => true,
+    },
     frozenPool: frozenPool,
     statusMessage: phase == SendBroadcastPhase.pendingBroadcast
         ? message
@@ -249,6 +256,8 @@ class PoolMigrationHarness {
           if (vaultSigner != null)
             vaultSignerProvider.overrideWithValue(vaultSigner!),
           syncProvider.overrideWith(() => sync),
+          if (recovery != null)
+            noteRecoveryProvider.overrideWith(() => recovery!),
           ironwoodHomeMigrationPresentationProvider.overrideWithValue(
             const IronwoodHomeMigrationCtaState.hidden(),
           ),

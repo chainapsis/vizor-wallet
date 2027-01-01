@@ -312,13 +312,14 @@ async fn switch() {
         };
         batch.clone()
     });
+    let public = |batch: &PoolMigrationBatch| (batch.public_zatoshi, batch.needs_note_recovery);
     assert_eq!(
         (ironwood.input_zatoshi, ironwood.note_count),
         (1_000_000, 1)
     );
-    assert_eq!(ironwood.public_zatoshi, 0);
+    assert_eq!(public(&ironwood), (0, false));
     assert_eq!((orchard.input_zatoshi, orchard.note_count), (500_000, 1));
-    assert_eq!(orchard.public_zatoshi, 500_000);
+    assert_eq!(public(&orchard), (500_000, true));
     // The same Orchard note has no other way out.
     let main = PoolCrossing::OrchardToIronwood;
     let other = get_pool_migration_plan(&path, NETWORK, &f.account, main);

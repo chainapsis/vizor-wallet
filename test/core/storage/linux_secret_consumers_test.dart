@@ -487,6 +487,8 @@ class _ConsumerRustFake implements RustLibApi {
             shieldedZatoshi: BigInt.from(100000000),
           ),
         );
+      case #crateApiPoolMigrationSetIronwoodRecoveryPrompt:
+        return Future<void>.value();
       case #crateApiSyncDiscardProposal:
         discardCalls++;
         return Future<void>.value();

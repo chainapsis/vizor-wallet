@@ -3,13 +3,16 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/features/migration/providers/note_recovery_provider.dart';
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart'
     show SendReviewScreen;
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/features/send/widgets/sapling_params_prompt.dart';
+import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
+import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
 import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
@@ -18,6 +21,19 @@ import '../../support/pool_migration_harness.dart';
 import '../../support/widget_test_viewport.dart';
 
 const _crossing = poolMigrationTestCrossing;
+
+class _Download extends NoteRecovery {
+  final counts = StreamController<int>();
+
+  @override
+  Future<String> walletPath() async => 'test';
+
+  @override
+  Stream<int> download(PoolCrossing crossing, String path) => counts.stream;
+
+  @override
+  void cancelDownloads() => unawaited(counts.close());
+}
 
 class _Payment extends Fake implements VaultPayment {}
 
@@ -47,6 +63,38 @@ void main() {
   }
 
   final confirm = find.byKey(const ValueKey('pool_migration_confirm'));
+
+  testWidgets('waiting for paths refreshes review without proposing a spend', (
+    tester,
+  ) async {
+    final job = _Download();
+    harness.recovery = job;
+    harness.plan = PoolMigrationPlan(
+      crossing: _crossing,
+      accountUuid: 'account',
+      batches: [
+        rust_pool.PoolMigrationBatch(
+          inputZatoshi: BigInt.from(350000000),
+          feeZatoshi: BigInt.from(188000),
+          noteCount: 2,
+          needsNoteRecovery: true,
+          publicZatoshi: BigInt.from(100),
+        ),
+      ],
+    );
+    await pump(tester, location: _crossing.reviewRoute);
+    job.counts.add(400);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Processed 400 blocks'), findsOneWidget);
+    expect(harness.proposed, isEmpty);
+    harness.plan = poolMigrationTestPlan([300004000]);
+    await job.counts.close();
+    await tester.pumpAndSettle();
+    expect(harness.reviews, 2);
+    expect(find.textContaining('Processed 400 blocks'), findsNothing);
+    expect(harness.proposed, isEmpty);
+    expect(harness.broadcasts, isEmpty);
+  });
 
   for (final download in [false, true]) {
     testWidgets(
@@ -322,6 +370,19 @@ void main() {
       await approve(tester);
       expect(find.text('No key.'), findsOneWidget);
       expect(harness.discarded, [BigInt.one]);
+    });
+
+    testWidgets('goes back to the review when the broadcast is aborted', (
+      tester,
+    ) async {
+      harness.outcomes = [
+        PoolMigrationHarness.outcome(SendBroadcastPhase.aborted),
+      ];
+      await approve(tester);
+      await tester.pumpAndSettle();
+      expect(harness.discarded, [BigInt.one]);
+      expect(harness.reviews, 2);
+      expect(tester.widget<AppButton>(confirm).onPressed, isNotNull);
     });
 
     testWidgets('releases the notes when the screen closes first', (
