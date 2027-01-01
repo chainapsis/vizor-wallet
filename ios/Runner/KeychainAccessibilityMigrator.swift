@@ -11,6 +11,7 @@ let keychainAccessibilityMigrationAllowedServices = [
   "com.keplr.vizor.secure_store",
   "com.keplr.vizor.ironwood.secure_store",
   "com.keplr.vizor.test.secure_store",
+  "com.keplr.vizor.nu9.secure_store",
   "com.keplr.vizor.regtest.secure_store",
 ]
 

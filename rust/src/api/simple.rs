@@ -31,6 +31,12 @@ pub fn configure_regtest_nu7_activation_height(height: u32) -> Result<(), String
     crate::wallet::network::configure_regtest_nu7_activation_height(height)
 }
 
+/// Activates NU9 at `height` on a private fork of public Testnet, and keeps that fork's wallets
+/// in secure storage of their own. Call at startup, before any wallet opens.
+pub fn configure_testnet_nu9_activation_height(height: u32) -> Result<(), String> {
+    crate::wallet::network::configure_testnet_nu9_activation_height(height)
+}
+
 /// Enables Regtest-speed migration timing on Testnet only. Mainnet and
 /// Regtest consensus behavior are unaffected.
 pub fn configure_fast_testnet_migration(enabled: bool) {

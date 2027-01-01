@@ -1,7 +1,11 @@
 use secrecy::SecretVec;
 use zeroize::Zeroizing;
 
-use crate::wallet::{keys, network::WalletNetwork, secret_payload};
+use crate::wallet::{
+    keys,
+    network::{testnet_nu9_activation_height, WalletNetwork},
+    secret_payload,
+};
 
 const SECURE_STORE_SALT_KEY: &str = "zcash_secure_store_salt";
 const ACCOUNT_MNEMONIC_KEY_PREFIX: &str = "zcash_account_mnemonic_";
@@ -39,6 +43,9 @@ pub fn seed_from_macos_stored_mnemonic(
 fn secure_store_service_for_network(network: WalletNetwork) -> String {
     match network {
         WalletNetwork::Main => "com.keplr.vizor.secure_store".to_string(),
+        WalletNetwork::Test if testnet_nu9_activation_height().is_some() => {
+            "com.keplr.vizor.nu9.secure_store".to_string()
+        }
         WalletNetwork::Test => "com.keplr.vizor.test.secure_store".to_string(),
         WalletNetwork::Regtest => "com.keplr.vizor.regtest.secure_store".to_string(),
     }
