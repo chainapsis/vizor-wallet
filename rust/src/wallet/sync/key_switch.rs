@@ -1,0 +1,350 @@
+//! An account's new keys after NU9, see `docs/key-switch.md` for the whole story.
+//!
+//! An account keeps its viewing key and gets a second one, whose addresses commit to a
+//! Bonsai public key. A key switch moves the notes at old addresses to it. The wallet library
+//! picks the notes, and builds, proves and stores the transaction. This module reserves the notes
+//! like any other proposal, brings the note trees up to date, and broadcasts what was made.
+
+mod transfer;
+
+use orchard::keys::Scope;
+use secrecy::SecretVec;
+use zcash_client_backend::{
+    data_api::{Account as _, WalletRead},
+    pq_shielded::{self, plan_key_switches, Error, OldPool, Request, ReviewedTerms},
+};
+use zcash_client_sqlite::AccountUuid;
+use zcash_keys::address::{Address, UnifiedAddress};
+use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters};
+
+pub(super) use transfer::{claim, Transfer};
+
+use super::{
+    open_readonly_conn, open_wallet_db, open_wallet_db_for_read,
+    pool_migration::one_step::{PoolMigrationBatch, PoolMigrationBatchProposal, PLAN_CHANGED},
+    proposal_locks, wallet_target_height, WalletDatabase,
+};
+use crate::wallet::{
+    confirmations_policy,
+    db::with_wallet_db_write_lock,
+    keys::{hardware_signer_kind, parse_account_uuid, HardwareSignerKind},
+    network::WalletNetwork,
+};
+
+/// Dart asks to wait for the sync at a message with "wallet must sync".
+const MUST_SYNC: &str = "Wallet must sync before it spends shielded funds";
+
+/// The pool that a key switch empties, if `crossing` is the app's name for one among its pool
+/// migrations.
+pub(crate) fn old_pool(crossing: &str) -> Option<OldPool> {
+    match crossing {
+        "orchard_to_new_keys" => Some(OldPool::Orchard),
+        "ironwood_to_new_keys" => Some(OldPool::Ironwood),
+        _ => None,
+    }
+}
+
+/// The largest transaction in bytes that nodes relay from NU9.
+const RELAY_LIMIT: u32 = 320_000;
+
+/// [`RELAY_LIMIT`], if `raw` is a transaction for NU9. The branch id follows the version and
+/// the version group id.
+pub(super) fn relay_limit(raw: &[u8]) -> Option<u32> {
+    let nu9 = u32::from(BranchId::Nu9).to_le_bytes();
+    (raw.get(8..12) == Some(&nu9)).then_some(RELAY_LIMIT)
+}
+
+/// What to show for an `error` of the wallet library.
+fn message<E: std::fmt::Debug>(error: Error<E>) -> String {
+    match error {
+        Error::NotScanned => MUST_SYNC.into(),
+        error => error.to_string(),
+    }
+}
+
+/// Whether the wallet lacks the new keys of a software account on a network that has NU9. That
+/// is an account made by an older version, see [`store_seed_keys`].
+pub(crate) fn needs_seed(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+) -> Result<bool, String> {
+    if network.activation_height(NetworkUpgrade::Nu9).is_none() {
+        return Ok(false);
+    }
+    let account = parse_account_uuid(account_uuid)?;
+    let db = open_wallet_db_for_read(db_path, network)?;
+    let owner = db.get_account(account).map_err(|e| e.to_string())?;
+    let software = owner.is_some_and(|owner| signer(&owner).is_none());
+    let known = db.get_switched_ironwood_keys().map_err(|e| e.to_string())?;
+    Ok(software && !known.contains_key(&account))
+}
+
+/// Stores the new keys that a software account gets from its wallet's `seed`, if [`needs_seed`].
+/// The next sync then finds what another device with the same seed has switched.
+pub(crate) fn store_seed_keys(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+    seed: &SecretVec<u8>,
+) -> Result<(), String> {
+    if !needs_seed(db_path, network, account_uuid)? {
+        return Ok(());
+    }
+    let account = parse_account_uuid(account_uuid)?;
+    with_wallet_db_write_lock("key_switch.store_seed_keys", || {
+        open_wallet_db(db_path, network)?
+            .store_switched_key_of_seed(account, seed)
+            .map_err(|e| format!("Store the account's new keys: {e}"))
+    })
+}
+
+/// Asks [`has_switched`] in a transaction that is already open.
+pub(super) const HAS_SWITCHED: &str = "SELECT EXISTS(
+    SELECT 1 FROM ironwood_received_notes rn
+    JOIN accounts ON accounts.id = rn.account_id
+    WHERE accounts.uuid = ?1 AND rn.switched_recipient IS NOT NULL
+)";
+
+/// Whether the account has received funds at its new addresses.
+fn has_switched(
+    db_path: &str,
+    network: WalletNetwork,
+    account: AccountUuid,
+) -> Result<bool, String> {
+    if network.activation_height(NetworkUpgrade::Nu9).is_none() {
+        return Ok(false);
+    }
+    open_readonly_conn(db_path)?
+        .query_row(HAS_SWITCHED, [account.expose_uuid()], |row| row.get(0))
+        .map_err(|e| format!("Read the account's new keys: {e}"))
+}
+
+/// The address under the account's new keys that has the diversifier index of its receive
+/// address `issued`. `None` as long as Receive shows `issued` itself: before NU9, for an
+/// account whose new keys the wallet doesn't have, and until the funds at old addresses are
+/// switched. A payment to a new address before that would leave the account with funds that
+/// one send can't combine.
+pub(crate) fn receive_address(
+    db: &WalletDatabase,
+    db_path: &str,
+    network: WalletNetwork,
+    account: AccountUuid,
+    issued: &str,
+) -> Result<Option<String>, String> {
+    if target_height(db, network)?.is_none() {
+        return Ok(None);
+    }
+    let keys = db.get_switched_ironwood_keys().map_err(|e| e.to_string())?;
+    let Some(new) = keys.get(&account) else {
+        return Ok(None);
+    };
+    if !has_switched(db_path, network, account)? && has_old_notes(db_path, account)? {
+        return Ok(None);
+    }
+    let receiver = match Address::decode(&network, issued) {
+        Some(Address::Unified(address)) => address.orchard().copied(),
+        _ => None,
+    };
+    let account = db.get_account(account).map_err(|e| e.to_string())?;
+    let index = (account.as_ref())
+        .and_then(|account| account.ufvk()?.orchard())
+        .zip(receiver)
+        .and_then(|(old, receiver)| old.to_ivk(Scope::External).diversifier_index(&receiver))
+        .ok_or("The receive address does not belong to the account")?;
+    let receiver = new.address_at(index, Scope::External);
+    let address = UnifiedAddress::from_receivers(Some(receiver), None, None, None, None);
+    Ok(address.map(|address| address.encode(&network)))
+}
+
+/// Whether the account has unspent notes at old addresses.
+fn has_old_notes(db_path: &str, account: AccountUuid) -> Result<bool, String> {
+    open_readonly_conn(db_path)?
+        .query_row(
+            "SELECT EXISTS(
+                 SELECT 1 FROM ironwood_received_notes rn
+                 JOIN accounts ON accounts.id = rn.account_id
+                 WHERE accounts.uuid = ?1 AND rn.value > 0 AND rn.switched_recipient IS NULL
+                     AND rn.id NOT IN (
+                         SELECT ironwood_received_note_id FROM ironwood_received_note_spends)
+             ) OR EXISTS(
+                 SELECT 1 FROM orchard_received_notes rn
+                 JOIN accounts ON accounts.id = rn.account_id
+                 WHERE accounts.uuid = ?1 AND rn.value > 0
+                     AND rn.id NOT IN (
+                         SELECT orchard_received_note_id FROM orchard_received_note_spends))",
+            [account.expose_uuid()],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Read the account's old notes: {e}"))
+}
+
+/// The hardware wallet that signs for `account`, if one does.
+fn signer(account: &zcash_client_sqlite::wallet::Account) -> Option<HardwareSignerKind> {
+    hardware_signer_kind(account.source())
+}
+
+/// Whether the holder of the account's keys can approve a key switch. No hardware wallet can.
+fn approves_key_switches(account: &zcash_client_sqlite::wallet::Account) -> bool {
+    signer(account).is_none()
+}
+
+/// The key switches that move the account's spendable funds in `pool` to its new keys now. None
+/// before NU9, and for a hardware wallet.
+fn plan(
+    db: &WalletDatabase,
+    network: WalletNetwork,
+    account: AccountUuid,
+    pool: OldPool,
+) -> Result<Vec<ReviewedTerms>, String> {
+    let owner = db.get_account(account).map_err(|e| e.to_string())?;
+    if target_height(db, network)?.is_none()
+        || !owner.is_some_and(|owner| approves_key_switches(&owner))
+    {
+        return Ok(vec![]);
+    }
+    match plan_key_switches(db, &network, account, pool, confirmations_policy()) {
+        Err(Error::NothingToMove | Error::NotesWaiting) => Ok(vec![]),
+        plan => plan.map_err(message),
+    }
+}
+
+/// The height of the next block, if NU9 is active there.
+pub(super) fn target_height(
+    db: &WalletDatabase,
+    network: WalletNetwork,
+) -> Result<Option<BlockHeight>, String> {
+    let target = wallet_target_height(db)?.map(BlockHeight::from);
+    Ok(target.filter(|&target| network.is_nu_active(NetworkUpgrade::Nu9, target)))
+}
+
+impl From<&ReviewedTerms> for PoolMigrationBatch {
+    fn from(terms: &ReviewedTerms) -> Self {
+        Self {
+            input_zatoshi: terms.value(),
+            fee_zatoshi: terms.fee(),
+            note_count: terms.inputs().len() as u32,
+            public_zatoshi: terms.released().map_or(0, |(_, value)| value),
+        }
+    }
+}
+
+/// The key switches that move the account's spendable funds in `pool` to its new keys now, in
+/// the order they are sent.
+pub(crate) fn get_plan(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+    pool: OldPool,
+) -> Result<Vec<PoolMigrationBatch>, String> {
+    let db = open_wallet_db_for_read(db_path, network)?;
+    let plan = plan(&db, network, parse_account_uuid(account_uuid)?, pool)?;
+    Ok(plan.iter().map(Into::into).collect())
+}
+
+/// How far an account is with the key switches of a pool.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Progress {
+    /// Transactions that moved notes of the pool and are mined.
+    pub mined: u32,
+    /// Whether a key switch of either pool can still be mined.
+    pub confirming: bool,
+}
+
+/// The [`Progress`] with `pool`. From NU9 on every transaction that spends notes at old addresses
+/// is a key switch.
+pub(crate) fn progress(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+    pool: OldPool,
+) -> Result<Progress, String> {
+    let account = parse_account_uuid(account_uuid)?;
+    let target = target_height(&open_wallet_db_for_read(db_path, network)?, network)?;
+    let nu9 = network.activation_height(NetworkUpgrade::Nu9);
+    let Some((target, nu9)) = target.zip(nu9) else {
+        return Ok(Progress::default());
+    };
+    open_readonly_conn(db_path)?
+        .query_row(
+            "WITH switches AS (
+                 SELECT spent.transaction_id, note.account_id, 0 AS orchard
+                 FROM ironwood_received_note_spends spent
+                 JOIN ironwood_received_notes note ON note.id = spent.ironwood_received_note_id
+                 WHERE note.switched_recipient IS NULL
+                 UNION
+                 SELECT spent.transaction_id, note.account_id, 1
+                 FROM orchard_received_note_spends spent
+                 JOIN orchard_received_notes note ON note.id = spent.orchard_received_note_id
+             )
+             SELECT COUNT(CASE WHEN switches.orchard = ?2 THEN tx.mined_height END),
+                 COUNT(*) > COUNT(tx.mined_height)
+             FROM switches
+             JOIN accounts ON accounts.id = switches.account_id
+             JOIN transactions tx ON tx.id_tx = switches.transaction_id
+             WHERE accounts.uuid = ?1
+                 AND (tx.mined_height >= ?3 OR (tx.mined_height IS NULL AND tx.expiry_height >= ?4))",
+            rusqlite::params![
+                account.expose_uuid(),
+                pool == OldPool::Orchard,
+                u32::from(nu9),
+                u32::from(target),
+            ],
+            |row| {
+                Ok(Progress {
+                    mined: row.get(0)?,
+                    confirming: row.get(1)?,
+                })
+            },
+        )
+        .map_err(|e| format!("Read the account's key switches: {e}"))
+}
+
+/// Reserves the notes of the first key switch of the current plan for `pool` for
+/// `execute_proposal`. Fails with [`PLAN_CHANGED`] unless it still moves and costs what the user
+/// approved, and while another key switch is confirming.
+pub(crate) fn propose(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+    pool: OldPool,
+    send_flow_id: &str,
+    approved_input_zatoshi: u64,
+    approved_fee_zatoshi: u64,
+) -> Result<PoolMigrationBatchProposal, String> {
+    let account = parse_account_uuid(account_uuid)?;
+    with_wallet_db_write_lock("key_switch.propose", || {
+        proposal_locks::require_active_session()?;
+        let mut db = open_wallet_db(db_path, network)?;
+        let plan = plan(&db, network, account, pool)?;
+        let (request, policy) = (Request::KeySwitch(pool), confirmations_policy());
+        let proposal = match pq_shielded::propose(&db, &network, account, request, policy) {
+            Err(Error::NothingToMove | Error::NotesWaiting) => return Err(PLAN_CHANGED.into()),
+            proposal => proposal.map_err(message)?,
+        };
+        let terms = proposal.terms();
+        if plan.is_empty()
+            || (terms.value(), terms.fee()) != (approved_input_zatoshi, approved_fee_zatoshi)
+            || progress(db_path, network, account_uuid, pool)?.confirming
+        {
+            return Err(PLAN_CHANGED.into());
+        }
+        let batch = terms.into();
+        let transfer = Transfer::new(
+            account,
+            network,
+            send_flow_id,
+            target_height(&db, network)?.ok_or(PLAN_CHANGED)?,
+            proposal,
+        );
+        Ok(PoolMigrationBatchProposal {
+            proposal_id: transfer.reserve(&mut db, db_path)?,
+            batch,
+            remaining_batches: plan.len() as u32 - 1,
+            needs_sapling_params: false,
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests;

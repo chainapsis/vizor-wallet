@@ -1399,6 +1399,7 @@ class _ImmediateService extends Fake implements PoolMigrationService {
             inputZatoshi: BigInt.from(500_000),
             feeZatoshi: BigInt.from(3000),
             noteCount: 1,
+            publicZatoshi: BigInt.from(497000),
           ),
       ],
     );

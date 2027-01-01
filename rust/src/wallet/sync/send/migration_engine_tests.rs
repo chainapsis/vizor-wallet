@@ -924,6 +924,7 @@ fn a_one_step_orchard_move_spends_every_note_in_one_transaction() {
             input_zatoshi: 100_070_000,
             fee_zatoshi: 25_000,
             note_count: 3,
+            public_zatoshi: 100_070_000,
         }]
     );
     let proposed = wallet.propose_one_step(&plan[0]).unwrap();
@@ -985,6 +986,7 @@ fn one_step_orchard_recovers_small_inputs_without_changing_the_balance() {
             input_zatoshi: 25_002,
             fee_zatoshi: 7_000,
             note_count: 5,
+            public_zatoshi: 25_002,
         }]
     );
     let proposal = wallet.propose_one_step(&plan[0]).unwrap();
@@ -1077,6 +1079,7 @@ fn one_step_orchard_builds_device_requests_for_a_padded_remainder_after_a_full_b
                 input_zatoshi: 10_500,
                 fee_zatoshi: 4_000,
                 note_count: 2,
+                public_zatoshi: 10_500,
             }
         );
         let first = wallet.propose_one_step(&plan[0]).unwrap();

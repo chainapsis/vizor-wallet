@@ -378,6 +378,7 @@ class _Service extends Fake implements PoolMigrationService {
             inputZatoshi: BigInt.from(accountUuid == _other ? 70 : worth),
             feeZatoshi: BigInt.from(4),
             noteCount: 1,
+            publicZatoshi: BigInt.zero,
           ),
       ],
     );

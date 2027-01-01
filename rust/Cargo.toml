@@ -20,7 +20,7 @@ zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev 
 zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97", default-features = false, features = ["http-endpoint"] }
 zakura-pir-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97" }
 zakura-service-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97" }
-zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97", default-features = false, features = ["enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet"] }
+zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97", default-features = false, features = ["enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet", "recovery-witness-wallet"] }
 zakura-one-time-ivk = { git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97" }
 zakura-near-intents = { git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97" }
 zcash_note_encryption = { package = "zakura-note-encryption", version = "=8.0.0-alpha.11" }
@@ -160,13 +160,22 @@ features = [
     "tor-client",
     "sync",
     "pczt",
+    "pq-shielded-transactions",
+    "recovery-trees",
 ]
 
 [dependencies.zcash_client_sqlite]
 package = "zakura-client-sqlite"
 git = "https://github.com/zakura-core/wallet-libraries"
 rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97"
-features = ["orchard", "transparent-inputs", "unstable", "serde"]
+features = [
+    "orchard",
+    "pq-shielded-transactions",
+    "recovery-trees",
+    "transparent-inputs",
+    "unstable",
+    "serde",
+]
 
 [dependencies.zcash_voting]
 git = "https://github.com/valargroup/zcash_voting.git"

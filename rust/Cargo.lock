@@ -5492,6 +5492,7 @@ dependencies = [
  "zakura-pq-keys 0.3.0-alpha.1",
  "zakura-primitives 8.0.0-alpha.11",
  "zakura-protocol 8.0.0-alpha.11",
+ "zakura-recovery-tree",
  "zakura-sapling-crypto 8.0.0-alpha.11",
  "zakura-tor-rtcompat",
  "zakura-transparent 8.0.0-alpha.11",
@@ -5500,6 +5501,7 @@ dependencies = [
  "zcash_encoding",
  "zcashlabs-shardtree",
  "zip32 0.2.1",
+ "zpq-blake2-144",
 ]
 
 [[package]]
@@ -5587,6 +5589,7 @@ dependencies = [
  "zakura-pq-keys 0.3.0-alpha.1",
  "zakura-primitives 8.0.0-alpha.11",
  "zakura-protocol 8.0.0-alpha.11",
+ "zakura-recovery-tree",
  "zakura-sapling-crypto 8.0.0-alpha.11",
  "zakura-transparent 8.0.0-alpha.11",
  "zakura-zcash-script 0.0.5",
@@ -5924,6 +5927,7 @@ checksum = "3835371fa8dd7576fc2dbd1ca29508c8ba1e95be501d0726ef675e7f309203b1"
 dependencies = [
  "aes 0.9.3",
  "blake2b_simd",
+ "blake2s_simd",
  "corez",
  "fpe",
  "getset",
@@ -5938,8 +5942,10 @@ dependencies = [
  "subtle",
  "tracing",
  "zakura-hinoki",
+ "zakura-jubjub 8.0.0-alpha.11",
  "zakura-note-encryption 8.0.0-alpha.11",
  "zakura-orchard-legacy 8.0.0-alpha.11",
+ "zakura-sapling-crypto 8.0.0-alpha.11",
  "zcash_spec",
  "zeroize",
  "zip32 0.2.1",
@@ -6163,6 +6169,7 @@ dependencies = [
  "zakura-note-encryption 8.0.0-alpha.11",
  "zakura-orchard 8.0.0-alpha.11",
  "zakura-protocol 8.0.0-alpha.11",
+ "zakura-recovery-tree",
  "zakura-transparent 8.0.0-alpha.11",
 ]
 
@@ -6178,6 +6185,7 @@ dependencies = [
  "zakura-orchard 8.0.0-alpha.11",
  "zakura-pir-protocol 0.3.0-alpha.1",
  "zakura-pir-server-core",
+ "zakura-recovery-tree",
 ]
 
 [[package]]
@@ -6343,6 +6351,25 @@ dependencies = [
  "incrementalmerkletree-testing",
  "nonempty",
  "proptest",
+]
+
+[[package]]
+name = "zakura-recovery-primitives"
+version = "8.0.0-alpha.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2352ed22b32623cd039249af735938e200e51ec044235dda54affdd71c7a506f"
+dependencies = [
+ "blake2s_simd",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "zakura-recovery-tree"
+version = "0.3.0-alpha.1"
+source = "git+https://github.com/zakura-core/wallet-libraries?rev=a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97#a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97"
+dependencies = [
+ "thiserror 2.0.21",
+ "zakura-recovery-primitives",
 ]
 
 [[package]]
@@ -7790,6 +7817,15 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zpq-blake2-144"
+version = "0.1.0-alpha.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c4ff883ec6e604283c83cdf7f56e3ab3a09c5ed785a7f412b8854e98a10e0b3e"
+dependencies = [
+ "zpq-blake2-core",
+]
 
 [[package]]
 name = "zpq-blake2-160"

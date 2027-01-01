@@ -1618,7 +1618,8 @@ Future<BigInt> estimateSwapFundingFee({
   amountZatoshi: amountZatoshi,
 );
 
-/// Discover indexed Quantum-Safe receipts. A false result asks the unlocked signer for keys.
+/// Discover indexed Quantum-Safe receipts. A false result asks the unlocked signer for keys,
+/// which include a software account's new Ironwood keys from NU9 on.
 /// Seed material is optional and zeroized on every path.
 Future<bool> refreshBonsaiAccount({
   required String dbPath,
@@ -3613,6 +3614,34 @@ class Nu9PreparationQuote {
           approvals == other.approvals;
 }
 
+/// The Ironwood funds at an account's old addresses once NU9 has replaced their keys. All of its
+/// Orchard funds are at old addresses too.
+class OldKeysBalance {
+  final BigInt spendable;
+  final BigInt pending;
+
+  /// Whether the account has received funds at its new addresses.
+  final bool switched;
+
+  const OldKeysBalance({
+    required this.spendable,
+    required this.pending,
+    required this.switched,
+  });
+
+  @override
+  int get hashCode => spendable.hashCode ^ pending.hashCode ^ switched.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OldKeysBalance &&
+          runtimeType == other.runtimeType &&
+          spendable == other.spendable &&
+          pending == other.pending &&
+          switched == other.switched;
+}
+
 class OrchardMigrationPrivatePlan {
   final Uint64List targetValuesZatoshi;
   final BigInt totalInputZatoshi;
@@ -4753,15 +4782,20 @@ class WalletBalance {
   /// Notes at or below the ZIP-317 marginal fee, excluded from normal spendability.
   final BigInt uneconomicValue;
 
-  /// Sum of the shielded balances an ordinary send can spend. Use this for
-  /// "available to send".
+  /// The shielded balance an ordinary send can spend, which from NU9 on is what the
+  /// account's new keys hold. Use this for "available to send".
   final BigInt spendable;
+
+  /// The funds that need a key switch, part of `orchard` and `ironwood`. Null
+  /// before NU9.
+  final OldKeysBalance? oldKeys;
 
   /// Sum of owner-locked balances. Like `spendable` and `total`, without
   /// Sapling, which only a pool migration spends and shows.
   final BigInt locked;
 
-  /// Sum of spendable + locked + pending balances, transparent included.
+  /// Sum of the balances of every pool but Sapling, locked and pending
+  /// amounts included.
   final BigInt total;
 
   /// The pending value that waits only on confirmations, by pool and
@@ -4801,6 +4835,7 @@ class WalletBalance {
     required this.valuePendingSpendability,
     required this.uneconomicValue,
     required this.spendable,
+    this.oldKeys,
     required this.locked,
     required this.total,
     required this.pendingSpendable,
@@ -4835,6 +4870,7 @@ class WalletBalance {
       valuePendingSpendability.hashCode ^
       uneconomicValue.hashCode ^
       spendable.hashCode ^
+      oldKeys.hashCode ^
       locked.hashCode ^
       total.hashCode ^
       pendingSpendable.hashCode ^
@@ -4871,6 +4907,7 @@ class WalletBalance {
           valuePendingSpendability == other.valuePendingSpendability &&
           uneconomicValue == other.uneconomicValue &&
           spendable == other.spendable &&
+          oldKeys == other.oldKeys &&
           locked == other.locked &&
           total == other.total &&
           pendingSpendable == other.pendingSpendable &&

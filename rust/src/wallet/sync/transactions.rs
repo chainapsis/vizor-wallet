@@ -42,7 +42,7 @@ use zcash_primitives::transaction::TxId;
 #[cfg(test)]
 use zcash_protocol::consensus::BranchId;
 use zcash_protocol::{
-    consensus::BlockHeight,
+    consensus::{BlockHeight, NetworkUpgrade, Parameters},
     memo::{Memo, MemoBytes},
     PoolType,
 };
@@ -142,9 +142,24 @@ pub(crate) struct WalletBalance {
     pub sapling_pending: u64,
     pub orchard_pending: u64,
     pub ironwood_pending: u64,
+    /// What an ordinary send can spend. From NU9 on that is only the funds at new addresses.
+    pub spendable: u64,
+    /// The funds at old addresses that a key switch moves, from NU9 on. Part of `orchard`
+    /// and `ironwood`.
+    pub old_keys: Option<OldKeysBalance>,
     pub change_pending_confirmation: u64,
     pub value_pending_spendability: u64,
     pub uneconomic_value: u64,
+}
+
+/// The Ironwood funds at the account's old addresses from NU9 on, which a key switch can move
+/// now, or once they are confirmed. All of its Orchard funds are at old addresses too.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct OldKeysBalance {
+    pub spendable: u64,
+    pub pending: u64,
+    /// Whether the account has received funds at its new addresses.
+    pub switched: bool,
 }
 
 impl WalletBalance {
@@ -190,6 +205,8 @@ impl WalletBalance {
             sapling_pending: sapling.change + sapling.pending,
             orchard_pending: orchard.change + orchard.pending,
             ironwood_pending: ironwood.change + ironwood.pending,
+            spendable: orchard.spendable + ironwood.spendable,
+            old_keys: None,
             change_pending_confirmation: pools.iter().map(|p| p.change).sum(),
             value_pending_spendability: pools.iter().map(|p| p.pending).sum(),
             uneconomic_value: pools.iter().map(|p| p.uneconomic).sum(),
@@ -228,13 +245,17 @@ impl PoolBalance {
     }
 
     fn of_transparent(balance: &TransparentLedgerBalance) -> Self {
-        let (regular, coinbase) = (Self::of(&balance.regular), Self::of(&balance.coinbase));
+        Self::of(&balance.regular).plus(Self::of(&balance.coinbase))
+    }
+
+    /// The sum of two balances, by category.
+    fn plus(self, other: Self) -> Self {
         Self {
-            spendable: regular.spendable + coinbase.spendable,
-            locked: regular.locked + coinbase.locked,
-            change: regular.change + coinbase.change,
-            pending: regular.pending + coinbase.pending,
-            uneconomic: regular.uneconomic + coinbase.uneconomic,
+            spendable: self.spendable + other.spendable,
+            locked: self.locked + other.locked,
+            change: self.change + other.change,
+            pending: self.pending + other.pending,
+            uneconomic: self.uneconomic + other.uneconomic,
         }
     }
 }
@@ -446,11 +467,10 @@ fn read_wallet_balances_with_pending(
                         PendingSpendableRead::default(),
                     ));
                 };
-                let shielded = [
-                    PoolBalance::of(b.sapling_balance()),
-                    PoolBalance::of(b.orchard_balance()),
-                    PoolBalance::of(b.ironwood_balance()),
-                ];
+                let sapling = PoolBalance::of(b.sapling_balance());
+                let orchard = PoolBalance::of(b.orchard_balance());
+                let old_ironwood = PoolBalance::of(b.ironwood_balance());
+                let new_ironwood = PoolBalance::of(b.switched_ironwood_balance());
                 let snapshot = db.transparent_ledger_snapshot(
                     *target_id,
                     crate::wallet::confirmations_policy(),
@@ -464,12 +484,25 @@ fn read_wallet_balances_with_pending(
                         status.stop = Some(reason);
                     }
                 }
-                let balance = WalletBalance::from_pools(
+                let mut balance = WalletBalance::from_pools(
                     WalletBalanceAvailability::Available,
                     status,
                     transparent,
-                    shielded,
+                    [sapling, orchard, old_ironwood.plus(new_ironwood)],
                 );
+                if network.is_nu_active(NetworkUpgrade::Nu9, (tip_height + 1).into()) {
+                    let switched = ext.query_row(
+                        super::key_switch::HAS_SWITCHED,
+                        [target_id.expose_uuid()],
+                        |row| row.get(0),
+                    )?;
+                    balance.spendable = new_ironwood.spendable;
+                    balance.old_keys = Some(OldKeysBalance {
+                        spendable: old_ironwood.spendable,
+                        pending: old_ironwood.change + old_ironwood.pending,
+                        switched,
+                    });
+                }
                 let entries = if with_pending {
                     let exposure = db.pending_untrusted_exposure(
                         *target_id,
@@ -915,6 +948,9 @@ struct TxBase {
     /// Whether the account spent a Sapling note in it. Neither read below
     /// says, so [`mark_sapling_spends`] fills it in.
     spent_sapling_note: bool,
+    /// Whether it moved funds from the account's old keys to its new ones, which
+    /// [`mark_key_switches`] fills in.
+    is_key_switch: bool,
     spent_note_count: u32,
     /// The funding transaction of the ZIP 320 pair this transaction belongs
     /// to, when the pair is known only by its spend (see
@@ -1933,6 +1969,7 @@ fn read_transaction_detail(
         return Err("Transaction not found".to_string());
     };
     mark_sapling_spends(read_tx, account, std::slice::from_mut(&mut base))?;
+    mark_key_switches(read_tx, account, std::slice::from_mut(&mut base))?;
     let (display, attribution) = receipt(&mut base)?.unzip();
     let display = display.flatten();
     let mut outputs = read_outputs_for_tx(read_tx, &uuid_bytes, &txid)?;
@@ -2097,6 +2134,7 @@ fn read_history_base_by_txid(
                     created_time: row.get::<_, i64>(13)?.unsigned_abs(),
                     spent_orchard_note: row.get(14)?,
                     spent_sapling_note: false,
+                    is_key_switch: false,
                     spent_note_count: row.get(15)?,
                     funding_link: None,
                     history: HistoryCompleteness::unread(fee),
@@ -2125,6 +2163,7 @@ fn read_history_bases(
         .map_err(|e| format!("Failed to read history summaries: {e}"))?;
     link_funding_steps(conn, account, &mut bases)?;
     mark_sapling_spends(conn, account, &mut bases)?;
+    mark_key_switches(conn, account, &mut bases)?;
     unsettled_expiry::hold_unsettled_expiry(conn, db_path, network, &mut bases)?;
     Ok(bases)
 }
@@ -2150,6 +2189,41 @@ fn mark_sapling_spends(
         .map_err(|e| format!("Read Sapling spends for history: {e}"))?;
     for base in bases {
         base.spent_sapling_note = spenders.contains(&base.transaction_id);
+    }
+    Ok(())
+}
+
+/// Marks the transactions that spent notes at the account's old addresses and paid its
+/// new ones.
+fn mark_key_switches(
+    conn: &rusqlite::Connection,
+    account: AccountUuid,
+    bases: &mut [TxBase],
+) -> Result<(), String> {
+    let switches = conn
+        .prepare_cached(
+            "SELECT DISTINCT made.transaction_id
+             FROM ironwood_received_notes made
+             JOIN accounts acc ON acc.id = made.account_id
+             WHERE acc.uuid = ?1 AND made.switched_recipient IS NOT NULL AND (
+                 EXISTS (
+                     SELECT 1 FROM ironwood_received_note_spends spent
+                     JOIN ironwood_received_notes note ON note.id = spent.ironwood_received_note_id
+                     WHERE spent.transaction_id = made.transaction_id
+                         AND note.account_id = made.account_id AND note.switched_recipient IS NULL)
+                 OR EXISTS (
+                     SELECT 1 FROM orchard_received_note_spends spent
+                     JOIN orchard_received_notes note ON note.id = spent.orchard_received_note_id
+                     WHERE spent.transaction_id = made.transaction_id
+                         AND note.account_id = made.account_id))",
+        )
+        .and_then(|mut stmt| {
+            stmt.query_map([account.expose_uuid()], |row| row.get(0))?
+                .collect::<Result<HashSet<i64>, _>>()
+        })
+        .map_err(|e| format!("Read key switches for history: {e}"))?;
+    for base in bases {
+        base.is_key_switch = switches.contains(&base.transaction_id);
     }
     Ok(())
 }
@@ -2240,6 +2314,7 @@ impl From<TransactionSummary> for TxBase {
             created_time: summary.created_time.map(i64::unsigned_abs).unwrap_or(0),
             spent_orchard_note: summary.has_orchard_spend,
             spent_sapling_note: false,
+            is_key_switch: false,
             spent_note_count: summary.spent_note_count,
             funding_link: None,
             history: HistoryCompleteness::unread(summary.fee),
@@ -2432,6 +2507,7 @@ fn summarize_activity_outputs(
     // change, self-payments, mixed pools or an incomplete reconstructed debit.
     if let [output] = outputs {
         if !base.is_shielding
+            && !base.is_key_switch
             && base.spent_note_count >= 2
             && base.history.details_complete
             && !base.history.provisional
@@ -2474,7 +2550,8 @@ fn summarize_activity_outputs(
             continue;
         }
 
-        if from_own
+        // Nobody else can have made an output of a key switch.
+        if (from_own || (base.is_key_switch && output.from_account_uuid.is_none()))
             && to_own
             && base.migration_source_pool().is_some()
             && is_ironwood_output(output)
@@ -2822,7 +2899,12 @@ fn classify_history_tx(
     if summary.consolidation.amount > 0 {
         let batch = &summary.consolidation;
         let mut row = build_classified_tx(
-            base, "consolidation", batch.amount, batch.display_pool(), false, 1,
+            base,
+            "consolidation",
+            batch.amount,
+            batch.display_pool(),
+            false,
+            1,
         );
         row.info.activity_pool = Some(batch.activity_pool().to_string());
         row.outputs = batch.outputs.clone();
@@ -3076,10 +3158,12 @@ impl TxBase {
     }
 
     /// The pool the account's funds left if this turns out to be a move into
-    /// Ironwood.
+    /// Ironwood, or `old_keys` for a move within Ironwood to the account's new keys.
     fn migration_source_pool(&self) -> Option<&'static str> {
         if self.spent_orchard_note {
             Some("orchard")
+        } else if self.is_key_switch {
+            Some("old_keys")
         } else if self.spent_sapling_note {
             Some("sapling")
         } else {
@@ -3701,6 +3785,7 @@ mod tests {
             created_time: 0,
             spent_orchard_note: true,
             spent_sapling_note: false,
+            is_key_switch: false,
             spent_note_count: 1,
             funding_link: None,
             history: HistoryCompleteness {
@@ -4401,9 +4486,20 @@ mod tests {
              );
              CREATE TABLE orchard_received_notes (
                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 account_id INTEGER,
                  transaction_id INTEGER NOT NULL,
                  action_index INTEGER NOT NULL,
                  note_version INTEGER NOT NULL
+             );
+             CREATE TABLE ironwood_received_notes (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 account_id INTEGER NOT NULL,
+                 transaction_id INTEGER NOT NULL,
+                 switched_recipient BLOB
+             );
+             CREATE TABLE ironwood_received_note_spends (
+                 ironwood_received_note_id INTEGER NOT NULL,
+                 transaction_id INTEGER NOT NULL
              );
              CREATE TABLE orchard_received_note_spends (
                  orchard_received_note_id INTEGER NOT NULL,
@@ -5352,6 +5448,7 @@ mod tests {
                         created_time: row.get::<_, i64>(13)?.unsigned_abs(),
                         spent_orchard_note: row.get(14)?,
                         spent_sapling_note: false,
+                        is_key_switch: false,
                         spent_note_count: row.get(15)?,
                         funding_link: None,
                         history: HistoryCompleteness::unread(fee),
