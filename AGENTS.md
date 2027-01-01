@@ -1026,9 +1026,21 @@ sign, and the serializer refuses the rest.
 Keep desktop and mobile consistent when cancelling signing, not merely closing the QR scanner:
 
 - Send / Gift Card: preserve inputs, return to Review, and refresh balance and fees before retry.
-- Swap / Pay: return to the composer without preserving inputs; obtain a new quote on the next Review.
+- Swap / Pay: return to the deposit page, which can sign the same order again until its deadline. An unsigned order is only in memory: leaving the page drops it, and the next Review obtains a new quote.
 - Vote: preserve saved partial signatures and resume unsigned bundles.
 - For transaction proposals, finish input-lock release and balance refresh before allowing retry.
+
+A hardware swap or Pay order is saved with its deposit's txid once the device
+signed, right before the deposit is sent (`saveHardwareDepositBeforeSending`;
+for Ledger, before its outbox row, since recovery sends every row and needs the
+saved order). A failed save or a passed deadline sends nothing. Back, the
+button and outside navigation stay locked until the result. Remove the saved
+order only when the deposit provably never left; otherwise keep it as
+`broadcast_unknown` with its inputs locked. Never offer to sign a saved order,
+even one without a txid: its deposit may be on the network.
+
+While a swap or payment starts, its review locks Cancel, Back, Pay's steps and
+outside navigation. `startIntent` sends nothing once its review was cleared.
 
 Send proposal reservations are process-scoped until a signed outbox checkpoint
 or the first broadcast attempt. Wallet-owned PCZTs carry the reservation owner;

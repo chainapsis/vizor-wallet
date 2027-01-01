@@ -28,7 +28,7 @@ void main() {
       surface: SwapKeystoneSigningOverlay(
         intent: _hardwareIntent,
         onCancel: () {},
-        onDepositBroadcast: (_) async {},
+        onSigned: (_) {},
       ),
       drainExceptions: true,
     );

@@ -232,15 +232,12 @@ class _DividerLine extends StatelessWidget {
   }
 }
 
-/// Bottom-pinned actions for the active, submitting, blocked, expired, and
-/// inactive Pay review states. The inactive variant mirrors
-/// [MobileSwapReviewActions]: a lone return button after Keystone signing
-/// left this review without a live quote.
+/// Bottom-pinned actions for the active, submitting, blocked and expired Pay
+/// review states.
 class MobilePayReviewActions extends StatelessWidget {
   const MobilePayReviewActions({
     required this.expired,
     required this.starting,
-    this.inactive = false,
     required this.startBlockedReason,
     this.waitLabel,
     required this.onConfirm,
@@ -251,7 +248,6 @@ class MobilePayReviewActions extends StatelessWidget {
 
   final bool expired;
   final bool starting;
-  final bool inactive;
   final String? startBlockedReason;
   final String? waitLabel;
   final VoidCallback onConfirm;
@@ -261,25 +257,19 @@ class MobilePayReviewActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final blocked = (startBlockedReason != null || waitLabel != null);
-    final primaryLabel = inactive
-        ? context.l10n.payReviewReturnToPay
-        : expired
+    final primaryLabel = expired
         ? context.l10n.payReviewRefreshQuote
         : blocked
         ? waitLabel ?? context.l10n.commonNotEnoughZec
         : starting
         ? context.l10n.commonPayingButton
         : context.l10n.payReviewConfirmPay;
-    final primaryAction = inactive
-        ? onCancel
-        : expired
+    final primaryAction = expired
         ? onRefreshQuote
         : blocked || starting
         ? null
         : onConfirm;
-    final primaryKey = inactive
-        ? const ValueKey('mobile_pay_review_return_to_pay_button')
-        : expired
+    final primaryKey = expired
         ? const ValueKey('mobile_pay_review_refresh_quote_button')
         : const ValueKey('mobile_pay_review_confirm_button');
 
@@ -292,7 +282,7 @@ class MobilePayReviewActions extends StatelessWidget {
           expand: true,
           constrainContent: true,
           onPressed: primaryAction,
-          leading: inactive || blocked || starting
+          leading: blocked || starting
               ? null
               : AppIcon(
                   expired ? AppIcons.renew : AppIcons.paid,
@@ -300,17 +290,15 @@ class MobilePayReviewActions extends StatelessWidget {
                 ),
           child: Text(primaryLabel),
         ),
-        if (!inactive) ...[
-          const SizedBox(height: AppSpacing.s),
-          AppButton(
-            key: const ValueKey('mobile_pay_review_cancel_button'),
-            variant: AppButtonVariant.ghost,
-            expand: true,
-            constrainContent: true,
-            onPressed: starting ? null : onCancel,
-            child: Text(context.l10n.commonCancel),
-          ),
-        ],
+        const SizedBox(height: AppSpacing.s),
+        AppButton(
+          key: const ValueKey('mobile_pay_review_cancel_button'),
+          variant: AppButtonVariant.ghost,
+          expand: true,
+          constrainContent: true,
+          onPressed: starting ? null : onCancel,
+          child: Text(context.l10n.commonCancel),
+        ),
       ],
     );
   }

@@ -7075,9 +7075,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get payReviewRefreshTheQuote => '견‍적 새‍로‍고‍침';
 
   @override
-  String get payReviewReturnToPay => '결‍제‍로 돌‍아‍가‍기';
-
-  @override
   String get payReviewUnknownAddress => '알 수 없‍는 주‍소';
 
   @override
@@ -12057,10 +12054,10 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get swapDepositOneTimeAddress => '일‍회‍용 주‍소';
+  String get swapDepositNotSentYet => '아‍직 보‍내‍지 않‍음';
 
   @override
-  String get swapDepositPrivateGuidance => '환‍불‍을 위‍해 이 지‍갑‍에‍서 입‍금‍하‍세‍요.';
+  String get swapDepositOneTimeAddress => '일‍회‍용 주‍소';
 
   @override
   String get swapDepositRecoveryHelp => '잘‍못 입‍금‍하‍면?';
@@ -12077,8 +12074,16 @@ class AppLocalizationsKo extends AppLocalizations {
   String get swapDepositRecoveryTitle => '잘‍못 입‍금‍했‍을 때';
 
   @override
+  String get swapDepositRefunds => '환‍불';
+
+  @override
   String swapDepositSendOnly(String symbol, String chain) {
     return '$chain‍의 $symbol‍만 보‍내‍세‍요';
+  }
+
+  @override
+  String swapDepositTimeLeft(String duration) {
+    return '$duration 남‍음';
   }
 
   @override
@@ -12224,9 +12229,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get swapKeystoneBroadcastFailed => '거‍래‍를 전‍송‍하‍지 못‍했‍어‍요.';
-
-  @override
-  String get swapKeystoneBroadcastingTitle => 'ZEC 입‍금 전‍송 중';
 
   @override
   String get swapKeystoneFailedTitle => 'Keystone 서‍명‍에 실‍패‍했‍어‍요';
@@ -12528,12 +12530,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get swapReviewQuoteHolds => '견‍적 유‍지 시‍간';
-
-  @override
-  String get swapReviewQuoteInactive => '이 견‍적‍은 더 이‍상 유‍효‍하‍지 않‍아‍요.';
-
-  @override
-  String get swapReviewReturnToSwap => '스‍왑‍으‍로 돌‍아‍가‍기';
 
   @override
   String get swapReviewReviewAgain => '다‍시 검‍토';

@@ -1431,8 +1431,20 @@ class _FakeSwapHardwareSigningService implements SwapHardwareSigningService {
   _FakeSwapHardwareSigningService({
     this.broadcastStatus = 'broadcasted',
     this.broadcastMessage,
+    this.broadcastError,
     this.proofCompleter,
+    this.broadcastCompleter,
+    this.onBroadcast,
   });
+
+  /// Thrown instead of a broadcast result.
+  final Object? broadcastError;
+
+  /// Holds the send open until completed.
+  final Completer<void>? broadcastCompleter;
+
+  /// Runs as the deposit is handed over to be sent.
+  final VoidCallback? onBroadcast;
 
   final String broadcastStatus;
   final String? broadcastMessage;
@@ -1486,6 +1498,10 @@ class _FakeSwapHardwareSigningService implements SwapHardwareSigningService {
   }
 
   @override
+  String depositTxid(List<int> pcztWithProofsBytes) =>
+      'hardware-broadcast-txid';
+
+  @override
   Future<void> discardPcztDraft({required SwapHardwarePcztDraft draft}) async {
     discardedDrafts.add(draft.proposalId);
   }
@@ -1512,6 +1528,10 @@ class _FakeSwapHardwareSigningService implements SwapHardwareSigningService {
         signatures: pcztWithSignaturesBytes,
       ),
     );
+    onBroadcast?.call();
+    await broadcastCompleter?.future;
+    final error = broadcastError;
+    if (error != null) throw error;
     return rust_sync.ExtractAndBroadcastPcztResult(
       notices: const [],
       txid: 'hardware-broadcast-txid',
@@ -1535,6 +1555,10 @@ class _LedgerOperationCheckpoint {
 
 class _FakeLedgerSignedOperationService
     implements LedgerSignedOperationService {
+  _FakeLedgerSignedOperationService({this.onCheckpoint});
+
+  /// Runs before the signed deposit is written to the outbox.
+  final VoidCallback? onCheckpoint;
   final checkpoints = <_LedgerOperationCheckpoint>[];
   final broadcasts = <String>[];
   final acknowledged = <String>[];
@@ -1548,6 +1572,7 @@ class _FakeLedgerSignedOperationService
     required List<int> pcztWithSignaturesBytes,
     String? externalRef,
   }) async {
+    onCheckpoint?.call();
     checkpoints.add(
       _LedgerOperationCheckpoint(
         operationId: operationId,

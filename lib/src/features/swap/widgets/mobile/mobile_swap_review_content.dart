@@ -39,7 +39,6 @@ class MobileSwapReviewContent extends StatelessWidget {
     required this.amountWarning,
     required this.startError,
     this.startBlockedReason,
-    this.inactiveMessage,
     this.payFiatTextOverride,
     this.receiveFiatTextOverride,
     this.flowConnector,
@@ -56,7 +55,6 @@ class MobileSwapReviewContent extends StatelessWidget {
   final String? amountWarning;
   final String? startError;
   final String? startBlockedReason;
-  final String? inactiveMessage;
   final String? payFiatTextOverride;
   final String? receiveFiatTextOverride;
 
@@ -143,13 +141,6 @@ class MobileSwapReviewContent extends StatelessWidget {
         if (startBlockedReason != null) ...[
           const SizedBox(height: AppSpacing.s),
           _MobileReviewNotice(message: startBlockedReason!),
-        ],
-        if (inactiveMessage != null) ...[
-          const SizedBox(height: AppSpacing.s),
-          _MobileReviewNotice(
-            key: const ValueKey('mobile_swap_review_inactive_notice'),
-            message: inactiveMessage!,
-          ),
         ],
       ],
     );
@@ -319,7 +310,6 @@ class MobileSwapReviewActions extends StatelessWidget {
   const MobileSwapReviewActions({
     required this.expired,
     required this.starting,
-    this.inactive = false,
     this.startBlockedReason,
     this.waitLabel,
     required this.sendsZec,
@@ -331,7 +321,6 @@ class MobileSwapReviewActions extends StatelessWidget {
 
   final bool expired;
   final bool starting;
-  final bool inactive;
   final String? startBlockedReason;
   final String? waitLabel;
   final bool sendsZec;
@@ -345,9 +334,7 @@ class MobileSwapReviewActions extends StatelessWidget {
     final startingLabel = sendsZec
         ? context.l10n.swapReviewStartingSending
         : context.l10n.swapReviewStartingLockingQuote;
-    final primaryLabel = inactive
-        ? context.l10n.swapReviewReturnToSwap
-        : expired
+    final primaryLabel = expired
         ? context.l10n.swapReviewReviewAgain
         : (startBlockedReason != null || waitLabel != null)
         ? waitLabel ?? context.l10n.commonNotEnoughZec
@@ -359,15 +346,11 @@ class MobileSwapReviewActions extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AppButton(
-          key: inactive
-              ? const ValueKey('swap_review_return_to_swap_button')
-              : expired
+          key: expired
               ? const ValueKey('swap_review_again_button')
               : const ValueKey('swap_start_button'),
           expand: true,
-          onPressed: inactive
-              ? onCancelReview
-              : (startBlockedReason != null || waitLabel != null)
+          onPressed: (startBlockedReason != null || waitLabel != null)
               ? null
               : expired
               ? onReviewAgain
@@ -375,36 +358,33 @@ class MobileSwapReviewActions extends StatelessWidget {
               ? null
               : onStartIntent,
           leading:
-              inactive ||
-                  expired ||
+              expired ||
                   starting ||
                   (startBlockedReason != null || waitLabel != null)
               ? null
               : const AppIcon(AppIcons.swapArrows, size: 20),
           child: Text(primaryLabel),
         ),
-        if (!inactive) ...[
-          const SizedBox(height: AppSpacing.s),
-          Semantics(
-            button: true,
-            child: GestureDetector(
-              key: const ValueKey('swap_review_cancel_button'),
-              behavior: HitTestBehavior.opaque,
-              onTap: starting ? null : onCancelReview,
-              child: SizedBox(
-                height: AppButtonSizing.largeHeight,
-                child: Center(
-                  child: Text(
-                    context.l10n.commonCancel,
-                    style: AppTypography.labelLarge.copyWith(
-                      color: colors.button.ghost.label,
-                    ),
+        const SizedBox(height: AppSpacing.s),
+        Semantics(
+          button: true,
+          child: GestureDetector(
+            key: const ValueKey('swap_review_cancel_button'),
+            behavior: HitTestBehavior.opaque,
+            onTap: starting ? null : onCancelReview,
+            child: SizedBox(
+              height: AppButtonSizing.largeHeight,
+              child: Center(
+                child: Text(
+                  context.l10n.commonCancel,
+                  style: AppTypography.labelLarge.copyWith(
+                    color: colors.button.ghost.label,
                   ),
                 ),
               ),
             ),
           ),
-        ],
+        ),
       ],
     );
   }

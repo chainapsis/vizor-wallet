@@ -7173,9 +7173,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get payReviewRefreshTheQuote => 'Refresh the quote';
 
   @override
-  String get payReviewReturnToPay => 'Return to pay';
-
-  @override
   String get payReviewUnknownAddress => 'Unknown address';
 
   @override
@@ -12388,11 +12385,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get swapDepositOneTimeAddress => 'One-time address';
+  String get swapDepositNotSentYet => 'Not sent yet';
 
   @override
-  String get swapDepositPrivateGuidance =>
-      'Use this wallet to receive refunds.';
+  String get swapDepositOneTimeAddress => 'One-time address';
 
   @override
   String get swapDepositRecoveryHelp => 'What if I deposit incorrectly?';
@@ -12409,8 +12405,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get swapDepositRecoveryTitle => 'Incorrect deposits';
 
   @override
+  String get swapDepositRefunds => 'Refunds';
+
+  @override
   String swapDepositSendOnly(String symbol, String chain) {
     return 'Send only $symbol on $chain';
+  }
+
+  @override
+  String swapDepositTimeLeft(String duration) {
+    return '$duration left';
   }
 
   @override
@@ -12557,9 +12561,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get swapKeystoneBroadcastFailed =>
       'Transaction could not be broadcast.';
-
-  @override
-  String get swapKeystoneBroadcastingTitle => 'Broadcasting ZEC deposit';
 
   @override
   String get swapKeystoneFailedTitle => 'Keystone signing failed';
@@ -12866,12 +12867,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get swapReviewQuoteHolds => 'Quote holds';
-
-  @override
-  String get swapReviewQuoteInactive => 'This quote is no longer active.';
-
-  @override
-  String get swapReviewReturnToSwap => 'Return to swap';
 
   @override
   String get swapReviewReviewAgain => 'Review again';

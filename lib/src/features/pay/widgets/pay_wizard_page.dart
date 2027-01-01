@@ -35,7 +35,9 @@ class PayWizardPage extends StatelessWidget {
   final String title;
   final int currentIndex;
   final String backLabel;
-  final FutureOr<void> Function() onBack;
+
+  /// Null leaves the back link out, while a payment starts.
+  final FutureOr<void> Function()? onBack;
   final Widget child;
   final Widget? headingTrailing;
   final Widget? actions;
@@ -45,6 +47,7 @@ class PayWizardPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final actions = this.actions;
+    final onBack = this.onBack;
     return AppPaneFloatingBar(
       visible: actions != null,
       overlayWidth: contentWidth,
@@ -60,12 +63,14 @@ class PayWizardPage extends StatelessWidget {
       builder: (context, bottomReserve) => AppPaneScrollScaffold(
         controller: scrollController,
         toolbar: AppPaneToolbar(
-          leading: AppBackLink(
-            key: const ValueKey('pay_wizard_back_link'),
-            label: backLabel,
-            minWidth: 60,
-            onTap: onBack,
-          ),
+          leading: onBack == null
+              ? const SizedBox.shrink()
+              : AppBackLink(
+                  key: const ValueKey('pay_wizard_back_link'),
+                  label: backLabel,
+                  minWidth: 60,
+                  onTap: onBack,
+                ),
         ),
         padding: EdgeInsets.only(top: AppSpacing.sm, bottom: bottomReserve),
         child: Align(

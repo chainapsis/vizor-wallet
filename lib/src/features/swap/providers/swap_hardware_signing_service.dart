@@ -9,8 +9,12 @@ import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../keystone/services/keystone_batch_signing.dart';
+import '../../home/services/transparent_shielding_service.dart'
+    show isHardwareBroadcastRetryable;
+import '../../send/services/sapling_params.dart';
 import '../../send/services/send_flow.dart';
 import '../models/swap_models.dart';
+import 'swap_deposit_resend.dart';
 import 'swap_deposit_sender.dart' show proposeZecDeposit;
 
 final swapHardwareSigningServiceProvider = Provider<SwapHardwareSigningService>(
@@ -39,6 +43,9 @@ abstract interface class SwapHardwareSigningService {
   });
 
   Future<void> discardPcztDraft({required SwapHardwarePcztDraft draft});
+
+  /// The transaction id of a deposit, known before it is sent.
+  String depositTxid(List<int> pcztWithProofsBytes);
 
   /// Settles the proposal lock after a separately checkpointed Ledger
   /// broadcast. A null or uncertain status keeps the lock until height expiry
@@ -76,6 +83,22 @@ class SwapHardwarePcztDraft {
   final BigInt feeZatoshi;
   final BigInt proposalId;
   final String sendFlowId;
+}
+
+/// A deposit Keystone signed, handed from its signing surface to the deposit
+/// page, which sends it. The page owns [draft]'s proposal from then on.
+class SwapSignedKeystoneDeposit {
+  const SwapSignedKeystoneDeposit({
+    required this.draft,
+    required this.pcztWithProofs,
+    required this.signatures,
+    this.saplingParams,
+  });
+
+  final SwapHardwarePcztDraft draft;
+  final List<int> pcztWithProofs;
+  final List<int> signatures;
+  final SaplingParamsStatus? saplingParams;
 }
 
 class RustSwapHardwareSigningService implements SwapHardwareSigningService {
@@ -159,6 +182,10 @@ class RustSwapHardwareSigningService implements SwapHardwareSigningService {
     }
   }
 
+  @override
+  String depositTxid(List<int> pcztWithProofsBytes) =>
+      rust_sync.getPcztTxid(pcztBytes: pcztWithProofsBytes);
+
   Future<void> _retainPcztDraftLockUntilExpiry({
     required SwapHardwarePcztDraft draft,
   }) async {
@@ -206,8 +233,10 @@ class RustSwapHardwareSigningService implements SwapHardwareSigningService {
     final endpoint = await _ref
         .read(rpcEndpointFailoverProvider.notifier)
         .ensureReady();
-    final stored = await rust_sync
-        .storeAndBroadcastPcztsWithKeystoneSignaturesForProposal(
+    final rust_sync.StoreAndBroadcastPcztsResult stored;
+    try {
+      stored = await resendHardwareDepositWhileRetryable(
+        () => rust_sync.storeAndBroadcastPcztsWithKeystoneSignaturesForProposal(
           dbPath: dbPath,
           lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
           network: endpoint.networkName,
@@ -217,7 +246,20 @@ class RustSwapHardwareSigningService implements SwapHardwareSigningService {
           signatureBlobs: [Uint8List.fromList(pcztWithSignaturesBytes)],
           spendParamsPath: spendParamsPath,
           outputParamsPath: outputParamsPath,
-        );
+        ),
+      );
+    } catch (error) {
+      // Rust kept the proposal, and the deposit counts as one that may have
+      // been sent: its inputs stay locked until it expires.
+      if (isHardwareBroadcastRetryable(error)) {
+        try {
+          await _retainPcztDraftLockUntilExpiry(draft: draft);
+        } catch (_) {
+          // Logged. The send's own error says what became of the deposit.
+        }
+      }
+      rethrow;
+    }
     final result = rust_sync.ExtractAndBroadcastPcztResult(
       txid: stored.txids
           .split(',')

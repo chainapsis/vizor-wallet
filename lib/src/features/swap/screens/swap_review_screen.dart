@@ -12,6 +12,7 @@ import '../../../core/layout/app_desktop_shell.dart';
 import '../../../core/layout/app_layout.dart';
 import '../../../core/layout/app_main_sidebar.dart';
 import '../../../core/layout/app_pane_scroll_scaffold.dart';
+import '../../../core/navigation/external_action_guard_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_copy_feedback.dart';
 import '../../../core/widgets/app_back_link.dart';
@@ -84,35 +85,42 @@ class _SwapReviewScreenState extends ConsumerState<SwapReviewScreen> {
   }
 
   void _startIntent() {
+    // No sidebar or link may leave a start under way, as on mobile.
+    final lease = ref.read(externalActionGuardProvider.notifier).tryProtect();
+    if (lease == null) return;
     unawaited(() async {
-      if (!_startingIntent) {
-        setState(() => _startingIntent = true);
-      }
-      final result = await ref.read(swapStateProvider.notifier).startIntent();
-      if (!mounted) return;
-      if (result == null) {
-        setState(() => _startingIntent = false);
-        return;
-      }
-      final returnTarget = widget.payMode
-          ? SwapActivityReturnTarget.pay
-          : SwapActivityReturnTarget.swap;
-      switch (result) {
-        case SwapStartedActivity(:final intentId):
-          context.go(
-            swapActivityDetailUri(
-              intentId: intentId,
-              returnTarget: returnTarget,
-            ).toString(),
-          );
-        case SwapStartedHardwareSigning(:final intentId):
-          context.go(
-            swapActivityDetailUri(
-              intentId: intentId,
-              returnTarget: returnTarget,
-              autoSignZecDeposit: true,
-            ).toString(),
-          );
+      try {
+        if (!_startingIntent) {
+          setState(() => _startingIntent = true);
+        }
+        final result = await ref.read(swapStateProvider.notifier).startIntent();
+        if (!mounted) return;
+        if (result == null) {
+          setState(() => _startingIntent = false);
+          return;
+        }
+        final returnTarget = widget.payMode
+            ? SwapActivityReturnTarget.pay
+            : SwapActivityReturnTarget.swap;
+        switch (result) {
+          case SwapStartedActivity(:final intentId):
+            context.go(
+              swapActivityDetailUri(
+                intentId: intentId,
+                returnTarget: returnTarget,
+              ).toString(),
+            );
+          case SwapStartedHardwareSigning(:final intentId):
+            context.go(
+              swapActivityDetailUri(
+                intentId: intentId,
+                returnTarget: returnTarget,
+                autoSignZecDeposit: true,
+              ).toString(),
+            );
+        }
+      } finally {
+        lease.releaseAfterNavigation();
       }
     }());
   }
@@ -167,6 +175,7 @@ class _SwapReviewScreenState extends ConsumerState<SwapReviewScreen> {
                         : context.l10n.swapReviewInsufficientZecSwap
                   : null);
 
+    final starting = _startingIntent || swapState.startSubmitting;
     return AppDesktopShell(
       sidebar: const AppMainSidebar(),
       pane: AppDesktopPane(
@@ -176,13 +185,15 @@ class _SwapReviewScreenState extends ConsumerState<SwapReviewScreen> {
           children: [
             AppPaneScrollScaffold(
               toolbar: AppPaneToolbar(
-                leading: AppBackLink(
-                  label: widget.payMode
-                      ? context.l10n.swapReviewBackPay
-                      : context.l10n.swapPageTitle,
-                  minWidth: 60,
-                  onTap: _returnToSwap,
-                ),
+                leading: starting
+                    ? const SizedBox.shrink()
+                    : AppBackLink(
+                        label: widget.payMode
+                            ? context.l10n.swapReviewBackPay
+                            : context.l10n.swapPageTitle,
+                        minWidth: 60,
+                        onTap: _returnToSwap,
+                      ),
               ),
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.md,
@@ -228,7 +239,7 @@ class _SwapReviewScreenState extends ConsumerState<SwapReviewScreen> {
                     SwapReviewPageActions(
                       waitLabel: reviewWait,
                       expired: swapState.quoteExpired,
-                      starting: swapState.startSubmitting,
+                      starting: starting,
                       startBlockedReason: startBlockedReason,
                       sendsZec: quote.direction.sendsZec,
                       payMode: widget.payMode,

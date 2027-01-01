@@ -1564,6 +1564,7 @@ Future<void> _runLedgerSwapScenario(
   expect(hardwareSigningService.draftCount, 1);
   expect(hardwareSigningService.proofCount, 1);
   expect(hardwareSigningService.settleCount, 1);
+  expect(hardwareSigningService.savedTxid, swapProvider.lastSubmittedTxHash);
   expect(swapProvider.startedIntentCount, 1);
   expect(swapProvider.submittedDepositCount, 1);
   expect(swapProvider.lastSubmittedTxHash, isNotEmpty);
@@ -2079,6 +2080,13 @@ class _SpeculosSwapHardwareSigningService
   }) async {
     settleCount++;
   }
+
+  /// The txid the order was saved with, before the deposit was sent.
+  String? savedTxid;
+
+  @override
+  String depositTxid(List<int> pcztWithProofsBytes) =>
+      savedTxid = rust_sync.getPcztTxid(pcztBytes: pcztWithProofsBytes);
 
   @override
   Future<void> discardPcztDraft({required SwapHardwarePcztDraft draft}) async {}

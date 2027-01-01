@@ -5,11 +5,12 @@ import 'package:flutter/material.dart' show Colors, Dialog, showDialog;
 import 'package:flutter/widgets.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
 
-import '../../../core/formatting/sync_status_label.dart'
-    show withTabularFigures;
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_form_factor.dart';
 import '../../../core/layout/mobile/app_mobile_sheet.dart';
+import '../../../core/layout/mobile/mobile_bottom_safe_area.dart';
+import '../../../core/layout/mobile/mobile_sticky_bottom_action.dart';
+import '../../../core/layout/mobile/mobile_top_nav.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_copy_feedback.dart';
@@ -21,7 +22,7 @@ import '../domain/swap_contract.dart';
 import '../../../core/formatting/address_display.dart';
 import '../models/swap_deposit_qr_payload.dart';
 import '../models/swap_token_amount_formatting.dart';
-import 'swap_asset_icon.dart';
+import 'swap_deposit_countdown.dart';
 import 'swap_support_notice.dart';
 
 class SwapDepositTokensPageContent extends StatelessWidget {
@@ -67,7 +68,6 @@ class SwapDepositTokensPageContent extends StatelessWidget {
       now: now,
       memo: memo,
       mobile: mobile,
-      showNetworkGuidance: true,
       actionArea: _DepositConfirmActionArea(
         checking: checking,
         warning: checkWarning,
@@ -81,50 +81,94 @@ class SwapDepositTokensPageContent extends StatelessWidget {
   }
 }
 
+/// Where a hardware account deposits a swap's or payment's ZEC on desktop. The
+/// device signs here, so there is no address to pay from another wallet.
 class SwapHardwareZecDepositPageContent extends StatelessWidget {
   const SwapHardwareZecDepositPageContent({
-    required this.asset,
-    required this.amountText,
-    required this.depositAddress,
-    required this.expiresInLabel,
+    required this.card,
     required this.onDepositZec,
-    this.expiresAt,
-    this.now,
-    this.memo,
-    this.mobile = false,
+    this.sending = false,
     super.key,
   });
 
-  final SwapAsset asset;
-  final String amountText;
-  final String? depositAddress;
-  final String expiresInLabel;
-  final DateTime? expiresAt;
-  final DateTime Function()? now;
-  final String? memo;
-  final VoidCallback onDepositZec;
-  final bool mobile;
+  /// A [SwapZecDepositCard].
+  final Widget card;
+
+  /// Null leaves the button out: only an order still in memory is signed.
+  final VoidCallback? onDepositZec;
+
+  /// The signed deposit is being sent, so the button waits, disabled.
+  final bool sending;
 
   @override
   Widget build(BuildContext context) {
-    return _SwapDepositPageShell(
-      asset: asset,
-      amountText: amountText,
-      depositAddress: depositAddress,
-      expiresInLabel: expiresInLabel,
-      expiresAt: expiresAt,
-      now: now,
-      memo: memo,
-      mobile: mobile,
-      actionArea: _DepositConfirmActionArea(
-        checking: false,
-        warning: null,
-        buttonLabel: context.l10n.swapDepositZecButton,
-        onDeposited: onDepositZec,
-        mobile: mobile,
+    final onDepositZec = this.onDepositZec;
+    return SizedBox(
+      key: const ValueKey('swap_deposit_tokens_panel'),
+      width: 396,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _DepositPageTitle(),
+          card,
+          if (sending || onDepositZec != null)
+            _DepositConfirmActionArea(
+              checking: false,
+              warning: null,
+              buttonLabel: context.l10n.swapDepositZecButton,
+              onDeposited: sending ? null : onDepositZec,
+            ),
+        ],
       ),
     );
   }
+}
+
+/// The mobile ZEC deposit page's button, docked under the scrolling card where
+/// the review had its own.
+class MobileSwapZecDepositAction extends StatelessWidget {
+  const MobileSwapZecDepositAction({required this.onDepositZec, super.key});
+
+  /// Null while the signed deposit is being sent, which disables the button.
+  final VoidCallback? onDepositZec;
+
+  @override
+  Widget build(BuildContext context) => MobileBottomSafeArea(
+    bottomPadding: kMobileFooterGap,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(
+        kMobilePageMargin,
+        AppSpacing.s,
+        kMobilePageMargin,
+        kMobileFooterGap,
+      ),
+      child: AppButton(
+        key: const ValueKey('swap_deposit_confirm_button'),
+        onPressed: onDepositZec,
+        size: AppButtonSize.large,
+        expand: true,
+        constrainContent: true,
+        growWithContent: true,
+        child: Text(context.l10n.swapDepositZecButton),
+      ),
+    ),
+  );
+}
+
+/// The desktop deposit pages' title and the gap under it.
+class _DepositPageTitle extends StatelessWidget {
+  const _DepositPageTitle();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+    child: Text(
+      context.l10n.swapDepositTitle,
+      key: const ValueKey('swap_deposit_tokens_title'),
+      textAlign: TextAlign.center,
+      style: appSerifDisplayStyle(color: context.colors.text.accent),
+    ),
+  );
 }
 
 class _SwapDepositPageShell extends StatelessWidget {
@@ -138,158 +182,60 @@ class _SwapDepositPageShell extends StatelessWidget {
     this.now,
     this.memo,
     this.mobile = false,
-    this.showNetworkGuidance = false,
   });
 
   final SwapAsset asset;
   final String amountText;
-  final String? depositAddress;
+  final String depositAddress;
   final String expiresInLabel;
   final DateTime? expiresAt;
   final DateTime Function()? now;
   final String? memo;
   final Widget actionArea;
   final bool mobile;
-  final bool showNetworkGuidance;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    final address = depositAddress;
     const panelKey = ValueKey('swap_deposit_tokens_panel');
     final content = Column(
       key: mobile ? panelKey : null,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!mobile) ...[
-          Text(
-            context.l10n.swapDepositTitle,
-            key: const ValueKey('swap_deposit_tokens_title'),
-            textAlign: TextAlign.center,
-            style: appSerifDisplayStyle(color: colors.text.accent),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-        ],
-        if (address == null)
-          _privateDepositCard(context)
-        else ...[
-          KeyedSubtree(
-            key: const ValueKey('swap_activity_deposit_qr_panel'),
-            child: mobile
-                ? _MobileDepositQrCard(
-                    asset: asset,
-                    qrData: swapDepositQrPayload(address, memo),
-                    amountText: amountText,
-                    expiresInLabel: expiresInLabel,
-                    expiresAt: expiresAt,
-                    now: now,
-                  )
-                : _DepositQrCard(
-                    asset: asset,
-                    qrData: swapDepositQrPayload(address, memo),
-                    amountText: amountText,
-                    expiresInLabel: expiresInLabel,
-                    expiresAt: expiresAt,
-                    now: now,
-                  ),
-          ),
-          if (showNetworkGuidance)
-            _DepositNetworkGuidance(asset: asset)
-          else
-            const SizedBox(height: AppSpacing.lg),
-          _DepositDetailsList(
-            asset: asset,
-            amountText: amountText,
-            depositAddress: address,
-            memo: memo,
-            mobile: mobile,
-          ),
-        ],
+        if (!mobile) const _DepositPageTitle(),
+        KeyedSubtree(
+          key: const ValueKey('swap_activity_deposit_qr_panel'),
+          child: mobile
+              ? _MobileDepositQrCard(
+                  asset: asset,
+                  qrData: swapDepositQrPayload(depositAddress, memo),
+                  amountText: amountText,
+                  expiresInLabel: expiresInLabel,
+                  expiresAt: expiresAt,
+                  now: now,
+                )
+              : _DepositQrCard(
+                  asset: asset,
+                  qrData: swapDepositQrPayload(depositAddress, memo),
+                  amountText: amountText,
+                  expiresInLabel: expiresInLabel,
+                  expiresAt: expiresAt,
+                  now: now,
+                ),
+        ),
+        _DepositNetworkGuidance(asset: asset),
+        _DepositDetailsList(
+          asset: asset,
+          amountText: amountText,
+          depositAddress: depositAddress,
+          memo: memo,
+          mobile: mobile,
+        ),
         actionArea,
       ],
     );
     return mobile
         ? content
         : SizedBox(key: panelKey, width: 396, child: content);
-  }
-
-  Widget _privateDepositCard(BuildContext context) {
-    final card = _depositCardStyle(context, mobile: mobile);
-    return Center(
-      child: Container(
-        key: const ValueKey('swap_private_deposit_card'),
-        width: card.width,
-        decoration: card.decoration,
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.sm,
-          vertical: AppSpacing.base,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SwapAssetIcon(asset: asset, size: 48, showChainBadge: false),
-            const SizedBox(height: AppSpacing.sm),
-            if (mobile)
-              _mobileDepositAmount(card.foreground)
-            else
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  groupSwapAmountText(amountText),
-                  style: AppTypography.headlineLarge.copyWith(
-                    color: card.foreground,
-                  ),
-                ),
-              ),
-            const SizedBox(height: AppSpacing.s),
-            _DepositExpiryLine(
-              expiresInLabel: expiresInLabel,
-              expiresAt: expiresAt,
-              now: now,
-              onCardColor: card.foreground,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              context.l10n.swapDepositPrivateGuidance,
-              textAlign: TextAlign.center,
-              style: AppTypography.bodyMedium.copyWith(
-                color: card.foreground.withValues(alpha: 0.8),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _mobileDepositAmount(Color color) {
-    final style = withTabularFigures(AppTypography.displayLarge).copyWith(
-      color: color,
-      fontSize: 48,
-      height: 40 / 48,
-      fontWeight: FontWeight.w500,
-    );
-    final amount = _depositAmountCopyText(amountText, asset);
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Text.rich(
-        TextSpan(
-          text: groupSwapAmountText(amount),
-          children: [
-            TextSpan(
-              text: ' ${asset.symbol}',
-              style: style.copyWith(
-                color: color.withValues(alpha: 0.5),
-                fontSize: 38,
-                height: 40 / 38,
-              ),
-            ),
-          ],
-        ),
-        style: style,
-        maxLines: 1,
-      ),
-    );
   }
 }
 
@@ -567,7 +513,9 @@ class _DepositConfirmActionArea extends StatelessWidget {
   final bool checking;
   final String? warning;
   final String buttonLabel;
-  final VoidCallback onDeposited;
+
+  /// Null disables the button.
+  final VoidCallback? onDeposited;
   final bool mobile;
 
   @override
@@ -624,7 +572,7 @@ class _DepositConfirmActionArea extends StatelessWidget {
             variant: AppButtonVariant.primary,
             size: AppButtonSize.large,
             minWidth: _buttonWidth,
-            trailing: checking
+            trailing: checking || onDeposited == null
                 ? null
                 : const AppIcon(AppIcons.chevronForward, size: 20),
             child: _DepositConfirmButtonLabel(
@@ -881,7 +829,7 @@ class _DepositQrCard extends StatelessWidget {
   }
 }
 
-class _DepositExpiryLine extends StatefulWidget {
+class _DepositExpiryLine extends StatelessWidget {
   const _DepositExpiryLine({
     required this.expiresInLabel,
     required this.expiresAt,
@@ -897,96 +845,19 @@ class _DepositExpiryLine extends StatefulWidget {
   final bool centered;
 
   @override
-  State<_DepositExpiryLine> createState() => _DepositExpiryLineState();
-}
+  Widget build(BuildContext context) => SwapDepositCountdown(
+    expiresInLabel: expiresInLabel,
+    expiresAt: expiresAt,
+    now: now,
+    builder: (context, label, _) => _line(context, label),
+  );
 
-class _DepositExpiryLineState extends State<_DepositExpiryLine> {
-  static const _countdownThreshold = Duration(minutes: 15);
-
-  Timer? _timer;
-  Duration _remaining = Duration.zero;
-
-  @override
-  void initState() {
-    super.initState();
-    _remaining = _remainingToDeadline();
-    _scheduleTimer();
-  }
-
-  @override
-  void didUpdateWidget(covariant _DepositExpiryLine oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.expiresAt != widget.expiresAt ||
-        oldWidget.expiresInLabel != widget.expiresInLabel ||
-        oldWidget.now != widget.now) {
-      _remaining = _remainingToDeadline();
-      _scheduleTimer();
-    }
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  void _scheduleTimer() {
-    _timer?.cancel();
-    _timer = null;
-    final expiresAt = widget.expiresAt;
-    if (expiresAt == null) return;
-
-    final remaining = _remainingToDeadline();
-    if (remaining <= Duration.zero) return;
-    if (remaining < _countdownThreshold) {
-      _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
-      return;
-    }
-
-    final secondsToNextMinuteLabel = remaining.inSeconds.remainder(60) + 1;
-    final secondsUntilCountdown =
-        remaining.inSeconds - _countdownThreshold.inSeconds + 1;
-    final delaySeconds = secondsToNextMinuteLabel < secondsUntilCountdown
-        ? secondsToNextMinuteLabel
-        : secondsUntilCountdown;
-    _timer = Timer(Duration(seconds: delaySeconds), _tick);
-  }
-
-  void _tick([Timer? _]) {
-    if (!mounted) return;
-    setState(() {
-      _remaining = _remainingToDeadline();
-    });
-    _scheduleTimer();
-  }
-
-  Duration _remainingToDeadline() {
-    final expiresAt = widget.expiresAt;
-    if (expiresAt == null) return Duration.zero;
-    final now = widget.now?.call() ?? DateTime.now();
-    return expiresAt.difference(now);
-  }
-
-  String get _expiresInLabel {
-    final expiresAt = widget.expiresAt;
-    if (expiresAt == null) return widget.expiresInLabel;
-    if (_remaining <= Duration.zero) return '00:00';
-    if (_remaining < _countdownThreshold) {
-      return _formatCountdown(_remaining);
-    }
-    if (_remaining.inHours >= 1) {
-      return _formatDepositDurationLabel(context.l10n, _remaining);
-    }
-    return _formatMinuteLabel(context.l10n, _remaining.inMinutes);
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _line(BuildContext context, String label) {
     final colors = context.colors;
     final textStyle = AppTypography.labelLarge.copyWith(
-      color: widget.onCardColor ?? colors.text.homeCard,
+      color: onCardColor ?? colors.text.homeCard,
     );
-    if (widget.centered) {
+    if (centered) {
       return Row(
         key: const ValueKey('swap_deposit_expiry_label'),
         mainAxisSize: MainAxisSize.min,
@@ -1003,7 +874,7 @@ class _DepositExpiryLineState extends State<_DepositExpiryLine> {
               vertical: 2,
             ),
             child: Text(
-              _expiresInLabel,
+              label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: textStyle,
@@ -1032,7 +903,7 @@ class _DepositExpiryLineState extends State<_DepositExpiryLine> {
             vertical: 2,
           ),
           child: Text(
-            _expiresInLabel,
+            label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: textStyle,
@@ -1602,34 +1473,6 @@ class _DepositDetailValueText extends StatelessWidget {
       child: text,
     );
   }
-}
-
-String _formatCountdown(Duration remaining) {
-  final totalSeconds = remaining.inSeconds <= 0 ? 0 : remaining.inSeconds;
-  final minutes = (totalSeconds ~/ 60).toString().padLeft(2, '0');
-  final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
-  return '$minutes:$seconds';
-}
-
-String _formatDepositDurationLabel(AppLocalizations l10n, Duration remaining) {
-  if (remaining <= Duration.zero) return '00:00';
-  if (remaining.inHours >= 1) {
-    final hours = (remaining.inSeconds / Duration.secondsPerHour).ceil();
-    return _formatHourLabel(l10n, hours);
-  }
-  return _formatMinuteLabel(l10n, remaining.inMinutes);
-}
-
-String _formatHourLabel(AppLocalizations l10n, int hours) {
-  return hours == 1
-      ? l10n.commonDurationOneHour
-      : l10n.swapDepositHoursMany(hours);
-}
-
-String _formatMinuteLabel(AppLocalizations l10n, int minutes) {
-  return minutes == 1
-      ? l10n.commonDurationOneMinute
-      : l10n.swapDepositMinutesMany(minutes);
 }
 
 String _depositAmountCopyText(String amountText, SwapAsset asset) {

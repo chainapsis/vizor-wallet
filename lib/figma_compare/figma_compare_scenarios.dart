@@ -73,6 +73,7 @@ import 'slippage_ux_capture.dart';
 import 'swap_asset_icons_capture.dart';
 import 'swap_activity_capture.dart';
 import 'swap_unused_zec_capture.dart';
+import 'swap_zec_deposit_capture.dart';
 
 typedef FigmaCompareScenarioBuilder = Widget Function(BuildContext context);
 
@@ -664,6 +665,34 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     builder: buildSwapDepositRecoveryCapture,
     mobile: true,
     outsideScaffold: true,
+    allowPointer: true,
+  ),
+  FigmaCompareScenario(
+    id: 'swap-zec-deposit',
+    description: 'Hardware ZEC deposit, before signing',
+    builder: buildSwapZecDepositCapture,
+    mobile: true,
+    allowPointer: true,
+  ),
+  FigmaCompareScenario(
+    id: 'swap-zec-deposit-one-time-refund',
+    description: 'Hardware ZEC deposit with a one-time refund address',
+    builder: buildSwapZecDepositOneTimeRefundCapture,
+    mobile: true,
+    allowPointer: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pay-zec-deposit',
+    description: 'Hardware ZEC deposit of a payment',
+    builder: buildPayZecDepositCapture,
+    mobile: true,
+    allowPointer: true,
+  ),
+  FigmaCompareScenario(
+    id: 'swap-zec-deposit-sending',
+    description: 'Hardware ZEC deposit while it is being sent',
+    builder: buildSwapZecDepositSendingCapture,
+    mobile: true,
     allowPointer: true,
   ),
   FigmaCompareScenario(

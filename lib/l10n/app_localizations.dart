@@ -11828,12 +11828,6 @@ abstract class AppLocalizations {
   /// **'Refresh the quote'**
   String get payReviewRefreshTheQuote;
 
-  /// Button on the mobile Pay review step when the quote is no longer active.
-  ///
-  /// In en, this message translates to:
-  /// **'Return to pay'**
-  String get payReviewReturnToPay;
-
   /// Caption of the recipient row when the address is not a saved contact.
   ///
   /// In en, this message translates to:
@@ -20007,17 +20001,17 @@ abstract class AppLocalizations {
   /// **'{count}mins'**
   String swapDepositMinutesMany(int count);
 
+  /// State on the card of a hardware account's ZEC deposit page, before the device signs or after signing was cancelled. Shares its line with the time left.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sent yet'**
+  String get swapDepositNotSentYet;
+
   /// [security] Row label for the one-time deposit address; it must not be reused.
   ///
   /// In en, this message translates to:
   /// **'One-time address'**
   String get swapDepositOneTimeAddress;
-
-  /// [security] One short line under the private Swap or Pay deposit countdown. Tell the user to deposit from this wallet so it can find a refund.
-  ///
-  /// In en, this message translates to:
-  /// **'Use this wallet to receive refunds.'**
-  String get swapDepositPrivateGuidance;
 
   /// [security] Deposit screen button that opens the incorrect deposit help.
   ///
@@ -20043,11 +20037,23 @@ abstract class AppLocalizations {
   /// **'Incorrect deposits'**
   String get swapDepositRecoveryTitle;
 
+  /// Label on the same card, beside the one-time refund address label. Appears only when unused ZEC goes to a one-time address.
+  ///
+  /// In en, this message translates to:
+  /// **'Refunds'**
+  String get swapDepositRefunds;
+
   /// [security] Warning under the deposit address telling the user to send only this asset on this chain, otherwise funds may be lost; {symbol} is the ticker and {chain} the chain name.
   ///
   /// In en, this message translates to:
   /// **'Send only {symbol} on {chain}'**
   String swapDepositSendOnly(String symbol, String chain);
+
+  /// Time left to deposit, in a small pill on the same card. The duration is already localized (2hrs, 42mins or 08:12).
+  ///
+  /// In en, this message translates to:
+  /// **'{duration} left'**
+  String swapDepositTimeLeft(String duration);
 
   /// [security] Body on the desktop deposit screen after the deposit window ended; the deposit address must not be used any more. Contains a line break.
   ///
@@ -20061,7 +20067,7 @@ abstract class AppLocalizations {
   /// **'Your deposit wasn’t detected in time.\nIf it arrives late, NEAR may try to refund it to your refund address.'**
   String get swapDepositTimeoutClaimedBody;
 
-  /// Title of the desktop screen showing the one-time deposit address for a swap.
+  /// Title of the desktop deposit page for a swap or payment, and of the mobile page where a hardware account signs its ZEC deposit.
   ///
   /// In en, this message translates to:
   /// **'Deposit tokens'**
@@ -20270,12 +20276,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Transaction could not be broadcast.'**
   String get swapKeystoneBroadcastFailed;
-
-  /// [security] Title of the swap Keystone signing overlay while the signed ZEC deposit is being broadcast.
-  ///
-  /// In en, this message translates to:
-  /// **'Broadcasting ZEC deposit'**
-  String get swapKeystoneBroadcastingTitle;
 
   /// [security] Title of the mobile swap Keystone screen when signing failed.
   ///
@@ -20786,18 +20786,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Quote holds'**
   String get swapReviewQuoteHolds;
-
-  /// Warning on the mobile swap review screen when the quote has expired or been replaced.
-  ///
-  /// In en, this message translates to:
-  /// **'This quote is no longer active.'**
-  String get swapReviewQuoteInactive;
-
-  /// Primary button on the mobile swap review when the quote is no longer active.
-  ///
-  /// In en, this message translates to:
-  /// **'Return to swap'**
-  String get swapReviewReturnToSwap;
 
   /// Primary button on the swap review that fetches a new quote after the old one expired.
   ///

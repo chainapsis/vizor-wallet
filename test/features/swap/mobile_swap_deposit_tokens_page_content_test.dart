@@ -17,7 +17,6 @@ import 'package:zcash_wallet/src/features/swap/domain/swap_asset.dart';
 import 'package:zcash_wallet/src/features/swap/widgets/mobile/mobile_swap_timeout_content.dart';
 import 'package:zcash_wallet/src/features/swap/widgets/swap_deposit_tokens_page_content.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
-import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/l10n/locale_typography.dart';
 
 import '../../figma_compare/figma_compare_font_loader.dart';
@@ -53,103 +52,6 @@ Widget _harness(
 }
 
 void main() {
-  testWidgets(
-    'private ZEC deposit scales the full amount and ticker together',
-    (tester) async {
-      await loadFigmaCompareFonts();
-      await tester.pumpWidget(
-        _harness(
-          SwapHardwareZecDepositPageContent(
-            asset: SwapAsset.zec,
-            amountText: '12345.12345678 ZEC',
-            depositAddress: null,
-            expiresInLabel: '2hrs',
-            mobile: true,
-            onDepositZec: () {},
-          ),
-          width: 288,
-          textScale: 1.5,
-        ),
-      );
-      final amount = find.text('12,345.12345678 ZEC');
-      final fitted = find.ancestor(
-        of: amount,
-        matching: find.byType(FittedBox),
-      );
-      expect(tester.widget<FittedBox>(fitted).fit, BoxFit.scaleDown);
-      final text = tester.widget<Text>(amount);
-      expect(text.style?.fontFamily, 'Young Serif');
-      expect(text.style?.fontSize, 48);
-      final span = text.textSpan! as TextSpan;
-      expect(span.children!.single.style?.fontSize, 38);
-      final paragraph = tester.renderObject<RenderParagraph>(amount);
-      expect(paragraph.didExceedMaxLines, isFalse);
-      expect(paragraph.size.width, greaterThan(288));
-      final bounds = tester.getRect(fitted);
-      final card = tester.getRect(
-        find.byKey(const ValueKey('swap_private_deposit_card')),
-      );
-      expect(bounds.left, card.left + AppSpacing.sm);
-      expect(bounds.right, card.right - AppSpacing.sm);
-      expect(tester.getTopLeft(amount).dx, closeTo(bounds.left, 0.01));
-      expect(tester.getTopRight(amount).dx, closeTo(bounds.right, 0.01));
-    },
-  );
-
-  for (final locale in appSupportedLocales()) {
-    testWidgets(
-      'private deposit card shows one line of guidance and a live timer ($locale)',
-      (tester) async {
-        await loadFigmaCompareFonts();
-        var now = DateTime.utc(2026);
-        await tester.pumpWidget(
-          _harness(
-            SwapHardwareZecDepositPageContent(
-              asset: SwapAsset.zec,
-              amountText: '1.5 ZEC',
-              depositAddress: null,
-              expiresInLabel: '',
-              expiresAt: now.add(const Duration(minutes: 5)),
-              now: () => now,
-              mobile: true,
-              onDepositZec: () {},
-            ),
-            locale: locale,
-            // A 320px phone with the activity page's two 20px margins.
-            width: 280,
-          ),
-        );
-        await tester.pumpAndSettle();
-        final card = find.byKey(const ValueKey('swap_private_deposit_card'));
-        final guidance = find.descendant(
-          of: card,
-          matching: find.text(
-            lookupAppLocalizations(locale).swapDepositPrivateGuidance,
-          ),
-        );
-        final paragraph = tester.renderObject<RenderParagraph>(guidance);
-        expect(paragraph.didExceedMaxLines, isFalse);
-        expect(
-          paragraph.size.height,
-          lessThan(2 * AppTypography.bodyMedium.fontSize!),
-        );
-        expect(tester.getSize(card).width, 280);
-        expect(find.byType(PrettyQrView), findsNothing);
-        expect(find.text('05:00'), findsOneWidget);
-        now = now.add(const Duration(seconds: 1));
-        await tester.pump(const Duration(seconds: 1));
-        expect(find.text('04:59'), findsOneWidget);
-        final button = find.byKey(
-          const ValueKey('swap_deposit_confirm_button'),
-        );
-        expect(
-          tester.getTopLeft(button).dy - tester.getBottomLeft(card).dy,
-          AppSpacing.lg,
-        );
-      },
-    );
-  }
-
   testWidgets('scaled deposit amount and deadline stay inside the QR card', (
     tester,
   ) async {

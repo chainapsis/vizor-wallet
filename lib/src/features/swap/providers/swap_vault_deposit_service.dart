@@ -8,13 +8,12 @@ import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../../rust/api/vault_send.dart';
-import '../../home/services/transparent_shielding_service.dart'
-    show isHardwareBroadcastRetryable;
 import '../../send/services/sapling_params.dart';
 import '../../send/services/send_flow.dart' show discardSendProposal;
 import '../../send/widgets/vault_sign_dialog.dart' show VaultPaymentOpener;
 import '../models/swap_hardware_broadcast_result.dart';
 import '../models/swap_intent.dart';
+import 'swap_deposit_resend.dart';
 import 'swap_hardware_signing_service.dart' show createSwapZecDeposit;
 
 final swapVaultDepositServiceProvider = Provider<SwapVaultDepositService>(
@@ -35,79 +34,6 @@ class SwapVaultDeposit {
   final String sendFlowId;
   final bool needsSaplingParams;
 }
-
-/// A signed Vault deposit whose broadcast Rust refused until private
-/// recovery catches up. Rust keeps its attempt open and its inputs reserved,
-/// so the next Sign for the intent sends these signatures again instead of
-/// asking Vault to sign again, as Keystone keeps its signature for Retry.
-class KeptVaultDeposit {
-  const KeptVaultDeposit({
-    required this.deposit,
-    required this.payment,
-    this.saplingParams,
-  });
-
-  final SwapVaultDeposit deposit;
-  final VaultPayment payment;
-  final SaplingParamsStatus? saplingParams;
-}
-
-/// Thrown by [SwapVaultDepositService.broadcast] when nothing was sent and
-/// the signed payment stays open for the same signatures to go again: the
-/// caller keeps it ([VaultDepositRetry]) instead of releasing the deposit.
-class VaultDepositKeptForRetry implements Exception {
-  const VaultDepositKeptForRetry(this.cause);
-
-  final Object cause;
-
-  @override
-  String toString() => 'Vault deposit kept for retry: $cause'; // l10n-ignore: internal retry diagnostic
-}
-
-/// Kept Vault deposits by swap intent id. Its state is the intents holding
-/// one, whose deposit page offers Sign while Rust holds the attempt open.
-class VaultDepositRetry extends Notifier<Set<String>> {
-  final Map<String, KeptVaultDeposit> _kept = {};
-
-  @override
-  Set<String> build() {
-    ref.onDispose(() {
-      for (final kept in _kept.values) {
-        _drop(kept);
-      }
-      _kept.clear();
-    });
-    return const {};
-  }
-
-  KeptVaultDeposit? take(String intentId) {
-    final kept = _kept.remove(intentId);
-    if (kept != null) _publish();
-    return kept;
-  }
-
-  void keep(String intentId, KeptVaultDeposit kept) {
-    final previous = _kept[intentId];
-    _kept[intentId] = kept;
-    _publish();
-    if (previous != null && !identical(previous.payment, kept.payment)) {
-      _drop(previous);
-    }
-  }
-
-  /// Cancelling never releases a checkpointed attempt's inputs: the attempt
-  /// still settles from the chain.
-  void _drop(KeptVaultDeposit kept) => unawaited(
-    kept.payment.cancel().catchError(
-      (Object error) => log('SwapVaultDeposit: kept owner not closed: $error'),
-    ),
-  );
-
-  void _publish() => state = Set.unmodifiable(_kept.keys);
-}
-
-final vaultDepositRetryProvider =
-    NotifierProvider<VaultDepositRetry, Set<String>>(VaultDepositRetry.new);
 
 /// Swap and Pay deposits for Vizor Vault accounts. Vault reviews the deposit
 /// as an ordinary payment to an external transparent address.
@@ -130,20 +56,21 @@ abstract interface class SwapVaultDepositService {
   /// treat the deposit as cancelled then.
   Future<bool> release(SwapVaultDeposit deposit, {VaultPayment? payment});
 
-  /// Broadcasts a signed deposit for swap intent [intentId]. Before the
-  /// first attempt Rust records it against the intent in the wallet
-  /// database and retains its inputs; from then on only [attempt] decides
-  /// whether the intent may sign again. A failure Rust marks retryable
-  /// keeps [payment] and throws [VaultDepositKeptForRetry]; so does a
-  /// [retrying] resend that fails before reaching Rust, whose attempt Rust
-  /// still holds. Any other failure cancels [payment], after Rust closed the
-  /// attempt of a deposit that never left.
+  /// The transaction id of the deposit [payment] signed, known before it is
+  /// sent.
+  Future<String> depositTxid(VaultPayment payment);
+
+  /// Broadcasts a signed deposit for swap intent [intentId]. Rust recorded it
+  /// against the intent, and retained its inputs, when Vault signed it; from
+  /// then on only [attempt] decides whether the intent may sign again. A
+  /// failure Rust still marks retryable after a few resends leaves the
+  /// attempt open. Any other failure means the deposit never left: Rust closed
+  /// its attempt, and [payment] is cancelled.
   Future<SwapHardwareBroadcastResult> broadcast({
     required SwapVaultDeposit deposit,
     required VaultPayment payment,
     required String intentId,
     SaplingParamsStatus? saplingParams,
-    bool retrying = false,
   });
 
   /// Rust's answer for [intentId]: closed (it may sign), pending, or a
@@ -214,46 +141,45 @@ class RustSwapVaultDepositService implements SwapVaultDepositService {
       );
 
   @override
+  Future<String> depositTxid(VaultPayment payment) async =>
+      (await payment.preparedTransactions()).single.txid;
+
+  @override
   Future<SwapHardwareBroadcastResult> broadcast({
     required SwapVaultDeposit deposit,
     required VaultPayment payment,
     required String intentId,
     SaplingParamsStatus? saplingParams,
-    bool retrying = false,
   }) async {
     if (deposit.needsSaplingParams && saplingParams?.complete != true) {
       await payment.cancel();
       throw StateError('Sapling parameters are missing');
     }
     final rust_sync.StoreAndBroadcastPcztsResult stored;
-    var reachedRust = false;
     try {
       // Inside the cleanup boundary: an endpoint that cannot be readied must
       // still release the signed owner and refresh the balance.
       final endpoint = await _ref
           .read(rpcEndpointFailoverProvider.notifier)
           .ensureReady();
-      reachedRust = true;
-      stored = await payment.broadcastDeposit(
-        intentId: intentId,
-        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-        spendParamsPath: deposit.needsSaplingParams
-            ? saplingParams!.spendPath
-            : null,
-        outputParamsPath: deposit.needsSaplingParams
-            ? saplingParams!.outputPath
-            : null,
+      stored = await resendHardwareDepositWhileRetryable(
+        () => payment.broadcastDeposit(
+          intentId: intentId,
+          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+          spendParamsPath: deposit.needsSaplingParams
+              ? saplingParams!.spendPath
+              : null,
+          outputParamsPath: deposit.needsSaplingParams
+              ? saplingParams!.outputPath
+              : null,
+        ),
       );
     } catch (error) {
       log(
         'SwapVaultDeposit: broadcast failed flow=${deposit.sendFlowId}: $error',
       );
-      // Rust kept the attempt, its inputs and this owner: the same
-      // signatures go again once the wallet catches up. A resend that never
-      // reached Rust left its open attempt as it was.
-      if (isHardwareBroadcastRetryable(error) || (retrying && !reachedRust)) {
-        throw VaultDepositKeptForRetry(error);
-      }
+      // Never releases an attempt Rust still holds open: that one settles
+      // from the chain.
       try {
         await payment.cancel();
       } catch (cancelError) {

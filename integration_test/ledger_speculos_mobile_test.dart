@@ -41,7 +41,6 @@ import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_ledger_send
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_status_screen.dart';
 import 'package:zcash_wallet/src/features/send/services/sapling_params.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
-import 'package:zcash_wallet/src/features/swap/models/swap_activity_navigation.dart';
 import 'package:zcash_wallet/src/features/swap/models/swap_deposit_broadcast_result.dart';
 import 'package:zcash_wallet/src/features/swap/models/swap_models.dart';
 import 'package:zcash_wallet/src/features/swap/providers/pay_deposit_transaction_provider.dart';
@@ -1092,9 +1091,43 @@ extension on _LedgerSwapScenario {
   LedgerSignedOperationKind get operationKind => isPay
       ? LedgerSignedOperationKind.payDeposit
       : LedgerSignedOperationKind.swapDeposit;
+}
 
-  SwapActivityReturnTarget get returnTarget =>
-      isPay ? SwapActivityReturnTarget.pay : SwapActivityReturnTarget.swap;
+/// Stands in for the deposit page: opens the signing screen, then waits for
+/// what it returns.
+class _LedgerSwapDepositHost extends StatefulWidget {
+  const _LedgerSwapDepositHost({
+    required this.intent,
+    required this.completionKey,
+  });
+
+  final SwapIntent intent;
+  final Key completionKey;
+
+  @override
+  State<_LedgerSwapDepositHost> createState() => _LedgerSwapDepositHostState();
+}
+
+class _LedgerSwapDepositHostState extends State<_LedgerSwapDepositHost> {
+  var _sent = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_sign()));
+  }
+
+  Future<void> _sign() async {
+    final result = await context.push<MobileSwapLedgerSignSuccess>(
+      '/swap/ledger-sign',
+      extra: MobileSwapLedgerSignArgs(intent: widget.intent),
+    );
+    if (mounted) setState(() => _sent = result != null);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      SizedBox(key: _sent ? widget.completionKey : null);
 }
 
 Future<void> _runMobileSwapScenario(
@@ -1123,30 +1156,26 @@ Future<void> _runMobileSwapScenario(
   );
   final persistenceStore = _MemorySwapPersistenceStore();
   final ble = _SpeculosLedgerMobileBleService(fixture.signingApiUrl);
+  final completionKey = ValueKey(
+    scenario.isPay
+        ? 'mobile_ledger_pay_complete'
+        : 'mobile_ledger_swap_complete',
+  );
   final router = GoRouter(
-    initialLocation: '/swap/ledger-sign',
     routes: [
       GoRoute(
-        path: '/swap/ledger-sign',
-        builder: (_, _) => MobileSwapLedgerSignScreen(
-          args: MobileSwapLedgerSignArgs.fromReview(
-            intent: intent,
-            returnTarget: scenario.returnTarget,
-          ),
+        path: '/',
+        builder: (_, _) => _LedgerSwapDepositHost(
+          intent: intent,
+          completionKey: completionKey,
         ),
       ),
       GoRoute(
-        path: '/activity/swap/:swapId',
-        builder: (_, _) =>
-            const SizedBox(key: ValueKey('mobile_ledger_swap_complete')),
+        path: '/swap/ledger-sign',
+        builder: (_, state) => MobileSwapLedgerSignScreen(
+          args: state.extra! as MobileSwapLedgerSignArgs,
+        ),
       ),
-      GoRoute(
-        path: '/pay/submitted/:swapId',
-        builder: (_, _) =>
-            const SizedBox(key: ValueKey('mobile_ledger_pay_complete')),
-      ),
-      GoRoute(path: '/swap', builder: (_, _) => const SizedBox()),
-      GoRoute(path: '/pay', builder: (_, _) => const SizedBox()),
     ],
   );
   addTearDown(router.dispose);
@@ -1213,11 +1242,6 @@ Future<void> _runMobileSwapScenario(
     description: 'mobile ${scenario.label} Ledger broadcast acknowledgement',
     timeout: const Duration(minutes: 2),
   );
-  final completionKey = ValueKey(
-    scenario.isPay
-        ? 'mobile_ledger_pay_complete'
-        : 'mobile_ledger_swap_complete',
-  );
   await _pumpUntil(
     tester,
     () => tester.any(find.byKey(completionKey)),
@@ -1238,6 +1262,7 @@ Future<void> _runMobileSwapScenario(
   expect(hardwareSigningService.draftCount, 1);
   expect(hardwareSigningService.proofCount, 1);
   expect(hardwareSigningService.settleCount, 1);
+  expect(hardwareSigningService.savedTxid, swapProvider.lastSubmittedTxHash);
   expect(find.byKey(completionKey), findsOneWidget);
   final record = persistenceStore.recordFor(
     accountUuid: fixture.accountUuid,
@@ -1829,6 +1854,13 @@ class _SpeculosSwapHardwareSigningService
   }) async {
     settleCount++;
   }
+
+  /// The txid the order was saved with, before the deposit was sent.
+  String? savedTxid;
+
+  @override
+  String depositTxid(List<int> pcztWithProofsBytes) =>
+      savedTxid = rust_sync.getPcztTxid(pcztBytes: pcztWithProofsBytes);
 
   @override
   Future<void> discardPcztDraft({required SwapHardwarePcztDraft draft}) async {}
