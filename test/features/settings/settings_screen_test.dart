@@ -431,10 +431,13 @@ void main() {
     expect(find.text('Recommended'), findsOneWidget);
     expect(find.textContaining('may miss payments'), findsOneWidget);
     expect(find.textContaining('Skips incoming memos'), findsOneWidget);
+    expect(find.text('Run both'), findsOneWidget);
+    expect(find.textContaining('Try to use one mode'), findsOneWidget);
     expect(find.textContaining('122 new blocks'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('pq_discovery_option_pir')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Switch to Full scan'), findsOneWidget);
+    expect(find.textContaining('Share your new PQ address'), findsOneWidget);
+    expect(find.textContaining('Full scan or Run both'), findsOneWidget);
     expect(find.textContaining('122 new blocks'), findsOneWidget);
     expect(inRow('Full scan'), findsOneWidget);
     await tester.tap(find.text('Save'));
@@ -445,12 +448,13 @@ void main() {
     await tester.ensureVisible(row);
     await tester.tap(row);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Switch to Full scan'), findsOneWidget);
+    expect(find.textContaining('Share your new PQ address'), findsOneWidget);
     await tester.tap(
       find.byKey(const ValueKey('pq_discovery_option_scanning')),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('Switch to Full scan'), findsNothing);
+    expect(find.textContaining('Share your new PQ address'), findsNothing);
+    expect(find.textContaining('Try to use one mode'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(inRow('Private lookup (PIR)'), findsOneWidget);

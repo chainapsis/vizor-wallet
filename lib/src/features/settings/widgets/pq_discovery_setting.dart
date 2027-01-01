@@ -89,6 +89,11 @@ class _Options extends StatelessWidget {
           spacing: mobile ? AppSpacing.s : AppSpacing.xs,
           children: PqDiscoveryMode.values.map(option).toList(),
         ),
+        const SizedBox(height: AppSpacing.sm),
+        _DiscoveryTip(
+          icon: AppIcons.warningCircle,
+          text: l10n.settingsPqDiscoveryWarning,
+        ),
         AnimatedSize(
           duration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
@@ -98,13 +103,13 @@ class _Options extends StatelessWidget {
           child: selected == PqDiscoveryMode.pir
               ? Column(
                   children: [
-                    const SizedBox(height: AppSpacing.sm),
-                    _PirTip(
-                      icon: AppIcons.warningCircle,
-                      text: l10n.settingsPqDiscoveryWarning,
+                    const SizedBox(height: AppSpacing.xs),
+                    _DiscoveryTip(
+                      icon: AppIcons.share,
+                      text: l10n.settingsPqDiscoveryShare,
                     ),
                     const SizedBox(height: AppSpacing.xs),
-                    _PirTip(
+                    _DiscoveryTip(
                       icon: AppIcons.time,
                       text: l10n.settingsPqDiscoveryRestore,
                     ),
@@ -140,8 +145,8 @@ class _RecommendedBadge extends StatelessWidget {
   }
 }
 
-class _PirTip extends StatelessWidget {
-  const _PirTip({required this.icon, required this.text});
+class _DiscoveryTip extends StatelessWidget {
+  const _DiscoveryTip({required this.icon, required this.text});
 
   final String icon;
   final String text;

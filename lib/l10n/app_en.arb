@@ -14545,13 +14545,13 @@
   "@settingsPqDiscoveryBehind": {
     "description": "Notice under the PQ Payment Discovery setting when PIR is chosen and its server answered but lacks the latest blocks."
   },
-  "settingsPqDiscoveryBoth": "Compare both",
+  "settingsPqDiscoveryBoth": "Run both",
   "@settingsPqDiscoveryBoth": {
     "description": "Settings option that compares private lookups with full scanning."
   },
-  "settingsPqDiscoveryBothCopy": "Compares PIR with a full scan. Your balance comes from the scan.",
+  "settingsPqDiscoveryBothCopy": "Runs full scan and PIR together. Helpful for legacy wallets who used both modes.",
   "@settingsPqDiscoveryBothCopy": {
-    "description": "Explains which result determines the balance in comparison mode."
+    "description": "Explains why someone who used both discovery modes might run them together."
   },
   "settingsPqDiscoveryCopy": "Choose how this wallet finds incoming PQ payments.",
   "@settingsPqDiscoveryCopy": {
@@ -14597,6 +14597,10 @@
   "@settingsPqDiscoveryScanningCopy": {
     "description": "Explains the coverage of a full scan."
   },
+  "settingsPqDiscoveryShare": "Share your new PQ address from Receive.",
+  "@settingsPqDiscoveryShare": {
+    "description": "Reminder to share the new PQ address when private lookup is selected."
+  },
   "settingsPqDiscoveryTitle": "PQ payment discovery",
   "@settingsPqDiscoveryTitle": {
     "description": "Settings row and dialog title for finding incoming post-quantum payments. Keep PQ uppercase."
@@ -14605,9 +14609,9 @@
   "@settingsPqDiscoveryUpdateFailed": {
     "description": "Error in the PQ Payment Discovery dialog when the choice can't be saved."
   },
-  "settingsPqDiscoveryWarning": "Share your new PQ address from Receive. Switch to Full scan to find missing payments.",
+  "settingsPqDiscoveryWarning": "Try to use one mode for the life of this wallet. If you switch, use Full scan or Run both to check older addresses.",
   "@settingsPqDiscoveryWarning": {
-    "description": "Instructions for receiving and recovering payments when private lookup is selected."
+    "description": "Warning below the discovery choices. Full scan and Run both each cover payments sent to older addresses."
   },
   "settingsPrivacyTitle": "Privacy",
   "@settingsPrivacyTitle": {

@@ -477,15 +477,17 @@ void main() {
     expect(tester.widget<AppButton>(update).onPressed, isNull);
     await tester.tap(find.byKey(const ValueKey('pq_discovery_option_pir')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Switch to Full scan'), findsOneWidget);
+    expect(find.textContaining('Share your new PQ address'), findsOneWidget);
+    expect(find.textContaining('Full scan or Run both'), findsOneWidget);
     expect(tester.widget<AppButton>(update).onPressed, isNotNull);
     final both = find.byKey(const ValueKey('pq_discovery_option_both'));
     await tester.ensureVisible(both);
     await tester.tap(both);
     await tester.pump();
-    expect(find.textContaining('Switch to Full scan'), findsNothing);
+    expect(find.textContaining('Share your new PQ address'), findsNothing);
+    expect(find.textContaining('Try to use one mode'), findsOneWidget);
     expect(
-      find.textContaining('Your balance comes from the scan'),
+      find.textContaining('Runs full scan and PIR together'),
       findsOneWidget,
     );
     await tester.ensureVisible(update);
@@ -493,7 +495,7 @@ void main() {
     await tester.tap(update);
     await tester.pumpAndSettle();
     expect(update, findsNothing);
-    expect(inRow('Compare both'), findsOneWidget);
+    expect(inRow('Run both'), findsOneWidget);
   });
 
   testWidgets(

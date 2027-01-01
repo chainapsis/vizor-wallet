@@ -18404,13 +18404,13 @@ abstract class AppLocalizations {
   /// Settings option that compares private lookups with full scanning.
   ///
   /// In en, this message translates to:
-  /// **'Compare both'**
+  /// **'Run both'**
   String get settingsPqDiscoveryBoth;
 
-  /// Explains which result determines the balance in comparison mode.
+  /// Explains why someone who used both discovery modes might run them together.
   ///
   /// In en, this message translates to:
-  /// **'Compares PIR with a full scan. Your balance comes from the scan.'**
+  /// **'Runs full scan and PIR together. Helpful for legacy wallets who used both modes.'**
   String get settingsPqDiscoveryBothCopy;
 
   /// Prompt when the saved PQ payment discovery setting cannot be read.
@@ -18479,6 +18479,12 @@ abstract class AppLocalizations {
   /// **'Downloads and checks every PQ payment.'**
   String get settingsPqDiscoveryScanningCopy;
 
+  /// Reminder to share the new PQ address when private lookup is selected.
+  ///
+  /// In en, this message translates to:
+  /// **'Share your new PQ address from Receive.'**
+  String get settingsPqDiscoveryShare;
+
   /// Settings row and dialog title for finding incoming post-quantum payments. Keep PQ uppercase.
   ///
   /// In en, this message translates to:
@@ -18491,10 +18497,10 @@ abstract class AppLocalizations {
   /// **'Couldn\'t update PQ payment discovery.'**
   String get settingsPqDiscoveryUpdateFailed;
 
-  /// Instructions for receiving and recovering payments when private lookup is selected.
+  /// Warning below the discovery choices. Full scan and Run both each cover payments sent to older addresses.
   ///
   /// In en, this message translates to:
-  /// **'Share your new PQ address from Receive. Switch to Full scan to find missing payments.'**
+  /// **'Try to use one mode for the life of this wallet. If you switch, use Full scan or Run both to check older addresses.'**
   String get settingsPqDiscoveryWarning;
 
   /// Title of the Settings card or section that holds network privacy options such as Tor and private queries.

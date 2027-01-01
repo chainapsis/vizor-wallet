@@ -11423,11 +11423,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'The PIR server is behind, so recent PQ payments may be missing. Vizor checks again on the next sync.';
 
   @override
-  String get settingsPqDiscoveryBoth => 'Compare both';
+  String get settingsPqDiscoveryBoth => 'Run both';
 
   @override
   String get settingsPqDiscoveryBothCopy =>
-      'Compares PIR with a full scan. Your balance comes from the scan.';
+      'Runs full scan and PIR together. Helpful for legacy wallets who used both modes.';
 
   @override
   String get settingsPqDiscoveryCopy =>
@@ -11470,6 +11470,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Downloads and checks every PQ payment.';
 
   @override
+  String get settingsPqDiscoveryShare =>
+      'Share your new PQ address from Receive.';
+
+  @override
   String get settingsPqDiscoveryTitle => 'PQ payment discovery';
 
   @override
@@ -11478,7 +11482,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsPqDiscoveryWarning =>
-      'Share your new PQ address from Receive. Switch to Full scan to find missing payments.';
+      'Try to use one mode for the life of this wallet. If you switch, use Full scan or Run both to check older addresses.';
 
   @override
   String get settingsPrivacyTitle => 'Privacy';

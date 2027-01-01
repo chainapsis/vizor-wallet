@@ -10418,10 +10418,10 @@ class AppLocalizationsZh extends AppLocalizations {
       'PIR 服务器尚未跟上最新区块，可能缺少最近的 PQ 付款。Vizor 会在下次同步时再次查询。';
 
   @override
-  String get settingsPqDiscoveryBoth => '对比两种方式';
+  String get settingsPqDiscoveryBoth => '两种方式都用';
 
   @override
-  String get settingsPqDiscoveryBothCopy => '对比 PIR 与完整扫描的结果。余额以扫描结果为准。';
+  String get settingsPqDiscoveryBothCopy => '同时使用完整扫描和 PIR，适合用过这两种方式的旧钱包。';
 
   @override
   String get settingsPqDiscoveryCopy => '选择此钱包查找收到的 PQ 付款的方式。';
@@ -10459,6 +10459,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPqDiscoveryScanningCopy => '下载并检查每笔 PQ 付款。';
 
   @override
+  String get settingsPqDiscoveryShare => '从“接收”页面复制并分享新的 PQ 地址。';
+
+  @override
   String get settingsPqDiscoveryTitle => 'PQ 付款查找';
 
   @override
@@ -10466,7 +10469,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsPqDiscoveryWarning =>
-      '从“接收”页面复制并分享新的 PQ 地址。要找回漏掉的付款，请切换到完整扫描。';
+      '建议这个钱包一直使用同一种方式。如果切换过方式，请选择“完整扫描”或“两种方式都用”，以检查发往旧地址的付款。';
 
   @override
   String get settingsPrivacyTitle => '隐私';
