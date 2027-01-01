@@ -15,7 +15,7 @@ const CLAIMS: &str = "SELECT DISTINCT t.id_tx FROM transactions t
 
 /// Forgets spends of the card's funding by someone else, which `scan_to_tip` found, if the observer
 /// doesn't see them because a reorg removed them. The SDK would keep the funds reserved. Those in
-/// blocks that the observer hasn't read stay.
+/// blocks that the observer hasn't read, or that are still on its chain, stay.
 fn forget_orphaned_spends(c: &Connection, state: &Snapshot) -> Result<(), String> {
     c.execute(
         "DELETE FROM ironwood_received_note_spends
@@ -26,7 +26,11 @@ fn forget_orphaned_spends(c: &Connection, state: &Snapshot) -> Result<(), String
              WHERE NOT EXISTS (SELECT 1 FROM vizor_giftcard_spends s WHERE s.nf=n.nf))
            AND transaction_id IN (
              SELECT id_tx FROM transactions
-             WHERE created IS NULL AND (mined_height IS NULL OR mined_height<=?1))",
+             WHERE created IS NULL AND (mined_height IS NULL OR mined_height<=?1)
+               AND NOT EXISTS (
+                 SELECT 1 FROM blocks b
+                 JOIN vizor_giftcard_blocks seen ON seen.height=b.height AND seen.hash=b.hash
+                 WHERE b.height=mined_height))",
         [state.checked_height],
     )
     .map_err(|e| e.to_string())?;
