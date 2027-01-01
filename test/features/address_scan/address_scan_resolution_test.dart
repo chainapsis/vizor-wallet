@@ -552,4 +552,25 @@ void main() {
       );
     });
   });
+
+  group('chain-prefixed addresses', () {
+    const raw = 'usdttron:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
+
+    test('are accepted with the prefix kept when the field asks for them', () {
+      final result = resolveAddressScan(
+        raw,
+        network: AddressBookNetwork.ethereum,
+        acceptChainPrefix: true,
+      );
+
+      expect((result as AddressScanAccepted).address, raw);
+    });
+
+    test('are refused elsewhere, such as in the address book', () {
+      expect(
+        _rejected(raw, network: AddressBookNetwork.ethereum).reason,
+        AddressScanRejection.unsupported,
+      );
+    });
+  });
 }

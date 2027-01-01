@@ -231,7 +231,11 @@ class _MobilePayScreenState extends ConsumerState<MobilePayScreen> {
                 caption: context.l10n.payScanCaption,
                 permissionTitle: context.l10n.payScanPermissionTitle,
                 steadyHint: context.l10n.commonKeepQrSteady,
-                resolve: addressScanResolver(context.l10n, network: network),
+                resolve: addressScanResolver(
+                  context.l10n,
+                  network: network,
+                  acceptChainPrefix: true,
+                ),
                 onScanned: _handleAddressScanned,
                 onClose: _closePayModal,
               ),

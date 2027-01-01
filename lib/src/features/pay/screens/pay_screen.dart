@@ -620,6 +620,7 @@ class _PayScreenState extends ConsumerState<PayScreen> {
                         resolve: addressScanResolver(
                           context.l10n,
                           network: network,
+                          acceptChainPrefix: true,
                         ),
                         onAddressScanned: _handleAddressScanned,
                         onCancel: _closePayModal,

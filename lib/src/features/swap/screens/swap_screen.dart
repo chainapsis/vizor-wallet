@@ -136,6 +136,9 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
   Future<void> _rememberSwapAddress(String value, SwapState swapState) async {
     final address = value.trim();
     if (address.isEmpty) return;
+    // Still prefixed means the asset switch is waiting on the live asset list,
+    // so the chain to save it under isn't known yet.
+    if (detectSwapPrefixedAddress(address) != null) return;
     final network = addressBookNetworkForSwapDestination(swapState);
     if (network == null) return;
 
@@ -426,10 +429,20 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                               ref.watch(addressBookProvider).value?.contacts ??
                               const [],
                           onSubmitted: (value, remember) {
-                            if (remember) {
-                              unawaited(_rememberSwapAddress(value, swapState));
-                            }
+                            // A chain-prefixed address (e.g. `usdttron:...`)
+                            // can switch the resolved asset/chain, so update
+                            // the destination first and remember against the
+                            // resolved state, not the pre-switch chain.
                             swapNotifier.updateDestination(value);
+                            if (remember) {
+                              final resolvedState = ref.read(swapStateProvider);
+                              unawaited(
+                                _rememberSwapAddress(
+                                  resolvedState.destinationText,
+                                  resolvedState,
+                                ),
+                              );
+                            }
                             _closeSwapModal();
                           },
                           onScan: _openAddressScanner,
@@ -442,6 +455,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                             network: AddressBookNetwork.tryFromChainTicker(
                               swapState.externalAsset.chainTicker,
                             ),
+                            acceptChainPrefix: true,
                           ),
                           onAddressScanned: (value) {
                             swapNotifier.updateDestination(value);

@@ -172,6 +172,52 @@ void main() {
       }
     }
   }
+
+  testWidgets('a chain-prefixed address can be submitted on another chain', (
+    tester,
+  ) async {
+    const prefixed = 'usdttron:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
+    String? submitted;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        builder: (context, child) =>
+            AppTheme(data: AppThemeData.light, child: child!),
+        home: Scaffold(
+          body: MobileModalOverlay(
+            background: const SizedBox.expand(),
+            child: MobileSwapAddressEditModal(
+              state: const SwapState(
+                direction: SwapDirection.zecToExternal,
+                amountText: '',
+                receiveAmountText: '',
+                destinationText: '',
+                externalAsset: SwapAsset.usdc,
+                reviewVisible: false,
+                intents: [],
+              ),
+              onSubmitted: (value, _) => submitted = value,
+              onScan: (_, _) {},
+              onOpenContacts: (_, _) {},
+              onCancel: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(_fieldKey), prefixed);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('swap_destination_format_error')),
+      findsNothing,
+    );
+    await tester.ensureVisible(find.byKey(_updateKey));
+    await tester.tap(find.byKey(_updateKey));
+    await tester.pumpAndSettle();
+
+    expect(submitted, prefixed);
+  });
 }
 
 void _expectFullParagraph(WidgetTester tester, Finder finder, Finder scroll) {

@@ -10,6 +10,7 @@ library;
 
 import '../../address_book/models/address_book_contact.dart';
 import '../../address_book/models/address_format_validator.dart';
+import '../../swap/domain/swap_prefixed_address.dart';
 import 'address_scan_payload.dart';
 
 /// Why a scan cannot fill the address field it was opened from.
@@ -62,13 +63,29 @@ AddressScanRejected _wrongNetworkFor(AddressBookNetwork? network) =>
 ///
 /// Text without a URI scheme is accepted exactly when [addressFormatIssue]
 /// accepts it, so the scanner is neither stricter nor looser than the field.
+/// With [acceptChainPrefix], a chain-prefixed address (`usdttron:…`) is checked
+/// against the chain its prefix names rather than [network], and accepted with
+/// the prefix kept, so the caller can switch to that asset.
+///
 /// Never throws: a scanner callback has nowhere to report an exception.
 AddressScanResolution resolveAddressScan(
   String raw, {
   required AddressBookNetwork? network,
+  bool acceptChainPrefix = false,
 }) {
   final input = raw.trim();
   if (input.isEmpty) return _unsupported;
+
+  final prefixed = acceptChainPrefix ? detectSwapPrefixedAddress(input) : null;
+  if (prefixed != null) {
+    final checked = _checked(
+      prefixed.address,
+      AddressBookNetwork.tryFromChainTicker(prefixed.chainTicker),
+    );
+    return checked is AddressScanAccepted
+        ? AddressScanAccepted(input)
+        : checked;
+  }
 
   final uri = _ScannedUri.tryParse(input);
   if (uri == null) return _checked(input, network);

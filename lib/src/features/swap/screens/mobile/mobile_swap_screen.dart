@@ -212,10 +212,21 @@ class _MobileSwapScreenState extends ConsumerState<MobileSwapScreen> {
                 initialAddress: _addressEditorDraftText,
                 initialRememberAddress: _addressEditorDraftRemember,
                 onSubmitted: (value, remember) {
-                  if (remember) {
-                    unawaited(_rememberSwapAddress(value, swapState));
-                  }
+                  // A chain-prefixed address (e.g. `usdttron:...`) can
+                  // switch the resolved asset/chain, so update the
+                  // destination first and remember against the resolved
+                  // state — otherwise a prefixed value would be saved
+                  // verbatim under the pre-switch chain.
                   swapNotifier.updateDestination(value);
+                  if (remember) {
+                    final resolvedState = ref.read(swapStateProvider);
+                    unawaited(
+                      _rememberSwapAddress(
+                        resolvedState.destinationText,
+                        resolvedState,
+                      ),
+                    );
+                  }
                   _closeSwapModal();
                 },
                 onScan: (value, remember) {
@@ -238,6 +249,7 @@ class _MobileSwapScreenState extends ConsumerState<MobileSwapScreen> {
                 resolve: addressScanResolver(
                   context.l10n,
                   network: scanNetwork,
+                  acceptChainPrefix: true,
                 ),
                 onScanned: (value) {
                   _openAddressEditor(draftText: value);
@@ -288,6 +300,9 @@ class _MobileSwapScreenState extends ConsumerState<MobileSwapScreen> {
   Future<void> _rememberSwapAddress(String value, SwapState swapState) async {
     final address = value.trim();
     if (address.isEmpty) return;
+    // Still prefixed means the asset switch is waiting on the live asset list,
+    // so the chain to save it under isn't known yet.
+    if (detectSwapPrefixedAddress(address) != null) return;
     final network = addressBookNetworkForSwapDestination(swapState);
     if (network == null) return;
 

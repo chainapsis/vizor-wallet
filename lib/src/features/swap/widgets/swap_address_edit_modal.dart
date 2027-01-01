@@ -94,13 +94,14 @@ class _SwapAddressEditModalState extends State<SwapAddressEditModal> {
   bool get _canSubmit => _formatError == null;
 
   AddressFormatFinding? get _formatFinding {
-    final trimmed = _controller.text.trim();
-    if (trimmed.isEmpty) return null;
-    final network = AddressBookNetwork.tryFromChainTicker(
-      widget.state.externalAsset.chainTicker,
+    if (_controller.text.trim().isEmpty) return null;
+    final (address, chainTicker) = swapAddressToCheck(
+      _controller.text,
+      fieldChainTicker: widget.state.externalAsset.chainTicker,
     );
+    final network = AddressBookNetwork.tryFromChainTicker(chainTicker);
     if (network == null) return null;
-    return addressFormatCheck(network, trimmed);
+    return addressFormatCheck(network, address);
   }
 
   // Only error-severity findings block submission; warning-severity findings
@@ -114,16 +115,17 @@ class _SwapAddressEditModalState extends State<SwapAddressEditModal> {
 
   /// Saved contact matching the entered address on the destination chain.
   AddressBookContact? get _matchedContact {
-    final trimmed = _controller.text.trim();
-    if (trimmed.isEmpty) return null;
-    final network = AddressBookNetwork.tryFromChainTicker(
-      widget.state.externalAsset.chainTicker,
+    if (_controller.text.trim().isEmpty) return null;
+    final (address, chainTicker) = swapAddressToCheck(
+      _controller.text,
+      fieldChainTicker: widget.state.externalAsset.chainTicker,
     );
+    final network = AddressBookNetwork.tryFromChainTicker(chainTicker);
     if (network == null) return null;
     return addressBookContactFor(
       contacts: widget.contacts,
       network: network,
-      address: trimmed,
+      address: address,
     );
   }
 
