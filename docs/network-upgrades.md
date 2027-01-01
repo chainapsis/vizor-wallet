@@ -375,8 +375,8 @@ use 400 zatoshis per logical action. A conservative model budgets 0.003 ZEC
 for an Ironwood switch and 0.005 ZEC for an Orchard one, which has a second
 proof for its Ironwood output JoinSplit. Under both fee models, **each pool
 being consolidated** must independently retain a positive switch count, reduce
-that count and preserve or increase its net switched value. Savings in one
-pool cannot justify spending in the other.
+that count and increase its net switched value. Savings in one pool cannot
+justify spending in the other.
 
 If the initial plan fails, the wallet keeps any valid side and searches
 the other pool in order of increasing input count, reusing full batches.

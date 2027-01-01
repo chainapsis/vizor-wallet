@@ -88,11 +88,13 @@ impl PoolEstimate {
         self.projections.iter().all(|p| p.switches > 1)
     }
 
+    /// Fewer switches have to move more value too. Otherwise a plan could only combine
+    /// notes that stay behind anyway.
     pub(super) fn improves_on(&self, before: &Self) -> bool {
         self.projections
             .iter()
             .zip(before.projections)
-            .all(|(new, old)| new.switches > 0 && new.switches < old.switches && new.net >= old.net)
+            .all(|(new, old)| new.switches > 0 && new.switches < old.switches && new.net > old.net)
     }
 
     fn preserves_savings(&self, base: &Self, marginal: u64) -> bool {
@@ -227,16 +229,16 @@ mod tests {
     }
 
     #[test]
-    fn each_fee_model_must_reduce_switches_without_losing_value() {
+    fn each_fee_model_must_reduce_switches_and_move_more_value() {
         let estimate = |switches, net| PoolEstimate {
             count: 10,
             projections: [Projection { switches, net }; 2],
         };
         let before = estimate(2, 500);
-        assert!(estimate(1, 500).improves_on(&before));
+        assert!(estimate(1, 501).improves_on(&before));
         for scenario in 0..2 {
-            for (switches, net) in [(0, 0), (1, 499), (2, 501)] {
-                let mut after = estimate(1, 500);
+            for (switches, net) in [(0, 0), (1, 500), (2, 501)] {
+                let mut after = estimate(1, 501);
                 after.projections[scenario] = Projection { switches, net };
                 assert!(!after.improves_on(&before));
             }

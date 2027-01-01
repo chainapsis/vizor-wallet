@@ -75,6 +75,9 @@ fn a_software_account_is_only_asked_about_one_time_notes() {
     assert_eq!(review(&[1_000_000], &[(0, 1_000_000)]), None);
     // One that costs more to combine than it holds isn't worth it.
     assert_eq!(review(&[1_000_000; 2], &[(0, 1_500)]), None);
+    // Neither is it worth it if the tiny notes together still can't pay for a switch.
+    let tiny = [(0, 20_000), (1, 20_000), (2, 1_000_000)];
+    assert_eq!(review(&[], &tiny), None);
     // Two at one address share a switch, so they only go together.
     let shared = [(0, 1_000_000), (0, 1_000_000)];
     assert_eq!(review(&[1_000_000; 5], &shared), Some((7, 6, 1)));
