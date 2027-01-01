@@ -46,7 +46,7 @@ use crate::wallet::{
         vault_send::tests::local_network,
         ExecuteProposalResult, WalletBalance,
     },
-    sync_engine::test_lwd::CapturingLwd,
+    sync_engine::test_lwd::{assert_joinsplit_views, CapturingLwd},
 };
 
 mod gift_card;
@@ -292,6 +292,17 @@ impl Fixture {
         self.server.set_blocks(self.blocks());
         let mut db = open_wallet_db(&self.path(), NETWORK).unwrap();
         db.update_chain_tip(self.tip().into()).unwrap();
+    }
+
+    async fn mine_and_check_joinsplit(&mut self) {
+        let tx = self.sent();
+        self.mine(Some(&tx), 3);
+        let blocks = self.blocks();
+        let mined = blocks
+            .iter()
+            .find(|b| b.vtx.iter().any(|t| t.txid == tx.txid().as_ref()))
+            .unwrap();
+        assert_joinsplit_views(&self.server, mined, &tx).await;
     }
 
     /// Scans the new blocks.
@@ -581,7 +592,7 @@ async fn switch_and_pay(signer: Signer) {
     assert_eq!(again.len(), first.len() + 1);
     assert_eq!(again.last(), first.last());
 
-    f.mine(Some(&f.sent()), 3);
+    f.mine_and_check_joinsplit().await;
     f.scan();
     assert_eq!(f.balance().ironwood, 1_000_000 + value - fee);
     assert_eq!(plan(&f, OldPool::Orchard), []);
@@ -607,7 +618,7 @@ async fn switch_and_pay(signer: Signer) {
         };
         assert!(has(&someone()) && has("Lunch"));
     }
-    f.mine(Some(&f.sent()), 3);
+    f.mine_and_check_joinsplit().await;
     f.scan();
     let left = value - fee - 200_000 - payment.fee_zatoshi;
     assert_eq!(f.balance().ironwood, 1_000_000 + left);

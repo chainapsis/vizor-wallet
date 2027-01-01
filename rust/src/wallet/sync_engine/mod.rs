@@ -65,8 +65,6 @@ mod historical_recovery;
 pub(crate) mod ledger_discovery;
 mod lwd;
 pub(crate) mod mempool;
-#[cfg(test)]
-mod nu9_devnet;
 pub(crate) mod payment_checks;
 #[cfg(test)]
 mod private_recovery_reorg_tests;

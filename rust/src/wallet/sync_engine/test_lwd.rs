@@ -981,3 +981,50 @@ pub(crate) fn transition_on_every_dispatch(
         toggle_private_round_trip(&db_path, network);
     })
 }
+
+/// Compare the wallet's two views of a mined JoinSplit with what it signed.
+pub(crate) async fn assert_joinsplit_views(
+    server: &CapturingLwd,
+    block: &CompactBlock,
+    tx: &zcash_primitives::transaction::Transaction,
+) {
+    use zcash_primitives::transaction::v7::pq_shielded::Operation;
+    let bundle = match tx.pq_shielded().unwrap() {
+        Operation::KeySwitch { ironwood, .. } | Operation::Payment { ironwood, .. } => ironwood,
+        _ => panic!("expected an Ironwood key switch or payment"),
+    };
+    let height = u32::from(block.height());
+    let projected =
+        super::lwd::download_nullifiers(&mut server.client.clone(), height, height, true)
+            .await
+            .unwrap();
+    let [probe] = projected.as_slice() else {
+        panic!("expected a single nullifier block");
+    };
+    assert_eq!(probe.hash, block.hash);
+    let matches = |item: &&CompactTx| item.txid == tx.txid().as_ref();
+    let full = block.vtx.iter().find(matches).unwrap();
+    let spends = probe.vtx.iter().find(matches).unwrap();
+    assert_eq!(full.ironwood_join_splits.len(), bundle.joinsplits().len());
+    assert_eq!(spends.ironwood_join_splits.len(), bundle.joinsplits().len());
+    for (i, signed) in bundle.joinsplits().iter().enumerate() {
+        let compact = &full.ironwood_join_splits[i];
+        let projected = &spends.ironwood_join_splits[i];
+        assert!(projected.outputs.is_empty());
+        assert_eq!(projected.nullifiers, compact.nullifiers);
+        assert!(compact
+            .nullifiers
+            .iter()
+            .map(Vec::as_slice)
+            .eq(signed.nullifiers.iter().map(|nf| nf.to_bytes())));
+        assert_eq!(compact.outputs.len(), signed.outputs.len());
+        for (output, expected) in compact.outputs.iter().zip(&signed.outputs) {
+            assert_eq!(output.cmx, expected.cmx().to_bytes());
+            assert_eq!(output.ephemeral_key, expected.ephemeral_key().0);
+            assert_eq!(output.ciphertext, expected.enc_ciphertext()[..52]);
+        }
+    }
+    assert!(ironwood_outputs(full)
+        .map(|o| o.opaque_payload)
+        .eq(bundle.payloads().iter().map(|p| p.as_bytes())));
+}
