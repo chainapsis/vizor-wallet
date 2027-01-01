@@ -9,7 +9,7 @@ use crate::wallet::{
         open_existing_wallet_db_with_timeout, open_existing_wallet_raw_conn_with_timeout,
         with_wallet_db_write_lock, WalletDatabase, WALLET_DB_BUSY_TIMEOUT,
     },
-    network::WalletNetwork,
+    network::{private_lookup_chain, WalletNetwork},
     one_time_ivk,
     pir_config::{client_origin, process_selection, PirProduct},
 };
@@ -28,7 +28,7 @@ use zakura_pir_client::receiver::{
     inventory::Inventory,
     lookup_with, native, session, shards,
     transport::{DescriptorStore, Inventories, InventoryClient, Transport},
-    Pace, DIRECTORY_ROWS, MAINNET_GENESIS,
+    Pace, DIRECTORY_ROWS,
 };
 use zcash_client_backend::data_api::{
     one_time_ivk::restore::{
@@ -738,8 +738,9 @@ async fn capture<T: Transport, S: DescriptorStore>(
     transport: &T,
     store: &S,
 ) -> Result<Result<Inventory, RecoveryError>, session::Error> {
+    let genesis = private_lookup_chain().1;
     let head = retried(generation, || {
-        Inventories::head(origin, transport, &MAINNET_GENESIS)
+        Inventories::head(origin, transport, &genesis)
     })
     .await?;
     let end = BlockHeight::from(head.end_height);
@@ -772,7 +773,7 @@ async fn capture<T: Transport, S: DescriptorStore>(
         .activation_height(NetworkUpgrade::Nu6_3)
         .ok_or(session::Error::Malformed)?;
     inventory.accept(
-        &MAINNET_GENESIS,
+        &genesis,
         required_start.into(),
         local.block_height().into(),
         &local.block_hash().0,
@@ -918,7 +919,11 @@ async fn round_with_transport<T: Transport, S: DescriptorStore>(
         None
     } else {
         filter_budget
-            .run(Inventories::block_head(origin, gated, &MAINNET_GENESIS))
+            .run(Inventories::block_head(
+                origin,
+                gated,
+                &private_lookup_chain().1,
+            ))
             .await
             .ok()
     };
@@ -1381,7 +1386,7 @@ fn filter_span(
 ) -> (FilterSpan, Vec<(BlockHeight, KeyId)>) {
     let bytes: Vec<_> = receivers.iter().map(|r| r.receiver).collect();
     let hits = range
-        .matches(&MAINNET_GENESIS, &bytes)
+        .matches(&private_lookup_chain().1, &bytes)
         .into_iter()
         .map(|(height, i)| (BlockHeight::from(height), receivers[i].key))
         .collect();
@@ -1447,7 +1452,7 @@ async fn step_with_transport<T: Transport>(
     if accounts.is_empty() {
         return Ok(Step::default());
     }
-    let head = Inventories::block_head(origin, transport, &MAINNET_GENESIS)
+    let head = Inventories::block_head(origin, transport, &private_lookup_chain().1)
         .await
         .inspect_err(|error| log::debug!("Receiver filters unavailable, owing a round: {error}"))
         .ok();

@@ -18,7 +18,8 @@ import 'sync_provider.dart';
 
 /// Whether the configured chain has a matching private enhancement service.
 bool isEnhancePirAvailableForNetwork(String network) =>
-    zcashNetworkFromName(network) == ZcashNetwork.mainnet;
+    zcashNetworkFromName(network) == ZcashNetwork.mainnet ||
+    (kZcashNu9Devnet && network == 'test');
 
 /// Exposes private enhancement availability to both settings form factors.
 final enhancePirAvailableProvider = Provider<bool>((ref) {

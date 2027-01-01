@@ -111,6 +111,11 @@ const kZcashTestnetNu9ActivationHeight = int.fromEnvironment(
 const kZcashNu9Devnet =
     kZcashDefaultNetworkRaw == 'test' && kZcashTestnetNu9ActivationHeight > 0;
 
+/// The private lookup server that an NU9 test network build uses. That network has no signed
+/// server list.
+const kZcashNu9DevnetPirServer =
+    'https://recovery-pir-devnet.valargroup.dev'; // l10n-ignore: test network server URL
+
 const kZcashFastTestnetMigrationEnvKey = 'ZCASH_FAST_TESTNET_MIGRATION';
 const kZcashFastTestnetMigration = bool.fromEnvironment(
   kZcashFastTestnetMigrationEnvKey,

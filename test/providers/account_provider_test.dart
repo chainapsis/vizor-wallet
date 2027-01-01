@@ -32,6 +32,9 @@ import 'package:zcash_wallet/src/providers/voting/voting_share_tracking_registry
 import 'package:zcash_wallet/src/providers/voting/voting_submission_guard_provider.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
+// Regtest has no private lookups in any build. Testnet has them on the NU9 devnet.
+const _unsupportedNetwork = kZcashNu9Devnet ? 'regtest' : 'test';
+
 final _rustApi = _AccountMutationRustApiFake();
 
 void main() {
@@ -790,7 +793,10 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         appBootstrapProvider.overrideWithValue(
-          _bootstrapWithAccounts(network: 'test', enhancePirEnabled: true),
+          _bootstrapWithAccounts(
+            network: _unsupportedNetwork,
+            enhancePirEnabled: true,
+          ),
         ),
       ],
     );

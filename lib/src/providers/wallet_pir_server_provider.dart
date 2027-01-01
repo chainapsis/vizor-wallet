@@ -515,8 +515,9 @@ class WalletPirServerNotifier extends AsyncNotifier<WalletPirServerState> {
     final before = state.value;
     if (source == null) {
       if (!ref.read(walletPirCustomOnlyProvider)) {
-        await _applier(null);
-        return next;
+        const base = kZcashNu9Devnet ? kZcashNu9DevnetPirServer : null;
+        await _applier(base);
+        return next.copyWith(activeBaseUrl: base, samples: const {});
       }
       final active = next.customServer?.isValid == true
           ? next.customServer!.baseUrl

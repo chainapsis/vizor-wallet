@@ -552,7 +552,10 @@ class WalletPirServerSettingsView extends StatelessWidget {
   WalletPirServerState state,
 ) {
   if (state.source == null) {
-    return (text: l10n.settingsPirUnavailable, warning: true);
+    // A network with one fixed server has no list to choose from.
+    return state.activeBaseUrl == null
+        ? (text: l10n.settingsPirUnavailable, warning: true)
+        : (text: l10n.endpointCurrent(state.activeBaseUrl!), warning: false);
   }
   if (state.usingFallback) {
     return (

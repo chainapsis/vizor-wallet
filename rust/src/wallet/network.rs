@@ -281,6 +281,35 @@ impl WalletNetwork {
             _ => None,
         }
     }
+
+    /// Whether this network has private lookup servers. Public Testnet and Regtest have none.
+    pub(crate) fn has_private_lookups(self) -> bool {
+        match self {
+            Self::Main => true,
+            Self::Test => testnet_nu9_activation_height().is_some(),
+            Self::Regtest => false,
+        }
+    }
+}
+
+/// The network and genesis hash, in internal byte order, that private lookup servers must commit
+/// to: Testnet's for a build that follows the NU9 devnet, a fork of it, and mainnet's for every
+/// other build.
+pub(crate) fn private_lookup_chain() -> (NetworkType, [u8; 32]) {
+    let (network, display) = match testnet_nu9_activation_height() {
+        Some(_) => (
+            NetworkType::Test,
+            "05a60a92d99d85997cce3b87616c089f6124d7342af37106edc76126334a2c38",
+        ),
+        None => (
+            NetworkType::Main,
+            "00040fe8ec8471911baa1db1266ea15dd06b4a8a5c453883c000b031973dce08",
+        ),
+    };
+    let mut hash = [0; 32];
+    hex::decode_to_slice(display, &mut hash).expect("fixed genesis hash");
+    hash.reverse();
+    (network, hash)
 }
 
 /// Converts a duration measured in 75-second reference blocks to whole blocks
@@ -500,10 +529,14 @@ mod regtest_tests {
     #[test]
     fn testnet_has_nu9_only_when_configured() {
         let network = WalletNetwork::Test;
+        assert!(!network.has_private_lookups());
+        assert_eq!(private_lookup_chain().0, NetworkType::Main);
         assert_eq!(network.activation_height(NetworkUpgrade::Nu9), None);
         assert!(configure_testnet_nu9_activation_height(TESTNET_NU8_ACTIVATION_HEIGHT).is_err());
 
         configure_testnet_nu9_activation_height(4_795_153).unwrap();
+        assert!(network.has_private_lookups());
+        assert_eq!(private_lookup_chain().0, NetworkType::Test);
         let before = BranchId::for_height(&network, 4_795_152.into());
         assert_eq!(before, BranchId::Nu8);
         assert_eq!(

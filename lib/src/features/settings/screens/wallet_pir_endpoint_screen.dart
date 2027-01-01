@@ -82,7 +82,7 @@ class _WalletPirEndpointScreenState
     }
     final customOnly = ref.watch(walletPirCustomOnlyProvider);
     if (!customOnly && state.source == null) {
-      return _page([_note(l.settingsPirUnavailable)]);
+      return _page([_note(walletPirServerStatusText(l, state)!.text)]);
     }
     final ready = customOnly || ref.watch(walletPirRouteProvider) != null;
     final live = customOnly

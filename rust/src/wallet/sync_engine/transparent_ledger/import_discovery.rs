@@ -15,8 +15,11 @@
 //!
 //! A discovery runs through [`run_detached`], on a thread and runtime of its
 //! own as a recovery pass does, and stops at [`DISCOVERY_DEADLINE`]. It
-//! succeeds only when every candidate is covered through the publication's
-//! end; anything else is a failure the user retries, never a shorter list.
+//! can exclude an account only after checking through the chain tip the
+//! caller read from lightwalletd. The publication's own end is not enough. A lagging
+//! service would hide an account whose history it has not published yet. The
+//! service usually trails the tip by a block, so discovery first waits for the
+//! public shard map to reach it, before any private query.
 //! The library follows a pass its query or byte budget stopped with one over
 //! the candidates it did not confirm, since a heavily used address spends the
 //! budget on its own history.
@@ -32,6 +35,8 @@ use zakura_pir_client::transparent::{
     discover_active_addresses, Discovery, DiscoveryLimits, Outcome, RecoveryError,
     TransparentPirHttp,
 };
+use zakura_pir_protocol::transparent::filter::BlockHash;
+use zcash_client_backend::proto::service::BlockId;
 
 use super::pir::{
     origin_for, source_origin, MAX_PRIVATE_BYTES, MAX_QUERIES, MAX_RESPONSE_BYTES, MAX_SHARDS,
@@ -44,6 +49,13 @@ use crate::wallet::sync_engine::enhancement::RoutedExchange;
 /// Wall-clock bound on one discovery. A walk from Sapling activation
 /// downloads about 50 filters, one at a time, over Tor when it is on.
 pub(crate) const DISCOVERY_DEADLINE: Duration = Duration::from_secs(300);
+
+/// How long to wait after a pass that found the publication behind, how many
+/// passes to try, and the time after which none starts. The rest of
+/// [`DISCOVERY_DEADLINE`] is for the last pass to finish.
+const BEHIND_RETRY_INTERVAL: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 5 });
+const BEHIND_TRIES: usize = 24;
+const BEHIND_RETRY_WINDOW: Duration = Duration::from_secs(120);
 
 /// The private discovery failed or did not finish; the user retries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,20 +129,33 @@ impl PrivateAccountDiscovery {
         self.origin.is_some()
     }
 
+    pub(crate) fn revoked(&self) -> bool {
+        self.selection.generation() != self.generation
+    }
+
     /// The indices into `addresses` of those holding a receive or a spend at
-    /// or above `floor`, through the publication's end.
+    /// or above `floor`, from a publication that covers `tip`.
     pub(crate) async fn active(
         &self,
         floor: u64,
+        tip: u64,
         addresses: Vec<TransparentAddress>,
-    ) -> Result<BTreeSet<usize>, PrivateDiscoveryFailed> {
+    ) -> Result<(BTreeSet<usize>, BlockId), PrivateDiscoveryFailed> {
         #[cfg(test)]
         if let Some((answer, asked)) = &self.canned {
             asked
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .push((floor, addresses));
-            return answer.clone();
+            return answer.clone().map(|found| {
+                (
+                    found,
+                    BlockId {
+                        height: tip,
+                        hash: vec![0; 32],
+                    },
+                )
+            });
         }
         let selection = self.selection;
         let generation = self.generation;
@@ -166,25 +191,44 @@ impl PrivateAccountDiscovery {
                     #[cfg(test)]
                     let exchange = transport.attach(exchange);
                     let mut http = TransparentPirHttp::new(exchange, MAX_RESPONSE_BYTES);
-                    let result = {
+                    // The caller chose the candidates; the script limit is theirs.
+                    let limits = DiscoveryLimits {
+                        network: crate::wallet::network::private_lookup_chain().0,
+                        scripts: addresses.len(),
+                        shards: MAX_SHARDS,
+                        queries: MAX_QUERIES,
+                        private_bytes: MAX_PRIVATE_BYTES,
+                    };
+                    let last_start = Instant::now() + BEHIND_RETRY_WINDOW;
+                    let mut tries = 1;
+                    let result = loop {
                         let (mut filters, mut shards) = http.split();
-                        // The caller chose the candidates; the script limit is
-                        // theirs.
-                        let limits = DiscoveryLimits {
-                            network: zcash_protocol::consensus::NetworkType::Main,
-                            scripts: addresses.len(),
-                            shards: MAX_SHARDS,
-                            queries: MAX_QUERIES,
-                            private_bytes: MAX_PRIVATE_BYTES,
-                        };
-                        discover_active_addresses(
+                        let result = discover_active_addresses(
                             &addresses,
                             floor,
-                            floor,
+                            tip,
                             &limits,
                             &mut filters,
                             &mut shards,
-                        )
+                        );
+                        let again = match &result {
+                            // Short of the tip, or moved on while the pass read
+                            // it: the next pass starts from the map served then.
+                            Ok(found) => found.progress.outcome == Outcome::Behind,
+                            // The service answered before, so one lost request
+                            // does not end the wait. One that is down fails.
+                            Err(RecoveryError::Failure(_)) => tries > 1,
+                            Err(_) => false,
+                        };
+                        if !again
+                            || tries == BEHIND_TRIES
+                            || Instant::now() + BEHIND_RETRY_INTERVAL >= last_start
+                            || exit()
+                        {
+                            break result;
+                        }
+                        tries += 1;
+                        std::thread::sleep(BEHIND_RETRY_INTERVAL);
                     };
                     Ok(interpret(result, http.outage()))
                 })();
@@ -217,17 +261,28 @@ impl PrivateAccountDiscovery {
     }
 }
 
-/// The candidates with history, from a discovery's result. `outage` says a
-/// failure was the service being unreachable or not serving.
+/// The candidates with history and the publication's last block, from a
+/// discovery's result. `outage` says a failure was the service being
+/// unreachable or not serving.
 pub(crate) fn interpret(
     result: Result<Discovery, RecoveryError>,
     outage: bool,
-) -> Result<BTreeSet<usize>, PrivateDiscoveryFailed> {
+) -> Result<(BTreeSet<usize>, BlockId), PrivateDiscoveryFailed> {
     match result {
         Ok(Discovery {
-            active, progress, ..
+            active,
+            progress,
+            anchor,
         }) => match progress.outcome {
-            Outcome::Complete => Ok(active.into_iter().collect()),
+            Outcome::Complete => {
+                let hash = BlockHash::from_display_hex(&anchor.hash)
+                    .map_err(|_| PrivateDiscoveryFailed)?;
+                let block = BlockId {
+                    height: anchor.height,
+                    hash: hash.0.to_vec(),
+                };
+                Ok((active.into_iter().collect(), block))
+            }
             Outcome::More => {
                 log::warn!("private account discovery: budget reached with nothing new confirmed");
                 Err(PrivateDiscoveryFailed)
@@ -253,7 +308,7 @@ pub(crate) fn interpret(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zakura_pir_client::transparent::Progress;
+    use zakura_pir_client::transparent::{Anchor, Progress};
 
     fn discovery(active: Vec<usize>, outcome: Outcome) -> Result<Discovery, RecoveryError> {
         Ok(Discovery {
@@ -262,7 +317,10 @@ mod tests {
                 covered_through: 3_500_000,
                 outcome,
             },
-            anchor: Default::default(),
+            anchor: Anchor {
+                height: 3_500_000,
+                hash: "07".repeat(32),
+            },
         })
     }
 
@@ -270,7 +328,13 @@ mod tests {
     fn only_a_complete_discovery_answers() {
         assert_eq!(
             interpret(discovery(vec![0, 6], Outcome::Complete), false),
-            Ok(BTreeSet::from([0, 6]))
+            Ok((
+                BTreeSet::from([0, 6]),
+                BlockId {
+                    height: 3_500_000,
+                    hash: vec![7; 32],
+                }
+            ))
         );
         for outcome in [
             Outcome::More,
@@ -341,13 +405,13 @@ mod tests {
             discovery.generation = generation;
             let addresses = vec![TransparentAddress::PublicKeyHash([1; 20])];
             assert_eq!(
-                discovery.active(1, addresses.clone()).await,
+                discovery.active(1, 20, addresses.clone()).await,
                 Err(PrivateDiscoveryFailed)
             );
             assert_eq!(observer.requests().len(), if revoke { 1 } else { 2 });
             if revoke {
                 assert_eq!(
-                    discovery.active(1, addresses).await,
+                    discovery.active(1, 20, addresses).await,
                     Err(PrivateDiscoveryFailed)
                 );
                 assert_eq!(
@@ -366,7 +430,7 @@ mod tests {
         assert!(!discovery.is_available());
         assert_eq!(
             discovery
-                .active(1, vec![TransparentAddress::PublicKeyHash([1; 20])])
+                .active(1, 20, vec![TransparentAddress::PublicKeyHash([1; 20])])
                 .await,
             Err(PrivateDiscoveryFailed)
         );
@@ -378,7 +442,7 @@ mod tests {
         assert!(!discovery.is_available());
         assert_eq!(
             discovery
-                .active(1, vec![TransparentAddress::PublicKeyHash([1; 20])])
+                .active(1, 20, vec![TransparentAddress::PublicKeyHash([1; 20])])
                 .await,
             Err(PrivateDiscoveryFailed)
         );

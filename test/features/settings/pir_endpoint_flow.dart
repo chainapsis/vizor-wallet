@@ -55,6 +55,13 @@ class _Servers extends PreviewPirServers {
   }
 }
 
+/// A network with one fixed server and no signed list.
+class _FixedServer extends _Servers {
+  @override
+  Future<WalletPirServerState> build() async =>
+      const WalletPirServerState(source: null, activeBaseUrl: _b);
+}
+
 void runPirEndpointTests(Widget Function(List<Override>) app) {
   const mobile = kAppFormFactor == AppFormFactor.mobile;
   final row = find.byKey(const ValueKey('settings_pir_endpoint_row'));
@@ -113,6 +120,18 @@ void runPirEndpointTests(Widget Function(List<Override>) app) {
     );
     await open(tester);
   }
+
+  testWidgets('A fixed PIR server shows as current', (tester) async {
+    await tester.binding.setSurfaceSize(
+      mobile ? const Size(390, 844) : const Size(1080, 720),
+    );
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(app([..._FixedServer().overrides(enabled: true)]));
+    await tester.pumpAndSettle();
+    if (mobile) await tester.scrollUntilVisible(row, 300);
+    await open(tester);
+    expect(find.text('Current: $_b'), findsOneWidget);
+  });
 
   testWidgets('Public Testnet PIR endpoint saves and removes a custom URL', (
     tester,
