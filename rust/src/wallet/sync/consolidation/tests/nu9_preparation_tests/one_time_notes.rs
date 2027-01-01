@@ -5,9 +5,18 @@ use super::{continuation::confirm, *};
 /// The notes an account would review: how many it has, how many stay, and how many
 /// transactions combine the rest.
 fn review(own: &[u64], one_time: &[(u64, u64)]) -> Option<(u32, u32, u32)> {
+    review_with_orchard(&[], own, one_time)
+}
+
+/// The same for an account that also has `orchard` notes.
+fn review_with_orchard(
+    orchard: &[u64],
+    own: &[u64],
+    one_time: &[(u64, u64)],
+) -> Option<(u32, u32, u32)> {
     let network = activate_nu8();
     let (_dir, path, account, _, _) =
-        seed_regtest_wallet_with_one_time_notes(&[], own, one_time, None);
+        seed_regtest_wallet_with_one_time_notes(orchard, own, one_time, None);
     let quote = get_nu9_preparation_status(&path, network, &account).unwrap();
     quote.map(|(status, _)| {
         (
@@ -78,6 +87,12 @@ fn a_software_account_is_only_asked_about_one_time_notes() {
     // Neither is it worth it if the tiny notes together still can't pay for a switch.
     let tiny = [(0, 20_000), (1, 20_000), (2, 1_000_000)];
     assert_eq!(review(&[], &tiny), None);
+    // Orchard notes only go along with a one-time note, never instead of it.
+    let orchard = [1_000_000; 11];
+    let one = [(0, 1_000_000)];
+    assert_eq!(review_with_orchard(&orchard, &[1_000_000], &one), None);
+    let both = review_with_orchard(&orchard, &[1_000_000; 2], &one);
+    assert_eq!(both.map(|(_, _, transactions)| transactions), Some(2));
     // Two at one address share a switch, so they only go together.
     let shared = [(0, 1_000_000), (0, 1_000_000)];
     assert_eq!(review(&[1_000_000; 5], &shared), Some((7, 6, 1)));

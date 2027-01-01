@@ -724,6 +724,11 @@ pub(crate) fn get_nu9_preparation_status(
     let Some((target, plan)) = quote.select_plan(&held, limits.is_keystone()) else {
         return Ok(None);
     };
+    // Every Ironwood transaction takes one-time notes first, so without one of those the
+    // plan leaves them all out.
+    if software && plan.batches.iter().all(|b| b.pool != ShieldedPool::Ironwood) {
+        return Ok(None);
+    }
     let target_notes_max = target.orchard + target.ironwood;
     let pool = plan.batches[0].pool;
     Ok(Some((

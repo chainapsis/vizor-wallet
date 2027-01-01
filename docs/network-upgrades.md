@@ -322,9 +322,9 @@ presentation can be retried on the next launch.
 ## Optional note consolidation before NU9
 
 During NU8, Home can offer Keystone, Ledger and Vizor Vault accounts a review
-of same-pool consolidation transactions. A software account gets it only if it
-holds one-time notes, the payouts and refunds of swaps made with Enhance swap
-privacy on. Software accounts without any still make the public tip request, so
+of same-pool consolidation transactions. A software account gets it only if the
+plan combines one-time notes, the payouts and refunds of swaps made with Enhance
+swap privacy on. Software accounts without any still make the public tip request, so
 asking doesn't tell the server which ones hold them. Hiding the card does pause
 the request. This is independent of announcement history.
 Hiding the card saves a 72-hour deadline scoped to the network and account.
