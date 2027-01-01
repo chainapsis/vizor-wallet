@@ -99,6 +99,33 @@ pub(crate) fn testnet_nu9_activation_height() -> Option<BlockHeight> {
     (height != 0).then(|| BlockHeight::from_u32(height))
 }
 
+#[cfg(not(test))]
+static REGTEST_NU9_ACTIVATION_HEIGHT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+pub(crate) fn configure_regtest_nu9_activation_height(height: u32) -> Result<(), String> {
+    let nu8 = WalletNetwork::Regtest
+        .activation_height(NetworkUpgrade::Nu8)
+        .ok_or("Configure Regtest NU8 before NU9")?;
+    if height <= u32::from(nu8) {
+        return Err("Regtest NU9 must activate after NU8".into());
+    }
+    #[cfg(not(test))]
+    let configured = *REGTEST_NU9_ACTIVATION_HEIGHT.get_or_init(|| height);
+    #[cfg(test)]
+    let configured = REGTEST_NU9_ACTIVATION_HEIGHT.get().unwrap_or(height);
+    if configured != height {
+        return Err("Regtest NU9 height already configured".into());
+    }
+    #[cfg(test)]
+    REGTEST_NU9_ACTIVATION_HEIGHT.set(Some(height));
+    Ok(())
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static REGTEST_NU9_ACTIVATION_HEIGHT: Cell<Option<u32>> = const { Cell::new(None) };
+}
+
 /// The one Bonsai chain this process serves. Bonsai code reads its network from here; see
 /// [`bonsai_network`].
 #[cfg(feature = "bonsai-regtest")]
@@ -304,7 +331,10 @@ impl Parameters for WalletNetwork {
                 NetworkUpgrade::Nu8 => configured_bonsai(*self).map(|a| a.nu8),
                 #[cfg(not(feature = "bonsai-regtest"))]
                 NetworkUpgrade::Nu8 => None,
-                NetworkUpgrade::Nu9 => None,
+                #[cfg(test)]
+                NetworkUpgrade::Nu9 => REGTEST_NU9_ACTIVATION_HEIGHT.get().map(Into::into),
+                #[cfg(not(test))]
+                NetworkUpgrade::Nu9 => REGTEST_NU9_ACTIVATION_HEIGHT.get().copied().map(Into::into),
             },
         }
     }
