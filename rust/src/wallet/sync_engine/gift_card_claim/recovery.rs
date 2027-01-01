@@ -13,12 +13,33 @@ const CLAIMS: &str = "SELECT DISTINCT t.id_tx FROM transactions t
     JOIN vizor_giftcard_check g ON g.funding_txid=funding.txid
     WHERE t.created IS NOT NULL AND t.raw IS NOT NULL";
 
+/// Forgets spends of the card's funding by someone else, which `scan_to_tip` found, if the observer
+/// doesn't see them because a reorg removed them. The SDK would keep the funds reserved. Those in
+/// blocks that the observer hasn't read stay.
+fn forget_orphaned_spends(c: &Connection, state: &Snapshot) -> Result<(), String> {
+    c.execute(
+        "DELETE FROM ironwood_received_note_spends
+         WHERE ironwood_received_note_id IN (
+             SELECT n.id FROM ironwood_received_notes n
+             JOIN transactions funding ON funding.id_tx=n.transaction_id
+             JOIN vizor_giftcard_check g ON g.funding_txid=funding.txid
+             WHERE NOT EXISTS (SELECT 1 FROM vizor_giftcard_spends s WHERE s.nf=n.nf))
+           AND transaction_id IN (
+             SELECT id_tx FROM transactions
+             WHERE created IS NULL AND (mined_height IS NULL OR mined_height<=?1))",
+        [state.checked_height],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 pub(super) fn reconcile_mined_claims(
     path: &str,
     network: WalletNetwork,
     c: &Connection,
     state: &Snapshot,
 ) -> Result<Option<u32>, String> {
+    forget_orphaned_spends(c, state)?;
     if funding_spends_settled(c, state)? {
         reconcile_settled_claims(path, network, c)?;
         return Ok(Some(state.anchor_height));

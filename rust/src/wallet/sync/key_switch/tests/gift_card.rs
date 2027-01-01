@@ -252,6 +252,39 @@ fn a_claim_finds_a_spend_in_a_replaced_block() {
     });
 }
 
+/// A claim stops because someone else's was mined, but then a block without that one replaces it.
+#[test]
+fn a_claim_survives_the_loss_of_another() {
+    run(async {
+        for new_keys in [false, true] {
+            let mut f = switched(Signer::Software, 0).await;
+            let birthday = make(&mut f, &card_address(11, new_keys), 500_000, 64_000).await;
+            let fee = if new_keys { CARD_CLAIM_FEE } else { SWITCH_FEE };
+            let [first, late] = [(); 2].map(|_| Claimer::open(11, birthday));
+            for card in [&first, &late] {
+                card.check(&f.server).await.unwrap();
+            }
+            let ids = [&first, &late].map(|c| c.propose(500_000 - fee).unwrap().proposal_id);
+            first.send(&f.server, ids[0]).await.unwrap();
+            f.mine(Some(&f.sent()), 0);
+            let error = late.send(&f.server, ids[1]).await.err().unwrap();
+            assert_eq!(error.message, "Transaction inputs changed. Review again");
+            let mut blocks = f.blocks();
+            let notes_before = blocks[blocks.len() - 2].chain_metadata.clone();
+            let replaced = blocks.last_mut().unwrap();
+            replaced.vtx.clear();
+            replaced.chain_metadata = notes_before;
+            replaced.hash[0] ^= 1;
+            f.server.set_blocks(blocks);
+            assert_eq!(late.check(&f.server).await.unwrap().unspent, 500_000);
+            assert_eq!(late.largest().unwrap(), (500_000 - fee, fee));
+            let claim = late.propose(500_000 - fee).unwrap();
+            late.send(&f.server, claim.proposal_id).await.unwrap();
+            assert_eq!(received(9, &f.sent()), [500_000 - fee]);
+        }
+    });
+}
+
 /// Someone moved the card's note with two others, as its third input. A block lists that one
 /// apart from the outputs.
 #[test]
