@@ -2,12 +2,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/config/network_config.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../providers/vault_beta_provider.dart';
 import 'desktop_import_navigation.dart';
 import 'desktop_method_selection.dart';
 import '../../ledger/ledger_capability.dart';
+import '../../nu9_devnet/test_wallet_picker.dart';
 
 class DesktopImportMethodSelectionScreen extends ConsumerWidget {
   const DesktopImportMethodSelectionScreen({
@@ -66,6 +68,13 @@ class DesktopImportMethodSelectionScreen extends ConsumerWidget {
               : context.l10n.onboardingHardwareKeystoneOnly,
           onPressed: () => context.go(hardwareRoute),
         ),
+        if (kZcashNu9Devnet)
+          Nu9TestWalletCard(
+            birthdayRoute: preserveDesktopImportEntry(
+              Uri.parse(secretPassphraseRoute),
+              '/import/birthday',
+            ),
+          ),
       ],
     );
   }
