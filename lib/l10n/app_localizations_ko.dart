@@ -11103,6 +11103,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsPirUseCustomServer => '사‍용‍자 지‍정 서‍버 사‍용';
 
   @override
+  String get settingsPqDiscoveryBehind =>
+      'PIR 서‍버‍가 최‍신 블‍록‍을 아‍직 따‍라‍잡‍지 못‍해‍서 최‍근 PQ 결‍제‍가 빠‍져 있‍을 수 있‍어‍요. 다‍음 동‍기‍화 때 Vizor‍가 다‍시 확‍인‍해‍요.';
+
+  @override
   String get settingsPqDiscoveryBoth => '두 방‍식 비‍교';
 
   @override

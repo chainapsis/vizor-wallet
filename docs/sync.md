@@ -346,7 +346,8 @@ The setting is "PQ Payment Discovery" in the settings (`pqDiscoveryProvider`). I
 is stored per wallet and network, apart from the other PIR settings, and a wallet
 reset returns it to Scanning. A change restarts the sync and refreshes the PQ
 address, which asks senders for tags in PIR mode only. The settings row shows when
-the last search failed or when the two ways disagree.
+the last search failed, when the server is more than five blocks behind the scan in
+PIR mode, or when the two ways disagree.
 
 Debug builds can use another server with `VIZOR_DISCOVERY_PIR_URL`.
 

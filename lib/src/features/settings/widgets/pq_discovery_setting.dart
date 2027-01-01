@@ -37,6 +37,7 @@ class PqDiscoveryNoticeText extends StatelessWidget {
     return Text(
       switch (notice) {
         PqDiscoveryNotice.incomplete => l10n.settingsPqDiscoveryIncomplete,
+        PqDiscoveryNotice.behind => l10n.settingsPqDiscoveryBehind,
         PqDiscoveryNotice.notCompared => l10n.settingsPqDiscoveryNotCompared,
         PqDiscoveryNotice.differs => l10n.settingsPqDiscoveryDiffers,
       },

@@ -85,6 +85,10 @@ enum PqDiscoveryNotice {
   /// It failed in PIR mode, so newer PQ payments can be missing.
   incomplete,
 
+  /// It worked in PIR mode, but the server lacks recent blocks that the wallet has, so PQ
+  /// payments in them can be missing.
+  behind,
+
   /// It failed in the mode that also scans, so nothing is missing.
   notCompared,
 
@@ -92,19 +96,31 @@ enum PqDiscoveryNotice {
   differs,
 }
 
+/// How many blocks the server may trail the wallet without a notice. A healthy server is always a
+/// few behind, since it publishes each block after it was mined.
+const kPqDiscoveryAllowedLag = 5;
+
 final pqDiscoveryNoticeProvider = Provider.autoDispose<PqDiscoveryNotice?>((
   ref,
 ) {
   final mode = ref.watch(pqDiscoveryProvider);
   if (!mode.pirEnabled) return null;
   // Read again as syncs progress and end.
-  ref.watch(
+  final (_, scannedHeight) = ref.watch(
     syncProvider.select((s) => (s.value?.isSyncing, s.value?.scannedHeight)),
   );
   final status = ref.watch(pqDiscoveryStatusReaderProvider)();
   if (status.differences > 0) return PqDiscoveryNotice.differs;
-  if (!status.failed) return null;
-  return mode.scanningEnabled
-      ? PqDiscoveryNotice.notCompared
-      : PqDiscoveryNotice.incomplete;
+  if (status.failed) {
+    return mode.scanningEnabled
+        ? PqDiscoveryNotice.notCompared
+        : PqDiscoveryNotice.incomplete;
+  }
+  final searchedTo = status.searchedTo;
+  if (mode.scanningEnabled || searchedTo == null || scannedHeight == null) {
+    return null;
+  }
+  return scannedHeight - searchedTo > kPqDiscoveryAllowedLag
+      ? PqDiscoveryNotice.behind
+      : null;
 });

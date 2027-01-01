@@ -19,9 +19,10 @@ import '../fakes/controlled_privacy_store.dart';
 
 class _Sync extends SyncNotifier {
   int restarts = 0;
+  int scannedHeight = 0;
 
   @override
-  Future<SyncState> build() async => SyncState();
+  Future<SyncState> build() async => SyncState(scannedHeight: scannedHeight);
 
   @override
   Future<void> restartSync() async => restarts++;
@@ -302,5 +303,55 @@ void main() {
     expect(both.notice, PqDiscoveryNotice.notCompared);
     both.status = const ApiPqDiscoveryStatus(failed: false, differences: 2);
     expect(both.notice, PqDiscoveryNotice.differs);
+  });
+
+  test(
+    'a server that lacks recent blocks is reported in PIR mode only',
+    () async {
+      const searched = ApiPqDiscoveryStatus(
+        searchedTo: 1000,
+        failed: false,
+        differences: 0,
+      );
+      Future<PqDiscoveryNotice?> notice(
+        PqDiscoveryMode mode,
+        int scanned,
+      ) async {
+        final fixture = _Fixture(saved: mode)
+          ..status = searched
+          ..sync.scannedHeight = scanned;
+        await fixture.container.read(syncProvider.future);
+        return fixture.notice;
+      }
+
+      const pir = PqDiscoveryMode.pir;
+      // The wallet is still catching up, or the server is as close as it usually is.
+      for (final scanned in [0, 1000, 1000 + kPqDiscoveryAllowedLag]) {
+        expect(await notice(pir, scanned), isNull);
+      }
+      const late = 1001 + kPqDiscoveryAllowedLag;
+      expect(await notice(pir, late), PqDiscoveryNotice.behind);
+      // Scanning covers what the server lacks.
+      expect(await notice(PqDiscoveryMode.both, late), isNull);
+      expect(await notice(PqDiscoveryMode.scanning, late), isNull);
+    },
+  );
+
+  test('the notice goes away when the server catches up', () async {
+    final pir = _Fixture(saved: PqDiscoveryMode.pir)
+      ..sync.scannedHeight = 1100
+      ..status = const ApiPqDiscoveryStatus(
+        searchedTo: 1000,
+        failed: false,
+        differences: 0,
+      );
+    await pir.container.read(syncProvider.future);
+    expect(pir.notice, PqDiscoveryNotice.behind);
+    pir.status = const ApiPqDiscoveryStatus(
+      searchedTo: 1098,
+      failed: false,
+      differences: 0,
+    );
+    expect(pir.notice, isNull);
   });
 }

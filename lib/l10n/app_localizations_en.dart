@@ -11419,6 +11419,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsPirUseCustomServer => 'Use custom server';
 
   @override
+  String get settingsPqDiscoveryBehind =>
+      'The PIR server is behind, so recent PQ payments may be missing. Vizor checks again on the next sync.';
+
+  @override
   String get settingsPqDiscoveryBoth => 'Compare both';
 
   @override

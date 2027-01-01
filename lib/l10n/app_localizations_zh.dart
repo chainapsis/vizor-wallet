@@ -10414,6 +10414,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirUseCustomServer => '使用自定义服务器';
 
   @override
+  String get settingsPqDiscoveryBehind =>
+      'PIR 服务器尚未跟上最新区块，可能缺少最近的 PQ 付款。Vizor 会在下次同步时再次查询。';
+
+  @override
   String get settingsPqDiscoveryBoth => '对比两种方式';
 
   @override

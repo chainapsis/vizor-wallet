@@ -18395,6 +18395,12 @@ abstract class AppLocalizations {
   /// **'Use custom server'**
   String get settingsPirUseCustomServer;
 
+  /// Notice under the PQ Payment Discovery setting when PIR is chosen and its server answered but lacks the latest blocks.
+  ///
+  /// In en, this message translates to:
+  /// **'The PIR server is behind, so recent PQ payments may be missing. Vizor checks again on the next sync.'**
+  String get settingsPqDiscoveryBehind;
+
   /// Settings option that compares private lookups with full scanning.
   ///
   /// In en, this message translates to:

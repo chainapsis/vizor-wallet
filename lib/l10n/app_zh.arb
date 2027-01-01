@@ -3037,6 +3037,7 @@
   "settingsPirUnavailable": "此网络不支持隐私查询。",
   "settingsPirUpdatingServer": "正在更新服务器…",
   "settingsPirUseCustomServer": "使用自定义服务器",
+  "settingsPqDiscoveryBehind": "PIR 服务器尚未跟上最新区块，可能缺少最近的 PQ 付款。Vizor 会在下次同步时再次查询。",
   "settingsPqDiscoveryBoth": "对比两种方式",
   "settingsPqDiscoveryBothCopy": "对比 PIR 与完整扫描的结果。余额以扫描结果为准。",
   "settingsPqDiscoveryCopy": "选择此钱包查找收到的 PQ 付款的方式。",

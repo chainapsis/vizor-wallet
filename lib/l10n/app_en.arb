@@ -14541,6 +14541,10 @@
   "@settingsPirUseCustomServer": {
     "description": "Button that saves the custom private query server."
   },
+  "settingsPqDiscoveryBehind": "The PIR server is behind, so recent PQ payments may be missing. Vizor checks again on the next sync.",
+  "@settingsPqDiscoveryBehind": {
+    "description": "Notice under the PQ Payment Discovery setting when PIR is chosen and its server answered but lacks the latest blocks."
+  },
   "settingsPqDiscoveryBoth": "Compare both",
   "@settingsPqDiscoveryBoth": {
     "description": "Settings option that compares private lookups with full scanning."
