@@ -923,14 +923,15 @@ trusted, since every commit comes from the configured origin.
   candidate through the library's `discover_active_addresses`, keeping any
   account the public probes already found. It first waits up to two minutes for
   the public shard map to reach the chain tip, which it reads from lightwalletd.
-  Discovery pins that map for the pass. It compares the terminal hash with
-  the tip hash before returning any accounts. If the map ends above the tip
-  or the tip omits its hash, the wallet requests the terminal compact block
-  by its public height. A mismatch or an unavailable block requires a retry.
-  It downloads every filter from the birthday's shard to the
-  publication's end and confirms each filter match by private retrieval, so a
-  filter false positive never offers an empty account; it stores nothing and
-  opens no companion or wallet. The answer keeps the public batch rule (stop
+  The library reads one map and its newest filter first and holds both, so a
+  block published during the pass does not fail it. It downloads every filter
+  from the birthday's shard to the publication's end and confirms each filter
+  match by private retrieval, so a filter false positive never offers an empty
+  account; it stores nothing and opens no companion or wallet. Before returning
+  any accounts, Vizor compares the map's terminal hash with the tip hash. If
+  the map ends above the tip or the tip omits its hash, the wallet requests the
+  terminal compact block by its public height. A mismatch or an unavailable
+  block requires a retry. The answer keeps the public batch rule (stop
   after a batch of accounts with no history). Only a complete answer counts. When
   its query or byte budget stops a pass, the library keeps what it confirmed
   and runs another pass over the rest with the filters it already has, so one

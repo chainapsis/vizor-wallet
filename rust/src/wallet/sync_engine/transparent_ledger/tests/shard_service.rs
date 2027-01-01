@@ -206,6 +206,35 @@ impl ShardService {
         })
     }
 
+    /// Like [`Self::observer`], but `next` supersedes this publication once
+    /// shard 0's filter is served: a block that arrives while the wallet is
+    /// reading. This publication's newest revision is still answered by digest,
+    /// as the service retains superseded revisions.
+    pub(super) fn observer_superseded(&self, next: &Self) -> RequestObserver {
+        let (first, next) = (self.service.clone(), next.service.clone());
+        let retained = self.map.shards.last().unwrap().manifest_digest.clone();
+        let superseded = std::sync::atomic::AtomicBool::new(false);
+        RequestObserver::answering(move |observed| {
+            let request = http::Request::builder()
+                .method(observed.method.clone())
+                .uri(observed.path.clone())
+                .body(observed.body.clone())
+                .unwrap();
+            let moved = superseded.load(std::sync::atomic::Ordering::SeqCst);
+            let service = if moved && !observed.path.contains(&retained) {
+                &next
+            } else {
+                &first
+            };
+            if observed.path.ends_with("/shards/0/filter") {
+                superseded.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            service
+                .answer(request)
+                .map(|body| Full::new(Bytes::from(body)))
+        })
+    }
+
     /// Like [`Self::observer`], but `tamper` may rewrite each reply's status,
     /// headers and body before the wallet reads it: a misbehaving service
     /// in front of real data.
