@@ -263,6 +263,17 @@ Future<void> initializeZcashWalletRuntime() async {
     }
   }
 
+  if (kZcashDefaultNetworkName == ZcashNetwork.regtest.name &&
+      kZcashRegtestNu9ActivationHeight > 0) {
+    await rust_simple.configureBonsaiRegtest(
+      nu71Height: kZcashRegtestNu8ActivationHeight,
+      pqHeight: kZcashRegtestNu8ActivationHeight,
+    );
+    await rust_simple.configureRegtestNu9ActivationHeight(
+      height: kZcashRegtestNu9ActivationHeight,
+    );
+  }
+
   // Order matters: window_manager creates and shows the NSWindow inside
   // `initializeDesktopWindow`; the acrylic setup is only effective once
   // that window exists.

@@ -15,7 +15,7 @@ use tonic::transport::Channel;
 use zcash_client_backend::data_api::transparent_ledger::{
     TransparentLedgerMode, TransparentLedgerWrite,
 };
-use zcash_client_backend::proto::compact_formats::{CompactBlock, CompactOrchardAction, CompactTx};
+use zcash_client_backend::proto::compact_formats::{CompactBlock, CompactTx};
 use zcash_client_backend::proto::recovery::{self, block::Selector};
 use zcash_client_backend::proto::service::{
     compact_tx_streamer_client::CompactTxStreamerClient, BlockId, BlockRange, LightdInfo,
@@ -607,6 +607,7 @@ impl CapturingLwd {
                                                 consensus_branch_id
                                             },
                                             pq_transparent_support: pq,
+                                            pq_shielded_support: true,
                                             ..Default::default()
                                         },
                                     )))
@@ -778,7 +779,11 @@ fn block_range(blocks: &[CompactBlock], range: BlockRange) -> Bytes {
 /// What `GetBlockRangeNullifiers` leaves of `block`.
 fn nullifiers(block: &CompactBlock) -> CompactBlock {
     let mut block = block.clone();
+    block.ironwood_opaque_payloads_included = false;
     for tx in &mut block.vtx {
+        for split in &mut tx.ironwood_join_splits {
+            split.outputs.clear();
+        }
         tx.outputs.clear();
         for action in tx.actions.iter_mut().chain(&mut tx.ironwood_actions) {
             action.cmx.clear();
@@ -796,6 +801,15 @@ fn tree_hex<N: HashSer>(tree: &CommitmentTree<N, 32>) -> String {
     hex::encode(bytes)
 }
 
+pub(crate) fn ironwood_outputs(
+    tx: &CompactTx,
+) -> impl Iterator<Item = zcash_client_backend::proto::ironwood::IronwoodOutput<'_>> {
+    use zcash_client_backend::proto::ironwood::IronwoodProjection;
+    tx.validated_ironwood(IronwoodProjection::Supplemental)
+        .expect("valid fixture outputs")
+        .outputs()
+}
+
 /// The note commitment trees after the one of `blocks` with this `id`, or before the first.
 fn chain_state(blocks: &[CompactBlock], id: BlockId) -> TreeState {
     let display = |hash: &[u8]| hash.iter().rev().copied().collect::<Vec<_>>();
@@ -803,13 +817,22 @@ fn chain_state(blocks: &[CompactBlock], id: BlockId) -> TreeState {
         .iter()
         .position(|block| block.height == id.height || display(&block.hash) == id.hash);
     let blocks_before = &blocks[..last.map_or(0, |last| last + 1)];
-    let tree = |actions: fn(&CompactTx) -> &Vec<CompactOrchardAction>| {
+    let tree = |ironwood: bool| {
         let mut tree = CommitmentTree::<MerkleHashOrchard, 32>::empty();
         for tx in blocks_before.iter().flat_map(|block| &block.vtx) {
-            for action in actions(tx) {
-                let cmx = ExtractedNoteCommitment::from_bytes(action.cmx[..].try_into().unwrap());
+            let mut append = |bytes: &[u8]| {
+                let cmx = ExtractedNoteCommitment::from_bytes(bytes.try_into().unwrap());
                 tree.append(MerkleHashOrchard::from_cmx(&cmx.unwrap()))
                     .unwrap();
+            };
+            if ironwood {
+                for output in ironwood_outputs(tx) {
+                    append(output.cmx);
+                }
+            } else {
+                for action in &tx.actions {
+                    append(&action.cmx);
+                }
             }
         }
         tree_hex(&tree)
@@ -833,8 +856,8 @@ fn chain_state(blocks: &[CompactBlock], id: BlockId) -> TreeState {
         height,
         hash: hex::encode(display(hash)),
         sapling_tree: tree_hex(&sapling),
-        orchard_tree: tree(|tx| &tx.actions),
-        ironwood_tree: tree(|tx| &tx.ironwood_actions),
+        orchard_tree: tree(false),
+        ironwood_tree: tree(true),
         ..Default::default()
     }
 }
@@ -873,7 +896,7 @@ fn tree_state(blocks: &[CompactBlock], selector: Selector) -> recovery::TreeStat
             action.ciphertext[..].try_into().unwrap(),
         )
     });
-    let ironwood = (transactions().flat_map(|tx| &tx.ironwood_actions)).map(|action| {
+    let ironwood = (transactions().flat_map(ironwood_outputs)).map(|action| {
         Leaf::ironwood(
             action.cmx[..].try_into().unwrap(),
             action.nullifier[..].try_into().unwrap(),
@@ -957,4 +980,51 @@ pub(crate) fn transition_on_every_dispatch(
     super::lwd::transparent_lookup::test_hooks::on_dispatch(move || {
         toggle_private_round_trip(&db_path, network);
     })
+}
+
+/// Compare the wallet's two views of a mined JoinSplit with what it signed.
+pub(crate) async fn assert_joinsplit_views(
+    server: &CapturingLwd,
+    block: &CompactBlock,
+    tx: &zcash_primitives::transaction::Transaction,
+) {
+    use zcash_primitives::transaction::v7::pq_shielded::Operation;
+    let bundle = match tx.pq_shielded().unwrap() {
+        Operation::KeySwitch { ironwood, .. } | Operation::Payment { ironwood, .. } => ironwood,
+        _ => panic!("expected an Ironwood key switch or payment"),
+    };
+    let height = u32::from(block.height());
+    let projected =
+        super::lwd::download_nullifiers(&mut server.client.clone(), height, height, true)
+            .await
+            .unwrap();
+    let [probe] = projected.as_slice() else {
+        panic!("expected a single nullifier block");
+    };
+    assert_eq!(probe.hash, block.hash);
+    let matches = |item: &&CompactTx| item.txid == tx.txid().as_ref();
+    let full = block.vtx.iter().find(matches).unwrap();
+    let spends = probe.vtx.iter().find(matches).unwrap();
+    assert_eq!(full.ironwood_join_splits.len(), bundle.joinsplits().len());
+    assert_eq!(spends.ironwood_join_splits.len(), bundle.joinsplits().len());
+    for (i, signed) in bundle.joinsplits().iter().enumerate() {
+        let compact = &full.ironwood_join_splits[i];
+        let projected = &spends.ironwood_join_splits[i];
+        assert!(projected.outputs.is_empty());
+        assert_eq!(projected.nullifiers, compact.nullifiers);
+        assert!(compact
+            .nullifiers
+            .iter()
+            .map(Vec::as_slice)
+            .eq(signed.nullifiers.iter().map(|nf| nf.to_bytes())));
+        assert_eq!(compact.outputs.len(), signed.outputs.len());
+        for (output, expected) in compact.outputs.iter().zip(&signed.outputs) {
+            assert_eq!(output.cmx, expected.cmx().to_bytes());
+            assert_eq!(output.ephemeral_key, expected.ephemeral_key().0);
+            assert_eq!(output.ciphertext, expected.enc_ciphertext()[..52]);
+        }
+    }
+    assert!(ironwood_outputs(full)
+        .map(|o| o.opaque_payload)
+        .eq(bundle.payloads().iter().map(|p| p.as_bytes())));
 }

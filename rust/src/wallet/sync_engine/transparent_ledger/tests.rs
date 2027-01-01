@@ -1739,7 +1739,10 @@ fn expanded_history_releases_only_the_affected_evidence_hold() {
     assert!(recovery_due(path, 100));
     assert!(waiting_at(path, account, now));
     assert_eq!(recovery_hold(path, account), None);
-    assert_eq!(recovery_hold(path, other), Some(HoldCause::LegacyDiscrepancy));
+    assert_eq!(
+        recovery_hold(path, other),
+        Some(HoldCause::LegacyDiscrepancy)
+    );
     set_hold(path, account, HoldCause::FailedEntries, now);
     history_expanded(path, account);
     assert_eq!(recovery_hold(path, account), Some(HoldCause::FailedEntries));

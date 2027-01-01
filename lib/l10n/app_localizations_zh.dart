@@ -10188,6 +10188,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsNearSwapPrivacyCheckingPastSwaps => '正在检查过往兑换';
 
   @override
+  String get settingsNearSwapPrivacyEnded => 'NU9 升级后不再提供此功能。兑换时使用普通 Zcash 地址。';
+
+  @override
   String get settingsNearSwapPrivacyHardware => '此账户不支持此功能。兑换时使用普通 Zcash 地址。';
 
   @override
@@ -10196,6 +10199,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsNearSwapPrivacyInfoChangesTitle => '有何变化';
+
+  @override
+  String get settingsNearSwapPrivacyInfoEnded =>
+      'NU9 升级后，新的兑换使用普通 Zcash 地址。发送到你已使用过的一次性地址的收款和退款仍属于此钱包。如果恢复后有款项未显示，请运行“检查兑换历史”。';
 
   @override
   String get settingsNearSwapPrivacyInfoLead =>

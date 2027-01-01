@@ -46,7 +46,7 @@ use crate::wallet::{
         vault_send::tests::local_network,
         ExecuteProposalResult, WalletBalance,
     },
-    sync_engine::test_lwd::CapturingLwd,
+    sync_engine::test_lwd::{assert_joinsplit_views, CapturingLwd},
 };
 
 mod gift_card;
@@ -294,6 +294,17 @@ impl Fixture {
         db.update_chain_tip(self.tip().into()).unwrap();
     }
 
+    async fn mine_and_check_joinsplit(&mut self) {
+        let tx = self.sent();
+        self.mine(Some(&tx), 3);
+        let blocks = self.blocks();
+        let mined = blocks
+            .iter()
+            .find(|b| b.vtx.iter().any(|t| t.txid == tx.txid().as_ref()))
+            .unwrap();
+        assert_joinsplit_views(&self.server, mined, &tx).await;
+    }
+
     /// Scans the new blocks.
     fn scan(&mut self) {
         let mut db = open_wallet_db(&self.path(), NETWORK).unwrap();
@@ -325,7 +336,11 @@ impl Fixture {
         let read = |block: &CompactBlock| {
             if block.height() == height {
                 let tx = &block.vtx[0];
-                for (index, (action, key)) in tx.ironwood_actions.iter().zip(&keys).enumerate() {
+                for (index, (action, key)) in
+                    crate::wallet::sync_engine::test_lwd::ironwood_outputs(tx)
+                        .zip(&keys)
+                        .enumerate()
+                {
                     let payment = DirectoryPayment {
                         height: height.into(),
                         block_hash: block.hash().0,
@@ -343,7 +358,10 @@ impl Fixture {
                     paid.push((address.to_raw_address_bytes(), payment));
                 }
             }
-            let actions = block.vtx.iter().flat_map(|tx| &tx.ironwood_actions);
+            let actions = block
+                .vtx
+                .iter()
+                .flat_map(|tx| crate::wallet::sync_engine::test_lwd::ironwood_outputs(tx));
             leaves.extend(actions.map(|a| <[u8; 32]>::try_from(&a.cmx[..]).unwrap()));
             end = Some(PublicationEnd {
                 height: block.height(),
@@ -416,7 +434,7 @@ impl Fixture {
                 let mut block = block.clone();
                 if NETWORK.is_nu_active(NetworkUpgrade::Nu9, block.height()) {
                     block.ironwood_opaque_payloads_included = true;
-                    crate::wallet::sync_engine::hybrid_validation::validate_block(&block).unwrap();
+                    zcash_client_backend::sync::validate_ironwood_payloads(&block).unwrap();
                 }
                 blocks.insert(&block);
                 Ok(())
@@ -574,7 +592,7 @@ async fn switch_and_pay(signer: Signer) {
     assert_eq!(again.len(), first.len() + 1);
     assert_eq!(again.last(), first.last());
 
-    f.mine(Some(&f.sent()), 3);
+    f.mine_and_check_joinsplit().await;
     f.scan();
     assert_eq!(f.balance().ironwood, 1_000_000 + value - fee);
     assert_eq!(plan(&f, OldPool::Orchard), []);
@@ -600,7 +618,7 @@ async fn switch_and_pay(signer: Signer) {
         };
         assert!(has(&someone()) && has("Lunch"));
     }
-    f.mine(Some(&f.sent()), 3);
+    f.mine_and_check_joinsplit().await;
     f.scan();
     let left = value - fee - 200_000 - payment.fee_zatoshi;
     assert_eq!(f.balance().ironwood, 1_000_000 + left);
@@ -618,7 +636,7 @@ fn a_keystone_pays_a_hybrid_address() {
 
 /// Pays a hybrid address of another wallet, which finds the payment.
 async fn pay_hybrid(signer: Signer) {
-    use hybrid_ironwood::{AccountTracker, Network, ViewingKey};
+    use hybrid_ironwood::{AccountTracker, ViewingKey};
     {
         let mut f = Fixture::new(signer, 1).await;
         let path = f.path();
@@ -647,7 +665,7 @@ async fn pay_hybrid(signer: Signer) {
         let ready = || {
             let db = open_wallet_db(&path, NETWORK).unwrap();
             let birthday = db.get_wallet_birthday().unwrap().unwrap();
-            hybrid_ironwood::WalletHistory::restore(&db, Network::regtest([0; 32]), birthday)
+            hybrid_ironwood::WalletHistory::restore(&db, NETWORK.hybrid_domain().unwrap(), birthday)
                 .unwrap()
                 .sender_ready(account)
         };
@@ -675,7 +693,7 @@ async fn pay_hybrid(signer: Signer) {
         let to = key
             .receiver_at(0u32, zip32::Scope::External)
             .encode(NETWORK.network_type());
-        let mut recipient = AccountTracker::new(Network::regtest([0; 32]), key);
+        let mut recipient = AccountTracker::new(NETWORK.hybrid_domain().unwrap(), key);
         let account = parse_account_uuid(&f.account).unwrap();
         let payment = || with_memo(&to, 200_000, "Lunch");
         let estimate = estimate_payment_fee(&path, NETWORK, account, payment()).unwrap();
@@ -692,7 +710,7 @@ async fn pay_hybrid(signer: Signer) {
         assert_eq!(found.received[0].note.value().inner(), 200_000);
         assert!(found.received[0].memo.starts_with(b"Lunch"));
 
-        use crate::wallet::sync_engine::hybrid_validation::{is_compact_form, validate_block};
+        use zcash_client_backend::sync::validate_ironwood_payloads as validate_block;
         let tx = f.sent();
         f.mine(Some(&tx), 0);
         let mut matched = false;
@@ -708,10 +726,11 @@ async fn pay_hybrid(signer: Signer) {
                     validate_block(block).unwrap();
                     let mut changed = block.clone();
                     let compact = &mut changed.vtx[index];
-                    assert!(is_compact_form(compact, &tx));
-                    compact.ironwood_opaque_payloads[0][0] ^= 1;
-                    assert!(!is_compact_form(compact, &tx));
-                    compact.ironwood_opaque_payloads.pop();
+                    let original = compact.clone();
+                    compact.ironwood_payloads_mut().next().unwrap()[0] ^= 1;
+                    hybrid_ironwood::take_payloads(compact, &tx);
+                    assert_eq!(*compact, original);
+                    compact.ironwood_payloads_mut().next().unwrap().clear();
                     assert!(validate_block(&changed).is_err());
                 }
                 Ok(())

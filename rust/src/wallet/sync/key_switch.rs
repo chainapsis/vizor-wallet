@@ -238,7 +238,7 @@ pub(crate) fn hybrid_receive_address(
     account: AccountUuid,
 ) -> Result<Option<String>, String> {
     use zcash_client_backend::data_api::HybridAddressStore;
-    if network != WalletNetwork::Test || network.activation_height(NetworkUpgrade::Nu9).is_none() {
+    if network.hybrid_domain().is_none() {
         return Ok(None);
     }
     with_wallet_db_write_lock("key_switch.hybrid_receive_address", || {
@@ -479,14 +479,9 @@ pub(super) fn hybrid_network(
     if ua.pq_hybrid_ironwood().is_none() {
         return Ok(None);
     }
-    let domain = match network {
-        WalletNetwork::Test if network.activation_height(NetworkUpgrade::Nu9).is_some() => {
-            hybrid_ironwood::Network::TESTNET
-        }
-        #[cfg(test)]
-        WalletNetwork::Regtest => hybrid_ironwood::Network::regtest([0; 32]),
-        _ => return Err("PQ shielded addresses require the NU9 devnet".into()),
-    };
+    let domain = network
+        .hybrid_domain()
+        .ok_or("PQ shielded addresses require an NU9 test network")?;
     hybrid_ironwood::Address::parse(network.network_type(), &ua.encode(&network))
         .ok_or("Invalid PQ shielded address")?;
     Ok(Some(domain))
