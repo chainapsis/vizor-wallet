@@ -15,6 +15,7 @@ import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
@@ -253,7 +254,13 @@ class Harness {
 class Service extends PaymentLinkService {
   Service(super.ref, super.store, super.received, super.reconciler);
   @override
-  Future<BigInt> claimFeeReserve({String? network}) async => BigInt.from(10000);
+  Future<rust_sync.WalletFeePolicy> fundingPolicy({String? network}) async =>
+      rust_sync.WalletFeePolicy(
+        targetHeight: 3500001,
+        marginalFeeZatoshi: BigInt.from(5000),
+        minimumFeeZatoshi: BigInt.from(10000),
+        newKeys: false,
+      );
 }
 
 class Memory implements PaymentLinkRecoveryStorage, PaymentLinkReceivedStorage {
@@ -327,7 +334,10 @@ class MockApi implements RustLibApi {
   Completer<void>? gate;
   @override
   Future<rust_wallet.GeneratedSoftwareAccount>
-  crateApiWalletGenerateSoftwareAccount({required String network}) async {
+  crateApiWalletGenerateSoftwareAccount({
+    required String network,
+    required bool newKeys,
+  }) async {
     generated++;
     await gate?.future;
     return const rust_wallet.GeneratedSoftwareAccount(

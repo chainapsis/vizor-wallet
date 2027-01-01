@@ -88,8 +88,7 @@ part 'payment_links_batch_creation.dart';
 // Each card needs a claim reserve in addition to the funding transaction.
 // Use the network's minimum until an exact quote is available.
 BigInt _giftFeeReserve(WidgetRef ref, int count) {
-  final nu7 = ref.read(walletFeePolicyEpochProvider).nu7;
-  final nu9 = ref.read(syncProvider).value?.oldKeys != null;
+  final (network: _, :nu7, :nu9) = ref.read(walletFeePolicyEpochProvider);
   return BigInt.from(
     (count + 1) *
         (nu9

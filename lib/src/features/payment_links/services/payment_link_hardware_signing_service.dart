@@ -234,6 +234,7 @@ class RustPaymentLinkHardwareSigningService
     }
     await _paymentLinkService.validateFundingReserve(
       batch.quote.claimFeeReserveZatoshi ~/ BigInt.from(batch.quote.count),
+      fundingFeeZatoshi: batch.quote.fundingFeeZatoshi,
       network: endpoint.networkName,
     );
     try {
@@ -321,15 +322,22 @@ class RustPaymentLinkHardwareSigningService
     return _createPczt(
       accountUuid: sourceAccountUuid,
       links: [link],
-      propose: (dbPath, sendFlowId) => rust_sync.proposeSend(
-        fundingPool: kShieldedOnlyFundingPool,
-        dbPath: dbPath,
-        network: _ref.read(rpcEndpointFailoverProvider).current.networkName,
-        accountUuid: sourceAccountUuid,
-        sendFlowId: sendFlowId,
-        toAddress: link.address,
-        amountZatoshi: fundingAmount,
-      ),
+      propose: (dbPath, sendFlowId) async {
+        await _paymentLinkService.validateFundingReserve(
+          fundingAmount - amountZatoshi,
+          fundingFeeZatoshi: expectedQuote?.fundingFeeZatoshi ?? BigInt.zero,
+          network: link.network,
+        );
+        return rust_sync.proposeSend(
+          fundingPool: kShieldedOnlyFundingPool,
+          dbPath: dbPath,
+          network: _ref.read(rpcEndpointFailoverProvider).current.networkName,
+          accountUuid: sourceAccountUuid,
+          sendFlowId: sendFlowId,
+          toAddress: link.address,
+          amountZatoshi: fundingAmount,
+        );
+      },
       checkProposal: (proposal) {
         if (expectedQuote != null &&
             proposal.feeZatoshi != expectedQuote.fundingFeeZatoshi) {

@@ -16,6 +16,9 @@ use crate::wallet::{
     },
 };
 
+/// The fee to redeem a card at an old address, that of the smallest key switch.
+const SWITCH_FEE: u64 = 120_000;
+
 /// The temporary wallet of someone who opened the link of the card with a seed.
 struct Claimer {
     _dir: tempfile::TempDir,
@@ -122,8 +125,7 @@ fn received(seed: u8, tx: &Transaction) -> Vec<u64> {
 
 /// Opens the card of `seed` from `birthday`, redeems all of its `value` and mines that. Nothing is
 /// left on the card and its link doesn't tell who has the funds.
-async fn redeem(f: &mut Fixture, (seed, birthday): (u8, u64), value: u64) {
-    let fee = CARD_CLAIM_FEE;
+async fn redeem(f: &mut Fixture, (seed, birthday): (u8, u64), value: u64, fee: u64) {
     let card = Claimer::open(seed, birthday);
     let state = card.check(&f.server).await.unwrap();
     assert_eq!((state.unspent, state.complete), (value, true));
@@ -151,7 +153,7 @@ fn a_card_from_before_nu9_is_redeemed_after_it() {
         let mut f = Fixture::new(Signer::Software, 1).await;
         // More than the claim wallet scans to find the funds.
         f.mine(None, 120);
-        redeem(&mut f, (7, 6), 1_000_000).await;
+        redeem(&mut f, (7, 6), 1_000_000, SWITCH_FEE).await;
     });
 }
 
@@ -280,42 +282,181 @@ fn a_card_without_funds_can_be_opened_again() {
     });
 }
 
-/// Makes a card of `value` from the new keys of an account, and redeems it.
-async fn make_and_redeem(signer: Signer, value: u64) {
+/// The address that a card of `seed` gets, before or from NU9 on.
+fn card_address(seed: u8, new_keys: bool) -> String {
+    let seed = SecretVec::new(vec![seed; 64]);
+    if new_keys {
+        keys::derive_new_gift_address(NETWORK, &seed).unwrap()
+    } else {
+        keys::derive_gift_address(NETWORK, &seed, 0).unwrap()
+    }
+}
+
+/// An account whose funds are at its new address, 880,000 of them in one note and 300,000 in each
+/// of `others`.
+async fn switched(signer: Signer, others: usize) -> Fixture {
     let mut f = Fixture::new(signer, 1).await;
-    let account = parse_account_uuid(&f.account).unwrap();
     let old = OldPool::Ironwood;
     let batch = get_plan(&f.path(), NETWORK, &f.account, old).unwrap()[0].clone();
     let (moved, fee) = (batch.input_zatoshi, batch.fee_zatoshi);
     let switch = propose(&f.path(), NETWORK, &f.account, old, FLOW, moved, fee).unwrap();
     f.approve(switch.proposal_id).await.unwrap();
     f.mine(Some(&f.sent()), 3);
+    let new = IronwoodFvk(spending_keys(7).payment_viewing_key().unwrap());
+    let value = Zatoshis::const_from_u64(300_000);
+    for _ in 0..others {
+        (f.chain).generate_next_block(&new, AddressType::DefaultExternal, value);
+    }
+    f.mine(None, 10);
     f.scan();
+    f
+}
 
-    let (birthday, seed) = (u64::from(f.tip()), 11);
-    let card = SecretVec::new(vec![seed; 64]);
-    let address = keys::derive_gift_address(NETWORK, &card, 0).unwrap();
-    let (path, payment) = (f.path(), NotePayment::to(&address, value).unwrap());
-    let made = propose_payment(&path, NETWORK, account, FLOW, payment).unwrap();
+/// Pays `value` to a card at `address` for a fee of `fee`, and returns the card's birthday.
+async fn make(f: &mut Fixture, address: &str, value: u64, fee: u64) -> u64 {
+    let birthday = f.tip().into();
+    let account = parse_account_uuid(&f.account).unwrap();
+    let payment = NotePayment::to(address, value).unwrap();
+    let made = propose_payment(&f.path(), NETWORK, account, FLOW, payment).unwrap();
+    assert_eq!(made.fee_zatoshi, fee);
     f.approve(made.proposal_id).await.unwrap();
+    // More than the claim wallet scans to find the funds.
     f.mine(Some(&f.sent()), 120);
-    redeem(&mut f, (seed, birthday), value).await;
+    birthday
 }
 
 #[test]
 fn a_card_made_from_new_keys_is_redeemed() {
-    run(make_and_redeem(Signer::Software, 500_000));
+    run(async {
+        let mut f = switched(Signer::Software, 0).await;
+        let birthday = make(&mut f, &card_address(11, true), 500_000, 64_000).await;
+        redeem(&mut f, (11, birthday), 500_000, CARD_CLAIM_FEE).await;
+    });
 }
 
 #[test]
 fn a_card_made_with_a_keystone_from_new_keys_is_redeemed() {
-    run(make_and_redeem(Signer::Keystone, 500_000));
+    run(async {
+        let mut f = switched(Signer::Keystone, 0).await;
+        let birthday = make(&mut f, &card_address(11, true), 500_000, 64_000).await;
+        redeem(&mut f, (11, birthday), 500_000, CARD_CLAIM_FEE).await;
+    });
+}
+
+/// Test networks have such cards from before new ones got new keys.
+#[test]
+fn a_card_made_at_an_old_address_after_nu9_is_redeemed() {
+    run(async {
+        let mut f = switched(Signer::Software, 0).await;
+        let birthday = make(&mut f, &card_address(11, false), 500_000, 64_000).await;
+        redeem(&mut f, (11, birthday), 500_000, SWITCH_FEE).await;
+    });
+}
+
+/// Each proof of the funding pays the card one note. The app tells from the funding fee what the
+/// claim will cost.
+#[test]
+fn a_card_funded_from_many_notes_is_redeemed() {
+    run(async {
+        for (others, value, funding, claim) in [
+            (5, 2_100_000, 128_000..=160_000, CARD_CLAIM_FEE),
+            (10, 3_600_000, 160_001..=280_000, 80_000),
+        ] {
+            let mut f = switched(Signer::Software, others).await;
+            let account = parse_account_uuid(&f.account).unwrap();
+            let address = card_address(11, true);
+            let payment = NotePayment::to(&address, value).unwrap();
+            let fee = estimate_payment_fee(&f.path(), NETWORK, account, payment).unwrap();
+            assert!(funding.contains(&fee), "{fee}");
+            let birthday = make(&mut f, &address, value, fee).await;
+            redeem(&mut f, (11, birthday), value, claim).await;
+        }
+    });
+}
+
+/// The account's own funds are still at old addresses, so paying the card switches their keys.
+#[test]
+fn a_card_funded_by_a_key_switch_is_redeemed() {
+    run(async {
+        let mut f = Fixture::new(Signer::Software, 1).await;
+        let birthday = make(&mut f, &card_address(11, true), 500_000, SWITCH_FEE).await;
+        redeem(&mut f, (11, birthday), 500_000, CARD_CLAIM_FEE).await;
+    });
 }
 
 /// What a card holds beyond the fee can be redeemed, down to the last zatoshi.
 #[test]
 fn a_card_that_barely_covers_the_fee_pays_what_is_left() {
-    run(make_and_redeem(Signer::Software, CARD_CLAIM_FEE + 1));
+    run(async {
+        let mut f = switched(Signer::Software, 0).await;
+        let value = CARD_CLAIM_FEE + 1;
+        let birthday = make(&mut f, &card_address(11, true), value, 64_000).await;
+        redeem(&mut f, (11, birthday), value, CARD_CLAIM_FEE).await;
+    });
+}
+
+/// Both people have the link of a card at a new address, and check it before either redeems it.
+#[test]
+fn only_the_first_of_two_people_redeems_a_new_card() {
+    run(async {
+        let mut f = switched(Signer::Software, 0).await;
+        let birthday = make(&mut f, &card_address(11, true), 500_000, 64_000).await;
+        let [first, late] = [(); 2].map(|_| Claimer::open(11, birthday));
+        for card in [&first, &late] {
+            assert_eq!(card.check(&f.server).await.unwrap().unspent, 500_000);
+        }
+        let ids = [&first, &late].map(|c| c.propose(436_000).unwrap().proposal_id);
+        first.send(&f.server, ids[0]).await.unwrap();
+        f.mine(Some(&f.sent()), 3);
+        let error = late.send(&f.server, ids[1]).await.err().unwrap();
+        assert_eq!(error.message, "Transaction inputs changed. Review again");
+        assert_eq!(late.check(&f.server).await.unwrap().unspent, 0);
+        assert!(late.largest().is_err());
+    });
+}
+
+/// An older version followed the card without its new keys, and opened it without them.
+#[test]
+fn wallets_from_older_versions_find_a_new_card() {
+    run(async {
+        let mut f = switched(Signer::Software, 0).await;
+        let phrase = keys::generate_mnemonic();
+        let seed = keys::mnemonic_to_seed(&phrase).unwrap();
+        let old = keys::derive_gift_address(NETWORK, &seed, 0).unwrap();
+        let new = keys::derive_new_gift_address(NETWORK, &seed).unwrap();
+        keys::validate_gift_address(NETWORK, &seed, &new).unwrap();
+        assert_eq!(keys::gift_address_variants(NETWORK, &seed).unwrap()[0], old);
+        let before = f.scanned.clone();
+        f.mine(None, 1);
+        let (path, birthday) = (f.path(), f.tip().into());
+        let follow = |address: &str| {
+            keys::register_gift_card_observer(&path, NETWORK, phrase.as_bytes(), address, birthday)
+                .unwrap()
+        };
+        let observer = follow(&old);
+        f.scan();
+        make(&mut f, &new, 500_000, 64_000).await;
+        let txid = f.sent().txid().to_string();
+        f.scan();
+        let status = || {
+            let seen = crate::wallet::gift_card_tracking::inspect(&path, &observer, &txid, 500_000);
+            seen.unwrap().status
+        };
+        assert_eq!(status(), "unknown");
+        for _ in 0..2 {
+            assert_eq!(follow(&new), observer);
+        }
+        f.scanned = before;
+        f.scan();
+        assert_eq!(status(), "unused");
+
+        let card = Claimer::open(11, birthday);
+        assert!(!card_wallet_needs_reimport(&card.path, NETWORK, &card.account).unwrap());
+        let db = rusqlite::Connection::open(&card.path).unwrap();
+        db.execute("DELETE FROM switched_ironwood_keys", [])
+            .unwrap();
+        assert!(card_wallet_needs_reimport(&card.path, NETWORK, &card.account).unwrap());
+    });
 }
 
 /// The error is the one that a card without enough funds has before NU9.
@@ -323,8 +464,7 @@ fn a_card_that_barely_covers_the_fee_pays_what_is_left() {
 fn a_card_that_does_not_cover_the_fee_pays_nothing() {
     run(async {
         let mut f = Fixture::new(Signer::Software, 1).await;
-        let card = usk(12).to_unified_full_viewing_key();
-        let card = IronwoodFvk(card.orchard().unwrap().clone());
+        let card = IronwoodFvk(spending_keys(12).payment_viewing_key().unwrap());
         let value = Zatoshis::const_from_u64(CARD_CLAIM_FEE);
         let birthday = f.tip().into();
         (f.chain).generate_next_block(&card, AddressType::DefaultExternal, value);

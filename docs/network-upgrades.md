@@ -67,7 +67,7 @@ selection, change and building use the same rate. Signed transactions keep their
 fee; the upgrade's existing branch/expiry checks still apply. Migration estimates
 use the same target-height policy. Gift Card quotes snapshot their claim reserve,
 persist it with the draft and compare the reviewed quote before signing. From NU9
-on the reserve is 120,000 zatoshis, see [Gift Cards](key-switch.md#gift-cards). Recovery
+on the reserve is 64,000 or 80,000 zatoshis, see [Gift Cards](key-switch.md#gift-cards). Recovery
 uses the stored reserve; external cards recognize legacy, NU7 and NU9 funding.
 Fee changes received during card funding/signing are deferred until an idle,
 unsubmitted flow can requote; accepted funding keeps its original save/recovery

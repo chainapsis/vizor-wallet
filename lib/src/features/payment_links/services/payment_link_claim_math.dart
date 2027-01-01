@@ -23,7 +23,41 @@ const kPaymentLinkClaimRecoveryConfirmationTarget = 6;
 /// passes the minimum fee from Rust's target-height policy explicitly.
 const kPaymentLinkClaimFeeReserveZatoshi = 10000;
 const kPaymentLinkNu7ClaimFeeReserveZatoshi = 2000;
-const kPaymentLinkNu9ClaimFeeReserveZatoshi = 120000;
+const kPaymentLinkNu9ClaimFeeReserveZatoshi = 64000;
+
+/// For a card that is funded from more than ten notes at new addresses. It gets
+/// three notes, and a claim of more than two costs this.
+const kPaymentLinkNu9ManyNotesClaimFeeReserveZatoshi = 80000;
+
+/// For the cards that test networks made at old addresses after NU9.
+const kPaymentLinkKeySwitchClaimFeeReserveZatoshi = 120000;
+
+/// The most that funding a card costs if it gets at most two notes. Three notes
+/// take three proofs, which cost at least 224,000 zatoshi.
+const _kTwoNotesFundingFeeZatoshi = 160000;
+
+/// What a card sets aside for its claim if funding it under [policy] costs
+/// [fundingFeeZatoshi].
+@visibleForTesting
+BigInt paymentLinkClaimFeeReserve(
+  rust_sync.WalletFeePolicy policy,
+  BigInt fundingFeeZatoshi,
+) =>
+    policy.newKeys &&
+        fundingFeeZatoshi > BigInt.from(_kTwoNotesFundingFeeZatoshi)
+    ? BigInt.from(kPaymentLinkNu9ManyNotesClaimFeeReserveZatoshi)
+    : policy.minimumFeeZatoshi;
+
+/// Whether [reserve] pays for the claim of a card funded under [policy] for
+/// [fundingFeeZatoshi]. From new keys, the larger reserve fits every card.
+bool _reserveFits(
+  BigInt reserve,
+  rust_sync.WalletFeePolicy policy,
+  BigInt fundingFeeZatoshi,
+) =>
+    reserve == paymentLinkClaimFeeReserve(policy, fundingFeeZatoshi) ||
+    policy.newKeys &&
+        reserve == BigInt.from(kPaymentLinkNu9ManyNotesClaimFeeReserveZatoshi);
 
 /// Whether [transaction] funded a card of [recipientAmountZatoshi], with any
 /// fee reserve that Vizor has set aside on one.
@@ -37,6 +71,8 @@ bool _isCardFunding(
       kPaymentLinkClaimFeeReserveZatoshi,
       kPaymentLinkNu7ClaimFeeReserveZatoshi,
       kPaymentLinkNu9ClaimFeeReserveZatoshi,
+      kPaymentLinkNu9ManyNotesClaimFeeReserveZatoshi,
+      kPaymentLinkKeySwitchClaimFeeReserveZatoshi,
     ].any(
       (reserve) =>
           BigInt.from(transaction.accountBalanceDelta) ==

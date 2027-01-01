@@ -19,9 +19,9 @@ use secrecy::SecretVec;
 use zcash_client_backend::{
     data_api::{Account as _, WalletRead},
     pq_shielded::{
-        self, hybrid_ironwood, largest_key_switch_payment, plan_key_switches, propose_max_payment,
-        propose_payment as choose_notes, Error, OldPool, Payment, Proposal, Request, ReviewedTerms,
-        Spendable, PAYMENT_RECIPIENTS,
+        self, hybrid_ironwood, largest_key_switch_payment, largest_payment, plan_key_switches,
+        propose_max_payment, propose_payment as choose_notes, Error, OldPool, Payment, Proposal,
+        Request, ReviewedTerms, Spendable, PAYMENT_RECIPIENTS,
     },
 };
 use zcash_client_sqlite::AccountUuid;
@@ -69,8 +69,9 @@ const MUST_SYNC: &str = "Wallet must sync before it spends shielded funds";
 /// The most notes that one payment spends.
 const PAYMENT_NOTES: u32 = 15;
 
-/// The fee to redeem a Gift Card from NU9 on, that of the smallest key switch.
-pub(crate) const CARD_CLAIM_FEE: u64 = 120_000;
+/// The fee to redeem a Gift Card made from NU9 on, which holds one or two notes. The app sets
+/// aside more for one that it funds from more than ten notes, since that card gets three.
+pub(crate) const CARD_CLAIM_FEE: u64 = 64_000;
 
 /// The pool that a key switch empties, if `crossing` is the app's name for one among its pool
 /// migrations.
@@ -117,6 +118,25 @@ pub(crate) fn needs_seed(
     let software = owner.is_some_and(|owner| signer(&owner).is_none());
     let known = db.get_switched_ironwood_keys().map_err(|e| e.to_string())?;
     Ok(software && !known.contains_key(&account))
+}
+
+/// Whether a Gift Card's wallet has to be made again to see funds at the card's new address: an
+/// older version made it without the new keys, and it has made no transaction that would be lost.
+pub(crate) fn card_wallet_needs_reimport(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+) -> Result<bool, String> {
+    if !needs_seed(db_path, network, account_uuid)? {
+        return Ok(false);
+    }
+    open_readonly_conn(db_path)?
+        .query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM transactions WHERE created IS NOT NULL)",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Read the Gift Card's transactions: {e}"))
 }
 
 /// Stores the new keys that a software account gets from its wallet's `seed`, if [`needs_seed`].
@@ -543,8 +563,8 @@ pub(super) fn propose_card_claim(
     payment: NotePayment,
 ) -> Result<ProposalResult, WalletFailure> {
     reserve_payment(db_path, network, account, send_flow_id, true, |db| {
-        let notes = card_notes(db, db_path, account)?;
-        claim_card(db, network, account, notes, payment)
+        let card = card_notes(db, db_path, account)?;
+        claim_card(db, network, account, &card, payment)
     })
 }
 
@@ -638,26 +658,30 @@ fn card_notes(
     db: &WalletDatabase,
     db_path: &str,
     account: AccountUuid,
-) -> Result<Spendable, WalletFailure> {
+) -> Result<CardInput, WalletFailure> {
     let card = CardInput::load(db, db_path, account)?;
-    let card = card.ok_or("Insufficient balance: Gift Card check pending")?;
-    Ok(card.spendable())
+    Ok(card.ok_or("Insufficient balance: Gift Card check pending")?)
 }
 
-/// The payment from a Gift Card's `notes`, which sit at an old address. Whoever has the card's
-/// link has its keys, so they don't read who was paid.
+/// The payment from a Gift Card's notes. It switches keys if they sit at an old address, as those
+/// of a card from before NU9 do. Whoever has the card's link has its keys, so they don't read who
+/// was paid.
 fn claim_card(
     db: &WalletDatabase,
     network: WalletNetwork,
     account: AccountUuid,
-    notes: Spendable,
+    card: &CardInput,
     NotePayment { mut payments, .. }: NotePayment,
 ) -> Result<Proposal<AccountUuid>, WalletFailure> {
     let payment = payments.remove(0);
     check_recipient(network, &payment.recipient_address().to_string())?;
-    let request = Request::KeySwitchPayment(payment);
-    let proposal = pq_shielded::propose(db, &network, account, request, notes).map_err(message)?;
-    Ok(proposal.unreadable_by_sender())
+    let request = if card.has_new_notes() {
+        Request::IronwoodPayment(vec![payment])
+    } else {
+        Request::KeySwitchPayment(payment)
+    };
+    let proposal = pq_shielded::propose(db, &network, account, request, card.spendable());
+    Ok(proposal.map_err(message)?.unreadable_by_sender())
 }
 
 /// The most that a Gift Card can pay `to_address`, which leaves nothing on it.
@@ -668,13 +692,17 @@ pub(super) fn estimate_card_claim(
     to_address: &str,
 ) -> Result<SendMaxEstimateResult, WalletFailure> {
     let db = open_wallet_db_for_read(db_path, network)?;
-    let notes = card_notes(&db, db_path, account)?;
-    let largest = largest_key_switch_payment(&db, &network, account, notes.clone());
+    let card = card_notes(&db, db_path, account)?;
+    let largest = if card.has_new_notes() {
+        largest_payment(&db, &network, account, card.spendable())
+    } else {
+        largest_key_switch_payment(&db, &network, account, card.spendable())
+    };
     let largest = largest.map_err(message)?;
     let amount = largest.ok_or("Insufficient balance for Gift Card claim")?;
     let amount = amount.into_u64();
     let payment = NotePayment::to(to_address, amount)?;
-    let proposal = claim_card(&db, network, account, notes, payment)?;
+    let proposal = claim_card(&db, network, account, &card, payment)?;
     Ok(SendMaxEstimateResult {
         amount_zatoshi: amount,
         fee_zatoshi: proposal.terms().fee(),

@@ -702,7 +702,10 @@ Future<void> _runLedgerGiftCardScenario(WidgetTester tester) async {
   );
   final overLimitAddresses = <String>[];
   for (var index = 0; index < 5; index++) {
-    final card = await rust_wallet.generateSoftwareAccount(network: 'main');
+    final card = await rust_wallet.generateSoftwareAccount(
+      network: 'main',
+      newKeys: false,
+    );
     overLimitAddresses.add(card.unifiedAddress);
   }
   await expectLater(

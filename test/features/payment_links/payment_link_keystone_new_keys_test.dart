@@ -142,6 +142,13 @@ class _CardService implements PaymentLinkService {
   final PaymentLinkRecoveryStore store;
 
   @override
+  Future<void> validateFundingReserve(
+    BigInt reserve, {
+    required BigInt fundingFeeZatoshi,
+    String? network,
+  }) async {}
+
+  @override
   Future<VizorPaymentLink> createFundingDraft({
     required BigInt amountZatoshi,
     required String sourceAccountUuid,
@@ -151,14 +158,14 @@ class _CardService implements PaymentLinkService {
     await store.saveDraft(
       link: _link,
       sourceAccountUuid: sourceAccountUuid,
-      claimFeeReserveZatoshi: BigInt.from(120000),
+      claimFeeReserveZatoshi: BigInt.from(64000),
     );
     return _link;
   }
 
   @override
   Future<BigInt> fundingAmountForDraft(VizorPaymentLink link) async =>
-      link.amountZatoshi + BigInt.from(120000);
+      link.amountZatoshi + BigInt.from(64000);
 
   @override
   void observeActivityBroadcast({
