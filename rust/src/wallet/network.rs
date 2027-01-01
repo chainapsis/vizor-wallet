@@ -256,6 +256,23 @@ pub enum WalletNetwork {
 }
 
 impl WalletNetwork {
+    pub(crate) fn hybrid_domain(
+        self,
+    ) -> Option<zcash_client_backend::pq_shielded::hybrid_ironwood::Network> {
+        use zcash_client_backend::pq_shielded::hybrid_ironwood::Network;
+        self.activation_height(NetworkUpgrade::Nu9)?;
+        match self {
+            Self::Main => None,
+            Self::Test => Some(Network::TESTNET),
+            // Zakura Regtest genesis in block header byte order.
+            Self::Regtest => Some(Network::regtest([
+                0x27, 0xe3, 0x01, 0x34, 0xd6, 0x20, 0xe9, 0xfe, 0x61, 0xf7, 0x19, 0x93, 0x83, 0x20,
+                0xba, 0xb6, 0x3e, 0x7e, 0x72, 0xc9, 0x1b, 0x5e, 0x23, 0x02, 0x56, 0x76, 0xf9, 0x0e,
+                0xd8, 0x11, 0x9f, 0x02,
+            ])),
+        }
+    }
+
     pub fn from_str(network: &str) -> Option<Self> {
         match network {
             "main" => Some(Self::Main),

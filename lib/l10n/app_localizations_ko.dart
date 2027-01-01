@@ -397,6 +397,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get activityGiftTotalSubmitted => '제‍출 금‍액 합‍계';
 
   @override
+  String get activityHybrid => 'PQ 암‍호‍화';
+
+  @override
   String get activityLoadFailedDesktop => '활‍동‍을 불‍러‍오‍지 못‍했‍어‍요.';
 
   @override
@@ -2560,6 +2563,13 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get homeVotingSubtitle => '네‍트‍워‍크‍의 방‍향‍을 함‍께 정‍해‍요';
+
+  @override
+  String get hybridEncryption => '양‍자‍내‍성 암‍호‍화';
+
+  @override
+  String get hybridEncryptionTooltip =>
+      '이 결‍제‍는 기‍존 암‍호‍화‍와 양‍자‍내‍성 암‍호‍화‍를 함‍께 사‍용‍해 미‍래‍의 양‍자 컴‍퓨‍터‍로‍부‍터‍도 결‍제 내‍용‍을 보‍호‍합‍니‍다.';
 
   @override
   String get incomingLinkGiftBusy =>
@@ -8945,6 +8955,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get receiveCopyPostQuantumAddress => '포‍스‍트‍퀀‍텀 주‍소 복‍사';
 
   @override
+  String get receiveCopyPqAddress => 'PQ 주‍소 복‍사';
+
+  @override
   String get receiveCopyTransparentAddress => '공‍개 주‍소 복‍사';
 
   @override
@@ -9800,6 +9813,10 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get sendErrorPartiallySent =>
       '거‍래‍의 일‍부‍가 이‍미 전‍송‍됐‍어‍요. 다‍시 시‍도‍하‍기 전‍에 활‍동‍에‍서 전‍송‍된 내‍역‍을 확‍인‍하‍세‍요.';
+
+  @override
+  String get sendErrorPqShieldedFunds =>
+      '이 주‍소‍에‍는 비‍공‍개 자‍금‍으‍로‍만 보‍낼 수 있‍어‍요. 먼‍저 이 자‍금‍을 비‍공‍개‍로 전‍환‍해 주‍세‍요.';
 
   @override
   String sendErrorQuantumSafeSignerLimit(

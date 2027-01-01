@@ -99,6 +99,7 @@ From NU9 on, what a send can pay depends on the notes it spends:
 | --- | --- | --- |
 | An Ironwood receiver | Yes | Yes |
 | A transparent or vault address | Yes, the change stays shielded | No, the upgrade comes first |
+| A post-quantum shielded address | Yes, the change goes to one too | No, the upgrade comes first |
 | A Sapling or TEX address | No | No |
 
 So shielded funds can go to the vault and fund a swap. The change of a swap
@@ -127,7 +128,11 @@ a signature and takes seconds.
 The same request covers every payment in the table above, and moves transparent
 and vault coins to a shielded address. It then lists the coins, and the device
 signs for each with the key it derives itself. A vault signature takes about
-four seconds more, and one is enough for all coins at the same address.
+four seconds more, and one is enough for all coins at the same address. For a
+post-quantum shielded address the phone sends the key that encrypts the note,
+because the device has no code for that encryption. So the device shows the
+address and the amount, but can't tell whether the recipient can read the note.
+The sender's own viewing key still can.
 
 - **The reply has the new keys.** The phone rebuilds the transaction with them
   and checks the proof before it trusts them. A swapped key changes the

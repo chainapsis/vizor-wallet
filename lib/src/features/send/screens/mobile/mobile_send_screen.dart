@@ -18,6 +18,7 @@ import '../../models/send_funding.dart';
 import '../../../ledger/ledger_bonsai.dart';
 import '../../models/payment_request_check_issue.dart';
 import '../../../quantum_safe/quantum_safe_navigation.dart';
+import '../../../../core/widgets/hybrid_encryption_indicator.dart';
 import '../../../../core/feedback/app_haptics.dart';
 import '../../../../core/formatting/address_display.dart';
 import '../../../../core/l10n/l10n.dart';
@@ -4639,6 +4640,8 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                         ),
                       ),
                     ),
+                  if (usesHybridEncryption(address))
+                    const HybridEncryptionIndicator(),
                   if (_requestedAmountNotice != null) ...[
                     const SizedBox(height: AppSpacing.xs),
                     Text(

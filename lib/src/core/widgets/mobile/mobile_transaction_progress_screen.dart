@@ -41,6 +41,7 @@ class MobileTransactionProgressScreen extends StatelessWidget {
     this.secondaryActionLabel,
     this.onSecondaryAction,
     this.bodyMaxWidth = 223,
+    this.bodyFooter,
     this.titleStyle,
     this.badgeCenterFraction,
     this.titleKey,
@@ -59,6 +60,7 @@ class MobileTransactionProgressScreen extends StatelessWidget {
   final MobileTransactionProgressPhase phase;
   final String title;
   final String body;
+  final Widget? bodyFooter;
   final bool canPop;
   final VoidCallback? onPopBlocked;
   final String? primaryActionLabel;
@@ -189,6 +191,10 @@ class MobileTransactionProgressScreen extends StatelessWidget {
                                           );
                                         },
                                       ),
+                                      if (bodyFooter != null) ...[
+                                        const SizedBox(height: AppSpacing.s),
+                                        bodyFooter!,
+                                      ],
                                     ],
                                   ),
                                 ),

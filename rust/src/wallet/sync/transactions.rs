@@ -792,6 +792,7 @@ pub fn set_transaction_status(
 #[cfg_attr(test, derive(Debug))]
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct TransactionInfo {
+    pub hybrid_encryption: Option<bool>,
     pub txid_hex: String,
     pub mined_height: u64,
     pub expired_unmined: bool,
@@ -849,6 +850,7 @@ pub(crate) enum TransactionFeeState {
 }
 
 pub(crate) struct TransactionDetail {
+    pub hybrid_encryption: Option<bool>,
     pub txid_hex: String,
     pub tx_kind: String,
     pub primary_address: Option<String>,
@@ -1195,6 +1197,7 @@ impl HistoryCompleteness {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct TxOutput {
+    hybrid_received: Option<bool>,
     txid: Vec<u8>,
     output_pool: i64,
     output_index: i64,
@@ -1211,6 +1214,27 @@ struct TxOutput {
 }
 
 impl TxOutput {
+    fn delivery(&self, kind: &str) -> Option<bool> {
+        match kind {
+            "sent" if self.output_pool == IRONWOOD_POOL => self
+                .detail_address(kind)
+                .as_deref()
+                .map(super::hybrid_delivery::recipient),
+            "received" | "receiving" => self.hybrid_received,
+            _ => None,
+        }
+    }
+
+    fn check_received(&mut self, conn: &rusqlite::Connection, account: &[u8]) {
+        if self.output_pool == IRONWOOD_POOL
+            && self.to_account_uuid.as_deref() == Some(account)
+            && self.to_key_scope != Some(1)
+        {
+            self.hybrid_received =
+                super::hybrid_delivery::received(conn, account, &self.txid, self.output_index);
+        }
+    }
+
     fn detail_address(&self, tx_kind: &str) -> Option<String> {
         if matches!(tx_kind, "migration" | "consolidation") {
             // An internal receiver is not a counterparty address.
@@ -1593,6 +1617,16 @@ fn assemble_history(
         };
 
         let mut rows = classify_history_tx(base, &summary, extra_sent_fee);
+        if let Some(outputs) = outputs_by_txid.get(&base.txid) {
+            for row in &mut rows {
+                if let [key] = row.outputs.as_slice() {
+                    row.info.hybrid_encryption = outputs
+                        .iter()
+                        .find(|output| output.key() == *key)
+                        .and_then(|output| output.delivery(&row.info.tx_kind));
+                }
+            }
+        }
         // A payment linked by its spend may have no visible sent output to
         // carry the hidden funding step's fee, so its row takes it here.
         if base.funding_link.is_some() {
@@ -1982,6 +2016,11 @@ fn read_transaction_detail(
     let (display, attribution) = receipt(&mut base)?.unzip();
     let display = display.flatten();
     let mut outputs = read_outputs_for_tx(read_tx, &uuid_bytes, &txid)?;
+    if matches!(tx_kind, "received" | "receiving") {
+        for output in &mut outputs {
+            output.check_received(read_tx, &uuid_bytes);
+        }
+    }
     outputs.sort_by(|a, b| {
         a.output_index
             .cmp(&b.output_index)
@@ -2013,6 +2052,10 @@ fn read_transaction_detail(
     } else {
         None
     };
+    let hybrid_encryption = match visible_outputs.as_slice() {
+        [output] => output.delivery(tx_kind),
+        _ => None,
+    };
     let outputs = visible_outputs
         .into_iter()
         .map(|output| TransactionDetailOutput {
@@ -2025,6 +2068,7 @@ fn read_transaction_detail(
         .collect();
 
     let mut detail = TransactionDetail {
+        hybrid_encryption,
         txid_hex: hex::encode(&base.txid),
         tx_kind: tx_kind.to_string(),
         primary_address,
@@ -2462,6 +2506,7 @@ fn read_history_outputs<'a>(
     let rows = stmt
         .query_map(rusqlite::params![account_uuid, txid_array], |row| {
             Ok(TxOutput {
+                hybrid_received: None,
                 txid: row.get(0)?,
                 output_pool: row.get(1)?,
                 output_index: row.get(2)?,
@@ -2481,7 +2526,8 @@ fn read_history_outputs<'a>(
 
     let mut outputs = HashMap::<Vec<u8>, Vec<TxOutput>>::new();
     for row in rows {
-        let output = row.map_err(|e| format!("Row error: {e}"))?;
+        let mut output = row.map_err(|e| format!("Row error: {e}"))?;
+        output.check_received(conn, account_uuid);
         outputs.entry(output.txid.clone()).or_default().push(output);
     }
     Ok(outputs)
@@ -2550,6 +2596,7 @@ fn read_outputs_for_tx(
     let rows = stmt
         .query_map(rusqlite::params![account_uuid, txid], |row| {
             Ok(TxOutput {
+                hybrid_received: None,
                 txid: row.get(0)?,
                 output_pool: row.get(1)?,
                 output_index: row.get(2)?,
@@ -3198,6 +3245,7 @@ fn build_classified_tx_with_fee(
     ClassifiedTx {
         outputs: Vec::new(),
         info: TransactionInfo {
+            hybrid_encryption: None,
             txid_hex: hex::encode(&base.txid),
             mined_height: base.mined_height.unwrap_or(0) as u64,
             expired_unmined: base.expired_unmined,
@@ -3207,7 +3255,8 @@ fn build_classified_tx_with_fee(
             block_time: base.block_time,
             is_transparent,
             tx_kind: tx_kind.to_string(),
-            consolidation_input_count: (tx_kind == "consolidation").then_some(base.spent_note_count),
+            consolidation_input_count: (tx_kind == "consolidation")
+                .then_some(base.spent_note_count),
             display_amount,
             display_pool: display_pool.to_string(),
             activity_pool: None,
@@ -3917,6 +3966,7 @@ mod tests {
         base.total_received = base.total_spent - 20_000;
         base.history.internal_pool = Some(ORCHARD_POOL);
         let mut change = TxOutput {
+            hybrid_received: None,
             txid: base.txid.clone(),
             output_pool: ORCHARD_POOL,
             output_index: 0,
@@ -4492,6 +4542,7 @@ mod tests {
         let ua = "u1qexampleunifiedaddressexampleunifiedaddress".to_string();
 
         let transparent_received = TxOutput {
+            hybrid_received: None,
             txid: vec![0u8; 32],
             output_pool: 0,
             output_index: 0,
@@ -4517,6 +4568,7 @@ mod tests {
 
         // Shielded receives (pool 2) still surface their stored address.
         let shielded_received = TxOutput {
+            hybrid_received: None,
             txid: vec![0u8; 32],
             output_pool: 2,
             output_index: 0,
@@ -5816,6 +5868,7 @@ mod tests {
         let rows = stmt
             .query_map(rusqlite::params![account_uuid], |row| {
                 Ok(TxOutput {
+                    hybrid_received: None,
                     txid: row.get(0)?,
                     output_pool: row.get(1)?,
                     output_index: row.get(2)?,

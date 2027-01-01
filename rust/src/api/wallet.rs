@@ -1505,6 +1505,22 @@ pub fn evict_wallet_summary_cache(db_path: String) {
     crate::wallet::sync_engine::payment_checks::forget(&db_path, None);
 }
 
+/// Optional shielded hybrid address for a specific NU9 devnet account.
+pub fn get_hybrid_receive_address(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+) -> Result<Option<String>, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        crate::wallet::sync::key_switch::hybrid_receive_address(
+            &db_path,
+            network,
+            keys::parse_account_uuid(&account_uuid)?,
+        )
+    })
+}
+
 /// Current and legacy receive representations owned by a local account.
 pub fn get_receive_address_aliases(
     db_path: String,

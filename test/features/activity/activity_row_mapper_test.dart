@@ -72,6 +72,25 @@ void main() {
     return row;
   }
 
+  testWidgets('only confirmed hybrid payments get a tag next to Shielded', (
+    tester,
+  ) async {
+    for (final kind in ['sent', 'received']) {
+      for (final hybrid in [true, false, null]) {
+        final row = await mapRow(
+          tester,
+          _transaction(
+            txKind: kind,
+            displayPool: 'ironwood',
+            hybridEncryption: hybrid,
+          ),
+        );
+        expect(row.subtitle, 'Shielded');
+        expect(row.hybridEncryption, hybrid == true);
+      }
+    }
+  });
+
   testWidgets(
     'estimates and long waits use an hourglass; fallback copy has no icon',
     (tester) async {
@@ -1121,6 +1140,7 @@ void main() {
 }
 
 rust_sync.TransactionInfo _transaction({
+  bool? hybridEncryption,
   required String txKind,
   BigInt? minedHeight,
   bool expiredUnmined = false,
@@ -1136,6 +1156,7 @@ rust_sync.TransactionInfo _transaction({
   int accountBalanceDelta = 0,
 }) {
   return rust_sync.TransactionInfo(
+    hybridEncryption: hybridEncryption,
     txidHex: 'ab12cd34',
     minedHeight: minedHeight ?? BigInt.from(2500000),
     expiredUnmined: expiredUnmined,

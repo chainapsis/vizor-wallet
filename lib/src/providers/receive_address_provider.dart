@@ -37,6 +37,20 @@ final quantumSafeReceiveAvailableProvider = Provider<bool>((ref) {
       );
 });
 
+/// Keep this optional address separate from the QR, requests and standard copy.
+final hybridReceiveAddressProvider = FutureProvider.autoDispose
+    .family<String?, String>((ref, account) async {
+      if (!kZcashNu9Devnet) return null;
+      final network = ref.watch(appBootstrapProvider.select((s) => s.network));
+      if (network.isNotEmpty && network != 'test') return null;
+      ref.watch(syncProvider.select((s) => s.value?.isSyncComplete));
+      return rust_wallet.getHybridReceiveAddress(
+        dbPath: await getWalletDbPath(),
+        network: 'test',
+        accountUuid: account,
+      );
+    });
+
 final receiveAddressServiceProvider = Provider<ReceiveAddressService>((ref) {
   return ReceiveAddressService(ref);
 });

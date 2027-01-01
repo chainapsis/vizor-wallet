@@ -135,7 +135,8 @@ JoinSplit. Both a withdrawal from the vault and Shield become one. The user sees
 the same steps, and before NU9 nothing changes.
 
 - What the account shields for itself goes to its new keys. The vault can also
-  pay someone else's shielded address.
+  pay someone else's shielded address, but not a post-quantum one
+  (`FailureCode::PqShieldedNeedsShieldedFunds`).
 - It costs about 0.0007 ZEC, more if it spends many coins.
 - A withdrawal leaves its change in the vault. Shield takes every transparent
   coin and leaves no change. Change too small for nodes to relay is shielded

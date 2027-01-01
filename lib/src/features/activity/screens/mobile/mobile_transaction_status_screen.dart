@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/widgets/hybrid_encryption_indicator.dart';
 import '../../../../core/config/network_config.dart';
 import '../../../../core/config/swap_feature_config.dart';
 import '../../../../core/config/zcash_explorer.dart';
@@ -827,6 +828,10 @@ class _MobileTransactionStatusScreenState
                             ),
                           ),
                           const SizedBox(height: AppSpacing.md),
+                          if (detail?.hybridEncryption == true) ...[
+                            const HybridEncryptionIndicator(),
+                            const SizedBox(height: AppSpacing.md),
+                          ],
                           _DetailCard(
                             leadingRows: leadingRows,
                             memo: memo,
