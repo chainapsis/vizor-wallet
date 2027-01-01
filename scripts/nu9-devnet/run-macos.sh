@@ -59,23 +59,27 @@ if lsof -t "$APP/Contents/MacOS/Vizor" >/dev/null; then
   echo "Quit this test build before opening a new voting session." >&2
   exit 1
 fi
-if [ -n "${SSH_CONNECTION:-}" ]; then
-  # Over SSH, `open` starts the app outside the desktop session. Terminal
-  # runs the open inside it instead.
+# Keystone uses the switched viewing key fixture even without Speculos.
+launch=(open -F -n)
+if [[ -n ${VIZOR_NU9_SIMULATOR_DIR:-} ]]; then
+  launch+=(--env "VIZOR_NU9_SIMULATOR_DIR=$VIZOR_NU9_SIMULATOR_DIR")
+fi
+if [[ -n ${VIZOR_LEDGER_SPECULOS_UFVK_API_URL:-} && -n ${VIZOR_LEDGER_SPECULOS_SIGNING_API_URL:-} ]]; then
+  launch+=(--env "VIZOR_LEDGER_SPECULOS_UFVK_API_URL=$VIZOR_LEDGER_SPECULOS_UFVK_API_URL"
+           --env "VIZOR_LEDGER_SPECULOS_SIGNING_API_URL=$VIZOR_LEDGER_SPECULOS_SIGNING_API_URL")
+fi
+launch+=("$APP")
+if [[ -n ${SSH_CONNECTION:-} ]]; then
+  # Terminal runs the same command inside the desktop session.
   launcher="$SYMROOT/open.command"
-  printf '#!/bin/sh\nopen -F -n "%s"\n' "$APP" > "$launcher"
-  chmod +x "$launcher"
+  {
+    printf '#!/bin/bash\n'
+    printf '%q ' "${launch[@]}"
+    printf '\n'
+  } > "$launcher"
+  chmod 700 "$launcher"
   open -a Terminal "$launcher"
 else
-  if [[ -n ${VIZOR_LEDGER_SPECULOS_UFVK_API_URL:-} && -n ${VIZOR_LEDGER_SPECULOS_SIGNING_API_URL:-} ]]; then
-    local_env=(--env "VIZOR_LEDGER_SPECULOS_UFVK_API_URL=$VIZOR_LEDGER_SPECULOS_UFVK_API_URL")
-    if [[ -n ${VIZOR_NU9_SIMULATOR_DIR:-} ]]; then
-      local_env+=(--env "VIZOR_NU9_SIMULATOR_DIR=$VIZOR_NU9_SIMULATOR_DIR")
-    fi
-    open -F -n "${local_env[@]}" \
-      --env "VIZOR_LEDGER_SPECULOS_SIGNING_API_URL=$VIZOR_LEDGER_SPECULOS_SIGNING_API_URL" "$APP"
-  else
-    open -F -n "$APP"
-  fi
+  "${launch[@]}"
 fi
 echo "Opened $APP ($BUNDLE_ID)"
