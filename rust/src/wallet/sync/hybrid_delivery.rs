@@ -4,7 +4,7 @@ use orchard::{
     note::Rho,
 };
 use prost::Message;
-use zcash_client_backend::proto::compact_formats::CompactTx;
+use zcash_client_backend::proto::{compact_formats::CompactTx, ironwood::IronwoodProjection};
 use zcash_keys::hybrid::{delivery::CompactCandidate, HybridViewingKey, PQHybridIronwood};
 use zcash_protocol::consensus::NetworkType;
 
@@ -41,7 +41,11 @@ pub(crate) fn received(
         return None;
     }
     let i = usize::try_from(index).ok()?;
-    let action = tx.ironwood_outputs().nth(i)?;
+    let action = tx
+        .validated_ironwood(IronwoodProjection::Supplemental)
+        .ok()?
+        .outputs()
+        .nth(i)?;
     let payload = OpaquePayload::from_bytes(action.opaque_payload.to_vec()).ok()?;
     let candidate = CompactCandidate::new(
         action.cmx().ok()?,

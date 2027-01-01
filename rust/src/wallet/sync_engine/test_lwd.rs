@@ -801,7 +801,6 @@ fn tree_hex<N: HashSer>(tree: &CommitmentTree<N, 32>) -> String {
     hex::encode(bytes)
 }
 
-/// The note commitment trees after the one of `blocks` with this `id`, or before the first.
 pub(crate) fn ironwood_outputs(
     tx: &CompactTx,
 ) -> impl Iterator<Item = zcash_client_backend::proto::ironwood::IronwoodOutput<'_>> {
@@ -811,6 +810,7 @@ pub(crate) fn ironwood_outputs(
         .outputs()
 }
 
+/// The note commitment trees after the one of `blocks` with this `id`, or before the first.
 fn chain_state(blocks: &[CompactBlock], id: BlockId) -> TreeState {
     let display = |hash: &[u8]| hash.iter().rev().copied().collect::<Vec<_>>();
     let last = blocks

@@ -625,7 +625,7 @@ fn a_keystone_pays_a_hybrid_address() {
 
 /// Pays a hybrid address of another wallet, which finds the payment.
 async fn pay_hybrid(signer: Signer) {
-    use hybrid_ironwood::{AccountTracker, Network, ViewingKey};
+    use hybrid_ironwood::{AccountTracker, ViewingKey};
     {
         let mut f = Fixture::new(signer, 1).await;
         let path = f.path();
@@ -654,7 +654,7 @@ async fn pay_hybrid(signer: Signer) {
         let ready = || {
             let db = open_wallet_db(&path, NETWORK).unwrap();
             let birthday = db.get_wallet_birthday().unwrap().unwrap();
-            hybrid_ironwood::WalletHistory::restore(&db, Network::regtest([0; 32]), birthday)
+            hybrid_ironwood::WalletHistory::restore(&db, NETWORK.hybrid_domain().unwrap(), birthday)
                 .unwrap()
                 .sender_ready(account)
         };
@@ -682,7 +682,7 @@ async fn pay_hybrid(signer: Signer) {
         let to = key
             .receiver_at(0u32, zip32::Scope::External)
             .encode(NETWORK.network_type());
-        let mut recipient = AccountTracker::new(Network::regtest([0; 32]), key);
+        let mut recipient = AccountTracker::new(NETWORK.hybrid_domain().unwrap(), key);
         let account = parse_account_uuid(&f.account).unwrap();
         let payment = || with_memo(&to, 200_000, "Lunch");
         let estimate = estimate_payment_fee(&path, NETWORK, account, payment()).unwrap();

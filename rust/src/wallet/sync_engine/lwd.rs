@@ -135,7 +135,7 @@ pub(super) fn ironwood_sync_enabled(network: WalletNetwork, height: BlockHeight)
 }
 
 pub(super) fn hybrid_sync_enabled(network: WalletNetwork, height: BlockHeight) -> bool {
-    network == WalletNetwork::Test && network.is_nu_active(NetworkUpgrade::Nu9, height)
+    network.hybrid_domain().is_some() && network.is_nu_active(NetworkUpgrade::Nu9, height)
 }
 
 fn compact_block_pool_types(network: WalletNetwork, end_height: BlockHeight) -> Vec<i32> {
@@ -1766,6 +1766,34 @@ mod tests {
         };
         validate_scan_block(network, block.height(), &block).unwrap();
         block.height += 1;
+        assert!(validate_scan_block(network, block.height(), &block).is_err());
+        block.ironwood_opaque_payloads_included = true;
+        validate_scan_block(network, block.height(), &block).unwrap();
+    }
+
+    #[cfg(feature = "bonsai-regtest")]
+    #[test]
+    fn regtest_requests_and_requires_hybrid_payloads_from_nu9() {
+        use crate::wallet::network::*;
+        let network = WalletNetwork::Regtest;
+        configure_regtest_nu6_3_activation_height(110).unwrap();
+        configure_regtest_nu7_activation_height(112).unwrap();
+        configure_bonsai(114, 114).unwrap();
+        let selector = service::PoolType::IronwoodOpaquePayloads as i32;
+        let requests_payloads =
+            |h: u32| compact_block_pool_types(network, h.into()).contains(&selector);
+        assert!(!requests_payloads(120));
+        assert!(configure_regtest_nu9_activation_height(114).is_err());
+        configure_regtest_nu9_activation_height(120).unwrap();
+        assert!(!requests_payloads(119));
+        assert!(requests_payloads(120));
+        assert!(configure_regtest_nu9_activation_height(121).is_err());
+        let mut block = CompactBlock {
+            height: 120,
+            hash: vec![1; 32],
+            prev_hash: vec![2; 32],
+            ..Default::default()
+        };
         assert!(validate_scan_block(network, block.height(), &block).is_err());
         block.ironwood_opaque_payloads_included = true;
         validate_scan_block(network, block.height(), &block).unwrap();

@@ -96,6 +96,13 @@ const kZcashRegtestNu7ActivationHeight = int.fromEnvironment(
   defaultValue: 0xFFFFFFFF,
 );
 
+const kZcashRegtestNu8ActivationHeight = int.fromEnvironment(
+  'ZCASH_REGTEST_NU8_ACTIVATION_HEIGHT',
+);
+const kZcashRegtestNu9ActivationHeight = int.fromEnvironment(
+  'ZCASH_REGTEST_NU9_ACTIVATION_HEIGHT',
+);
+
 /// The NU9 height of a private fork of public Testnet, which has none. Setting it on a Testnet
 /// build points the app at that fork and keeps its wallets apart from Testnet's.
 const kZcashTestnetNu9ActivationHeight = int.fromEnvironment(
