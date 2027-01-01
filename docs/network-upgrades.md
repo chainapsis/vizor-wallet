@@ -419,7 +419,8 @@ flow retains its separate payment-based trigger and target.
 
 Before the first submission, a changed plan requires a fresh review. After
 any submission, the wallet stops if the remaining plan changes. Home reports
-how many transactions were submitted. Activity tracks each transaction
+how many transactions were submitted, or the review itself for a software
+account. Activity tracks each transaction
 separately, including its fee and the wait for spendable change. Only an
 explicitly uncertain submission with a transaction ID triggers the retry
 warning. This evidence lasts for the session and clears on observation.
