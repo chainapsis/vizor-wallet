@@ -194,7 +194,7 @@ impl RoutedPayloadEnhancement {
             db_path: db_path.into(),
             endpoint: match (network, mode) {
                 (WalletNetwork::Main, EnhancementMode::PrivateIronwood) => Some(enhance_endpoint()),
-                (WalletNetwork::Test, EnhancementMode::PrivateIronwoodReceipts) => {
+                (WalletNetwork::Test, EnhancementMode::PrivateIronwood) => {
                     Some("https://nu9-pir.fastz.cash".into())
                 }
                 _ => None,
@@ -825,7 +825,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_nu9_devnet_uses_private_receipts_independently_of_mainnet_settings() {
+    fn only_the_nu9_devnet_uses_private_payloads_independently_of_mainnet_settings() {
         use crate::wallet::{
             network::configure_testnet_nu9_activation_height,
             sync_engine::enhancement::{EnhancementPolicy, EnhancementSession},
@@ -855,7 +855,7 @@ mod tests {
             );
             assert_eq!(
                 devnet.policy().payload_mode(),
-                EnhancementMode::PrivateIronwoodReceipts
+                EnhancementMode::PrivateIronwood
             );
             assert_eq!(devnet.policy().status_mode(), TransactionStatusMode::Public);
             assert_eq!(
