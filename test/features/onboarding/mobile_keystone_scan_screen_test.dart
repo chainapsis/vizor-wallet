@@ -144,10 +144,10 @@ Widget _stackedRouteApp({MobileScannerController? controller}) {
   );
 }
 
-KeystoneAccountInfo _account(int index, {String? name}) {
+KeystoneAccountInfo _account(int index, {String? name, String? ufvk}) {
   return KeystoneAccountInfo(
     name: name ?? 'Account $index',
-    ufvk: 'u1testaccount$index ... 3123llasdasd',
+    ufvk: ufvk ?? 'u1testaccount$index ... 3123llasdasd',
     index: index,
     seedFingerprint: Uint8List.fromList([index, 0, 0, 0]),
   );
@@ -456,6 +456,38 @@ void main() {
     expect(find.byType(MobileKeystoneScanScreen), findsOneWidget);
     expect(
       find.text('No Zcash accounts were found on this Keystone QR.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('stays on scan when the QR is for another network', (
+    tester,
+  ) async {
+    _setViewSize(tester, const Size(393, 852));
+    _rustApi.decodedAccounts = [_account(1, ufvk: 'uviewtest1abc')];
+    final controller = MobileScannerController(autoStart: false);
+    addTearDown(controller.dispose);
+    controller.value = controller.value.copyWith(
+      isInitialized: true,
+      isRunning: true,
+    );
+
+    await tester.pumpWidget(_routerApp(controller: controller));
+    await tester.pump();
+
+    tester
+        .widget<AnimatedUrScannerView>(
+          find.byKey(const ValueKey('mobile_keystone_scan_camera')),
+        )
+        .onComplete(
+          const ScanResult(urType: 'zcash-accounts', data: [1, 2, 3]),
+        );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(MobileKeystoneSelectAccountScreen), findsNothing);
+    expect(
+      find.textContaining('Switch your Keystone to Mainnet'),
       findsOneWidget,
     );
   });

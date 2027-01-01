@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/l10n/l10n.dart';
+import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../core/zcash/wallet_error_code.dart';
 import '../import/desktop_import_navigation.dart';
 import '../../../../main.dart' show log;
@@ -10,6 +11,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../keystone/widgets/keystone_qr_scanner_card.dart';
 import '../../../rust/api/keystone.dart' as rust_keystone;
 import '../../../services/qr_scanner.dart';
+import 'keystone_account_network.dart';
 import 'keystone_onboarding_flow.dart';
 
 class KeystoneScanQrScreen extends ConsumerStatefulWidget {
@@ -40,6 +42,17 @@ class _KeystoneScanQrScreenState extends ConsumerState<KeystoneScanQrScreen> {
         setState(() {
           _decoding = false;
           _error = context.l10n.keystoneScanNoAccounts;
+        });
+        return;
+      }
+
+      final networkName = ref.read(rpcEndpointProvider).networkName;
+      if (keystoneAccountsUseOtherNetwork(accounts, networkName)) {
+        setState(() {
+          _decoding = false;
+          _error = context.l10n.keystoneScanWrongNetwork(
+            keystoneNetworkLabel(networkName),
+          );
         });
         return;
       }
