@@ -10,6 +10,9 @@ import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart';
 
+// Regtest has no private lookups in any build. Testnet has them on the NU9 devnet.
+const _unsupportedNetwork = kZcashNu9Devnet ? 'regtest' : 'test';
+
 AppBootstrapState _ready({
   required bool? enabled,
   String network = 'main',
@@ -280,7 +283,7 @@ void main() {
   });
 
   test('a network without the service reconciles nothing', () async {
-    await apply(_ready(enabled: true, network: 'test'));
+    await apply(_ready(enabled: true, network: _unsupportedNetwork));
     expect(applied, [
       'rust:false',
       'confirmed:true',
