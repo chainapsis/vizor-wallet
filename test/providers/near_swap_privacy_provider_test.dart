@@ -11,8 +11,11 @@ import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/core/storage/enhance_pir_preference_store.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart';
+import 'package:zcash_wallet/src/rust/api/wallet.dart'
+    show NetworkUpgradeWindow;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 class _Api extends RustLibApi {
@@ -27,6 +30,18 @@ class _Api extends RustLibApi {
   void crateApiSyncSetEnhancePirPreferenceConfirmed({
     required bool confirmed,
   }) {}
+
+  /// NU9 at 2000, after an NU8 at 1000.
+  @override
+  NetworkUpgradeWindow? crateApiWalletGetNetworkUpgradeWindow({
+    required String network,
+    required BigInt tipHeight,
+  }) => tipHeight == BigInt.from(1000)
+      ? NetworkUpgradeWindow(
+          nextActivationHeight: BigInt.from(2000),
+          sendHoldFromTip: BigInt.from(1996),
+        )
+      : null;
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -37,6 +52,7 @@ class _Sync extends SyncNotifier {
   int swapRecoveryRequests = 0;
   @override
   Future<SyncState> build() async => SyncState();
+  void reach(int tip) => state = AsyncData(SyncState(chainTipHeight: tip));
   @override
   void requestSwapRecovery() => swapRecoveryRequests++;
   // A changed transparent policy restarts sync; these tests have no wallet.
@@ -163,6 +179,29 @@ void main() {
       expect(sync.swapRecoveryRequests, 1);
     },
   );
+  test('NU9 turns it off for good, and NU8 does not', () async {
+    final store = _Store()..value = true;
+    final sync = _Sync();
+    final c = setup(
+      store,
+      sync,
+      swap: true,
+      extra: [postQuantumScheduleProvider.overrideWithValue(1000)],
+    );
+    c.listen(nearSwapPrivacyProvider, (_, _) {});
+    await c.read(syncProvider.future);
+    sync.reach(1998);
+    expect(c.read(postQuantumActiveProvider), isTrue);
+    expect(c.read(nearSwapPrivacyProvider), isTrue);
+    // The next block is the first under NU9.
+    sync.reach(1999);
+    expect(c.read(nearSwapPrivacyProvider), isFalse);
+    await c.read(nearSwapPrivacyProvider.notifier).set(true);
+    expect(c.read(nearSwapPrivacyProvider), isFalse);
+    // Rust keeps the choice, so it still looks for past payouts.
+    expect(api.events, isEmpty);
+    expect(store.value, isTrue);
+  });
   test('turning Private queries off leaves the opt-in alone', () async {
     final store = _Store()..value = true;
     final c = setup(store, _Sync()..gate.complete(), private: true, swap: true);

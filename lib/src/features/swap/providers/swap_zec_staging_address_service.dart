@@ -4,6 +4,7 @@ import '../../../../main.dart' show log;
 import '../../../providers/receive_address_provider.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/enhance_pir_provider.dart';
+import '../../../providers/post_quantum_activation_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/signer_capabilities.dart';
@@ -41,6 +42,8 @@ final swapZecStagingAddressServiceProvider =
           final liveTip = await ref
               .read(rpcEndpointFailoverProvider.notifier)
               .getLatestBlockHeight();
+          // The wallet's own tip can trail NU9, where swap privacy is off.
+          if (ref.read(nu9ActiveAfterTipProvider)(liveTip.toInt())) return null;
           final address = await reservations.reserve(
             accountUuid,
             direction,

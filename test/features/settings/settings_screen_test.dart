@@ -38,6 +38,7 @@ import '../../fakes/fake_hide_balance_on_unlock_notifier.dart';
 import 'package:zcash_wallet/src/providers/app_language_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/one_time_ivk.dart'
     show ReceiveError, ReceiveErrorKind, SwapRecoveryStatus;
@@ -867,6 +868,33 @@ void main() {
     });
   });
 
+  testWidgets('NEAR swap privacy ends with NU9 but keeps the history check', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _settingsHarness(
+        nearSwapPrivacyEnabled: true,
+        extraOverrides: [nu9ActiveProvider.overrideWithValue(true)],
+      ),
+    );
+    await tester.pump();
+    expect(find.text(testL10n.settingsNearSwapPrivacyEnded), findsOneWidget);
+    expect(
+      find.text(testL10n.settingsNearSwapPrivacyUnavailable),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('settings_near_swap_privacy_toggle')),
+      findsNothing,
+    );
+    await _openNearSwapPrivacyInfo(tester);
+    expect(
+      find.text(testL10n.settingsNearSwapPrivacyInfoEnded),
+      findsOneWidget,
+    );
+    expect(find.text(testL10n.settingsNearSwapPrivacyInfoLead), findsNothing);
+    expect(_historyCheck, findsOneWidget);
+  });
   testWidgets('NEAR swap privacy off describes regular addresses', (
     tester,
   ) async {

@@ -17963,6 +17963,12 @@ abstract class AppLocalizations {
   /// **'Checking past swaps'**
   String get settingsNearSwapPrivacyCheckingPastSwaps;
 
+  /// Subtitle under Enhance swap privacy once the NU9 network upgrade is active, which turns it off for everyone.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available since the NU9 upgrade. Swaps use regular Zcash addresses.'**
+  String get settingsNearSwapPrivacyEnded;
+
   /// Subtitle under Enhance swap privacy when the active account cannot spend one-time notes.
   ///
   /// In en, this message translates to:
@@ -17980,6 +17986,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'What changes'**
   String get settingsNearSwapPrivacyInfoChangesTitle;
+
+  /// [security] The whole Enhance swap privacy explanation once the NU9 network upgrade is active. "Check swap history" is the button name.
+  ///
+  /// In en, this message translates to:
+  /// **'Since the NU9 upgrade, new swaps use regular Zcash addresses. Payouts and refunds to one-time addresses you already used still belong to this wallet. If one is missing after a restore, run Check swap history.'**
+  String get settingsNearSwapPrivacyInfoEnded;
 
   /// [security] First paragraph of the Enhance swap privacy explanation, opened from Learn more in Settings. NEAR Intents is a brand name.
   ///
