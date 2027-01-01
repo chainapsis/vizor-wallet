@@ -336,14 +336,14 @@ mod pay_and_upgrade;
 
 #[test]
 #[ignore = "external mobile ABI: scripts/vault-e2e/run.sh -- nu9"]
-fn mainnet_and_hybrid_requests_are_refused() {
+fn wallet_blocks_mainnet_and_peer_refuses_wrong_network_and_hybrid_requests() {
     let fixtures = std::path::PathBuf::from(std::env::var_os("VIZOR_VAULT_HWKS_FIXTURES").unwrap());
     for (network, name, body, status) in [
         (
             "mainnet",
             "main",
             PAY_AND_UPGRADE.to_vec(),
-            "MainnetBlockedPendingAudit",
+            "NetworkMismatch",
         ),
         (
             "testnet",
@@ -357,6 +357,9 @@ fn mainnet_and_hybrid_requests_are_refused() {
         let id = source.protocol_network();
         let account = AccountCommitment::new(*source.commitment());
         if id == NetworkId::Mainnet {
+            // Wallet is Testnet-only even though the peer now supports Mainnet.
+            let mainnet = std::fs::read(fixtures.join("mainnet-pay.hwks")).unwrap();
+            assert!(hwks::request(&source, mainnet).is_err());
             assert!(hwks::request(&source, body.clone()).is_err());
         }
         // Construct a protocol-valid envelope even when Wallet blocks the proposal locally.
