@@ -438,11 +438,12 @@ fn compared_with(wallet: &Wallet, server: &[Payment], blocks: RangeInclusive<u32
     let network = hybrid_ironwood::Network::TESTNET;
     let session = DiscoverySession::from_block(&wallet.db, network, *blocks.start());
     let mut tags = session.unwrap().tags;
-    let found: Vec<_> = server.iter().map(|paid| paid.indexed(&wallet.db)).collect();
-    for output in &found {
+    let mut found: Vec<_> = server.iter().map(|paid| paid.indexed(&wallet.db)).collect();
+    found.retain(|output| {
         let lookup = tags::lookup(&tags::tag(&output.payload));
-        assert!(tags.lookups().contains(&lookup) && tags.read(output));
-    }
+        assert!(tags.lookups().contains(&lookup));
+        tags.read(output)
+    });
     differences(&wallet.db, &wallet.path, &tags.lookups(), blocks, &found).unwrap()
 }
 
@@ -689,4 +690,18 @@ async fn only_a_busy_server_is_asked_again() {
     assert_eq!(tries.get(), BUSY.len() + 1);
     assert!(answer(1, 503).await.is_err());
     assert_eq!(tries.get(), 1);
+}
+
+#[test]
+fn a_payment_from_before_the_birthday_is_no_difference() {
+    let _turn = shared();
+    // The wallet can't store it, since the user gave a birthday that is too late.
+    let wallet = paid(&[]);
+    let conn = open_conn(&wallet.path).unwrap();
+    let sql = "UPDATE accounts SET birthday_height = ?1";
+    conn.execute(sql, [TAGGED.height + 1]).unwrap();
+    assert_eq!(
+        compared_with(&wallet, &[TAGGED], NU9..=TIP),
+        Differences::default()
+    );
 }
