@@ -482,9 +482,16 @@ fn wallets_from_older_versions_find_a_new_card() {
             seen.unwrap().status
         };
         assert_eq!(status(), "unknown");
+        // The app keeps observers in a wallet of their own, which sends nothing.
+        let observers = rusqlite::Connection::open(&path).unwrap();
+        observers
+            .execute("UPDATE transactions SET created=NULL", [])
+            .unwrap();
+        assert!(card_wallet_needs_reimport(&path, NETWORK, &observer).unwrap());
         // Also if the card has an old address, since a claim leaves its rest at the new one.
         for address in [&old, &new] {
             assert_eq!(follow(address), observer);
+            assert!(!card_wallet_needs_reimport(&path, NETWORK, &observer).unwrap());
         }
         f.scanned = before;
         f.scan();
