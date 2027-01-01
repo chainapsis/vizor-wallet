@@ -106,8 +106,9 @@ async fn discovery_modes_agree() -> Result<()> {
     Ok(())
 }
 
-/// One wallet follows the chain while its user keeps changing the mode. Whatever it found stays,
-/// and a full scan at the end finds the rest.
+/// One wallet follows the chain while its user keeps changing the mode. A lookup has to find the
+/// fixture's first payment with a tag, whatever the wallet found stays, and a full scan at the end
+/// finds the rest.
 #[tokio::test]
 #[ignore = "also requires a lookup server of this protocol, which VIZOR_DISCOVERY_PIR_URL can name"]
 async fn notes_survive_every_change_of_the_mode() -> Result<()> {
@@ -117,6 +118,9 @@ async fn notes_survive_every_change_of_the_mode() -> Result<()> {
     let mut scanned = Restored::new(&mut client, &dir, "scanned", &seed, end).await?;
     scanned.scan(&mut client, end, None).await?;
     let all = scanned.received()?;
+    let (tagged, block) = scanned.first_tagged(end)?;
+    // The first mode stops before that payment, so that the lookup after it has to find it.
+    let before_tagged = block - 1;
 
     let mut wallet = Restored::new(&mut client, &dir, "changing", &seed, end).await?;
     let modes = [
@@ -129,7 +133,7 @@ async fn notes_survive_every_change_of_the_mode() -> Result<()> {
     let mut before = BTreeSet::new();
     for (part, mode) in (1..).zip(modes) {
         // Each mode gets the next part of the chain, as if it had just been mined.
-        let last = ACTIVATION + (end - ACTIVATION) * part / modes.len() as u32;
+        let last = before_tagged + (end - before_tagged) * (part - 1) / (modes.len() as u32 - 1);
         let search = if mode.scans() {
             wallet.db.queue_blocks_without_payloads()?;
             None
@@ -160,9 +164,13 @@ async fn notes_survive_every_change_of_the_mode() -> Result<()> {
         eprintln!("{mode:?} from {first} to {last}: {} notes", now.len());
         ensure!(before.is_subset(&now), "{mode:?} lost a note");
         ensure!(now.is_subset(&all), "{mode:?} made up a note");
+        ensure!(
+            now.contains(&tagged) == (last >= block),
+            "{mode:?} to {last} and the payment in {block} do not fit"
+        );
         before = now;
     }
-    ensure!(!all.is_empty() && before == all);
+    ensure!(before == all);
     ensure!(wallet.notes(end)? == scanned.notes(end)?);
     Ok(())
 }
@@ -236,6 +244,23 @@ impl Restored {
         )?;
         let notes = notes.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(notes.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The first unspent note with a tag, and its block.
+    fn first_tagged(&self, end: u32) -> Result<(([u8; 32], u16), u32)> {
+        let conn = super::open_conn(&self.path).map_err(anyhow::Error::msg)?;
+        let mut first = None;
+        for note in self.notes(end)? {
+            let block: u32 = conn.query_row(
+                "SELECT mined_height FROM transactions WHERE txid = ?1",
+                [note.0],
+                |row| row.get(0),
+            )?;
+            if first.is_none_or(|(_, earlier)| block < earlier) {
+                first = Some((note, block));
+            }
+        }
+        first.context("The fixture has no unspent payment with a tag")
     }
 
     /// The transaction and output of each unspent note.
