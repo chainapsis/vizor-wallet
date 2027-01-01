@@ -23,6 +23,8 @@ import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
+import 'package:zcash_wallet/src/rust/api/sync.dart'
+    show ApiKeystoneSigningTime;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 import 'package:zcash_wallet/src/features/migration/providers/note_recovery_provider.dart';
@@ -34,10 +36,11 @@ import 'wallet_path_read_blocker.dart';
 
 const poolMigrationTestCrossing = PoolCrossing.saplingToIronwood;
 
-/// Batches of [zatoshi], each for a fee of 4,000.
+/// Batches of [zatoshi], each for a fee of 4,000 and, on a Keystone, after [signingTime].
 PoolMigrationPlan poolMigrationTestPlan(
   List<int> zatoshi, {
   PoolCrossing crossing = poolMigrationTestCrossing,
+  ApiKeystoneSigningTime? signingTime,
 }) => PoolMigrationPlan(
   crossing: crossing,
   accountUuid: 'account',
@@ -49,6 +52,7 @@ PoolMigrationPlan poolMigrationTestPlan(
         noteCount: 1,
         needsNoteRecovery: false,
         publicZatoshi: BigInt.from(value),
+        keystoneSigningTime: signingTime,
       ),
   ],
 );
@@ -243,9 +247,7 @@ class PoolMigrationHarness {
                         ? MobileMigrationBannerMark.warning
                         : MobileMigrationBannerMark.pulse,
                     background: cta.background,
-                    onTap: cta.route == null
-                        ? null
-                        : () => context.push(cta.route!),
+                    onTap: cta.onTap(context, context.push),
                   ),
               ],
             ),

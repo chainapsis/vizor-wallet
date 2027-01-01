@@ -15,6 +15,7 @@ class _ImmediateReviewLayout extends StatelessWidget {
     required this.warns,
     required this.busy,
     required this.onConfirm,
+    this.signingTime,
     this.tradeoffTitle,
     this.tradeoffNote = '',
   });
@@ -22,6 +23,9 @@ class _ImmediateReviewLayout extends StatelessWidget {
   final String amount;
   final String fee;
   final String completion;
+
+  /// How long the hardware wallet takes, when that is worth a row.
+  final String? signingTime;
 
   /// What the move gives away, if anything. The highlighted words stand out in it.
   final String? tradeoffTitle;
@@ -51,6 +55,7 @@ class _ImmediateReviewLayout extends StatelessWidget {
     final tradeoff = this.tradeoff;
     final message = this.message;
     final backLabel = this.backLabel;
+    final signingTime = this.signingTime;
     return SizedBox(
       width: 420,
       height: 656,
@@ -96,6 +101,13 @@ class _ImmediateReviewLayout extends StatelessWidget {
                           label: context.l10n.migrationImmediateTransactionTime,
                           value: completion,
                         ),
+                        if (signingTime != null) ...[
+                          const SizedBox(height: 8),
+                          _ImmediateReviewRow(
+                            label: context.l10n.sendReviewSigningTime,
+                            value: signingTime,
+                          ),
+                        ],
                       ],
                     ),
                   ),

@@ -3341,7 +3341,7 @@ abstract class AppLocalizations {
   /// **'{symbol} refund address'**
   String commonSymbolRefundAddress(String symbol);
 
-  /// Value of the estimated completion row while the migration progress is syncing. Shared by: migration, settings.
+  /// Value of the estimated completion row while the migration progress is syncing, and the sidebar's Home item while homeFindingFundsTitle shows. Shared by: home, migration, settings.
   ///
   /// In en, this message translates to:
   /// **'Syncing'**
@@ -3812,13 +3812,19 @@ abstract class AppLocalizations {
   /// **'Learn about Zcash'**
   String get homeEducationTitle;
 
+  /// Two-line title on Home in place of homeImportingTitle after keySwitchScanKeys: the wallet scans the chain for funds at the account's new keys.
+  ///
+  /// In en, this message translates to:
+  /// **'We\'re finding\nyour funds...'**
+  String get homeFindingFundsTitle;
+
   /// Body of the mobile Home import-progress screen asking the user to keep the app open.
   ///
   /// In en, this message translates to:
   /// **'Hang tight ... It might take some time. Keep Vizor open & running.'**
   String get homeImportingBodyMobile;
 
-  /// Two-line detail on desktop Home while an imported wallet scans and the account has no name.
+  /// Two-line detail on desktop Home while an imported wallet scans and the account has no name, or under homeFindingFundsTitle.
   ///
   /// In en, this message translates to:
   /// **'It might take some time.\nKeep Vizor open & running.'**
@@ -4574,6 +4580,24 @@ abstract class AppLocalizations {
   /// **'Private Ironwood recovery is unavailable'**
   String get keySwitchPublicRecoveryTitle;
 
+  /// Home banner for a Keystone account whose new keys Vizor doesn't have yet. Tapping it opens the camera. Until then Vizor can't see funds at the new keys, so the balance above can be 0. One line on a phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan Keystone to see full balance'**
+  String get keySwitchScanKeys;
+
+  /// Camera page opened from keySwitchScanKeys: which QR code to show. The names are those on the Keystone, as in keystoneStepOpenSoftwareWallet. Two short lines at most on a phone.
+  ///
+  /// In en, this message translates to:
+  /// **'On your Keystone, tap •••, then Connect software wallet and Vizor.'**
+  String get keySwitchScanKeysHint;
+
+  /// Camera page opened from keySwitchScanKeys, after it read a code from another wallet or from a Keystone with older firmware. The user can scan again.
+  ///
+  /// In en, this message translates to:
+  /// **'This code has no new keys for this account. Use this account\'s Keystone with its latest firmware.'**
+  String get keySwitchScanKeysMismatch;
+
   /// Line under keySwitchTitle or orchardMigrationTitle when the funds take several transactions. The user starts each one. {amount} is what this one moves, with its ticker.
   ///
   /// In en, this message translates to:
@@ -5000,7 +5024,7 @@ abstract class AppLocalizations {
   /// **'Open the Zcash account QR on Keystone, then scan again.'**
   String get keystoneScanOpenAccountQr;
 
-  /// Caption on the mobile Keystone scanner while an animated QR code is partially read. {progress} is a whole percentage from 1 to 99.
+  /// Caption on the Keystone scanner while an animated QR code is partially read. {progress} is a whole percentage from 1 to 99.
   ///
   /// In en, this message translates to:
   /// **'Scanning... {progress}%'**
@@ -17075,13 +17099,13 @@ abstract class AppLocalizations {
   /// **'Requested by'**
   String get sendReviewRequestedBy;
 
-  /// Desktop send review card. Row label for how long the hardware wallet takes to sign this Quantum-Safe payment, including scanning its signed QR.
+  /// Row label for how long the hardware wallet takes to sign the transactions under review, including scanning its signed QR. Shared by: the desktop and mobile send reviews, migration review.
   ///
   /// In en, this message translates to:
   /// **'Signing time'**
   String get sendReviewSigningTime;
 
-  /// Desktop send review card. Signing time row value in whole minutes.
+  /// Signing time row value in whole minutes, next to sendReviewSigningTime.
   ///
   /// In en, this message translates to:
   /// **'{minutes, plural, =1{About 1 min} other{About {minutes} min}}'**

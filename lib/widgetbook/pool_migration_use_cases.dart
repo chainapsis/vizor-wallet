@@ -14,6 +14,7 @@ import '../src/features/migration/screens/mobile/mobile_ironwood_migration_flow_
 import '../src/features/migration/services/pool_migration_service.dart';
 import '../src/features/send/services/send_flow.dart';
 import '../src/rust/api/pool_migration.dart' as rust_pool;
+import '../src/rust/api/sync.dart' as rust_sync;
 import 'screen_use_cases.dart' show buildHomeCaptureScope;
 
 const _sapling = PoolCrossing.saplingToIronwood;
@@ -43,6 +44,13 @@ PoolMigrationPlan _plan(
           PoolCrossing.orchardToNewKeys => BigInt.from(zatoshi),
           PoolCrossing.ironwoodToNewKeys => BigInt.zero,
         },
+        keystoneSigningTime: crossing.switchesKeys
+            ? const rust_sync.ApiKeystoneSigningTime(
+                coins: 0,
+                signSeconds: 105,
+                scanSeconds: 60,
+              )
+            : null,
       ),
   ];
   return crossing.switchesKeys
@@ -118,6 +126,14 @@ Widget buildKeySwitchReviewUseCase(BuildContext context) =>
 Widget buildOrchardKeySwitchReviewUseCase(BuildContext context) =>
     _review(null, batches: 1, crossing: PoolCrossing.orchardToNewKeys);
 
+/// The review on a Keystone account, which takes minutes to approve it.
+Widget buildKeystoneKeySwitchReviewUseCase(BuildContext context) => _review(
+  null,
+  batches: 1,
+  crossing: PoolCrossing.orchardToNewKeys,
+  keystone: true,
+);
+
 Widget buildKeySwitchSentUseCase(BuildContext context) => _review(
   const [SendBroadcastPhase.succeeded],
   batches: 1,
@@ -167,6 +183,7 @@ Widget _review(
   PoolCrossing crossing = _sapling,
   int batches = 3,
   String? frozenPool,
+  bool keystone = false,
 }) {
   var sent = 0;
   Future<SendBroadcastOutcome> broadcast({
@@ -198,6 +215,7 @@ Widget _review(
   return _scope(
     crossing: crossing,
     batches: batches,
+    keystone: keystone,
     screen: outcomes == null ? screen : _Approve(child: screen),
   );
 }
@@ -251,11 +269,13 @@ Widget _scope({
   bool blocked = false,
   bool leavesOrchard = false,
   bool saplingOnly = false,
+  bool keystone = false,
   PoolCrossing? alsoOffered,
   Widget? screen,
 }) => buildHomeCaptureScope(
   child: screen == null ? null : _PreviewRouter(child: screen),
   leavesOrchard: leavesOrchard,
+  keystone: keystone,
   saplingOnly: saplingOnly ? _plan(batches).inputZatoshi : null,
   overrides: [
     poolMigrationOfferProvider(crossing).overrideWithValue(

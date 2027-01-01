@@ -284,6 +284,7 @@ class _KeystoneWalletBirthdayScreenState
         seedFingerprint: account.seedFingerprint.toList(),
         zip32Index: account.index,
         birthdayHeight: birthdayHeight,
+        newKeys: account.newKeys,
       );
       context.go(
         desktopImportLocation(

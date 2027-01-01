@@ -258,6 +258,7 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
                   seedFingerprint: args.requiredKeystoneSeedFingerprint,
                   zip32Index: args.requiredKeystoneZip32Index,
                   birthdayHeight: args.importBirthdayHeight,
+                  newKeys: args.keystoneNewKeys,
                 );
               case SetPasswordFlow.importWalletLink:
                 walletLinkAccountImportResult = await accountNotifier

@@ -1111,11 +1111,13 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       // for a Keystone.
       final quantumSafe =
           !args.usesTexFlow && ref.read(bonsaiHardwareEnabledProvider)
-          ? await rust_sync.bonsaiKeystoneSignRequest(
-              dbPath: dbPath,
-              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+          ? await prepareKeystoneSignRequest(
+              ref,
               proposalId: args.proposalId,
               sendFlowId: args.sendFlowId,
+              accountUuid: args.proposalAccountUuid,
+              dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
             )
           : null;
       if (!isCurrent()) return;
@@ -1214,6 +1216,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       setState(() {
         _keystonePcztsWithProofs = proofs;
       });
+    } on PublicRecoveryCancelled {
+      if (isCurrent()) await _cancelSigningAndRefreshReview();
     } catch (e, st) {
       log('SendReview._prepareKeystonePczt: ERROR: $e\n$st');
       if (!isCurrent()) return;
@@ -1441,6 +1445,13 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                       : null,
                   suppressSidebarSelection:
                       _reviewArgs.flowKind == SendFlowKind.donation,
+                  check: _keystoneQuantumSafe
+                      ? (reply) => rust_sync.bonsaiKeystoneCheckReply(
+                          proposalId: _reviewArgs.proposalId,
+                          sendFlowId: _reviewArgs.sendFlowId,
+                          reply: reply,
+                        )
+                      : null,
                 )
               : KeystoneSendScanArgs.batch(
                   suppressSidebarSelection:

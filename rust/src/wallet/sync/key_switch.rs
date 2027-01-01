@@ -7,6 +7,7 @@
 //! proposal, brings the note trees up to date, and broadcasts what was made.
 
 mod ironwood;
+mod keystone;
 mod transfer;
 
 use orchard::keys::Scope;
@@ -26,8 +27,12 @@ use zcash_protocol::{
     value::Zatoshis,
 };
 
+pub(crate) use keystone::{connected_keys, keys_missing, store_keys};
 pub(super) use transfer::{claim, Transfer};
-pub(crate) use transfer::{moved_by_payment, prepare_note_recovery, set_recovery_prompt};
+pub(crate) use transfer::{
+    finish, moved_by_payment, prepare_note_recovery, read_reply, set_recovery_prompt, sign_request,
+    switches_keys,
+};
 
 use super::{
     open_readonly_conn, open_wallet_db, open_wallet_db_for_read,
@@ -216,13 +221,13 @@ fn signer(account: &zcash_client_sqlite::wallet::Account) -> Option<HardwareSign
     hardware_signer_kind(account.source())
 }
 
-/// Whether the holder of the account's keys can approve a key switch. No hardware wallet can.
+/// Whether the holder of the account's keys can approve a key switch.
 pub(super) fn approves_key_switches(account: &zcash_client_sqlite::wallet::Account) -> bool {
-    signer(account).is_none()
+    matches!(signer(account), None | Some(HardwareSignerKind::Keystone))
 }
 
 /// The key switches that move the account's spendable funds in `pool` to its new keys now. None
-/// before NU9, and for a hardware wallet.
+/// before NU9, and for a hardware wallet that can't approve a key switch.
 fn plan(
     db: &WalletDatabase,
     network: WalletNetwork,
@@ -402,7 +407,7 @@ fn check_recipient(network: WalletNetwork, address: &str) -> Result<(), WalletFa
 
 /// A payment from an account's notes, as the user entered it.
 pub(super) struct NotePayment {
-    /// Whom it pays.
+    /// Whom it pays. A Keystone shows the address of each as it is written here.
     pub(super) payments: Vec<Payment>,
     /// A memo to the account itself, which comes with its change.
     pub(super) change_memo: Option<MemoBytes>,

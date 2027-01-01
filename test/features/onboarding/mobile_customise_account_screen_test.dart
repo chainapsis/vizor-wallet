@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart' show CupertinoPage;
 import 'package:flutter/material.dart';
@@ -983,19 +984,21 @@ void main() {
     tester,
   ) async {
     final accountNotifier = _RecordingAccountNotifier();
-    const setupArgs = SetPasswordScreenArgs.importKeystone(
+    final newKeys = Uint8List.fromList([5, 6]);
+    final setupArgs = SetPasswordScreenArgs.importKeystone(
       name: 'Keystone account',
       ufvk: 'uview-test',
       seedFingerprint: [1, 2, 3, 4],
       zip32Index: 7,
       birthdayHeight: 2500000,
+      newKeys: newKeys,
     );
     final router = GoRouter(
       routes: [
         GoRoute(
           path: '/',
           builder: (_, _) => MobileCustomiseAccountScreen(
-            args: const CustomiseAccountArgs(setupArgs: setupArgs),
+            args: CustomiseAccountArgs(setupArgs: setupArgs),
             random: _SequenceRandom([0, 1, 2]),
           ),
         ),
@@ -1033,6 +1036,7 @@ void main() {
     expect(accountNotifier.keystoneProfilePictureId, 'pfp-03');
     expect(accountNotifier.keystoneUfvk, 'uview-test');
     expect(accountNotifier.keystoneZip32Index, 7);
+    expect(accountNotifier.keystoneNewKeys, newKeys);
     expect(find.text('home route'), findsOneWidget);
   });
 }
@@ -1112,6 +1116,7 @@ class _RecordingAccountNotifier extends AccountNotifier {
   String? keystoneProfilePictureId;
   String? keystoneUfvk;
   int? keystoneZip32Index;
+  List<int>? keystoneNewKeys;
 
   @override
   FutureOr<AccountState> build() => const AccountState();
@@ -1140,12 +1145,14 @@ class _RecordingAccountNotifier extends AccountNotifier {
     required List<int> seedFingerprint,
     required int zip32Index,
     required int birthdayHeight,
+    List<int>? newKeys,
     String profilePictureId = 'pfp-01',
   }) async {
     keystoneName = name;
     keystoneProfilePictureId = profilePictureId;
     keystoneUfvk = ufvk;
     keystoneZip32Index = zip32Index;
+    keystoneNewKeys = newKeys;
   }
 }
 

@@ -2145,6 +2145,7 @@ class _GiftAccountRustApi implements RustLibApi {
     BigInt? birthdayHeight,
     required String hardwareSignerKind,
     String? hardwareReceiveKey,
+    Uint8List? keystoneNewKeys,
   }) async {
     walletExists = true;
     File(dbPath).writeAsStringSync('hardware account database');

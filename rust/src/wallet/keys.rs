@@ -33,6 +33,7 @@ use crate::wallet::{
     },
     network::WalletNetwork,
     signer_capability::{self, SignerCapability},
+    sync::key_switch,
 };
 
 #[cfg(feature = "bonsai-regtest")]
@@ -766,6 +767,7 @@ pub fn import_hardware_account(
         birthday_height,
         hardware_signer_kind,
         None,
+        None,
     )
 }
 
@@ -779,6 +781,7 @@ pub(crate) fn import_hardware_account_with_key(
     birthday_height: Option<u64>,
     hardware_signer_kind: HardwareSignerKind,
     hardware_receive_key: Option<&HardwareReceiveKey>,
+    new_keys: Option<&[u8]>,
 ) -> Result<(String, String), String> {
     let key_source = hardware_signer_kind.legacy_key_source()?;
     import_external_account(
@@ -799,6 +802,7 @@ pub(crate) fn import_hardware_account_with_key(
         },
         None,
         hardware_receive_key,
+        new_keys,
     )
 }
 
@@ -835,6 +839,7 @@ pub fn import_vault_account(
         DUPLICATE_VAULT_ACCOUNT_MESSAGE,
         vault_quantum_safe_keys(account, network).map(|keys| (account.commitment(), keys)),
         None,
+        None,
     )
 }
 
@@ -869,6 +874,7 @@ fn import_external_account(
     duplicate_message: &str,
     vault_pq_keys: Option<(&[u8; 32], &[[u8; 40]])>,
     hardware_receive_key: Option<&HardwareReceiveKey>,
+    new_keys: Option<&[u8]>,
 ) -> Result<(String, String), String> {
     #[cfg(not(feature = "bonsai-hardware"))]
     if hardware_receive_key.is_some() {
@@ -881,6 +887,9 @@ fn import_external_account(
     // Parse UFVK from string
     let ufvk = zcash_keys::keys::UnifiedFullViewingKey::decode(&network, ufvk_string)
         .map_err(|e| format!("Failed to parse UFVK: {e}"))?;
+
+    let new_keys = new_keys.map(|shared| key_switch::connected_keys(network, &ufvk, shared));
+    let new_keys = new_keys.transpose()?.flatten();
 
     // Build seed fingerprint from bytes
     let fp_bytes: [u8; 32] = seed_fingerprint_bytes
@@ -945,6 +954,9 @@ fn import_external_account(
                         ],
                     )?;
                 }
+            }
+            if let Some(keys) = &new_keys {
+                db.set_switched_viewing_keys(account.id(), keys)?;
             }
             #[cfg(feature = "bonsai-hardware")]
             if let Some((key, receiver)) = &prepared {

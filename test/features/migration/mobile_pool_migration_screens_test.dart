@@ -15,6 +15,8 @@ import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_screen
     show MobileSaplingParamsSheet;
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart'
+    show ApiKeystoneSigningTime;
 import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
@@ -347,6 +349,21 @@ void main() {
     expect(find.text('Migration submitted'), findsOneWidget);
   });
 
+  testWidgets('says how long a Keystone takes over all of it', (tester) async {
+    const time = ApiKeystoneSigningTime(
+      coins: 0,
+      signSeconds: 150,
+      scanSeconds: 60,
+    );
+    harness
+      ..signer = HardwareSignerKind.keystone
+      ..plan = poolMigrationTestPlan([300004000, 200004000], signingTime: time);
+    await pump(tester, location: _crossing.reviewRoute);
+    await tester.pumpAndSettle();
+    expect(find.text('Signing time'), findsOneWidget);
+    expect(find.text('About 7 min'), findsOneWidget);
+  });
+
   testWidgets('grows with large text instead of clipping', (tester) async {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -357,6 +374,48 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: route);
     }
+  });
+
+  testWidgets('a Keystone signs a key switch', (tester) async {
+    const keys = PoolCrossing.ironwoodToNewKeys;
+    rust.harness = harness = PoolMigrationHarness(
+      crossing: keys,
+      intro: const SizedBox(),
+      review: (broadcast) =>
+          MobilePoolMigrationReviewScreen(crossing: keys, broadcast: broadcast),
+    );
+    final signed = KeystoneBroadcastArgs(
+      reviewArgs: SendReviewArgs(
+        proposalId: BigInt.one,
+        sendFlowId: 'flow',
+        proposalAccountUuid: 'account',
+        address: '',
+        addressType: 'unified',
+        amountZatoshi: BigInt.one,
+        feeZatoshi: BigInt.one,
+        needsSaplingParams: false,
+      ),
+      quantumSafe: true,
+      pcztWithProofs: const [],
+      pcztWithSignatures: const [],
+    );
+    harness
+      ..signer = HardwareSignerKind.keystone
+      ..signatures = [null, signed]
+      ..outcomes = [PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded)];
+    await pump(tester, location: keys.reviewRoute);
+
+    // Cancelled on the first page.
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(harness.discarded, [BigInt.one]);
+    expect(harness.payloads, isEmpty);
+    expect(tester.widget<AppButton>(confirm).onPressed, isNotNull);
+
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(harness.payloads, [signed]);
+    expect(find.textContaining('to your new keys'), findsOneWidget);
   });
 
   group('a move out of Orchard', () {

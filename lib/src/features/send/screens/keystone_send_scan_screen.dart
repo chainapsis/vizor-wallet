@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,19 +13,21 @@ import '../../../core/layout/app_main_sidebar.dart';
 import '../../../core/navigation/external_action_guard_hold.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_back_link.dart';
+import '../../../core/widgets/scan_progress_caption.dart';
 import '../../../core/zcash/wallet_error_code.dart';
 import '../../../rust/api/keystone.dart' as rust_keystone;
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../../services/qr_scanner.dart';
 import '../../keystone/widgets/keystone_qr_scanner_card.dart';
 
-/// The review row's estimate of how long the Keystone takes over a
-/// Quantum-Safe payment: signing on the device, then scanning its reply.
+/// The review row's estimate of how long the Keystone takes over as many
+/// transactions as [approvals]: signing on the device, then scanning its reply.
 String keystoneSigningTimeText(
   AppLocalizations l10n,
-  rust_sync.ApiKeystoneSigningTime time,
-) {
-  final seconds = time.signSeconds + time.scanSeconds;
+  rust_sync.ApiKeystoneSigningTime time, {
+  int approvals = 1,
+}) {
+  final seconds = (time.signSeconds + time.scanSeconds) * approvals;
   return seconds < 90
       ? l10n.sendReviewSigningTimeSeconds('$seconds')
       : l10n.sendReviewSigningTimeMinutes((seconds / 60).round());
@@ -36,21 +39,31 @@ class KeystoneSendScanArgs {
     this.decodePcztResponse = true,
     this.suppressSidebarSelection = false,
     this.quantumSafeTime,
+    this.check,
   });
 
   const KeystoneSendScanArgs.batch({this.suppressSidebarSelection = false})
     : expectedUrType = 'zcash-batch-sig-result',
       decodePcztResponse = false,
+      quantumSafeTime = null,
+      check = null;
+
+  /// The connect code a Keystone shows, instead of a signature.
+  const KeystoneSendScanArgs.accounts({required this.check})
+    : expectedUrType = 'zcash-accounts',
+      decodePcztResponse = false,
+      suppressSidebarSelection = true,
       quantumSafeTime = null;
 
   final String expectedUrType;
 
   /// The hint shown when the camera sees a QR of another UR type: it names the
   /// QR the device should display for [expectedUrType].
-  String unexpectedUrMessage(AppLocalizations l10n) =>
-      expectedUrType == 'zcash-batch-sig-result'
-      ? l10n.commonKeystoneScanSignatureResult
-      : l10n.commonOpenTheSignedTransactionQROn;
+  String unexpectedUrMessage(AppLocalizations l10n) => switch (expectedUrType) {
+    'zcash-accounts' => l10n.keystoneScanOpenAccountQr,
+    'zcash-batch-sig-result' => l10n.commonKeystoneScanSignatureResult,
+    _ => l10n.commonOpenTheSignedTransactionQROn,
+  };
 
   final bool decodePcztResponse;
   final bool suppressSidebarSelection;
@@ -59,6 +72,12 @@ class KeystoneSendScanArgs {
   /// null for any other request. A reply that takes a minute or more to scan
   /// says so on screen.
   final rust_sync.ApiKeystoneSigningTime? quantumSafeTime;
+
+  /// Throws if the scanned code isn't an answer to what was asked. The user
+  /// then stays here to scan again.
+  final Future<void> Function(Uint8List reply)? check;
+
+  bool get _scansAccounts => expectedUrType == 'zcash-accounts';
 }
 
 class KeystoneSendScanScreen extends ConsumerStatefulWidget {
@@ -80,6 +99,7 @@ class KeystoneSendScanScreen extends ConsumerStatefulWidget {
 class _KeystoneSendScanScreenState extends ConsumerState<KeystoneSendScanScreen>
     with ExternalActionGuardHoldMixin {
   bool _decoding = false;
+  int _progress = 0;
   String? _error;
 
   @override
@@ -94,8 +114,10 @@ class _KeystoneSendScanScreenState extends ConsumerState<KeystoneSendScanScreen>
   /// The line under the title: how long a long Quantum-Safe reply takes to
   /// scan, or the usual reminder to hold the QR steady.
   String _scanHint(AppLocalizations l10n) {
+    if (widget.args._scansAccounts) return l10n.keySwitchScanKeysHint;
     final time = widget.args.quantumSafeTime;
-    if (time == null || time.scanSeconds < 60) {
+    // A key switch has no coins to count.
+    if (time == null || time.scanSeconds < 60 || time.coins == 0) {
       return l10n.sendKeystoneScanHoldSteady;
     }
     return l10n.sendKeystoneScanLongReply(
@@ -111,10 +133,16 @@ class _KeystoneSendScanScreenState extends ConsumerState<KeystoneSendScanScreen>
       _error = null;
     });
 
+    var failure = context.l10n.sendKeystoneScanDecodeFailed;
     try {
       final response = widget.args.decodePcztResponse
           ? await rust_keystone.decodePcztFromCbor(cbor: result.data)
           : result.data;
+      if (!mounted) return;
+      failure = widget.args._scansAccounts
+          ? context.l10n.keySwitchScanKeysMismatch
+          : context.l10n.sendKeystoneQrMismatch;
+      await widget.args.check?.call(Uint8List.fromList(response));
       if (!mounted) return;
       context.pop(response);
     } catch (error, stackTrace) {
@@ -125,7 +153,8 @@ class _KeystoneSendScanScreenState extends ConsumerState<KeystoneSendScanScreen>
       if (!mounted) return;
       setState(() {
         _decoding = false;
-        _error = context.l10n.sendKeystoneScanDecodeFailed;
+        _progress = 0;
+        _error = failure;
       });
     }
   }
@@ -165,6 +194,9 @@ class _KeystoneSendScanScreenState extends ConsumerState<KeystoneSendScanScreen>
         child: SigningScanPane(
           onBack: _goBack,
           instruction: _scanHint(context.l10n),
+          percent: _progress > 0 && _progress < 100 && !_decoding
+              ? _progress
+              : null,
           scanner: KeystoneQrScannerCard(
             expectedUrType: widget.args.expectedUrType,
             decoding: _decoding,
@@ -172,12 +204,15 @@ class _KeystoneSendScanScreenState extends ConsumerState<KeystoneSendScanScreen>
             onProgress: (progress) {
               if (!mounted) return;
               setState(() {
+                _progress = progress;
                 if (progress > 0) _error = null;
               });
             },
             onDecodeError: _handleDecodeError,
             onComplete: (result) => unawaited(_handleScanComplete(result)),
-            decodingLabel: context.l10n.commonReadingSignature,
+            decodingLabel: widget.args._scansAccounts
+                ? context.l10n.keystoneScanReadingAccounts
+                : context.l10n.commonReadingSignature,
             unavailableMessage: context.l10n.sendKeystoneScanCameraOnly,
           ),
         ),
@@ -191,14 +226,24 @@ class SigningScanPane extends StatelessWidget {
     required this.onBack,
     required this.instruction,
     required this.scanner,
+    this.percent,
     super.key,
   });
   final VoidCallback onBack;
   final String instruction;
   final Widget scanner;
+
+  /// How much of a reply of many QR codes is read, shown in place of
+  /// [instruction] once a scan is under way.
+  final int? percent;
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    Widget caption(String text) => Text(
+      text,
+      style: AppTypography.bodyMediumStrong.copyWith(color: colors.text.accent),
+      textAlign: TextAlign.center,
+    );
     return Column(
       children: [
         Align(
@@ -222,13 +267,12 @@ class SigningScanPane extends StatelessWidget {
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      instruction,
-                      style: AppTypography.bodyMediumStrong.copyWith(
-                        color: colors.text.accent,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
+                    percent == null
+                        ? caption(instruction)
+                        : ScanProgressCaption(
+                            percent: percent!,
+                            builder: caption,
+                          ),
                     const SizedBox(height: AppSpacing.base),
                     scanner,
                   ],

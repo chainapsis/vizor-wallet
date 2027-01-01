@@ -56,6 +56,7 @@ Future<void> runCustomisedAccountMutation(
             seedFingerprint: setupArgs.requiredKeystoneSeedFingerprint,
             zip32Index: setupArgs.requiredKeystoneZip32Index,
             birthdayHeight: setupArgs.importBirthdayHeight,
+            newKeys: setupArgs.keystoneNewKeys,
           );
         case SetPasswordFlow.importLedger:
           await ref.read(ledgerAccountImporterProvider)(
