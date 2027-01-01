@@ -635,6 +635,17 @@ async fn switch_and_pay(signer: Signer) {
 }
 
 #[test]
+fn a_block_scanned_while_the_history_is_read_is_retried() {
+    let mut replies = vec![
+        Ok(7),
+        Err(message(Error::<String>::Invalid("Chain changed during replay"))),
+    ];
+    assert_eq!(transfer::once_scanned(|| replies.pop().unwrap()), Ok(7));
+    let other = || Err::<u8, _>(message(Error::<String>::Invalid("Another problem")));
+    assert!(transfer::once_scanned(other).is_err_and(|error| error != MUST_SYNC));
+}
+
+#[test]
 fn hybrid_payment_uses_the_recipient_address_and_preserves_the_memo() {
     run(pay_hybrid(Signer::Software));
 }

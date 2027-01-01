@@ -97,6 +97,8 @@ pub(super) fn relay_limit(raw: &[u8]) -> Option<u32> {
 fn message<E: std::fmt::Debug>(error: Error<E>) -> String {
     match error {
         Error::NotScanned | Error::SenderHistoryPending => MUST_SYNC.into(),
+        // A block was scanned while the payment history was read, so reading it again helps.
+        Error::Invalid("Chain changed during replay") => MUST_SYNC.into(),
         Error::InsufficientFunds => INSUFFICIENT.into(),
         error => error.to_string(),
     }
