@@ -94,6 +94,17 @@ outside that window, the suite reports missing evidence. A reset invalidates
 the run. A changed birthday checkpoint or NU9 schedule requires reviewing
 the fork settings before testing again.
 
+## Read-only restore against a local Ztreamer
+
+With a local Ztreamer following the shared fork, set `NU9_ZTREAMER_PORT` to
+its loopback port. From this directory run
+`cargo test --locked nu9_devnet::restore_switched_account -- --ignored --exact`
+with the reserved all-pools-9 mnemonic supplied on standard input. Use only
+the public devnet fixture. The test requests full transactions and nullifiers
+to check a payment and a key switch against the compact blocks. It restores
+the source account in memory and checks for a positive switched note.
+It never signs or broadcasts a transaction.
+
 ## Offline checks
 
 ```sh

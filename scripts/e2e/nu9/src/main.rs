@@ -3,6 +3,8 @@
 mod coins;
 mod hybrid;
 mod inputs;
+#[cfg(test)]
+mod nu9_devnet;
 mod operations;
 mod scan;
 mod switched;
