@@ -337,6 +337,9 @@ class SyncState {
       checkingPayments && (!deferSwitchBalanceLabel || !isSyncedToTip);
 
   final BigInt saplingPendingBalance;
+
+  /// The part of the balance that a key switch moves, or null before NU9.
+  final rust_sync.OldKeysBalance? oldKeys;
   final BigInt orchardPendingBalance;
   final BigInt ironwoodPendingBalance;
 
@@ -673,6 +676,7 @@ class SyncState {
       transparentStop: balance?.transparentStop,
       transparentPrivate: balance?.transparentPrivate,
       saplingPendingBalance: balance?.saplingPending,
+      oldKeys: balance?.oldKeys,
       orchardPendingBalance: balance?.orchardPending,
       ironwoodPendingBalance: balance?.ironwoodPending,
       pendingSpendable: balance == null ? null : PendingSpendable.of(balance),
@@ -770,6 +774,7 @@ class SyncState {
     this.deferSwitchBalanceLabel = false,
     bool? transparentPrivate,
     BigInt? saplingPendingBalance,
+    this.oldKeys,
     BigInt? orchardPendingBalance,
     BigInt? ironwoodPendingBalance,
     PendingSpendable? pendingSpendable,
@@ -908,6 +913,7 @@ class SyncState {
     rust_sync.TransparentStopReason? transparentStop,
     bool? transparentPrivate,
     BigInt? saplingPendingBalance,
+    rust_sync.OldKeysBalance? oldKeys,
     BigInt? orchardPendingBalance,
     BigInt? ironwoodPendingBalance,
     PendingSpendable? pendingSpendable,
@@ -1025,6 +1031,7 @@ class SyncState {
               (homeRead == null || preservePaymentChecks)),
       saplingPendingBalance:
           saplingPendingBalance ?? this.saplingPendingBalance,
+      oldKeys: oldKeys ?? this.oldKeys,
       orchardPendingBalance:
           orchardPendingBalance ?? this.orchardPendingBalance,
       ironwoodPendingBalance:
@@ -2456,6 +2463,20 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         });
       }
     });
+    // Which keys the account receives at follows what its old ones hold.
+    listenSelf((previous, next) {
+      final sync = next.value;
+      final before = previous?.value;
+      if (sync?.oldKeys == null ||
+          (sync!.accountUuid == before?.accountUuid &&
+              sync.oldKeys == before?.oldKeys)) {
+        return;
+      }
+      scheduleMicrotask(() {
+        if (!ref.mounted) return;
+        unawaited(ref.read(accountProvider.notifier).refreshActiveAddress());
+      });
+    });
     final shutdown = ref.read(appShutdownSignalProvider);
     shutdown.addListener(_stopForAppExit);
     ref.onDispose(() => shutdown.removeListener(_stopForAppExit));
@@ -3006,6 +3027,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         transparentCheck: scopedPrev?.transparentCheck,
         swapCheck: scopedPrev?.swapCheck,
         saplingPendingBalance: scopedPrev?.saplingPendingBalance,
+        oldKeys: scopedPrev?.oldKeys,
         orchardPendingBalance: scopedPrev?.orchardPendingBalance,
         ironwoodPendingBalance: scopedPrev?.ironwoodPendingBalance,
         pendingSpendable: scopedPrev?.pendingSpendable,
@@ -3461,6 +3483,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         transparentCheck: scopedPrev?.transparentCheck,
         swapCheck: scopedPrev?.swapCheck,
         saplingPendingBalance: scopedPrev?.saplingPendingBalance,
+        oldKeys: scopedPrev?.oldKeys,
         orchardPendingBalance: scopedPrev?.orchardPendingBalance,
         ironwoodPendingBalance: scopedPrev?.ironwoodPendingBalance,
         pendingSpendable: scopedPrev?.pendingSpendable,
@@ -3637,6 +3660,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         transparentCheck: scopedPrev?.transparentCheck,
         swapCheck: scopedPrev?.swapCheck,
         saplingPendingBalance: scopedPrev?.saplingPendingBalance,
+        oldKeys: scopedPrev?.oldKeys,
         orchardPendingBalance: scopedPrev?.orchardPendingBalance,
         ironwoodPendingBalance: scopedPrev?.ironwoodPendingBalance,
         pendingSpendable: scopedPrev?.pendingSpendable,
@@ -4776,6 +4800,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     rust_sync.TransparentStopReason? transparentStop;
     bool? transparentPrivate;
     BigInt? saplingPending;
+    rust_sync.OldKeysBalance? oldKeys;
     BigInt? orchardPending;
     BigInt? ironwoodPending;
     PendingSpendable? pendingSpendable;
@@ -4855,6 +4880,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
           transparentStop = balance.transparentStop;
           transparentPrivate = balance.transparentPrivate;
           saplingPending = balance.saplingPending;
+          oldKeys = balance.oldKeys;
           orchardPending = balance.orchardPending;
           ironwoodPending = balance.ironwoodPending;
           pendingSpendable = PendingSpendable.of(balance);
@@ -5171,6 +5197,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         saplingPendingBalance: useFetchedBalance
             ? saplingPending
             : carriedPrev?.saplingPendingBalance,
+        oldKeys: useFetchedBalance ? oldKeys : carriedPrev?.oldKeys,
         orchardPendingBalance: useFetchedBalance
             ? orchardPending
             : carriedPrev?.orchardPendingBalance,

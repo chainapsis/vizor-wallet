@@ -26,7 +26,8 @@ class PoolMigrationHomeCta {
   /// coexist with preparation. A refused or paused migration keeps priority.
   final bool blocksNu9Preparation;
 
-  /// Null when this account cannot move them, or not yet.
+  /// Where the move starts. Null when this account cannot move the funds, or not
+  /// yet.
   final String? route;
 
   Key get key => ValueKey('pool_migration_banner_${crossing.id}');
@@ -47,6 +48,7 @@ List<PoolMigrationHomeCta> watchPoolMigrationHomeCtas(
   WidgetRef ref,
   AppLocalizations l10n,
 ) {
+  var confirming = false;
   PoolMigrationHomeCta? watch(PoolCrossing crossing) {
     final offer = ref.watch(poolMigrationOfferProvider(crossing));
     final held =
@@ -54,10 +56,20 @@ List<PoolMigrationHomeCta> watchPoolMigrationHomeCtas(
     if (held == null) return null;
     final amount = poolMigrationAmountText(ref, held);
     final paused = offer?.paused ?? false;
+    final funds = watchPoolCrossingFunds(ref, crossing);
+    if (offer != null && offer.confirming) {
+      // Every pool waits for the same key switch.
+      if (confirming) return null;
+      confirming = true;
+      return PoolMigrationHomeCta(
+        crossing: crossing,
+        label: l10n.keySwitchConfirming,
+      );
+    }
     return offer?.plan == null
         ? PoolMigrationHomeCta(
             crossing: crossing,
-            label: l10n.poolMigrationBlockedTitle(amount, crossing.from),
+            label: l10n.poolMigrationBlockedTitle(amount, funds.from(l10n)),
             warns: true,
             blocksNu9Preparation:
                 offer != null || crossing != PoolCrossing.saplingToIronwood,
@@ -65,8 +77,8 @@ List<PoolMigrationHomeCta> watchPoolMigrationHomeCtas(
         : PoolMigrationHomeCta(
             crossing: crossing,
             label: paused
-                ? l10n.poolMigrationRetryTitle(amount, crossing.from)
-                : l10n.poolMigrationBannerTitle(amount, crossing.from),
+                ? l10n.poolMigrationRetryTitle(amount, funds.from(l10n))
+                : funds.offer(l10n, amount, offer?.plan?.keySwitches),
             warns: paused,
             route: crossing.introRoute,
           );

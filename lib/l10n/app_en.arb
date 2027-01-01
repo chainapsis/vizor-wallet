@@ -847,13 +847,9 @@
   "@activityTitleMigrated": {
     "description": "Title of an activity row or receipt for funds moved from Orchard to Ironwood."
   },
-  "activityTitleMigrating": "Migrating to Ironwood...",
-  "@activityTitleMigrating": {
-    "description": "Title of the mobile receipt of a pending Ironwood migration."
-  },
   "activityTitleMigratingVerb": "Migrating to Ironwood",
   "@activityTitleMigratingVerb": {
-    "description": "Title of a pending Ironwood migration activity row; the app appends an ellipsis."
+    "description": "Title of a pending Ironwood migration activity row or receipt; the app appends an ellipsis."
   },
   "activityTitleMigrationFailed": "Migration failed",
   "@activityTitleMigrationFailed": {
@@ -3440,6 +3436,77 @@
   "@incomingLinkPaymentBusy": {
     "description": "Toast shown when a payment request link is opened while the user is in the middle of a task."
   },
+  "keySwitchBody": "Your {amount} in {from} is still held by your old keys. Your new quantum-safe keys come from the same secret passphrase, so there's nothing new to back up. You'll review the migration plan before any funds move.",
+  "@keySwitchBody": {
+    "description": "[security] Key switch introduction, under the picture: where the funds are and why no new backup is needed. {amount} is a ZEC amount with its ticker. {from} is Orchard or Ironwood.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "from": {
+        "type": "String"
+      }
+    }
+  },
+  "keySwitchConfirming": "Confirming your upgrade",
+  "@keySwitchConfirming": {
+    "description": "Home banner that can't be tapped, in place of keySwitchHomeProgress until the last key switch is mined, about a minute. Also on Send, for a payment that needs the next one."
+  },
+  "keySwitchDone": "Migrated to new keys",
+  "@keySwitchDone": {
+    "description": "Title of an activity row or receipt for funds moved from the account's old keys to its new ones."
+  },
+  "keySwitchFrom": "old keys",
+  "@keySwitchFrom": {
+    "description": "Fills {from} in the poolMigration messages for a key switch of Ironwood funds, such as \"Retry 3 ZEC from old keys\"."
+  },
+  "keySwitchHomeFirst": "{pool}: upgrade 1 of {total}",
+  "@keySwitchHomeFirst": {
+    "description": "Home banner in place of keySwitchUpgradeIronwood when the funds take several transactions, which the user starts one at a time. Tapping it starts the first. On one line. {pool} is Orchard or Ironwood.",
+    "placeholders": {
+      "pool": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "keySwitchHomeProgress": "{pool}: {done} of {total} upgraded",
+  "@keySwitchHomeProgress": {
+    "description": "Home banner after keySwitchHomeFirst: {done} of {total} transactions are confirmed. Tapping it starts the next. On one line. {pool} is Orchard or Ironwood.",
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "pool": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "keySwitchIronwoodSwitchedTagline": "You already use new keys for other funds.",
+  "@keySwitchIronwoodSwitchedTagline": {
+    "description": "Line under keySwitchTitle, in place of keySwitchIronwoodTagline, for an account that already has funds at its new keys. Those came from its Orchard funds, for example."
+  },
+  "keySwitchIronwoodTagline": "Do it now, or with your next payment.",
+  "@keySwitchIronwoodTagline": {
+    "description": "Line under keySwitchTitle. Sending the funds does the upgrade in the same transaction."
+  },
+  "keySwitchNewKeys": "New keys",
+  "@keySwitchNewKeys": {
+    "description": "Where a key switch moves funds: a name under its picture, in its history row and in its receipt."
+  },
+  "keySwitchOldKeys": "Old keys",
+  "@keySwitchOldKeys": {
+    "description": "Where a key switch takes funds from: a name under its picture, in its history row and in its receipt."
+  },
+  "keySwitchPending": "Migrating to new keys",
+  "@keySwitchPending": {
+    "description": "Title of an activity row or receipt while a move to the account's new keys is pending; the app appends an ellipsis."
+  },
   "keySwitchPublicRecoveryBody": "Vizor can switch to public queries for this transaction. The server can see which block ranges you request. Cancel to retry privately later.",
   "@keySwitchPublicRecoveryBody": {
     "description": "[security] Warn before switching from private Ironwood recovery to a public compact scan for a single spend."
@@ -3451,6 +3518,43 @@
   "keySwitchPublicRecoveryTitle": "Private Ironwood recovery is unavailable",
   "@keySwitchPublicRecoveryTitle": {
     "description": "[security] Title of the warning when the wallet cannot reach a private recovery server."
+  },
+  "keySwitchStepTagline": "Upgrade {step} of {total} moves {amount} now.",
+  "@keySwitchStepTagline": {
+    "description": "Line under keySwitchTitle or orchardMigrationTitle when the funds take several transactions. The user starts each one. {amount} is what this one moves, with its ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "step": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "keySwitchSubmittedBody": "{amount} is on its way to your new keys.",
+  "@keySwitchSubmittedBody": {
+    "description": "Mobile page shown once a key switch was sent. {amount} is a ZEC amount with its ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "keySwitchTitle": "Upgrade your old funds",
+  "@keySwitchTitle": {
+    "description": "Title of the key switch introduction. Home opens it, and so does Send after sendMigrateOldKeysFirst, so use the same words for the funds."
+  },
+  "keySwitchUpgradeIronwood": "Upgrade {amount} in Ironwood",
+  "@keySwitchUpgradeIronwood": {
+    "description": "Home banner for Ironwood funds still held by the account's old keys. Tapping it starts the key switch. {amount} is a ZEC amount with its ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
   },
   "keyringLockedBody": "Vizor cannot access your system keyring. Unlock the keyring, then choose Retry. A system prompt may ask for your keyring password.",
   "@keyringLockedBody": {
@@ -9024,6 +9128,10 @@
   "@onboardingWelcomeImportWallet": {
     "description": "Button on the welcome screen that starts importing an existing wallet."
   },
+  "orchardMigrationTitle": "The Orchard pool is closing",
+  "@orchardMigrationTitle": {
+    "description": "Heading of the introduction to moving funds out of the Orchard pool, from the NU9 network upgrade on. The line under it is saplingMigrationTagline."
+  },
   "passcodeConfirmTitle": "Confirm Passcode",
   "@passcodeConfirmTitle": {
     "description": "[security] Title of the step that repeats a new 6-digit passcode."
@@ -11051,15 +11159,6 @@
       }
     }
   },
-  "poolMigrationPublicBody": "{amount} and the time of the move are visible on the blockchain and may be linked to your wallet.",
-  "@poolMigrationPublicBody": {
-    "description": "[security] Privacy note on the migration review, for one transaction. {amount} includes the ticker.",
-    "placeholders": {
-      "amount": {
-        "type": "String"
-      }
-    }
-  },
   "poolMigrationPublicBodyMany": "The amounts and times of {count} transactions are visible on the blockchain and may be linked to your wallet.",
   "@poolMigrationPublicBodyMany": {
     "description": "[security] Privacy note on the migration review when the move takes several transactions. {count} is the number of transactions.",
@@ -11069,9 +11168,17 @@
       }
     }
   },
-  "poolMigrationPublicTitle": "The amount you move is public",
-  "@poolMigrationPublicTitle": {
-    "description": "[security] Heading of the privacy note on the migration review."
+  "poolMigrationPublicNote": "{amount} leaves the {pool} pool, so that amount is public.",
+  "@poolMigrationPublicNote": {
+    "description": "[security] Note on the migration review, only when funds leave an older pool. {amount} is what leaves it and includes the ticker. {pool} is the pool's name, Orchard or Sapling.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "pool": {
+        "type": "String"
+      }
+    }
   },
   "poolMigrationQueued": "Not confirmed yet. Vizor will keep trying.",
   "@poolMigrationQueued": {
@@ -11930,7 +12037,7 @@
   },
   "saplingMigrationTagline": "Move to Ironwood to keep using your funds.",
   "@saplingMigrationTagline": {
-    "description": "Line under saplingMigrationTitle."
+    "description": "Line under saplingMigrationTitle and orchardMigrationTitle."
   },
   "saplingMigrationTitle": "The Sapling pool is closing",
   "@saplingMigrationTitle": {

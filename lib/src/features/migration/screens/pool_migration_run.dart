@@ -23,7 +23,7 @@ import '../services/pool_migration_service.dart';
 import '../widgets/optional_orchard_migration.dart';
 import '../widgets/pool_migration_text.dart';
 
-/// Sends one proposed transaction; `runSendBroadcast` outside tests.
+/// Sends one proposed transaction; [runSendBroadcast] outside tests.
 typedef PoolMigrationBroadcast =
     Future<SendBroadcastOutcome> Function({
       required WidgetRef ref,
@@ -44,8 +44,16 @@ enum PoolMigrationPrivateWay {
   unsupported,
 }
 
+/// Leaves the pages of a move that is out for the page that opened them, Home
+/// or a payment that waited for it.
+void closePoolMigration(BuildContext context) {
+  // The review, and then its introduction.
+  if (context.canPop()) context.pop();
+  context.canPop() ? context.pop() : context.go('/home');
+}
+
 enum PoolMigrationPhase {
-  /// Nothing was sent yet.
+  /// Nothing was sent yet, or the user cancelled on the device's screen.
   review,
   moving,
 
@@ -85,9 +93,10 @@ class PoolMigrationReview {
   final String fee;
   final String completion;
 
-  /// What the move gives away.
-  final String tradeoffTitle;
-  final String tradeoff;
+  /// What the move makes public, or null when it is no amount. A crossing with
+  /// a private way puts a title over it.
+  final String? tradeoffTitle;
+  final String? tradeoff;
   final PoolMigrationPrivateWay privateWay;
 
   /// The Orchard remainder is too small to start another Private run.
@@ -155,6 +164,7 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     };
     final empty =
         plan?.batches.isEmpty ?? (!planAsync.isLoading && !planAsync.hasError);
+    final funds = watchPoolCrossingFunds(ref, crossing);
     final unreadable =
         plan == null && !planAsync.isLoading && planAsync.hasError;
     final placeholder = empty || unreadable
@@ -201,15 +211,20 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       ),
       tradeoffTitle: hasPrivateWay
           ? l10n.migrationImmediateTradeoffTitle
-          : l10n.poolMigrationPublicTitle,
-      tradeoff: total > 1
-          ? l10n.poolMigrationPublicBodyMany('$total')
-          : hasPrivateWay
-          ? l10n.migrationImmediateTradeoffBody(
-              amount,
-              l10n.migrationImmediateTradeoffHighlight,
-            )
-          : l10n.poolMigrationPublicBody(amount),
+          : null,
+      tradeoff: hasPrivateWay
+          ? total > 1
+                ? l10n.poolMigrationPublicBodyMany('$total')
+                : l10n.migrationImmediateTradeoffBody(
+                    amount,
+                    l10n.migrationImmediateTradeoffHighlight,
+                  )
+          : plan == null || plan.publicZatoshi == BigInt.zero
+          ? null
+          : l10n.poolMigrationPublicNote(
+              poolMigrationAmountText(ref, plan.publicZatoshi),
+              funds.from(l10n),
+            ),
       immediateOnly: immediateOnly,
       privateWay: !hasPrivateWay || immediateOnly
           ? PoolMigrationPrivateWay.none
@@ -220,9 +235,11 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           : PoolMigrationPrivateWay.none,
       message: switch (phase) {
         PoolMigrationPhase.queued => l10n.poolMigrationQueued,
-        PoolMigrationPhase.paused => l10n.poolMigrationRefused(crossing.from),
+        PoolMigrationPhase.paused => l10n.poolMigrationRefused(
+          funds.from(l10n),
+        ),
         PoolMigrationPhase.failed when _reason != null => _reason,
-        _ when empty => l10n.poolMigrationNothing(crossing.from),
+        _ when empty => l10n.poolMigrationNothing(funds.from(l10n)),
         _ when unreadable && planAsync.error is NoteRecoveryUnavailable =>
           l10n.poolMigrationRecoveryUnavailable,
         _ when planAsync.isLoading && blocks != null && plan == null =>
@@ -299,11 +316,9 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       }
       final account = ref.read(accountProvider).value?.activeAccount;
       final signer = account?.hardwareSignerKind;
-      if (account == null ||
-          signer == HardwareSignerKind.unavailable ||
-          (account.isHardware &&
-              !account.isVaultSigner &&
-              crossing == PoolCrossing.saplingToIronwood)) {
+      final state = (ref.read(syncProvider).value ?? SyncState())
+          .scopedToAccount(account?.uuid);
+      if (account == null || !crossing.movableBy(signer, state)) {
         await release();
         _end(PoolMigrationPhase.failed);
         return;

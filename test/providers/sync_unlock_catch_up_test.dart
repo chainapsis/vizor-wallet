@@ -97,6 +97,11 @@ class _Api extends RustLibApi {
 }
 
 class _Account extends AccountNotifier {
+  var addressReads = 0;
+
+  @override
+  Future<void> refreshActiveAddress() async => addressReads++;
+
   @override
   AccountState build() => const AccountState(
     accounts: [AccountInfo(uuid: _accountUuid, name: 'Account 1', order: 0)],
@@ -262,6 +267,7 @@ rust_sync.WalletBalance _walletBalance({
   required int orchard,
   int transparent = 0,
   bool transparentPrivate = false,
+  rust_sync.OldKeysBalance? oldKeys,
 }) => rust_sync.WalletBalance(
   availability: rust_sync.WalletBalanceAvailability.available,
   transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
@@ -284,6 +290,7 @@ rust_sync.WalletBalance _walletBalance({
   valuePendingSpendability: BigInt.zero,
   uneconomicValue: BigInt.zero,
   spendable: BigInt.from(orchard),
+  oldKeys: oldKeys,
   locked: BigInt.zero,
   total: BigInt.from(orchard + transparent),
 );
@@ -738,5 +745,52 @@ void main() {
 
     final started = container.read(syncProvider).requireValue;
     expectCatchUp(started);
+  });
+
+  test('a key switch reads the receive address again', () async {
+    rust_sync.WalletBalance balance({
+      required int old,
+      bool switched = false,
+    }) => _walletBalance(
+      orchard: 5,
+      oldKeys: rust_sync.OldKeysBalance(
+        spendable: BigInt.from(old),
+        pending: BigInt.zero,
+        switched: switched,
+      ),
+    );
+    addTearDown(() => api.progressBalance = _walletBalance(orchard: 5));
+    final sync = _LiveSync();
+    final container = ProviderContainer(
+      overrides: [
+        appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+        accountProvider.overrideWith(_Account.new),
+        rpcEndpointFailoverProvider.overrideWith(_Tip.new),
+        chainUpgradeStatusProvider.overrideWith(_Upgrade.new),
+        enhancePirProvider.overrideWith(_NoPrivateQueries.new),
+        syncProvider.overrideWith(() => sync),
+      ],
+    );
+    addTearDown(() {
+      sync.stopSync();
+      container.dispose();
+    });
+    container.listen(syncProvider, (_, _) {});
+    await container.read(syncProvider.future);
+    await pumpEventQueue();
+    final account = container.read(accountProvider.notifier) as _Account;
+
+    api.progressBalance = balance(old: 5);
+    await sync.refreshAfterSend();
+    await pumpEventQueue();
+    final before = account.addressReads;
+    await sync.refreshAfterSend();
+    await pumpEventQueue();
+    expect(account.addressReads, before);
+
+    api.progressBalance = balance(old: 0, switched: true);
+    await sync.refreshAfterSend();
+    await pumpEventQueue();
+    expect(account.addressReads, before + 1);
   });
 }

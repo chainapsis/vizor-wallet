@@ -1161,13 +1161,7 @@ abstract class AppLocalizations {
   /// **'Migrated to Ironwood'**
   String get activityTitleMigrated;
 
-  /// Title of the mobile receipt of a pending Ironwood migration.
-  ///
-  /// In en, this message translates to:
-  /// **'Migrating to Ironwood...'**
-  String get activityTitleMigrating;
-
-  /// Title of a pending Ironwood migration activity row; the app appends an ellipsis.
+  /// Title of a pending Ironwood migration activity row or receipt; the app appends an ellipsis.
   ///
   /// In en, this message translates to:
   /// **'Migrating to Ironwood'**
@@ -4496,6 +4490,72 @@ abstract class AppLocalizations {
   /// **'Finish or cancel your current task to open this payment request.'**
   String get incomingLinkPaymentBusy;
 
+  /// [security] Key switch introduction, under the picture: where the funds are and why no new backup is needed. {amount} is a ZEC amount with its ticker. {from} is Orchard or Ironwood.
+  ///
+  /// In en, this message translates to:
+  /// **'Your {amount} in {from} is still held by your old keys. Your new quantum-safe keys come from the same secret passphrase, so there\'s nothing new to back up. You\'ll review the migration plan before any funds move.'**
+  String keySwitchBody(String amount, String from);
+
+  /// Home banner that can't be tapped, in place of keySwitchHomeProgress until the last key switch is mined, about a minute. Also on Send, for a payment that needs the next one.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirming your upgrade'**
+  String get keySwitchConfirming;
+
+  /// Title of an activity row or receipt for funds moved from the account's old keys to its new ones.
+  ///
+  /// In en, this message translates to:
+  /// **'Migrated to new keys'**
+  String get keySwitchDone;
+
+  /// Fills {from} in the poolMigration messages for a key switch of Ironwood funds, such as "Retry 3 ZEC from old keys".
+  ///
+  /// In en, this message translates to:
+  /// **'old keys'**
+  String get keySwitchFrom;
+
+  /// Home banner in place of keySwitchUpgradeIronwood when the funds take several transactions, which the user starts one at a time. Tapping it starts the first. On one line. {pool} is Orchard or Ironwood.
+  ///
+  /// In en, this message translates to:
+  /// **'{pool}: upgrade 1 of {total}'**
+  String keySwitchHomeFirst(String pool, String total);
+
+  /// Home banner after keySwitchHomeFirst: {done} of {total} transactions are confirmed. Tapping it starts the next. On one line. {pool} is Orchard or Ironwood.
+  ///
+  /// In en, this message translates to:
+  /// **'{pool}: {done} of {total} upgraded'**
+  String keySwitchHomeProgress(String done, String pool, String total);
+
+  /// Line under keySwitchTitle, in place of keySwitchIronwoodTagline, for an account that already has funds at its new keys. Those came from its Orchard funds, for example.
+  ///
+  /// In en, this message translates to:
+  /// **'You already use new keys for other funds.'**
+  String get keySwitchIronwoodSwitchedTagline;
+
+  /// Line under keySwitchTitle. Sending the funds does the upgrade in the same transaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Do it now, or with your next payment.'**
+  String get keySwitchIronwoodTagline;
+
+  /// Where a key switch moves funds: a name under its picture, in its history row and in its receipt.
+  ///
+  /// In en, this message translates to:
+  /// **'New keys'**
+  String get keySwitchNewKeys;
+
+  /// Where a key switch takes funds from: a name under its picture, in its history row and in its receipt.
+  ///
+  /// In en, this message translates to:
+  /// **'Old keys'**
+  String get keySwitchOldKeys;
+
+  /// Title of an activity row or receipt while a move to the account's new keys is pending; the app appends an ellipsis.
+  ///
+  /// In en, this message translates to:
+  /// **'Migrating to new keys'**
+  String get keySwitchPending;
+
   /// [security] Warn before switching from private Ironwood recovery to a public compact scan for a single spend.
   ///
   /// In en, this message translates to:
@@ -4513,6 +4573,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Private Ironwood recovery is unavailable'**
   String get keySwitchPublicRecoveryTitle;
+
+  /// Line under keySwitchTitle or orchardMigrationTitle when the funds take several transactions. The user starts each one. {amount} is what this one moves, with its ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade {step} of {total} moves {amount} now.'**
+  String keySwitchStepTagline(String amount, String step, String total);
+
+  /// Mobile page shown once a key switch was sent. {amount} is a ZEC amount with its ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} is on its way to your new keys.'**
+  String keySwitchSubmittedBody(String amount);
+
+  /// Title of the key switch introduction. Home opens it, and so does Send after sendMigrateOldKeysFirst, so use the same words for the funds.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade your old funds'**
+  String get keySwitchTitle;
+
+  /// Home banner for Ironwood funds still held by the account's old keys. Tapping it starts the key switch. {amount} is a ZEC amount with its ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade {amount} in Ironwood'**
+  String keySwitchUpgradeIronwood(String amount);
 
   /// [security] Body of the Linux keyring screen when the system keyring is locked; mentions the keyring password prompt.
   ///
@@ -11606,6 +11690,12 @@ abstract class AppLocalizations {
   /// **'Import wallet'**
   String get onboardingWelcomeImportWallet;
 
+  /// Heading of the introduction to moving funds out of the Orchard pool, from the NU9 network upgrade on. The line under it is saplingMigrationTagline.
+  ///
+  /// In en, this message translates to:
+  /// **'The Orchard pool is closing'**
+  String get orchardMigrationTitle;
+
   /// [security] Title of the step that repeats a new 6-digit passcode.
   ///
   /// In en, this message translates to:
@@ -14168,23 +14258,17 @@ abstract class AppLocalizations {
   /// **'There\'s nothing to migrate from {from} right now.'**
   String poolMigrationNothing(String from);
 
-  /// [security] Privacy note on the migration review, for one transaction. {amount} includes the ticker.
-  ///
-  /// In en, this message translates to:
-  /// **'{amount} and the time of the move are visible on the blockchain and may be linked to your wallet.'**
-  String poolMigrationPublicBody(String amount);
-
   /// [security] Privacy note on the migration review when the move takes several transactions. {count} is the number of transactions.
   ///
   /// In en, this message translates to:
   /// **'The amounts and times of {count} transactions are visible on the blockchain and may be linked to your wallet.'**
   String poolMigrationPublicBodyMany(String count);
 
-  /// [security] Heading of the privacy note on the migration review.
+  /// [security] Note on the migration review, only when funds leave an older pool. {amount} is what leaves it and includes the ticker. {pool} is the pool's name, Orchard or Sapling.
   ///
   /// In en, this message translates to:
-  /// **'The amount you move is public'**
-  String get poolMigrationPublicTitle;
+  /// **'{amount} leaves the {pool} pool, so that amount is public.'**
+  String poolMigrationPublicNote(String amount, String pool);
 
   /// [security] Message on the migration review when a transaction was made but it is unknown whether the network has it. The wallet sends it again by itself.
   ///
@@ -15254,7 +15338,7 @@ abstract class AppLocalizations {
   /// **'Your {amount} is currently in Sapling. The pool no longer takes new funds, and withdrawals may be paused soon, so your balance leaves it out. You\'ll review the migration plan before any funds move.'**
   String saplingMigrationBody(String amount);
 
-  /// Line under saplingMigrationTitle.
+  /// Line under saplingMigrationTitle and orchardMigrationTitle.
   ///
   /// In en, this message translates to:
   /// **'Move to Ironwood to keep using your funds.'**

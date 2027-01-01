@@ -639,9 +639,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityTitleMigrated => 'Migrated to Ironwood';
 
   @override
-  String get activityTitleMigrating => 'Migrating to Ironwood...';
-
-  @override
   String get activityTitleMigratingVerb => 'Migrating to Ironwood';
 
   @override
@@ -2607,6 +2604,47 @@ class AppLocalizationsEn extends AppLocalizations {
       'Finish or cancel your current task to open this payment request.';
 
   @override
+  String keySwitchBody(String amount, String from) {
+    return 'Your $amount in $from is still held by your old keys. Your new quantum-safe keys come from the same secret passphrase, so there\'s nothing new to back up. You\'ll review the migration plan before any funds move.';
+  }
+
+  @override
+  String get keySwitchConfirming => 'Confirming your upgrade';
+
+  @override
+  String get keySwitchDone => 'Migrated to new keys';
+
+  @override
+  String get keySwitchFrom => 'old keys';
+
+  @override
+  String keySwitchHomeFirst(String pool, String total) {
+    return '$pool: upgrade 1 of $total';
+  }
+
+  @override
+  String keySwitchHomeProgress(String done, String pool, String total) {
+    return '$pool: $done of $total upgraded';
+  }
+
+  @override
+  String get keySwitchIronwoodSwitchedTagline =>
+      'You already use new keys for other funds.';
+
+  @override
+  String get keySwitchIronwoodTagline =>
+      'Do it now, or with your next payment.';
+
+  @override
+  String get keySwitchNewKeys => 'New keys';
+
+  @override
+  String get keySwitchOldKeys => 'Old keys';
+
+  @override
+  String get keySwitchPending => 'Migrating to new keys';
+
+  @override
   String get keySwitchPublicRecoveryBody =>
       'Vizor can switch to public queries for this transaction. The server can see which block ranges you request. Cancel to retry privately later.';
 
@@ -2616,6 +2654,24 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get keySwitchPublicRecoveryTitle =>
       'Private Ironwood recovery is unavailable';
+
+  @override
+  String keySwitchStepTagline(String amount, String step, String total) {
+    return 'Upgrade $step of $total moves $amount now.';
+  }
+
+  @override
+  String keySwitchSubmittedBody(String amount) {
+    return '$amount is on its way to your new keys.';
+  }
+
+  @override
+  String get keySwitchTitle => 'Upgrade your old funds';
+
+  @override
+  String keySwitchUpgradeIronwood(String amount) {
+    return 'Upgrade $amount in Ironwood';
+  }
 
   @override
   String get keyringLockedBody =>
@@ -7047,6 +7103,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingWelcomeImportWallet => 'Import wallet';
 
   @override
+  String get orchardMigrationTitle => 'The Orchard pool is closing';
+
+  @override
   String get passcodeConfirmTitle => 'Confirm Passcode';
 
   @override
@@ -8640,17 +8699,14 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String poolMigrationPublicBody(String amount) {
-    return '$amount and the time of the move are visible on the blockchain and may be linked to your wallet.';
-  }
-
-  @override
   String poolMigrationPublicBodyMany(String count) {
     return 'The amounts and times of $count transactions are visible on the blockchain and may be linked to your wallet.';
   }
 
   @override
-  String get poolMigrationPublicTitle => 'The amount you move is public';
+  String poolMigrationPublicNote(String amount, String pool) {
+    return '$amount leaves the $pool pool, so that amount is public.';
+  }
 
   @override
   String get poolMigrationQueued =>

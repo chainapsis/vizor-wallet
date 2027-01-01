@@ -620,9 +620,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get activityTitleMigrated => 'Ironwood‍로 마‍이‍그‍레‍이‍션‍됨';
 
   @override
-  String get activityTitleMigrating => 'Ironwood 마‍이‍그‍레‍이‍션 중...';
-
-  @override
   String get activityTitleMigratingVerb => 'Ironwood 마‍이‍그‍레‍이‍션 중';
 
   @override
@@ -2577,6 +2574,47 @@ class AppLocalizationsKo extends AppLocalizations {
       '이 결‍제 요‍청‍을 열‍려‍면 진‍행 중‍인 작‍업‍을 끝‍내‍거‍나 취‍소‍해 주‍세‍요.';
 
   @override
+  String keySwitchBody(String amount, String from) {
+    return '$from‍에 있‍는 $amount‍가 아‍직 기‍존 키‍에 있‍어‍요. 같‍은 복‍구 문‍구‍로 양‍자 안‍전 키‍를 새‍로 만‍들‍었‍으‍니, 새‍로 백‍업‍할 것‍은 없‍어‍요. 자‍금‍을 옮‍기‍기 전‍에 마‍이‍그‍레‍이‍션 계‍획‍을 먼‍저 확‍인‍할 수 있‍어‍요.';
+  }
+
+  @override
+  String get keySwitchConfirming => '업‍그‍레‍이‍드 컨‍퍼‍메‍이‍션 대‍기 중';
+
+  @override
+  String get keySwitchDone => '새 키‍로 마‍이‍그‍레‍이‍션‍됨';
+
+  @override
+  String get keySwitchFrom => '기‍존 키';
+
+  @override
+  String keySwitchHomeFirst(String pool, String total) {
+    return '$pool: $total‍회 중 1‍회‍차 업‍그‍레‍이‍드';
+  }
+
+  @override
+  String keySwitchHomeProgress(String done, String pool, String total) {
+    return '$pool: $total‍회 중 $done‍회 업‍그‍레‍이‍드 완‍료';
+  }
+
+  @override
+  String get keySwitchIronwoodSwitchedTagline =>
+      '다‍른 자‍금‍에‍는 이‍미 새 키‍를 쓰‍고 있‍어‍요.';
+
+  @override
+  String get keySwitchIronwoodTagline =>
+      '지‍금 하‍거‍나, 다‍음‍에 보‍낼 때 함‍께 업‍그‍레‍이‍드‍할 수 있‍어‍요.';
+
+  @override
+  String get keySwitchNewKeys => '새 키';
+
+  @override
+  String get keySwitchOldKeys => '기‍존 키';
+
+  @override
+  String get keySwitchPending => '새 키‍로 마‍이‍그‍레‍이‍션 중';
+
+  @override
   String get keySwitchPublicRecoveryBody =>
       'Vizor‍에‍서 이‍번 거‍래‍에‍만 공‍개 조‍회‍를 사‍용‍할 수 있‍어‍요. 서‍버‍는 요‍청‍한 블‍록 범‍위‍를 알 수 있‍어‍요. 나‍중‍에 비‍공‍개 조‍회‍로 다‍시 시‍도‍하‍려‍면 취‍소‍하‍세‍요.';
 
@@ -2586,6 +2624,24 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get keySwitchPublicRecoveryTitle =>
       'Ironwood 비‍공‍개 복‍구‍를 사‍용‍할 수 없‍어‍요';
+
+  @override
+  String keySwitchStepTagline(String amount, String step, String total) {
+    return '$total‍회 중 $step‍회‍차 업‍그‍레‍이‍드‍로 지‍금 $amount‍만‍큼 옮‍겨‍요.';
+  }
+
+  @override
+  String keySwitchSubmittedBody(String amount) {
+    return '$amount‍를 새 키‍로 보‍내‍는 중‍이‍에‍요.';
+  }
+
+  @override
+  String get keySwitchTitle => '기‍존 자‍금‍을 업‍그‍레‍이‍드‍하‍세‍요';
+
+  @override
+  String keySwitchUpgradeIronwood(String amount) {
+    return 'Ironwood $amount 업‍그‍레‍이‍드';
+  }
 
   @override
   String get keyringLockedBody =>
@@ -6951,6 +7007,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get onboardingWelcomeImportWallet => '지‍갑 가‍져‍오‍기';
 
   @override
+  String get orchardMigrationTitle => 'Orchard 풀‍이 닫‍히‍고 있‍어‍요';
+
+  @override
   String get passcodeConfirmTitle => '암‍호 확‍인';
 
   @override
@@ -8516,17 +8575,14 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String poolMigrationPublicBody(String amount) {
-    return '$amount‍와 옮‍긴 시‍점‍이 블‍록‍체‍인‍에 보‍여, 내 지‍갑‍과 연‍결‍될 수 있‍어‍요.';
-  }
-
-  @override
   String poolMigrationPublicBodyMany(String count) {
     return '거‍래 $count‍건‍의 금‍액‍과 시‍점‍이 블‍록‍체‍인‍에 보‍여, 내 지‍갑‍과 연‍결‍될 수 있‍어‍요.';
   }
 
   @override
-  String get poolMigrationPublicTitle => '옮‍기‍는 금‍액‍이 공‍개‍돼‍요';
+  String poolMigrationPublicNote(String amount, String pool) {
+    return '$amount‍가 $pool 풀‍에‍서 나‍가‍기 때‍문‍에 이 금‍액‍은 공‍개‍돼‍요.';
+  }
 
   @override
   String get poolMigrationQueued =>

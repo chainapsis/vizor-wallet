@@ -69,7 +69,7 @@ class PoolMigrationHarness {
   ], crossing: crossing);
   NoteRecovery? recovery;
 
-  /// The device that signs for the account.
+  /// The device that signs for the account. [vaultSigner] implies its own.
   HardwareSignerKind? signer;
 
   /// What the phone's signing page answers, in order. One past the end stays.
@@ -93,6 +93,9 @@ class PoolMigrationHarness {
 
   /// Holds back the next proposal until completed.
   Completer<void>? proposeGate;
+
+  HardwareSignerKind? get _accountSigner =>
+      vaultSigner != null ? HardwareSignerKind.vault : signer;
 
   final proposed = <rust_pool.PoolMigrationBatch>[];
   final reportedPauses = <PoolPause>[];
@@ -226,6 +229,7 @@ class PoolMigrationHarness {
             ),
           ),
         ),
+        GoRoute(path: '/send', builder: (_, _) => const Text('payment')),
         GoRoute(path: crossing.introRoute, builder: (_, _) => intro),
         if (crossing.hasPrivateWay)
           GoRoute(
@@ -247,12 +251,7 @@ class PoolMigrationHarness {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          appBootstrapProvider.overrideWithValue(
-            _bootstrap(
-              privacyMode,
-              vaultSigner == null ? signer : HardwareSignerKind.vault,
-            ),
-          ),
+          appBootstrapProvider.overrideWithValue(_bootstrap(this)),
           if (vaultSigner != null)
             vaultSignerProvider.overrideWithValue(vaultSigner!),
           syncProvider.overrideWith(() => sync),
@@ -271,7 +270,7 @@ class PoolMigrationHarness {
             ),
           ),
           poolMigrationServiceProvider.overrideWithValue(_Service(this)),
-          poolMigrationOfferProvider(poolMigrationTestCrossing).overrideWith(
+          poolMigrationOfferProvider(crossing).overrideWith(
             (_) => offered ? PoolMigrationOffer.of(plan, paused: paused) : null,
           ),
           unmovablePoolBalanceProvider(
@@ -295,6 +294,14 @@ class PoolMigrationHarness {
     );
     await tester.pump();
     await tester.pump();
+  }
+
+  /// Opens the move from a payment that needs it first.
+  Future<void> openFromPayment(WidgetTester tester) async {
+    unawaited(router.push('/send'));
+    await tester.pumpAndSettle();
+    unawaited(router.push(poolMigrationTestCrossing.introRoute));
+    await tester.pumpAndSettle();
   }
 
   String get location => router.state.uri.path;
@@ -395,32 +402,31 @@ class PoolMigrationRustApi extends Fake implements RustLibApi {
   }) async => harness.discarded.add(proposalId);
 }
 
-AppBootstrapState _bootstrap(bool privacyMode, HardwareSignerKind? signer) =>
-    AppBootstrapState(
-      initialLocation: '/home',
-      initialAccountState: AccountState(
-        accounts: [
-          AccountInfo(
-            uuid: 'account',
-            name: 'Account',
-            order: 0,
-            isHardware: signer != null,
-            hardwareSignerKind: signer,
-            zip32AccountIndex: 0,
-          ),
-        ],
-        activeAccountUuid: 'account',
+AppBootstrapState _bootstrap(PoolMigrationHarness it) => AppBootstrapState(
+  initialLocation: '/home',
+  initialAccountState: AccountState(
+    accounts: [
+      AccountInfo(
+        uuid: 'account',
+        name: 'Account',
+        order: 0,
+        isHardware: it._accountSigner != null,
+        hardwareSignerKind: it._accountSigner,
+        zip32AccountIndex: 0,
       ),
-      initialSyncSnapshot: AppSyncSnapshot.empty,
-      network: 'main',
-      rpcEndpointConfig: const RpcEndpointConfig(
-        networkName: 'main',
-        lightwalletdUrl: 'https://zec.example:443',
-        presetId: kCustomRpcEndpointPresetId,
-      ),
-      themeMode: ThemeMode.light,
-      privacyModeEnabled: privacyMode,
-      isPasswordConfigured: true,
-      isUnlocked: true,
-      passwordRotationRecoveryFailed: false,
-    );
+    ],
+    activeAccountUuid: 'account',
+  ),
+  initialSyncSnapshot: AppSyncSnapshot.empty,
+  network: 'main',
+  rpcEndpointConfig: const RpcEndpointConfig(
+    networkName: 'main',
+    lightwalletdUrl: 'https://zec.example:443',
+    presetId: kCustomRpcEndpointPresetId,
+  ),
+  themeMode: ThemeMode.light,
+  privacyModeEnabled: it.privacyMode,
+  isPasswordConfigured: true,
+  isUnlocked: true,
+  passwordRotationRecoveryFailed: false,
+);
