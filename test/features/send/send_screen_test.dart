@@ -23,7 +23,9 @@ import 'package:zcash_wallet/src/core/widgets/decimal_amount_input_formatter.dar
 import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
 import 'package:zcash_wallet/src/features/address_book/models/address_book_contact.dart';
 import 'package:zcash_wallet/src/features/address_book/providers/address_book_provider.dart';
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
+import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_screen.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
@@ -34,6 +36,7 @@ import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/providers/payment_request_flow_provider.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
+import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/spendable_wait_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
@@ -42,6 +45,7 @@ import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 import '../../support/leading_decimal_input.dart';
+import '../../support/pool_migration_harness.dart';
 import '../../support/test_l10n.dart';
 
 void main() {
@@ -94,6 +98,208 @@ void main() {
     await tester.pumpAndSettle();
     expect(rustApi.lastMaxPool, 'ironwood');
     expect(sync.discoveryRequests, isNot(contains(true)));
+  });
+
+  testWidgets('Funds at old keys ask for the migration, not for more ZEC', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    final sync = _FakeSyncNotifier(
+      spendableBalance: BigInt.from(5000000),
+      displaySpendableBalance: BigInt.from(5000000),
+      ironwoodBalance: BigInt.from(2329600000),
+      displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+      transparentBalance: BigInt.zero,
+    );
+    await tester.pumpWidget(
+      _sendHarness(
+        syncNotifier: sync,
+        keySwitch: PoolMigrationOffer.of(poolMigrationTestPlan([2324600000])),
+      ),
+    );
+    await tester.pumpAndSettle();
+    sync.setOldKeys(2324600000);
+    await tester.enterText(_editableIn('send_address_field'), _shieldedAddress);
+    await tester.enterText(_editableIn('send_amount_field'), '1');
+    await tester.pumpAndSettle();
+    expect(
+      find.text(testL10n.sendMigrateOldKeysFirstOrLess('4.9999 ZEC')),
+      findsOneWidget,
+    );
+    expect(find.text('Insufficient shielded balance'), findsNothing);
+
+    // The payment waits while the user makes the migration.
+    await tester.tap(find.text(testL10n.sendUpgradeOldFunds));
+    await tester.pumpAndSettle();
+    expect(find.text('upgrade'), findsOneWidget);
+    tester.element(find.text('upgrade')).pop();
+    await tester.pumpAndSettle();
+    expect(_fieldText(tester, 'send_address_field'), _shieldedAddress);
+    expect(_fieldText(tester, 'send_amount_field'), '1');
+
+    // What the new keys hold can still be sent.
+    await tester.enterText(_editableIn('send_amount_field'), '0.01');
+    await tester.pumpAndSettle();
+    expect(find.textContaining(testL10n.sendMigrateOldKeysFirst), findsNothing);
+
+    sync.setOldKeys(0);
+    await tester.enterText(_editableIn('send_amount_field'), '1');
+    await tester.pumpAndSettle();
+    expect(find.text('Insufficient shielded balance'), findsOneWidget);
+  });
+
+  group('A payment from too many old notes', () {
+    const tooManyNotes =
+        'TX_LIMIT_EXCEEDED:actions_required=16:actions_max=15:'
+        'bytes_estimated=0:bytes_max=320000:consolidatable=false Too large';
+    final error = find.byKey(const ValueKey('send_amount_error_text'));
+
+    /// Opens Send for an account whose notes are worth 9 ZEC, [old] of it at
+    /// old keys, and which can send 7.9988 at once.
+    Future<_FakeSyncNotifier> open(
+      WidgetTester tester, {
+      int old = 900000000,
+      bool privacyModeEnabled = false,
+      PoolMigrationOffer? keySwitch,
+      SpendableWait? spendableWait,
+    }) async {
+      await _setDesktopViewport(tester);
+      final balance = BigInt.from(900000000);
+      final sync = _FakeSyncNotifier(
+        spendableBalance: balance,
+        displaySpendableBalance: balance,
+        ironwoodBalance: balance,
+        displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+        transparentBalance: BigInt.zero,
+      );
+      rustApi.maxAmountZatoshi = BigInt.from(799880000);
+      rustApi.estimateFeeError = tooManyNotes;
+      await tester.pumpWidget(
+        _sendHarness(
+          syncNotifier: sync,
+          privacyModeEnabled: privacyModeEnabled,
+          spendableWait: spendableWait,
+          keySwitch:
+              keySwitch ?? PoolMigrationOffer.of(poolMigrationTestPlan([old])),
+        ),
+      );
+      await tester.pumpAndSettle();
+      sync.setOldKeys(old);
+      await tester.enterText(
+        _editableIn('send_address_field'),
+        _shieldedAddress,
+      );
+      return sync;
+    }
+
+    testWidgets('says what Max can send, and offers the upgrade', (
+      tester,
+    ) async {
+      await open(tester);
+      final gate = rustApi.maxGate = Completer<void>();
+      await tester.enterText(_editableIn('send_amount_field'), '8.5');
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(error).data,
+        testL10n.sendMigrateOldKeysFirst,
+        reason: 'the amount is not known yet',
+      );
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(error).data,
+        testL10n.sendMigrateOldKeysFirstOrLess('7.9988 ZEC'),
+      );
+
+      await tester.tap(find.text(testL10n.sendUpgradeOldFunds));
+      await tester.pumpAndSettle();
+      expect(find.text('upgrade'), findsOneWidget);
+      tester.element(find.text('upgrade')).pop();
+      await tester.pumpAndSettle();
+      expect(_fieldText(tester, 'send_amount_field'), '8.5');
+
+      await tester.tap(find.text(testL10n.sendUseMax));
+      await tester.pumpAndSettle();
+      expect(_fieldText(tester, 'send_amount_field'), '7.9988');
+      expect(error, findsNothing);
+    });
+
+    testWidgets('waits for the last upgrade before the next', (tester) async {
+      await open(tester, keySwitch: confirmingKeySwitchTestOffer());
+      await tester.enterText(_editableIn('send_amount_field'), '8.5');
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(error).data, testL10n.keySwitchConfirming);
+      final review = find.byKey(const ValueKey('send_review_button'));
+      expect(tester.widget<AppButton>(review).onPressed, isNull);
+    });
+
+    testWidgets('promises a wait only if no other upgrade is needed', (
+      tester,
+    ) async {
+      final sync = await open(
+        tester,
+        keySwitch: confirmingKeySwitchTestOffer(),
+        spendableWait: upgradeWaitingTestWait(),
+      );
+      sync.setPendingIronwood(upgradeWaitingTestWait().waiting);
+      // More than the 9 ZEC at old keys, or the 10 ZEC on its way to new ones.
+      await tester.enterText(_editableIn('send_amount_field'), '12');
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(error).data, testL10n.keySwitchConfirming);
+      expect(find.text('Available in 1–3 min'), findsNothing);
+
+      await tester.enterText(_editableIn('send_amount_field'), '9.5');
+      await tester.pumpAndSettle();
+      expect(error, findsNothing);
+      expect(find.text('Available in 1–3 min'), findsOneWidget);
+    });
+
+    testWidgets('keeps the short message when nothing can be sent now', (
+      tester,
+    ) async {
+      await open(tester);
+      rustApi.estimateSendMaxError = 'Insufficient funds';
+      await tester.enterText(_editableIn('send_amount_field'), '8.5');
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(error).data, testL10n.sendMigrateOldKeysFirst);
+      expect(find.text(testL10n.sendUpgradeOldFunds), findsOneWidget);
+    });
+
+    testWidgets('masks the amount in privacy mode', (tester) async {
+      await open(tester, privacyModeEnabled: true);
+      await tester.enterText(_editableIn('send_amount_field'), '8.5');
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(error).data,
+        testL10n.sendMigrateOldKeysFirstOrLess('•••••• ZEC'),
+      );
+    });
+
+    testWidgets('also gets the message for an amount in dollars', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.enterText(_editableIn('send_amount_field'), '8.5');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('send_amount_mode_toggle')));
+      await tester.pumpAndSettle();
+      await tester.enterText(_editableIn('send_amount_field'), '590');
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(error).data,
+        testL10n.sendMigrateOldKeysFirstOrLess('7.9988 ZEC'),
+      );
+    });
+
+    testWidgets('is not blamed on old notes that it does not need', (
+      tester,
+    ) async {
+      await open(tester, old: 100000000);
+      await tester.enterText(_editableIn('send_amount_field'), '7');
+      await tester.pumpAndSettle();
+      expect(find.text(testL10n.sendTxLimitExceededTooLarge), findsOneWidget);
+      expect(find.text(testL10n.sendUpgradeOldFunds), findsNothing);
+    });
   });
 
   for (final ledger in [false, true]) {
@@ -2700,6 +2906,7 @@ Widget _sendHarness({
   NotifierProvider<_SpendableWaitSource, SpendableWait?>? spendableWaitSource,
   bool privacyModeEnabled = false,
   bool donation = false,
+  PoolMigrationOffer? keySwitch,
 }) {
   final router = GoRouter(
     initialLocation: donation ? '/donation' : '/send',
@@ -2724,12 +2931,20 @@ Widget _sendHarness({
           return const SizedBox.shrink();
         },
       ),
+      GoRoute(
+        path: PoolCrossing.ironwoodToNewKeys.introRoute,
+        builder: (_, _) => const Text('upgrade'),
+      ),
     ],
   );
 
   return ProviderScope(
     overrides: [
       appBootstrapProvider.overrideWithValue(bootstrap ?? _bootstrap),
+      poolMigrationOfferProvider.overrideWith(
+        (ref, crossing) =>
+            crossing == PoolCrossing.ironwoodToNewKeys ? keySwitch : null,
+      ),
       if (bonsaiHardware) bonsaiHardwareEnabledProvider.overrideWithValue(true),
       if (postQuantumActive != null)
         postQuantumActiveProvider.overrideWithValue(postQuantumActive),
@@ -2748,6 +2963,9 @@ Widget _sendHarness({
       if (realReview)
         zecHomeUsdUnitPriceProvider.overrideWithValue(zecUsdPrice),
       sendWalletDbPathProvider.overrideWithValue(() async => '/tmp/test.db'),
+      quantumSafeWalletDbPathProvider.overrideWithValue(
+        () async => '/tmp/test.db',
+      ),
       sendProvingKeyWarmupProvider.overrideWithValue(warmProvingKey ?? () {}),
       ironwoodHomeMigrationCtaProvider.overrideWithValue(
         AsyncValue.data(migrationCta),
@@ -2989,6 +3207,22 @@ class _FakeSyncNotifier extends SyncNotifier {
     );
   }
 
+  void setOldKeys(int zatoshi) {
+    state = AsyncData(
+      state.requireValue.copyWith(
+        oldKeys: OldKeysBalance(
+          spendable: BigInt.from(zatoshi),
+          pending: BigInt.zero,
+          switched: true,
+        ),
+      ),
+    );
+  }
+
+  void setPendingIronwood(BigInt zatoshi) => state = AsyncData(
+    state.requireValue.copyWith(ironwoodPendingBalance: zatoshi),
+  );
+
   void restoreSpendable(BigInt balance) {
     state = AsyncData(
       state.requireValue.copyWith(
@@ -3089,6 +3323,8 @@ class _RustApiFake implements RustLibApi {
   BigInt maxAmountZatoshi = BigInt.from(499990000);
   Object? proposalError;
   Object? estimateFeeError;
+  Object? estimateSendMaxError;
+  Completer<void>? maxGate;
   Completer<void>? proposalGate;
   String? lastProposeToAddress;
   String? lastEstimateFeeToAddress;
@@ -3107,6 +3343,8 @@ class _RustApiFake implements RustLibApi {
     maxAmountZatoshi = BigInt.from(499990000);
     proposalError = null;
     estimateFeeError = null;
+    estimateSendMaxError = null;
+    maxGate = null;
     proposalGate = null;
     lastProposeToAddress = null;
     lastEstimateFeeToAddress = null;
@@ -3204,6 +3442,8 @@ class _RustApiFake implements RustLibApi {
     lastMaxPool = fundingPool;
     lastEstimateSendMaxToAddress = toAddress;
     lastEstimateSendMaxMemo = memo;
+    await maxGate?.future;
+    if (estimateSendMaxError case final error?) throw error;
     return SendMaxEstimateResult(
       amountZatoshi: maxAmountZatoshi,
       feeZatoshi: BigInt.from(10000),

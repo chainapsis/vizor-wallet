@@ -362,7 +362,7 @@ impl ClaimFixture {
         .await
     }
 
-    fn quote(&self) -> Result<SendMaxEstimateResult, String> {
+    fn quote(&self) -> Result<SendMaxEstimateResult, WalletFailure> {
         estimate_send_max_for_purpose(
             &self.path,
             WalletNetwork::Main,
@@ -677,7 +677,12 @@ async fn missing_checkpoint_note_position_and_boundary_block_are_rebuilt_within_
                     [u32::from(card.height)],
                 )
                 .unwrap();
-                assert!(card.quote().err().unwrap().contains("another check"));
+                assert!(card
+                    .quote()
+                    .err()
+                    .unwrap()
+                    .message
+                    .contains("another check"));
             }
             "position" => {
                 c.execute(

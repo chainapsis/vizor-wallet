@@ -39,7 +39,9 @@ import 'package:zcash_wallet/src/features/address_book/models/address_book_conta
 import 'package:zcash_wallet/src/features/address_book/providers/address_book_provider.dart';
 import 'package:zcash_wallet/src/features/address_scan/widgets/mobile_address_scan_view.dart'
     show MobileScanOutcome;
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
+import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/donation/donation_config.dart';
 import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
 import 'package:zcash_wallet/src/features/send/models/send_scan_result.dart';
@@ -67,6 +69,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import '../../fakes/fake_zec_market_data_cache.dart';
 
 import '../../support/leading_decimal_input.dart';
+import '../../support/pool_migration_harness.dart';
 import '../../support/test_l10n.dart';
 
 const _shieldedAddress =
@@ -339,6 +342,28 @@ class _FakeSyncNotifier extends SyncNotifier {
   Future<void> refreshAfterProposalRelease(String accountUuid) async {}
 }
 
+/// 9 ZEC, all in notes at old keys.
+class _OldNotesSyncNotifier extends _FakeSyncNotifier {
+  _OldNotesSyncNotifier({this.pending});
+
+  final BigInt? pending;
+
+  @override
+  Future<SyncState> build() async => SyncState(
+    ironwoodPendingBalance: pending,
+    accountUuid: 'account-1',
+    hasAccountScopedData: true,
+    spendableBalance: BigInt.from(900000000),
+    ironwoodBalance: BigInt.from(900000000),
+    totalBalance: BigInt.from(900000000),
+    oldKeys: OldKeysBalance(
+      spendable: BigInt.from(900000000),
+      pending: BigInt.zero,
+      switched: false,
+    ),
+  );
+}
+
 class _FundingSyncNotifier extends _FakeSyncNotifier {
   final discoveryRequests = <bool>[];
 
@@ -372,6 +397,20 @@ class _FundingSyncNotifier extends _FakeSyncNotifier {
         spendableBalance: BigInt.zero,
         displaySpendableBalance: BigInt.from(500000000),
         displaySpendableFreshness: SpendableBalanceFreshness.lastCompletedSync,
+      ),
+    );
+  }
+
+  void setOldKeys(int zatoshi) {
+    state = AsyncData(
+      state.requireValue.copyWith(
+        ironwoodBalance:
+            state.requireValue.ironwoodBalance + BigInt.from(zatoshi),
+        oldKeys: OldKeysBalance(
+          spendable: BigInt.from(zatoshi),
+          pending: BigInt.zero,
+          switched: true,
+        ),
       ),
     );
   }
@@ -639,6 +678,7 @@ Widget _app({
   String? initialMemo,
   MobileSendAddressValidator? validateAddress,
   MobileSendFeeEstimator? estimateFee,
+  SpendableWait? spendableWait,
   SyncNotifier Function()? syncNotifier,
   NotifierProvider<_TestZecUsdPriceNotifier, double?>? zecUsdPriceProvider,
   IronwoodHomeMigrationCtaState migrationCta =
@@ -650,6 +690,7 @@ Widget _app({
   PaymentRequestPrecheck? precheck,
   ValueChanged<Object?>? onLedgerRoute,
   AppThemeData? theme,
+  PoolMigrationOffer? keySwitch,
 }) {
   final router = GoRouter(
     initialLocation: '/send',
@@ -687,6 +728,10 @@ Widget _app({
         },
       ),
       GoRoute(path: '/home', builder: (_, _) => const Text('home')),
+      GoRoute(
+        path: PoolCrossing.ironwoodToNewKeys.introRoute,
+        builder: (_, _) => const Text('upgrade'),
+      ),
       GoRoute(path: '/settings', builder: (_, _) => const Text('settings')),
       GoRoute(
         path: '/send/status',
@@ -713,7 +758,13 @@ Widget _app({
       sendProvingKeyWarmupProvider.overrideWithValue(warmProvingKey ?? () {}),
       if (postQuantumActive != null)
         postQuantumActiveProvider.overrideWithValue(postQuantumActive),
+      if (spendableWait != null)
+        spendableWaitProvider.overrideWith((ref, accountUuid) => spendableWait),
       syncProvider.overrideWith(syncNotifier ?? _FakeSyncNotifier.new),
+      poolMigrationOfferProvider.overrideWith(
+        (ref, crossing) =>
+            crossing == PoolCrossing.ironwoodToNewKeys ? keySwitch : null,
+      ),
       ironwoodHomeMigrationPresentationProvider.overrideWithValue(migrationCta),
       zecMarketDataSourceProvider.overrideWithValue(
         const _FakeMarketDataSource(),
@@ -5902,6 +5953,211 @@ void main() {
       ),
       edit,
     );
+  });
+
+  testWidgets('funds at old keys ask for the migration, not for more ZEC', (
+    tester,
+  ) async {
+    final sync = _FundingSyncNotifier();
+    await tester.pumpWidget(
+      _app(
+        syncNotifier: () => sync,
+        keySwitch: PoolMigrationOffer.of(poolMigrationTestPlan([2324600000])),
+      ),
+    );
+    await tester.pumpAndSettle();
+    sync.setOldKeys(2324600000);
+    await _toAmountStep(tester, _shieldedAddress);
+
+    // 9 ZEC > the 5 ZEC spendable fixture.
+    await _enterAmount(tester, '9');
+    expect(find.text('Not enough ZEC'), findsNothing);
+    expect(find.text(testL10n.sendUpToNow('4.9999 ZEC')), findsOneWidget);
+
+    // The payment waits while the user makes the migration.
+    await tester.tap(find.text(testL10n.sendMigrateOldKeysFirst));
+    await tester.pumpAndSettle();
+    expect(find.text('upgrade'), findsOneWidget);
+    tester.element(find.text('upgrade')).pop();
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.sendMigrateOldKeysFirst), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey('mobile_send_amount_input')),
+          )
+          .controller!
+          .text,
+      '9',
+    );
+
+    await _enterAmount(tester, '1.5');
+    expect(find.text(testL10n.sendMigrateOldKeysFirst), findsNothing);
+    expect(find.text('Review & finish'), findsOneWidget);
+  });
+
+  group('a payment from too many old notes', () {
+    Future<BigInt> tooManyNotes({
+      required String dbPath,
+      required String network,
+      required String accountUuid,
+      required String toAddress,
+      required BigInt amountZatoshi,
+      String? memo,
+    }) async =>
+        throw 'TX_LIMIT_EXCEEDED:actions_required=16:actions_max=15:'
+            'bytes_estimated=0:bytes_max=320000:consolidatable=false Too large';
+    final notice = find.byKey(const ValueKey('mobile_send_amount_notice'));
+
+    Future<void> enterTooMuch(
+      WidgetTester tester, {
+      bool privacyModeEnabled = false,
+      PoolMigrationOffer? keySwitch,
+    }) async {
+      await tester.pumpWidget(
+        _app(
+          syncNotifier: _OldNotesSyncNotifier.new,
+          estimateFee: tooManyNotes,
+          privacyModeEnabled: privacyModeEnabled,
+          keySwitch:
+              keySwitch ??
+              PoolMigrationOffer.of(poolMigrationTestPlan([900000000])),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _toAmountStep(tester, _shieldedAddress);
+      await _enterAmount(tester, '8.5');
+    }
+
+    testWidgets('waits for the last upgrade before the next', (tester) async {
+      await enterTooMuch(tester, keySwitch: confirmingKeySwitchTestOffer());
+      expect(tester.widget<Text>(notice).data, testL10n.keySwitchConfirming);
+      final review = find.byKey(const ValueKey('mobile_send_review_button'));
+      expect(tester.widget<AppButton>(review).onPressed, isNull);
+    });
+
+    testWidgets('promises a wait only if no other upgrade is needed', (
+      tester,
+    ) async {
+      final wait = upgradeWaitingTestWait();
+      await tester.pumpWidget(
+        _app(
+          syncNotifier: () => _OldNotesSyncNotifier(pending: wait.waiting),
+          spendableWait: wait,
+          keySwitch: confirmingKeySwitchTestOffer(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _toAmountStep(tester, _shieldedAddress);
+      // More than the 9 ZEC at old keys, or the 10 ZEC on its way to new ones.
+      await _enterAmount(tester, '12');
+      expect(tester.widget<Text>(notice).data, testL10n.keySwitchConfirming);
+      expect(find.text('Available in 1–3 min'), findsNothing);
+
+      await _enterAmount(tester, '9.5');
+      expect(find.text(testL10n.keySwitchConfirming), findsNothing);
+      expect(find.text('Available in 1–3 min'), findsOneWidget);
+    });
+
+    testWidgets('fits an iPhone SE with the keyboard up', (tester) async {
+      _sendMaxEstimateBuilder = ({required toAddress, memo}) =>
+          SendMaxEstimateResult(
+            amountZatoshi: BigInt.from(799880000),
+            feeZatoshi: BigInt.from(120000),
+            needsSaplingParams: false,
+          );
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 667);
+      tester.view.padding = const FakeViewPadding(top: 20);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 216);
+      addTearDown(tester.view.reset);
+      await enterTooMuch(tester);
+
+      expect(notice, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final recipient = find.byKey(
+        const ValueKey('mobile_send_amount_recipient_row'),
+      );
+      await tester.ensureVisible(recipient);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(recipient).bottom,
+        lessThanOrEqualTo(tester.getRect(notice).top),
+      );
+    });
+
+    testWidgets('says what Max can send, and offers the upgrade', (
+      tester,
+    ) async {
+      _sendMaxEstimateBuilder = ({required toAddress, memo}) =>
+          SendMaxEstimateResult(
+            amountZatoshi: BigInt.from(799880000),
+            feeZatoshi: BigInt.from(120000),
+            needsSaplingParams: false,
+          );
+      await enterTooMuch(tester);
+      expect(
+        tester.widget<Text>(notice).data,
+        testL10n.sendUpToNow('7.9988 ZEC'),
+      );
+
+      await tester.tap(find.text(testL10n.sendMigrateOldKeysFirst));
+      await tester.pumpAndSettle();
+      expect(find.text('upgrade'), findsOneWidget);
+      tester.element(find.text('upgrade')).pop();
+      await tester.pumpAndSettle();
+      final input = find.byKey(const ValueKey('mobile_send_amount_input'));
+      String amount() => tester.widget<TextField>(input).controller!.text;
+      expect(amount(), '8.5');
+
+      await tester.tap(find.text('Max'));
+      await tester.pumpAndSettle();
+      expect(amount(), '7.9988');
+      expect(notice, findsNothing);
+    });
+
+    testWidgets('keeps only the button when nothing can be sent now', (
+      tester,
+    ) async {
+      _sendMaxEstimateBuilder = ({required toAddress, memo}) =>
+          throw 'Insufficient funds';
+      await enterTooMuch(tester);
+      expect(notice, findsNothing);
+      await tester.tap(find.text(testL10n.sendMigrateOldKeysFirst));
+      await tester.pumpAndSettle();
+      expect(find.text('upgrade'), findsOneWidget);
+    });
+
+    testWidgets('masks the amount in privacy mode', (tester) async {
+      await enterTooMuch(tester, privacyModeEnabled: true);
+      expect(
+        tester.widget<Text>(notice).data,
+        testL10n.sendUpToNow('•••••• ZEC'),
+      );
+    });
+
+    testWidgets('says the same on the review step', (tester) async {
+      await tester.pumpWidget(
+        _app(
+          syncNotifier: _OldNotesSyncNotifier.new,
+          estimateFee: tooManyNotes,
+          initialReview: true,
+          refreshReviewFeeOnInit: true,
+          initialRecipient: _shieldedAddress,
+          initialAddressType: 'unified',
+          initialAmount: '8.5',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('mobile_send_review_fee_notice')),
+            )
+            .data,
+        testL10n.sendMigrateOldKeysFirstOrLess('4.9999 ZEC'),
+      );
+    });
   });
 
   testWidgets('the amount step enforces the spendable balance', (tester) async {

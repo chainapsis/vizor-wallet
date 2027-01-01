@@ -92,7 +92,7 @@ Future<PoolMigrationBatchProposal> proposePoolMigrationBatch({
 
 /// How far an account is with moving a pool's funds to its new keys.
 class KeySwitchProgress {
-  /// Transactions that did so and are mined.
+  /// Transactions that did so and are mined, payments among them.
   final int mined;
 
   /// Whether a key switch of either pool can still be mined.

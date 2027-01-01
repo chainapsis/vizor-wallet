@@ -16158,6 +16158,12 @@ abstract class AppLocalizations {
   /// **'Network error. Check your connection and try again.'**
   String get sendErrorNetwork;
 
+  /// Error when an account that switched to its new keys pays a Sapling or TEX address. Retrying cannot help.
+  ///
+  /// In en, this message translates to:
+  /// **'Your new keys can\'t pay this type of address yet. Ask the recipient for a different one.'**
+  String get sendErrorNewKeysAddress;
+
   /// [security] Error when part of a multi-transaction send was already broadcast; the user must check Activity before retrying to avoid paying twice.
   ///
   /// In en, this message translates to:
@@ -16546,6 +16552,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Whitespace only'**
   String get sendMemoWhitespaceOnly;
+
+  /// Shown on Send in place of a shortfall after the NU9 network upgrade, when the payment would fit if the funds at the account's old keys were moved first. Home has the migration. On mobile this is a button label, so keep it short.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade your old funds first'**
+  String get sendMigrateOldKeysFirst;
+
+  /// Send amount error, sendMigrateOldKeysFirst with what the account can send without the upgrade. The user either lowers the amount or upgrades. {amount} is that most, after the fee, with its ticker. Match the wording of sendErrorQuantumSafeSignerLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade your old funds first. You can send up to {amount} now.'**
+  String sendMigrateOldKeysFirstOrLess(String amount);
 
   /// Accessibility label of the control that opens the contact picker.
   ///
@@ -17039,6 +17057,12 @@ abstract class AppLocalizations {
   /// **'Finishing wallet sync...'**
   String get sendReviewFinishingSyncButton;
 
+  /// Send review row label for the part of the user's own funds that a payment moves to the account's new keys along the way; the amount sits next to it. The Keystone shows a row with the same words.
+  ///
+  /// In en, this message translates to:
+  /// **'Moved to new keys'**
+  String get sendReviewMovedToNewKeys;
+
   /// Line under the amount on the payment-request review screen showing the amount the requester asked for; {amount} is a formatted amount with currency.
   ///
   /// In en, this message translates to:
@@ -17398,6 +17422,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.'**
   String get sendTxLimitExceededTooLarge;
+
+  /// Line above the mobile Send button that says sendMigrateOldKeysFirst: what the account can send without the upgrade. {amount} is that most, after the fee, with its ticker. Match the wording of sendErrorQuantumSafeSignerLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'You can send up to {amount} now.'**
+  String sendUpToNow(String amount);
+
+  /// Button in place of Review on the desktop send form when sendMigrateOldKeysFirst shows. It opens the upgrade, and the payment is still filled in afterwards. Keep it short, the button is narrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade old funds'**
+  String get sendUpgradeOldFunds;
 
   /// Button label that fills the amount field with the maximum spendable balance.
   ///

@@ -1553,6 +1553,32 @@ fn golden_key_switch_is_a_migration_of_the_pool_it_empties() {
     );
 }
 
+/// A payment from old keys is a send, not a migration, though its change goes to the new ones.
+#[test]
+fn golden_key_switch_that_pays_someone_is_a_send() {
+    let mut w = wallet();
+    let input = w.fund(w.a, Pool::Ironwood, 1_000_000);
+    let tx = w.tx(0xb7, Some(190), Some(CREATED), Some(120_000));
+    w.spend(input, tx);
+    w.sent(tx, Pool::Ironwood, 0, w.a, None, None, 300_000, None);
+    w.recv(tx, Pool::Ironwood, 1, w.a, 580_000, Recv::Int, None);
+    w.conn
+        .execute(
+            "UPDATE ironwood_received_notes SET switched_recipient = zeroblob(43)
+             WHERE transaction_id = ?1",
+            [tx],
+        )
+        .unwrap();
+    w.sent(tx, Pool::Ironwood, 1, w.a, Some(w.a), None, 580_000, None);
+    check(
+        "rows",
+        w.rows(w.a, &[0xb7]),
+        r#"
+            b7 sent 300000 pool=ironwood/ironwood fee=Known:120000 incl=0 complete=1 prov=0 mined=190 delta=-420000 t=0
+        "#,
+    );
+}
+
 /// Was `history_hides_change_only_internal_tx`.
 #[test]
 fn golden_change_only_transaction_is_hidden() {

@@ -107,6 +107,17 @@ void main() {
       );
     });
 
+    test('says what can pay an address after NU9', () {
+      const error = rust_sync.ApiWalletError(
+        code: rust_sync.ApiWalletErrorCode.newKeysCantPayAddress,
+        message: 'NU9',
+      );
+      expect(
+        friendlyProposeSendError(testL10n, error, privacyModeEnabled: false),
+        testL10n.sendErrorNewKeysAddress,
+      );
+    });
+
     test("maps Rust's own no-tip wording onto the sync message", () {
       expect(
         friendlyProposeSendError(
