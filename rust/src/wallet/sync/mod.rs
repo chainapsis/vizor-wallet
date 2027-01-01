@@ -28,6 +28,7 @@ pub(crate) mod consolidation;
 pub(crate) mod payment_link;
 pub(crate) use payment_link::{payment_link_resubmit_exclusions, payment_link_spend_evidence};
 pub(crate) mod hardware_authority;
+pub(crate) mod key_switch;
 mod pczt;
 #[cfg(test)]
 pub(crate) use pczt::record_creation_of_fallback_round;
@@ -755,6 +756,7 @@ pub(super) static PROPOSAL_STORE: std::sync::LazyLock<Mutex<ProposalStore>> =
     std::sync::LazyLock::new(|| {
         Mutex::new(ProposalStore {
             proposals: HashMap::new(),
+            transfers: HashMap::new(),
             locks: HashMap::new(),
             broadcasting: Default::default(),
             next_id: 1,
@@ -763,6 +765,8 @@ pub(super) static PROPOSAL_STORE: std::sync::LazyLock<Mutex<ProposalStore>> =
 
 pub(super) struct ProposalStore {
     pub proposals: HashMap<u64, StoredProposal>,
+    /// Key switches, which no ordinary proposal can describe.
+    pub transfers: HashMap<u64, key_switch::Transfer>,
     pub locks: HashMap<u64, StoredProposalLock>,
     /// Proposals a [`ProposalBroadcast`] owns.
     broadcasting: std::collections::HashSet<u64>,
@@ -970,7 +974,10 @@ pub(super) fn discard_stored_proposal(proposal_id: u64, send_flow_id: &str) -> R
             }
             Some(_) => return Err("Send flow mismatch".to_string()),
             None => match store.locks.get(&proposal_id) {
-                Some(lock) if lock.send_flow_id == send_flow_id => true,
+                Some(lock) if lock.send_flow_id == send_flow_id => {
+                    store.transfers.remove(&proposal_id);
+                    true
+                }
                 Some(_) => return Err("Send flow mismatch".to_string()),
                 None => false,
             },

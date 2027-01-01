@@ -649,11 +649,7 @@ fn query_authoritative_consolidation_notes(
     let canonical_uuid = account_id.expose_uuid().to_string();
     let migration_locks =
         super::pool_migration::scheduled::locked_migration_note_refs(db_path, &canonical_uuid)?;
-    let orchard_reserved = super::pool_migration::scheduled::migration_reserves_orchard_inputs(
-        db_path,
-        &canonical_uuid,
-        network,
-    )?;
+    let orchard_reserved = super::send::orchard_is_reserved(db, db_path, &canonical_uuid, network)?;
     let pools = consolidation_spend_pools(orchard_reserved);
     let reserved_set = BTreeSet::new();
     let reserved_db = ReservedInputSource {

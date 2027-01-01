@@ -43,6 +43,7 @@ PoolMigrationPlan poolMigrationTestPlan(
         inputZatoshi: BigInt.from(value),
         feeZatoshi: BigInt.from(4000),
         noteCount: 1,
+        publicZatoshi: BigInt.from(value),
       ),
   ],
 );

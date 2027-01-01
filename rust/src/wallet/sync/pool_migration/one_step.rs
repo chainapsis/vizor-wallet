@@ -12,6 +12,8 @@
 //!
 //! A [`PoolCrossing`] says which pools. What a source pool changes here is in
 //! its `impl` below; the rest does not look at the pool.
+//!
+//! From NU9 on [`key_switch`] moves Orchard funds instead, along with the old keys.
 
 use std::collections::BTreeMap;
 
@@ -45,7 +47,7 @@ use crate::wallet::{
 };
 
 use super::super::{
-    open_wallet_db, open_wallet_db_for_read,
+    key_switch, open_wallet_db, open_wallet_db_for_read,
     send::{
         lock_and_store_proposal, proposed_tx_version_for_send, ConservativeZip317FeeRule,
         RetainAllNotes, WalletFeeRule,
@@ -62,6 +64,8 @@ pub(crate) const PLAN_CHANGED: &str =
     "POOL_MIGRATION_PLAN_CHANGED: The balance changed since this move was reviewed.";
 
 const SCHEDULED_RUN_ACTIVE: &str = "A scheduled migration from this pool is already in progress";
+
+const ORCHARD_NEEDS_KEY_SWITCH: &str = "From NU9 on Orchard funds move with a key switch";
 
 impl PoolCrossing {
     /// The most notes to prove in one transaction, where that is fewer than
@@ -121,6 +125,8 @@ pub(crate) struct PoolMigrationBatch {
     pub input_zatoshi: u64,
     pub fee_zatoshi: u64,
     pub note_count: u32,
+    /// What the pools' value balances give away.
+    pub public_zatoshi: u64,
 }
 
 impl PoolMigrationBatch {
@@ -262,6 +268,9 @@ fn refusal(
         return Ok(Some("View-only accounts cannot sign this move".to_string()));
     }
     if crossing == PoolCrossing::OrchardToIronwood {
+        if key_switch::target_height(db, network)?.is_some() {
+            return Ok(Some(ORCHARD_NEEDS_KEY_SWITCH.to_string()));
+        }
         if let Err(reason) = require(
             limits.hardware_signer,
             SignerCapability::IronwoodMigrationImmediate,
@@ -345,13 +354,16 @@ fn batch_of(
     target: BlockHeight,
     values: &[u64],
 ) -> Result<PoolMigrationBatch, String> {
+    let input_zatoshi = values
+        .iter()
+        .try_fold(0u64, |total, value| total.checked_add(*value))
+        .ok_or("Pool migration amount overflow")?;
+    let fee_zatoshi = crossing.batch_fee(network, target, values.len())?;
     Ok(PoolMigrationBatch {
-        input_zatoshi: values
-            .iter()
-            .try_fold(0u64, |total, value| total.checked_add(*value))
-            .ok_or("Pool migration amount overflow")?,
-        fee_zatoshi: crossing.batch_fee(network, target, values.len())?,
+        input_zatoshi,
+        fee_zatoshi,
         note_count: values.len() as u32,
+        public_zatoshi: input_zatoshi,
     })
 }
 

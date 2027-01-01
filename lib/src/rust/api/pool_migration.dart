@@ -6,19 +6,31 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
-
 /// The transactions that move the account's spendable balance now, in the
 /// order they are sent. Empty when nothing it holds in the source pool can be
 /// moved now: also while a scheduled run holds the pool, and on a hardware
 /// account whose device cannot sign the spend. `crossing` is
-/// "orchard_to_ironwood" or "sapling_to_ironwood".
+/// "orchard_to_ironwood", "sapling_to_ironwood", "orchard_to_new_keys" or
+/// "ironwood_to_new_keys". The last two are key switches.
 Future<List<PoolMigrationBatch>> getPoolMigrationPlan({
   required String dbPath,
   required String network,
   required String accountUuid,
   required String crossing,
 }) => RustLib.instance.api.crateApiPoolMigrationGetPoolMigrationPlan(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  crossing: crossing,
+);
+
+/// The progress with `crossing`, which must be a key switch.
+Future<KeySwitchProgress> getKeySwitchProgress({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required String crossing,
+}) => RustLib.instance.api.crateApiPoolMigrationGetKeySwitchProgress(
   dbPath: dbPath,
   network: network,
   accountUuid: accountUuid,
@@ -46,6 +58,28 @@ Future<PoolMigrationBatchProposal> proposePoolMigrationBatch({
   approvedFeeZatoshi: approvedFeeZatoshi,
 );
 
+/// How far an account is with moving a pool's funds to its new keys.
+class KeySwitchProgress {
+  /// Transactions that did so and are mined.
+  final int mined;
+
+  /// Whether a key switch of either pool can still be mined.
+  final bool confirming;
+
+  const KeySwitchProgress({required this.mined, required this.confirming});
+
+  @override
+  int get hashCode => mined.hashCode ^ confirming.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is KeySwitchProgress &&
+          runtimeType == other.runtimeType &&
+          mined == other.mined &&
+          confirming == other.confirming;
+}
+
 /// One transaction of a move. The account receives `input_zatoshi` less
 /// `fee_zatoshi`.
 class PoolMigrationBatch {
@@ -53,15 +87,22 @@ class PoolMigrationBatch {
   final BigInt feeZatoshi;
   final int noteCount;
 
+  /// The amount that anyone can read off the blockchain, or zero.
+  final BigInt publicZatoshi;
+
   const PoolMigrationBatch({
     required this.inputZatoshi,
     required this.feeZatoshi,
     required this.noteCount,
+    required this.publicZatoshi,
   });
 
   @override
   int get hashCode =>
-      inputZatoshi.hashCode ^ feeZatoshi.hashCode ^ noteCount.hashCode;
+      inputZatoshi.hashCode ^
+      feeZatoshi.hashCode ^
+      noteCount.hashCode ^
+      publicZatoshi.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -70,7 +111,8 @@ class PoolMigrationBatch {
           runtimeType == other.runtimeType &&
           inputZatoshi == other.inputZatoshi &&
           feeZatoshi == other.feeZatoshi &&
-          noteCount == other.noteCount;
+          noteCount == other.noteCount &&
+          publicZatoshi == other.publicZatoshi;
 }
 
 class PoolMigrationBatchProposal {
