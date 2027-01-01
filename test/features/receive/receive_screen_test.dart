@@ -1751,7 +1751,7 @@ void main() {
     await tester.pump();
 
     expect(_requestQrData(tester), 'zcash:$_shieldedAddress?amount=0.5');
-    expect(find.text('0.5 ZEC'), findsOneWidget);
+    expect(find.text('0.5 $kZcashDefaultCurrencyTicker'), findsOneWidget);
     expect(find.byKey(const ValueKey('request_amount_field')), findsNothing);
 
     // Back returns to the form with the amount still in it.
@@ -1822,7 +1822,7 @@ void main() {
 
     // $35 at $70/ZEC.
     expect(_requestQrData(tester), 'zcash:$_shieldedAddress?amount=0.5');
-    expect(find.text('0.5 ZEC'), findsOneWidget);
+    expect(find.text('0.5 $kZcashDefaultCurrencyTicker'), findsOneWidget);
 
     // The market moves while the QR is on screen: the artefact the user
     // confirmed must not change under them.
@@ -1834,7 +1834,7 @@ void main() {
     await tester.pump();
 
     expect(_requestQrData(tester), 'zcash:$_shieldedAddress?amount=0.5');
-    expect(find.text('0.5 ZEC'), findsOneWidget);
+    expect(find.text('0.5 $kZcashDefaultCurrencyTicker'), findsOneWidget);
     // Copy hands out the same snapshot the QR shows.
     await tester.tap(find.byKey(const ValueKey('request_copy_link_button')));
     await tester.pump();
@@ -1850,7 +1850,7 @@ void main() {
             find.byKey(const ValueKey('request_amount_conversion_text')),
           )
           .data,
-      '1 ZEC',
+      '1 $kZcashDefaultCurrencyTicker',
     );
     await tester.tap(find.byKey(const ValueKey('request_next_button')));
     await tester.pump();

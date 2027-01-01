@@ -862,7 +862,7 @@ void main() {
     tester,
   ) async {
     await _pumpReceive(tester, _FakeReceiveAddressService());
-    expect(find.text('Receive ZEC'), findsOneWidget);
+    expect(find.text('Receive $kZcashDefaultCurrencyTicker'), findsOneWidget);
     expect(find.text('Account Name'), findsOneWidget);
     expect(find.bySemanticsLabel('Copy shielded address'), findsOneWidget);
     expect(
@@ -872,7 +872,10 @@ void main() {
     expect(find.byKey(const ValueKey('receive_options')), findsOneWidget);
     await _openAddressOptions(tester);
     expect(find.text('Share shielded address'), findsOneWidget);
-    expect(find.text('Request Shielded ZEC'), findsOneWidget);
+    expect(
+      find.text('Request Shielded $kZcashDefaultCurrencyTicker'),
+      findsOneWidget,
+    );
     expect(find.text('About Shielded address'), findsOneWidget);
   });
 
