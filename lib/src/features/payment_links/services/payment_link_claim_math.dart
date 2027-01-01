@@ -337,9 +337,10 @@ bool isPaymentLinkFundingBroadcastAccepted(String status) {
   return status == 'broadcasted' || status == 'broadcasted_storage_failed';
 }
 
-/// What a claim pays out. A card pays its amount and never a top-up. One that
-/// set aside less than the fee is now pays what the fee leaves, and one that
-/// doesn't hold its amount pays nothing.
+/// What a claim pays out. A card pays its amount and never a top-up, except for
+/// a rest that couldn't pay another fee and would be stuck on the card. One
+/// that set aside less than the fee is now pays what the fee leaves, and one
+/// that doesn't hold its amount pays nothing.
 @visibleForTesting
 BigInt paymentLinkClaimableAmountZatoshi({
   required BigInt recipientAmountZatoshi,
@@ -349,7 +350,7 @@ BigInt paymentLinkClaimableAmountZatoshi({
   if (maxSpendableZatoshi + feeZatoshi < recipientAmountZatoshi) {
     return BigInt.zero;
   }
-  return maxSpendableZatoshi < recipientAmountZatoshi
+  return maxSpendableZatoshi <= recipientAmountZatoshi + feeZatoshi
       ? maxSpendableZatoshi
       : recipientAmountZatoshi;
 }

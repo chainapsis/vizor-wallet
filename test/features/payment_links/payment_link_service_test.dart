@@ -2643,6 +2643,18 @@ void main() {
     );
   });
 
+  test('a claim pays out a rest that could not pay another fee', () {
+    BigInt pays(int rest) => paymentLinkClaimableAmountZatoshi(
+      recipientAmountZatoshi: BigInt.from(1000000),
+      maxSpendableZatoshi: BigInt.from(1000000 + rest),
+      feeZatoshi: BigInt.from(64000),
+    );
+
+    expect(pays(16000), BigInt.from(1016000));
+    expect(pays(64000), BigInt.from(1064000));
+    expect(pays(64001), BigInt.from(1000000));
+  });
+
   test('a card that set aside less than the fee pays what is left', () {
     // The card holds its amount and the 10,000 that it set aside.
     BigInt pays(int amount) {
