@@ -158,6 +158,7 @@ pub(crate) mod test_mode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct EnhancementPolicy {
     private: bool,
+    devnet_receipts: bool,
     transparent: TransparentLedgerMode,
 }
 
@@ -170,6 +171,11 @@ impl EnhancementPolicy {
     pub(crate) fn for_preference(network: WalletNetwork, preference: bool) -> Self {
         Self {
             private: network == WalletNetwork::Main && preference,
+            // Only this fork has an Enhance publication. The install preference
+            // controls Mainnet services and is unavailable on devnet.
+            devnet_receipts: network == WalletNetwork::Test
+                && crate::wallet::network::testnet_nu9_activation_height()
+                    == Some(4_795_153.into()),
             transparent: transparent_mode_for_preference(network, preference),
         }
     }
@@ -213,6 +219,8 @@ impl EnhancementPolicy {
     pub(crate) fn payload_mode(self) -> EnhancementMode {
         if self.private {
             EnhancementMode::PrivateIronwood
+        } else if self.devnet_receipts {
+            EnhancementMode::PrivateIronwoodReceipts
         } else {
             EnhancementMode::Standard
         }

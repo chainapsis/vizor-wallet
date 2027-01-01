@@ -24,7 +24,7 @@ use zakura_pir_client::enhance::{
 use zcash_client_backend::data_api::{
     enhance_pir::{
         EnhancePirRequest, EnhancePirStoreResult, EnhancePirSuspension, EnhancePirWork,
-        IronwoodEnhanceDiscoveryRequest, IronwoodEnhanceRequestId,
+        EnhancementMode, IronwoodEnhanceDiscoveryRequest, IronwoodEnhanceRequestId,
     },
     PublicTransactionEnhancementRequest,
 };
@@ -367,7 +367,11 @@ fn next_block(tip: u64) {
 }
 
 fn sync() -> RoutedPayloadEnhancement {
-    let mut sync = RoutedPayloadEnhancement::new(WalletNetwork::Main, true, &wallet_path());
+    let mut sync = RoutedPayloadEnhancement::new(
+        WalletNetwork::Main,
+        EnhancementMode::PrivateIronwood,
+        &wallet_path(),
+    );
     sync.endpoint = Some("https://example.test".into());
     sync
 }
@@ -438,7 +442,11 @@ async fn public_only_work_never_initializes_pir() {
         let mut sync = if enabled {
             sync()
         } else {
-            RoutedPayloadEnhancement::new(WalletNetwork::Main, false, "scripted-pir-wallet")
+            RoutedPayloadEnhancement::new(
+                WalletNetwork::Main,
+                EnhancementMode::Standard,
+                "scripted-pir-wallet",
+            )
         };
         sync.run(&mut wallet, &service, &mut effects, &|| false)
             .await
@@ -1184,10 +1192,10 @@ impl RecoveryWallet for RealWallet {
 /// No lightwalletd work: the real wallet's private query is all there is.
 #[derive(Default)]
 struct NoEffects;
-impl EnhancementEffects<RealWallet> for NoEffects {
+impl<W> EnhancementEffects<W> for NoEffects {
     async fn rediscover(
         &mut self,
-        _: &mut RealWallet,
+        _: &mut W,
         _: IronwoodEnhanceDiscoveryRequest,
         _: &impl Fn() -> bool,
     ) -> Result<(), EnhancePirRunError> {
@@ -1195,10 +1203,11 @@ impl EnhancementEffects<RealWallet> for NoEffects {
     }
     async fn public(
         &mut self,
-        _: &mut RealWallet,
+        _: &mut W,
         _: &[PublicTransactionEnhancementRequest],
         _: &impl Fn() -> bool,
     ) {
+        unreachable!("no public transaction lookups expected")
     }
 }
 
@@ -1245,4 +1254,60 @@ async fn three_unreadable_rows_suspend_the_position_in_the_wallet() {
         )),
         "{work:?}"
     );
+}
+
+/// Use a fresh SQLite backup of a synced NU9 test receiver with a single
+/// pending hybrid receipt, sent with an empty memo. The backup must cover
+/// the current Enhance anchor. Only a temporary copy is modified.
+#[tokio::test]
+#[ignore = "requires a synced NU9_ENHANCE_TEST_DB and the live devnet service"]
+async fn nu9_devnet_recovers_a_hybrid_memo_without_a_public_lookup() {
+    use super::super::{transport::RoutedTransport, EnhancementSession};
+    use crate::wallet::{db, network::configure_testnet_nu9_activation_height};
+    use zcash_client_backend::data_api::enhance_pir::{EnhancePirRead, TransactionEnhancementWork};
+
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("receiver.db");
+    std::fs::copy(std::env::var_os("NU9_ENHANCE_TEST_DB").unwrap(), &copy).unwrap();
+    let path = copy.to_str().unwrap();
+    configure_testnet_nu9_activation_height(4_795_153).unwrap();
+    let mut wallet = db::open_existing_wallet_db_with_timeout(
+        path,
+        WalletNetwork::Test,
+        db::SYNC_DB_BUSY_TIMEOUT,
+    )
+    .unwrap();
+    let mut session = EnhancementSession::new(WalletNetwork::Test, path);
+    session.policy().configure_db(&mut wallet);
+    let work = wallet.transaction_enhancement_work().unwrap();
+    let [TransactionEnhancementWork::Private(EnhancePirWork::Query(request))] = work.as_slice()
+    else {
+        panic!("expected one private query");
+    };
+    let id = request.request_id();
+    let memo = || {
+        rusqlite::Connection::open(path)
+            .unwrap()
+            .query_row(
+                "SELECT n.memo FROM ironwood_received_notes n
+             JOIN transactions t ON t.id_tx = n.transaction_id
+             WHERE t.txid = ?1 AND n.action_index = ?2 AND t.raw IS NULL
+               AND n.switched_recipient IS NOT NULL",
+                rusqlite::params![id.txid().as_ref(), id.output_index()],
+                |row| row.get::<_, Option<Vec<u8>>>(0),
+            )
+            .unwrap()
+    };
+    assert!(memo().is_none());
+    let route = RoutedTransport::new(&|| false);
+    session
+        .payload
+        .run(&mut wallet, &route, &mut NoEffects, &|| false)
+        .await
+        .unwrap();
+    assert!(
+        memo().as_deref() == Some(&[0xf6][..]),
+        "expected an authenticated empty memo"
+    );
+    assert!(wallet.transaction_enhancement_work().unwrap().is_empty());
 }

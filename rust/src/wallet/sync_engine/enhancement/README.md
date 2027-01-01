@@ -196,10 +196,22 @@ The payload session lives for one full-sync invocation.
 
 ### Private Enhance PIR states
 
+On the NU9 devnet (Testnet fork at height 4,795,153), the wallet automatically
+queries `https://nu9-pir.fastz.cash` for eligible incoming Ironwood payments.
+For a hybrid receipt it combines the returned ciphertext with the payload saved
+during discovery. A failed lookup leaves the memo pending. Restoring the wallet's
+own spends still uses full transactions to reconstruct sender history.
+Status checks and transparent queries keep their Testnet settings.
+
+To check the service, set `NU9_ENHANCE_TEST_DB` to a fresh SQLite backup of a
+synced devnet receiver with just one pending hybrid receipt sent with an empty
+memo. Run the ignored test `nu9_devnet_recovers_a_hybrid_memo_without_a_public_lookup`.
+It works on a temporary copy and fails if the wallet requests a public transaction.
+
 ```text
 disabled
     |
-    | mainnet + preference enabled
+    | mainnet + preference enabled, or NU9 devnet receipts
     v
 waiting for snapshot
     |

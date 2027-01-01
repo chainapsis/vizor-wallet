@@ -104,7 +104,7 @@ impl EnhancementSession {
         payload::begin_session(db_path);
         Self {
             policy,
-            payload: RoutedPayloadEnhancement::new(network, policy.is_private(), db_path),
+            payload: RoutedPayloadEnhancement::new(network, policy.payload_mode(), db_path),
             network,
             db_path: db_path.into(),
             private_status_failed: false,
