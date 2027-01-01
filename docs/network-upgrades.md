@@ -322,8 +322,11 @@ presentation can be retried on the next launch.
 ## Optional note consolidation before NU9
 
 During NU8, Home can offer Keystone, Ledger and Vizor Vault accounts a review
-of same-pool consolidation transactions. Software accounts skip the Home
-check and the local quote. This is independent of announcement history.
+of same-pool consolidation transactions. A software account gets it only if the
+plan combines one-time notes, the payouts and refunds of swaps made with Enhance
+swap privacy on. Software accounts without any still make the public tip request, so
+asking doesn't tell the server which ones hold them. Hiding the card does pause
+the request. This is independent of announcement history.
 Hiding the card saves a 72-hour deadline scoped to the network and account.
 The card disappears silently. On expiry the wallet checks eligibility again.
 Cancel closes the review without hiding the card. Home is the only entry
@@ -332,9 +335,9 @@ point for this optional flow. A key switch will still be necessary after NU9.
 The wallet checks the current branch reported by the selected server against
 the scanned tip and suppresses the card near the next upgrade. A local preview
 excludes dust and waits for pending change and migrations. A hardware account's
-unmovable Sapling balance alone does not block this offer. For NU9 preparation,
-Vizor excludes one-time IVK notes (including swap payouts and refunds) from
-both preview and execution.
+unmovable Sapling balance alone does not block this offer. No device signs for
+one-time addresses, so a hardware account's preview and execution leave out any
+notes there.
 Ordinary Send, including its own consolidation, is unchanged. No note
 identifiers, values or counts are sent to a server to decide whether to show
 the card. Simultaneous upgrade checks share an in-flight public query.
@@ -347,6 +350,13 @@ for Orchard and Ironwood. Each switch takes up to ten notes from one pool,
 since more proofs would show that one account holds more notes. These are
 planning assumptions for NU9. Today's NU8 consolidation transactions take up
 to 15 Orchard or 16 Ironwood inputs.
+
+Notes at a one-time address share a switch only with others at that address. So
+the planner counts at least one switch for each address, and combines those
+notes first. Say a software account holds 5 ordinary notes and 5 one-time notes,
+each at its own address. That is six switches. Combining the one-time notes
+makes one ordinary note, and the 6 notes left take one switch. A one-time note
+that isn't worth a switch counts too, since it would stay behind otherwise.
 
 The initial target minimizes the sum of the two pools' switch counts, then
 the number of consolidation transactions, then proof count and input costs.
@@ -365,8 +375,8 @@ use 400 zatoshis per logical action. A conservative model budgets 0.003 ZEC
 for an Ironwood switch and 0.005 ZEC for an Orchard one, which has a second
 proof for its Ironwood output JoinSplit. Under both fee models, **each pool
 being consolidated** must independently retain a positive switch count, reduce
-that count and preserve or increase its net switched value. Savings in one
-pool cannot justify spending in the other.
+that count and increase its net switched value. Savings in one pool cannot
+justify spending in the other.
 
 If the initial plan fails, the wallet keeps any valid side and searches
 the other pool in order of increasing input count, reusing full batches.
@@ -393,8 +403,8 @@ improves the count estimates within these limits, the original plan stands.
 Signing uses only the reviewed plan and never searches for a replacement.
 
 Small tails may remain unswitched. The review shows only the actual NU8
-consolidation fees. Revisit the estimates, selection, one-time keys and
-device limits when NU9 and hardware support are final.
+consolidation fees. Revisit the estimates, selection and device limits when
+NU9 and hardware support are final.
 
 The review shows the original plan totals throughout signing. Each remaining
 batch is checked locally against the reviewed inputs and fees. If an earlier
@@ -409,7 +419,8 @@ flow retains its separate payment-based trigger and target.
 
 Before the first submission, a changed plan requires a fresh review. After
 any submission, the wallet stops if the remaining plan changes. Home reports
-how many transactions were submitted. Activity tracks each transaction
+how many transactions were submitted, or the review itself for a software
+account. Activity tracks each transaction
 separately, including its fee and the wait for spendable change. Only an
 explicitly uncertain submission with a transaction ID triggers the retry
 warning. This evidence lasts for the session and clears on observation.

@@ -240,79 +240,62 @@ void main() {
     expect(title, findsNothing);
   });
 
-  testWidgets('software Home never requests a NU9 quote', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    final preview = _PreparationPreview();
-    await tester.pumpWidget(
-      _appHarness(
-        '/home',
-        syncState: SyncState(
-          accountUuid: 'account-1',
-          hasAccountScopedData: true,
-          isSyncComplete: true,
-          scannedHeight: 100,
-          chainTipHeight: 100,
-          ironwoodBalance: BigInt.from(200000000),
-        ),
-        overrides: [
-          nu9PreparationWindowProvider.overrideWith((ref) async => true),
-          noteConsolidationServiceProvider.overrideWithValue(preview),
-        ],
-      ),
+  for (final (name, signer) in [
+    ('software', null),
+    ('Keystone', HardwareSignerKind.keystone),
+  ]) {
+    testWidgets(
+      'NU9 opens a $name review and Cancel keeps the Home invitation',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final preview = _PreparationPreview();
+        await tester.pumpWidget(
+          _appHarness(
+            '/home',
+            hardwareSignerKind: signer,
+            syncState: SyncState(
+              accountUuid: 'account-1',
+              hasAccountScopedData: true,
+              isSyncComplete: true,
+              scannedHeight: 100,
+              chainTipHeight: 100,
+              ironwoodBalance: BigInt.from(200000000),
+            ),
+            overrides: [
+              nu9PreparationWindowProvider.overrideWith((ref) async => true),
+              noteConsolidationServiceProvider.overrideWithValue(preview),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        final body = tester.widget<Text>(
+          find.text(testL10n.homeNu9HardwareBody),
+        );
+        final action = tester.renderObject<RenderParagraph>(
+          find.text(testL10n.homeNu9Review),
+        );
+        expect(body.style?.fontSize, AppTypography.bodySmall.fontSize);
+        expect(action.text.style?.fontSize, AppTypography.labelMedium.fontSize);
+        final open = find.byKey(const ValueKey('home_nu9_open'));
+        await Scrollable.ensureVisible(tester.element(open), alignment: 0.5);
+        await tester.pumpAndSettle();
+        await tester.tap(open);
+        await tester.pumpAndSettle();
+        expect(find.text(testL10n.sendConsolidateNu9Intro), findsOneWidget);
+        final later = find.text(testL10n.commonCancel);
+        await tester.ensureVisible(later);
+        await tester.tap(later);
+        await tester.pumpAndSettle();
+        expect(later, findsNothing);
+        expect(find.text(testL10n.homeNu9Title), findsOneWidget);
+        expect(
+          await Nu9PreparationDismissal('main', 'account-1').isDismissed(),
+          isFalse,
+        );
+        expect(preview.requests, everyElement('account-1'));
+      },
     );
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('home_nu9_open')), findsNothing);
-    expect(preview.requests, isEmpty);
-  });
-
-  testWidgets('NU9 opens a review and Cancel keeps the Home invitation', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({});
-    final preview = _PreparationPreview();
-    await tester.pumpWidget(
-      _appHarness(
-        '/home',
-        hardwareSignerKind: HardwareSignerKind.keystone,
-        syncState: SyncState(
-          accountUuid: 'account-1',
-          hasAccountScopedData: true,
-          isSyncComplete: true,
-          scannedHeight: 100,
-          chainTipHeight: 100,
-          ironwoodBalance: BigInt.from(200000000),
-        ),
-        overrides: [
-          nu9PreparationWindowProvider.overrideWith((ref) async => true),
-          noteConsolidationServiceProvider.overrideWithValue(preview),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
-    final body = tester.widget<Text>(find.text(testL10n.homeNu9HardwareBody));
-    final action = tester.renderObject<RenderParagraph>(
-      find.text(testL10n.homeNu9Review),
-    );
-    expect(body.style?.fontSize, AppTypography.bodySmall.fontSize);
-    expect(action.text.style?.fontSize, AppTypography.labelMedium.fontSize);
-    final open = find.byKey(const ValueKey('home_nu9_open'));
-    await Scrollable.ensureVisible(tester.element(open), alignment: 0.5);
-    await tester.pumpAndSettle();
-    await tester.tap(open);
-    await tester.pumpAndSettle();
-    expect(find.text(testL10n.sendConsolidateNu9Intro), findsOneWidget);
-    final later = find.text(testL10n.commonCancel);
-    await tester.ensureVisible(later);
-    await tester.tap(later);
-    await tester.pumpAndSettle();
-    expect(later, findsNothing);
-    expect(find.text(testL10n.homeNu9Title), findsOneWidget);
-    expect(
-      await Nu9PreparationDismissal('main', 'account-1').isDismissed(),
-      isFalse,
-    );
-    expect(preview.requests, everyElement('account-1'));
-  });
+  }
 
   testWidgets('NU9 silently hides the only setup card', (tester) async {
     SharedPreferences.setMockInitialValues({});

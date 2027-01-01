@@ -177,15 +177,22 @@ void main() {
     return container;
   }
 
-  test('software skips both the NU9 window check and local quote', () async {
-    final container = await wallet(signer: null);
-    expect(await container.read(nu9PreparationReminderProvider.future), isNull);
-    expect(container.read(nu9PreparationAccountProvider), isNull);
-    expect(requests, 0);
-    expect(service.calls, isEmpty);
-  });
+  test(
+    'software asks the server even without one-time notes to combine',
+    () async {
+      service.response = Future.value();
+      final container = await wallet(signer: null);
+      expect(
+        await container.read(nu9PreparationReminderProvider.future),
+        isNull,
+      );
+      expect(service.calls, ['one']);
+      expect(requests, 1);
+    },
+  );
 
   for (final signer in [
+    null,
     HardwareSignerKind.keystone,
     HardwareSignerKind.ledger,
     HardwareSignerKind.vault,

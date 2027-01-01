@@ -87,6 +87,8 @@ pub const ZIP317_MARGINAL_FEE_ZATOSHI: u64 = 5_000;
 pub struct ConsolidationCandidate {
     pub index: u32,
     pub value_zatoshi: u64,
+    /// The one-time address that holds the note. Only the NU9 preparation reads this.
+    pub one_time_key: Option<zakura_one_time_ivk::KeyId>,
 }
 
 /// Deterministic plan for one single-transaction consolidation batch.
@@ -696,6 +698,7 @@ fn to_candidates(
             Ok(ConsolidationCandidate {
                 index,
                 value_zatoshi: note.note().value().inner(),
+                one_time_key: note.one_time_key_id(),
             })
         })
         .collect()
@@ -2687,7 +2690,7 @@ mod tests {
 
     fn uniform_candidates(count: u32, value_zatoshi: u64) -> Vec<ConsolidationCandidate> {
         (0..count)
-            .map(|index| ConsolidationCandidate { index, value_zatoshi })
+            .map(|index| ConsolidationCandidate { index, value_zatoshi, one_time_key: None })
             .collect()
     }
 
@@ -2748,7 +2751,7 @@ mod tests {
         assert_eq!(remaining_after_batch(&[], &uniform_candidates(31, 100_000), ShieldedPool::Ironwood, &spent16, true, 32, 2, ZIP317_MARGINAL_FEE_ZATOSHI).unwrap(), (15, false, false));
 
         let mut near_dust = uniform_candidates(47, 5_001);
-        near_dust.push(ConsolidationCandidate { index: 47, value_zatoshi: 100_000 });
+        near_dust.push(ConsolidationCandidate { index: 47, value_zatoshi: 100_000, one_time_key: None });
         let nd_spent: Vec<u32> = (0..15).chain(std::iter::once(47)).collect();
         assert_eq!(remaining_after_batch(&[], &near_dust, ShieldedPool::Ironwood, &nd_spent, true, 32, 0, ZIP317_MARGINAL_FEE_ZATOSHI).unwrap(), (32, false, true));
     }
@@ -2804,7 +2807,7 @@ mod tests {
 
         // 16 x 5_001 + 1 x 100_000 skips the unprofitable bottom note so output > 5_000.
         let mut mixed = uniform_candidates(16, 5_001);
-        mixed.push(ConsolidationCandidate { index: 99, value_zatoshi: 100_000 });
+        mixed.push(ConsolidationCandidate { index: 99, value_zatoshi: 100_000, one_time_key: None });
         let plan = plan_single_consolidation_batch(&mixed, 16, 5_000, false).unwrap();
         assert_eq!(plan.input_indices.len(), 16);
         assert!(plan.input_indices.contains(&99) && plan.output_value_zatoshi > 5_000);
@@ -2853,18 +2856,17 @@ mod tests {
     }
 
     fn compact_orchard_actions(
-        recipient: orchard::Address,
         note_version: orchard::note::NoteVersion,
-        values: &[u64],
+        outputs: impl IntoIterator<Item = (orchard::Address, u64)>,
     ) -> Vec<zcash_client_backend::proto::compact_formats::CompactOrchardAction> {
         use orchard::note::{ExtractedNoteCommitment, Nullifier, RandomSeed, Rho};
         use orchard::note_encryption::{OrchardDomain, OrchardNoteEncryption};
         use zcash_note_encryption::Domain;
 
-        values
-            .iter()
+        outputs
+            .into_iter()
             .enumerate()
-            .map(|(index, &value)| {
+            .map(|(index, (recipient, value))| {
                 let mut nf_bytes = [0u8; 32];
                 nf_bytes[..4].copy_from_slice(&(index as u32 + 1).to_le_bytes());
                 nf_bytes[4] = match note_version {
@@ -2900,6 +2902,17 @@ mod tests {
     fn seed_regtest_wallet(
         orchard_values: &[u64],
         ironwood_values: &[u64],
+        signer: Option<crate::wallet::keys::HardwareSignerKind>,
+    ) -> (tempfile::TempDir, String, String, SecretVec<u8>, String) {
+        seed_regtest_wallet_with_one_time_notes(orchard_values, ironwood_values, &[], signer)
+    }
+
+    /// Also pays each of `one_time`, the index of a one-time address and a value. Scanning
+    /// alone doesn't find those, so the wallet's lookups are answered too.
+    fn seed_regtest_wallet_with_one_time_notes(
+        orchard_values: &[u64],
+        ironwood_values: &[u64],
+        one_time: &[(u64, u64)],
         signer: Option<crate::wallet::keys::HardwareSignerKind>,
     ) -> (tempfile::TempDir, String, String, SecretVec<u8>, String) {
         use zcash_address::ToAddress;
@@ -2949,14 +2962,21 @@ mod tests {
         let mut txs = Vec::new();
         let (mut orchard_tree, mut ironwood_tree) = (0u32, 0u32);
         if !orchard_values.is_empty() {
-            let actions = compact_orchard_actions(recipient, orchard::note::NoteVersion::V2, orchard_values);
+            let actions = compact_orchard_actions(orchard::note::NoteVersion::V2, orchard_values.iter().map(|&value| (recipient, value)));
             orchard_tree = actions.len() as u32;
             txs.push(CompactTx { index: txs.len() as u64, txid: vec![0xA1u8; 32], actions, ..Default::default() });
         }
-        if !ironwood_values.is_empty() {
-            let actions = compact_orchard_actions(recipient, orchard::note::NoteVersion::V3, ironwood_values);
+        let one_time_outputs = one_time.iter().map(|&(index, value)| {
+            let key = zakura_one_time_ivk::KeyId::new(zakura_one_time_ivk::Purpose::Receive, index);
+            let key = key.derive(ufvk.orchard().unwrap()).unwrap();
+            (key.address_at(0u32, orchard::keys::Scope::External), value)
+        });
+        let paid: Vec<_> = ironwood_values.iter().map(|&value| (recipient, value)).chain(one_time_outputs).collect();
+        if !paid.is_empty() {
+            let actions = compact_orchard_actions(orchard::note::NoteVersion::V3, paid.iter().copied());
             ironwood_tree = actions.len() as u32;
-            txs.push(CompactTx { index: txs.len() as u64, txid: vec![0xB2u8; 32], ironwood_actions: actions, ..Default::default() });
+            // Index 0 is that of a coinbase, which the swap directory refuses.
+            txs.push(CompactTx { index: txs.len() as u64 + 1, txid: vec![0xB2u8; 32], ironwood_actions: actions, ..Default::default() });
         }
 
         let mut prev_hash = [0x09u8; 32];
@@ -2977,9 +2997,96 @@ mod tests {
 
         db.update_chain_tip(BlockHeight::from_u32(15)).unwrap();
         let prior = ChainState::empty(BlockHeight::from_u32(9), BlockHash([0x09u8; 32]));
+        let last_tx = blocks[0].vtx.last().cloned();
         scan_cached_blocks(&net, &VecBlockSource(blocks), &mut db, BlockHeight::from_u32(10), &prior, 10).unwrap();
+        if !one_time.is_empty() {
+            answer_one_time_lookups(&mut db, account_id, &last_tx.unwrap(), &paid, ironwood_values.len());
+        }
         let taddr = zcash_address::ZcashAddress::from_transparent_p2pkh(zcash_protocol::consensus::NetworkType::Regtest, [0x33u8; 20]).encode();
         (dir, db_path, account_id.expose_uuid().to_string(), SecretVec::new(seed_bytes), taddr)
+    }
+
+    /// Answers every lookup of one-time addresses with the outputs of `tx` in block 10 from
+    /// `first` on. `paid` has the address of each output.
+    fn answer_one_time_lookups(
+        db: &mut WalletDatabase,
+        account: AccountUuid,
+        tx: &zcash_client_backend::proto::compact_formats::CompactTx,
+        paid: &[(orchard::Address, u64)],
+        first: usize,
+    ) {
+        use zcash_client_backend::data_api::one_time_ivk::restore::{
+            DirectoryPayment, DirectoryRecord, LookupPage, LookupRecord, PublicationEnd,
+            RecoveryPublication, SegmentRef, StepShard,
+        };
+        let hash = |height: u8| {
+            let mut hash = [0u8; 32];
+            hash[0] = height;
+            hash
+        };
+        let leaves: Vec<[u8; 32]> = tx
+            .ironwood_actions
+            .iter()
+            .map(|a| a.cmx[..].try_into().unwrap())
+            .collect();
+        let end = PublicationEnd { height: 15.into(), hash: hash(15), tree_size: leaves.len() as u64 };
+        let publication = RecoveryPublication {
+            id: [1; 32],
+            history_revision: 0,
+            start_height: WalletNetwork::Regtest.activation_height(NetworkUpgrade::Nu6_3).unwrap(),
+            end,
+        };
+        db.enable_one_time_recovery(account).unwrap();
+        db.begin_one_time_recovery(account, publication, false).unwrap();
+        while let Some(work) = db.one_time_recovery(account, 0, None).unwrap().lookups.pop() {
+            let receiver = work.work.receiver;
+            let found: Vec<_> = (first..paid.len())
+                .filter(|&i| paid[i].0.to_raw_address_bytes() == receiver)
+                .collect();
+            let total = found.len() as u32;
+            let records = (0u32..).zip(found).map(|(page, index)| {
+                let action = &tx.ironwood_actions[index];
+                let payment = DirectoryPayment {
+                    height: 10,
+                    block_hash: hash(10),
+                    txid: tx.txid[..].try_into().unwrap(),
+                    tx_index: tx.index as u32,
+                    action_index: index as u32,
+                    position: index as u64,
+                    action_nullifier: action.nullifier[..].try_into().unwrap(),
+                    cmx: leaves[index],
+                    ephemeral_key: action.ephemeral_key[..].try_into().unwrap(),
+                    ciphertext_prefix: action.ciphertext[..].try_into().unwrap(),
+                };
+                LookupRecord {
+                    payload: zakura_pir_publisher::receiver::witness::payloads(&leaves, &[index as u64])
+                        .unwrap()[0],
+                    record: DirectoryRecord { receiver, page, total, payment, ordinal: page },
+                }
+            });
+            let page = LookupPage {
+                publication,
+                inventory_shards: 1,
+                shards: vec![StepShard {
+                    index: 0,
+                    start_height: publication.start_height,
+                    end_height: end.height,
+                    segments: 1,
+                    excluded: false,
+                }],
+                segment: Some(SegmentRef {
+                    shard: 0,
+                    segment: 0,
+                    directory: publication.id,
+                    companion: [2; 32],
+                    tree: end,
+                }),
+                records: records.collect(),
+                checked_through: Some(end.height),
+                next: None,
+            };
+            assert!(db.record_one_time_lookup(account, &work, &page, 0).unwrap());
+        }
     }
 
     fn regtest_network(tip_height: u32) -> sync_engine::ResolvedSendNetwork {
@@ -3032,6 +3139,7 @@ mod tests {
     #[cfg(feature = "bonsai-regtest")]
     mod nu9_preparation_tests {
         mod continuation;
+        mod one_time_notes;
 
         use super::*;
         use crate::wallet::keys::HardwareSignerKind;
@@ -3044,11 +3152,12 @@ mod tests {
         }
 
         #[test]
-        fn nu9_approval_ignores_swap_receipts_without_changing_ordinary_selection() {
+        fn hardware_approval_ignores_swap_receipts_without_changing_ordinary_selection() {
             use zakura_one_time_ivk::{KeyId, Purpose};
 
             let network = activate_nu8();
-            let (_dir, path, uuid, _, _) = seed_regtest_wallet(&[], &[1_000_000; 21], None);
+            let (_dir, path, uuid, _, _) =
+                seed_regtest_wallet(&[], &[1_000_000; 21], Some(HardwareSignerKind::Ledger));
             let (status, tokens) = get_nu9_preparation_status(&path, network, &uuid)
                 .unwrap().unwrap();
             let db = open_wallet_db_for_read(&path, network).unwrap();
@@ -3081,7 +3190,8 @@ mod tests {
         #[test]
         fn nu9_skips_wallet_dust_before_planning() {
             let network = activate_nu8();
-            let (_dir, path, account, _, _) = seed_regtest_wallet(&[], &[2_000; 21], None);
+            let (_dir, path, account, _, _) =
+                seed_regtest_wallet(&[], &[2_000; 21], Some(HardwareSignerKind::Ledger));
             assert!(get_nu9_preparation_status(&path, network, &account).unwrap().is_none());
         }
 
@@ -3098,7 +3208,8 @@ mod tests {
                 (400_000, 300_001, true),
             ] {
                 let values = [[large; 10].as_slice(), &[tail]].concat();
-                let (_dir, path, account, _, _) = seed_regtest_wallet(&[], &values, None);
+                let (_dir, path, account, _, _) =
+                    seed_regtest_wallet(&[], &values, Some(HardwareSignerKind::Ledger));
                 let quote = get_nu9_preparation_status(&path, network, &account).unwrap();
                 assert_eq!(quote.is_some(), expected, "large {large}, tail {tail}");
             }
@@ -3246,7 +3357,8 @@ mod tests {
             // Even with ample funds, fewer notes still need one switch per
             // pool, since the pools are switched separately.
             let notes = [1_000_000; 10];
-            let (_dir, path, account, _, _) = seed_regtest_wallet(&notes, &notes, None);
+            let (_dir, path, account, _, _) =
+                seed_regtest_wallet(&notes, &notes, Some(HardwareSignerKind::Ledger));
             assert!(get_nu9_preparation_status(&path, network, &account)
                 .unwrap()
                 .is_none());
@@ -3418,12 +3530,13 @@ mod tests {
         }
 
         #[test]
-        fn software_excludes_dust_and_suppresses_pending_internal_change() {
+        fn nu9_excludes_dust_and_suppresses_pending_internal_change() {
             let network = activate_nu8();
             // Orchard keeps its ten notes. Ironwood gets room for three more.
             let mut values = vec![400_000; 21];
             values.extend([999, 1_000]);
-            let (_dir, path, account, seed, _) = seed_regtest_wallet(&[400_000; 10], &values, None);
+            let (_dir, path, account, seed, _) =
+                seed_regtest_wallet(&[400_000; 10], &values, Some(HardwareSignerKind::Ledger));
             let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
                 .unwrap()
                 .unwrap();

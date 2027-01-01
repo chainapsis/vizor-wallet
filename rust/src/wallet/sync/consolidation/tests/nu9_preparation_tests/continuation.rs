@@ -13,7 +13,7 @@ use zcash_client_backend::{
 };
 use zcash_primitives::block::BlockHash;
 
-fn confirm(db: &mut WalletDatabase, mut initial: AuthoritativeSpendableNotes, txid: TxId) {
+pub(super) fn confirm(db: &mut WalletDatabase, mut initial: AuthoritativeSpendableNotes, txid: TxId) {
     let frontier = |notes: &mut Vec<ReceivedNote<ReceivedNoteId, orchard::Note>>| {
         notes.sort_by_key(|n| n.note_commitment_tree_position());
         let mut tree = Frontier::empty();
@@ -98,7 +98,7 @@ fn nu9_continues_after_reviewed_change_becomes_spendable() {
         (&[][..], ironwood.as_slice(), 16, 15_000),
         (orchard.as_slice(), &[][..], 15, 16_000),
     ] {
-        let (_dir, path, account, seed, _) = seed_regtest_wallet(o, i, None);
+        let (_dir, path, account, seed, _) = seed_regtest_wallet(o, i, Some(HardwareSignerKind::Ledger));
         let id = parse_account_uuid(&account).unwrap();
         let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
             .unwrap()
@@ -217,7 +217,8 @@ fn nu9_continues_after_reviewed_change_becomes_spendable() {
 #[test]
 fn nu9_continues_when_only_the_second_output_has_confirmed() {
     let network = activate_nu8();
-    let (_dir, path, account, seed, _) = seed_regtest_wallet(&[], &[400_000; 52], None);
+    let (_dir, path, account, seed, _) =
+        seed_regtest_wallet(&[], &[400_000; 52], Some(HardwareSignerKind::Ledger));
     let id = parse_account_uuid(&account).unwrap();
     let (status, tokens) = get_nu9_preparation_status(&path, network, &account)
         .unwrap()

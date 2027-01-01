@@ -3098,7 +3098,7 @@
   },
   "homeNu9HardwareBody": "Fewer notes could save time during the NU9 key switch.",
   "@homeNu9HardwareBody": {
-    "description": "Home reminder for hardware accounts. The benefit is an estimate."
+    "description": "Home reminder for hardware accounts, and for software accounts with one-time notes from swaps. The benefit is an estimate."
   },
   "homeNu9Hide": "Hide suggestion",
   "@homeNu9Hide": {

@@ -900,34 +900,33 @@ void main() {
     );
   }
 
-  testWidgets('software Home skips the NU9 check and keeps backup', (
-    tester,
-  ) async {
+  testWidgets('NU9 follows the backup of a software account', (tester) async {
     SharedPreferences.setMockInitialValues({});
-    var checks = 0;
     await tester.pumpWidget(
       _app(
-        _syncedState(
-          scannedHeight: 100,
-          chainTipHeight: 100,
-          ironwoodBalance: BigInt.from(200000000),
-        ).copyWith(isSyncComplete: true),
+        _syncedState(),
         accountState: _accountState.copyWith(
           accounts: [_accountState.accounts.first.copyWith(setupPending: true)],
         ),
         showVoting: false,
         overrides: [
-          nu9PreparationWindowProvider.overrideWith((ref) async {
-            checks++;
-            return true;
-          }),
+          nu9PreparationReminderProvider.overrideWith(
+            (ref) async => (
+              accountUuid: 'account-1',
+              dismissal: Nu9PreparationDismissal('main', 'account-1'),
+            ),
+          ),
         ],
       ),
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('mobile_home_backup')), findsOneWidget);
-    expect(find.byKey(const ValueKey('home_nu9_open')), findsNothing);
-    expect(checks, 0);
+    expect(find.text(testL10n.homeNu9Title), findsNothing);
+    final next = find.byKey(const ValueKey('mobile_home_carousel_indicator_1'));
+    await tester.ensureVisible(next);
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.homeNu9Title), findsOneWidget);
   });
 
   testWidgets('NU9 guidance and action wrap at mobile text sizes', (
