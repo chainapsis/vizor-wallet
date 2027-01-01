@@ -725,6 +725,7 @@
   "homeVotingSemantics": "코인 보유자 투표 열기",
   "homeVotingSubtitle": "네트워크의 방향을 함께 정해요",
   "hybridEncryption": "양자내성 암호화",
+  "pirDiscoveryTooltip": "이 지갑은 비공개 정보 검색(PIR)을 통해 이 결제를 찾았습니다.",
   "hybridEncryptionTooltip": "이 결제는 기존 암호화와 양자내성 암호화를 함께 사용해 미래의 양자 컴퓨터로부터도 결제 내용을 보호합니다.",
   "incomingLinkGiftBusy": "이 기프트 카드를 열려면 진행 중인 작업을 끝내거나 취소해 주세요.",
   "incomingLinkGiftSetup": "이 기프트 카드를 열려면 계정 설정을 마쳐 주세요.",

@@ -2568,6 +2568,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get hybridEncryption => '양‍자‍내‍성 암‍호‍화';
 
   @override
+  String get pirDiscoveryTooltip =>
+      '이 지‍갑‍은 비‍공‍개 정‍보 검‍색(PIR)을 통‍해 이 결‍제‍를 찾‍았‍습‍니‍다.';
+
+  @override
   String get hybridEncryptionTooltip =>
       '이 결‍제‍는 기‍존 암‍호‍화‍와 양‍자‍내‍성 암‍호‍화‍를 함‍께 사‍용‍해 미‍래‍의 양‍자 컴‍퓨‍터‍로‍부‍터‍도 결‍제 내‍용‍을 보‍호‍합‍니‍다.';
 

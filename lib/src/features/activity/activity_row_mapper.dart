@@ -131,6 +131,12 @@ ActivityRowData buildTransactionActivityRow({
       isPending &&
       (isInbound || isSent || isMigration || isShielded || vault != null);
 
+  final showHybrid =
+      transaction.hybridEncryption == true &&
+      isPayment &&
+      giftCardKind == null &&
+      !replacesPool &&
+      !isNetChange;
   return ActivityRowData(
     stableId: giftCardStableId ?? activityStableTransactionId(transaction),
     title: giftCardKind != null
@@ -169,12 +175,9 @@ ActivityRowData buildTransactionActivityRow({
     leadingIconColor: colors.icon.regular,
     labelMaxLines: vault == null ? 1 : 2,
     subtitle: subtitle,
-    hybridEncryption:
-        transaction.hybridEncryption == true &&
-        isPayment &&
-        giftCardKind == null &&
-        !replacesPool &&
-        !isNetChange,
+    hybridEncryption: showHybrid,
+    discoveredByPir:
+        showHybrid && isInbound && transaction.discoveredByPir == true,
     subtitleIconName: replacesPool
         ? (pendingEta != null ? AppIcons.time : null)
         : isNetChange || vault != null

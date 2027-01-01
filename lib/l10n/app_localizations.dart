@@ -4484,6 +4484,12 @@ abstract class AppLocalizations {
   /// **'Post-quantum encryption'**
   String get hybridEncryption;
 
+  /// Tooltip for the PIR badge on a received payment.
+  ///
+  /// In en, this message translates to:
+  /// **'This wallet found this payment using private information retrieval (PIR).'**
+  String get pirDiscoveryTooltip;
+
   /// Explains how the two encryption methods protect the contents of a shielded payment.
   ///
   /// In en, this message translates to:

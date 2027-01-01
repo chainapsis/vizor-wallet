@@ -2597,6 +2597,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get hybridEncryption => 'Post-quantum encryption';
 
   @override
+  String get pirDiscoveryTooltip =>
+      'This wallet found this payment using private information retrieval (PIR).';
+
+  @override
   String get hybridEncryptionTooltip =>
       'This payment combines traditional and post-quantum encryption to help keep its contents private, even against future quantum computers.';
 

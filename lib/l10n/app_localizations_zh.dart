@@ -2474,6 +2474,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get hybridEncryption => '后量子加密';
 
   @override
+  String get pirDiscoveryTooltip => '此钱包通过隐私信息检索（PIR）发现了这笔付款。';
+
+  @override
   String get hybridEncryptionTooltip =>
       '这笔付款结合了传统加密和后量子加密技术，帮助保护付款内容的隐私，即使面对未来的量子计算机也能提供保护。';
 

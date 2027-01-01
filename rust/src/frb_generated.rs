@@ -21285,6 +21285,7 @@ impl SseDecode for crate::api::sync::TransactionDetail {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_hybridEncryption = <Option<bool>>::sse_decode(deserializer);
+        let mut var_discoveredByPir = <Option<bool>>::sse_decode(deserializer);
         let mut var_txidHex = <String>::sse_decode(deserializer);
         let mut var_txKind = <String>::sse_decode(deserializer);
         let mut var_networkFee = <Option<u64>>::sse_decode(deserializer);
@@ -21305,6 +21306,7 @@ impl SseDecode for crate::api::sync::TransactionDetail {
         let mut var_transparentOmissions = <Vec<String>>::sse_decode(deserializer);
         return crate::api::sync::TransactionDetail {
             hybrid_encryption: var_hybridEncryption,
+            discovered_by_pir: var_discoveredByPir,
             txid_hex: var_txidHex,
             tx_kind: var_txKind,
             network_fee: var_networkFee,
@@ -21359,6 +21361,7 @@ impl SseDecode for crate::api::sync::TransactionInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_hybridEncryption = <Option<bool>>::sse_decode(deserializer);
+        let mut var_discoveredByPir = <Option<bool>>::sse_decode(deserializer);
         let mut var_txidHex = <String>::sse_decode(deserializer);
         let mut var_minedHeight = <u64>::sse_decode(deserializer);
         let mut var_expiredUnmined = <bool>::sse_decode(deserializer);
@@ -21384,6 +21387,7 @@ impl SseDecode for crate::api::sync::TransactionInfo {
         let mut var_amountIncludesFee = <bool>::sse_decode(deserializer);
         return crate::api::sync::TransactionInfo {
             hybrid_encryption: var_hybridEncryption,
+            discovered_by_pir: var_discoveredByPir,
             txid_hex: var_txidHex,
             mined_height: var_minedHeight,
             expired_unmined: var_expiredUnmined,
@@ -28036,6 +28040,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::TransactionDetail {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.hybrid_encryption.into_into_dart().into_dart(),
+            self.discovered_by_pir.into_into_dart().into_dart(),
             self.txid_hex.into_into_dart().into_dart(),
             self.tx_kind.into_into_dart().into_dart(),
             self.network_fee.into_into_dart().into_dart(),
@@ -28117,6 +28122,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::TransactionInfo {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.hybrid_encryption.into_into_dart().into_dart(),
+            self.discovered_by_pir.into_into_dart().into_dart(),
             self.txid_hex.into_into_dart().into_dart(),
             self.mined_height.into_into_dart().into_dart(),
             self.expired_unmined.into_into_dart().into_dart(),
@@ -33462,6 +33468,7 @@ impl SseEncode for crate::api::sync::TransactionDetail {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Option<bool>>::sse_encode(self.hybrid_encryption, serializer);
+        <Option<bool>>::sse_encode(self.discovered_by_pir, serializer);
         <String>::sse_encode(self.txid_hex, serializer);
         <String>::sse_encode(self.tx_kind, serializer);
         <Option<u64>>::sse_encode(self.network_fee, serializer);
@@ -33518,6 +33525,7 @@ impl SseEncode for crate::api::sync::TransactionInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Option<bool>>::sse_encode(self.hybrid_encryption, serializer);
+        <Option<bool>>::sse_encode(self.discovered_by_pir, serializer);
         <String>::sse_encode(self.txid_hex, serializer);
         <u64>::sse_encode(self.mined_height, serializer);
         <bool>::sse_encode(self.expired_unmined, serializer);

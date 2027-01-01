@@ -3432,6 +3432,10 @@
   "@hybridEncryption": {
     "description": "Label for a payment using hybrid note encryption on review, confirmation and receipts."
   },
+  "pirDiscoveryTooltip": "This wallet found this payment using private information retrieval (PIR).",
+  "@pirDiscoveryTooltip": {
+    "description": "Tooltip for the PIR badge on a received payment."
+  },
   "hybridEncryptionTooltip": "This payment combines traditional and post-quantum encryption to help keep its contents private, even against future quantum computers.",
   "@hybridEncryptionTooltip": {
     "description": "Explains how the two encryption methods protect the contents of a shielded payment."

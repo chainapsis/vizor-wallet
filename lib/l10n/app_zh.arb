@@ -725,6 +725,7 @@
   "homeVotingSemantics": "打开持币者投票",
   "homeVotingSubtitle": "参与塑造网络未来",
   "hybridEncryption": "后量子加密",
+  "pirDiscoveryTooltip": "此钱包通过隐私信息检索（PIR）发现了这笔付款。",
   "hybridEncryptionTooltip": "这笔付款结合了传统加密和后量子加密技术，帮助保护付款内容的隐私，即使面对未来的量子计算机也能提供保护。",
   "incomingLinkGiftBusy": "请先完成或取消当前操作，再打开此礼品卡。",
   "incomingLinkGiftSetup": "请先完成账户设置，再打开此礼品卡。",

@@ -83,10 +83,12 @@ void main() {
             txKind: kind,
             displayPool: 'ironwood',
             hybridEncryption: hybrid,
+            discoveredByPir: true,
           ),
         );
         expect(row.subtitle, 'Shielded');
         expect(row.hybridEncryption, hybrid == true);
+        expect(row.discoveredByPir, hybrid == true && kind == 'received');
       }
     }
   });
@@ -1141,6 +1143,7 @@ void main() {
 
 rust_sync.TransactionInfo _transaction({
   bool? hybridEncryption,
+  bool? discoveredByPir,
   required String txKind,
   BigInt? minedHeight,
   bool expiredUnmined = false,
@@ -1157,6 +1160,7 @@ rust_sync.TransactionInfo _transaction({
 }) {
   return rust_sync.TransactionInfo(
     hybridEncryption: hybridEncryption,
+    discoveredByPir: discoveredByPir,
     txidHex: 'ab12cd34',
     minedHeight: minedHeight ?? BigInt.from(2500000),
     expiredUnmined: expiredUnmined,
