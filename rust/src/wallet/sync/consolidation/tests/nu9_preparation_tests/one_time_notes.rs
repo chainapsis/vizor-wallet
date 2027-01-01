@@ -78,4 +78,6 @@ fn a_software_account_is_only_asked_about_one_time_notes() {
     // Two at one address share a switch, so they only go together.
     let shared = [(0, 1_000_000), (0, 1_000_000)];
     assert_eq!(review(&[1_000_000; 5], &shared), Some((7, 6, 1)));
+    // One address with more than ten notes takes several.
+    assert_eq!(review(&[], &[(0, 1_000_000); 21]), Some((21, 11, 1)));
 }

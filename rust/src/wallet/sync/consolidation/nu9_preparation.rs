@@ -21,9 +21,9 @@ struct Held {
     orchard: u32,
     /// Includes the notes at one-time addresses.
     ironwood: u32,
-    /// How many one-time addresses still hold notes once a plan has combined
-    /// the first 0, 1, 2... of their notes. See [`Shape::plan`] for the order.
-    addresses: Vec<u32>,
+    /// The switches that the one-time notes still take once a plan has combined
+    /// the first 0, 1, 2... of them. See [`Shape::plan`] for the order.
+    one_time: Vec<u32>,
 }
 
 impl Held {
@@ -33,17 +33,18 @@ impl Held {
             .filter(|n| n.one_time_key.is_some())
             .collect();
         one_time.sort_unstable_by_key(|n| (n.value_zatoshi, n.index));
-        let mut left = HashSet::new();
-        let mut addresses = vec![0];
+        let mut left = HashMap::new();
+        let mut switches = vec![0];
         for note in one_time.iter().rev() {
-            left.insert(note.one_time_key);
-            addresses.push(left.len() as u32);
+            let count: &mut u32 = left.entry(note.one_time_key).or_default();
+            switches.push(switches[switches.len() - 1] + u32::from(*count % GROUP == 0));
+            *count += 1;
         }
-        addresses.reverse();
+        switches.reverse();
         Ok(Self {
             orchard,
             ironwood: to_u32(ironwood.len(), "Ironwood count")?,
-            addresses,
+            one_time: switches,
         })
     }
 
@@ -52,9 +53,9 @@ impl Held {
     fn ironwood_switches(&self, target: u32, added: u32) -> u32 {
         let reduction = self.ironwood - target;
         let spent = reduction + reduction.div_ceil(CONSOLIDATION_BATCH_INPUTS_MAX_SHARED - 1);
-        let one_time = self.addresses.len() as u32 - 1;
+        let one_time = self.one_time.len() as u32 - 1;
         let left = one_time.saturating_sub(spent);
-        self.addresses[(one_time - left) as usize] + (target - left + added).div_ceil(GROUP)
+        self.one_time[(one_time - left) as usize] + (target - left + added).div_ceil(GROUP)
     }
 
     /// The switches for `target` and their proofs. An Orchard switch also pays
@@ -794,7 +795,7 @@ mod tests {
         Held {
             orchard,
             ironwood,
-            addresses: vec![0],
+            one_time: vec![0],
         }
     }
 
@@ -854,6 +855,8 @@ mod tests {
             (0, &[0, 1], None),
             (0, &[0, 1, 2], Some((2, 1))),
             (10, &[], None),
+            // One address takes a switch for every ten notes.
+            (0, &[0; 21], Some((11, 1))),
         ] {
             let keys = one_time
                 .iter()
