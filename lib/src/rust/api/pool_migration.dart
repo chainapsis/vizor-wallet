@@ -6,6 +6,38 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+int noteRecoveryGeneration() =>
+    RustLib.instance.api.crateApiPoolMigrationNoteRecoveryGeneration();
+
+void cancelNoteRecovery() =>
+    RustLib.instance.api.crateApiPoolMigrationCancelNoteRecovery();
+
+/// Stream compact block counts. Keep long downloads off the bridge's worker pool.
+Stream<int> prepareNoteRecovery({
+  required String dbPath,
+  required String network,
+  required String lightwalletdUrl,
+  required String crossing,
+  required int generation,
+}) => RustLib.instance.api.crateApiPoolMigrationPrepareNoteRecovery(
+  dbPath: dbPath,
+  network: network,
+  lightwalletdUrl: lightwalletdUrl,
+  crossing: crossing,
+  generation: generation,
+);
+
+/// Ask for permission to use public recovery only if this spend cannot use PIR.
+Future<void> setIronwoodRecoveryPrompt({
+  required BigInt proposalId,
+  required String sendFlowId,
+  required FutureOr<bool> Function() confirmPublic,
+}) => RustLib.instance.api.crateApiPoolMigrationSetIronwoodRecoveryPrompt(
+  proposalId: proposalId,
+  sendFlowId: sendFlowId,
+  confirmPublic: confirmPublic,
+);
+
 /// The transactions that move the account's spendable balance now, in the
 /// order they are sent. Empty when nothing it holds in the source pool can be
 /// moved now: also while a scheduled run holds the pool, and on a hardware
@@ -90,11 +122,15 @@ class PoolMigrationBatch {
   /// The amount that anyone can read off the blockchain, or zero.
   final BigInt publicZatoshi;
 
+  /// Only Orchard spends require these paths.
+  final bool needsNoteRecovery;
+
   const PoolMigrationBatch({
     required this.inputZatoshi,
     required this.feeZatoshi,
     required this.noteCount,
     required this.publicZatoshi,
+    required this.needsNoteRecovery,
   });
 
   @override
@@ -102,7 +138,8 @@ class PoolMigrationBatch {
       inputZatoshi.hashCode ^
       feeZatoshi.hashCode ^
       noteCount.hashCode ^
-      publicZatoshi.hashCode;
+      publicZatoshi.hashCode ^
+      needsNoteRecovery.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -112,7 +149,8 @@ class PoolMigrationBatch {
           inputZatoshi == other.inputZatoshi &&
           feeZatoshi == other.feeZatoshi &&
           noteCount == other.noteCount &&
-          publicZatoshi == other.publicZatoshi;
+          publicZatoshi == other.publicZatoshi &&
+          needsNoteRecovery == other.needsNoteRecovery;
 }
 
 class PoolMigrationBatchProposal {

@@ -1,8 +1,5 @@
 {
   "@@locale": "zh",
-  "@sendQuantumSafeMemoUnsupported": {
-    "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."
-  },
   "aboutBuiltByBody": "我们打造了 Keplr，这款钱包服务于 Cosmos、Ethereum 和 Bitcoin 生态的数百万用户。Vizor 是我们心目中 Zcash 钱包该有的样子。",
   "aboutBuiltByHeading": "由 Keplr 团队打造",
   "aboutLegalPlaceholderBody": "与 Bitcoin 或 Ethereum 不同，隐私 Zcash 交易会隐藏发送方、接收方和金额。",
@@ -730,6 +727,9 @@
   "incomingLinkHomeBusy": "请先完成或取消当前操作，然后重新打开链接。",
   "incomingLinkHomeSetup": "请先完成账户设置，然后重新打开链接。",
   "incomingLinkPaymentBusy": "请先完成或取消当前操作，再打开此收款请求。",
+  "keySwitchPublicRecoveryBody": "Vizor 可以仅为本次交易改用公开查询。服务器将能看到你请求的区块范围。你可以取消，稍后再使用隐私查询重试。",
+  "keySwitchPublicRecoveryConfirm": "使用公开查询",
+  "keySwitchPublicRecoveryTitle": "Ironwood 隐私恢复暂不可用",
   "keyringLockedBody": "Vizor 无法访问系统密钥环。请解锁密钥环，然后选择“重试”。系统可能会要求输入密钥环密码。",
   "keyringNoResponse": "密钥环没有响应。请重试。",
   "keyringOpeningTitle": "正在打开 Vizor",
@@ -2337,6 +2337,9 @@
   "poolMigrationPublicBodyMany": "{count} 笔交易的金额和时间会显示在区块链上，可能与你的钱包关联。",
   "poolMigrationPublicTitle": "迁移金额会公开",
   "poolMigrationQueued": "尚未确认，Vizor 会继续尝试。",
+  "poolMigrationRecoveryBlocks": "正在准备资金，已处理 {count} 个区块。",
+  "poolMigrationRecoveryChecking": "正在检查恢复数据…",
+  "poolMigrationRecoveryUnavailable": "无法验证恢复数据。请重试或选择其他服务器。",
   "poolMigrationRefused": "{from} 似乎已暂停转出。",
   "poolMigrationRetryTitle": "重试迁移 {from} 中的 {amount}",
   "poolQuantumSafe": "Post-quantum",
@@ -2767,6 +2770,9 @@
   "sendQuantumSafeLedgerInsufficient": "可用的 Quantum-Safe 余额不足。",
   "sendQuantumSafeLedgerUpdate": "请将 Ledger 上的 Zcash Test 应用更新到支持 Ironwood 隐私转入的版本。",
   "sendQuantumSafeMemoUnsupported": "此后量子转账不支持消息。",
+  "@sendQuantumSafeMemoUnsupported": {
+    "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."
+  },
   "sendRecentsSection": "最近",
   "sendRecipientHint": "地址或收款链接",
   "sendRecipientLabel": "发送至",
@@ -2961,13 +2967,11 @@
   "settingsPirChooseServer": "选择服务器",
   "settingsPirConfigOpenFailed": "无法打开配置仓库。",
   "settingsPirCustomInvalid": "已保存的自定义服务器无效。请编辑它或选择其他服务器。",
-  "settingsPirCustomOnly": "仅使用此服务器。如果无法连接，隐私查询将等待。",
+  "settingsPirCustomOnly": "隐私查询仅使用此服务器。如果服务器不可用，Ironwood 恢复会在改用公开查询前征求你的同意。",
   "settingsPirCustomServer": "自定义服务器",
   "settingsPirCustomServerEllipsis": "自定义服务器…",
   "settingsPirCustomUrlInvalid": "请输入不含凭据、查询参数或片段的 HTTPS 基础网址。",
   "settingsPirEditCustomServer": "编辑自定义服务器…",
-  "settingsPirEnable": "开启隐私查询",
-  "settingsPirEnableHint": "开启隐私查询后即可检查服务器并更改 PIR 节点。",
   "settingsPirEndpoint": "PIR 节点",
   "settingsPirFallback": "正在使用备用服务器",
   "settingsPirIncompatible": "版本不兼容",

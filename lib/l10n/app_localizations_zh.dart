@@ -2480,6 +2480,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get incomingLinkPaymentBusy => '请先完成或取消当前操作，再打开此收款请求。';
 
   @override
+  String get keySwitchPublicRecoveryBody =>
+      'Vizor 可以仅为本次交易改用公开查询。服务器将能看到你请求的区块范围。你可以取消，稍后再使用隐私查询重试。';
+
+  @override
+  String get keySwitchPublicRecoveryConfirm => '使用公开查询';
+
+  @override
+  String get keySwitchPublicRecoveryTitle => 'Ironwood 隐私恢复暂不可用';
+
+  @override
   String get keyringLockedBody =>
       'Vizor 无法访问系统密钥环。请解锁密钥环，然后选择“重试”。系统可能会要求输入密钥环密码。';
 
@@ -8004,6 +8014,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get poolMigrationQueued => '尚未确认，Vizor 会继续尝试。';
 
   @override
+  String poolMigrationRecoveryBlocks(int count) {
+    return '正在准备资金，已处理 $count 个区块。';
+  }
+
+  @override
+  String get poolMigrationRecoveryChecking => '正在检查恢复数据…';
+
+  @override
+  String get poolMigrationRecoveryUnavailable => '无法验证恢复数据。请重试或选择其他服务器。';
+
+  @override
   String poolMigrationRefused(String from) {
     return '$from 似乎已暂停转出。';
   }
@@ -10153,7 +10174,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirCustomInvalid => '已保存的自定义服务器无效。请编辑它或选择其他服务器。';
 
   @override
-  String get settingsPirCustomOnly => '仅使用此服务器。如果无法连接，隐私查询将等待。';
+  String get settingsPirCustomOnly =>
+      '隐私查询仅使用此服务器。如果服务器不可用，Ironwood 恢复会在改用公开查询前征求你的同意。';
 
   @override
   String get settingsPirCustomServer => '自定义服务器';
@@ -10166,12 +10188,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsPirEditCustomServer => '编辑自定义服务器…';
-
-  @override
-  String get settingsPirEnable => '开启隐私查询';
-
-  @override
-  String get settingsPirEnableHint => '开启隐私查询后即可检查服务器并更改 PIR 节点。';
 
   @override
   String get settingsPirEndpoint => 'PIR 节点';

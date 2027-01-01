@@ -23,6 +23,7 @@ import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 
 import 'fakes/fake_sync_notifier.dart';
+import 'support/no_wallet_pir_config.dart';
 import 'support/payment_link_navigation_support.dart';
 import 'support/test_l10n.dart';
 
@@ -95,6 +96,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          noWalletPirConfig,
           appBootstrapProvider.overrideWithValue(readyPaymentLinkBootstrap),
           syncProvider.overrideWith(
             () => FakeSyncNotifier(
@@ -186,6 +188,7 @@ Widget _mobileApp({
 }) {
   return ProviderScope(
     overrides: [
+      noWalletPirConfig,
       appBootstrapProvider.overrideWithValue(readyPaymentLinkBootstrap),
       if (accountNotifier != null)
         accountProvider.overrideWith(() => accountNotifier),

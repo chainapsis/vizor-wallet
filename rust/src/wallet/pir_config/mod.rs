@@ -1,4 +1,4 @@
-//! Which wallet PIR server the four private products talk to.
+//! Which wallet PIR server the private products talk to.
 //!
 //! The config itself (pinned static source, dynamic server list, attestation,
 //! explicit selection rules) is the shared `zakura-pir-config` profile; the
@@ -10,7 +10,8 @@
 //!   selected base ──▶ Enhance      <base>/enhance/v1
 //!                 ├─▶ Status       <base>/status/v1
 //!                 ├─▶ Transparent  <base>/transparent/v1
-//!                 └─▶ Receiver     <base>/receiver/v1
+//!                 ├─▶ Receiver     <base>/receiver/v1
+//!                 └─▶ Recovery     <base>/recovery-witness/v1
 //! ```
 //!
 //! Dart chooses a compatible server at a sync boundary. Each product stays

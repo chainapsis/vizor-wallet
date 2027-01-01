@@ -82,11 +82,7 @@ class PreviewPirServers extends WalletPirServerNotifier {
       onProbe?.call();
       return _samples[url] ?? const WalletPirPingSample.unavailable();
     }),
-    walletPirRouteProvider.overrideWith(
-      (ref) => ref.watch(privateQueriesControlEnabledProvider) || swap
-          ? false
-          : null,
-    ),
+    walletPirRouteProvider.overrideWithValue(false),
     swapRecoveryUsesServerProvider.overrideWith((_) async => swap),
     if (enabled != null)
       privateQueriesControlEnabledProvider.overrideWithValue(enabled),

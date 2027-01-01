@@ -4496,6 +4496,24 @@ abstract class AppLocalizations {
   /// **'Finish or cancel your current task to open this payment request.'**
   String get incomingLinkPaymentBusy;
 
+  /// [security] Warn before switching from private Ironwood recovery to a public compact scan for a single spend.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor can switch to public queries for this transaction. The server can see which block ranges you request. Cancel to retry privately later.'**
+  String get keySwitchPublicRecoveryBody;
+
+  /// [security] Confirm public Ironwood recovery for this transaction only.
+  ///
+  /// In en, this message translates to:
+  /// **'Use public queries'**
+  String get keySwitchPublicRecoveryConfirm;
+
+  /// [security] Title of the warning when the wallet cannot reach a private recovery server.
+  ///
+  /// In en, this message translates to:
+  /// **'Private Ironwood recovery is unavailable'**
+  String get keySwitchPublicRecoveryTitle;
+
   /// [security] Body of the Linux keyring screen when the system keyring is locked; mentions the keyring password prompt.
   ///
   /// In en, this message translates to:
@@ -14174,6 +14192,24 @@ abstract class AppLocalizations {
   /// **'Not confirmed yet. Vizor will keep trying.'**
   String get poolMigrationQueued;
 
+  /// Migration review status while rebuilding note paths. The count is the number of compact blocks processed in this attempt.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing funds. Processed {count} blocks.'**
+  String poolMigrationRecoveryBlocks(int count);
+
+  /// Migration review status before the recovery server has returned any blocks.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking recovery data…'**
+  String get poolMigrationRecoveryChecking;
+
+  /// Migration review error when the recovery server or the wallet could not provide verified paths.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t verify recovery data. Try again or choose another server.'**
+  String get poolMigrationRecoveryUnavailable;
+
   /// [security] Message on the migration review after a server refused the transaction because the pool is paused. It is likely, not certain. {from} is the pool name.
   ///
   /// In en, this message translates to:
@@ -17939,10 +17975,10 @@ abstract class AppLocalizations {
   /// **'The saved custom server is invalid. Edit it or choose another server.'**
   String get settingsPirCustomInvalid;
 
-  /// [security] PIR endpoint screen. Explains that a custom server has no fallback.
+  /// [security] A custom endpoint never switches to another PIR server. Public recovery requires confirmation.
   ///
   /// In en, this message translates to:
-  /// **'Only this server will be used. If it’s unavailable, private queries will wait.'**
+  /// **'Private queries use only this server. If it’s unavailable, Ironwood recovery asks before switching to public queries.'**
   String get settingsPirCustomOnly;
 
   /// Label of the custom private query server field and list entry.
@@ -17968,18 +18004,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Edit custom server…'**
   String get settingsPirEditCustomServer;
-
-  /// PIR endpoint screen button to enable private queries.
-  ///
-  /// In en, this message translates to:
-  /// **'Turn on private queries'**
-  String get settingsPirEnable;
-
-  /// PIR endpoint screen when the wallet is not using PIR.
-  ///
-  /// In en, this message translates to:
-  /// **'Turn on private queries to check servers and change the PIR endpoint.'**
-  String get settingsPirEnableHint;
 
   /// Privacy settings sub-option and the title of the private query server screen.
   ///

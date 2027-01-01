@@ -134,6 +134,15 @@ pub(crate) enum Outcome {
     Behind,
 }
 
+fn product_at(base: &str, url: &str) -> Option<super::PirProduct> {
+    let suffix = url.strip_prefix(base)?;
+    super::PirProduct::ALL.into_iter().find(|product| {
+        suffix
+            .strip_prefix(product.route_prefix())
+            .is_some_and(|path| path.starts_with('/'))
+    })
+}
+
 impl Scope {
     pub(crate) fn product(base: &str, product: super::PirProduct) -> Option<Self> {
         use super::PirProduct::*;
@@ -149,18 +158,8 @@ impl Scope {
     }
 
     pub(crate) fn capture(url: &str) -> Option<Self> {
-        use super::PirProduct::*;
         let base = super::selected_server_base()?;
-        let suffix = url.strip_prefix(&base)?;
-        let product = [
-            ("/enhance/v1/", Enhance),
-            ("/status/v1/", Status),
-            ("/receiver/v1/", Receiver),
-            ("/transparent/v1/", Transparent),
-        ]
-        .into_iter()
-        .find(|(prefix, _)| suffix.starts_with(prefix))?
-        .1;
+        let product = product_at(&base, url)?;
         Self::product(&base, product)
     }
 
@@ -274,6 +273,20 @@ pub(crate) fn allow_fallback(base: &str, allowed: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_requests_must_stay_under_the_selected_base() {
+        use super::super::PirProduct;
+        let base = "https://server.example/pir";
+        for operation in ["head", "public/table", "query"] {
+            let url = format!("{base}/recovery-witness/v1/{operation}");
+            assert_eq!(product_at(base, &url), Some(PirProduct::RecoveryWitness));
+            assert_eq!(product_at("https://previous.example/pir", &url), None);
+        }
+        for suffix in ["2/recovery-witness/v1/head", "/recovery-witness/v10/query"] {
+            assert_eq!(product_at(base, &format!("{base}{suffix}")), None);
+        }
+    }
 
     #[test]
     fn replacement_policy_follows_the_base_across_route_changes() {
