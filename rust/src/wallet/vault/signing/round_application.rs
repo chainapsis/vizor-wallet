@@ -214,9 +214,7 @@ fn transparent_facts(
     bytes: &[u8],
     context: &TransparentAccountContext,
 ) -> Result<Vec<ReviewedTransparentInput>, RoundApplicationError> {
-    // Vault's crates and the voting SDK share a release of Common older than the wallet's.
-    let pczt = zcash_voting::backend::pczt::Pczt::parse(bytes)
-        .map_err(|_| RoundApplicationError::Original)?;
+    let pczt = vault_pczt::Pczt::parse(bytes).map_err(|_| RoundApplicationError::Original)?;
     validate_transparent_inputs(
         context.network(),
         &pczt,

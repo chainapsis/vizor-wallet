@@ -67,7 +67,7 @@ pub struct VizorWalletDbOpener {
 
 impl WalletDbOpener for VizorWalletDbOpener {
     type Conn = rusqlite::Connection;
-    type Params = zcash_voting::Network;
+    type Params = crate::wallet::network::WalletNetwork;
     type Clock = zcash_voting::backend::zcash_client_sqlite::util::SystemClock;
     type Rng = voting_crypto_deps::rand::rngs::OsRng;
 
@@ -377,6 +377,33 @@ mod tests {
         thread,
         time::{Duration, Instant},
     };
+
+    #[test]
+    fn delegation_reads_the_wallet_testnet_fork_height() {
+        use crate::wallet::network::configure_testnet_nu9_activation_height;
+        use zcash_protocol::consensus::{NetworkUpgrade, Parameters};
+
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let opener = VizorWalletDbOpener {
+            db_path: file.path().to_str().unwrap().to_owned(),
+            network: zcash_voting::Network::Testnet,
+        };
+        zcash_client_sqlite::wallet::init::init_wallet_db(
+            &mut opener.open_for_read().unwrap(),
+            None,
+        )
+        .unwrap();
+        let height = || {
+            opener
+                .open_for_read()
+                .unwrap()
+                .params()
+                .activation_height(NetworkUpgrade::Nu9)
+        };
+        assert_eq!(height(), None);
+        configure_testnet_nu9_activation_height(4_795_153).unwrap();
+        assert_eq!(height(), Some(4_795_153.into()));
+    }
 
     #[test]
     fn pir_fleet_rechecks_route_and_never_falls_back_when_tor_fails() {
