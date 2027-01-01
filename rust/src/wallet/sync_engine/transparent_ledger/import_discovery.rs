@@ -50,11 +50,12 @@ use crate::wallet::sync_engine::enhancement::RoutedExchange;
 /// downloads about 50 filters, one at a time, over Tor when it is on.
 pub(crate) const DISCOVERY_DEADLINE: Duration = Duration::from_secs(300);
 
-/// How long to wait after a pass that found the publication behind, and how
-/// many passes to try. Waiting for the chain tip, a pass reads only the shard
-/// map, so this is two minutes of [`DISCOVERY_DEADLINE`].
+/// How long to wait after a pass that found the publication behind, how many
+/// passes to try, and the time after which none starts. The rest of
+/// [`DISCOVERY_DEADLINE`] is for the last pass to finish.
 const BEHIND_RETRY_INTERVAL: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 5 });
 const BEHIND_TRIES: usize = 24;
+const BEHIND_RETRY_WINDOW: Duration = Duration::from_secs(120);
 
 /// The private discovery failed or did not finish; the user retries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,6 +199,7 @@ impl PrivateAccountDiscovery {
                         queries: MAX_QUERIES,
                         private_bytes: MAX_PRIVATE_BYTES,
                     };
+                    let last_start = Instant::now() + BEHIND_RETRY_WINDOW;
                     let mut tries = 1;
                     let result = loop {
                         let (mut filters, mut shards) = http.split();
@@ -209,12 +211,20 @@ impl PrivateAccountDiscovery {
                             &mut filters,
                             &mut shards,
                         );
-                        // Short of the tip, or moved on while the pass read
-                        // it: the next pass starts from the map served then.
-                        let behind = result
-                            .as_ref()
-                            .is_ok_and(|found| found.progress.outcome == Outcome::Behind);
-                        if !behind || tries == BEHIND_TRIES || exit() {
+                        let again = match &result {
+                            // Short of the tip, or moved on while the pass read
+                            // it: the next pass starts from the map served then.
+                            Ok(found) => found.progress.outcome == Outcome::Behind,
+                            // The service answered before, so one lost request
+                            // does not end the wait. One that is down fails.
+                            Err(RecoveryError::Failure(_)) => tries > 1,
+                            Err(_) => false,
+                        };
+                        if !again
+                            || tries == BEHIND_TRIES
+                            || Instant::now() + BEHIND_RETRY_INTERVAL >= last_start
+                            || exit()
+                        {
                             break result;
                         }
                         tries += 1;

@@ -1271,7 +1271,8 @@ async fn private_queries_discloses_nothing_before_it_raises_the_wallet() {
 /// rule stopping before 16; lightwalletd is asked only for the chain tip, and
 /// no candidate reaches the service in any request. The service trails the tip
 /// by one block, which holds account 7's only receipt: discovery waits for it,
-/// and fails without a private query when it never arrives. A block published
+/// through a failed request, and fails without a private query when it never
+/// arrives. A block published
 /// while discovery reads does not fail it.
 ///
 /// Runs alone in a fresh process: discovery's routed request is then the

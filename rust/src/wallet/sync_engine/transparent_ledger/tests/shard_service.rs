@@ -186,14 +186,21 @@ impl ShardService {
         self.observer_with(|_, _, _| {})
     }
 
-    /// Like [`Self::observer`], but `next` answers from the second map read on:
-    /// a publication that catches up while the wallet waits for it.
+    /// Like [`Self::observer`], but the second map read fails and `next`
+    /// answers from the third on: a publication that catches up while the
+    /// wallet waits for it, with one request lost on the way.
     pub(super) fn observer_then(&self, next: &Self) -> RequestObserver {
         let (stale, fresh) = (self.service.clone(), next.service.clone());
         let maps = std::sync::atomic::AtomicUsize::new(0);
         RequestObserver::answering(move |observed| {
             let read = usize::from(observed.path == super::pir::MAP);
             let maps = read + maps.fetch_add(read, std::sync::atomic::Ordering::SeqCst);
+            if read == 1 && maps == 2 {
+                return http::Response::builder()
+                    .status(503)
+                    .body(Full::new(Bytes::new()))
+                    .unwrap();
+            }
             let request = http::Request::builder()
                 .method(observed.method.clone())
                 .uri(observed.path.clone())
