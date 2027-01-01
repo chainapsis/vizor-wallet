@@ -254,7 +254,7 @@ class DevnetTests(unittest.TestCase):
             html,
         )
         self.assertIn(
-            'All unrelated Ironwood notes in the sender account remain unspent.</span><span class="pill untested">Not run',
+            'Every other Ironwood note in the sender account remains unspent.</span><span class="pill untested">Not run',
             html,
         )
         self.assertIn(

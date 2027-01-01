@@ -151,7 +151,7 @@ pub async fn pay(
         &wallet.db,
         &Fork,
         wallet.account,
-        pq_shielded::Request::IronwoodPayment(payment),
+        pq_shielded::Request::IronwoodPayment(vec![payment]),
         ConfirmationsPolicy::MIN,
     )?;
     let terms = proposal.terms();

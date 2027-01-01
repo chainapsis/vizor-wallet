@@ -28,11 +28,11 @@ python3 suite.py "$run" --generation "$generation" --broadcast
 ```
 
 The run spends the six original notes, shields the withdrawal coin, and spends
-both resulting notes to send 100,000 zatoshis to a second PQ transparent
+one of the two resulting notes to send 100,000 zatoshis to a second PQ transparent
 receiver with Ironwood change. It waits for the network's own blocks. The
 test account uses index zero for the original notes and both key switches, one
-for the PQ transparent receivers and the unshielding change, and two for
-shielding.
+for the PQ transparent receivers, and two for shielding and the unshielding
+change. The other shielded note stays unspent.
 
 A key switch pays the account that made it, so the two new payments also use
 index zero. The runner selects the source pool for each switch and locks unrelated

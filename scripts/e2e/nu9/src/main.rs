@@ -223,7 +223,7 @@ async fn run(request: Request) -> Result<()> {
                     let notes = wallet.received(shield)?;
                     ensure!(
                         notes.len() == 2
-                            && notes.iter().sum::<u64>() == terms.value()
+                            && notes.contains(&terms.value())
                             && terms
                                 .inputs()
                                 .iter()

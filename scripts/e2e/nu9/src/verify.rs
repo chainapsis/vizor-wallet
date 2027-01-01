@@ -99,6 +99,9 @@ fn amounts(signed: &Signed, public: u64) -> Result<()> {
         .context("Insufficient amount")?;
     let expected = if POOLS.iter().any(|(name, _)| *name == signed.flow) {
         vec![remaining]
+    } else if signed.flow == "Unshield" {
+        // A PQ transparent payment returns one change note and pads its second slot.
+        vec![remaining, 0]
     } else {
         vec![remaining / 2, remaining - remaining / 2]
     };
@@ -189,8 +192,7 @@ pub async fn receipt(
     } else if signed.flow != "Sapling" {
         let account = match switched::route(&signed.flow) {
             Some((_, destination)) => destination,
-            None if signed.flow == "Shield" => SHIELDED,
-            None if signed.flow == "Unshield" => RECIPIENT,
+            None if matches!(signed.flow.as_str(), "Shield" | "Unshield") => SHIELDED,
             _ => SOURCE,
         };
         let mut received = scan.restore(seed, account, height)?.received(&signed.id)?;
@@ -201,10 +203,26 @@ pub async fn receipt(
         }
         if POOLS.iter().any(|(name, _)| *name == signed.flow) {
             invariant("one_output", received.len() == 1)?;
+        } else if signed.flow == "Unshield" {
+            let Some(Operation::Payment { ironwood, .. }) = tx.pq_shielded() else {
+                bail!("Missing unshielding payment")
+            };
+            invariant(
+                "two_outputs",
+                ironwood.outputs().count() == 2 && received.len() == 1,
+            )?;
         } else {
             invariant("two_outputs", received.len() == 2)?;
         }
-        invariant("restored", received == signed.outputs)?;
+        let expected = if signed.flow == "Unshield" {
+            signed
+                .outputs
+                .strip_suffix(&[0])
+                .context("Missing padding")?
+        } else {
+            signed.outputs.as_slice()
+        };
+        invariant("restored", received == expected)?;
     }
     if signed.flow == "Shield" {
         let raw = mined(client, withdrawal.context("Missing withdrawal")?).await?;
@@ -235,37 +253,40 @@ pub async fn receipt(
             _ => ("parent_note", 1),
         };
         invariant(name, notes.len() == count && notes == parent.outputs)?;
-        invariant("parent_value", notes.iter().sum::<u64>() == signed.input)?;
         let key = keys(seed, sender)?
             .payment_viewing_key()
             .context("Missing sender viewing key")?;
         let unspent = before.switched_notes()?;
-        let expected: Vec<_> = unspent
+        // Equal-value notes are distinct. Identify the spent one by its nullifier.
+        let spent: Vec<_> = unspent
             .iter()
-            .filter(|n| n.txid().to_string() == parent.id)
-            .map(|n| n.note().nullifier(&key))
+            .filter(|note| {
+                ironwood
+                    .nullifiers()
+                    .any(|nf| *nf == note.note().nullifier(&key))
+            })
             .collect();
         invariant(
             "payment_inputs",
-            expected.len() == count
-                && (count == 1 || expected[0] != expected[1])
-                && expected
-                    .iter()
-                    .all(|nf| ironwood.nullifiers().any(|spent| spent == nf)),
+            spent.len() == 1 && spent[0].txid().to_string() == parent.id,
         )?;
-        let after = scan.restore(seed, sender, height)?;
-        invariant("consumed", after.received(&parent.id)?.is_empty())?;
-        let remaining = after.switched_notes()?;
+        let [input] = spent.as_slice() else {
+            bail!("Expected one spent note")
+        };
+        invariant("parent_value", input.note().value().inner() == signed.input)?;
+        let remaining = scan.restore(seed, sender, height)?.switched_notes()?;
+        let present = |id, index| {
+            remaining
+                .iter()
+                .any(|other| *other.txid() == id && other.output_index() == index)
+        };
+        invariant("consumed", !present(*input.txid(), input.output_index()))?;
         invariant(
             "unrelated",
             unspent
                 .iter()
-                .filter(|n| n.txid().to_string() != parent.id)
-                .all(|n| {
-                    remaining.iter().any(|other| {
-                        other.txid() == n.txid() && other.output_index() == n.output_index()
-                    })
-                }),
+                .filter(|n| n.txid() != input.txid() || n.output_index() != input.output_index())
+                .all(|n| present(*n.txid(), n.output_index())),
         )?;
     }
     let hash = hex::encode(block.hash.iter().rev().copied().collect::<Vec<_>>());
@@ -299,11 +320,11 @@ mod tests {
     }
 
     #[test]
-    fn both_change_notes_and_the_public_amount_count() {
-        let mut signed = quote("Unshield", 400_001, 70_000, &[115_000, 115_001]);
+    fn unshielding_returns_one_change_note_and_one_padding_output() {
+        let mut signed = quote("Unshield", 400_001, 70_000, &[230_001, 0]);
         amounts(&signed, 100_000).unwrap();
         assert!(amounts(&signed, 0).is_err());
-        signed.outputs = vec![230_001];
+        signed.outputs = vec![115_000, 115_001];
         assert!(amounts(&signed, 100_000).is_err());
     }
 

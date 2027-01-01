@@ -55,10 +55,10 @@ pub async fn pay(
         &wallet.db,
         &Fork,
         wallet.account,
-        pq_shielded::Request::IronwoodPayment(Payment::without_memo(
+        pq_shielded::Request::IronwoodPayment(vec![Payment::without_memo(
             address,
             Zatoshis::from_u64(amount)?,
-        )),
+        )]),
         ConfirmationsPolicy::MIN,
     )?;
     let terms = proposal.terms();

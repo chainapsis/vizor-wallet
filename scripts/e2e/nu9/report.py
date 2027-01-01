@@ -17,7 +17,7 @@ RULES = {
     "Orchard": "Both original Orchard notes move to one restored Ironwood note under the new key.",
     "Ironwood": "Both legacy Ironwood notes move to one restored note under the new key.",
     "Shield": "Spend output zero of the withdrawal once. Restore two Ironwood notes and leave no public output.",
-    "Unshield": "Spend both shielded notes. Pay 100,000 zatoshis to the second PQ transparent receiver and restore the change.",
+    "Unshield": "Spend one shielded note and leave the other untouched. Pay 100,000 zatoshis to the second PQ transparent receiver and restore the change.",
 }
 LAB = "https://lab.zecblock.com"
 STAGES = ("Signed", "Mined & restored", "Node", "ZecBlock")

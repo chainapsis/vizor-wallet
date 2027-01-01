@@ -14,10 +14,7 @@ use zcash_client_backend::{
     pq_shielded::SpendingKeys,
     proto::{
         compact_formats::CompactBlock,
-        service::{
-            BlockId, BlockRange, ChainSpec, Empty, PoolType,
-            compact_tx_streamer_client::CompactTxStreamerClient,
-        },
+        service::{BlockId, BlockRange, ChainSpec, Empty, PoolType},
     },
     wallet::{LockOwner, OutputRef, ReceivedNote},
 };
@@ -31,7 +28,10 @@ use zcash_protocol::{
 };
 pub const ACTIVATION: u32 = 4_795_153;
 pub const BIRTHDAY: u32 = 4_793_853;
-pub type Client = CompactTxStreamerClient<Channel>;
+pub type Client =
+    zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<
+        Channel,
+    >;
 pub type Seed = SecretVec<u8>;
 #[derive(Debug, Clone, Copy)]
 pub struct Fork;
@@ -83,6 +83,7 @@ impl Scan {
                 && info.pq_transparent_support,
             "Expected the active NU9 test fork"
         );
+        zcash_client_backend::sync::require_nu9_support(&info)?;
         let tip = client.get_latest_block(ChainSpec {}).await?.into_inner();
         ensure!(
             tip.height >= ACTIVATION as u64 && tip.height < u32::MAX as u64,
@@ -176,9 +177,10 @@ impl Scan {
     fn range(&self, wallet: &mut Wallet, prior: &ChainState, end: u32) -> Result<()> {
         let start = u32::from(prior.block_height()) + 1;
         let mut cache = BlockCache::new();
+        let first = u32::from(self.prior.block_height()) + 1;
         let records = self
             .blocks
-            .get((start - BIRTHDAY) as usize..=(end - BIRTHDAY) as usize)
+            .get((start - first) as usize..=(end - first) as usize)
             .context("Missing range")?;
         for record in records {
             cache.insert(record);
@@ -274,9 +276,9 @@ impl Scan {
         let tx = incomplete
             .vtx
             .iter_mut()
-            .find(|tx| !tx.ironwood_opaque_payloads.is_empty())
+            .find(|tx| !tx.ironwood_join_splits.is_empty())
             .context("Missing hybrid transaction")?;
-        tx.ironwood_opaque_payloads.pop();
+        tx.ironwood_join_splits[0].outputs[0].opaque_payload.clear();
         invariant(
             "missing_payload",
             zcash_client_backend::sync::validate_ironwood_payloads(&incomplete).is_err(),

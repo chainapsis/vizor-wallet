@@ -134,9 +134,9 @@ def expected(flow):
         checks.update(
             {
                 "parent_pair": "Both notes from the linked transfer were unspent before this block.",
-                "parent_value": "Their combined value funds this payment exactly.",
-                "payment_inputs": "Both notes’ distinct spend identifiers appear in this payment.",
-                "consumed": "Neither input note remains unspent after mining.",
+                "parent_value": "The spent note alone funds this payment.",
+                "payment_inputs": "Exactly one of the two notes is spent by this payment.",
+                "consumed": "The spent note is absent after mining.",
             }
         )
     if flow in ("SpendOrchard", "SpendIronwood"):
@@ -150,7 +150,7 @@ def expected(flow):
         )
     if flow in ("Unshield", "SpendOrchard", "SpendIronwood"):
         checks["unrelated"] = (
-            "All unrelated Ironwood notes in the sender account remain unspent."
+            "Every other Ironwood note in the sender account remains unspent."
         )
     if flow in ("Orchard", "Ironwood"):
         checks["one_output"] = (
@@ -167,6 +167,9 @@ def expected(flow):
         checks["two_outputs"] = (
             "Fresh wallet scans find the payment under the recipient's key and the change under the sender's."
         )
+    if flow == "Unshield":
+        checks["two_outputs"] = "The payment has two output slots and one spendable change note."
+        checks["restored"] = "The change note holds the input value less the public payment and fee."
     return {**checks, **CHAIN}
 
 

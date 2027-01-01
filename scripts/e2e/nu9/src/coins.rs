@@ -1,5 +1,5 @@
 //! Shield the mined withdrawal into a fresh Ironwood account, then spend
-//! both restored notes to a second PQ transparent receiver with shielded change.
+//! one restored note to a second PQ transparent receiver with shielded change.
 use super::{
     operations::transparent_key,
     scan::{ACTIVATION, Fork, RECIPIENT, SHIELDED, Seed, Wallet, keys},
@@ -7,23 +7,23 @@ use super::{
 };
 use anyhow::{Context, Result, ensure};
 
+use secrecy::ExposeSecret;
 use tonic::transport::Channel;
-use transparent::pq::{ParameterSet, output::SIGNING_CONTEXT, single_key};
-
-use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, PqSignRequest, PqSigner, SeedPqSigner};
+use transparent::{bundle::OutPoint, pq::ParameterSet};
+use zakura_pq_keys::{PqKeyPolicy, SeedPqSigner};
 use zakura_recovery_tree::Pool;
 use zcash_client_backend::{
     data_api::wallet::ConfirmationsPolicy,
-    pq_shielded::{self, Funding, IronwoodPayment, IronwoodReceiver, Proposal},
+    pq_shielded::{self, CoinSigner, IronwoodReceiver, Payment, Proposal},
+    pq_transparent::payment::{PaymentAmount, SelectedCoin},
 };
 use zcash_client_sqlite::AccountUuid;
-use zcash_primitives::transaction::{
-    Transaction,
-    pq::{pczt as section, single_key_script_sig, single_key_script_sig_len},
-};
+use zcash_keys::address::UnifiedAddress;
+use zcash_primitives::transaction::{Transaction, pq::pczt::KeyOrigin, v7::PqTxOut};
 use zcash_protocol::{
     TxId,
-    consensus::{BlockHeight, NetworkType},
+    consensus::{BlockHeight, NetworkConstants, NetworkType},
+    value::Zatoshis,
 };
 
 pub const PUBLIC_AMOUNT: u64 = 100_000;
@@ -35,17 +35,10 @@ pub enum Step {
 }
 
 impl Step {
+    // Both shielded outputs and the later change belong to the fresh account.
+    // The coin signer below belongs to the withdrawal account.
     pub fn sender(self) -> u32 {
-        match self {
-            Self::Shield => RECIPIENT,
-            Self::Unshield => SHIELDED,
-        }
-    }
-    pub fn receiver(self) -> u32 {
-        match self {
-            Self::Shield => SHIELDED,
-            Self::Unshield => RECIPIENT,
-        }
+        SHIELDED
     }
 
     pub fn propose(
@@ -54,81 +47,63 @@ impl Step {
         wallet: &Wallet,
         withdrawal: &Transaction,
     ) -> Result<Proposal<AccountUuid>> {
-        let to = IronwoodReceiver::from_keys(&keys(seed, self.receiver())?, 0)
-            .context("Missing Ironwood address")?;
-        let (funding, pq, lengths, transactions) = match self {
+        let network = NetworkType::Test;
+        let quote = match self {
             Self::Shield => {
-                let value = withdrawal_value(seed, withdrawal)?;
+                let value = Zatoshis::from_u64(withdrawal_value(seed, withdrawal)?)?;
                 let key = transparent_key(seed, 0)?;
-                let body = single_key::body(ParameterSet::Bonsai, &key.public_key)
-                    .map_err(|_| anyhow::anyhow!("Invalid PQ public key"))?;
-                let len = single_key_script_sig_len(ParameterSet::Bonsai, body.0.len());
-                let input = section::Input::parse(
-                    *withdrawal.txid().as_ref(),
-                    0,
-                    None,
-                    None,
-                    None,
-                    None,
-                    value,
-                    0,
-                    1,
-                    *key.receiver.commitment(),
-                    Some(body.0),
-                    Default::default(),
-                    Default::default(),
-                    Default::default(),
+                let fingerprint =
+                    zip32::fingerprint::SeedFingerprint::from_seed(seed.expose_secret())
+                        .context("Invalid fixture seed")?;
+                let policy = PqKeyPolicy::first_slice();
+                let coin = SelectedCoin::PqTransparent {
+                    outpoint: OutPoint::new(*withdrawal.txid().as_ref(), 0),
+                    coin: PqTxOut::new(value, ParameterSet::Bonsai, *key.receiver.commitment()),
+                    public_key: key.public_key,
+                    origin: KeyOrigin::new(
+                        fingerprint.to_bytes(),
+                        333,
+                        vec![network.coin_type(), RECIPIENT, 0, 0],
+                        policy.scheme.code(),
+                        policy.profile.code(),
+                    ),
+                };
+                let plan = pq_shielded::plan_shielding(
+                    network,
+                    &[(coin, withdrawal.clone())],
+                    PaymentAmount::Max,
+                    CoinSigner::Software,
                 )
-                .map_err(|_| anyhow::anyhow!("Invalid withdrawal coin"))?;
-                (
-                    Funding::CoinsOnly,
-                    section::Bundle::parse(vec![input], vec![]),
-                    vec![len],
-                    std::slice::from_ref(withdrawal),
-                )
+                .map_err(|e| anyhow::anyhow!("Invalid shielding plan: {e:?}"))?;
+                let to = IronwoodReceiver::from_keys(&keys(seed, SHIELDED)?, 0)
+                    .context("Missing Ironwood address")?;
+                let address =
+                    UnifiedAddress::from_receivers(Some(to.address()), None, None, None, None)
+                        .context("Invalid payment address")?
+                        .to_zcash_address(network);
+                let half = Zatoshis::from_u64(u64::from(plan.amount()) / 2)?;
+                plan.propose(
+                    &wallet.db,
+                    &Fork,
+                    wallet.account,
+                    Some(Payment::without_memo(address, half)),
+                    ConfirmationsPolicy::MIN,
+                )?
             }
             Self::Unshield => {
-                let output = section::Output::parse(
-                    PUBLIC_AMOUNT,
-                    0,
-                    1,
-                    *transparent_key(seed, 1)?.receiver.commitment(),
-                    None,
-                    Default::default(),
-                    None,
-                    Default::default(),
-                )
-                .map_err(|_| anyhow::anyhow!("Invalid PQ destination"))?;
-                (
-                    Funding::WithNotes,
-                    section::Bundle::parse(vec![], vec![output]),
-                    vec![],
-                    &[][..],
-                )
+                let address = transparent_key(seed, 1)?.address.parse()?;
+                let payment = Payment::without_memo(address, Zatoshis::from_u64(PUBLIC_AMOUNT)?);
+                pq_shielded::propose(
+                    &wallet.db,
+                    &Fork,
+                    wallet.account,
+                    pq_shielded::Request::IronwoodPayment(vec![payment]),
+                    ConfirmationsPolicy::MIN,
+                )?
             }
         };
-        let legacy = transparent::pczt::Bundle::parse(vec![], vec![])
-            .map_err(|_| anyhow::anyhow!("Invalid legacy bundle"))?;
-        let coins = IronwoodPayment::new(
-            NetworkType::Test,
-            to.address(),
-            funding,
-            legacy,
-            pq.map_err(|_| anyhow::anyhow!("Invalid PQ bundle"))?,
-            lengths,
-        )
-        .map_err(|e| anyhow::anyhow!("Invalid payment: {e:?}"))?;
-        let quote = pq_shielded::propose_mixed(
-            &wallet.db,
-            &Fork,
-            wallet.account,
-            to,
-            coins,
-            transactions,
-            ConfirmationsPolicy::MIN,
-        )?;
         ensure!(
-            quote.terms().inputs().len() == if self == Self::Shield { 0 } else { 2 },
+            quote.terms().inputs().len() == if self == Self::Shield { 0 } else { 1 },
             "Unexpected Ironwood inputs"
         );
         Ok(quote)
@@ -157,17 +132,6 @@ impl Step {
 
         let mut signer = SeedPqSigner::new(seed, &params, BlockHeight::from_u32(ACTIVATION))
             .map_err(|_| anyhow::anyhow!("Missing demo signer"))?;
-        let record = signer
-            .keygen_public(
-                RECIPIENT.try_into()?,
-                PqKeyPolicy::first_slice(),
-                PqKeyIndex::new(0).unwrap()..PqKeyIndex::new(1).unwrap(),
-            )
-            .map_err(|_| anyhow::anyhow!("Cannot derive withdrawal key"))?
-            .pop()
-            .context("Missing withdrawal key")?;
-        let body = single_key::body(ParameterSet::Bonsai, &record.public_key)
-            .map_err(|_| anyhow::anyhow!("Invalid PQ signing key"))?;
         Ok(pq_shielded::create_with_signer(
             &mut wallet.db,
             &params,
@@ -175,25 +139,7 @@ impl Step {
             quote,
             Some(&tree),
             None,
-            |_, effects| {
-                use pq_shielded::Error::Invalid;
-                let digest = effects
-                    .signature_hashes()
-                    .map_err(|_| Invalid("Cannot hash payment"))?
-                    .pq_signature_hash(0)
-                    .map_err(|_| Invalid("Missing PQ input"))?;
-                let request = PqSignRequest {
-                    origin: record.origin,
-                    message: digest.as_ref().to_vec(),
-                    ctx: SIGNING_CONTEXT.to_vec(),
-                };
-                let signature = signer
-                    .sign(&[request])
-                    .map_err(|_| Invalid("Cannot sign withdrawal coin"))?
-                    .pop()
-                    .ok_or(Invalid("Missing signature"))?;
-                Ok(vec![single_key_script_sig(&signature.0, &body.0)])
-            },
+            |payment, effects| pq_shielded::sign_coins(payment, effects, |_| None, &mut signer),
         )?)
     }
 }
