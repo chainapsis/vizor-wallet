@@ -4405,7 +4405,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
           : null,
       claimLabel: _operationInProgress
           ? context.l10n.paymentLinkClaiming
-          : session?.paysLess ?? false
+          : session?.paysOtherAmount ?? false
           ? context.l10n.paymentLinkClaimAfterFee(
               formatZecAmount(session!.claimableZatoshi),
             )

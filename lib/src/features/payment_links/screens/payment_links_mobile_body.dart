@@ -554,7 +554,7 @@ class PaymentLinksMobileBody extends StatelessWidget {
           ? context.l10n.paymentLinkClaiming
           : receivedClaimSession == null
           ? context.l10n.commonTryAgain
-          : session!.paysLess
+          : session!.paysOtherAmount
           ? context.l10n.paymentLinkClaimAfterFee(
               formatZecAmount(session.claimableZatoshi),
             )

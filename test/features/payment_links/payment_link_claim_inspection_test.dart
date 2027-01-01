@@ -390,7 +390,7 @@ void main() {
 
         final session = await service.prepareClaim(_link());
         expect(session.canClaim, isTrue);
-        expect(session.paysLess, isTrue);
+        expect(session.paysOtherAmount, isTrue);
         expect(session.claimableZatoshi, BigInt.from(80000));
 
         await expectLater(

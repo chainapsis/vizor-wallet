@@ -523,8 +523,10 @@ class PaymentLinkClaimSession {
   bool get canClaim =>
       claimableZatoshi > BigInt.zero && !waitingForFundingConfirmations;
 
-  /// Whether the fee leaves less than the card's amount.
-  bool get paysLess => canClaim && claimableZatoshi < link.amountZatoshi;
+  /// Whether the fee leaves another amount than the card's, which the user has
+  /// to see first.
+  bool get paysOtherAmount =>
+      canClaim && claimableZatoshi != link.amountZatoshi;
 }
 
 @visibleForTesting
