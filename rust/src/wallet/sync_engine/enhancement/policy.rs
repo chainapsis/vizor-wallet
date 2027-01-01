@@ -25,14 +25,14 @@ pub(crate) fn set_preference_confirmed(confirmed: bool) {
 /// The transparent ledger mode for the private queries `preference` on
 /// `network`.
 ///
-/// `PrivateRequired` only on mainnet with private queries on; otherwise
+/// `PrivateRequired` only with private queries on, on a network that has them; otherwise
 /// `Public`. It never weakens a wallet: reads honor a stricter durable policy,
 /// and only an explicit toggle-off lowers one.
 pub(crate) fn transparent_mode_for_preference(
     network: WalletNetwork,
     preference: bool,
 ) -> TransparentLedgerMode {
-    if network == WalletNetwork::Main && preference {
+    if network.has_private_lookups() && preference {
         TransparentLedgerMode::PrivateRequired
     } else {
         TransparentLedgerMode::Public
@@ -169,7 +169,7 @@ impl EnhancementPolicy {
     /// Captures the private queries preference for the supported network.
     pub(crate) fn for_preference(network: WalletNetwork, preference: bool) -> Self {
         Self {
-            private: network == WalletNetwork::Main && preference,
+            private: network.has_private_lookups() && preference,
             transparent: transparent_mode_for_preference(network, preference),
         }
     }
@@ -335,6 +335,16 @@ mod tests {
                 assert_eq!(policy.is_private(), enabled);
             }
         }
+    }
+
+    /// A build that follows the NU9 devnet asks every private service, as mainnet does.
+    #[test]
+    fn nu9_devnet_selects_every_private_service() {
+        crate::wallet::network::configure_testnet_nu9_activation_height(4_795_153).unwrap();
+        assert_eq!(
+            EnhancementPolicy::for_preference(WalletNetwork::Test, true),
+            EnhancementPolicy::for_preference(WalletNetwork::Main, true)
+        );
     }
 
     #[test]

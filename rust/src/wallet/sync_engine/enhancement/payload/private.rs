@@ -192,7 +192,7 @@ impl RoutedPayloadEnhancement {
         Self {
             network,
             db_path: db_path.into(),
-            endpoint: (enabled && network == WalletNetwork::Main).then(enhance_endpoint),
+            endpoint: (enabled && network.has_private_lookups()).then(enhance_endpoint),
             pending_routing: None,
             accepted_routing: None,
             private_failed_for_sync: false,
