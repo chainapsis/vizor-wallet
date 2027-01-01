@@ -499,7 +499,10 @@ impl CapturingLwd {
                                         }
                                         "GetBlockRangeNullifiers" => block_range(
                                             &blocks.iter().map(nullifiers).collect::<Vec<_>>(),
-                                            BlockRange::decode(body).unwrap(),
+                                            BlockRange {
+                                                pool_types: vec![],
+                                                ..BlockRange::decode(body).unwrap()
+                                            },
                                         ),
                                         "GetBlock" => {
                                             let height = BlockId::decode(body).unwrap().height;

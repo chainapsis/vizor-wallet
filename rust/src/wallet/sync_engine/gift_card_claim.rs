@@ -567,7 +567,8 @@ async fn run_inner(
                 &mut probe,
                 state.funding_height,
                 state.funding_height,
-                network.is_nu_active(NetworkUpgrade::Nu9, state.funding_height.into()),
+                // It also has to serve the blocks after the funding.
+                network.is_nu_active(NetworkUpgrade::Nu9, tip.into()),
             )
             .await
             .map_err(|e| e.to_string())?;
