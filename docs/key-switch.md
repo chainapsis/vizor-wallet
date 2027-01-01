@@ -167,8 +167,9 @@ Either way, three things differ from an ordinary payment:
 - **The link's keys can't read who was paid.** The library's
   `unreadable_by_sender` leaves out the copy that a sender normally keeps.
   Everyone with the link has those keys.
-- **It leaves nothing on the card.** Only if someone added funds to it does a
-  rest stay, which moves to the new keys of the link's own wallet.
+- **It leaves nothing on the card.** Only if someone added more than another fee
+  to it does a rest stay, which moves to the new keys of the link's own wallet.
+  The sender's wallet looks for it there too, whichever keys the card has.
 
 A new card sets aside the fee to redeem it, 64,000 zatoshi. Each proof of the
 funding puts its own note on the card, and one proof spends up to five notes. A

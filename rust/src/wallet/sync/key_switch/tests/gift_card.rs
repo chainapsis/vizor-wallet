@@ -467,6 +467,12 @@ fn wallets_from_older_versions_find_a_new_card() {
                 .unwrap()
         };
         let observer = follow(&old);
+        let forget_new_keys = |path: &str| {
+            let db = rusqlite::Connection::open(path).unwrap();
+            db.execute("DELETE FROM switched_ironwood_keys WHERE account_id=(SELECT MAX(id) FROM accounts)", [])
+                .unwrap();
+        };
+        forget_new_keys(&path);
         f.scan();
         make(&mut f, &new, 500_000, 64_000).await;
         let txid = f.sent().txid().to_string();
@@ -476,8 +482,9 @@ fn wallets_from_older_versions_find_a_new_card() {
             seen.unwrap().status
         };
         assert_eq!(status(), "unknown");
-        for _ in 0..2 {
-            assert_eq!(follow(&new), observer);
+        // Also if the card has an old address, since a claim leaves its rest at the new one.
+        for address in [&old, &new] {
+            assert_eq!(follow(address), observer);
         }
         f.scanned = before;
         f.scan();
@@ -485,9 +492,7 @@ fn wallets_from_older_versions_find_a_new_card() {
 
         let card = Claimer::open(11, birthday);
         assert!(!card_wallet_needs_reimport(&card.path, NETWORK, &card.account).unwrap());
-        let db = rusqlite::Connection::open(&card.path).unwrap();
-        db.execute("DELETE FROM switched_ironwood_keys", [])
-            .unwrap();
+        forget_new_keys(&card.path);
         assert!(card_wallet_needs_reimport(&card.path, NETWORK, &card.account).unwrap());
     });
 }

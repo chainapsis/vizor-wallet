@@ -629,9 +629,10 @@ pub(crate) fn register_gift_card_observer(
     let seed = mnemonic_bytes_to_seed(mnemonic)?;
     let ufvk = software_account_ufvk(network, &seed, 0)?;
     validate_gift_address(network, &seed, expected_address)?;
-    let is_new = addresses::validate_gift_address(&ufvk, network, expected_address).is_err();
-    let new_key = is_new
-        .then(|| new_viewing_key(network, &seed))
+    // A claim from NU9 on leaves a rest at the new keys, whichever keys the card was made with.
+    let new_key = network
+        .activation_height(NetworkUpgrade::Nu9)
+        .map(|_| new_viewing_key(network, &seed))
         .transpose()?;
     drop(seed);
     ensure_db_migrated_once(db_path, network)?;
