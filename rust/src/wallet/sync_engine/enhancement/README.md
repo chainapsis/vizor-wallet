@@ -923,7 +923,8 @@ trusted, since every commit comes from the configured origin.
   candidate through the library's `discover_active_addresses`, keeping any
   account the public probes already found. It first waits up to two minutes for
   the public shard map to reach the chain tip, which it reads from lightwalletd.
-  Discovery pins that map for the pass. It compares the terminal hash with
+  Discovery pins that map and its newest filter for the pass, so a block
+  published meanwhile does not fail it. It compares the terminal hash with
   the tip hash before returning any accounts. If the map ends above the tip
   or the tip omits its hash, the wallet requests the terminal compact block
   by its public height. A mismatch or an unavailable block requires a retry.

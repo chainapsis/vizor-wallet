@@ -883,9 +883,8 @@ async fn an_activated_wallet_discloses_nothing_through_any_lane_including_the_pi
             .map(|request| request.path.as_str())
             .collect::<Vec<_>>(),
         [
-            // Discovery reuses the map that reached the chain tip.
+            // The newest filter is read with the map, and this service refuses it.
             MAP,
-            INIT,
             "/transparent/v1/filters/shards/0/filter"
         ],
         "only the service's routes, and no candidate in any of them"
@@ -1271,7 +1270,8 @@ async fn private_queries_discloses_nothing_before_it_raises_the_wallet() {
 /// rule stopping before 16; lightwalletd is asked only for the chain tip, and
 /// no candidate reaches the service in any request. The service trails the tip
 /// by one block, which holds account 7's only receipt: discovery waits for it,
-/// and fails without a private query when it never arrives.
+/// and fails without a private query when it never arrives. A block published
+/// while discovery reads does not fail it.
 ///
 /// Runs alone in a fresh process: discovery's routed request is then the
 /// process's first TLS use, as on an app launch that imports before any sync,
@@ -1315,6 +1315,10 @@ fn import_discovery_finds_used_accounts_through_the_transparent_pir_service() {
         tip,
     );
     tail.push((script(first(7)), receive(tip, 7)));
+    let later = ShardService::publish(&[
+        ShardSpec::first(start, 3_420_499, true, sealed.clone()),
+        ShardSpec::first(3_420_500, tip + 1, false, tail.clone()),
+    ]);
     let service = ShardService::publish(&[
         ShardSpec::first(start, 3_420_499, true, sealed),
         ShardSpec::first(3_420_500, tip, false, tail),
@@ -1363,6 +1367,17 @@ fn import_discovery_finds_used_accounts_through_the_transparent_pir_service() {
         "an orphan at the same height would omit account 7"
     );
     drop(fork_seam);
+
+    let block_seam = test_transport::set(&path, service.observer_superseded(&later));
+    assert_eq!(
+        discover()
+            .expect("a block that arrives during the pass does not fail it")
+            .iter()
+            .map(|account| account.zip32_account_index)
+            .collect::<Vec<_>>(),
+        [1, 7]
+    );
+    drop(block_seam);
     let seam = test_transport::set(&path, trailing.observer_then(&service));
     let discovered = discover().expect("a complete private discovery");
 

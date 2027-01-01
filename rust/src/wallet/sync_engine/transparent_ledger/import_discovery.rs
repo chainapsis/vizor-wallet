@@ -35,7 +35,7 @@ use zakura_pir_client::transparent::{
     discover_active_addresses, Discovery, DiscoveryLimits, FilterSource, Outcome, RecoveryError,
     TransparentPirHttp,
 };
-use zakura_pir_protocol::transparent::filter::BlockHash;
+use zakura_pir_protocol::transparent::filter::{filter_hash, BlockHash};
 use zcash_client_backend::proto::service::BlockId;
 
 use super::pir::{
@@ -189,11 +189,13 @@ impl PrivateAccountDiscovery {
                     #[cfg(test)]
                     let exchange = transport.attach(exchange);
                     let mut http = TransparentPirHttp::new(exchange, MAX_RESPONSE_BYTES);
-                    let (map, anchor) = wait_for_publication(&mut http.split().0, tip, &exit)?;
+                    let (map, newest, anchor) =
+                        wait_for_publication(&mut http.split().0, tip, &exit)?;
                     let result = {
                         let (filters, mut shards) = http.split();
                         let mut filters = PinnedFilters {
                             map: Some(map),
+                            newest: Some(newest),
                             filters,
                         };
                         // The caller chose the candidates; the script limit is
@@ -253,6 +255,10 @@ type FilterError = Box<dyn std::error::Error + Send + Sync>;
 /// A revision conflict requires a fresh discovery with its own anchor.
 struct PinnedFilters<F> {
     map: Option<MapBytes>,
+    /// The newest shard's filter, read with the map. Its URL names only the
+    /// shard, so after the next block it serves a filter `map` does not name.
+    /// Discovery reads it last, and would fail if a block arrived first.
+    newest: Option<(u64, MapBytes)>,
     filters: F,
 }
 
@@ -268,17 +274,21 @@ impl<F: FilterSource> FilterSource for PinnedFilters<F> {
     }
 
     fn filter(&mut self, shard_id: u64) -> Result<MapBytes, FilterError> {
-        self.filters.filter(shard_id)
+        match self.newest.take_if(|(newest, _)| *newest == shard_id) {
+            Some((_, filter)) => Ok(filter),
+            None => self.filters.filter(shard_id),
+        }
     }
 }
 
-/// Wait for a publication that covers the fixed tip. The library validates
-/// the pinned bytes against init before issuing private queries.
+/// Wait for a publication that covers the fixed tip, and read its map, newest
+/// filter and terminal block. The library validates the pinned map against
+/// init before issuing private queries.
 fn wait_for_publication(
     filters: &mut impl FilterSource,
     tip: u64,
     exit: &impl Fn() -> bool,
-) -> Result<(MapBytes, BlockId), &'static str> {
+) -> Result<(MapBytes, (u64, MapBytes), BlockId), &'static str> {
     let deadline = Instant::now() + Duration::from_secs(120);
     for poll in 0..MAP_POLLS {
         if poll > 0 {
@@ -294,8 +304,12 @@ fn wait_for_publication(
             let last = data["shards"].as_array()?.last()?;
             let height = last["end_height"].as_u64()?;
             let hash = BlockHash::from_display_hex(last["terminal_block_hash"].as_str()?).ok()?;
+            let newest = last["shard_id"].as_u64()?;
+            let newest_hash = last["filter_hash"].as_str()?.to_owned();
             Some((
                 map,
+                newest,
+                newest_hash,
                 BlockId {
                     height,
                     hash: hash.0.to_vec(),
@@ -303,8 +317,15 @@ fn wait_for_publication(
             ))
         });
         match publication {
-            Some((map, anchor)) if anchor.height >= tip && Instant::now() < deadline => {
-                return Ok((map, anchor))
+            Some((map, newest, newest_hash, anchor))
+                if anchor.height >= tip && Instant::now() < deadline =>
+            {
+                let filter = filters.filter(newest).map_err(|_| "no usable filter")?;
+                // A mismatch means a block replaced the filter after the map
+                // was read: read both again.
+                if filter_hash(&filter.0).to_display_hex() == newest_hash {
+                    return Ok((map, (newest, filter), anchor));
+                }
             }
             None if poll == 0 => return Err("no usable shard map"),
             _ => {}
@@ -431,24 +452,29 @@ mod tests {
     }
 
     /// Answers each map read with the next scripted end height; `None` is a
-    /// failed read.
+    /// failed read. The newest filter is the one named at every height but
+    /// [`REPLACED`], where a block replaced it after the map was read.
     struct Maps(std::vec::IntoIter<Option<u64>>);
+    const REPLACED: u64 = 21;
 
     impl FilterSource for Maps {
         fn shard_map(
             &mut self,
         ) -> Result<(Vec<u8>, u64), Box<dyn std::error::Error + Send + Sync>> {
             let end = self.0.next().flatten().ok_or("unavailable")?;
+            let named: &[u8] = if end == REPLACED { b"old" } else { b"new" };
+            let filter = filter_hash(named).to_display_hex();
             Ok((
-                format!(r#"{{"shards":[{{"end_height":1}},{{"end_height":{end},"terminal_block_hash":"{end:064x}"}}]}}"#).into_bytes(),
+                format!(r#"{{"shards":[{{"end_height":1}},{{"shard_id":1,"end_height":{end},"terminal_block_hash":"{end:064x}","filter_hash":"{filter}"}}]}}"#).into_bytes(),
                 0,
             ))
         }
         fn filter(
             &mut self,
-            _: u64,
+            shard_id: u64,
         ) -> Result<(Vec<u8>, u64), Box<dyn std::error::Error + Send + Sync>> {
-            unreachable!("the wait reads only the map")
+            assert_eq!(shard_id, 1, "the wait reads only the newest filter");
+            Ok((b"new".to_vec(), 0))
         }
     }
 
@@ -459,9 +485,11 @@ mod tests {
             let result = wait_for_publication(&mut maps, 20, &|| false);
             (result.is_ok(), maps.0.len())
         };
-        assert_eq!(wait(vec![Some(20), Some(21)]), (true, 1));
+        assert_eq!(wait(vec![Some(20), Some(22)]), (true, 1));
         // One failed read between good ones does not end the wait.
-        assert_eq!(wait(vec![Some(19), None, Some(21)]), (true, 0));
+        assert_eq!(wait(vec![Some(19), None, Some(22)]), (true, 0));
+        // A map whose newest filter was already replaced is read again.
+        assert_eq!(wait(vec![Some(REPLACED), Some(22)]), (true, 0));
         // A service that is down fails without two minutes of polling.
         assert_eq!(wait(vec![None, Some(20)]), (false, 1));
         assert_eq!(wait(vec![Some(19); MAP_POLLS + 1]), (false, 1));
