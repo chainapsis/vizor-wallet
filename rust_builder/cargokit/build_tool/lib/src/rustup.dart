@@ -15,13 +15,17 @@ class _Toolchain {
   );
 
   final String name;
-  final List<String> targets;
+  List<String>? targets;
 }
 
 class Rustup {
   List<String>? installedTargets(String toolchain) {
-    final targets = _installedTargets(toolchain);
-    return targets != null ? List.unmodifiable(targets) : null;
+    final entry = _findToolchain(toolchain);
+    if (entry == null) {
+      return null;
+    }
+    final targets = entry.targets ??= _getInstalledTargets(entry.name);
+    return List.unmodifiable(targets);
   }
 
   void installToolchain(String toolchain) {
@@ -43,17 +47,20 @@ class Rustup {
       toolchain,
       target,
     ]);
-    _installedTargets(toolchain)?.add(target);
+    final entry = _findToolchain(toolchain);
+    if (entry != null) {
+      (entry.targets ??= _getInstalledTargets(entry.name)).add(target);
+    }
   }
 
   final List<_Toolchain> _installedToolchains;
 
   Rustup() : _installedToolchains = _getInstalledToolchains();
 
-  List<String>? _installedTargets(String toolchain) => _installedToolchains
-      .firstWhereOrNull(
-          (e) => e.name == toolchain || e.name.startsWith('$toolchain-'))
-      ?.targets;
+  _Toolchain? _findToolchain(String toolchain) =>
+      _installedToolchains.firstWhereOrNull(
+        (e) => e.name == toolchain || e.name.startsWith('$toolchain-'),
+      );
 
   static List<_Toolchain> _getInstalledToolchains() {
     String extractToolchainName(String line) {
@@ -74,14 +81,9 @@ class Rustup {
         .map(extractToolchainName)
         .toList(growable: true);
 
-    return lines
-        .map(
-          (name) => _Toolchain(
-            name,
-            _getInstalledTargets(name),
-          ),
-        )
-        .toList(growable: true);
+    // Defer `rustup target list` per toolchain until requested so machines with
+    // many installed toolchains do not spawn N subprocesses on every build.
+    return lines.map((name) => _Toolchain(name, null)).toList(growable: true);
   }
 
   static List<String> _getInstalledTargets(String toolchain) {

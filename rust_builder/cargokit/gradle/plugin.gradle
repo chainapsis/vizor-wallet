@@ -134,11 +134,13 @@ class CargoKitPlugin implements Plugin<Project> {
 
             def platforms = com.flutter.gradle.FlutterPluginUtils.getTargetPlatforms(project).collect()
 
-            // Same thing addFlutterDependencies does in flutter.gradle
-            if (buildType == "debug") {
-                platforms.add("android-x86")
+            // Respect explicit `-Ptarget-platform` (e.g. `flutter run` targeting
+            // a single ARM64 phone or Apple Silicon emulator) instead of compiling
+            // extra x86/x64 Rust targets on every debug build.
+            if (buildType == "debug" && !project.hasProperty("target-platform")) {
                 platforms.add("android-x64")
             }
+            platforms = platforms.unique()
 
             // The task name depends on plugin properties, which are not available
             // at this point
@@ -167,8 +169,6 @@ class CargoKitPlugin implements Plugin<Project> {
                 def onTask = { newTask ->
                     if (newTask.name == "merge${buildType.capitalize()}NativeLibs") {
                         newTask.dependsOn task
-                        // Fix gradle 7.4.2 not picking up JNI library changes
-                        newTask.outputs.upToDateWhen { false }
                     }
                 }
                 project.tasks.each onTask
