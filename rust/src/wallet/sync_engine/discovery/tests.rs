@@ -341,7 +341,7 @@ async fn without_accounts_that_can_have_such_payments_no_difference_stays() {
     let conn = open_conn(&wallet.path).unwrap();
     conn.execute("DELETE FROM switched_ironwood_keys", [])
         .unwrap();
-    report_comparison(State::Differs(TIP.into(), 2));
+    report_comparison(State::Differs(2));
     let mut client = Server::client(Some(TIP));
     let result = compare_with(&mut client, &wallet.db, NETWORK, &wallet.path, &mut None).await;
     report_comparison(result.unwrap());
@@ -387,7 +387,7 @@ fn a_new_wallet_has_a_balance_after_its_first_sync() {
 #[test]
 fn a_failed_comparison_does_not_hide_a_known_difference() {
     let _turn = shared();
-    let difference = State::Differs(TIP.into(), 2);
+    let difference = State::Differs(2);
     report_comparison(difference);
     for inconclusive in [State::Failed, State::Pending] {
         report_comparison(inconclusive);

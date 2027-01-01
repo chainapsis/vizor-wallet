@@ -30,7 +30,7 @@ use zcash_client_backend::{
         DiscoveryStore, WalletRead, RESTORE_SCAN_MARGIN,
     },
     pq_shielded::hybrid_ironwood::{
-        self, DiscoveryAnswer, DiscoverySession, SupplementalPayloadError, TagDiscovery,
+        self, DiscoveryAnswer, DiscoverySession, SupplementalPayloadError,
     },
 };
 use zcash_client_sqlite::{error::SqliteClientError, AccountUuid};
@@ -102,8 +102,8 @@ pub(crate) enum State {
     SearchedTo(BlockHeight),
     /// The server gave no usable answer.
     Failed,
-    /// The server and the full scan disagree about this many payments up to this block.
-    Differs(BlockHeight, u32),
+    /// The server and the full scan disagree about this many payments.
+    Differs(u32),
 }
 
 static STATE: SyncMutex<State> = SyncMutex::new(State::Pending);
@@ -431,9 +431,8 @@ where
     ) else {
         return Ok(State::Pending);
     };
-    let issued = db.hybrid_address_counts().map_err(text)?;
     let keys = db.get_switched_ironwood_keys().map_err(text)?;
-    let ids: BTreeSet<_> = keys.iter().map(|(account, _)| *account).collect();
+    let ids: BTreeSet<_> = keys.into_keys().collect();
     if ids.is_empty() {
         // Nothing is left that an earlier difference could be about.
         report(State::Pending);
@@ -446,15 +445,10 @@ where
         .filter(|compared| compared.accounts == ids)
         .map_or(start, |compared| compared.next.min(tip - RECENT).max(start));
 
-    let accounts = keys.into_iter().map(|(account, key)| {
-        let issued = issued.get(&account).copied().unwrap_or_default();
-        (account, key, issued)
-    });
-    let mut tags: TagDiscovery<AccountUuid> =
-        TagDiscovery::new(hybrid_ironwood::Network::TESTNET, accounts);
-    for (height, tx) in db.discovered_transactions(first).map_err(text)? {
-        tags.read_known(height, &tx);
-    }
+    let network = hybrid_ironwood::Network::TESTNET;
+    let mut tags = DiscoverySession::from_block(db, network, first)
+        .map_err(text)?
+        .tags;
     let found = client.find(&mut tags, first).await;
     let found = found.map_err(|e| e.to_string())?;
     let (last, hash) = found.last;
@@ -507,7 +501,7 @@ where
             "sync: to block {last}, the lookup server lacks {missing} payment(s) that the scan \
              found, and has {unknown} that the scan did not find"
         );
-        return Ok(State::Differs(last, unknown + missing));
+        return Ok(State::Differs(unknown + missing));
     }
     *compared = Some(Compared {
         accounts: ids,

@@ -5035,7 +5035,7 @@ pub fn pq_discovery_status() -> ApiPqDiscoveryStatus {
         State::Pending => (None, false, 0),
         State::SearchedTo(height) => (Some(height.into()), false, 0),
         State::Failed => (None, true, 0),
-        State::Differs(height, count) => (Some(height.into()), false, count),
+        State::Differs(count) => (None, false, count),
     };
     ApiPqDiscoveryStatus {
         searched_to,
