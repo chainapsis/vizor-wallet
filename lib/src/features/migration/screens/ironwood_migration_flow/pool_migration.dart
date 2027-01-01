@@ -14,22 +14,20 @@ class PoolMigrationIntroScreen extends ConsumerWidget {
     final amount = plan == null
         ? ''
         : poolMigrationAmountText(ref, plan.inputZatoshi);
-    final text = crossing.introduction(l10n, amount);
+    final funds = watchPoolCrossingFunds(ref, crossing);
+    final text = plan == null
+        ? null
+        : watchPoolCrossingIntroduction(ref, l10n, plan);
     return _IronwoodMigrationFrame(
-      toolbar: AppPaneToolbar(
-        leading: AppBackLink(
-          label: l10n.navHome,
-          onTap: () => context.go('/home'),
-        ),
-      ),
+      toolbar: const AppPaneToolbar(leading: AppRouteBackLink()),
       disableSidebarActions: false,
       child: SizedBox(
         width: 420,
         height: 656,
-        child: plan == null
+        child: text == null
             ? Center(
                 child: Text(
-                  l10n.poolMigrationNothing(crossing.from),
+                  l10n.poolMigrationNothing(funds.from(l10n)),
                   textAlign: TextAlign.center,
                   style: AppTypography.bodyMedium.copyWith(
                     color: colors.text.primary,
@@ -86,7 +84,7 @@ class PoolMigrationIntroScreen extends ConsumerWidget {
                     width: 230,
                     child: AppButton(
                       key: const ValueKey('pool_migration_continue'),
-                      onPressed: () => context.go(crossing.reviewRoute),
+                      onPressed: () => context.push(crossing.reviewRoute),
                       height: 44,
                       minWidth: 230,
                       expand: true,
@@ -162,7 +160,7 @@ class _PoolMigrationReviewScreenState
 
   @override
   void runEnded() {
-    if (phase == PoolMigrationPhase.sent) context.go('/home');
+    if (phase == PoolMigrationPhase.sent) closePoolMigration(context);
   }
 
   @override
@@ -180,6 +178,10 @@ class _PoolMigrationReviewScreenState
     void leave() {
       if (review.immediateOnly && !stuck) {
         OrchardSettingsEntry.back(context);
+        return;
+      }
+      if (!stuck && context.canPop()) {
+        context.pop();
         return;
       }
       context.go(

@@ -7,6 +7,38 @@ new key can spend.
 
 This is a draft. NU9 runs on test networks only, and its formats still change.
 
+## What the user sees
+
+1. **Home** shows a banner for each pool that still has funds under the old
+   keys, after the one for Sapling: "Migrate 3 ZEC from Orchard" and "Upgrade
+   3 ZEC in Ironwood". Each moves its own pool only. The balance is one number
+   over old and new keys. If a pool's notes need several switches, its banner
+   counts them instead: "Ironwood: upgrade 1 of 3", then "Ironwood: 1 of 3
+   upgraded". See [One switch at a time](#one-switch-at-a-time).
+2. **A switch** has the screens of the other one-step moves: an
+   introduction, a review with the fee, one button, and a page that says it was
+   sent.
+3. **Activity** shows one row for it, and the balance drops by the fee.
+4. **Receive** shows a new address after the first switch, or once nothing is
+   left at the old ones. The old address keeps working.
+5. **A late payment to an old address** raises the balance and brings the
+   banner back.
+
+## One switch at a time
+
+A switch moves at most ten notes, so an account with 25 needs three. The user
+starts each one, and can stop after any of them. The others wait at the old
+keys until the user continues.
+
+Vizor offers the next one once the last is mined, about a minute later. Two
+switches made within seconds could have the same expiry height and refer to the
+same recent block, which would suggest that they belong to one account. So both
+pools wait for a switch of either. Until then Home says "Confirming your
+upgrade".
+
+The count comes from the wallet's own transactions, so it survives a restore. A
+late payment to an old address raises the total.
+
 ## One account, two viewing keys
 
 The new keys belong to the account the user already has. Its new viewing key is
@@ -57,6 +89,7 @@ NU9 at all, so it refuses every transaction from then on.
 | Choosing notes, and building, proving and storing key switches | The wallet library's `pq_shielded` module |
 | Reserving, broadcasting and sending them again | `key_switch` in `rust/src/wallet/sync` |
 | Merkle paths in the rehashed note trees | The wallet library's `recovery` module, updated from the server |
+| Banner, screens and progress | `PoolCrossing.orchardToNewKeys` and `PoolCrossing.ironwoodToNewKeys` in `lib/src/features/migration`, with the words for each in `PoolCrossingFunds` |
 
 ## Testing
 

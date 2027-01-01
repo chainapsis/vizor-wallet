@@ -31,7 +31,8 @@ class _Recovery extends NoteRecovery {
 }
 
 void main() {
-  const orchard = PoolCrossing.orchardToIronwood;
+  const orchard = PoolCrossing.orchardToNewKeys;
+  const ironwood = PoolCrossing.ironwoodToNewKeys;
   const sapling = PoolCrossing.saplingToIronwood;
   late ProviderContainer container;
   late _Recovery jobs;
@@ -69,14 +70,13 @@ void main() {
     await container.pump();
     final review = jobs.prepare(orchard);
     expect(jobs.prepare(orchard), same(review));
-    await container.pump();
     jobs.downloads[orchard]!.add(500);
     await container.pump();
     expect(container.read(noteRecoveryProvider)[orchard], 500);
     await jobs.downloads[orchard]!.close();
     await review;
-    expect(jobs.starts, 2);
-    expect(container.read(noteRecoveryProvider), {sapling: 0});
+    expect(jobs.starts, 3);
+    expect(container.read(noteRecoveryProvider), {sapling: 0, ironwood: 0});
     await jobs.stop();
   });
 
@@ -87,7 +87,7 @@ void main() {
     jobs.afterScan();
     await jobs.downloads[sapling]!.close();
     await container.pump();
-    expect(jobs.starts, 2);
+    expect(jobs.starts, 4);
     await jobs.downloads[sapling]!.close();
     await review;
     await jobs.stop();
@@ -98,14 +98,14 @@ void main() {
     () async {
       jobs.afterScan();
       await container.pump();
-      jobs.downloads[sapling]!.addError(StateError('offline'));
+      jobs.downloads[orchard]!.addError(StateError('offline'));
       await container.pump();
       final retry = expectLater(
-        jobs.prepare(sapling),
+        jobs.prepare(orchard),
         throwsA(isA<NoteRecoveryUnavailable>()),
       );
       await container.pump();
-      expect(jobs.starts, 2);
+      expect(jobs.starts, 4);
       await jobs.stop();
       await retry;
       expect(container.read(noteRecoveryProvider), isEmpty);

@@ -50,6 +50,8 @@ Future<void> expectMovedEverything(
     PoolCrossing.orchardToIronwood =>
       balance.orchard + balance.orchardPending + balance.orchardLocked,
     PoolCrossing.saplingToIronwood => balance.sapling + balance.saplingPending,
+    PoolCrossing.orchardToNewKeys ||
+    PoolCrossing.ironwoodToNewKeys => fail('This chain stops before NU9'),
   }, BigInt.zero);
   final moves = (await rust_sync.getTransactionHistory(
     dbPath: dbPath,

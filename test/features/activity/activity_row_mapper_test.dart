@@ -689,11 +689,12 @@ void main() {
     },
   );
 
-  for (final (source, subtitle) in [
-    ('orchard', 'Orchard → Ironwood'),
-    ('sapling', 'Sapling → Ironwood'),
+  for (final (source, title, subtitle) in [
+    ('orchard', 'Migrated to Ironwood', 'Orchard → Ironwood'),
+    ('sapling', 'Migrated to Ironwood', 'Sapling → Ironwood'),
+    ('old_keys', 'Migrated to new keys', 'Old keys → New keys'),
   ]) {
-    testWidgets('confirmed $source migration renders as an Ironwood row', (
+    testWidgets('a confirmed $source migration names where funds went', (
       tester,
     ) async {
       final row = await mapRow(
@@ -705,7 +706,7 @@ void main() {
         ),
       );
 
-      expect(row.title, 'Migrated to Ironwood');
+      expect(row.title, title);
       expect(row.subtitle, subtitle);
       expect(row.leadingIconName, AppIcons.migrationFast);
       expect(row.amountText, '120 ZEC');

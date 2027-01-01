@@ -37,7 +37,9 @@ class MobilePoolMigrationIntroScreen extends ConsumerWidget {
                   ),
                   child: plan == null
                       ? Text(
-                          l10n.poolMigrationNothing(crossing.from),
+                          l10n.poolMigrationNothing(
+                            watchPoolCrossingFunds(ref, crossing).from(l10n),
+                          ),
                           textAlign: TextAlign.center,
                           style: AppTypography.bodyMedium.copyWith(
                             color: colors.text.primary,
@@ -79,7 +81,7 @@ class MobilePoolMigrationIntroScreen extends ConsumerWidget {
   ) {
     final colors = context.colors;
     final amount = poolMigrationAmountText(ref, plan.inputZatoshi);
-    final text = crossing.introduction(context.l10n, amount);
+    final text = watchPoolCrossingIntroduction(ref, context.l10n, plan);
     return Column(
       children: [
         PoolMigrationScene(crossing: crossing, amount: amount),
@@ -170,12 +172,14 @@ class _MobilePoolMigrationReviewScreenState
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final review = watchReview(l10n);
-    void goHome() => context.go('/home');
+    void close() => closePoolMigration(context);
     final sent = phase == PoolMigrationPhase.sent;
     final leave = moving
         ? null
-        : sent || stuck
-        ? goHome
+        : sent
+        ? close
+        : stuck
+        ? () => context.go('/home')
         : review.immediateOnly
         ? () => OrchardSettingsEntry.back(context)
         : () => _backToStep(
@@ -193,7 +197,7 @@ class _MobilePoolMigrationReviewScreenState
                 key: const ValueKey('pool_migration_submitted'),
                 crossing: crossing,
                 amount: review.amount,
-                onDone: goHome,
+                onDone: close,
               )
             : _reviewPage(l10n, review, leave),
       ),
@@ -285,7 +289,7 @@ class _MigrationSentBadgeState extends State<_MigrationSentBadge> {
 
 /// The move is out. A crossing with a scene ends in its picture, another on
 /// the page a payment ends on.
-class _MobilePoolMigrationSentPage extends StatelessWidget {
+class _MobilePoolMigrationSentPage extends ConsumerWidget {
   const _MobilePoolMigrationSentPage({
     required this.crossing,
     required this.amount,
@@ -298,7 +302,7 @@ class _MobilePoolMigrationSentPage extends StatelessWidget {
   final VoidCallback onDone;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final colors = context.colors;
     final scene = crossing.scene;
@@ -344,7 +348,10 @@ class _MobilePoolMigrationSentPage extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSpacing.s),
                   Text(
-                    l10n.migrationMobileFastSubmittedBody(amount),
+                    watchPoolCrossingFunds(
+                      ref,
+                      crossing,
+                    ).submitted(l10n, amount),
                     textAlign: TextAlign.center,
                     style: AppTypography.bodyMedium.copyWith(
                       color: colors.text.primary,

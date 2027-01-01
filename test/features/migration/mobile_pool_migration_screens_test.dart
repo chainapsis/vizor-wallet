@@ -10,6 +10,7 @@ import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_transaction_progress_screen.dart';
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
+import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_screen.dart'
     show MobileSaplingParamsSheet;
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
@@ -106,6 +107,60 @@ void main() {
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     expect(harness.location, '/home');
+  });
+
+  testWidgets('moves one group of old notes and leaves the rest', (
+    tester,
+  ) async {
+    const keys = PoolCrossing.ironwoodToNewKeys;
+    rust.harness = harness = PoolMigrationHarness(
+      crossing: keys,
+      intro: const MobilePoolMigrationIntroScreen(crossing: keys),
+      review: (broadcast) =>
+          MobilePoolMigrationReviewScreen(crossing: keys, broadcast: broadcast),
+    );
+    final all = poolMigrationTestPlan([200004000, 50004000]).batches;
+    harness
+      ..plan = PoolMigrationPlan.nextKeySwitch(
+        crossing: keys,
+        accountUuid: 'account',
+        all: all,
+        done: 1,
+        confirming: false,
+      )
+      ..outcomes = [PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded)];
+    await pump(tester);
+    await tester.tap(find.text('Ironwood: 1 of 3 upgraded'));
+    await tester.pumpAndSettle();
+    expect(find.text('Upgrade 2 of 3 moves 2.00004 ZEC now.'), findsOneWidget);
+    expect(find.textContaining('Your 2.50008 ZEC in Ironwood'), findsOneWidget);
+
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('2.00 ZEC'), findsOneWidget);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(harness.proposed, [all.first]);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(harness.location, '/home');
+  });
+
+  testWidgets('returns to the payment that waited for the move', (
+    tester,
+  ) async {
+    harness.outcomes = [
+      PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+    ];
+    await pump(tester);
+    await harness.openFromPayment(tester);
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('payment'), findsOneWidget);
   });
 
   testWidgets('Back steps through the pages', (tester) async {
