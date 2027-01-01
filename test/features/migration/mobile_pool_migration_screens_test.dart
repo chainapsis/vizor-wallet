@@ -111,6 +111,26 @@ void main() {
     expect(harness.location, '/home');
   });
 
+  testWidgets('names the post-quantum vault from NU9 on', (tester) async {
+    harness
+      ..nu9 = true
+      ..outcomes = [PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded)];
+    await pump(tester, location: _crossing.introRoute);
+    expect(find.text('Post-quantum vault'), findsOneWidget);
+    expect(find.textContaining('visible to anyone'), findsOneWidget);
+    expect(find.textContaining('Private queries'), findsOneWidget);
+    expect(find.textContaining('Ironwood'), findsNothing);
+
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('3.00 ZEC is on its way to your post-quantum vault.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('moves one group of old notes and leaves the rest', (
     tester,
   ) async {

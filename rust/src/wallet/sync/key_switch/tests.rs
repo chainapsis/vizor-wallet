@@ -37,7 +37,10 @@ use crate::wallet::{
     },
     sync::{
         get_wallet_balance,
-        pool_migration::{one_step::get_pool_migration_plan, PoolCrossing},
+        pool_migration::{
+            one_step::{get_pool_migration_plan, propose_pool_migration_batch},
+            PoolCrossing,
+        },
         send::{execute_proposal_with_seed_loader, resubmit_pending_transactions},
         vault_send::tests::local_network,
         ExecuteProposalResult, WalletBalance,
@@ -678,6 +681,38 @@ fn an_expired_key_switch_can_be_made_again() {
         assert_eq!(plan(&f)[0].input_zatoshi, value);
         let progress = progress(&path, NETWORK, &f.account, pool).unwrap();
         assert_eq!(progress, Progress::default());
+    });
+}
+
+/// Sapling funds move to the account's own Quantum-Safe address.
+#[test]
+fn a_sapling_note_moves_to_the_quantum_safe_address() {
+    run(async {
+        let mut f = Fixture::new(Signer::Software, 0).await;
+        let (path, pool) = (f.path(), PoolCrossing::SaplingToIronwood);
+        let plan = |f: &Fixture| get_pool_migration_plan(&path, NETWORK, &f.account, pool).unwrap();
+        let batch = PoolMigrationBatch {
+            input_zatoshi: 700_000,
+            fee_zatoshi: 56_000,
+            note_count: 1,
+            public_zatoshi: 700_000,
+            needs_note_recovery: true,
+        };
+        assert_eq!(plan(&f), [batch]);
+        let propose = |fee| {
+            propose_pool_migration_batch(&path, NETWORK, &f.account, pool, FLOW, 700_000, fee)
+        };
+        assert_eq!(propose(55_000).err().as_deref(), Some(PLAN_CHANGED));
+        let proposal = propose(56_000).unwrap();
+        assert_eq!(plan(&f), []);
+
+        f.approve(proposal.proposal_id).await.unwrap();
+        let sent = f.sent();
+        let paid = sent.pq_parts().unwrap().outputs()[0].value();
+        assert_eq!(paid.into_u64(), 644_000);
+        f.mine(Some(&sent), 3);
+        f.scan();
+        assert_eq!(plan(&f), []);
     });
 }
 

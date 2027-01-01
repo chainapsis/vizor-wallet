@@ -86,6 +86,7 @@ it did before.
 | Orchard move | Up to 10 Orchard notes, all at old addresses |
 | Ironwood upgrade | Up to 10 Ironwood notes at old addresses |
 | Send | Notes at new addresses, at most 15, or up to 10 Ironwood notes at old addresses. Before NU9, only the latter |
+| Sapling move after NU9 | Sapling notes, see [Sapling migration](sapling-migration.md#after-nu9) |
 
 One transaction can't spend notes under both keys, so from NU9 on an account can
 send the larger of what its new keys and its ten largest old Ironwood notes
@@ -174,7 +175,8 @@ the spend without offering public recovery.
 
 An Orchard move only needs the Ironwood destination root. Vizor updates the
 Ironwood paths for it too, because the wallet library checks the root against
-the last update.
+the last update. A Sapling withdrawal needs neither, because it pays a
+transparent address.
 
 On Mainnet, Vizor uses the active **PIR endpoint** in Settings. It can check
 server availability even when **Private queries** is off. Public Testnet has

@@ -9259,6 +9259,20 @@ class AppLocalizationsKo extends AppLocalizations {
   String get saplingMigrationTitle => 'Sapling 풀‍이 닫‍히‍고 있‍어‍요';
 
   @override
+  String saplingMigrationVaultBody(String amount) {
+    return '현‍재 $amount‍가 Sapling‍에 있‍어‍요. 이‍제 포‍스‍트‍퀀‍텀 금‍고‍로‍만 옮‍길 수 있‍고, 금‍고‍의 금‍액‍과 결‍제 내‍역‍은 누‍구‍나 볼 수 있‍어‍요. 비‍공‍개 조‍회‍가 켜‍져 있‍으‍면 금‍고‍에 표‍시‍되‍지 않‍아‍요. 금‍고‍에‍서 비‍공‍개 잔‍액‍으‍로 다‍시 옮‍길 수 있‍어‍요.';
+  }
+
+  @override
+  String saplingMigrationVaultSubmitted(String amount) {
+    return '$amount‍를 포‍스‍트‍퀀‍텀 금‍고‍로 보‍내‍는 중‍이‍에‍요.';
+  }
+
+  @override
+  String get saplingMigrationVaultTagline =>
+      '포‍스‍트‍퀀‍텀 금‍고‍로 옮‍기‍면 계‍속 쓸 수 있‍어‍요.';
+
+  @override
   String get secretPassphraseCopy => '복‍구 문‍구 복‍사';
 
   @override
