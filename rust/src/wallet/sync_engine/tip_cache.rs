@@ -11,7 +11,9 @@ use zcash_client_backend::proto::service::{
 
 use crate::{network_privacy, wallet::network::WalletNetwork};
 
-use super::{get_latest_block, open_lwd_channel, SyncError};
+#[cfg(test)]
+use super::open_lwd_channel;
+use super::{get_latest_block, SyncError};
 
 const TRANSACTION_TIP_MAX_AGE: Duration = Duration::from_secs(15);
 
@@ -177,6 +179,7 @@ pub(crate) async fn get_latest_block_recorded(
 
 /// Returns a recent observation owned by the current route, or refreshes it
 /// from lightwalletd when no successful observation is available within 15s.
+#[cfg(test)]
 pub(crate) async fn latest_block_for_transaction(
     lightwalletd_url: &str,
     network: WalletNetwork,

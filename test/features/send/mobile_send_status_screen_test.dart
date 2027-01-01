@@ -18,6 +18,7 @@ import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_status
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart'
     show TransactionFeeState, TransactionInfo;
+import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/features/ledger/ledger_bonsai.dart';
 import 'package:zcash_wallet/src/rust/api/ledger.dart'
@@ -293,6 +294,47 @@ void main() {
       expect(tester.getRect(find.text('Done')).bottom, lessThanOrEqualTo(640));
     },
   );
+
+  testWidgets('Vault retry reuses the payment without a Keystone payload', (
+    tester,
+  ) async {
+    final payment = _Payment();
+    var calls = 0;
+    await tester.pumpWidget(
+      _app(
+        args: VaultSignedReview(_args, 'main', payment: payment),
+        broadcastRunner:
+            ({
+              required ref,
+              required l10n,
+              required args,
+              keystone,
+              ledger,
+              required confirmSaplingParamsDownload,
+              shouldAbort,
+            }) async {
+              expect(keystone, isNull);
+              final review = args as VaultSignedReview;
+              expect(review.payment, same(payment));
+              expect(review.isRecoveryRetry, calls > 0);
+              calls++;
+              return SendBroadcastOutcome(
+                phase: calls == 1
+                    ? SendBroadcastPhase.failed
+                    : SendBroadcastPhase.succeeded,
+                proposalConsumed: calls > 1,
+                canRetryBroadcast: calls == 1,
+              );
+            },
+      ),
+    );
+    await tester.pump();
+    expect(_sendStatusTerminal(tester), isFalse);
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    expect(calls, 2);
+    expect(find.text('Sent!'), findsOneWidget);
+  });
 
   testWidgets(
     'Keystone recovery keeps a retry action and reuses the signed payload',
@@ -1503,4 +1545,9 @@ void main() {
 
     expect(find.text('home-screen'), findsOneWidget);
   });
+}
+
+class _Payment implements VaultPayment {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -17,6 +17,7 @@ class _MobileIronwoodMigrationBackScope extends StatelessWidget {
     required this.child,
     this.onFallback,
     this.onSidebarExit,
+    this.pops = true,
   });
 
   final Widget child;
@@ -26,6 +27,10 @@ class _MobileIronwoodMigrationBackScope extends StatelessWidget {
   /// Null blocks the back press entirely.
   final VoidCallback? onFallback;
   final Future<bool> Function()? onSidebarExit;
+
+  /// Whether back may return to the page below. When false it always takes
+  /// [onFallback], as from a finished move.
+  final bool pops;
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +42,7 @@ class _MobileIronwoodMigrationBackScope extends StatelessWidget {
         key: const ValueKey('mobile_ironwood_migration_back_scope'),
         // A pushed entry (home -> intro, status -> schedule) keeps popping
         // normally, which is what preserves the iOS edge swipe.
-        canPop: onFallback != null && GoRouter.of(context).canPop(),
+        canPop: pops && onFallback != null && GoRouter.of(context).canPop(),
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) return;
           onFallback?.call();

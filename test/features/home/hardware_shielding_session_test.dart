@@ -6,7 +6,9 @@ import 'package:zcash_wallet/src/features/home/services/hardware_shielding_sessi
 import 'package:zcash_wallet/src/features/ledger/services/ledger_operation_lifecycle.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart';
+import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
+import 'package:zcash_wallet/src/rust/wallet/vault/qr_transport.dart';
 
 void main() {
   final api = _Api();
@@ -145,6 +147,63 @@ void main() {
     },
   );
 
+  Future<VaultPayment> openVault() => session.openVault(
+    dbPath: '/wallet.db',
+    lightwalletdUrl: 'https://example.test',
+    network: 'mainnet',
+    qrProfile: VaultRequestQrProfile.desktop,
+  );
+
+  test('wallet deletion waits for a Vault shield being opened', () async {
+    final opening = openVault();
+    var drained = false;
+    final draining = lifecycle.quiesceAndDrain().then((_) => drained = true);
+    await pumpEventQueue();
+    expect(drained, isFalse);
+    api.opened.complete(api.payment);
+    await opening;
+    await draining;
+    expect(drained, isTrue);
+    lifecycle.resume();
+    expect(api.vaultFlow, session.flowId);
+    expect(await session.close(), isTrue);
+    expect(api.payment.cancels, 1);
+    expect(api.discarded, isEmpty);
+    expect(sync.refreshed, ['account-1']);
+  });
+
+  test(
+    'a Vault shield refused for private recovery keeps its signatures',
+    () async {
+      api.opened.complete(api.payment);
+      await openVault();
+      api.payment.failure = ApiWalletErrorCode.retryAfterRecovery;
+      await expectLater(
+        session.broadcastVault(
+          lightwalletdUrl: 'https://a.example',
+          network: 'mainnet',
+        ),
+        throwsA(isA<ApiWalletError>()),
+      );
+      expect(api.payment.cancels, 0);
+      api.payment.failure = null;
+      final sent = await session.broadcastVault(
+        lightwalletdUrl: 'https://b.example',
+        network: 'mainnet',
+      );
+      expect(sent.status, 'broadcasted');
+      expect(api.payment.urls, ['https://a.example', 'https://b.example']);
+      await expectLater(
+        session.broadcastVault(
+          lightwalletdUrl: 'https://b.example',
+          network: 'testnet',
+        ),
+        throwsStateError,
+      );
+      expect(await session.close(), isTrue);
+    },
+  );
+
   test('failed balance reconciliation can be retried after release', () async {
     api.created.complete(_prepared);
     await prepare();
@@ -174,8 +233,42 @@ class _Sync extends SyncNotifier {
   }
 }
 
+class _Payment implements VaultPayment {
+  ApiWalletErrorCode? failure;
+  final urls = <String>[];
+  int cancels = 0;
+
+  @override
+  Future<StoreAndBroadcastPcztsResult> broadcast({
+    required String lightwalletdUrl,
+    String? spendParamsPath,
+    String? outputParamsPath,
+  }) async {
+    urls.add(lightwalletdUrl);
+    if (failure case final code?) {
+      throw ApiWalletError(code: code, message: 'retry after sync');
+    }
+    return const StoreAndBroadcastPcztsResult(
+      notices: [],
+      txids: 'tx',
+      status: 'broadcasted',
+      broadcastedCount: 1,
+      totalCount: 1,
+    );
+  }
+
+  @override
+  Future<void> cancel() async => cancels++;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Api extends RustLibApi {
   var created = Completer<ShieldTransparentPcztResult>();
+  var opened = Completer<VaultPayment>();
+  var payment = _Payment();
+  String? vaultFlow;
   var broadcasted = Completer<StoreAndBroadcastPcztsResult>();
   final discarded = <(BigInt, String)>[];
   String? flow;
@@ -186,6 +279,36 @@ class _Api extends RustLibApi {
     discarded.clear();
     flow = null;
     broadcasts = 0;
+    opened = Completer<VaultPayment>();
+    payment = _Payment();
+    vaultFlow = null;
+  }
+
+  @override
+  Future<BigInt> crateApiSyncProposeVaultShield({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+    required String sendFlowId,
+  }) async {
+    vaultFlow = sendFlowId;
+    return BigInt.from(88);
+  }
+
+  @override
+  Future<VaultPayment> crateApiVaultSendPrepareVaultPayment({
+    required String dbPath,
+    required String lightwalletdUrl,
+    required String network,
+    required String accountUuid,
+    required BigInt proposalId,
+    required String sendFlowId,
+    required VaultRequestQrProfile qrProfile,
+    String? depositIntentId,
+  }) {
+    expect(depositIntentId, isNull);
+    expect((proposalId, sendFlowId), (BigInt.from(88), vaultFlow));
+    return opened.future;
   }
 
   @override

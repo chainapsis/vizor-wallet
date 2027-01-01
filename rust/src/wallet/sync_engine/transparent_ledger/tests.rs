@@ -16,7 +16,7 @@ use zcash_keys::encoding::AddressCodec as _;
 use zcash_primitives::{block::BlockHash, transaction::TxId};
 use zcash_protocol::{consensus::BlockHeight, value::Zatoshis};
 
-use zakura_pir_client::transparent::Outcome;
+use zakura_pir_client::transparent::{Outcome, PassError};
 
 use super::fixture::{FixtureSource, Observed, FIXTURE_SOURCE};
 use super::*;
@@ -61,8 +61,9 @@ async fn run<S: RecoverySource>(
         network,
         policy,
         source,
-        first,
+        &|| first,
         RecoverySchedule::Block,
+        &|| {},
         clock,
         should_exit,
     )
@@ -1667,6 +1668,167 @@ async fn a_lagging_source_is_asked_again_only_after_its_delay() {
     assert_eq!(current.transparent, VALUE);
 }
 
+#[tokio::test]
+async fn parent_filter_preflight_holds_on_the_first_pass() {
+    use zakura_pir_client::transparent::{
+        discover_active_addresses, BoxError, DiscoveryLimits, FilterSource, HttpExchange,
+        HttpFailure, HttpReply, HttpRequest, RecoveryError, TransparentPirHttp,
+    };
+
+    // pass() builds non-parent HTTP filters internally. Discovery exposes
+    // the same preflight with a caller-supplied filter source.
+    struct Parents;
+    impl FilterSource for Parents {
+        fn uses_parents(&self) -> bool {
+            true
+        }
+        fn shard_map(&mut self) -> Result<(Vec<u8>, u64), BoxError> {
+            panic!("preflight must reject parents before fetching the map")
+        }
+        fn filter(&mut self, _: u64) -> Result<(Vec<u8>, u64), BoxError> {
+            panic!("preflight must reject parents before fetching filters")
+        }
+    }
+    impl HttpExchange for Parents {
+        fn send(&self, _: &HttpRequest) -> Result<HttpReply, HttpFailure> {
+            panic!("preflight must reject parents before contacting the server")
+        }
+    }
+    let mut http = TransparentPirHttp::new(Parents, 1024);
+    let (_, mut shards) = http.split();
+    let result = discover_active_addresses(
+        &[TransparentAddress::PublicKeyHash([1; 20])],
+        0,
+        &DiscoveryLimits {
+            scripts: 1,
+            shards: 1,
+            queries: 1,
+            private_bytes: 1,
+        },
+        &mut Parents,
+        &mut shards,
+    );
+    let Err(RecoveryError::Invalid(message)) = result else {
+        panic!("expected parent filter rejection");
+    };
+    let mut wallet = private_wallet();
+    let source = FixtureSource::new(main_hash);
+    source.fail(Some(PassError::Invalid(message).into()));
+    run_required_once(&mut wallet, &source).await;
+    assert_eq!(source.calls(), 1);
+    assert_eq!(
+        recovery_hold(&wallet.path, wallet.account),
+        Some(HoldCause::IncompatibleServer)
+    );
+    assert!(!waiting_at(&wallet.path, wallet.account, now()));
+}
+
+#[test]
+fn expanded_history_releases_only_the_affected_evidence_hold() {
+    let path = "history-expansion-test";
+    let account = AccountUuid::from_uuid(uuid::Uuid::from_bytes([1; 16]));
+    let other = AccountUuid::from_uuid(uuid::Uuid::from_bytes([2; 16]));
+    let now = Instant::now();
+    recovery_ran(path, 100);
+    set_hold(path, account, HoldCause::MissingHistory, now);
+    set_hold(path, other, HoldCause::LegacyDiscrepancy, now);
+    set_not_before(path, account, now, Duration::from_secs(30));
+    history_expanded(path, account);
+    assert!(recovery_due(path, 100));
+    assert!(waiting_at(path, account, now));
+    assert_eq!(recovery_hold(path, account), None);
+    assert_eq!(recovery_hold(path, other), Some(HoldCause::LegacyDiscrepancy));
+    set_hold(path, account, HoldCause::FailedEntries, now);
+    history_expanded(path, account);
+    assert_eq!(recovery_hold(path, account), Some(HoldCause::FailedEntries));
+    clear_holds(path);
+}
+
+#[test]
+fn a_hold_preserves_a_service_wait_but_clears_an_invalid_retry() {
+    let now = Instant::now();
+    let deadline = now + INVALID_BACKOFF[0];
+    let mut service = Hold {
+        not_before: Some(deadline),
+        ..Hold::default()
+    };
+    let mut retry = service;
+    retry.invalid_backoff.record_failure(&INVALID_BACKOFF, now);
+
+    service.set(HoldCause::FailedEntries, now);
+    assert_eq!(service.not_before, Some(deadline));
+    retry.set(HoldCause::IncompatibleServer, now);
+    assert!(!retry.invalid_backoff.has_failures());
+    assert_eq!(retry.not_before, None);
+}
+
+#[tokio::test]
+async fn invalid_passes_back_off_and_only_hold_after_three_consecutive_failures() {
+    let mut wallet = private_wallet();
+    let source = FixtureSource::new(main_hash);
+    let invalid = SourceError::from(PassError::Invalid("unrecognized future schema".into()));
+    assert_eq!(invalid, SourceError::Invalid);
+    tokio::time::pause();
+
+    for attempt in 0..2 {
+        source.fail(Some(invalid.clone()));
+        for seconds in [10, 30] {
+            let calls = source.calls();
+            let RunOutcome::Finished(stats) = run_required_once(&mut wallet, &source).await else {
+                panic!("recovery finishes");
+            };
+            assert_eq!((stats.accounts, stats.promoted), (1, 0));
+            assert_eq!(source.calls(), calls + 1);
+            assert_eq!(recovery_hold(&wallet.path, wallet.account), None);
+
+            tokio::time::advance(Duration::from_secs(seconds - 1)).await;
+            let RunOutcome::Finished(stats) = run_required_once(&mut wallet, &source).await else {
+                panic!("recovery finishes");
+            };
+            assert_eq!((stats.waiting, stats.held), (1, 0));
+            assert_eq!(source.calls(), calls + 1);
+            tokio::time::advance(Duration::from_secs(1)).await;
+        }
+        if attempt == 0 {
+            // Even a pending report is a successful pass and breaks the streak.
+            source.fail(None).pending(Some(Outcome::Stalled));
+            run_required_once(&mut wallet, &source).await;
+            assert_eq!(source.calls(), 3);
+        }
+    }
+    run_required_once(&mut wallet, &source).await;
+    assert_eq!(source.calls(), 6);
+    assert_eq!(
+        recovery_hold(&wallet.path, wallet.account),
+        Some(HoldCause::IncompatibleServer)
+    );
+    let hold = holds()[&(wallet.path.clone(), wallet.account)];
+    assert!(!hold.invalid_backoff.has_failures());
+    assert_eq!(hold.not_before, None);
+    run_required_once(&mut wallet, &source).await;
+    assert_eq!(source.calls(), 6);
+}
+
+#[tokio::test]
+async fn forgetting_the_ledger_clears_pending_invalid_retries_for_that_wallet_only() {
+    let mut wallet = private_wallet();
+    let source = FixtureSource::new(main_hash);
+    tokio::time::pause();
+    source.fail(Some(SourceError::Invalid));
+    run_required_once(&mut wallet, &source).await;
+    recovery_ran(&wallet.path, TIP.into());
+    record_invalid("other-wallet", wallet.account, now());
+    clear_holds(&wallet.path);
+    assert!(recovery_due(&wallet.path, TIP.into()));
+    assert!(waiting_at("other-wallet", wallet.account, now()));
+    run_required_once(&mut wallet, &source).await;
+    assert_eq!(source.calls(), 2);
+    let hold = holds()[&(wallet.path.clone(), wallet.account)];
+    assert!(hold.invalid_backoff.has_failures());
+    assert_eq!(hold.not_before, Some(now() + INVALID_BACKOFF[0]));
+    clear_holds("other-wallet");
+}
+
 /// A failed selected entry cannot remove a public service wait, even when
 /// another block or a reorg makes recovery eligible before it expires.
 #[tokio::test]
@@ -1762,13 +1924,16 @@ async fn a_stale_commit_does_not_bypass_the_service_wait() {
     assert!(waiting_at(&wallet.path, wallet.account, now()));
 }
 
-/// Cancellation during settlement must preserve a new service delay, while
-/// an interrupted retry with no new delay stays eligible for the next sync.
-#[tokio::test(start_paused = true)]
-async fn cancelling_a_service_retry_preserves_its_new_wait() {
+/// Interrupt settlement between commits, either by cancelling the run or
+/// by ending just this account's time slice.
+fn interrupt_settlement<'a>(
+    source: &'a FixtureSource,
+    outcome: Outcome,
+    cancel: Option<&'a AtomicBool>,
+) -> impl RecoverySource + 'a {
     struct InterruptSettlement<'a> {
         source: &'a FixtureSource,
-        exit: &'a AtomicBool,
+        cancel: Option<&'a AtomicBool>,
         outcome: Outcome,
     }
     impl RecoverySource for InterruptSettlement<'_> {
@@ -1788,7 +1953,9 @@ async fn cancelling_a_service_retry_preserves_its_new_wait() {
             _trust: Trust,
             _should_exit: &(dyn Fn() -> bool + Sync),
         ) -> impl Future<Output = Result<Option<Applied>, ApplyFailure>> + Send {
-            self.exit.store(true, Ordering::SeqCst);
+            if let Some(cancel) = self.cancel {
+                cancel.store(true, Ordering::SeqCst);
+            }
             std::future::ready(Err(ApplyFailure {
                 error: zakura_pir_client::transparent::ApplyError::Interrupted,
                 stats: zakura_pir_client::transparent::ApplyStats::default(),
@@ -1799,6 +1966,49 @@ async fn cancelling_a_service_retry_preserves_its_new_wait() {
             }))
         }
     }
+    source.next(Some(outcome));
+    InterruptSettlement {
+        source,
+        cancel,
+        outcome,
+    }
+}
+
+#[tokio::test]
+async fn deferred_settlement_resumes_only_an_expired_service_retry() {
+    let tip = u64::from(TIP);
+    for (retry, outcome) in [
+        (true, Outcome::Complete),
+        (true, Outcome::Behind),
+        (false, Outcome::Complete),
+    ] {
+        let mut wallet = private_wallet();
+        let source = FixtureSource::new(main_hash);
+        if retry {
+            recovery_ran(&wallet.path, tip);
+            set_not_before(&wallet.path, wallet.account, Instant::now(), Duration::ZERO);
+        }
+        let interrupted = interrupt_settlement(&source, outcome, None);
+        followup(&mut wallet, &interrupted, &|_| {}, (tip, tip)).await;
+        assert_eq!(source.calls(), 1);
+        let resume = retry && outcome == Outcome::Complete;
+        assert_eq!(service_retry_due(&wallet.path), resume);
+        assert_eq!(
+            waiting_at(&wallet.path, wallet.account, Instant::now()),
+            outcome == Outcome::Behind
+        );
+
+        source.next(Some(Outcome::Complete));
+        followup(&mut wallet, &source, &|_| {}, (tip, tip)).await;
+        assert_eq!(source.calls(), if resume { 2 } else { 1 });
+        assert!(!recovery_due(&wallet.path, tip));
+    }
+}
+
+/// Cancellation during settlement must preserve a new service delay, while
+/// an interrupted retry with no new delay stays eligible for the next sync.
+#[tokio::test(start_paused = true)]
+async fn cancelling_a_service_retry_preserves_its_new_wait() {
     for (outcome, delay) in [
         (Outcome::Behind, Some(Retry::BEHIND)),
         (Outcome::Overloaded, Some(Retry::OVERLOADED)),
@@ -1806,13 +2016,8 @@ async fn cancelling_a_service_retry_preserves_its_new_wait() {
     ] {
         let mut wallet = private_wallet();
         let source = FixtureSource::new(main_hash);
-        source.next(Some(outcome));
         let exit = AtomicBool::new(false);
-        let interrupted = InterruptSettlement {
-            source: &source,
-            exit: &exit,
-            outcome,
-        };
+        let interrupted = interrupt_settlement(&source, outcome, Some(&exit));
         recovery_ran(&wallet.path, u64::from(TIP));
         set_not_before(&wallet.path, wallet.account, now(), Duration::ZERO);
         let result = super::run(
@@ -1821,8 +2026,9 @@ async fn cancelling_a_service_retry_preserves_its_new_wait() {
             NETWORK,
             required(),
             &interrupted,
-            Some(wallet.account),
+            &|| Some(wallet.account),
             RecoverySchedule::ServiceWait,
+            &|| {},
             now,
             &|| exit.load(Ordering::SeqCst),
         )
@@ -1867,6 +2073,51 @@ async fn expired_service_wait_retries_only_its_account() {
         source.calls_for(other),
         1,
         "unrelated work waits for a block"
+    );
+}
+
+#[tokio::test]
+async fn missed_transparent_payments_stay_flagged_until_covered() {
+    let mut wallet = wallet();
+    let _mode = activate(&mut wallet).await;
+    let source = funded_source(&wallet);
+    let read = |wallet: &Wallet| {
+        crate::wallet::sync::get_wallet_balance_with_pending(&wallet.path, NETWORK, &wallet.uuid)
+            .unwrap()
+            .1
+            .transparent_failed
+    };
+    assert!(!read(&wallet));
+    let completed = (u64::from(TIP), u64::from(TIP));
+    let refreshed = std::sync::Mutex::new(false);
+    followup(
+        &mut wallet,
+        &unavailable(),
+        &|event| {
+            assert_eq!(event.kind, SyncEventKind::FollowupUpdated);
+            assert!(!event.is_syncing);
+            *refreshed.lock().unwrap() = true;
+        },
+        completed,
+    )
+    .await;
+    assert!(*refreshed.lock().unwrap());
+    assert!(read(&wallet));
+    assert_eq!(balance(&wallet, &wallet.uuid).transparent, 0);
+    // Reaching the server does not imply that it has published the payment.
+    source.pending(Some(Outcome::Complete));
+    run_required_once(&mut wallet, &source).await;
+    assert!(read(&wallet));
+    source.pending(None);
+    run_required(&mut wallet, &source).await;
+    assert!(!read(&wallet));
+    assert_eq!(balance(&wallet, &wallet.uuid).transparent, VALUE);
+    // Losing the service with no gap at this tip cannot stale the amount.
+    run_required_once(&mut wallet, &unavailable()).await;
+    assert!(!read(&wallet));
+    assert_eq!(
+        balance(&wallet, &wallet.uuid).transparent_authority,
+        TransparentBalanceAuthority::Current
     );
 }
 
@@ -2385,7 +2636,7 @@ async fn followup(
         NETWORK,
         required(),
         source,
-        Some(wallet.account),
+        || Some(wallet.account),
         &|| false,
         progress,
         completed,
@@ -2491,7 +2742,7 @@ async fn the_followup_reports_an_update_after_recovery() {
         NETWORK,
         required(),
         &source,
-        Some(wallet.account),
+        || Some(wallet.account),
         &|| false,
         &progress,
         completed,
@@ -2530,7 +2781,7 @@ async fn the_followup_reports_an_update_after_recovery() {
             NETWORK,
             policy,
             &source,
-            Some(wallet.account),
+            || Some(wallet.account),
             &|| exit,
             &progress,
             completed,
@@ -2573,7 +2824,7 @@ async fn the_followup_retires_a_cached_receive_address_recovery_funded() {
         NETWORK,
         policy(TransparentLedgerMode::Public),
         &empty,
-        Some(wallet.account),
+        || Some(wallet.account),
         &|| false,
         &progress,
         completed,
@@ -2590,7 +2841,7 @@ async fn the_followup_retires_a_cached_receive_address_recovery_funded() {
         NETWORK,
         required(),
         &empty,
-        Some(wallet.account),
+        || Some(wallet.account),
         &|| true,
         &progress,
         completed,
@@ -2606,7 +2857,7 @@ async fn the_followup_retires_a_cached_receive_address_recovery_funded() {
         NETWORK,
         required(),
         &empty,
-        Some(wallet.account),
+        || Some(wallet.account),
         &|| false,
         &progress,
         completed,
@@ -2650,7 +2901,7 @@ async fn a_background_sync_skips_the_recovery_followup() {
         NETWORK,
         required(),
         &source,
-        Some(wallet.account),
+        || Some(wallet.account),
         &|| false,
         &progress,
         completed,
@@ -2678,3 +2929,189 @@ mod qualification;
 mod real_sync;
 mod shard_service;
 mod status;
+
+#[test]
+fn retry_delay_uses_earliest_unheld_wallet_deadline_and_rounds_up() {
+    let wallet = private_wallet();
+    let (_, other) = add_account(&wallet);
+    let path = &wallet.path;
+    let start = now();
+    assert_eq!(retry_delay_ms(path, start), None);
+    set_not_before(path, wallet.account, start, Duration::from_secs(30));
+    record_invalid(path, other, start);
+    assert_eq!(retry_delay_ms(path, start), Some(10_000));
+    assert_eq!(retry_delay_ms("other-path", start), None);
+    let due = start + Duration::from_secs(10);
+    assert_eq!(retry_delay_ms(path, due - Duration::from_nanos(1)), Some(1));
+    assert_eq!(retry_delay_ms(path, due), Some(0));
+    set_hold(path, other, HoldCause::MissingHistory, due);
+    assert_eq!(retry_delay_ms(path, due), Some(20_000));
+    set_hold(path, wallet.account, HoldCause::MissingHistory, due);
+    assert_eq!(retry_delay_ms(path, due), None);
+    clear_holds(path);
+}
+
+/// Keep the other account in flight until the active account has settled.
+struct DelayedSource {
+    fixture: FixtureSource,
+    first: AccountUuid,
+    outage: bool,
+    started: Mutex<Vec<AccountUuid>>,
+    peer_cancelled: AtomicBool,
+}
+
+impl RecoverySource for DelayedSource {
+    fn trusted(&self) -> bool {
+        true
+    }
+
+    async fn recover(&self, request: SourceRequest<'_>) -> Result<PassReport, SourceError> {
+        self.started.lock().unwrap().push(request.account);
+        if request.account == self.first {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if self.outage {
+                return Err(SourceError::Unavailable);
+            }
+        } else {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            if (request.should_exit)() {
+                self.peer_cancelled.store(true, Ordering::SeqCst);
+                return Err(SourceError::Cancelled);
+            }
+        }
+        self.fixture.recover(request).await
+    }
+
+    async fn apply(
+        &self,
+        account: AccountUuid,
+        db: &mut WalletDatabase,
+        trust: Trust,
+        should_exit: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Option<Applied>, ApplyFailure> {
+        self.fixture.apply(account, db, trust, should_exit).await
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_accounts_overlap_and_the_active_update_precedes_the_rest() {
+    let mut wallet = private_wallet();
+    add_account(&wallet);
+    add_account(&wallet);
+    // At the early update check (requests started, batches acknowledged).
+    // With a switch, only the newly selected account gets an early update.
+    for (switch, early) in [(false, (2, 1)), (true, (3, 2))] {
+        clear_recovery_tip(&wallet.path);
+        let source = DelayedSource {
+            fixture: FixtureSource::new(main_hash),
+            first: wallet.account,
+            outage: false,
+            started: Default::default(),
+            peer_cancelled: Default::default(),
+        };
+        let events = Mutex::new(Vec::new());
+        crate::wallet::sync_engine::transparent_followup(
+            1,
+            &mut wallet.db,
+            &wallet.path,
+            NETWORK,
+            required(),
+            &source,
+            || {
+                if !switch {
+                    return Some(wallet.account);
+                }
+                // The UI switches to the in-flight peer before the first result.
+                let started = source.started.lock().unwrap();
+                started.get(1).copied().or(Some(wallet.account))
+            },
+            &|| false,
+            &|event| {
+                assert_eq!(event.kind, SyncEventKind::FollowupUpdated);
+                let started = source.started.lock().unwrap();
+                assert_eq!(started[0], wallet.account);
+                events
+                    .lock()
+                    .unwrap()
+                    .push((started.len(), source.fixture.acknowledged()));
+            },
+            (TIP.into(), TIP.into()),
+        )
+        .await;
+        assert_eq!(*events.lock().unwrap(), [early, (3, 3)]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_switch_gives_the_next_slot_to_the_pending_account_once() {
+    let mut wallet = private_wallet();
+    for _ in 0..4 {
+        add_account(&wallet);
+    }
+    let first = wallet.account;
+    let mut rest = wallet.db.get_account_ids().unwrap();
+    rest.retain(|id| *id != first);
+    let selected = rest[3];
+    let source = DelayedSource {
+        fixture: FixtureSource::new(main_hash),
+        first,
+        outage: false,
+        started: Default::default(),
+        peer_cancelled: Default::default(),
+    };
+    let events = Mutex::new(Vec::new());
+    crate::wallet::sync_engine::transparent_followup(
+        1,
+        &mut wallet.db,
+        &wallet.path,
+        NETWORK,
+        required(),
+        &source,
+        || {
+            let started = source.started.lock().unwrap();
+            Some(if started.len() < 2 { first } else { selected })
+        },
+        &|| false,
+        &|_| events.lock().unwrap().push(source.fixture.acknowledged()),
+        (TIP.into(), TIP.into()),
+    )
+    .await;
+    // Both original passes complete. The selected account finishes third,
+    // before the two it overtook, and gets the early balance refresh.
+    assert_eq!(
+        *source.started.lock().unwrap(),
+        [first, rest[0], selected, rest[1], rest[2]]
+    );
+    assert_eq!(*events.lock().unwrap(), [3, 5]);
+    assert!(!source.peer_cancelled.load(Ordering::SeqCst));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_outage_drains_the_peer_and_restores_its_service_retry() {
+    let mut wallet = private_wallet();
+    let (_, other) = add_account(&wallet);
+    let source = DelayedSource {
+        fixture: FixtureSource::new(main_hash),
+        first: wallet.account,
+        outage: true,
+        started: Default::default(),
+        peer_cancelled: Default::default(),
+    };
+    set_not_before(&wallet.path, other, now(), Duration::ZERO);
+    let result = run(
+        &mut wallet.db,
+        &wallet.path,
+        NETWORK,
+        required(),
+        &source,
+        Some(wallet.account),
+        now,
+        &|| false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(result, RunOutcome::SourceUnavailable);
+    assert!(source.peer_cancelled.load(Ordering::SeqCst));
+    assert_eq!(source.fixture.acknowledged(), 0);
+    assert!(take_service_retry(&wallet.path, other, now()));
+}

@@ -32,7 +32,9 @@ class MobileTopNavAccount extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final account = ref.watch(accountProvider).value?.activeAccount;
-    final sync = ref.watch(syncProvider).value ?? SyncState();
+    final sync = (ref.watch(syncProvider).value ?? SyncState()).scopedToAccount(
+      account?.uuid,
+    );
     final status = SyncStatusLabel.from(
       context.l10n,
       sync,

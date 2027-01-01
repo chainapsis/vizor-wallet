@@ -30,6 +30,7 @@ mixin _PaymentLinksBatchCreation on ConsumerState<PaymentLinksScreen> {
   Future<void> _refreshFundingProgress();
   bool _canEstimateCardFee(SyncState? sync, String accountUuid);
   HardwareSignerKind? _signerFor(String? accountUuid);
+  bool _refusesSigner(String? accountUuid, SignerCapability capability);
   void _warnUnsettledHardwareFunding(PaymentLinkHardwareFundingResult result);
 
   // Captured once so cleanup still works after the screen is disposed.
@@ -137,8 +138,7 @@ mixin _PaymentLinksBatchCreation on ConsumerState<PaymentLinksScreen> {
       _batchPresentationDirty = false;
       _batchMixedArtworks = null;
       _batchSubmission = const _BatchNotSent();
-      _selectedArtwork = PaymentLinkCardArtwork
-          .values[Random().nextInt(PaymentLinkCardArtwork.values.length)];
+      _selectedArtwork = PaymentLinkCardArtwork.randomDefault();
       _page = PaymentLinksLocalPage.bulk;
       _showHelp = false;
     });
@@ -317,6 +317,12 @@ mixin _PaymentLinksBatchCreation on ConsumerState<PaymentLinksScreen> {
       return;
     }
     final draft = quote.draft;
+    if (_refusesSigner(
+      draft.quote.sourceAccountUuid,
+      SignerCapability.giftCardBatch,
+    )) {
+      return;
+    }
     final hardware = ref
         .read(accountProvider.notifier)
         .isHardwareAccount(draft.quote.sourceAccountUuid);
@@ -445,6 +451,17 @@ mixin _PaymentLinksBatchCreation on ConsumerState<PaymentLinksScreen> {
     Future<void> onCancel() => _cancelHardwareBatch(draft);
     Future<void> onRefused(Object refusal) =>
         _cancelHardwareBatch(draft, refusal: refusal);
+    if (_signerFor(accountUuid) == HardwareSignerKind.vault) {
+      return PaymentLinkVaultSigningOverlay(
+        key: ValueKey('vault-batch-${draft.id}'),
+        amountZatoshi: draft.quote.recipientAmountZatoshi,
+        sourceAccountUuid: accountUuid,
+        batch: draft,
+        onCancel: onCancel,
+        onBatchRefused: onRefused,
+        onFundingBroadcast: onBroadcast,
+      );
+    }
     if (_signerFor(accountUuid) == HardwareSignerKind.ledger) {
       return PaymentLinkLedgerSigningOverlay(
         key: ValueKey('ledger-batch-${draft.id}'),

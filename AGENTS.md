@@ -8,6 +8,12 @@ fvm flutter run
 fvm flutter test      # mobile-tagged tests auto-skip (dart_test.yaml)
 fvm flutter analyze
 
+# Fast local sharded test runner (bundles non-isolated suites into N shards to
+# cut per-file loading/compilation overhead while keeping pass/fail parity).
+scripts/flutter-test-fast.sh --lane desktop
+scripts/flutter-test-fast.sh --lane mobile
+scripts/flutter-test-fast.sh --lane mobile --exclude-figma-capture  # opt-in local speed-up
+
 # Unless the task explicitly requires a visible window, run macOS E2E with the
 # app window hidden. The scripts do this by default; opt out only when the
 # window is needed for debugging or visual verification.
@@ -367,7 +373,7 @@ decorative QR treatments to codes that Keystone devices need to scan.
 Signing request QRs use `KeystonePcztQrStage`'s whole-physical-pixel renderer
 and four-module white quiet zone by default. Pair a renderer change with
 `KeystoneQrSizing` so the wider border and pitch rounding do not shrink the
-existing data pattern. Desktop flows use `KeystoneSigningQr` for sizing and
+existing data pattern. Desktop flows use `AirgappedSigningQr` for sizing and
 shared playback in normal/focus views. Desktop scan help starts collapsed and
 expands in the request body when selected; do not float it beside the QR.
 Mobile requests reserve at least three
@@ -683,6 +689,23 @@ Read it before changing either, and update it when their behaviour changes.
 
 ### Rust Module Structure
 
+Historical shielded ownership discovered through raw transaction ingestion is
+account- and signer-agnostic. `wallet/shielded_history.rs` installs a one-time
+legacy audit and durable SQL observation for positive, unpositioned ordinary
+Sapling/Orchard/Ironwood notes mined before their account birthday. One-time-key
+restore keeps its separate prebirthday policy. Normal positioned scan outputs
+skip the observation queries; repeated syncs must not audit the note tables.
+`sync_engine/historical_recovery.rs` consumes the coalesced requests at scan
+boundaries, uses the mainnet checkpoint grid, and lowers only affected account
+birthdays via `rewind_to_chain_state`. Replaying through the tip is required to
+recover spends in previously scanned blocks. Keep the request across restart
+until the scan queue drains and note positions/nullifiers are verified. The
+Rust sync owner continues work discovered after completion, including native
+preparation runs; unchanged-tip Dart polling also notices pending work.
+`ShieldedRecoveryRequired` invalidates affected balance displays and persisted
+snapshots until recovery finishes. Never replace this with a per-batch note
+search, a Ledger-only check, or a nullifier-only repair.
+
 ```
 rust/src/
 ├── lib.rs              # pub mod api, ffi, wallet, frb_generated
@@ -716,11 +739,10 @@ rust/src/
 ├── ffi.rs              # Thin, read-only C adapter for iOS Ironwood migration
 │                        # inspection and observable preparation-txid listing.
 ├── migration_preparation.rs
-│                       # Platform-neutral mobile preparation core. Android JNI
-│                       # uses its operation lifecycle, preparation-only sync,
-│                       # inspect/advance, cancellation, and foreground-sync
-│                       # exclusion. iOS C FFI exposes only read-only inspect,
-│                       # proof-readiness, and observable txid reads.
+│                       # Platform-neutral mobile preparation core. iOS C FFI
+│                       # exposes only read-only inspect, proof-readiness, and
+│                       # observable txid reads. The operation lifecycle,
+│                       # preparation-only sync and advance have no caller.
 │                       # Located outside api/ to avoid FRB codegen picking it up.
 ├── wallet/
 │   ├── mod.rs          # pub mod keys, sync, sync_engine, keystone
@@ -744,6 +766,13 @@ rust/src/
 │   │                    #   store_and_broadcast_pczts_with_compact_signatures_for_proposal
 │   │                    #   (see "Hardware Wallet (Keystone) Send Flow" above for
 │   │                    #   the broadcast-before-store and Sapling-params invariants)
+│   │   ├── pool_migration/  # Moves from one shielded pool to another:
+│   │   │                #   crossing.rs (which pools), one_step.rs (all at
+│   │   │                #   once), scheduled.rs (runs in parts over time),
+│   │   │                #   wallet_ops.rs (what a run reads and locks)
+│   │   └── send/scheduled_migration.rs
+│   │                    # Builds, proves and sends a scheduled run's
+│   │                    # transactions; included into send.rs
 │   ├── sync_engine.rs  # run_sync_inner() — retry wrapper (3 retries, 2/4/8s backoff)
 │   │                    # run_sync_impl() — single sync attempt
 │   │                    # MemoryBlockSource (BlockSource trait impl)
@@ -754,8 +783,9 @@ rust/src/
 │   └── keystone.rs     # Keystone hardware wallet integration:
 │                        # - UR (Uniform Resources) encode/decode for animated QR:
 │                        #   batch-sign encode/decode, decode_ur_part, reset_ur_session
-│                        #   (ur::Decoder directly, not KeystoneURDecoder, to avoid
-│                        #   URType registry issues with `zcash-accounts`)
+│                        #   (keystone/fountain.rs, not KeystoneURDecoder, to avoid
+│                        #   URType registry issues with `zcash-accounts` and to
+│                        #   finish scans that start late or miss frames sooner)
 │                        # - Single-part UR helpers retained for compatibility
 │                        # - QR-only product flow; USB transport is intentionally absent
 │                        # - Global UR_SESSION: Mutex<Option<UrSession>>, auto-reset
@@ -771,15 +801,9 @@ Normal wallet sync has one path: Dart calls `start_full_sync()` through
 `DESIRED_SYNC_MODE`, `SYNC_CANCEL`, and `SYNC_RUNNING` belong to that foreground
 path.
 
-iOS and Android intentionally have different preparation contracts:
+iOS follows preparation in the background; Android does not:
 
 ```
-Android IronwoodMigrationPreparationWorker
-    → JNI adapter
-    → begin preparation operation
-    → preparation-only Rust full sync / inspect / advance
-    → end preparation operation
-
 Swift BackgroundMigrationPreparationManager
     → submit user-visible BGContinuedProcessingTask
     → read-only C FFI inspect / observable preparation txids
@@ -809,9 +833,8 @@ Swift BackgroundMigrationPreparationManager
   pass is reported as pause-and-re-arm, never as failure. Foreground reentry
   owns the wallet sync, denomination advance, and submission of a fresh
   read-only task for the next wave.
-- Android keeps its WorkManager foreground worker and native preparation path.
-  The worker may run the existing mode-2 full sync, inspect proof readiness,
-  advance denomination preparation, and enqueue a continuation.
+- Android has no background migration worker. A migration there advances only
+  while the app is open.
 - `rust/src/migration_preparation.rs` owns the mobile preparation operation's
   cancel token and desired mode. Foreground `cancelFullSync()` does not cancel
   that operation; the paths share `SYNC_RUNNING` while the sync engine is active
@@ -874,7 +897,11 @@ a sync's large block download (below).
   product decision. A background pass never brings Tor up or borrows the
   foreground's client, so routing that lane through the policy would only
   convert it into failures on a Tor wallet. The mobile settings card
-  discloses this. Nothing in the foreground may use the pinned opener.
+  discloses this. Nothing in the foreground may use the pinned opener: the
+  native requests in `rust/src/ffi.rs` serve both. A caller in the open app
+  passes `NativeLightwalletdRoute.appSetting`, as `runOutboxOnceNow` does, and
+  background work asks `NativeAppVisibility.route` for each request, since the
+  user can open Vizor while it runs.
 - **The saved route may be stricter than the enforced route, never laxer.**
   The saved preference is all a fresh launch has to go on, so a toggle
   persists in whichever order keeps this true at every intermediate point:
@@ -885,7 +912,6 @@ a sync's large block download (below).
 
 Key files:
 - `rust/src/migration_preparation.rs` — shared mobile preparation core
-- `rust/src/android_jni.rs` — Android preparation execution adapter
 - `rust/src/ffi.rs` — iOS read-only inspection and query adapter
 - `ios/Runner/zcash_sync.h` — matching C header
 - `ios/Runner/BackgroundMigrationPreparationManager.swift` — continued-task
@@ -958,6 +984,31 @@ while an executed denomination preparation waits for confirmations.
 - No-op Sapling provers for Orchard-only TXs (avoids 50MB param download)
 - Post-send: `refreshAfterSend()` for immediate pending TX display
 - Friendly error messages via `_friendlyError()` pattern matching
+
+**Sapling is closing.** Nothing but a pool migration spends or shows it. Read
+[docs/sapling-migration.md](docs/sapling-migration.md) before changing the
+migration, a send's pools or a shown balance:
+
+- Ordinary sends, Max, fees, donations and Gift Cards take their pools from
+  `ordinary_send_spend_pools`, which leaves Sapling out. So does a swap deposit
+  from a hardware account or without a private refund address; any other swap
+  deposit, and a shielded vault deposit, spends Ironwood only.
+- No shown balance counts it: `spendable`, `locked` and `total` from
+  `get_balance`, the display fields of `SyncState`, and the spendable wait. Only
+  the Home banner and the migration screens name Sapling funds.
+
+**One-step pool migration.** Moving a whole balance at once, out of Sapling or
+Orchard, is one path: `rust/src/wallet/sync/pool_migration/one_step.rs` and, in Dart,
+`PoolCrossing`, `PoolMigrationRun` and the pool migration screens.
+
+- A move is one ordinary stored proposal, and more only when the notes exceed a
+  send's limits or the time Sapling proofs take. Fee, expiry, device signing,
+  broadcast, storage and input locks are the send code's; add no second path.
+- A hardware account signs each transaction with the signer of a send: the
+  phone's signing pages, or `SendReviewScreen.signer` over the desktop review.
+  `hardware_can_sign` in Rust says which source pools a device can sign.
+- A scheduled migration keeps its pool to itself until it ends or is stopped.
+- Another pool is a new `PoolCrossing` value in Rust and Dart, not new screens.
 
 ### Ledger Device-App Limits
 
@@ -1078,11 +1129,11 @@ development; breaking them is a correctness or data-loss regression):
    Once the server has the whole transaction, a nonzero `SendResponse` is no
    proof it was dropped: Zebra and Zakura re-queue rejected transactions for
    later blocks. A rejected transaction is stored like an unknown result, so
-   its inputs stay spent until its expiry height; for a TEX payment round,
-   sync keeps resubmitting it after the funding round. A transaction without
-   an expiry height still fails outright, and
-   so does a rejected TEX first round: it pays only the wallet's ephemeral
-   address, and keeping it would drop the signed payment round.
+   its inputs stay spent until its expiry height. A rejected transaction
+   without an expiry height still fails outright. If TEX funding is rejected
+   with a finite expiry or its reply is lost, store the signed payment with
+   its funding transaction atomically. Sync retries them in dependency order.
+   If both storage paths fail, retain the signed Ledger checkpoint for retry.
 
 2. **Local storage failure after a successful broadcast must not surface
    as a send failure.** The primary store path is
@@ -1138,7 +1189,7 @@ add_proofs_to_pczt, prepare_pczt_for_keystone_batch,
 store_and_broadcast_pczts_with_compact_signatures_for_proposal,
 discard_proposal}` with FRB wrappers in `rust/src/api/sync.rs`.
 
-**Transparent inputs under Private queries.** Every hardware broadcast path
+**Transparent inputs at broadcast.** Every hardware broadcast path
 (Ledger outbox, Keystone compact and full batches, legacy PCZT) re-checks its
 transparent inputs just before `SendTransaction`
 (`rust/src/wallet/sync/hardware_authority.rs`). Under a private policy the
@@ -1147,11 +1198,20 @@ signs does not refuse the signature. Until private recovery covers the
 wallet's latest scanned block the refusal is `CatchingUp`; the broadcast waits
 up to 30 s (`CATCH_UP_WAIT`) for it, and a busy wallet DB is waited out the
 same way. If it still cannot dispatch, the refusal is retryable and the caller
-keeps the signed transaction rather than releasing it. Under Private queries,
+keeps the signed transaction rather than releasing it. Under a public policy
+every wallet handle admits a transparent coin only once it was observed unspent
+through the block before the target (`with_public_input_freshness`). Shield
+tapped before then waits as long before it builds. Hardware
+broadcasts check again at the network tip, with the same `CatchingUp` wait. A
+software shield targets the tip of the wallet's last sync, so a coin spent in a
+block the wallet has not synced still reaches the node, which rejects it. Under
+Private queries,
 Ledger accounts recover privately from their stored birthday like other
 accounts (`docs/ledger/transparent-recovery.md`). A birthday later than the
-account's first activity can omit earlier transparent history; existing public
-records that private recovery cannot explain block activation, and turning
+account's first activity can omit earlier transparent history. A settled PIR
+pass may replay the birthday shard for unmatched spends. Only local receipt
+evidence can justify a deeper rewind (see `docs/sync.md`). Unexplained public
+records block activation, and turning
 the setting off restores public discovery from height 0.
 
 ### Wallet Creation
@@ -1275,6 +1335,12 @@ change. The subsections below this list carry the detailed rules.
   with steps of its own (type an amount, then hand over a result) is a page
   instead, like Pay and Request ZEC: `MobileTopNav.back` over the step, its
   buttons docked at `kMobileFooterGap`, Back returning a step at a time.
+- Use `ScanProgressCaption` for animated scanner percentages. It handles
+  Reduce Motion and localization. Keep scan state, styling and semantics in
+  the caller.
+- Import and hardware pickers share `MethodSelectionCardContent` for the icon,
+  title and description. Keep button semantics in the platform cards and allow
+  text to wrap on mobile.
 - Card surface: `MobileSurfaceCard`. Titled list group: `MobileSection` with
   `MobileSectionRows` and `MobileListRow`.
 - Single choice: `MobileRadioCard`. An option that starts an action:
@@ -1358,6 +1424,10 @@ change. The subsections below this list carry the detailed rules.
   A pop during entry reverses that entry without jumping to a slide. A route
   outside it (onboarding, the Gift Card claim) installs
   `MobileScrollEdgeFades(color: window, bottomHeight: AppSpacing.xl)` itself.
+- A step that replaces its page's whole content without a route of its own (a
+  migration that was sent) goes through `MobilePageSwitcher`, which plays the
+  same entrance. Steps a user goes back through are pushed, never `go`ne to:
+  Back then slides out and the edge swipe works.
 - Onboarding steps enter instantly: `_mobileOnboardingPage` uses
   `MobilePageTransition.onboarding`. Back slides out over 400ms (fades under
   Reduce Motion); a back swipe stays opaque and follows the finger, then
@@ -1409,6 +1479,18 @@ change. The subsections below this list carry the detailed rules.
   applies it. Adding or editing an item (a custom source or server) opens a
   further sheet, so no sheet mixes a list with a form. Vote config is the
   example (`mobile_voting_config_settings_sheet.dart`).
+
+**Pool migrations**
+
+- Every migration shares its steps, buttons and layouts; what sets one apart is
+  its scene. A `PoolCrossing` has one 16:9 picture with the pool the funds leave
+  on the left and the one they reach on the right. The picture is the
+  introduction's diagram (`PoolMigrationScene`), its strip backs Home's banner,
+  and its right side ends the flow (`PoolMigrationArrival`).
+- The introduction says what is happening in a heading, one line and one
+  paragraph. After it the screens show state, not explanations.
+- A note on what a move makes public names the facts (the amount, the time) on
+  the inverse card: dark on a light page, light on a dark one.
 
 **Surfaces, cards and lists**
 
@@ -1688,6 +1770,7 @@ private copy:
     - Other available targets: `regtest_send`, `regtest_import`, `regtest_multi_account`
     - Stop services: `./scripts/regtest/down.sh`
   - The one-shot runner streams the full test output to the terminal and also saves a copy to `.regtest-logs/regtest-rust-tests.log`.
+  - Moving Sapling funds needs a chain that can freeze the pool: `scripts/sapling-regtest/run-rust-test.sh` (Zebra 8, its own ports; see its README).
 - `scripts/regtest/` utilities:
   - `up.sh` — starts the Dockerized `zcashd + lightwalletd` regtest stack, waits for both services to become ready, and ensures the faucet state exists.
   - `down.sh` — stops the regtest Docker compose stack.

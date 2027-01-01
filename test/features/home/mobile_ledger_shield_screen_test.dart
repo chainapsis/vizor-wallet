@@ -539,16 +539,17 @@ class _SigningOperations extends _Operations {
   @override
   Future<List<LedgerSignedOperationMetadata>> list() async => pending;
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
     required List<int> pcztWithProofsBytes,
     required List<int> pcztWithSignaturesBytes,
     String? externalRef,
-  }) {
+  }) async {
     checkpointCalls++;
-    return checkpointed.future;
+    await checkpointed.future;
+    return null;
   }
 
   @override

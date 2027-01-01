@@ -11,6 +11,8 @@ import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart'
+    show ApiWalletError, ApiWalletErrorCode;
 import 'package:zcash_wallet/src/services/qr_scanner.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
@@ -387,6 +389,52 @@ void main() {
     expect(find.text(longDescription), findsNothing);
   });
 
+  testWidgets(
+    'retry prepares the same Keystone request after a temporary failure',
+    (tester) async {
+      var attempts = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            home: AppTheme(
+              data: AppThemeData.light,
+              child: MobileKeystonePcztSigningFlow(
+                title: 'Confirm transaction',
+                description: 'Scan with Keystone.',
+                keyPrefix: 'retry_keystone',
+                preparePczt: (_, _) async {
+                  if (++attempts == 1) {
+                    throw const ApiWalletError(
+                      code: ApiWalletErrorCode.retryAfterRecovery,
+                      message: 'offline',
+                    );
+                  }
+                  return MobileKeystonePcztSigningPayload(
+                    urParts: const ['ur:zcash-pczt/test'],
+                    pcztWithProofs: Future.value(const [1, 2, 3]),
+                  );
+                },
+                onSigned: (_, _, _, _) async {},
+                friendlyError: (_) => 'Offline',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Retry'));
+      await tester.pump();
+      await tester.pump();
+      expect(attempts, 2);
+      expect(find.text('Retry'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('retry_keystone_qr_stage')),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets('positions scanner controls to the Figma Step 2 frame', (
     tester,
   ) async {
@@ -497,13 +545,15 @@ void main() {
     );
   });
 
-  testWidgets('shows animated UR scan progress in the scanner caption', (
+  testWidgets('scanner progress follows Reduce Motion changes during a scan', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(393, 852);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
+    final reduced = ValueNotifier(false);
+    addTearDown(reduced.dispose);
     ValueChanged<int>? reportProgress;
 
     final router = GoRouter(
@@ -546,8 +596,14 @@ void main() {
         child: MaterialApp.router(
           localizationsDelegates: appLocalizationsDelegates,
           routerConfig: router,
-          builder: (_, child) =>
-              AppTheme(data: AppThemeData.light, child: child!),
+          builder: (context, child) => ValueListenableBuilder<bool>(
+            valueListenable: reduced,
+            child: AppTheme(data: AppThemeData.light, child: child!),
+            builder: (context, disable, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: disable),
+              child: child!,
+            ),
+          ),
         ),
       ),
     );
@@ -568,20 +624,53 @@ void main() {
       findsOneWidget,
     );
 
-    reportProgress!(50);
+    const half = Duration(milliseconds: 110);
+    void expectPercent(int value) =>
+        expect(find.text('Scanning... $value%'), findsOneWidget);
+    void expectBetween(int low, int high) {
+      final text = tester.widget<Text>(find.textContaining('Scanning... '));
+      final percent = int.parse(
+        RegExp(r'([0-9]+)%').firstMatch(text.data!)![1]!,
+      );
+      expect(percent, greaterThan(low));
+      expect(percent, lessThan(high));
+    }
+
+    reportProgress!(40);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
+    expectPercent(0);
+    await tester.pump(half);
+    expectBetween(0, 40);
+    await tester.pump(half);
+    expectPercent(40);
 
-    expect(progressBar, findsNothing);
-    expect(find.text('Scanning... 0%'), findsNothing);
-    expect(find.text('Scanning... 50%'), findsOneWidget);
+    reportProgress!(60);
+    await tester.pump();
+    await tester.pump(half);
+    expectBetween(40, 60);
+    reduced.value = true;
+    await tester.pump();
+    expectPercent(60);
 
+    reportProgress!(80);
+    await tester.pump();
+    expectPercent(80);
+    await tester.pump(half);
+    expectPercent(80);
+    await tester.pump(half);
+    expectPercent(80);
+
+    reduced.value = false;
+    await tester.pump();
+    expectPercent(80);
     reportProgress!(100);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-
+    expectPercent(80);
+    await tester.pump(half);
+    expectBetween(80, 100);
+    await tester.pump(half);
+    expectPercent(100);
     expect(progressBar, findsNothing);
-    expect(find.text('Scanning... 100%'), findsOneWidget);
   });
 
   testWidgets('scan progress replaces stale scanner hints', (tester) async {

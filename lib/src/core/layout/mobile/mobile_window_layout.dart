@@ -36,6 +36,8 @@ class MobileWindowLayout {
   /// Page transitions include the surrounding space; content keeps [body].
   Rect get viewport => navigationViewport ?? body;
 
+  static const defaultPageWidth = 440.0;
+
   static MobileWindowLayout resolve({
     required MediaQueryData media,
     MobileNavigationGeometry? native,
@@ -90,7 +92,7 @@ class MobileWindowLayout {
             minHeight: MobileWindowPolicy.minimumWideHeight,
           );
           if (bodyArea != null) {
-            final width = math.min(440.0, bodyArea.width);
+            final width = math.min(defaultPageWidth, bodyArea.width);
             final viewport = _largest(
               _freeRects(
                 Rect.fromLTRB(sidebar.right + 16, 0, full.right, full.bottom),

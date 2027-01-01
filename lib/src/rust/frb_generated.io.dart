@@ -10,9 +10,14 @@ import 'api/ledger.dart';
 import 'api/network_privacy.dart';
 import 'api/one_time_ivk.dart';
 import 'api/pir_config.dart';
+import 'api/pool_migration.dart';
 import 'api/secret.dart';
 import 'api/simple.dart';
 import 'api/sync.dart';
+import 'api/vault.dart';
+import 'api/vault_batch.dart';
+import 'api/vault_send.dart';
+import 'api/vault_voting.dart';
 import 'api/voting.dart';
 import 'api/voting_session.dart';
 import 'api/wallet.dart';
@@ -29,6 +34,8 @@ import 'third_party/zcash_voting/wire.dart';
 import 'wallet/gift_card_tracking.dart';
 import 'wallet/keystone.dart';
 import 'wallet/ledger.dart';
+import 'wallet/vault/qr_transport.dart';
+import 'wallet/vault/voting.dart';
 
 abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RustLibApiImplPlatform({
@@ -39,6 +46,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   });
 
   CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_VaultPaymentPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPaymentPtr;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_VaultRoundTransportPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransportPtr;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_VaultVotingPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVotingPtr;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_VotingDatabaseLeasePtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLeasePtr;
+
+  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_VotingRoundSessionPtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSessionPtr;
 
@@ -46,8 +69,50 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
   @protected
+  VaultPayment
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPayment(
+    dynamic raw,
+  );
+
+  @protected
+  VaultRoundTransport
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport(
+    dynamic raw,
+  );
+
+  @protected
+  VaultVoting
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVoting(
+    dynamic raw,
+  );
+
+  @protected
+  VotingDatabaseLease
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLease(
+    dynamic raw,
+  );
+
+  @protected
   VotingRoundSession
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSession(
+    dynamic raw,
+  );
+
+  @protected
+  VaultPayment
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPayment(
+    dynamic raw,
+  );
+
+  @protected
+  VaultRoundTransport
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport(
+    dynamic raw,
+  );
+
+  @protected
+  VaultVoting
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVoting(
     dynamic raw,
   );
 
@@ -65,6 +130,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Object dco_decode_DartOpaque(dynamic raw);
+
+  @protected
+  VaultPayment
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPayment(
+    dynamic raw,
+  );
+
+  @protected
+  VaultRoundTransport
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport(
+    dynamic raw,
+  );
+
+  @protected
+  VaultVoting
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVoting(
+    dynamic raw,
+  );
+
+  @protected
+  VotingDatabaseLease
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLease(
+    dynamic raw,
+  );
 
   @protected
   VotingRoundSession
@@ -183,6 +272,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiPirCacheWarmupResult dco_decode_api_pir_cache_warmup_result(dynamic raw);
+
+  @protected
+  ApiPirCompatibility dco_decode_api_pir_compatibility(dynamic raw);
+
+  @protected
+  ApiPirHealth dco_decode_api_pir_health(dynamic raw);
+
+  @protected
+  ApiPirInspection dco_decode_api_pir_inspection(dynamic raw);
+
+  @protected
+  ApiPirProbe dco_decode_api_pir_probe(dynamic raw);
 
   @protected
   ApiPirSnapshotResolution dco_decode_api_pir_snapshot_resolution(dynamic raw);
@@ -400,12 +501,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NextStepView dco_decode_box_autoadd_next_step_view(dynamic raw);
 
   @protected
-  OrchardMigrationImmediatePlan
-  dco_decode_box_autoadd_orchard_migration_immediate_plan(dynamic raw);
+  Nu9PreparationQuote dco_decode_box_autoadd_nu_9_preparation_quote(
+    dynamic raw,
+  );
 
   @protected
   OrchardMigrationPrivatePlan
   dco_decode_box_autoadd_orchard_migration_private_plan(dynamic raw);
+
+  @protected
+  PaymentCheck dco_decode_box_autoadd_payment_check(dynamic raw);
 
   @protected
   PirLayout dco_decode_box_autoadd_pir_layout(dynamic raw);
@@ -502,6 +607,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt dco_decode_box_autoadd_u_64(dynamic raw);
 
   @protected
+  VaultAccountExport dco_decode_box_autoadd_vault_account_export(dynamic raw);
+
+  @protected
+  VaultAccountMatch dco_decode_box_autoadd_vault_account_match(dynamic raw);
+
+  @protected
   VaultHomeBalance dco_decode_box_autoadd_vault_home_balance(dynamic raw);
 
   @protected
@@ -566,6 +677,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ConfigSwitchKind dco_decode_config_switch_kind(dynamic raw);
+
+  @protected
+  ConsolidationBatchProposalResult
+  dco_decode_consolidation_batch_proposal_result(dynamic raw);
+
+  @protected
+  ConsolidationBatchResult dco_decode_consolidation_batch_result(dynamic raw);
 
   @protected
   DelegationProgressKind dco_decode_delegation_progress_kind(dynamic raw);
@@ -635,6 +753,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   KeystoneBatchPczt dco_decode_keystone_batch_pczt(dynamic raw);
+
+  @protected
+  KeystoneConsolidationCompleteResult
+  dco_decode_keystone_consolidation_complete_result(dynamic raw);
+
+  @protected
+  KeystoneConsolidationRoundMessage
+  dco_decode_keystone_consolidation_round_message(dynamic raw);
+
+  @protected
+  KeystoneConsolidationRoundResult
+  dco_decode_keystone_consolidation_round_result(dynamic raw);
 
   @protected
   KeystoneMigrationMessage dco_decode_keystone_migration_message(dynamic raw);
@@ -754,6 +884,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ApiPirProbe> dco_decode_list_api_pir_probe(dynamic raw);
+
+  @protected
   List<ApiProposalRosterEntry> dco_decode_list_api_proposal_roster_entry(
     dynamic raw,
   );
@@ -801,6 +934,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<KeystoneActionSig> dco_decode_list_keystone_action_sig(dynamic raw);
+
+  @protected
+  List<KeystoneConsolidationRoundMessage>
+  dco_decode_list_keystone_consolidation_round_message(dynamic raw);
 
   @protected
   List<KeystoneMigrationMessage> dco_decode_list_keystone_migration_message(
@@ -896,6 +1033,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_list_pir_snapshot_endpoint_diagnostic_view(dynamic raw);
 
   @protected
+  List<PoolMigrationBatch> dco_decode_list_pool_migration_batch(dynamic raw);
+
+  @protected
   List<int> dco_decode_list_prim_u_32_loose(dynamic raw);
 
   @protected
@@ -970,6 +1110,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<TxDataRequest> dco_decode_list_tx_data_request(dynamic raw);
+
+  @protected
+  List<VaultPreparedTransaction> dco_decode_list_vault_prepared_transaction(
+    dynamic raw,
+  );
 
   @protected
   List<VoteKeyView> dco_decode_list_vote_key_view(dynamic raw);
@@ -1056,6 +1201,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NextStepView dco_decode_next_step_view(dynamic raw);
+
+  @protected
+  NoteConsolidationStatus dco_decode_note_consolidation_status(dynamic raw);
+
+  @protected
+  Nu9PreparationQuote dco_decode_nu_9_preparation_quote(dynamic raw);
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
@@ -1165,12 +1316,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NextStepView? dco_decode_opt_box_autoadd_next_step_view(dynamic raw);
 
   @protected
-  OrchardMigrationImmediatePlan?
-  dco_decode_opt_box_autoadd_orchard_migration_immediate_plan(dynamic raw);
+  Nu9PreparationQuote? dco_decode_opt_box_autoadd_nu_9_preparation_quote(
+    dynamic raw,
+  );
 
   @protected
   OrchardMigrationPrivatePlan?
   dco_decode_opt_box_autoadd_orchard_migration_private_plan(dynamic raw);
+
+  @protected
+  PaymentCheck? dco_decode_opt_box_autoadd_payment_check(dynamic raw);
 
   @protected
   ReceiveDeposit? dco_decode_opt_box_autoadd_receive_deposit(dynamic raw);
@@ -1262,12 +1417,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
 
   @protected
+  VaultAccountExport? dco_decode_opt_box_autoadd_vault_account_export(
+    dynamic raw,
+  );
+
+  @protected
+  VaultAccountMatch? dco_decode_opt_box_autoadd_vault_account_match(
+    dynamic raw,
+  );
+
+  @protected
   VaultHomeBalance? dco_decode_opt_box_autoadd_vault_home_balance(dynamic raw);
 
   @protected
   VoteCommitStageKind? dco_decode_opt_box_autoadd_vote_commit_stage_kind(
     dynamic raw,
   );
+
+  @protected
+  List<String>? dco_decode_opt_list_String(dynamic raw);
 
   @protected
   List<MigrationPreparationTransactionStatus>?
@@ -1280,14 +1448,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
 
   @protected
-  OrchardMigrationImmediatePlan dco_decode_orchard_migration_immediate_plan(
+  OrchardMigrationPrivatePlan dco_decode_orchard_migration_private_plan(
     dynamic raw,
   );
 
   @protected
-  OrchardMigrationPrivatePlan dco_decode_orchard_migration_private_plan(
-    dynamic raw,
-  );
+  PaymentCheck dco_decode_payment_check(dynamic raw);
 
   @protected
   PaymentLinkSpendEvidence dco_decode_payment_link_spend_evidence(dynamic raw);
@@ -1304,6 +1470,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PirSnapshotEndpointStatusView dco_decode_pir_snapshot_endpoint_status_view(
+    dynamic raw,
+  );
+
+  @protected
+  PoolMigrationBatch dco_decode_pool_migration_batch(dynamic raw);
+
+  @protected
+  PoolMigrationBatchProposal dco_decode_pool_migration_batch_proposal(
     dynamic raw,
   );
 
@@ -1396,6 +1570,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ShareDeliveryOutcomeView dco_decode_share_delivery_outcome_view(dynamic raw);
+
+  @protected
+  ShareDeliveryStatus dco_decode_share_delivery_status(dynamic raw);
+
+  @protected
+  ShareDeliverySummary dco_decode_share_delivery_summary(dynamic raw);
 
   @protected
   ShareKeyView dco_decode_share_key_view(dynamic raw);
@@ -1561,7 +1741,42 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt dco_decode_usize(dynamic raw);
 
   @protected
+  VaultAccountExport dco_decode_vault_account_export(dynamic raw);
+
+  @protected
+  VaultAccountMatch dco_decode_vault_account_match(dynamic raw);
+
+  @protected
+  VaultAccountScanResult dco_decode_vault_account_scan_result(dynamic raw);
+
+  @protected
+  VaultDepositAttempt dco_decode_vault_deposit_attempt(dynamic raw);
+
+  @protected
+  VaultDepositAttemptState dco_decode_vault_deposit_attempt_state(dynamic raw);
+
+  @protected
   VaultHomeBalance dco_decode_vault_home_balance(dynamic raw);
+
+  @protected
+  VaultPreparedTransaction dco_decode_vault_prepared_transaction(dynamic raw);
+
+  @protected
+  VaultRequestPlayback dco_decode_vault_request_playback(dynamic raw);
+
+  @protected
+  VaultRequestQrProfile dco_decode_vault_request_qr_profile(dynamic raw);
+
+  @protected
+  VaultRoundPlan dco_decode_vault_round_plan(dynamic raw);
+
+  @protected
+  VaultRoundResponseProgress dco_decode_vault_round_response_progress(
+    dynamic raw,
+  );
+
+  @protected
+  VaultRoundTransportError dco_decode_vault_round_transport_error(dynamic raw);
 
   @protected
   VoteCommitStageKind dco_decode_vote_commit_stage_kind(dynamic raw);
@@ -1583,6 +1798,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VotingErrorView dco_decode_voting_error_view(dynamic raw);
+
+  @protected
+  VotingFailure dco_decode_voting_failure(dynamic raw);
 
   @protected
   VotingRoundParams dco_decode_voting_round_params(dynamic raw);
@@ -1618,8 +1836,50 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
+  VaultPayment
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPayment(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultRoundTransport
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultVoting
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVoting(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VotingDatabaseLease
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLease(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   VotingRoundSession
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultPayment
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPayment(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultRoundTransport
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultVoting
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVoting(
     SseDeserializer deserializer,
   );
 
@@ -1631,6 +1891,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Object sse_decode_DartOpaque(SseDeserializer deserializer);
+
+  @protected
+  VaultPayment
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPayment(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultRoundTransport
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultVoting
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVoting(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VotingDatabaseLease
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLease(
+    SseDeserializer deserializer,
+  );
 
   @protected
   VotingRoundSession
@@ -1789,6 +2073,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiPirCacheWarmupResult sse_decode_api_pir_cache_warmup_result(
     SseDeserializer deserializer,
   );
+
+  @protected
+  ApiPirCompatibility sse_decode_api_pir_compatibility(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ApiPirHealth sse_decode_api_pir_health(SseDeserializer deserializer);
+
+  @protected
+  ApiPirInspection sse_decode_api_pir_inspection(SseDeserializer deserializer);
+
+  @protected
+  ApiPirProbe sse_decode_api_pir_probe(SseDeserializer deserializer);
 
   @protected
   ApiPirSnapshotResolution sse_decode_api_pir_snapshot_resolution(
@@ -2074,14 +2372,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  OrchardMigrationImmediatePlan
-  sse_decode_box_autoadd_orchard_migration_immediate_plan(
+  Nu9PreparationQuote sse_decode_box_autoadd_nu_9_preparation_quote(
     SseDeserializer deserializer,
   );
 
   @protected
   OrchardMigrationPrivatePlan
   sse_decode_box_autoadd_orchard_migration_private_plan(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PaymentCheck sse_decode_box_autoadd_payment_check(
     SseDeserializer deserializer,
   );
 
@@ -2202,6 +2504,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
 
   @protected
+  VaultAccountExport sse_decode_box_autoadd_vault_account_export(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultAccountMatch sse_decode_box_autoadd_vault_account_match(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   VaultHomeBalance sse_decode_box_autoadd_vault_home_balance(
     SseDeserializer deserializer,
   );
@@ -2282,6 +2594,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ConfigSwitchKind sse_decode_config_switch_kind(SseDeserializer deserializer);
+
+  @protected
+  ConsolidationBatchProposalResult
+  sse_decode_consolidation_batch_proposal_result(SseDeserializer deserializer);
+
+  @protected
+  ConsolidationBatchResult sse_decode_consolidation_batch_result(
+    SseDeserializer deserializer,
+  );
 
   @protected
   DelegationProgressKind sse_decode_delegation_progress_kind(
@@ -2379,6 +2700,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   KeystoneBatchPczt sse_decode_keystone_batch_pczt(
     SseDeserializer deserializer,
   );
+
+  @protected
+  KeystoneConsolidationCompleteResult
+  sse_decode_keystone_consolidation_complete_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  KeystoneConsolidationRoundMessage
+  sse_decode_keystone_consolidation_round_message(SseDeserializer deserializer);
+
+  @protected
+  KeystoneConsolidationRoundResult
+  sse_decode_keystone_consolidation_round_result(SseDeserializer deserializer);
 
   @protected
   KeystoneMigrationMessage sse_decode_keystone_migration_message(
@@ -2536,6 +2871,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ApiPirProbe> sse_decode_list_api_pir_probe(SseDeserializer deserializer);
+
+  @protected
   List<ApiProposalRosterEntry> sse_decode_list_api_proposal_roster_entry(
     SseDeserializer deserializer,
   );
@@ -2595,6 +2933,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<KeystoneActionSig> sse_decode_list_keystone_action_sig(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<KeystoneConsolidationRoundMessage>
+  sse_decode_list_keystone_consolidation_round_message(
     SseDeserializer deserializer,
   );
 
@@ -2718,6 +3062,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<PoolMigrationBatch> sse_decode_list_pool_migration_batch(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<int> sse_decode_list_prim_u_32_loose(SseDeserializer deserializer);
 
   @protected
@@ -2806,6 +3155,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<TxDataRequest> sse_decode_list_tx_data_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<VaultPreparedTransaction> sse_decode_list_vault_prepared_transaction(
     SseDeserializer deserializer,
   );
 
@@ -2916,6 +3270,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NextStepView sse_decode_next_step_view(SseDeserializer deserializer);
+
+  @protected
+  NoteConsolidationStatus sse_decode_note_consolidation_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Nu9PreparationQuote sse_decode_nu_9_preparation_quote(
+    SseDeserializer deserializer,
+  );
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
@@ -3049,14 +3413,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  OrchardMigrationImmediatePlan?
-  sse_decode_opt_box_autoadd_orchard_migration_immediate_plan(
+  Nu9PreparationQuote? sse_decode_opt_box_autoadd_nu_9_preparation_quote(
     SseDeserializer deserializer,
   );
 
   @protected
   OrchardMigrationPrivatePlan?
   sse_decode_opt_box_autoadd_orchard_migration_private_plan(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PaymentCheck? sse_decode_opt_box_autoadd_payment_check(
     SseDeserializer deserializer,
   );
 
@@ -3172,6 +3540,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
 
   @protected
+  VaultAccountExport? sse_decode_opt_box_autoadd_vault_account_export(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultAccountMatch? sse_decode_opt_box_autoadd_vault_account_match(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   VaultHomeBalance? sse_decode_opt_box_autoadd_vault_home_balance(
     SseDeserializer deserializer,
   );
@@ -3180,6 +3558,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   VoteCommitStageKind? sse_decode_opt_box_autoadd_vote_commit_stage_kind(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
 
   @protected
   List<MigrationPreparationTransactionStatus>?
@@ -3196,14 +3577,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
-  OrchardMigrationImmediatePlan sse_decode_orchard_migration_immediate_plan(
+  OrchardMigrationPrivatePlan sse_decode_orchard_migration_private_plan(
     SseDeserializer deserializer,
   );
 
   @protected
-  OrchardMigrationPrivatePlan sse_decode_orchard_migration_private_plan(
-    SseDeserializer deserializer,
-  );
+  PaymentCheck sse_decode_payment_check(SseDeserializer deserializer);
 
   @protected
   PaymentLinkSpendEvidence sse_decode_payment_link_spend_evidence(
@@ -3226,6 +3605,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PirSnapshotEndpointStatusView sse_decode_pir_snapshot_endpoint_status_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PoolMigrationBatch sse_decode_pool_migration_batch(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PoolMigrationBatchProposal sse_decode_pool_migration_batch_proposal(
     SseDeserializer deserializer,
   );
 
@@ -3350,6 +3739,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ShareDeliveryOutcomeView sse_decode_share_delivery_outcome_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ShareDeliveryStatus sse_decode_share_delivery_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ShareDeliverySummary sse_decode_share_delivery_summary(
     SseDeserializer deserializer,
   );
 
@@ -3553,7 +3952,60 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt sse_decode_usize(SseDeserializer deserializer);
 
   @protected
+  VaultAccountExport sse_decode_vault_account_export(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultAccountMatch sse_decode_vault_account_match(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultAccountScanResult sse_decode_vault_account_scan_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultDepositAttempt sse_decode_vault_deposit_attempt(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultDepositAttemptState sse_decode_vault_deposit_attempt_state(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   VaultHomeBalance sse_decode_vault_home_balance(SseDeserializer deserializer);
+
+  @protected
+  VaultPreparedTransaction sse_decode_vault_prepared_transaction(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultRequestPlayback sse_decode_vault_request_playback(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultRequestQrProfile sse_decode_vault_request_qr_profile(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultRoundPlan sse_decode_vault_round_plan(SseDeserializer deserializer);
+
+  @protected
+  VaultRoundResponseProgress sse_decode_vault_round_response_progress(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  VaultRoundTransportError sse_decode_vault_round_transport_error(
+    SseDeserializer deserializer,
+  );
 
   @protected
   VoteCommitStageKind sse_decode_vote_commit_stage_kind(
@@ -3585,6 +4037,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VotingErrorView sse_decode_voting_error_view(SseDeserializer deserializer);
+
+  @protected
+  VotingFailure sse_decode_voting_failure(SseDeserializer deserializer);
 
   @protected
   VotingRoundParams sse_decode_voting_round_params(
@@ -3640,8 +4095,57 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPayment(
+    VaultPayment self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport(
+    VaultRoundTransport self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVoting(
+    VaultVoting self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLease(
+    VotingDatabaseLease self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSession(
     VotingRoundSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPayment(
+    VaultPayment self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport(
+    VaultRoundTransport self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVoting(
+    VaultVoting self,
     SseSerializer serializer,
   );
 
@@ -3661,6 +4165,34 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_DartOpaque(Object self, SseSerializer serializer);
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPayment(
+    VaultPayment self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport(
+    VaultRoundTransport self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVoting(
+    VaultVoting self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLease(
+    VotingDatabaseLease self,
+    SseSerializer serializer,
+  );
 
   @protected
   void
@@ -3854,6 +4386,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     ApiPirCacheWarmupResult self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_api_pir_compatibility(
+    ApiPirCompatibility self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_api_pir_health(ApiPirHealth self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_api_pir_inspection(
+    ApiPirInspection self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_api_pir_probe(ApiPirProbe self, SseSerializer serializer);
 
   @protected
   void sse_encode_api_pir_snapshot_resolution(
@@ -4195,14 +4745,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_orchard_migration_immediate_plan(
-    OrchardMigrationImmediatePlan self,
+  void sse_encode_box_autoadd_nu_9_preparation_quote(
+    Nu9PreparationQuote self,
     SseSerializer serializer,
   );
 
   @protected
   void sse_encode_box_autoadd_orchard_migration_private_plan(
     OrchardMigrationPrivatePlan self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_payment_check(
+    PaymentCheck self,
     SseSerializer serializer,
   );
 
@@ -4342,6 +4898,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_vault_account_export(
+    VaultAccountExport self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_vault_account_match(
+    VaultAccountMatch self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_vault_home_balance(
     VaultHomeBalance self,
     SseSerializer serializer,
@@ -4446,6 +5014,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_config_switch_kind(
     ConfigSwitchKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_consolidation_batch_proposal_result(
+    ConsolidationBatchProposalResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_consolidation_batch_result(
+    ConsolidationBatchResult self,
     SseSerializer serializer,
   );
 
@@ -4560,6 +5140,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_keystone_batch_pczt(
     KeystoneBatchPczt self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_keystone_consolidation_complete_result(
+    KeystoneConsolidationCompleteResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_keystone_consolidation_round_message(
+    KeystoneConsolidationRoundMessage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_keystone_consolidation_round_result(
+    KeystoneConsolidationRoundResult self,
     SseSerializer serializer,
   );
 
@@ -4759,6 +5357,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_api_pir_probe(
+    List<ApiPirProbe> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_api_proposal_roster_entry(
     List<ApiProposalRosterEntry> self,
     SseSerializer serializer,
@@ -4833,6 +5437,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_keystone_action_sig(
     List<KeystoneActionSig> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_keystone_consolidation_round_message(
+    List<KeystoneConsolidationRoundMessage> self,
     SseSerializer serializer,
   );
 
@@ -4975,6 +5585,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_pool_migration_batch(
+    List<PoolMigrationBatch> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prim_u_32_loose(
     List<int> self,
     SseSerializer serializer,
@@ -5094,6 +5710,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_tx_data_request(
     List<TxDataRequest> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_vault_prepared_transaction(
+    List<VaultPreparedTransaction> self,
     SseSerializer serializer,
   );
 
@@ -5228,6 +5850,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_next_step_view(NextStepView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_note_consolidation_status(
+    NoteConsolidationStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_nu_9_preparation_quote(
+    Nu9PreparationQuote self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
@@ -5374,14 +6008,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_orchard_migration_immediate_plan(
-    OrchardMigrationImmediatePlan? self,
+  void sse_encode_opt_box_autoadd_nu_9_preparation_quote(
+    Nu9PreparationQuote? self,
     SseSerializer serializer,
   );
 
   @protected
   void sse_encode_opt_box_autoadd_orchard_migration_private_plan(
     OrchardMigrationPrivatePlan? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_payment_check(
+    PaymentCheck? self,
     SseSerializer serializer,
   );
 
@@ -5509,6 +6149,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_vault_account_export(
+    VaultAccountExport? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_vault_account_match(
+    VaultAccountMatch? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_vault_home_balance(
     VaultHomeBalance? self,
     SseSerializer serializer,
@@ -5519,6 +6171,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     VoteCommitStageKind? self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_list_migration_preparation_transaction_status(
@@ -5539,16 +6194,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_orchard_migration_immediate_plan(
-    OrchardMigrationImmediatePlan self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_orchard_migration_private_plan(
     OrchardMigrationPrivatePlan self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_payment_check(PaymentCheck self, SseSerializer serializer);
 
   @protected
   void sse_encode_payment_link_spend_evidence(
@@ -5574,6 +6226,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_pir_snapshot_endpoint_status_view(
     PirSnapshotEndpointStatusView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_pool_migration_batch(
+    PoolMigrationBatch self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_pool_migration_batch_proposal(
+    PoolMigrationBatchProposal self,
     SseSerializer serializer,
   );
 
@@ -5730,6 +6394,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_share_delivery_outcome_view(
     ShareDeliveryOutcomeView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_share_delivery_status(
+    ShareDeliveryStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_share_delivery_summary(
+    ShareDeliverySummary self,
     SseSerializer serializer,
   );
 
@@ -5983,8 +6659,74 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_usize(BigInt self, SseSerializer serializer);
 
   @protected
+  void sse_encode_vault_account_export(
+    VaultAccountExport self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_vault_account_match(
+    VaultAccountMatch self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_vault_account_scan_result(
+    VaultAccountScanResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_vault_deposit_attempt(
+    VaultDepositAttempt self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_vault_deposit_attempt_state(
+    VaultDepositAttemptState self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_vault_home_balance(
     VaultHomeBalance self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_vault_prepared_transaction(
+    VaultPreparedTransaction self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_vault_request_playback(
+    VaultRequestPlayback self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_vault_request_qr_profile(
+    VaultRequestQrProfile self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_vault_round_plan(
+    VaultRoundPlan self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_vault_round_response_progress(
+    VaultRoundResponseProgress self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_vault_round_transport_error(
+    VaultRoundTransportError self,
     SseSerializer serializer,
   );
 
@@ -6026,6 +6768,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     VotingErrorView self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_voting_failure(VotingFailure self, SseSerializer serializer);
 
   @protected
   void sse_encode_voting_round_params(
@@ -6098,6 +6843,142 @@ class RustLibWire implements BaseWire {
   /// The symbols are looked up in [dynamicLibrary].
   RustLibWire(ffi.DynamicLibrary dynamicLibrary)
     : _lookup = dynamicLibrary.lookup;
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPayment(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPayment(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPaymentPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_zcash_wallet_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPayment',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPayment =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPaymentPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPayment(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPayment(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPaymentPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_zcash_wallet_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPayment',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPayment =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultPaymentPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransportPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_zcash_wallet_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransportPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransportPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_zcash_wallet_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransport =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultRoundTransportPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVoting(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVoting(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVotingPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_zcash_wallet_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVoting',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVoting =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVotingPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVoting(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVoting(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVotingPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_zcash_wallet_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVoting',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVoting =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVaultVotingPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLease(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLease(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLeasePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_zcash_wallet_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLease',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLease =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLeasePtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLease(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLease(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLeasePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_zcash_wallet_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLease',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLease =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingDatabaseLeasePtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void
   rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSession(

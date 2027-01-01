@@ -145,6 +145,21 @@ impl ShardService {
         Self::publish_with(shards, u64::MAX, vec![recut])
     }
 
+    pub(super) fn publish_v12(shards: &[ShardSpec]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let map = zakura_pir_client::transparent::testing::service::publish_v12(
+            dir.path(),
+            shards,
+            SEAL,
+            |height| synthetic(height, 0),
+        );
+        Self {
+            service: InProcess::serve(dir.path()),
+            map,
+            _dir: dir,
+        }
+    }
+
     fn publish_with(shards: &[ShardSpec], fork_from: u64, recuts: Vec<Recut>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let map = publish(

@@ -367,7 +367,7 @@ class PaymentLinkBulkDesktopFlow extends StatelessWidget {
             child: PaymentLinkCardSelectorRail(
               loop: true,
               inactiveOpacity: 1,
-              artworks: PaymentLinkCardArtwork.values,
+              artworks: PaymentLinkCardArtwork.selectableArtworks,
               // No single design is chosen while the cards differ.
               selected: mixedArtworks == null ? artwork : null,
               onSelected: onArtworkChanged,

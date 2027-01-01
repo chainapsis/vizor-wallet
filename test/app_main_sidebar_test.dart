@@ -61,6 +61,45 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('an account switch keeps the synced height and indicator', (
+    tester,
+  ) async {
+    final switching = _syncedSyncState
+        .withoutAccountScopedData(accountUuid: 'account-1')
+        .copyWith(deferSwitchBalanceLabel: true);
+    await tester.pumpWidget(_sidebarHarness(switching));
+    await tester.pump();
+    expect(find.text(testL10n.syncSynced), findsOneWidget);
+    expect(find.text('3,428,143'), findsOneWidget);
+    expect(find.text(testL10n.syncCheckingBalance), findsNothing);
+    expect(
+      _syncIndicatorColor(tester),
+      AppThemeData.light.colors.sync.lightSuccess,
+    );
+  });
+
+  testWidgets('incomplete payments replace the green synced label and height', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _sidebarHarness(
+        SyncState(
+          accountUuid: 'account-1',
+          hasBalanceData: true,
+          percentage: 1,
+          scannedHeight: 100,
+          chainTipHeight: 100,
+          isSyncComplete: true,
+          swapCheck: rust_sync.PaymentCheck.failed,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text(testL10n.syncPartiallySynced), findsOneWidget);
+    expect(find.byKey(const ValueKey('sidebar_sync_height')), findsNothing);
+    expect(find.text(testL10n.syncSynced), findsNothing);
+  });
+
   const failureLabels = {
     SyncFailureKind.privateStatusCoverage: 'Syncing failed. Private lookup...',
     SyncFailureKind.endpoint: 'Syncing failed. Endpoint error...',
@@ -379,6 +418,34 @@ void main() {
       '2.5 ZEC',
     );
     expect(find.text('3.5 ZEC'), findsNothing);
+  });
+
+  testWidgets('sidebar keeps locked shielded notes visible during send review', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _sidebarHarness(
+        SyncState(
+          accountUuid: 'account-1',
+          hasBalanceData: true,
+          isSyncComplete: true,
+          orchardBalance: BigInt.zero,
+          orchardLockedBalance: BigInt.from(150_000_000),
+          ironwoodBalance: BigInt.zero,
+          ironwoodLockedBalance: BigInt.from(250_000_000),
+          spendableBalance: BigInt.zero,
+          totalBalance: BigInt.from(400_000_000),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('sidebar_account_balance')))
+          .data,
+      '4 ZEC',
+    );
   });
 
   testWidgets('sidebar limits visible balance fractions to four places', (
@@ -1289,16 +1356,7 @@ void main() {
   testWidgets('sidebar shows synced state after sync completes', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      _sidebarHarness(
-        SyncState(
-          isSyncComplete: true,
-          percentage: 1,
-          scannedHeight: 3_428_143,
-          chainTipHeight: 3_428_143,
-        ),
-      ),
-    );
+    await tester.pumpWidget(_sidebarHarness(_syncedSyncState));
     await tester.pump();
 
     expect(find.text('Synced'), findsOneWidget);

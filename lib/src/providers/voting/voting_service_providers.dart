@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
+import '../../rust/api/vault_voting.dart';
+import '../../rust/wallet/vault/qr_transport.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -258,6 +260,11 @@ class FrbVotingWalletSyncReadinessChecker
   }
 }
 
+final vaultVotingNameValidatorProvider = Provider<bool Function(String)>(
+  (_) =>
+      (name) => vaultVotingRoundNameValid(name: name),
+);
+
 /// SDK-owned execution of one round for one account.
 ///
 /// The SDK interprets the plan and runs each step (proving, chain episodes,
@@ -265,11 +272,19 @@ class FrbVotingWalletSyncReadinessChecker
 /// network route, and secret custody. Every method throws
 /// `VotingErrorView` for SDK failures.
 abstract interface class VotingRoundSession {
+  Future<VaultVoting> prepareVaultVoting(
+    List<int> indices,
+    VaultRequestQrProfile profile,
+  );
+
   String get accountUuid;
 
   String get roundId;
 
   bool get isDisposed;
+
+  /// Return a release callback that owns only the shared database handle.
+  void Function() retainDatabase();
 
   void setOperationEpoch(BigInt operationEpoch);
 
@@ -483,6 +498,12 @@ final class _FrbVotingRoundSession implements VotingRoundSession {
   final rust_session.VotingRoundSession _inner;
 
   @override
+  Future<VaultVoting> prepareVaultVoting(
+    List<int> indices,
+    VaultRequestQrProfile profile,
+  ) => inner.prepareVaultVoting(bundleIndices: indices, qrProfile: profile);
+
+  @override
   bool get isDisposed => _inner.isDisposed;
 
   rust_session.VotingRoundSession get inner {
@@ -491,6 +512,9 @@ final class _FrbVotingRoundSession implements VotingRoundSession {
     }
     return _inner;
   }
+
+  @override
+  void Function() retainDatabase() => inner.retainDatabase().dispose;
 
   @override
   void setOperationEpoch(BigInt operationEpoch) {

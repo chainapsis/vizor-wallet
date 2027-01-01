@@ -741,19 +741,21 @@ class _DarkBadge extends StatelessWidget {
 
 class _PoolMigrationHero extends StatelessWidget {
   const _PoolMigrationHero({
-    required this.data,
-    required this.privacyModeEnabled,
+    required this.source,
+    required this.amount,
+    required this.profilePictureId,
   });
 
-  final IronwoodMigrationFlowData data;
-  final bool privacyModeEnabled;
+  /// The name of the pool the funds leave.
+  final String source;
+
+  /// The amount with its ticker, already masked in privacy mode.
+  final String amount;
+  final String profilePictureId;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final amount =
-        '${hideIfPrivacyMode(data.amountText, privacyModeEnabled: privacyModeEnabled)} ' // l10n-ignore: amount format
-        '$kZcashDefaultCurrencyTicker';
     final isDark = colors.background.window == AppColors.dark.background.window;
 
     return ClipRRect(
@@ -777,7 +779,7 @@ class _PoolMigrationHero extends StatelessWidget {
             left: 24,
             top: 24,
             child: AppProfilePicture(
-              profilePictureId: data.profilePictureId,
+              profilePictureId: profilePictureId,
               size: AppProfilePictureSize.large,
             ),
           ),
@@ -785,7 +787,7 @@ class _PoolMigrationHero extends StatelessWidget {
             right: 24,
             top: 24,
             child: AppProfilePicture(
-              profilePictureId: data.profilePictureId,
+              profilePictureId: profilePictureId,
               size: AppProfilePictureSize.large,
             ),
           ),
@@ -805,7 +807,7 @@ class _PoolMigrationHero extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  context.l10n.migrationPoolOrchard,
+                  source,
                   style: AppTypography.bodyMediumStrong.copyWith(
                     color: colors.text.accent,
                   ),

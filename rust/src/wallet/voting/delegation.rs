@@ -411,6 +411,8 @@ mod tests {
                 while Instant::now() < deadline {
                     match server_listener.accept() {
                         Ok((mut stream, _)) => {
+                            // On macOS the accepted socket can inherit the listener's nonblocking mode.
+                            stream.set_nonblocking(false).unwrap();
                             stream
                                 .set_read_timeout(Some(Duration::from_secs(1)))
                                 .unwrap();

@@ -100,6 +100,19 @@ pub(crate) fn open_existing_wallet_db_with_timeout(
     Ok(wallet_db(conn, db_path, network))
 }
 
+/// The wallet library reads the chain tip before writing decrypted notes.
+/// Reserve the writer at the start of its store transaction so another
+/// connection cannot invalidate that snapshot (SQLITE_BUSY_SNAPSHOT).
+pub(crate) fn open_mempool_wallet_db(
+    db_path: &str,
+    network: WalletNetwork,
+) -> Result<WalletDatabase, String> {
+    let mut conn = open_existing_wallet_raw_conn_with_timeout(db_path, WALLET_DB_BUSY_TIMEOUT)?;
+    ensure_mined_transaction_history(&conn)?;
+    conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
+    Ok(wallet_db(conn, db_path, network))
+}
+
 /// Bind public-lookup consent to the existing database for the lifetime of
 /// the returned wallet. SQLite owns the Unix descriptor that pins the inode.
 pub(crate) fn open_wallet_for_public_lookup(
@@ -210,10 +223,12 @@ pub(crate) fn open_wallet_db_readonly_with_timeout(
 /// unconfigured handle. A wallet that durably requires private recovery keeps
 /// it even when this build selects a weaker mode: the library resolves every
 /// read under the durable policy, including one applied after the handle
-/// opened.
+/// opened. Under a public mode, a transparent coin is an input only once it
+/// was observed unspent through the block before the target.
 fn wallet_db(conn: rusqlite::Connection, db_path: &str, network: WalletNetwork) -> WalletDatabase {
     WalletDb::from_connection(conn, network, SystemClock, OsRng)
         .with_transparent_ledger_mode(transparent_ledger_mode_for(db_path, network))
+        .with_public_input_freshness(true)
         .with_enhance_pir_session(enhance_pir_session(db_path))
         .with_transparent_pir_session(transparent_pir_session(db_path))
 }
@@ -269,6 +284,7 @@ pub(crate) fn wallet_db_on<'c>(
 ) -> WalletDb<&'c rusqlite::Connection, WalletNetwork, SystemClock, OsRng> {
     WalletDb::from_connection(conn, network, SystemClock, OsRng)
         .with_transparent_ledger_mode(transparent_ledger_mode_for(db_path, network))
+        .with_public_input_freshness(true)
         .with_transparent_pir_session(transparent_pir_session(db_path))
 }
 

@@ -335,6 +335,21 @@ pub(super) fn mark_retain_until_expiry(db_path: &str, owner: LockOwner) -> Resul
     Ok(())
 }
 
+/// Undoes [`mark_retain_until_expiry`] for a proposal outside the outbox whose
+/// submission never started, so cancelling releases its inputs again.
+pub(super) fn clear_unsent_broadcast(db_path: &str, owner: LockOwner) -> Result<(), String> {
+    let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
+    conn.execute(
+        &format!(
+            "UPDATE {TABLE} SET retain_until_expiry = 0, phase = 'session'
+             WHERE owner = ?1 AND phase = 'broadcast'"
+        ),
+        params![owner.as_bytes().as_slice()],
+    )
+    .map_err(|e| format!("Clear unsent broadcast reservation: {e}"))?;
+    Ok(())
+}
+
 /// Caller holds the wallet write lock and the same SQLite transaction that
 /// inserts the signed outbox row. A stale PCZT cannot resurrect a released owner.
 pub(crate) fn checkpoint_owner(
@@ -381,6 +396,24 @@ pub(crate) fn restore_signed_owner(
         ).map_err(|e| format!("Restore signed shielding reservation: {e}"))?;
     }
     Ok(())
+}
+
+/// Whether `owner`'s reservation is held by `operation_id`, as
+/// [`checkpoint_owner`] left it.
+pub(crate) fn holds_operation(
+    conn: &Connection,
+    owner: LockOwner,
+    operation_id: &str,
+) -> Result<bool, String> {
+    conn.query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM {TABLE} WHERE owner = ?1 AND operation_id = ?2
+                AND phase IN ('signed', 'broadcast'))"
+        ),
+        params![owner.as_bytes().as_slice(), operation_id],
+        |row| row.get(0),
+    )
+    .map_err(|e| format!("Read checkpointed reservation: {e}"))
 }
 
 /// Must be committed with removal/terminalization of the outbox operation.

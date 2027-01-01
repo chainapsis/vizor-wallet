@@ -32,15 +32,25 @@ class MobilePageViewport extends StatelessWidget {
     final media = MediaQuery.of(context);
     final full = Offset.zero & media.size;
     final navigation = MobileNavigationScope.maybeOf(context);
-    final available = navigation?.availableContentRect;
-    final ordinaryContent = navigation?.contentRect ?? full;
+    // Pages above a root sheet sit outside the wallet Navigator. Keep the
+    // same width cap and avoid hinges without reserving room for a sidebar.
+    final root = navigation == null
+        ? MobileWindowLayout.resolve(media: media, wallet: false)
+        : null;
+    final available = navigation?.availableContentRect ?? root?.body;
+    final ordinaryContent = navigation?.contentRect ?? root?.body ?? full;
+    final limit =
+        maxContentWidth ??
+        (root?.windowPolicy.usesWideLayout == true
+            ? MobileWindowLayout.defaultPageWidth
+            : null);
     final expandedWidth = math.min(
-      maxContentWidth ?? ordinaryContent.width,
+      limit ?? ordinaryContent.width,
       available?.width ?? ordinaryContent.width,
     );
     final content = !constrainContent
         ? full
-        : maxContentWidth != null && available != null
+        : limit != null && available != null
         ? Rect.fromLTWH(
             available.center.dx - expandedWidth / 2,
             available.top,

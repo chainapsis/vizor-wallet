@@ -24,24 +24,30 @@ use crate::wallet::{
 
 mod broadcast;
 pub(crate) mod broadcast_notice;
+pub(crate) mod consolidation;
 pub(crate) mod payment_link;
 pub(crate) use payment_link::{payment_link_resubmit_exclusions, payment_link_spend_evidence};
 pub(crate) mod hardware_authority;
-mod migration;
-mod migration_wallet_ops;
 mod pczt;
 #[cfg(test)]
 pub(crate) use pczt::record_creation_of_fallback_round;
+#[cfg(test)]
+pub(crate) use pczt::{broadcast_orchard_verifying_key, broadcast_sapling_verifying_keys};
 pub(crate) use pczt::{check_orchard_spend_auth_signatures, SpendAuthSignatureError};
+pub(crate) mod pool_migration;
 pub(crate) mod proposal_locks;
 mod send;
+pub(crate) mod vault_send;
 pub(crate) use send::fee_policy_target;
+pub(crate) use send::{current_chain_block_hash, wallet_fully_scanned_block};
 mod transactions;
 pub(crate) use transactions::has_recovered_status_work;
 #[cfg(test)]
 pub(crate) use transactions::private_shielding_tests;
 pub(crate) use transactions::resolve_recovered_nonmined_status;
+pub(crate) use transactions::unsettled_public_statuses;
 pub(crate) use transactions::ResubmittableTx;
+pub(crate) mod tx_limits;
 
 // Keep the existing address API path while its implementation lives with address policy.
 pub use crate::wallet::addresses::{
@@ -57,13 +63,19 @@ pub use crate::wallet::addresses::{
 // reachable from anywhere in the crate but not re-exported to
 // downstream consumers, which matches the pre-refactor surface
 // exactly).
-pub(crate) use migration::{
+pub(crate) use pool_migration::scheduled::{
     configure_fast_testnet_migration, delete_account_migration_rows_with_tx,
     denomination_confirmations_required, migration_preparation_snapshot_read_only,
     migration_status, observable_denomination_transaction_ids, proof_retry_height,
     reconcile_wallet_locks_after_sync, zip318_blocks_at, zip318_canonical_migration_expiry_height,
     MigrationPartState, MigrationPreparationOutputKind, MigrationPreparationTransactionState,
     MigrationScheduleEntry, MigrationStatus, PreparationTimingPolicy,
+};
+pub(crate) use pczt::{
+    add_non_sapling_proofs_to_pczt, expiry_height_from_io_finalized_pczt,
+    extract_compact_sigs_from_pczt, store_and_broadcast_signed_pczts,
+    store_and_broadcast_signed_pczts_for_checkpointed_proposal, txid_from_io_finalized_pczt,
+    validate_signed_pczts,
 };
 pub use pczt::{
     add_proofs_to_pczt, create_pczt_from_proposal, create_tex_pczts_from_proposal,
@@ -73,26 +85,35 @@ pub use pczt::{
     store_and_broadcast_signed_pczts_for_proposal, KeystoneBatchPczt, StoreAndBroadcastPcztsResult,
     TexPcztPair,
 };
-pub(crate) use pczt::{
-    expiry_height_from_io_finalized_pczt, extract_compact_sigs_from_pczt,
-    store_and_broadcast_signed_pczts, txid_from_io_finalized_pczt, validate_signed_pczts,
+pub(crate) use consolidation::{
+    complete_keystone_consolidation_round, consolidate_one_batch,
+    consolidate_one_batch_with_seed_loader, discard_keystone_consolidation_round,
+    get_note_consolidation_status, get_nu9_preparation_status, prepare_keystone_consolidation_round,
+    propose_consolidation_batch, prove_keystone_consolidation_round,
+};
+#[allow(unused_imports)]
+pub(crate) use consolidation::{
+    KeystoneConsolidationCompleteResult, KeystoneConsolidationRoundMessage,
+    KeystoneConsolidationRoundResult,
 };
 pub(crate) use proposal_locks::recover_previous_process as recover_orphaned_send_locks;
+#[cfg(test)]
+pub(crate) use send::await_shieldable_coins;
 pub(crate) use send::estimate_send_max;
+pub(crate) use send::get_orchard_migration_private_plan;
 pub(crate) use send::{
     abandon_orchard_migration, advance_orchard_migration_preparation_for_run,
     complete_orchard_migration_batch_pczt, complete_orchard_migration_denominations_pczt,
-    complete_orchard_migration_immediate_pczt, complete_orchard_migration_single_qr_pczt,
-    create_or_resume_private_migration_draft, discard_all_keystone_migration_requests,
-    discard_keystone_migration_request, discard_keystone_migration_requests_for_account,
-    keystone_migration_proof_status, migrate_orchard_to_ironwood,
-    migrate_orchard_to_ironwood_immediately, orchard_migration_proof_readiness,
+    complete_orchard_migration_single_qr_pczt, create_or_resume_private_migration_draft,
+    discard_all_keystone_migration_requests, discard_keystone_migration_request,
+    discard_keystone_migration_requests_for_account, keystone_migration_proof_status,
+    migrate_orchard_to_ironwood, orchard_migration_proof_readiness,
     orchard_migration_proof_readiness_at_scanned_height,
     orchard_migration_proof_readiness_read_only, prepare_orchard_migration_batch_pczt,
-    prepare_orchard_migration_denominations_pczt, prepare_orchard_migration_immediate_pczt,
-    prepare_orchard_migration_single_qr_pczt, retain_migration_anchor_checkpoints_before_scan,
+    prepare_orchard_migration_denominations_pczt, prepare_orchard_migration_single_qr_pczt,
+    retain_migration_anchor_checkpoints_before_scan,
     retain_prepared_note_anchor_checkpoints_after_scan, retire_unbroadcast_orchard_migration,
-    KeystoneSignedMigrationMessage, OrchardMigrationImmediatePlan,
+    KeystoneSignedMigrationMessage,
 };
 pub use send::{
     broadcast_due_orchard_migration_transactions, broadcast_one_due_orchard_migration_transaction,
@@ -101,14 +122,13 @@ pub use send::{
 };
 pub(crate) use send::{
     create_shield_transparent_pczt, get_ledger_shielding_progress, get_shield_transparent_status,
-    shield_transparent_balance,
+    propose_vault_shield, shield_transparent_balance,
 };
 pub(crate) use send::{estimate_fee_with_swap_refund, propose_send, propose_send_with_swap_refund};
 pub(crate) use send::{
     estimate_send_max_for_purpose, estimate_shielded_fee, propose_payment_link_batch,
     propose_send_for_purpose, SendPurpose,
 };
-pub(crate) use send::{get_orchard_migration_immediate_plan, get_orchard_migration_private_plan};
 // Internal-only re-export for `sync_engine::run_sync_impl`'s
 // auto-resubmit pass. Not part of the `wallet::sync` public surface.
 pub(crate) use send::migration_anchor_retention_required;
@@ -573,6 +593,8 @@ pub fn validate_address(
         {
             "quantum_safe"
         }
+        // Payable only into Sapling, like a bare Sapling address.
+        Address::Unified(ref a) if !a.has_orchard() && a.has_sapling() => "sapling",
         Address::Unified(_) => "unified",
         Address::Sapling(_) => "sapling",
         Address::Transparent(_) => "transparent",
@@ -734,6 +756,7 @@ pub(super) static PROPOSAL_STORE: std::sync::LazyLock<Mutex<ProposalStore>> =
         Mutex::new(ProposalStore {
             proposals: HashMap::new(),
             locks: HashMap::new(),
+            broadcasting: Default::default(),
             next_id: 1,
         })
     });
@@ -741,7 +764,42 @@ pub(super) static PROPOSAL_STORE: std::sync::LazyLock<Mutex<ProposalStore>> =
 pub(super) struct ProposalStore {
     pub proposals: HashMap<u64, StoredProposal>,
     pub locks: HashMap<u64, StoredProposalLock>,
+    /// Proposals a [`ProposalBroadcast`] owns.
+    broadcasting: std::collections::HashSet<u64>,
     pub next_id: u64,
+}
+
+/// The right to submit a hardware-signed proposal and settle its inputs, held
+/// until the result is stored. A second submission is refused without cleanup,
+/// since the inputs belong to the first.
+pub(super) struct ProposalBroadcast(u64);
+
+impl ProposalBroadcast {
+    /// Claims `proposal_id` and returns its input lock.
+    pub(super) fn claim(
+        proposal_id: u64,
+        send_flow_id: &str,
+    ) -> Result<(Self, StoredProposalLock), String> {
+        let claimed = PROPOSAL_STORE
+            .lock()
+            .map_err(|e| format!("Lock error: {e}"))?
+            .broadcasting
+            .insert(proposal_id);
+        if !claimed {
+            return Err("Proposal broadcast already in progress".into());
+        }
+        let claim = Self(proposal_id);
+        let lock = stored_proposal_lock(proposal_id, send_flow_id)?;
+        Ok((claim, lock))
+    }
+}
+
+impl Drop for ProposalBroadcast {
+    fn drop(&mut self) {
+        if let Ok(mut store) = PROPOSAL_STORE.lock() {
+            store.broadcasting.remove(&self.0);
+        }
+    }
 }
 
 pub(super) fn consume_stored_proposal(
@@ -860,6 +918,17 @@ pub(super) fn finish_stored_proposal(
     finish_stored_proposal_inner(proposal_id, send_flow_id, release_inputs, true)
 }
 
+/// Releases the proposal of a broadcast that failed with nothing sent. A
+/// `checkpointed` reservation belongs to a durable record (a Vault deposit
+/// attempt), which releases it when that record closes: it stays retained.
+pub(super) fn release_failed_proposal(
+    proposal_id: u64,
+    send_flow_id: &str,
+    checkpointed: bool,
+) -> Result<(), String> {
+    finish_stored_proposal_inner(proposal_id, send_flow_id, true, !checkpointed)
+}
+
 fn finish_stored_proposal_inner(
     proposal_id: u64,
     send_flow_id: &str,
@@ -965,14 +1034,35 @@ pub(super) fn retain_stored_proposal_lock_until_expiry(
 
 /// Persist the point of no automatic cancellation before the first RPC. The
 /// write lock orders this transition against shutdown and ordinary discard.
+/// Returns whether this call made the transition; an earlier attempt that did
+/// may have sent the transaction.
 pub(super) fn mark_proposal_broadcast_started(
     proposal_id: u64,
     send_flow_id: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     with_wallet_db_write_lock("sync.begin_hardware_broadcast", || {
         let lock = stored_proposal_lock(proposal_id, send_flow_id)?;
-        proposal_locks::mark_retain_until_expiry(&lock.db_path, lock.owner)
+        let started = proposal_locks::is_durable_with_timeout(
+            &lock.db_path,
+            lock.owner,
+            READ_DB_BUSY_TIMEOUT,
+        )?;
+        proposal_locks::mark_retain_until_expiry(&lock.db_path, lock.owner)?;
+        Ok(!started)
     })
+}
+
+/// Reopens cancellation after [`mark_proposal_broadcast_started`] made the
+/// transition and nothing was sent. On failure the inputs stay locked until
+/// expiry, as they would without this.
+pub(super) fn clear_unsent_proposal_broadcast(proposal_id: u64, send_flow_id: &str) {
+    let cleared = with_wallet_db_write_lock("sync.clear_unsent_hardware_broadcast", || {
+        let lock = stored_proposal_lock(proposal_id, send_flow_id)?;
+        proposal_locks::clear_unsent_broadcast(&lock.db_path, lock.owner)
+    });
+    if let Err(error) = cleared {
+        log::warn!("hardware broadcast: unsent reservation stays locked until expiry: {error}");
+    }
 }
 
 /// Best-effort normal shutdown. Never waits on device approval or network I/O.
@@ -1254,6 +1344,35 @@ mod tests {
     /// Sapling addresses are the one shielded kind with no regtest tolerance
     /// either: the vector is derived, not hard-coded, so it stays valid if the
     /// encoding crate changes its own test data.
+    #[test]
+    fn a_unified_address_without_an_orchard_receiver_is_a_sapling_one() {
+        use zcash_keys::{address::UnifiedAddress, keys::UnifiedSpendingKey};
+
+        let ufvk =
+            UnifiedSpendingKey::from_seed(&WalletNetwork::Main, &[7; 32], zip32::AccountId::ZERO)
+                .unwrap()
+                .to_unified_full_viewing_key();
+        let sapling = Some(ufvk.sapling().unwrap().default_address().1);
+        let orchard = Some(
+            ufvk.orchard()
+                .unwrap()
+                .address_at(0u32, orchard::keys::Scope::External),
+        );
+        let p2pkh = Some(transparent::address::TransparentAddress::PublicKeyHash(
+            [7; 20],
+        ));
+        for (orchard, transparent, kind) in [
+            (None, None, "sapling"),
+            (None, p2pkh, "sapling"),
+            (orchard, None, "unified"),
+        ] {
+            let address = UnifiedAddress::from_receivers(orchard, sapling, transparent, None, None)
+                .unwrap()
+                .encode(&WalletNetwork::Main);
+            assert_valid(&address, WalletNetwork::Main, kind);
+        }
+    }
+
     #[test]
     fn validate_address_classifies_sapling_addresses_per_network() {
         use zcash_address::ToAddress;

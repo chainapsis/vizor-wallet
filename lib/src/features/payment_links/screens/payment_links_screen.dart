@@ -32,7 +32,9 @@ import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/block_spacing_provider.dart';
 import '../../../providers/privacy_mode_provider.dart';
+import '../../send/services/note_consolidation_service.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
+import '../../../providers/signer_capabilities.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../../send/services/send_amount_conversion.dart';
@@ -73,6 +75,7 @@ import '../widgets/payment_link_desktop_views.dart';
 import '../widgets/payment_link_gift_card.dart';
 import '../widgets/payment_link_keystone_signing_overlay.dart';
 import '../widgets/payment_link_ledger_signing_overlay.dart';
+import '../widgets/payment_link_vault_signing_overlay.dart';
 import '../widgets/payment_link_long_sync_warning.dart';
 import '../widgets/payment_link_wizard_chrome.dart';
 import 'payment_links_local_page.dart';
@@ -488,8 +491,22 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
     }
   }
 
+  /// Shows why the active or funding account cannot do [capability].
+  @override
+  bool _refusesSigner(String? accountUuid, SignerCapability capability) {
+    final refusal = ref.read(signerRefusalProvider((accountUuid, capability)));
+    if (refusal != null) _showError(refusal.text(context.l10n));
+    return refusal != null;
+  }
+
   void _startCreate() {
     if (_operationInProgress || _pendingFundingMetadata != null) return;
+    if (_refusesSigner(
+      ref.read(accountProvider).value?.activeAccountUuid,
+      SignerCapability.giftCard,
+    )) {
+      return;
+    }
     _clearDeferredPreparation();
     _mobileNavigationEpoch++;
     _fundingQuoteDebounce?.cancel();
@@ -500,8 +517,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
     _clearPreparedBatch();
     setState(() {
       _batchSubmission = const _BatchNotSent();
-      _selectedArtwork = PaymentLinkCardArtwork
-          .values[Random().nextInt(PaymentLinkCardArtwork.values.length)];
+      _selectedArtwork = PaymentLinkCardArtwork.randomDefault();
       _maxFundingQuote = null;
       _maxFundingQuoteInProgress = false;
       _fundingQuote = null;
@@ -1472,12 +1488,26 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
       setState(() {
         _maxFundingQuote = quote;
         _maxFundingQuoteInProgress = false;
+        if (_amountController.text.trim().isEmpty &&
+            _amountSupportingTextIsError) {
+          _amountSupportingText = null;
+          _amountSupportingTextIsError = false;
+        }
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted || generation != _maxFundingQuoteGeneration) return;
+      final txLimit = parseTxLimitExceededError(error);
       setState(() {
         _maxFundingQuote = null;
         _maxFundingQuoteInProgress = false;
+        if (txLimit != null &&
+            (_amountUsesMax || _amountController.text.trim().isEmpty)) {
+          _amountSupportingText = friendlyTxLimitExceededMessage(
+            context.l10n,
+            txLimit,
+          );
+          _amountSupportingTextIsError = true;
+        }
       });
     }
   }
@@ -1682,17 +1712,20 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
             : null;
         _amountSupportingTextIsError = insufficient;
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted || generation != _fundingQuoteGeneration) return;
+      final txLimit = parseTxLimitExceededError(error);
       final sync = ref.read(syncProvider).value;
       final waitingForSync = !_canEstimateCardFee(sync, sourceAccountUuid);
       setState(() {
         _fundingQuoteInProgress = false;
         _fundingQuote = null;
-        _amountSupportingText = waitingForSync
+        _amountSupportingText = txLimit != null
+            ? friendlyTxLimitExceededMessage(context.l10n, txLimit)
+            : waitingForSync
             ? context.l10n.paymentLinkFeeEstimatedAfterSync
             : context.l10n.paymentLinkFeeEstimateFailed;
-        _amountSupportingTextIsError = !waitingForSync;
+        _amountSupportingTextIsError = txLimit != null || !waitingForSync;
       });
     }
   }
@@ -1872,6 +1905,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
       return;
     }
     final sourceAccountUuid = quote.sourceAccountUuid;
+    if (_refusesSigner(sourceAccountUuid, SignerCapability.giftCard)) return;
     final presentation = PaymentLinkPresentation(
       artworkId: _selectedArtwork.protocolId,
       message: _messageController.text,
@@ -1958,9 +1992,12 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
       }
     } catch (error) {
       if (mounted) {
+        final txLimit = parseTxLimitExceededError(error);
         _showError(
-          networkUpgradeHoldMessage(context.l10n, error) ??
-              context.l10n.paymentLinkCreationFailed,
+          txLimit != null
+              ? friendlyTxLimitExceededMessage(context.l10n, txLimit)
+              : networkUpgradeHoldMessage(context.l10n, error) ??
+                    context.l10n.paymentLinkCreationFailed,
         );
       }
     } finally {
@@ -2026,6 +2063,22 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
   Widget _buildHardwareFundingOverlay(
     _PaymentLinkHardwareFundingRequest request,
   ) {
+    if (request.signerKind == HardwareSignerKind.vault) {
+      return PaymentLinkVaultSigningOverlay(
+        expectedQuote: request.expectedQuote,
+        key: ObjectKey(request),
+        amountZatoshi: request.amountZatoshi,
+        sourceAccountUuid: request.sourceAccountUuid,
+        presentation: request.presentation,
+        onCancel: _cancelHardwareFunding,
+        onBatchRefused: (refusal) =>
+            _handleHardwareFundingRefused(request, refusal),
+        onFundingBroadcast: (link, result) async {
+          if (_hardwareFundingRequest != request) return;
+          await _completeHardwareFunding(request, link, result);
+        },
+      );
+    }
     if (request.signerKind == HardwareSignerKind.ledger) {
       return PaymentLinkLedgerSigningOverlay(
         expectedQuote: request.expectedQuote,
@@ -3845,7 +3898,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
     }
     setState(() => _exportingBatchIds.add(id));
     try {
-      final saved = await exportPaymentLinkBatchCsv(latest);
+      final saved = await exportPaymentLinkBatchCsv(context.l10n, latest);
       if (saved && mounted) {
         showAppToast(context, context.l10n.paymentLinkLinksSaved);
       }
@@ -3989,8 +4042,9 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
         _shareQrCardKey,
         pixelRatio: pixelRatio,
       );
+      if (!mounted) return;
       final saved = await ref
-          .read(paymentLinkQrImageSaverProvider)
+          .read(paymentLinkQrImageSaverProvider(context.l10n))
           .savePng(png);
       if (!mounted || !saved) return;
       try {
@@ -4096,7 +4150,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
         onUseMax: maxAmountText == null ? null : _useMaxAmount,
       ),
       cardSelector: PaymentLinkCardSelectorRail(
-        artworks: PaymentLinkCardArtwork.values,
+        artworks: PaymentLinkCardArtwork.selectableArtworks,
         selected: _selectedArtwork,
         onSelected: (artwork) => setState(() => _selectedArtwork = artwork),
       ),

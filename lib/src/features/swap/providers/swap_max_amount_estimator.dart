@@ -4,13 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../main.dart' show log;
 import '../../../core/storage/wallet_paths.dart';
 import '../../../core/zcash/send_funding.dart';
-import '../../../providers/account_provider.dart';
 import '../../../providers/enhance_pir_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../migration/providers/ironwood_migration_announcement_provider.dart';
 import '../../../providers/receive_address_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
+import '../../../providers/signer_capabilities.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
+import '../../send/services/note_consolidation_service.dart';
 
 final swapMaxAmountEstimatorProvider = Provider<SwapMaxAmountEstimator>((ref) {
   return RustSwapMaxAmountEstimator(ref);
@@ -44,9 +45,13 @@ class RustSwapMaxAmountEstimator implements SwapMaxAmountEstimator {
             // (swap funding), so the largest amount is sized the same way.
             final swapFunding =
                 _ref.read(nearSwapPrivacyProvider) == true &&
-                !_ref
-                    .read(accountProvider.notifier)
-                    .isHardwareAccount(accountUuid);
+                _ref.read(
+                      signerRefusalProvider((
+                        accountUuid,
+                        SignerCapability.privateSwap,
+                      )),
+                    ) ==
+                    null;
 
             log(
               'SwapMaxAmount: estimate begin account=$accountUuid '
@@ -78,7 +83,7 @@ class RustSwapMaxAmountEstimator implements SwapMaxAmountEstimator {
                   }
                   return true;
                 } catch (e) {
-                  if (_isInsufficientFundsError(e)) return false;
+                  if (isSwapMaxProbeInsufficientFundsError(e)) return false;
                   rethrow;
                 }
               },
@@ -110,7 +115,9 @@ Future<BigInt> findMaxZecAmountByFeeProbe({
   return low;
 }
 
-bool _isInsufficientFundsError(Object error) {
+@visibleForTesting
+bool isSwapMaxProbeInsufficientFundsError(Object error) {
+  if (parseTxLimitExceededError(error) != null) return false;
   final msg = error.toString().toLowerCase();
   return msg.contains('insufficient balance') ||
       msg.contains('insufficient funds');

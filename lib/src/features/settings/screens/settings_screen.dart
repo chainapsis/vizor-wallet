@@ -35,10 +35,12 @@ import '../../../providers/windows_update_provider.dart';
 import '../../accounts/widgets/account_modal_card.dart';
 import '../../accounts/widgets/account_edit_modal.dart';
 import '../../accounts/widgets/account_profile_picture_modal.dart';
+import '../../migration/widgets/optional_orchard_migration.dart';
 import '../../payment_links/providers/payment_link_cards_provider.dart';
 import '../../donation/donation_config.dart';
 import '../settings_platform.dart';
 import '../widgets/near_swap_privacy_info.dart';
+import '../widgets/wallet_pir_endpoint_row.dart';
 import '../widgets/network_privacy_control.dart';
 import '../widgets/hide_balance_on_unlock_control.dart';
 import '../widgets/enhance_pir_privacy_control.dart';
@@ -48,6 +50,7 @@ import '../widgets/settings_new_badge.dart';
 import '../widgets/settings_sub_option.dart';
 import '../widgets/settings_option_card.dart';
 import '../widgets/windows_update_download_flow.dart';
+import '../../updates/release_notes_dialog.dart';
 
 const _settingsRowActivationShortcuts = <ShortcutActivator, Intent>{
   SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
@@ -641,6 +644,14 @@ class _SettingsList extends ConsumerWidget {
               label: context.l10n.settingsRowLinkMobile,
               onTap: onLinkMobile,
             ),
+            if (OrchardSettingsEntry.watch(ref) case final entry?)
+              _SettingsRow(
+                key: const ValueKey('settings_orchard_migration'),
+                iconName: AppIcons.migrationFast,
+                label: context.l10n.commonMigrateToIronwood,
+                value: entry.amount,
+                onTap: () => entry.open(context),
+              ),
           ],
         ),
         const SizedBox(height: AppSpacing.md),
@@ -695,12 +706,18 @@ class _SettingsList extends ConsumerWidget {
               SettingsFocusTarget(
                 focus: SettingsFocus.privateQueries,
                 child: EnhancePirPrivacyControl(
+                  serverSettings: false,
                   enabled: enhancePirEnabled,
                   transition: recoveryTransition,
                   onToggle: changingRecovery
                       ? null
                       : () => unawaited(togglePrivateQueries(context, ref)),
                 ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              WalletPirEndpointRow(
+                enabled: !changingRecovery,
+                divider: nearSwapPrivacy != null,
               ),
             ],
             if (nearSwapPrivacy != null) ...[
@@ -906,6 +923,9 @@ class _WindowsUpdateModal extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(windowsUpdateProvider);
     final primary = _primaryAction(context, ref, state);
+    final notesButton = state.canReadReleaseNotes
+        ? ReleaseNotesButton.watch(ref, state.availableVersion)
+        : null;
 
     return AccountModalCard(
       child: Column(
@@ -944,6 +964,10 @@ class _WindowsUpdateModal extends ConsumerWidget {
                   : context.colors.text.secondary,
             ),
           ),
+          if (notesButton != null) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Center(child: notesButton),
+          ],
           if (state.status == WindowsUpdateStatus.failed)
             ...untranslatedDetailsButton(state.failureDetails),
           if (state.status == WindowsUpdateStatus.downloading) ...[

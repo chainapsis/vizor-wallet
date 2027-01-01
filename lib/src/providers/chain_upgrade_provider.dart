@@ -219,6 +219,25 @@ final chainUpgradeStatusGetterProvider = Provider<ChainUpgradeStatusGetter>(
   (_) => rust_wallet.getChainUpgradeStatus,
 );
 
+/// Share simultaneous public queries from Home, activation checks and sync.
+/// Never reuse a completed response for a subsequent review or a new tip.
+final liveChainUpgradeGetterProvider = Provider<ChainUpgradeStatusGetter>((
+  ref,
+) {
+  final get = ref.watch(chainUpgradeStatusGetterProvider);
+  final pending = <(String, String), Future<rust_wallet.ChainUpgradeStatus>>{};
+  return ({required lightwalletdUrl, required network}) {
+    final key = (network, lightwalletdUrl);
+    return pending.putIfAbsent(
+      key,
+      () => get(lightwalletdUrl: lightwalletdUrl, network: network)
+          .whenComplete(() {
+            pending.remove(key);
+          }),
+    );
+  };
+});
+
 final chainUpgradeStatusAtHeightGetterProvider =
     Provider<ChainUpgradeStatusAtHeightGetter>(
       (_) => rust_wallet.getChainUpgradeStatusAtHeight,
@@ -239,7 +258,7 @@ class ChainUpgradeStatusNotifier
       rpcEndpointFailoverProvider.select((state) => state.current),
     );
     final store = ref.watch(ironwoodActivationStoreProvider);
-    final getChainUpgradeStatus = ref.watch(chainUpgradeStatusGetterProvider);
+    final getChainUpgradeStatus = ref.watch(liveChainUpgradeGetterProvider);
     final locked = ref.watch(
       appSecurityProvider.select((security) => security.requiresUnlock),
     );
@@ -303,7 +322,7 @@ class ChainUpgradeStatusNotifier
           .read(rpcEndpointFailoverProvider.notifier)
           .ensureReady();
       if (!_canFetchMetadata(generation, endpoint)) return;
-      final status = await ref.read(chainUpgradeStatusGetterProvider)(
+      final status = await ref.read(liveChainUpgradeGetterProvider)(
         lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
         network: endpoint.networkName,
       );

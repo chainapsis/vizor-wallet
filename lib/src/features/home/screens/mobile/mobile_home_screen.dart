@@ -1,9 +1,13 @@
 import '../../widgets/home_balance_breakdown.dart';
 import '../../widgets/home_pool_action_label.dart';
+import '../../services/transparent_shielding_service.dart';
 import 'dart:math' as math;
 import '../../widgets/home_nu8_background.dart';
+import '../../widgets/nu9_preparation_card.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
 import '../../widgets/home_keystone_address_setup.dart';
+import '../../../migration/models/pool_crossing.dart';
+import '../../../migration/widgets/pool_migration_home_cta.dart';
 import '../../widgets/post_quantum_home.dart';
 import '../../../quantum_safe/quantum_safe_navigation.dart';
 import '../../../../core/l10n/l10n.dart';
@@ -39,6 +43,7 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_icon.dart';
 import '../../../../core/widgets/app_tooltip.dart';
 import '../../../../core/widgets/mobile/mobile_surface_card.dart';
+import '../../../../core/widgets/app_toast.dart';
 import '../../../../providers/account_provider.dart';
 import '../../../../providers/block_spacing_provider.dart';
 import '../../../../providers/enhance_pir_provider.dart';
@@ -56,12 +61,14 @@ import '../../../../providers/sync_display_progress_provider.dart';
 import '../../../../providers/sync_provider.dart';
 import '../../../../providers/pending_activity_evidence_provider.dart';
 import '../../../../providers/zec_price_change_provider.dart';
+import '../../../../providers/signer_capabilities.dart';
 import '../../../../rust/api/sync.dart' as rust_sync;
 import '../../../accounts/widgets/mobile/mobile_accounts_sheet.dart';
 import '../../../activity/activity_feed_sections.dart';
 import '../../../activity/gift_card_activity_index.dart';
 import '../../../activity/models/activity_row_data.dart';
 import '../../../activity/activity_eta_provider.dart';
+import '../../../activity/consolidation_activity.dart';
 import '../../../activity/activity_row_mapper.dart';
 import '../../../activity/screens/mobile/mobile_transaction_status_screen.dart';
 import '../../../activity/swap_activity_row_items_provider.dart';
@@ -820,6 +827,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
           giftCard?.activityTimestamp ??
           transactionActivityTimestamp(transaction),
       row: buildTransactionActivityRow(
+        consolidation: ConsolidationActivity.watch(ref, transaction),
         homeStyle: true,
         context: context,
         transaction: transaction,
@@ -921,9 +929,36 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     if (_isShieldingBalance) return;
     final accountUuid = ref.read(accountProvider).value?.activeAccountUuid;
     if (accountUuid == null) return;
+    final refusal = ref.read(
+      signerRefusalProvider((
+        accountUuid,
+        SignerCapability.transparentShielding,
+      )),
+    );
+    if (refusal != null) {
+      showAppToast(context, refusal.text(context.l10n));
+      return;
+    }
     final kind = ref
         .read(accountProvider.notifier)
         .hardwareSignerKindForAccount(accountUuid);
+    if (kind == HardwareSignerKind.vault) {
+      setState(() => _isShieldingBalance = true);
+      try {
+        final notice = await shieldTransparentVaultBalance(ref, accountUuid);
+        if (mounted && notice != null) showAppToast(context, notice);
+      } catch (error) {
+        if (mounted) {
+          showAppToast(
+            context,
+            friendlyShieldBalanceError(context.l10n, error),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _isShieldingBalance = false);
+      }
+      return;
+    }
     final route = switch (kind) {
       HardwareSignerKind.ledger => '/home/ledger-shield',
       HardwareSignerKind.keystone => '/home/keystone-shield',
@@ -948,6 +983,17 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     return ZecAmount.fromZatoshi(amount).signedActivity.toString();
   }
 
+  void _openIronwoodMigration() {
+    final cta = widget.ironwoodMigrationCta;
+    final target = switch (cta.mode) {
+      IronwoodHomeMigrationCtaMode.start => '/migration/intro',
+      IronwoodHomeMigrationCtaMode.resume ||
+      IronwoodHomeMigrationCtaMode.stopped => '/migration/private/status',
+      IronwoodHomeMigrationCtaMode.hidden => null,
+    };
+    if (target != null) context.push(target);
+  }
+
   @override
   Widget build(BuildContext context) {
     final sync = widget.sync;
@@ -962,13 +1008,14 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     // button does.
     final sendDisabled = ref.watch(migrationSendGateProvider);
     final shieldedBalance = migrationRequired
-        ? sync.displayOrchardBalance + sync.displayOrchardPendingBalance
+        ? sync.displayOrchardHoldingsBalance
         : homeDisplayedBalance(sync, ironwoodOnly: false);
     final transparentBalance = TransparentBalanceDisplay.of(sync);
     final hasBalance =
         shieldedBalance > BigInt.zero ||
         (transparentBalance.amount ?? BigInt.zero) > BigInt.zero ||
-        (homeQuantumSafeTotal(ref) ?? BigInt.zero) > BigInt.zero;
+        (homeQuantumSafeTotal(ref) ?? BigInt.zero) > BigInt.zero ||
+        PoolCrossing.holdsFunds(sync);
     final sendFromVault = homeSendsFromVault(ref, sync);
     final zecUsdUnitPrice = ref.watch(zecHomeUsdUnitPriceProvider);
     final fiatBalanceText = _mobileHomeFiatTextForZatoshi(
@@ -994,6 +1041,12 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
               .read(accountProvider.notifier)
               .isKeystoneAccount(activeAccountUuid),
       blockSpacing: ref.watch(blockSpacingProvider),
+    );
+
+    final poolMigrationCtas = watchPoolMigrationHomeCtas(ref, context.l10n);
+    final remainingText = _mobileIronwoodRemainingAmountText(
+      sync,
+      privacyModeEnabled: privacyModeEnabled,
     );
 
     final uuid = activeAccountUuid;
@@ -1155,7 +1208,9 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const SizedBox(height: AppSpacing.sm),
-                  if (hasBalance || !sync.hasDisplayBalance)
+                  if (hasBalance ||
+                      poolMigrationCtas.isNotEmpty ||
+                      !sync.hasDisplayBalance)
                     _BalanceActions(
                       secondaryTint: secondaryTint,
                       onSend: sendDisabled
@@ -1206,36 +1261,57 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                     ).compactBalance.amountText,
               fiatBalanceText: shieldedFiatBalanceText,
               priceChange24hPct: priceChange24hPct,
-              transparentBalanceText: transparentBalance.text(
+              transparentBalanceText: transparentBalance.textWithTicker(
                 context.l10n,
                 (amount) =>
                     ZecAmount.fromZatoshi(amount).compactBalance.amountText,
               ),
               transparentBalanceHint: transparentBalance.hint(context.l10n),
               hasTransparentBalance: transparentBalance.visible,
-              canShieldBalance: sync.canShieldTransparentBalance,
+              swapWarning: sync.swapRecoveryFailed,
+              // A kept Vault shield can lock every UTXO a new shield would
+              // plan; its retry stays available.
+              canShieldBalance:
+                  sync.canShieldTransparentBalance ||
+                  ref.watch(
+                    vaultShieldRetryProvider.select(
+                      (accounts) => accounts.contains(activeAccountUuid),
+                    ),
+                  ),
               isShieldingBalance: _isShieldingBalance,
               privacyModeEnabled: privacyModeEnabled,
               ironwoodMigrationCta: widget.ironwoodMigrationCta,
               balanceDisabled: migrationRequired,
               onTogglePrivacyMode: widget.onTogglePrivacyMode,
-              onIronwoodMigrationTap: () {
-                final target = switch (widget.ironwoodMigrationCta.mode) {
-                  IronwoodHomeMigrationCtaMode.start => '/migration/intro',
-                  IronwoodHomeMigrationCtaMode.resume ||
-                  IronwoodHomeMigrationCtaMode.stopped =>
-                    '/migration/private/status',
-                  IronwoodHomeMigrationCtaMode.hidden => null,
-                };
-                if (target != null) context.push(target);
-              },
+              onIronwoodMigrationTap: _openIronwoodMigration,
               onShieldBalancePressed: () => unawaited(
                 duringAppReviewBusy(ref, _shieldTransparentBalance),
               ),
             ),
             const PostQuantumHomeBanner(),
-            const _MobileSetupCarousel(),
+            _MobileSetupCarousel(
+              preparationCard:
+                  !widget.ironwoodMigrationCta.visible &&
+                      !poolMigrationCtas.any((cta) => cta.blocksNu9Preparation)
+                  ? watchNu9PreparationCard(context, ref)
+                  : null,
+            ),
             const _MobileVotingEntry(),
+            // First, as a closing pool leaves less time.
+            for (final cta in poolMigrationCtas) ...[
+              const SizedBox(height: AppSpacing.s),
+              MobileMigrationBanner(
+                tapKey: cta.key,
+                label: cta.label,
+                mark: cta.warns
+                    ? MobileMigrationBannerMark.warning
+                    : MobileMigrationBannerMark.pulse,
+                background: cta.background,
+                onTap: cta.route == null
+                    ? null
+                    : () => context.push(cta.route!),
+              ),
+            ],
             if (widget.ironwoodMigrationCta.visible) ...[
               const SizedBox(height: AppSpacing.s),
               MobileIronwoodMigrationBanner(
@@ -1250,16 +1326,14 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                     ),
                 attentionKind: migrationAttention?.kind,
                 actionNeededCount: migrationAttention?.count ?? 0,
-                remainingText: _mobileIronwoodRemainingAmountText(
-                  sync,
-                  privacyModeEnabled: privacyModeEnabled,
-                ),
-                onTap: () {
-                  final target = migrationRequired
-                      ? '/migration/intro'
-                      : '/migration/private/status';
-                  context.push(target);
-                },
+                startLabel: poolMigrationCtas.isEmpty || remainingText == null
+                    ? null
+                    : context.l10n.poolMigrationBannerTitle(
+                        '$remainingText ZEC', // l10n-ignore: amount format
+                        'Orchard', // l10n-ignore: product name
+                      ),
+                remainingText: remainingText,
+                onTap: _openIronwoodMigration,
               ),
             ],
           ],
@@ -1528,7 +1602,9 @@ class _MobileVotingEntryState extends ConsumerState<_MobileVotingEntry> {
 }
 
 class _MobileSetupCarousel extends ConsumerWidget {
-  const _MobileSetupCarousel();
+  const _MobileSetupCarousel({required this.preparationCard});
+
+  final Widget? preparationCard;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1577,6 +1653,11 @@ class _MobileSetupCarousel extends ConsumerWidget {
             ),
           ),
         ),
+      );
+    }
+    if (preparationCard != null) {
+      items.add(
+        MobileHomeCarouselItem(id: 'nu9-preparation', child: preparationCard!),
       );
     }
     if (items.isEmpty) return const SizedBox.shrink();
@@ -1905,6 +1986,7 @@ class _BalanceCard extends StatelessWidget {
     required this.transparentBalanceText,
     this.transparentBalanceHint,
     required this.hasTransparentBalance,
+    required this.swapWarning,
     required this.canShieldBalance,
     required this.isShieldingBalance,
     required this.privacyModeEnabled,
@@ -1925,6 +2007,7 @@ class _BalanceCard extends StatelessWidget {
   /// Why private transparent recovery stopped, shown on the transparent row.
   final String? transparentBalanceHint;
   final bool hasTransparentBalance;
+  final bool swapWarning;
   final bool canShieldBalance;
   final bool isShieldingBalance;
   final bool privacyModeEnabled;
@@ -2076,6 +2159,13 @@ class _BalanceCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
+                      if (swapWarning)
+                        Text(
+                          context.l10n.syncSwapWarning,
+                          style: AppTypography.bodyMedium.copyWith(
+                            color: cardText,
+                          ),
+                        ),
                       if (actions != null)
                         AppTheme(data: AppThemeData.dark, child: actions!),
                     ],
@@ -2219,7 +2309,6 @@ class _AnimatedMobileTransparentBalanceStripState
   String? _balanceHint;
   late bool _canShieldBalance;
   late bool _isShieldingBalance;
-  late bool _privacyModeEnabled;
   late VoidCallback _onShieldBalancePressed;
   var _hasCachedStrip = false;
 
@@ -2285,7 +2374,6 @@ class _AnimatedMobileTransparentBalanceStripState
     _balanceHint = widget.balanceHint;
     _canShieldBalance = widget.canShieldBalance;
     _isShieldingBalance = widget.isShieldingBalance;
-    _privacyModeEnabled = widget.privacyModeEnabled;
     _onShieldBalancePressed = widget.onShieldBalancePressed;
   }
 
@@ -2320,7 +2408,7 @@ class _AnimatedMobileTransparentBalanceStripState
                 balanceHint: _balanceHint,
                 canShieldBalance: _canShieldBalance,
                 isShieldingBalance: _isShieldingBalance,
-                privacyModeEnabled: _privacyModeEnabled,
+                privacyModeEnabled: widget.privacyModeEnabled,
                 onShieldBalancePressed: _onShieldBalancePressed,
               ),
             ),
@@ -2355,7 +2443,7 @@ class _MobileTransparentBalanceStrip extends StatelessWidget {
     final colors = context.colors;
     final hint = balanceHint;
     final displayedBalance = hideAmountIfPrivacyMode(
-      '$balanceText $kZcashDefaultCurrencyTicker',
+      balanceText,
       privacyModeEnabled: privacyModeEnabled,
     );
     final balanceLabel = Text(
@@ -2387,9 +2475,13 @@ class _MobileTransparentBalanceStrip extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   AppIcon(
-                    AppIcons.transparentBalance,
+                    hint == null
+                        ? AppIcons.transparentBalance
+                        : AppIcons.warning,
                     size: 20,
-                    color: colors.text.primary,
+                    color: hint == null
+                        ? colors.text.primary
+                        : colors.text.warning,
                   ),
                   const SizedBox(width: AppSpacing.xs),
                   Flexible(

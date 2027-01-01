@@ -35,6 +35,8 @@ import 'package:zcash_wallet/src/features/swap/widgets/swap_confidential_ui.dart
 import 'package:zcash_wallet/src/features/address_scan/widgets/mobile_address_scan_card.dart';
 import 'package:zcash_wallet/src/services/qr_scanner.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
+import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/providers/wallet_pir_server_provider.dart';
@@ -47,6 +49,8 @@ import '../../support/full_text_expectations.dart';
 import '../../support/leading_decimal_input.dart';
 import '../../support/test_l10n.dart';
 import '../../support/widget_test_viewport.dart';
+import 'support/static_near_intents_swap_provider.dart';
+import 'support/test_swap_rates.dart';
 
 const _accountState = AccountState(
   accounts: [
@@ -61,18 +65,33 @@ const _accountState = AccountState(
   activeAddress: 'u1swapmodaladdress',
 );
 
-AppBootstrapState _bootstrap({bool privacyMode = false}) => AppBootstrapState(
-  initialLocation: '/home',
-  initialAccountState: _accountState,
-  initialSyncSnapshot: AppSyncSnapshot.empty,
-  network: 'main',
-  rpcEndpointConfig: defaultRpcEndpointConfig('main'),
-  themeMode: ThemeMode.dark,
-  privacyModeEnabled: privacyMode,
-  isPasswordConfigured: true,
-  isUnlocked: true,
-  passwordRotationRecoveryFailed: false,
-);
+AppBootstrapState _bootstrap({bool privacyMode = false, bool vault = false}) =>
+    AppBootstrapState(
+      initialLocation: '/home',
+      nearSwapPrivacyEnabled: vault,
+      initialAccountState: vault
+          ? _accountState.copyWith(
+              accounts: const [
+                AccountInfo(
+                  uuid: 'account-1',
+                  name: 'Vault',
+                  order: 0,
+                  isHardware: true,
+                  hardwareSignerKind: HardwareSignerKind.vault,
+                  zip32AccountIndex: 0,
+                ),
+              ],
+            )
+          : _accountState,
+      initialSyncSnapshot: AppSyncSnapshot.empty,
+      network: 'main',
+      rpcEndpointConfig: defaultRpcEndpointConfig('main'),
+      themeMode: ThemeMode.dark,
+      privacyModeEnabled: privacyMode,
+      isPasswordConfigured: true,
+      isUnlocked: true,
+      passwordRotationRecoveryFailed: false,
+    );
 
 Widget _app({
   NearIntentsServiceStatus? serviceStatus,
@@ -80,6 +99,7 @@ Widget _app({
   SwapState? seededState,
   SwapComposerPreferencesStore? composerPreferencesStore,
   List<AddressBookContact> addressBookContacts = const [],
+  bool vault = false,
   bool oneTimeZecAddress = false,
   int chainTipHeight = 0,
   int scannedHeight = 0,
@@ -89,7 +109,7 @@ Widget _app({
 }) => ProviderScope(
   overrides: [
     appBootstrapProvider.overrideWithValue(
-      _bootstrap(privacyMode: privacyMode),
+      _bootstrap(privacyMode: privacyMode, vault: vault),
     ),
     nearIntentsServiceStatusProvider.overrideWith(
       () => FixtureServiceStatusNotifier(serviceStatus),
@@ -97,8 +117,9 @@ Widget _app({
     addressBookRepositoryProvider.overrideWithValue(
       _FakeAddressBookRepository(addressBookContacts),
     ),
-    if (swapProvider != null)
-      swapIntentProvider.overrideWithValue(swapProvider),
+    swapIntentProvider.overrideWithValue(
+      swapProvider ?? const StaticNearIntentsSwapProvider(),
+    ),
     if (seededState != null)
       swapStateProvider.overrideWith(() => _SeededSwapNotifier(seededState)),
     if (composerPreferencesStore != null)
@@ -120,6 +141,7 @@ Widget _app({
         ),
       ),
     ),
+    if (vault) receiveAddressServiceProvider.overrideWith(_OrdinaryAddress.new),
     if (oneTimeZecAddress)
       swapUsesOneTimeAddressProvider.overrideWithValue(true),
     if (restoring)
@@ -141,6 +163,14 @@ Widget _app({
     builder: (_, child) => AppTheme(data: AppThemeData.dark, child: child!),
   ),
 );
+
+class _OrdinaryAddress extends ReceiveAddressService {
+  _OrdinaryAddress(super.ref);
+
+  @override
+  Future<String> reserveOrchardAddress({required String accountUuid}) async =>
+      'u1ordinary';
+}
 
 void main() {
   testWidgets('the direction arrows turn half a turn on each flip', (
@@ -581,6 +611,38 @@ void main() {
     },
   );
 
+  testWidgets('a failed price load turns the main button into Retry', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        seededState: const SwapState(
+          direction: SwapDirection.zecToExternal,
+          amountText: '0.5',
+          receiveAmountText: '',
+          destinationText: '0x52908400098527886e0f7030069857d2e4169ee7',
+          externalAsset: SwapAsset.usdt,
+          reviewVisible: false,
+          intents: [],
+          pricingLoadFailed: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Swap').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('--'), findsOneWidget);
+    expect(find.text(r'$--'), findsNWidgets(2));
+    expect(find.textContaining('Prices could not be loaded'), findsOneWidget);
+    final button = find.byKey(const ValueKey('mobile_swap_review_button'));
+    expect(
+      find.descendant(of: button, matching: find.text('Retry')),
+      findsOneWidget,
+    );
+    expect(tester.widget<AppButton>(button).onPressed, isNotNull);
+  });
+
   testWidgets('a missing standard quote offers the confidential route', (
     tester,
   ) async {
@@ -854,6 +916,46 @@ void main() {
     await tester.enterText(field, '5.123');
     await tester.pump();
     expect(tester.widget<TextField>(textField).controller?.text, '5.12');
+  });
+
+  testWidgets('Vault payout skips the one-time history wait and label', (
+    tester,
+  ) async {
+    await _setNarrowMobileViewport(tester);
+    await tester.pumpWidget(
+      _app(
+        vault: true,
+        restoring: true,
+        composerPreferencesStore: _MobileComposerPreferencesStore(null),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Swap').last);
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MobileSwapScreen)),
+    );
+    final notifier = container.read(swapStateProvider.notifier);
+    notifier.selectDirection(SwapDirection.externalToZec);
+    notifier.updateAmount('25');
+    notifier.updateDestination('0x52908400098527886e0f7030069857d2e4169ee7');
+    await tester.pumpAndSettle();
+
+    expect(container.read(nearSwapPrivacyProvider), isTrue);
+    expect(container.read(swapAddressWaitProvider(false)), isNull);
+    expect(
+      find.byKey(const ValueKey('swap_one_time_address_payout')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const ValueKey('mobile_swap_review_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      container.read(swapStateProvider).reviewAddressPlan?.oneClickRecipient,
+      'u1ordinary',
+    );
+    expect(find.byType(MobileSwapReviewContent), findsOneWidget);
+    expect(find.text('One-time address'), findsNothing);
   });
 
   testWidgets('a one-time refund address waits for sync on the button', (
@@ -1276,6 +1378,7 @@ class _MobileDelayedQuoteSwapProvider implements SwapProvider {
     return SwapQuote.estimate(
       direction: request.direction,
       externalAsset: request.externalAsset,
+      externalPerZec: testSwapRate(request.externalAsset),
       mode: request.mode,
       amount: request.amount,
       providerLabel: providerLabel,
@@ -1296,6 +1399,7 @@ class _MobileDelayedQuoteSwapProvider implements SwapProvider {
     final quote = SwapQuote.estimate(
       direction: SwapDirection.zecToExternal,
       externalAsset: SwapAsset.usdc,
+      externalPerZec: testSwapRate(SwapAsset.usdc),
       sellAmount: 1,
       providerLabel: providerLabel,
     );
@@ -1312,6 +1416,7 @@ class _MobileDelayedQuoteSwapProvider implements SwapProvider {
     final quote = SwapQuote.estimate(
       direction: SwapDirection.zecToExternal,
       externalAsset: SwapAsset.usdc,
+      externalPerZec: testSwapRate(SwapAsset.usdc),
       sellAmount: 1,
       providerLabel: providerLabel,
     );

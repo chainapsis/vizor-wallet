@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
@@ -130,6 +131,11 @@ class _Api extends RustLibApi {
 
   /// Outstanding private recovery queries the status read reports.
   int recoveryQueries = 0;
+  int? retryDelay;
+
+  @override
+  int? crateApiSyncTransparentRecoveryRetryDelayMs({required String dbPath}) =>
+      retryDelay;
 
   @override
   Future<rust_sync.EnhanceRecoveryStatus> crateApiSyncGetEnhanceRecoveryStatus({
@@ -140,7 +146,7 @@ class _Api extends RustLibApi {
     rediscovery: 0,
     suspended: 0,
     status: 0,
-    transparentRetryDue: false,
+    transparentRetryDue: retryDelay == 0,
     serviceState: '',
   );
 
@@ -254,6 +260,7 @@ void main() {
     _Tip.checks = 0;
     _Upgrade.hold = null;
     api.recoveryQueries = 0;
+    api.retryDelay = null;
   });
 
   /// A notifier whose first sync is running, with the mempool observer up.
@@ -303,6 +310,72 @@ void main() {
     _Tip.checks = 0;
     return sync;
   }
+
+  _Sync waitingForRetry(FakeAsync time, {int delay = 3400}) {
+    late _Sync sync;
+    unawaited(syncing(privateQueries: true).then((value) => sync = value));
+    time.elapse(Duration.zero);
+    api.syncs.first.add(_complete());
+    time.elapse(Duration.zero);
+    sync.stopTipChecksForTesting();
+    _Tip.checks = 0;
+    api.retryDelay = delay;
+    unawaited(api.finish(0));
+    time.elapse(Duration.zero);
+    return sync;
+  }
+
+  test('a transparent retry wakes at its deadline after the guard closes', () {
+    fakeAsync((time) {
+      waitingForRetry(time);
+      time.elapse(const Duration(milliseconds: 3399));
+      expect(_Tip.checks, 0);
+      api.retryDelay = 0;
+      time.elapse(const Duration(milliseconds: 1));
+      expect(api.syncs, hasLength(2));
+    });
+  });
+
+  test('resume restores a cancelled timer for a future deadline', () {
+    fakeAsync((time) {
+      final sync = waitingForRetry(time);
+      sync.stopTipChecksForTesting();
+      time.elapse(const Duration(milliseconds: 2400));
+      api.retryDelay = 1000;
+      sync.handleAppResumeForTesting();
+      time.elapse(Duration.zero);
+      expect(api.syncs, hasLength(1));
+      api.retryDelay = 0;
+      time.elapse(const Duration(seconds: 1));
+      expect(api.syncs, hasLength(2));
+    });
+  });
+
+  test('a cleared or extended deadline does not issue a premature RPC', () {
+    fakeAsync((time) {
+      waitingForRetry(time);
+      api.retryDelay = 500;
+      time.elapse(const Duration(milliseconds: 3400));
+      expect(_Tip.checks, 0);
+      api.retryDelay = null;
+      time.elapse(const Duration(milliseconds: 500));
+      expect(_Tip.checks, 0);
+    });
+  });
+
+  test('a repeatedly overdue wait cannot chain zero-delay syncs', () {
+    fakeAsync((time) {
+      waitingForRetry(time, delay: 0);
+      expect(api.syncs, hasLength(2));
+      api.syncs.last.add(_complete());
+      time.elapse(Duration.zero);
+      unawaited(api.finish(1));
+      time.elapse(Duration.zero);
+      expect(api.syncs, hasLength(2));
+      time.elapse(const Duration(seconds: 10));
+      expect(api.syncs, hasLength(3), reason: 'normal polling remains active');
+    });
+  });
 
   test('a new block from the mempool observer checks the tip at once and '
       'syncs to it', () async {

@@ -3,6 +3,8 @@ library;
 
 import 'dart:async';
 
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
+import 'package:zcash_wallet/src/features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 
 import 'package:flutter/foundation.dart'
@@ -56,6 +58,8 @@ import '../../fakes/fake_app_language_notifier.dart';
 import 'package:zcash_wallet/l10n/app_localizations.dart';
 
 import '../../support/test_l10n.dart';
+import 'orchard_settings_flow.dart';
+import 'pir_endpoint_flow.dart';
 
 final _en = lookupAppLocalizations(const Locale('en'));
 
@@ -307,13 +311,18 @@ class _Feedback extends EnhancePirTransitionNotifier {
   EnhancePirTransition? build() => transition;
 }
 
-Widget _routedApp({PaymentLinkCardsLoader? cardsLoader}) {
+Widget _routedApp({
+  Locale locale = const Locale('en'),
+  PaymentLinkCardsLoader? cardsLoader,
+  List<Override> extraOverrides = const [],
+}) {
   // Mirrors the production mobile tree: /settings and /home are branches of
   // an indexed-stack shell, and /payment-links is pushed over it. Sheets go
   // to the root navigator, so a flat router would not reproduce them.
   final router = GoRouter(
     initialLocation: '/settings',
     routes: [
+      pirEndpointRoute,
       StatefulShellRoute.indexedStack(
         pageBuilder: (_, state, navigationShell) =>
             NoTransitionPage(key: state.pageKey, child: navigationShell),
@@ -342,6 +351,12 @@ Widget _routedApp({PaymentLinkCardsLoader? cardsLoader}) {
           ),
         ],
       ),
+      GoRoute(
+        path: PoolCrossing.orchardToIronwood.reviewRoute,
+        builder: (_, _) => const MobilePoolMigrationReviewScreen(
+          crossing: PoolCrossing.orchardToIronwood,
+        ),
+      ),
       GoRoute(path: '/voting', builder: (_, _) => const Text('voting route')),
       GoRoute(
         path: '/accounts',
@@ -359,6 +374,7 @@ Widget _routedApp({PaymentLinkCardsLoader? cardsLoader}) {
   );
   return ProviderScope(
     overrides: [
+      ...extraOverrides,
       appBootstrapProvider.overrideWithValue(_bootstrap()),
       syncProvider.overrideWith(() => FakeSyncNotifier(SyncState())),
       themeModeProvider.overrideWith(_FakeThemeModeNotifier.new),
@@ -370,6 +386,8 @@ Widget _routedApp({PaymentLinkCardsLoader? cardsLoader}) {
       ),
     ],
     child: MaterialApp.router(
+      locale: locale,
+      supportedLocales: [locale],
       localizationsDelegates: appLocalizationsDelegates,
       routerConfig: router,
       builder: (context, child) =>
@@ -396,6 +414,12 @@ class _FakeNetworkPrivacyNotifier extends NetworkPrivacyNotifier {
 }
 
 void main() {
+  runOrchardSettingsTests(
+    (overrides, locale) =>
+        _routedApp(extraOverrides: overrides, locale: locale),
+    const Size(393, 852),
+  );
+  runPirEndpointTests((overrides) => _routedApp(extraOverrides: overrides));
   testWidgets(
     'hide on unlock toggles independently of current balance visibility',
     (tester) async {
@@ -849,7 +873,7 @@ void main() {
     );
     expect(find.textContaining('two devices'), findsOneWidget);
     expect(
-      find.textContaining('Hardware wallet accounts use regular addresses'),
+      find.textContaining('Keystone and Ledger accounts use regular addresses'),
       findsOneWidget,
     );
   });
@@ -864,6 +888,7 @@ void main() {
     );
     await tester.scrollUntilVisible(description, 200);
     expect(find.text(testL10n.settingsNearSwapPrivacyOn), findsOneWidget);
+    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsNothing);
     expect(find.text(testL10n.settingsNearSwapPrivacyOff), findsNothing);
   });
 
@@ -1021,9 +1046,65 @@ void main() {
     expect(tester.getBottomLeft(start).dy, lessThanOrEqualTo(844));
   });
 
+  testWidgets('Vault keeps history checks but cannot enable one-time swaps', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        accountState: const AccountState(
+          accounts: [
+            AccountInfo(
+              uuid: 'vault',
+              name: 'Vault',
+              order: 0,
+              isHardware: true,
+              hardwareSignerKind: HardwareSignerKind.vault,
+              zip32AccountIndex: 0,
+            ),
+          ],
+          activeAccountUuid: 'vault',
+        ),
+        nearSwapPrivacyEnabled: true,
+        extraOverrides: [
+          swapPastSwapsCheckProvider.overrideWith(_CheckingPastSwaps.new),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.scrollUntilVisible(
+      find.byKey(
+        const ValueKey('mobile_settings_near_swap_privacy_description'),
+      ),
+      200,
+    );
+    expect(
+      find.byKey(const ValueKey('mobile_settings_near_swap_privacy_toggle')),
+      findsNothing,
+    );
+    expect(find.text(testL10n.settingsNearSwapPrivacyHardware), findsOneWidget);
+    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsNothing);
+    expect(
+      find.text(testL10n.settingsNearSwapPrivacyCheckingPastSwaps),
+      findsNothing,
+    );
+    await _openNearSwapPrivacyInfo(tester);
+    expect(_historyCheck, findsOneWidget);
+  });
+
   for (final (name, accountState) in [
     ('Keystone', _keystoneAccountState),
     ('Ledger', _ledgerAccountState),
+    (
+      'unavailable',
+      _ledgerAccountState.copyWith(
+        accounts: [
+          _ledgerAccountState.accounts.first.copyWith(
+            hardwareSignerKind: HardwareSignerKind.unavailable,
+          ),
+        ],
+      ),
+    ),
   ]) {
     testWidgets('NEAR swap privacy names the $name account exception', (
       tester,

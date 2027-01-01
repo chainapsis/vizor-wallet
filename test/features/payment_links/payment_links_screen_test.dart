@@ -18,7 +18,7 @@ import 'package:zcash_wallet/src/core/widgets/app_back_link.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/core/widgets/app_modal_card.dart';
-import 'package:zcash_wallet/src/features/keystone/widgets/keystone_signing_modal.dart';
+import 'package:zcash_wallet/src/features/airgapped_signing/widgets/airgapped_signing_modal.dart';
 import 'package:zcash_wallet/src/features/payment_links/models/vizor_payment_link.dart';
 import 'package:zcash_wallet/src/features/payment_links/providers/payment_link_cards_provider.dart';
 import 'package:zcash_wallet/src/features/payment_links/providers/payment_link_intake_provider.dart';
@@ -49,6 +49,26 @@ import '../../support/payment_links_screen_support.dart';
 import 'package:zcash_wallet/src/core/zcash/network_upgrade_hold.dart';
 import 'package:zcash_wallet/src/providers/network_upgrade_window_provider.dart';
 import '../../support/test_l10n.dart';
+
+Future<void> _selectRuby(WidgetTester tester) async {
+  final rail = tester.widget<PaymentLinkCardSelectorRail>(
+    find.byType(PaymentLinkCardSelectorRail),
+  );
+  final ruby = find.byKey(const ValueKey('payment_link_card_selector_ruby'));
+  final target = rail.artworks.indexOf(PaymentLinkCardArtwork.ruby);
+  await tester.scrollUntilVisible(
+    ruby,
+    rail.artworks.indexOf(rail.selected!) > target ? -100 : 100,
+    scrollable: find.descendant(
+      of: find.byType(PaymentLinkCardSelectorRail),
+      matching: find.byType(Scrollable),
+    ),
+  );
+  await Scrollable.ensureVisible(tester.element(ruby), alignment: 0.5);
+  await tester.pumpAndSettle();
+  await tester.tap(ruby);
+  await tester.pumpAndSettle();
+}
 
 void main() {
   for (final custom in [false, true]) {
@@ -2300,33 +2320,7 @@ void main() {
 
       await tester.tap(find.text('Create new card'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('payment_link_card_selector_ruby')),
-        tester
-                    .widget<PaymentLinkCardSelectorRail>(
-                      find.byType(PaymentLinkCardSelectorRail),
-                    )
-                    .selected!
-                    .index >
-                PaymentLinkCardArtwork.ruby.index
-            ? -100
-            : 100,
-        scrollable: find.descendant(
-          of: find.byType(PaymentLinkCardSelectorRail),
-          matching: find.byType(Scrollable),
-        ),
-      );
-      await Scrollable.ensureVisible(
-        tester.element(
-          find.byKey(const ValueKey('payment_link_card_selector_ruby')),
-        ),
-        alignment: 0.5,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('payment_link_card_selector_ruby')),
-      );
-      await tester.pumpAndSettle();
+      await _selectRuby(tester);
       await tester.enterText(
         find.byKey(const ValueKey('payment_link_amount_editor')),
         '0.1',
@@ -2356,7 +2350,7 @@ void main() {
       expect(hardwareSigning.createdFromAccounts, ['hardware-account']);
       expect(hardwareSigning.createdArtworkIds, ['ruby']);
       expect(hardwareSigning.createdMessages, ['For Keystone']);
-      expect(find.byType(KeystoneSigningModal), findsOneWidget);
+      expect(find.byType(AirgappedSigningModal), findsOneWidget);
       expect(find.text('Sign gift card on Keystone'), findsOneWidget);
 
       await tester.tap(find.text('Cancel'));
@@ -2364,7 +2358,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(hardwareSigning.discardedDrafts, [BigInt.one]);
-      expect(find.byType(KeystoneSigningModal), findsNothing);
+      expect(find.byType(AirgappedSigningModal), findsNothing);
       expect(
         find.text('Card amount'),
         findsOneWidget,
@@ -2399,13 +2393,7 @@ void main() {
 
       await tester.tap(find.text('Create new card'));
       await tester.pumpAndSettle();
-      final artwork = tester
-          .widget<PaymentLinkCardSelectorRail>(
-            find.byType(PaymentLinkCardSelectorRail),
-          )
-          .selected!;
-      expect(PaymentLinkCardArtwork.values, contains(artwork));
-      expectArtwork(artwork);
+      expectArtwork(expectNewCardSelection(tester));
 
       final otherDesign = find
           .byType(PaymentLinkCardSelector)
@@ -2423,13 +2411,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Create new card'));
       await tester.pumpAndSettle();
-      final newArtwork = tester
-          .widget<PaymentLinkCardSelectorRail>(
-            find.byType(PaymentLinkCardSelectorRail),
-          )
-          .selected!;
-      expect(PaymentLinkCardArtwork.values, contains(newArtwork));
-      expectArtwork(newArtwork);
+      expectArtwork(expectNewCardSelection(tester));
     },
   );
 
@@ -2441,33 +2423,7 @@ void main() {
 
     await tester.tap(find.text('Create new card'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('payment_link_card_selector_ruby')),
-      tester
-                  .widget<PaymentLinkCardSelectorRail>(
-                    find.byType(PaymentLinkCardSelectorRail),
-                  )
-                  .selected!
-                  .index >
-              PaymentLinkCardArtwork.ruby.index
-          ? -100
-          : 100,
-      scrollable: find.descendant(
-        of: find.byType(PaymentLinkCardSelectorRail),
-        matching: find.byType(Scrollable),
-      ),
-    );
-    await Scrollable.ensureVisible(
-      tester.element(
-        find.byKey(const ValueKey('payment_link_card_selector_ruby')),
-      ),
-      alignment: 0.5,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('payment_link_card_selector_ruby')),
-    );
-    await tester.pumpAndSettle();
+    await _selectRuby(tester);
     await tester.enterText(
       find.byKey(const ValueKey('payment_link_amount_editor')),
       '0.1',
@@ -2611,10 +2567,10 @@ void main() {
     await tester.tap(find.text('Create card'));
     await tester.pump();
 
-    expect(find.byType(KeystoneSigningModal), findsOneWidget);
+    expect(find.byType(AirgappedSigningModal), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pump();
-    expect(find.byType(KeystoneSigningModal), findsOneWidget);
+    expect(find.byType(AirgappedSigningModal), findsOneWidget);
     expect(find.text('Cancelling…'), findsOneWidget);
 
     createCompleter.complete(hardwareSigning.draft);
@@ -2622,7 +2578,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(hardwareSigning.discardedDrafts, [BigInt.one]);
-    expect(find.byType(KeystoneSigningModal), findsNothing);
+    expect(find.byType(AirgappedSigningModal), findsNothing);
   });
 
   testWidgets('account switch cancels an open Keystone Gift Card request', (
@@ -2656,13 +2612,13 @@ void main() {
     await tester.tap(find.text('Create card'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(KeystoneSigningModal), findsOneWidget);
+    expect(find.byType(AirgappedSigningModal), findsOneWidget);
 
     accountNotifier.setActiveAccount('account-2');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    expect(find.byType(KeystoneSigningModal), findsNothing);
+    expect(find.byType(AirgappedSigningModal), findsNothing);
     expect(hardwareSigning.discardedDrafts, [BigInt.one]);
     expect(
       find.byKey(const ValueKey('payment_link_amount_editor')),
@@ -4341,6 +4297,41 @@ void main() {
     expect(operations.createdLoadCalls, loads + 1);
   });
 
+  testWidgets('mixed groups prepare a full round of selectable designs', (
+    tester,
+  ) async {
+    final operations = FakePaymentLinkOperations();
+    final batch = _FakeDesktopBatchOperations(operations);
+    await pumpPaymentLinksScreen(
+      tester,
+      operations: operations,
+      batchOperations: batch,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('payment_link_create_batch_button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('payment_link_bulk_preset_20')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('payment_link_bulk_amount')),
+      '0.1',
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(batch.lastArtworkIds, isNull);
+
+    await tester.tap(find.byKey(const ValueKey('payment_link_bulk_mix')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Review 20 cards'));
+    await tester.pumpAndSettle();
+    final ids = PaymentLinkCardArtwork.selectableArtworks.map(
+      (a) => a.protocolId,
+    );
+    expect(batch.lastArtworkIds, hasLength(20));
+    expect(batch.lastArtworkIds!.take(ids.length), unorderedEquals(ids));
+  });
+
   testWidgets('desktop creates two cards through one batch and groups them', (
     tester,
   ) async {
@@ -4357,6 +4348,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Create cards for a group'), findsOneWidget);
+    final selected = expectNewCardSelection(tester);
     expect(
       find.byKey(const ValueKey('payment_link_bulk_preset_50')),
       findsOneWidget,
@@ -4368,6 +4360,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
     expect(batch.preparedCounts, [2]);
+    expect(batch.preparedPresentations.single.artworkId, selected.protocolId);
+    expect(batch.lastArtworkIds, isNull);
     expect(
       find.byKey(const ValueKey('payment_link_bulk_available')),
       findsOneWidget,
@@ -4832,6 +4826,7 @@ class _FakeDesktopBatchOperations implements PaymentLinkBatchOperations {
   final FakePaymentLinkOperations operations;
   final List<int> preparedCounts = [];
   final List<PaymentLinkPresentation> preparedPresentations = [];
+  List<String>? lastArtworkIds;
   final List<String> abandoned = [];
   Completer<void>? prepareGate;
   int fundCalls = 0;
@@ -4851,6 +4846,7 @@ class _FakeDesktopBatchOperations implements PaymentLinkBatchOperations {
   }) async {
     preparedCounts.add(count);
     preparedPresentations.add(presentation);
+    lastArtworkIds = artworkIds;
     await prepareGate?.future;
     return PaymentLinkBatchDraft(
       id: 'batch-test',

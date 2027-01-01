@@ -123,7 +123,7 @@ Private swap receiver recovery is not part of this pipeline. A separate bounded 
 
 In debug builds, every minute a session logs where its time went (`SyncTimingSummary`): batches and how many went direct, blocks and megabytes downloaded, time waiting for downloads and for tip checks, scan time and the scan power level. The direct block connection and its reconnects are described below.
 
-Chain tip during a sync: fetched at the start, after batches within 10,000 blocks of the tip (`HISTORY_TIP_CHECK_DISTANCE`) at most once every 5 seconds (`FINAL_TIP_REFRESH_MIN_AGE`) and at most once a minute after batches below that (`HISTORY_TIP_CHECK_EVERY`), every 10 minutes and before completion. A rewind-free final batch matching the startup tip height and hash within 5 seconds (`batch_verifies_recent_initial_tip`) can skip the post-batch tip fetch and satisfy completion validation as of the startup observation. With no batch scanned, a startup tip proved unchanged can also satisfy completion validation within that window. Other batches that skip their post-batch check require completion validation. For the final-batch shortcut, a scan that outlasts the original 5-second window refreshes the tip before completing. Status lookups and any released-transaction fresh-tip check for the final-batch shortcut run at the completion checkpoint. A restore over Tor otherwise waited on a round trip after every batch. During scanning, status lookups run only on batches that check the tip, so a recovered status is completed against the check that follows its lookup; between checks, resubmission and status lookups wait. The post-batch fetch is requested when the batch's scan starts (`TipPrefetch`), so its round trip overlaps the scan; it counts as validated when it was requested, it runs whatever the wallet holds, and resubmission judges expiry against it. It predates the batch's status lookups, so a batch whose lookups released a transaction (with resubmission allowed) fetches the tip again after them, as the completion path does for its own releases. That second request is the only wallet state the tip requests show: that a status was released. After an unchanged tip the rebroadcast shows the same; after an advanced tip the rebroadcast waits for a later check. The mempool observer also writes new tips to the DB during a sync, so a ChainTip range can start past the loop's tip: the loop takes the first pending range at or below its tip (`next_pending_scan_range`), and with nothing else pending refreshes the tip once per range start (`refresh_tip_for_queued_range`) before ending the attempt with a continuity error.
+Chain tip during a sync: fetched at the start, after batches within 10,000 blocks of the tip (`HISTORY_TIP_CHECK_DISTANCE`) at most once every 5 seconds (`FINAL_TIP_REFRESH_MIN_AGE`) and at most once a minute after batches below that (`HISTORY_TIP_CHECK_EVERY`), every 10 minutes and before completion. A rewind-free final batch matching the startup tip height and hash within 5 seconds (`batch_verifies_recent_initial_tip`) can skip the post-batch tip fetch and satisfy completion validation as of the startup observation. With no batch scanned, a startup tip proved unchanged can also satisfy completion validation within that window. Other batches that skip their post-batch check require completion validation. For the final-batch shortcut, a scan that outlasts the original 5-second window refreshes the tip before completing. Status lookups and any released-transaction fresh-tip check for the final-batch shortcut run at the completion checkpoint. A restore over Tor otherwise waited on a round trip after every batch. During scanning, status lookups run only on batches that check the tip, so a recovered status is completed against the check that follows its lookup; between checks, resubmission and status lookups wait. A transaction that compact blocks cannot show, such as the payment round of a TEX send, may be asked for the first time only after an absence that takes scanning past its expiry height. The backend stops offering the lookup 100 blocks past that height, so the checkpoint asks it separately (`dormant_statuses`), where no answer defers it to the next sync instead of failing this one or delaying its later checkpoints, and history shows the transaction as pending instead of expired until one answer from its expiry height or later. Private queries ask no public status: there history shows the transaction as pending until the private ledger covers the address it spends through its expiry height, which either shows the spend or settles the expiry (`uncovered_private_spends`). The post-batch fetch is requested when the batch's scan starts (`TipPrefetch`), so its round trip overlaps the scan; it counts as validated when it was requested, it runs whatever the wallet holds, and resubmission judges expiry against it. It predates the batch's status lookups, so a batch whose lookups released a transaction (with resubmission allowed) fetches the tip again after them, as the completion path does for its own releases. That second request is the only wallet state the tip requests show: that a status was released. After an unchanged tip the rebroadcast shows the same; after an advanced tip the rebroadcast waits for a later check. The mempool observer also writes new tips to the DB during a sync, so a ChainTip range can start past the loop's tip: the loop takes the first pending range at or below its tip (`next_pending_scan_range`), and with nothing else pending refreshes the tip once per range start (`refresh_tip_for_queued_range`) before ending the attempt with a continuity error.
 
 When downloading the batch that reaches `current_tip_height`, the engine also prefetches `GetTreeState` for the predicted completion anchor (`current_tip_height - trusted_confirmations`) concurrently over the shared HTTP/2 channel so `repair_anchor_root_mismatch_if_needed` avoids a serial tail round trip. The prefetch is aborted on drop/exit, invalidated on any reorg or rewind, and falls back to a live `GetTreeState` call if the anchor height or block hash differs or the prefetch fails.
 
@@ -138,7 +138,8 @@ marker or repair-queue update.
 
 Scan power (`sync_engine/scan_power.rs`): each batch scans at the level `set_sync_scan_power` last set. Full uses rayon's global pool (every core, default priority); Efficient a pool of half the cores at utility QoS (nice 10 on Android), which moves Apple devices to the efficiency cores. Efficient runs a batch's decryption, the decryption of the next batch started ahead and the write (`decrypt_cached_blocks`, `start_next_decryption`, `scan_decrypted_blocks`) on a worker of its pool, so the decryption tasks they spawn land there; the scanning thread blocks on their results while holding one worker, so the pool keeps at least two threads. On iOS and Android `SyncNotifier` listens to `com.zcash.wallet/device_power` (thermal state and Low Power Mode / Battery Saver), logs each state in debug builds (`Device power: thermal …`) and feeds `syncScanSlowdownProvider`, which gives a reason (critical before power saving; nothing through serious) once the sync job has run three minutes, so a catch-up that finishes sooner stays at Full; the job's clock survives retries and stops when a sync completes. `SyncNotifier` sets the level from that reason, Efficient while there is one, and the keep-awake screen shows it under "Vizor is syncing". Android maps its thermal status onto the iOS scale; it does not read the thermal headroom, which has no level past severe. Desktop stays at Full.
 
-Progress percentage (`sync_engine/progress_work.rs`): the share of estimated scan work finished for one sync job. Work for a range is a weighted sum of its blocks, Sapling outputs, Orchard and Ironwood actions, and planned batches (counted with the engine's byte budget and foreground block cap); output counts come from the compiled mainnet tree sizes and downloaded subtree completion heights, so the estimate sends no request. Blocks alone stall for most of a full-history sync (the 2022 sandblasting window holds nearly all outputs), and outputs alone stall on the long sparse stretch before it. `mark_sync_started` claims the job (the stored one, including one whose scan finished before the attempt could complete, or a new id) in `ext_vizor_sync_meta`, where its id, total work and fraction stay until `mark_sync_completed` clears them, so retries, endpoint fallbacks and relaunches resume the same fraction (`get_sync_status` exposes it; the bootstrap carries only a cached balance, so an unlock and the first sync after a launch read it before starting). Within an attempt, new pending work (tip growth, rewinds, repairs, new ranges) raises the total; it never restarts the denominator. Work found after the main scan drains (witness and anchor repairs, blocks a final tip refresh adds) shows as Checking instead: events carry `checking` with that queue's own block fraction while `percentage` stays at 1.0, and `retry_progress.rs` keeps the Checking stage across `run_sync_inner` retries (the job already carries the main scan's fraction). A relaunch does not keep it: the work Checking found raised the job's total, so a process killed in that stage resumes at the lower fraction as a main scan. The job is saved every 15 seconds while an attempt scans, at once for the batch that finishes the scan, and once more, marked closed, when the attempt ends however it ends (completion clears it instead). Work that appeared between attempts (blocks mined meanwhile) keeps the stored fraction and rescales the rest; so does less work after a closed attempt, which went away unscanned (a deleted account). Less work after a killed process is scanning done since the last save and counts as progress. Only new work larger than what the job finished (and than one reference batch), or any real catch-up after a job that had scanned everything, replaces the job under a new id. The job also saves the work model it was counted in (every constant of the estimate, its code revision and the newest compiled checkpoint); a job saved under another model, as after an app update, keeps its fraction and rescales the rest whichever way the new measurement differs, unless its scan had finished. Every event carries `sync_job_id`; Dart restarts the display only for a new job. Each progress event also includes `has_new_tx` (from `ScanSummary` received/spent note counts) to trigger transaction history refresh only when needed.
+Progress percentage (`sync_engine/progress_work.rs`): the share of estimated scan work finished for one sync job. Work for a range is a weighted sum of its blocks, Sapling outputs, Orchard and Ironwood actions, and planned batches (counted with the engine's byte budget and foreground block cap); output counts come from the compiled mainnet tree sizes and downloaded subtree completion heights, so the estimate sends no request. Blocks alone stall for most of a full-history sync (the 2022 sandblasting window holds nearly all outputs), and outputs alone stall on the long sparse stretch before it. `mark_sync_started` claims the job (the stored one, including one whose scan finished before the attempt could complete, or a new id) in `ext_vizor_sync_meta`, where its id, total work and fraction stay until `mark_sync_completed` clears them, so retries, endpoint fallbacks and relaunches resume the same fraction (`get_sync_status` exposes it; the bootstrap carries only a cached balance, so an unlock and the first sync after a launch read it before starting). Within an attempt, new pending work (tip growth, rewinds, repairs, new ranges) raises the total; it never restarts the denominator. Work found after the main scan drains (witness and anchor repairs, blocks a final tip refresh adds) shows as Checking instead: events carry `checking` with that queue's own block fraction while `percentage` stays at 1.0, and `retry_progress.rs` keeps the Checking stage across `run_sync_inner` retries (the job already carries the main scan's fraction). A relaunch does not keep it: the work Checking found raised the job's total, so a process killed in that stage resumes at the lower fraction as a main scan. The job is saved every 15 seconds while an attempt scans, at once for the batch that finishes the scan, and once more, marked closed, when the attempt ends however it ends (completion clears it instead). Work that appeared between attempts (blocks mined meanwhile) keeps the stored fraction and rescales the rest; so does less work after a closed attempt, which went away unscanned (a deleted account). Less work after a killed process is scanning done since the last save and counts as progress. Only new work larger than what the job finished (and than one reference batch), or any real catch-up after a job that had scanned everything, replaces the job under a new id. The job also saves the work model it was counted in (every constant of the estimate, its code revision and the newest compiled checkpoint); a job saved under another model, as after an app update, keeps its fraction and rescales the rest whichever way the new measurement differs, unless its scan had finished. Every event carries `sync_job_id`; Dart restarts the display only for a new job.
+Progress events carry `has_new_tx` to refresh balances and recent activity before completion. `ScanSummary` counts only Sapling and Orchard notes. When those counters are zero and a batch contains Ironwood actions, the sync reader checks for a wallet note received or spent in the committed scan range (inclusive start, exclusive end). A failed lookup requests a refresh and lets the scan continue.
 
 Direct block connection (`open_block_download_lwd_transport` in `sync_engine/lwd.rs`, `DirectBlockRoute` in `sync_engine/mod.rs`): with Tor and Private queries on, a session whose estimated compact-block download, counting only the ranges it may fetch directly (`direct_download_bytes`), reaches `DIRECT_BLOCK_DOWNLOAD_MIN_BYTES` fetches its main-scan batches (`GetBlockRange`, the batch-start `GetTreeState`, and `GetBlock` for the predecessor's hash when the first block carries none) over a direct connection. Compact blocks are public, and one Tor circuit would take hours for a restore. The threshold is per platform, like the batch sizes: 256 MiB on desktop, which keeps syncing in the background (about 13 minutes on one circuit, roughly seven months of recent blocks), and 8 MiB on mobile, where sync runs only on screen (about 25 seconds, roughly five days). It applies only under Private queries: the direct connection opens alongside the session's Tor one, so the server can tie the two together by timing, and Private queries keep address and txid lookups off that Tor connection. Without them every block download stays on Tor. The opener skips the direct-route lease and never dials an onion server (`block_download_can_go_direct`): only Tor reaches one, and a direct dial would send its name to the system resolver. The connection opens with the session, before the Checking stage, only if Tor was already on when the session opened its route, and its opens stop with the session. The session still opens its Tor route first and fails closed with it.
 
@@ -151,6 +152,101 @@ A direct session shows the server the device's IP address with the birthday buck
 Automatic retry: `run_sync_inner` wraps `run_sync_impl` with exponential backoff (3 retries, 2s/4s/8s). Cancel and mode-change are checked during retry wait. Both FRB and C FFI paths benefit. With Tor on, a retry opens its connection on a fresh isolated circuit, so a bad exit does not fail every attempt; a first attempt uses the client's shared circuit.
 
 All sync log messages include `[Xs]` elapsed time from sync start (set once in `run_sync_inner`, consistent across retries). Errors are logged via `log` crate (forwarded to os_log subsystem `frb_user` by FRB `setup_default_user_utils()`). Log level set to `Info` to filter verbose rustls TLS logs. Rust logs are NOT visible in `flutter run` terminal — use `log stream --predicate 'subsystem == "frb_user"' --level info` in a separate terminal.
+
+### Historical recovery
+
+When the wallet opens after upgrade, it checks once for positive Sapling,
+Orchard and Ironwood notes mined before their account birthday without a
+commitment position. Triggers observe subsequent note writes and late mining
+updates. The one-time key path retains its own rules. Each account has at most
+one pending row in `ext_vizor_shielded_history_recovery`, keyed by UUID with
+the earliest known height. Removing an account removes its request.
+
+At a scan boundary the Rust owner lowers only the affected account's birthday
+via `rewind_to_chain_state`, using the normal mainnet checkpoint grid. The
+wallet shares a scan queue across accounts. It must replay through the tip to
+find later spends, even when the original scan had reached the tip. A rewind
+invalidates the progress job, witness marker and transparent freshness checks.
+The request survives restart until scanning finishes and ordinary mined notes
+in the affected range have positions and nullifiers. Completion checks for
+new requests under the wallet write lock. If a transaction lookup has queued
+more history, the same Rust sync resumes before reporting completion,
+without consuming an error retry. With no active sync, polling checks local
+completion even at an unchanged tip.
+
+An affected account returns `ShieldedRecoveryRequired` while pending. Its
+persisted display snapshot is removed and cannot be saved again during
+recovery. Dart discards the remembered amount and stale in-flight reads while
+retaining transaction history and accepting the replacement job's progress.
+
+### Private transparent recovery
+
+If a trusted, settled private pass leaves unmatched spends, Vizor may replay
+from the start of the shard containing the requested start. The boundary
+comes from the shard map already returned to Zakura. A known public receipt
+missing from a candidate ledger can also justify an earlier start. Earlier
+supported coverage is reused across runs. The extra pass shares the original
+account deadline and still requires the normal anchor checks and activation
+rules. Publication lag, capacity limits and cancellation cannot trigger it.
+
+An older local public receipt outside that shard can justify a checkpoint
+rescan when local block data is missing. PIR data alone cannot lower a chain
+birthday. With no verifiable way to close the gap, a one-hour `MissingHistory`
+hold reports a stalled transparent balance. An entirely unseen old deposit
+with no later activity may remain undiscovered. Private recovery never sends
+an address, outpoint or transaction ID to lightwalletd.
+
+For a multi-account run, the initial passes share the two public transparent
+history GETs (shard map and Init) in memory. Concurrent callers wait for a
+single fetch of each document, with their own cancellation and deadlines.
+Zakura still checks the map digest, schema and wallet chain for each account.
+A publication refresh, stale revision or failed pass retires the shared
+documents. A new server selection or network route also prevents reuse.
+Retries and later runs fetch fresh data. Filters, manifests, setup, queries,
+direct connection pools and Tor circuits are never shared across accounts.
+Tor keeps a separate isolation context per network request.
+
+The post-sync transparent follow-up starts with the active account and runs
+at most two account lookups concurrently. On a switch, the newly selected
+account gets the next free slot if still queued. This preserves in-flight
+requests, the order of other accounts, and per-account retry deadlines.
+Each account has its own companion and
+shard boundary. The single wallet connection serializes settlements and
+promotion. A service outage stops dispatch and cancels the in-flight peer
+before the sync guard is released. Once the currently selected account has
+settled and been considered for promotion, `FollowupUpdated` lets Dart
+refresh it while other accounts finish. The normal final refresh still
+covers all accounts. Neither event bypasses balance authority checks.
+
+The post-sync follow-up in `sync_engine/transparent_ledger.rs` tracks retries
+in memory per wallet and account. If PIR preflight detects a known server
+incompatibility, recovery enters a one-hour `IncompatibleServer` hold immediately.
+Other invalid passes (`SourceError::Invalid`) may reflect a temporary mismatch
+between the chain and the recovery target.
+
+- The first invalid pass delays the next attempt by 10 seconds. A second
+  consecutive invalid pass delays it by 30 seconds from that failure. A new
+  block cannot shorten either wait. Once a deadline passes, the tip poll can
+  retry the accounts whose waits expired even at the same height.
+- A third consecutive invalid pass clears the retry deadline and starts the
+  same one-hour hold. A successful pass, even one with work pending, resets
+  the count. Cancellation leaves it unchanged.
+
+When the completed foreground stream closes, Flutter arms a one-shot tip
+check for the earliest unheld account deadline, including publication lag
+and capacity waits. Rust supplies the remaining time rounded up to the next
+millisecond. The normal tip check revalidates eligibility and the periodic
+poll remains a fallback. A new sync or stopping polling cancels the timer.
+
+During the hold, sync skips private transparent recovery for that account.
+When the hold expires, the account can participate in the next eligible run.
+Expiry alone does not trigger a retry at the same tip.
+
+Changing the selected private query server clears invalid-pass backoff and
+`IncompatibleServer` holds across wallets. Rust also forgets each affected
+wallet's last recovery tip, so the next sync can retry against the new server
+without waiting for another block. Unrelated evidence holds and waits requested
+by the service remain in effect.
 
 ### Post-quantum discovery
 
@@ -199,6 +295,65 @@ still completes. The rules:
   queued parents through the existing public/private route policy, so no
   address-query or Tor gate is bypassed.
 
+## When a balance can still change
+
+Block completion releases the scan as before. Each live account balance also
+reports whether transparent recovery or private swap discovery is checking
+payments or has failed. The wallet reads the transparent authority and swap
+queue alongside the amounts. It remembers failed requests per account and
+server in memory, so a cached amount or an ordinary wait for publication
+doesn't by itself trigger a warning. On restart the local coverage and
+outstanding lookups determine what needs rechecking.
+
+A failed check shows “Partially synced” and marks the affected balance until
+a fresh read covers the missed work. If the check fails during a balance
+read, that read still shows the warning. A later read can clear it even at
+the same block height. A last known transparent zero stays visible. A missing
+swap payment or refund can affect the shielded balance.
+A successful retry can leave the amount unchanged, so a pending check still
+needs a refresh in that case. A memo or receipt details update by itself
+doesn't affect the status. These indicators don't change spending authority.
+
+Switching between existing accounts keeps an in-flight swap filter step,
+including a same-tip retry. The step covers all watched accounts. The new
+account's automatic round waits for the shared slot and for any newer
+scan to finish. A pending retry timer is still cancelled, and an automatic
+round already running still restarts for the newly selected account.
+Only this scheduling change preserves completed filter reads across
+cancellation. Late replies are discarded. The server, recovery token and
+account's filter marker must still match on the next balance read.
+
+When switching between existing accounts from a synced wallet, the label
+and block height stay steady for up to two seconds while the incoming balance
+loads. This covers both a first visit and an account restored from memory.
+A new switch starts its own deadline, regardless of checks or warnings on
+the account being left. A cached pending check waits for the first local
+balance read or the deadline, whichever comes first. A pending check
+confirmed by that read and any failure on the incoming account are shown
+immediately. The delay never makes a cached amount spendable and doesn't
+apply to an initial scan or an account still being imported.
+
+A healthy private swap filter can trail the scanned tip without keeping
+“Checking balance…” on screen. After a successful filter read for this
+wallet, account and server, the usual synced label allows up to three
+unpublished blocks, or four or five if the marker advanced from the previous
+successful read. A stored marker alone cannot establish this after launch.
+A new block can finish scanning before its filter step. The completion
+keeps the previous healthy appearance during that step and the step
+requests a fresh balance even if the amounts are unchanged.
+
+When a successful read at the scanned tip confirms a larger gap and there
+is no other swap work, the balance reports `FilterBehind`. The app shows
+“Checking balance…” and [rechecks the filter](near-swap-receiving.md#filter-step)
+without waiting for a block. An old marker, a failed request or a queued
+payment cannot trigger this retry.
+
+This allowance applies only to the filter gap. A queued lookup, an unfinished
+restore, a payment waiting for admission, or a transparent check still has
+its own status. Recent swap payments can appear later. A failed receiver
+request keeps its warning until a fresh balance covers the missed range
+and the queue is clear, even when the server is only one block behind.
+
 ## Dart Sync Provider
 
 `lib/src/providers/sync_provider.dart` — Riverpod `AsyncNotifier`.
@@ -226,7 +381,7 @@ still completes. The rules:
 - `_syncGen` generation counter: incremented by `stopSync()`, checked in `.then()` callbacks to invalidate pending operations after user-initiated stop
 - Stream `onDone` (handled inline in `startSync()`): balance refresh + start polling, then any queued start
 - `FollowupUpdated` event → `_onSyncFollowupUpdated()` (re-read balances and open receipts; not a new completion)
-- Stream `onError` → sets error state + starts polling for auto-retry
+- Stream `onError` → after endpoint recovery is exhausted, records the failure and starts polling for auto-retry. A scan or expiry update may already have committed. Refresh recent history without changing the spendable snapshot or marking sync complete. Publish `activityRefreshRevision` with the first accepted history result from this read or a newer one. This lets open feeds and receipts refresh once even when the latest ten changed, stayed the same, or could not be read. Preflight and setup errors do not request this refresh.
 
 **Sync control:**
 - `stopSync()`: increments `_syncGen` + `cancelFullSync()` + `_stopPolling()`. Polling does not restart until next `onResume`
@@ -240,7 +395,7 @@ still completes. The rules:
 **Lifecycle:**
 - `onResume`: refreshes balance → `_checkAndSync()` (which starts polling)
 - `onHide`: stops polling where the app does no work in the background (`canRunAppProcessWork`; mobile), so no network is wasted there
-- `SyncState.recentTransactions`: latest 10 transactions, updated on `hasNewTx`, sync completion, and app resume
+- `SyncState.recentTransactions`: latest 10 transactions, updated on `hasNewTx`, sync completion, terminal stream failure, and app resume
 - `SyncState.pendingSpendable`: the shielded pending value that waits only on confirmations, by transaction, each with the blocks it still needs from the chain tip of the balance read it came with. Rust reads the entries in the same snapshot as the balance (`rust/src/wallet/sync/transactions/pending_spendable.rs`) with the wallet's confirmation policy, and lists none while blocks below the confirmation window are still to be scanned. `spendableWaitProvider` turns them into the "Available in …" waits on Send and receipts, taking a block off a mined entry for each block scanned past the read's tip (`scannedHeight`, never the unscanned chain tip); pending value with no entry is given no wait. Home and Activity rows keep their pool labels once a receipt is mined, even while it waits to become spendable
 - `hasCachedBalance` permits Home to display the persisted snapshot without setting
   `hasBalanceData`, current pool balances, sync completion, or spendability. An
@@ -250,6 +405,13 @@ still completes. The rules:
   or account-switch refresh. Intermediate reads preserve spendable, pending, and
   holdings displays. `hasRecentTransactionsData` and `hasRecentTransactionsError`
   own the activity loading state.
+- Only a live private recovery pass can establish server compatibility.
+  `withCachedBalance` discards a cached `incompatibleServer` stop on restore.
+  When the server changes, `onWalletPirServerChanged` invalidates in-flight
+  balance reads and clears that stop from the current and remembered accounts
+  before sync resumes. In both cases, `_withoutServerStop` marks the transparent
+  balance as `lastKnown` if a prior amount exists or `unavailable` otherwise.
+  Clearing the stop never makes cached funds spendable.
 - For transfers between owned pools, Home, the sidebar and the Vault use
   `SyncState.homeBalances` for display only. If concurrent writes interrupt
   both read attempts, the affected rows keep their last consistent values and
@@ -260,7 +422,11 @@ still completes. The rules:
   saved snapshot intact. Deletion/reset suspend and drain its writes.
   `ext_vizor_balance_cache` is in the wallet DB and removed with its account;
   writes open existing DB files only and do not invalidate the wallet-summary cache.
-- All balance/history queries pass `activeAccountUuid` from `AccountProvider`
+- All balance/history queries pass `activeAccountUuid` from `AccountProvider`.
+  They share a request sequence and wallet transition guards. Balance and
+  history track the latest published sequence independently. A history-only
+  refresh cannot discard a pending post-send balance or its shielding status,
+  and a new balance cannot supersede a pending history result.
 - Post-quantum discovery for a software account checks NU8 at the greater of
   the chain tip and scanned height. Sync completion supplies the incoming
   event's heights and account switching uses the current wallet state. The

@@ -82,17 +82,14 @@ String _migrationDisplayZec(BigInt zatoshi) {
   return '${formatGroupedInteger(int.parse(whole))}$fraction';
 }
 
-String _migrationArrivalLabel(
-  AppLocalizations l10n,
-  rust_sync.OrchardMigrationPrivatePlan plan,
-  BlockTimeEstimate blockTimes,
-) {
-  return migrationPlanCompletionTimingLabel(l10n, plan, blockTimes: blockTimes);
-}
-
 Future<void> _openIronwoodReleaseNotes() async {
   await launchUrl(
     Uri.parse(kIronwoodMigrationReleaseNotesUrl),
     mode: LaunchMode.externalApplication,
   );
 }
+
+/// Returns to the step below, or opens [location] when this one was opened
+/// without it.
+void _backToStep(BuildContext context, String location) =>
+    context.canPop() ? context.pop() : context.go(location);

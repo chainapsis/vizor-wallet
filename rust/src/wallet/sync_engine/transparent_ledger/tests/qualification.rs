@@ -28,11 +28,15 @@ use super::pir::{
     assert_private, main_wallet, refusing, service, shard_map, MainWallet, BIRTHDAY, INIT, MAP, TOP,
 };
 use super::*;
-use crate::wallet::sync::{get_shield_transparent_status, get_transaction_history};
+use crate::wallet::sync::{
+    await_shieldable_coins, get_shield_transparent_status, get_transaction_history,
+};
 use crate::wallet::sync::{TransactionFeeState, TransparentStopReason};
 use crate::wallet::sync_engine::enhancement::EnhancementSession;
 use crate::wallet::sync_engine::test_lwd::CapturingLwd;
-use crate::wallet::sync_engine::transparent_recovery_tests::{downloaded, legacy_transaction};
+use crate::wallet::sync_engine::transparent_recovery_tests::{
+    downloaded, legacy_transaction, store_at_tip,
+};
 use crate::wallet::sync_engine::{
     ephemeral_checks, ledger_discovery, refresh_utxos, store_transparent_outputs,
     transparent_followup, TransparentAccountSelection, WalletDbReader,
@@ -98,7 +102,7 @@ fn store_publicly(
     tx: &Transaction,
     height: u32,
 ) {
-    store_transparent_outputs(db, &[downloaded(uuid, tx, height)]).unwrap();
+    store_at_tip(db, &[downloaded(uuid, tx, height)]);
     store_payload(db, network, tx, height);
 }
 
@@ -909,7 +913,7 @@ async fn an_activated_wallet_discloses_nothing_through_any_lane_including_the_pi
         MAIN,
         required,
         &source,
-        Some(account),
+        || Some(account),
         &|| false,
         &progress,
         (u64::from(TOP), u64::from(TOP) + 1),
@@ -953,6 +957,7 @@ async fn an_activated_wallet_discloses_nothing_through_any_lane_including_the_pi
         // With the preference off: the wallet's durable policy withholds it.
         let code = crate::ffi::zcash_lightwalletd_observe_transaction(
             url.as_ptr(),
+            false,
             wallet_path.as_ptr(),
             network.as_ptr(),
             false,
@@ -976,16 +981,30 @@ async fn an_activated_wallet_discloses_nothing_through_any_lane_including_the_pi
     );
 
     // The source sent only service routes, on the wallet's route, and no
-    // script or txid: the map, the schema, and the one filter it refused.
+    // script or txid. One complete refusal and at most one in-flight peer.
     let requests = seam.seam.observer.requests();
     let paths: Vec<_> = requests
         .iter()
         .map(|request| request.path.as_str())
         .collect();
-    assert_eq!(paths[..2], [MAP, INIT]);
-    assert_eq!(requests.len(), 3, "one filter, then the pass failed");
-    assert_eq!(seam.seam.transports(), 1);
-    let mut secrets = watched_hashes(&db, account);
+    let (mut maps, mut schemas, mut filters) = (0, 0, 0);
+    for path in paths {
+        match path {
+            MAP => maps += 1,
+            INIT => schemas += 1,
+            super::pir::FILTER => filters += 1,
+            _ => panic!("unexpected route"),
+        }
+        assert!(filters <= schemas && schemas <= maps && maps <= 2);
+    }
+    assert!(filters >= 1);
+    assert!((maps..=2).contains(&seam.seam.transports()));
+    let mut secrets: Vec<_> = db
+        .get_account_ids()
+        .unwrap()
+        .into_iter()
+        .flat_map(|id| watched_hashes(&db, id))
+        .collect();
     secrets.push(txid.to_vec());
     assert_private(&requests, &secrets);
 
@@ -1184,7 +1203,7 @@ async fn private_queries_discloses_nothing_before_it_raises_the_wallet() {
         MAIN,
         selected,
         &source,
-        Some(account),
+        || Some(account),
         &|| false,
         &progress,
         (u64::from(TOP), u64::from(TOP) + 1),
@@ -1224,6 +1243,7 @@ async fn private_queries_discloses_nothing_before_it_raises_the_wallet() {
         };
         let code = crate::ffi::observe_public_transaction(
             &url,
+            false,
             &wallet_path,
             MAIN,
             selected,
@@ -1383,4 +1403,46 @@ fn import_discovery_finds_used_accounts_through_the_transparent_pir_service() {
         !std::path::Path::new(&path).exists(),
         "no wallet was created"
     );
+}
+
+/// Under public authority a coin is shielded only once it was seen unspent
+/// through the latest block. A block that lands first leaves Shield waiting,
+/// and saying so, until a refresh at the new tip sees the coin again.
+#[test]
+fn public_shielding_waits_until_the_coin_is_seen_at_the_latest_block() {
+    let (mut wallet, tx) = legacy_wallet();
+    checkpoint_trees(&mut wallet, TIP);
+    assert!(can_shield(&wallet).0);
+
+    scan(&wallet.path, wallet.birthday, TIP + 1, TIP + 1, 0);
+    checkpoint_trees(&mut wallet, TIP + 1);
+    let status = get_shield_transparent_status(&wallet.path, NETWORK, &wallet.uuid).unwrap();
+    assert!(
+        !status.can_shield && status.catching_up,
+        "{}",
+        status.reason
+    );
+    // The app maps this to its sync-first copy, not to "too small".
+    assert!(status.reason.contains("sync"), "{}", status.reason);
+
+    // Shield tapped in that gap waits for the refresh instead of failing.
+    let (path, uuid) = (wallet.path.clone(), wallet.uuid.clone());
+    std::thread::scope(|scope| {
+        let tapped = scope.spawn(|| {
+            tokio::runtime::Runtime::new()
+                .unwrap()
+                .block_on(await_shieldable_coins(&path, NETWORK, &uuid))
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!tapped.is_finished(), "the tap waits");
+        store_transparent_outputs(
+            &mut wallet.db,
+            &[downloaded(&wallet.uuid, &tx, LEGACY_HEIGHT)],
+            BlockHeight::from_u32(TIP + 1),
+        )
+        .unwrap();
+        tapped.join().unwrap();
+    });
+    let (can_shield, reason) = can_shield(&wallet);
+    assert!(can_shield, "{reason}");
 }

@@ -10,9 +10,24 @@ import 'figma_compare_capture_support.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/features/home/widgets/mobile/shield/keystone_shield_scanner_surface.dart';
 
-Future<void> _advance(WidgetTester tester, double seconds) async {
-  for (var i = 0; i < (seconds * 60).round(); i++) {
-    await tester.pump(const Duration(microseconds: 16667));
+Future<void> _advance(
+  WidgetTester tester,
+  double seconds, {
+  required bool exactFrames,
+}) async {
+  if (exactFrames) {
+    for (var i = 0; i < (seconds * 60).round(); i++) {
+      await tester.pump(const Duration(microseconds: 16667));
+    }
+    return;
+  }
+  final totalMicros = (seconds * 1000000).round();
+  const stepMicros = 50000;
+  var remaining = totalMicros;
+  while (remaining > 0) {
+    final step = remaining > stepMicros ? stepMicros : remaining;
+    await tester.pump(Duration(microseconds: step));
+    remaining -= step;
   }
 }
 
@@ -133,11 +148,18 @@ void main() {
           );
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 600));
-          for (var i = 0; i < 15; i++) {
-            await tester.runAsync(
-              () => Future<void>.delayed(const Duration(milliseconds: 20)),
-            );
-            await tester.pump(const Duration(milliseconds: 17));
+          if (output.isNotEmpty) {
+            for (var i = 0; i < 15; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 20)),
+              );
+              await tester.pump(const Duration(milliseconds: 17));
+            }
+          } else {
+            for (var i = 0; i < 2; i++) {
+              await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+              await tester.pump(const Duration(milliseconds: 17));
+            }
           }
           final slider = find.byType(SlideToShield);
           final gesture = await tester.startGesture(
@@ -146,11 +168,15 @@ void main() {
           await gesture.moveBy(Offset(tester.getSize(slider).width - 60, 0));
           await gesture.up();
           await tester.pump();
-          await _advance(tester, shot.seconds);
+          await _advance(tester, shot.seconds, exactFrames: output.isNotEmpty);
           if (shot.camera != null) {
             await tester.tap(find.text('Next step'));
             await tester.pump();
-            await _advance(tester, shot.camera!);
+            await _advance(
+              tester,
+              shot.camera!,
+              exactFrames: output.isNotEmpty,
+            );
           }
           if (shot.name.startsWith('qr-return-')) {
             await tester.tap(find.text('Show QR'));
@@ -158,6 +184,7 @@ void main() {
             await _advance(
               tester,
               shot.name == 'qr-return-forming' ? 0.3 : 0.9,
+              exactFrames: output.isNotEmpty,
             );
             expect(find.text('Approve with Keystone'), findsOneWidget);
             if (shot.name == 'qr-return-ready') {

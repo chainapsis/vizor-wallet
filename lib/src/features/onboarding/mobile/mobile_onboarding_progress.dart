@@ -4,6 +4,7 @@ enum OnboardingFlow {
   createDeferred,
   importWallet,
   keystone,
+  vault,
   ledger,
   walletLink,
   gift,
@@ -89,6 +90,14 @@ class OnboardingProgressPlan {
         ],
         OnboardingFlow.ledger => const [
           OnboardingStage.deviceConnect,
+          OnboardingStage.birthday,
+          OnboardingStage.customiseAccount,
+          OnboardingStage.passcode,
+        ],
+        OnboardingFlow.vault => const [
+          OnboardingStage.deviceIntro,
+          OnboardingStage.deviceScan,
+          OnboardingStage.accountSelection,
           OnboardingStage.birthday,
           OnboardingStage.customiseAccount,
           OnboardingStage.passcode,

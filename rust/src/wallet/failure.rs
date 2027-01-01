@@ -63,12 +63,22 @@ pub enum FailureCode {
     /// A Gift Card group with more actions in one pool than the Ledger can
     /// sign.
     PaymentLinkBatchLedgerTooLarge,
+    /// A Gift Card group that would spend Sapling funds, which Vizor Vault
+    /// does not sign in a group.
+    PaymentLinkBatchVaultSapling,
+    /// A Gift Card group with more signatures or actions in one pool than
+    /// one Vizor Vault request carries.
+    PaymentLinkBatchVaultTooLarge,
     /// From NU8 a transaction cannot add value to the Sapling pool, so this
     /// payment can never be sent. The recipient needs another address.
     SaplingDepositAfterNu8,
     /// A Quantum-Safe payment that spends more coins than the account's
     /// hardware wallet signs in one payment.
     QuantumSafeSignerLimit(SignerLimit),
+    /// The reviewed payment uses a different network branch.
+    PaymentBranchChanged,
+    /// The reviewed payment is outside the relay window.
+    PaymentExpired,
 }
 
 /// How far a hardware wallet's limit on coins per Quantum-Safe payment

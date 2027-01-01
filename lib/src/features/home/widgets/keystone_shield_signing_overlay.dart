@@ -11,7 +11,6 @@ import '../../../core/layout/app_layout.dart';
 import '../../../core/navigation/external_action_guard_hold.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
-import '../../../core/zcash/broadcast_notice_text.dart';
 import '../../../core/zcash/network_upgrade_hold.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/sync_provider.dart';
@@ -19,7 +18,7 @@ import '../../../providers/wallet_provider.dart';
 import '../../../rust/api/keystone.dart' as rust_keystone;
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../keystone/services/keystone_qr_config.dart';
-import '../../keystone/widgets/keystone_signing_modal.dart';
+import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../../send/services/sapling_params.dart';
 import '../../send/widgets/sapling_params_prompt.dart';
 import '../services/hardware_shielding_session.dart';
@@ -27,7 +26,8 @@ import '../services/transparent_shielding_service.dart'
     show
         isHardwareBroadcastRetryable,
         observeShieldingBroadcast,
-        postBroadcastShieldErrorMessage;
+        postBroadcastShieldErrorMessage,
+        shieldPcztBroadcastStatusMessage;
 
 enum _KeystoneShieldPhase {
   preparing,
@@ -285,7 +285,10 @@ class _KeystoneShieldSigningOverlayState
       if (result.status != 'broadcasted') {
         setState(() {
           _phase = _KeystoneShieldPhase.broadcastWarning;
-          _statusMessage = _pcztBroadcastStatusMessage(result);
+          _statusMessage = shieldPcztBroadcastStatusMessage(
+            context.l10n,
+            result,
+          );
         });
         return;
       }
@@ -347,28 +350,6 @@ class _KeystoneShieldSigningOverlayState
     }
   }
 
-  String _pcztBroadcastStatusMessage(
-    rust_sync.ExtractAndBroadcastPcztResult result,
-  ) {
-    final upgradeHold = networkUpgradeHoldMessage(
-      context.l10n,
-      result.message ?? '',
-    );
-    if (upgradeHold != null) return upgradeHold;
-    final detail = broadcastResultText(
-      context.l10n,
-      notices: result.notices,
-      message: result.message,
-    );
-    if (result.status == 'broadcast_unknown') {
-      return detail ?? context.l10n.homeShieldBroadcastUnknown;
-    }
-    if (result.status == 'broadcasted_storage_failed') {
-      return detail ?? context.l10n.homeShieldBroadcastNotStored;
-    }
-    return detail ?? context.l10n.homeShieldStatusUncertain;
-  }
-
   String _friendlyError(Object error) {
     final upgradeHold = networkUpgradeHoldMessage(context.l10n, error);
     if (upgradeHold != null) return upgradeHold;
@@ -412,16 +393,17 @@ class _KeystoneShieldSigningOverlayState
 
   @override
   Widget build(BuildContext context) {
+    final qrReady = _phase == _KeystoneShieldPhase.ready && _urParts.isNotEmpty;
     final isBroadcasting = _phase == _KeystoneShieldPhase.broadcasting;
     final isBroadcastWarning = _phase == _KeystoneShieldPhase.broadcastWarning;
     final isFailed = _phase == _KeystoneShieldPhase.failed;
     final canRetry = isFailed && _retrySignatures != null;
     final modalPhase = switch (_phase) {
-      _KeystoneShieldPhase.ready => KeystoneSigningModalPhase.ready,
-      _KeystoneShieldPhase.failed ||
-      _KeystoneShieldPhase.broadcastWarning => KeystoneSigningModalPhase.failed,
+      _KeystoneShieldPhase.ready => AirgappedSigningModalPhase.ready,
+      _KeystoneShieldPhase.failed || _KeystoneShieldPhase.broadcastWarning =>
+        AirgappedSigningModalPhase.failed,
       _KeystoneShieldPhase.preparing ||
-      _KeystoneShieldPhase.broadcasting => KeystoneSigningModalPhase.preparing,
+      _KeystoneShieldPhase.broadcasting => AirgappedSigningModalPhase.preparing,
     };
     final error = isBroadcastWarning
         ? _statusMessage ?? context.l10n.homeShieldStatusUncertain
@@ -434,26 +416,34 @@ class _KeystoneShieldSigningOverlayState
         children: [
           AppPaneModalOverlay(
             onDismiss: _cancelToHome,
-            child: KeystoneSigningModal(
+            child: AirgappedSigningModal(
               phase: modalPhase,
               urParts: _urParts,
               error: error,
-              title: isBroadcasting
+              title: isBroadcastWarning
+                  ? context.l10n.homeShieldAttentionTitle
+                  : isBroadcasting
                   ? context.l10n.homeShieldBroadcastingTitle
                   : context.l10n.homeShieldSignTitle,
-              subtitle: isBroadcasting
+              subtitle: isBroadcastWarning
+                  ? context.l10n.homeShieldBalanceTitle
+                  : isBroadcasting
                   ? context.l10n.commonSubmittingTransaction
-                  : context.l10n.homeShieldScanToSign,
+                  : qrReady
+                  ? context.l10n.homeShieldScanToSign
+                  : null,
               instruction: isBroadcasting
                   ? context.l10n.commonKeepVizorOpenWhileTheTransaction
-                  : isFailed || isBroadcastWarning
+                  : !qrReady
                   ? null
                   : context.l10n.homeShieldAfterScan,
               primaryLabel: canRetry
                   ? context.l10n.commonTryAgain
                   : isFailed || isBroadcastWarning || isBroadcasting
                   ? null
-                  : context.l10n.homeShieldGetSignature,
+                  : qrReady
+                  ? context.l10n.homeShieldGetSignature
+                  : context.l10n.commonPreparing,
               onPrimary: canRetry
                   ? _retryBroadcast
                   : _phase == _KeystoneShieldPhase.ready

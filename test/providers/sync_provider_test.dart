@@ -16,6 +16,7 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/lifecycle/app_shutdown_signal.dart';
 import 'package:zcash_wallet/src/core/formatting/sync_status_label.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_failure.dart';
@@ -29,6 +30,138 @@ import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import '../support/test_l10n.dart';
 
 void main() {
+  for (final active in [false, true]) {
+    test(
+      'historical recovery clears cached amounts and respects the existing owner: $active',
+      () async {
+        final cached =
+            SyncState(
+              accountUuid: _accountUuid,
+              isSyncComplete: !active,
+              isSyncing: active,
+              scannedHeight: 100,
+              chainTipHeight: 100,
+            ).withCachedBalance(
+              CachedWalletBalance(
+                _availableBalance(BigInt.from(423484801)),
+                DateTime.utc(2026),
+              ),
+            );
+        final notifier = _HistoricalRecoverySyncNotifier(cached)
+          ..balance = _availableBalance(
+            BigInt.zero,
+            availability:
+                rust_sync.WalletBalanceAvailability.shieldedRecoveryRequired,
+          );
+        final cache = _TestBalanceCacheStore();
+        final container = ProviderContainer(
+          overrides: [
+            appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+            accountProvider.overrideWith(_ExistingAccountNotifier.new),
+            syncProvider.overrideWith(() => notifier),
+            walletBalanceCacheProvider.overrideWithValue(cache),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(accountProvider.future);
+        await container.read(syncProvider.future);
+        await notifier.refreshAfterSend();
+        final state = container.read(syncProvider).requireValue;
+        expect(state.hasDisplayBalance, isFalse);
+        expect(state.displayShieldedBalance, BigInt.zero);
+        expect(state.isSyncComplete, isFalse);
+        expect(state.chainTipHeight, 100);
+        expect(notifier.starts, active ? 0 : 1);
+        expect(cache.saved, isEmpty);
+      },
+    );
+  }
+
+  test(
+    'replay progress advances while a late balance result is discarded',
+    () async {
+      final notifier =
+          _HistoricalRecoverySyncNotifier(
+              SyncState(
+                accountUuid: _accountUuid,
+                isSyncing: true,
+                syncJobId: 'original',
+              ),
+            )
+            ..balance = _availableBalance(BigInt.from(75))
+            ..gateFirstBalanceRead();
+      final cache = _TestBalanceCacheStore();
+      final container = ProviderContainer(
+        overrides: [
+          appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+          accountProvider.overrideWith(_ExistingAccountNotifier.new),
+          syncProvider.overrideWith(() => notifier),
+          walletBalanceCacheProvider.overrideWithValue(cache),
+          postQuantumScheduleProvider.overrideWithValue(1000),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(accountProvider.future);
+      await container.read(syncProvider.future);
+      final original = notifier.refreshAfterSend();
+      await notifier.firstBalanceReadStarted;
+      notifier.balance = _availableBalance(
+        BigInt.zero,
+        availability:
+            rust_sync.WalletBalanceAvailability.shieldedRecoveryRequired,
+      );
+      await notifier.handleSyncProgressForTesting(
+        const SyncProgressEvent(
+          scannedHeight: 90,
+          chainTipHeight: 100,
+          percentage: 0.5,
+          displayTargetPercentage: 0.5,
+          displayTargetBlocks: 0,
+          remainingScanBlocks: 10,
+          isSyncing: true,
+          isComplete: false,
+          hasNewTx: true,
+          syncJobId: 'replay',
+        ),
+      );
+      notifier.releaseFirstBalanceRead();
+      await original;
+      final state = container.read(syncProvider).requireValue;
+      expect(state.syncJobId, 'replay');
+      expect(state.scannedHeight, 90);
+      expect(state.hasDisplayBalance, isFalse);
+      expect(cache.saved, isEmpty);
+      expect(notifier.starts, 0);
+    },
+  );
+
+  test(
+    'historical recovery preserves activity while clearing completed balance authority',
+    () {
+      final tx = _transaction('a' * 64);
+      final current =
+          SyncState(
+            accountUuid: _accountUuid,
+            isSyncComplete: true,
+            hasRecentTransactionsData: true,
+            recentTransactions: [tx],
+            scannedHeight: 100,
+            chainTipHeight: 100,
+          ).withCachedBalance(
+            CachedWalletBalance(
+              _availableBalance(BigInt.from(423484801)),
+              DateTime.utc(2026),
+            ),
+          );
+      final next = current.withShieldedHistoryRecovery();
+      expect(next.hasDisplayBalance, isFalse);
+      expect(next.hasSettledSpendableBalance, isFalse);
+      expect(next.isSyncComplete, isFalse);
+      expect(next.recentTransactions, [tx]);
+      expect(next.hasRecentTransactionsData, isTrue);
+    },
+  );
+
   final nativeSync = _SpendReadinessRustApiFake()..running = false;
   setUpAll(() => RustLib.initMock(api: nativeSync));
   tearDownAll(RustLib.dispose);
@@ -266,6 +399,27 @@ void main() {
         expect(cache.saved, hasLength(2));
       },
     );
+
+    for (final signer in [
+      HardwareSignerKind.vault,
+      HardwareSignerKind.ledger,
+      HardwareSignerKind.keystone,
+    ]) {
+      testWidgets(
+        'account switch discovers post-quantum receipts for supported signer ${signer.name}',
+        (tester) async {
+          await start(height: 100);
+          (container.read(accountProvider.notifier) as _ExistingAccountNotifier)
+              .selectSigner(signer);
+          await notifier.refreshAfterAccountSwitch();
+          await tester.pump(Duration.zero);
+          expect(
+            discovery.accounts,
+            signer == HardwareSignerKind.vault ? [_accountUuid] : isEmpty,
+          );
+        },
+      );
+    }
 
     testWidgets('account switch uses the active wallet height', (tester) async {
       await start(height: 100);
@@ -1184,6 +1338,39 @@ void main() {
         },
       );
     }
+  }
+
+  for (final pending in [false, true]) {
+    testWidgets(
+      'unchanged-tip polling starts historical recovery only when pending: $pending',
+      (tester) async {
+        var tipReads = 0;
+        final sync = _PollingTestSyncNotifier()
+          ..historicalRecoveryPending = pending;
+        final container = ProviderContainer(
+          overrides: [
+            appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+            accountProvider.overrideWith(_ExistingAccountNotifier.new),
+            syncProvider.overrideWith(() => sync),
+            rpcEndpointFailoverProvider.overrideWith(
+              () => _TipTestNotifier(() async {
+                tipReads++;
+                return BigInt.from(100);
+              }),
+            ),
+            chainUpgradeStatusProvider.overrideWith(_TipUpgradeNotifier.new),
+            enhancePirProvider.overrideWith(_NoPrivateQueries.new),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(accountProvider.future);
+        await container.read(syncProvider.future);
+        await sync.checkTipForTesting();
+        expect(sync.startSyncs, pending ? 1 : 0);
+        expect(tipReads, 1);
+        sync.stopTipChecksForTesting();
+      },
+    );
   }
 
   testWidgets('a resumed tip check discovers a new block and withdraws ETA', (
@@ -2267,6 +2454,232 @@ void main() {
     });
   });
 
+  group('committed activity during sync', () {
+    final lastCompleted = DateTime.utc(2026, 12, 20);
+    final previous = _transaction('a' * 64);
+    final fetched = _transaction('b' * 64);
+    late ProviderContainer container;
+    late _BalanceRefreshTestSyncNotifier notifier;
+    SyncState current() => container.read(syncProvider).requireValue;
+
+    setUp(() async {
+      notifier = _BalanceRefreshTestSyncNotifier(
+        () async => 'wallet.db',
+        history: [fetched],
+        initialState: SyncState(
+          accountUuid: _accountUuid,
+          hasBalanceData: true,
+          spendableBalance: BigInt.from(75),
+          isSyncing: true,
+          lastSyncCompletedAt: lastCompleted,
+          hasRecentTransactionsData: true,
+          recentTransactions: [previous],
+        ),
+      );
+      container = ProviderContainer(
+        overrides: [
+          appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+          appSecurityProvider.overrideWith(_UnlockedSecurity.new),
+          walletBalanceCacheProvider.overrideWithValue(
+            _TestBalanceCacheStore(),
+          ),
+          accountProvider.overrideWith(_ExistingAccountNotifier.new),
+          syncProvider.overrideWith(() => notifier),
+        ],
+      );
+      addTearDown(container.dispose);
+      addTearDown(notifier.stopTipChecksForTesting);
+      await container.read(accountProvider.future);
+      await container.read(syncProvider.future);
+    });
+
+    test(
+      'only a wallet activity hint refreshes history before completion',
+      () async {
+        for (final changed in [false, true]) {
+          await notifier.handleSyncProgressForTesting(
+            SyncProgressEvent(
+              scannedHeight: changed ? 61 : 60,
+              chainTipHeight: 100,
+              percentage: 0.6,
+              displayTargetPercentage: 0.6,
+              displayTargetBlocks: 100,
+              isSyncing: true,
+              isComplete: false,
+              hasNewTx: changed,
+            ),
+          );
+          expect(current().recentTransactions, [changed ? fetched : previous]);
+          expect(current().isSyncComplete, isFalse);
+          expect(current().lastSyncCompletedAt, lastCompleted);
+        }
+      },
+    );
+
+    for (final readFails in [false, true]) {
+      test(
+        'stream failure preserves the error and balance, history read fails=$readFails',
+        () async {
+          notifier.failHistory = readFails;
+          notifier.recordSyncFailureForTesting(
+            'connection reset',
+            dbPath: 'wallet.db',
+          );
+          final failed = current();
+          await Future<void>.delayed(Duration.zero);
+          expect(failed.failure, isNotNull);
+          expect(current().failure, same(failed.failure));
+          expect(current().activityRefreshRequestedSince(failed), isTrue);
+          expect(current().lastSyncFailedAt, failed.lastSyncFailedAt);
+          expect(current().lastSyncCompletedAt, lastCompleted);
+          expect(current().isSyncComplete, isFalse);
+          expect(current().isSyncing, isFalse);
+          expect(current().spendableBalance, BigInt.from(75));
+          expect(notifier.balanceReadCount, 0);
+          expect(current().recentTransactions, [
+            readFails ? previous : fetched,
+          ]);
+          expect(current().hasRecentTransactionsError, readFails);
+        },
+      );
+    }
+
+    for (final source in ['send', 'progress']) {
+      test(
+        'failure history does not discard a pending $source balance',
+        () async {
+          notifier.balance = _availableBalance(BigInt.from(25));
+          notifier.gateFirstBalanceRead();
+          final refresh = source == 'send'
+              ? notifier.refreshAfterSend()
+              : notifier.handleSyncProgressForTesting(
+                  const SyncProgressEvent(
+                    scannedHeight: 61,
+                    chainTipHeight: 100,
+                    percentage: 0.61,
+                    displayTargetPercentage: 0.61,
+                    displayTargetBlocks: 100,
+                    isSyncing: true,
+                    isComplete: false,
+                    hasNewTx: true,
+                  ),
+                );
+          await notifier.firstBalanceReadStarted;
+          final newer = _transaction('c' * 64);
+          notifier.historyGate = Completer<List<rust_sync.TransactionInfo>>()
+            ..complete([newer]);
+          notifier.recordSyncFailureForTesting(
+            'connection reset',
+            dbPath: 'wallet.db',
+          );
+          final failure = current().failure;
+          await Future<void>.delayed(Duration.zero);
+          expect(current().recentTransactions, [newer]);
+          notifier.historyGate = null;
+          notifier.releaseFirstBalanceRead();
+          await refresh;
+          expect(current().spendableBalance, BigInt.from(25));
+          expect(current().displaySpendableBalance, BigInt.from(25));
+          expect(current().recentTransactions, [newer]);
+          expect(current().failure, same(failure));
+          expect(current().isSyncComplete, isFalse);
+          expect(notifier.balanceReadCount, 1);
+        },
+      );
+    }
+
+    test('a newer balance leaves the failure history read eligible', () async {
+      final history = Completer<List<rust_sync.TransactionInfo>>();
+      notifier.historyGate = history;
+      notifier.recordSyncFailureForTesting(
+        'connection reset',
+        dbPath: 'wallet.db',
+      );
+      final failed = current();
+      expect(failed.failure, isNotNull);
+      expect(failed.activityRefreshRevision, 0);
+
+      final later = Completer<List<rust_sync.TransactionInfo>>();
+      notifier.historyGate = later;
+      notifier.balance = _availableBalance(BigInt.from(25));
+      final refresh = notifier.refreshAfterSend();
+      await Future<void>.delayed(Duration.zero);
+      expect(current().spendableBalance, BigInt.from(25));
+      expect(current().activityRefreshRevision, 0);
+
+      history.complete([fetched]);
+      await Future<void>.delayed(Duration.zero);
+      final recovered = current();
+      expect(recovered.activityRefreshRequestedSince(failed), isTrue);
+      expect(recovered.recentTransactions, [fetched]);
+      expect(recovered.spendableBalance, BigInt.from(25));
+      later.complete([fetched]);
+      await refresh;
+      expect(current().activityRefreshRequestedSince(recovered), isFalse);
+    });
+
+    test('a late failure read cannot cross an account switch', () async {
+      final history = Completer<List<rust_sync.TransactionInfo>>();
+      notifier.historyGate = history;
+      notifier.recordSyncFailureForTesting(
+        'connection reset',
+        dbPath: 'wallet.db',
+      );
+      (container.read(accountProvider.notifier) as _ExistingAccountNotifier)
+          .activateForTest('other');
+      notifier.replaceState(SyncState(accountUuid: 'other'));
+      history.complete([fetched]);
+      await Future<void>.delayed(Duration.zero);
+      expect(current().accountUuid, 'other');
+      expect(current().recentTransactions, isEmpty);
+    });
+
+    test('a late history result cannot repopulate a locked wallet', () async {
+      final history = Completer<List<rust_sync.TransactionInfo>>();
+      notifier.historyGate = history;
+      notifier.recordSyncFailureForTesting(
+        'connection reset',
+        dbPath: 'wallet.db',
+      );
+      container.read(appSecurityProvider.notifier).lock();
+      notifier.replaceState(SyncState());
+      history.complete([fetched]);
+      await Future<void>.delayed(Duration.zero);
+      expect(current().accountUuid, isNull);
+      expect(current().recentTransactions, isEmpty);
+    });
+
+    test(
+      'a newer refresh wins over a late result from the failed attempt',
+      () async {
+        final history = Completer<List<rust_sync.TransactionInfo>>();
+        notifier.historyGate = history;
+        notifier.recordSyncFailureForTesting(
+          'connection reset',
+          dbPath: 'wallet.db',
+        );
+        final failed = current();
+        notifier.historyGate = null;
+        await notifier.refreshAfterSend();
+        final refreshed = current();
+        expect(refreshed.activityRefreshRequestedSince(failed), isTrue);
+        expect(refreshed.recentTransactions, [fetched]);
+        history.complete([previous]);
+        await Future<void>.delayed(Duration.zero);
+        expect(current().recentTransactions, [fetched]);
+        expect(current().activityRefreshRequestedSince(refreshed), isFalse);
+      },
+    );
+
+    test('setup failure does not read wallet history', () async {
+      notifier.recordSyncFailureForTesting('connection reset');
+      await Future<void>.delayed(Duration.zero);
+      expect(current().failure, isNotNull);
+      expect(current().activityRefreshRevision, 0);
+      expect(current().recentTransactions, [previous]);
+    });
+  });
+
   test('in-flight progress cannot replace a newer sync failure', () async {
     final resolverStarted = Completer<void>();
     final dbPath = Completer<String>();
@@ -2523,7 +2936,6 @@ void main() {
 
 class _SpendReadinessRustApiFake implements RustLibApi {
   bool running = true;
-
   @override
   bool crateApiSyncIsSyncRunning() => running;
 
@@ -2697,7 +3109,31 @@ class _UnavailableSwitchBalanceNotifier extends SyncNotifier {
 const _accountUuid = 'account-1';
 const _otherAccountUuid = 'account-2';
 
+class _UnlockedSecurity extends AppSecurityNotifier {
+  @override
+  AppSecurityState build() =>
+      const AppSecurityState(isPasswordConfigured: true, isUnlocked: true);
+}
+
 class _ExistingAccountNotifier extends AccountNotifier {
+  void selectSigner(HardwareSignerKind signer) {
+    state = AsyncData(
+      AccountState(
+        accounts: [
+          AccountInfo(
+            uuid: _accountUuid,
+            name: 'Test',
+            order: 0,
+            isHardware: true,
+            hardwareSignerKind: signer,
+            zip32AccountIndex: 0,
+          ),
+        ],
+        activeAccountUuid: _accountUuid,
+      ),
+    );
+  }
+
   void activateForTest(String accountUuid) {
     state = AsyncData(
       state.requireValue.copyWith(activeAccountUuid: accountUuid),
@@ -2714,6 +3150,8 @@ class _ExistingAccountNotifier extends AccountNotifier {
 rust_sync.WalletBalance _availableBalance(
   BigInt amount, {
   BigInt? orchardPending,
+  rust_sync.WalletBalanceAvailability availability =
+      rust_sync.WalletBalanceAvailability.available,
   rust_sync.VaultHomeBalance? vaultHome,
   BigInt? vault,
   BigInt? vaultSpendable,
@@ -2721,7 +3159,7 @@ rust_sync.WalletBalance _availableBalance(
   quantumSafeTotal: vault,
   quantumSafeSpendable: vaultSpendable ?? (vault == null ? null : BigInt.zero),
   vaultHome: vaultHome,
-  availability: rust_sync.WalletBalanceAvailability.available,
+  availability: availability,
   transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
   transparentPrivate: false,
   transparent: BigInt.zero,
@@ -2841,6 +3279,21 @@ class _PollingTestSyncNotifier extends _BalanceRefreshTestSyncNotifier {
     return super.build();
   }
 
+  bool historicalRecoveryPending = false;
+  @override
+  Future<rust_sync.SyncProgress> readSyncStatus({
+    required String dbPath,
+    required String network,
+  }) async => rust_sync.SyncProgress(
+    scannedHeight: BigInt.from(100),
+    chainTipHeight: BigInt.from(100),
+    isSyncing: false,
+    isComplete: !historicalRecoveryPending,
+    syncJobId: "",
+    syncJobFromCompletedSync: false,
+    syncJobFraction: 0,
+  );
+
   int startSyncs = 0;
   @override
   void startSync({int? latestTipHeight}) {
@@ -2911,5 +3364,15 @@ class _Discovery extends QuantumSafeDiscovery {
       throw StateError('Unexpected background Ledger request');
     }
     return operation();
+  }
+}
+
+class _HistoricalRecoverySyncNotifier extends _BalanceRefreshTestSyncNotifier {
+  _HistoricalRecoverySyncNotifier(SyncState initial)
+    : super(() async => 'wallet.db', initialState: initial);
+  int starts = 0;
+  @override
+  void startSync({int? latestTipHeight}) {
+    starts++;
   }
 }

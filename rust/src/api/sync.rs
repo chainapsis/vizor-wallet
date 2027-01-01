@@ -132,6 +132,10 @@ pub enum ApiWalletErrorCode {
     PaymentLinkBatchLedgerSapling,
     /// A Gift Card group too large for a Ledger to sign.
     PaymentLinkBatchLedgerTooLarge,
+    /// A Gift Card group spending Sapling funds Vizor Vault does not sign.
+    PaymentLinkBatchVaultSapling,
+    /// A Gift Card group too large for one Vizor Vault request.
+    PaymentLinkBatchVaultTooLarge,
     /// A payment into Sapling after NU8, which consensus refuses. Retrying
     /// cannot help; the recipient needs another address.
     SaplingDepositAfterNu8,
@@ -139,6 +143,10 @@ pub enum ApiWalletErrorCode {
     /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
     /// many fit and how much the account can send now.
     QuantumSafeSignerLimit,
+    /// The reviewed payment uses a different network branch.
+    PaymentBranchChanged,
+    /// The reviewed payment is outside the relay window.
+    PaymentExpired,
 }
 
 /// How far a hardware wallet's limit on coins per Quantum-Safe payment falls
@@ -174,6 +182,8 @@ impl From<WalletFailure> for ApiWalletError {
         Self {
             code: match failure.code {
                 None => ApiWalletErrorCode::Other,
+                Some(FailureCode::PaymentBranchChanged) => ApiWalletErrorCode::PaymentBranchChanged,
+                Some(FailureCode::PaymentExpired) => ApiWalletErrorCode::PaymentExpired,
                 Some(FailureCode::RetryAfterRecovery) => ApiWalletErrorCode::RetryAfterRecovery,
                 Some(FailureCode::AuthorityRefused) => ApiWalletErrorCode::AuthorityRefused,
                 Some(FailureCode::LedgerOperationTerminal) => {
@@ -207,6 +217,12 @@ impl From<WalletFailure> for ApiWalletError {
                 }
                 Some(FailureCode::PaymentLinkBatchLedgerTooLarge) => {
                     ApiWalletErrorCode::PaymentLinkBatchLedgerTooLarge
+                }
+                Some(FailureCode::PaymentLinkBatchVaultSapling) => {
+                    ApiWalletErrorCode::PaymentLinkBatchVaultSapling
+                }
+                Some(FailureCode::PaymentLinkBatchVaultTooLarge) => {
+                    ApiWalletErrorCode::PaymentLinkBatchVaultTooLarge
                 }
                 Some(FailureCode::QuantumSafeSignerLimit(_)) => {
                     ApiWalletErrorCode::QuantumSafeSignerLimit
@@ -900,6 +916,7 @@ pub enum WalletBalanceAvailability {
     Available,
     SummaryUnavailable,
     AccountUnavailable,
+    ShieldedRecoveryRequired,
 }
 
 /// What the transparent fields of a [`WalletBalance`] represent.
@@ -931,6 +948,8 @@ pub enum TransparentStopReason {
     /// turning them off did not finish. Turning them off again restores public
     /// lookups.
     OptOutUnfinished,
+    /// The selected private query server could not provide compatible history.
+    IncompatibleServer,
 }
 
 /// Display-only totals from one validated ordinary and PQ read. Empty amounts
@@ -943,7 +962,25 @@ pub struct VaultHomeBalance {
     pub quantum_safe_confirming: Option<u64>,
 }
 
+/// Outstanding payment discovery for this balance. A normal check can
+/// finish after the block scan. Only a failed check warrants a warning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaymentCheck {
+    Checking,
+    Failed,
+    /// Swap filters are current with a slightly trailing publication.
+    /// Keep refreshing the balance without showing a payment check.
+    FilterLag,
+    /// The last successful filter check covered the preceding scan.
+    /// A new check is needed before settling this block.
+    FilterRefresh,
+    /// No pending lookup. Retry the verified publication gap even at an unchanged tip.
+    FilterBehind,
+}
+
 pub struct WalletBalance {
+    pub transparent_check: Option<PaymentCheck>,
+    pub swap_check: Option<PaymentCheck>,
     pub vault_home: Option<VaultHomeBalance>,
     pub availability: WalletBalanceAvailability,
     pub transparent_authority: TransparentBalanceAuthority,
@@ -979,11 +1016,13 @@ pub struct WalletBalance {
     pub value_pending_spendability: u64,
     /// Notes at or below the ZIP-317 marginal fee, excluded from normal spendability.
     pub uneconomic_value: u64,
-    /// Sum of spendable shielded balances. Use this for "available to send".
+    /// Sum of the shielded balances an ordinary send can spend. Use this for
+    /// "available to send".
     pub spendable: u64,
-    /// Sum of owner-locked balances across all pools.
+    /// Sum of owner-locked balances. Like `spendable` and `total`, without
+    /// Sapling, which only a pool migration spends and shows.
     pub locked: u64,
-    /// Sum of spendable + locked + pending balances across all pools.
+    /// Sum of spendable + locked + pending balances, transparent included.
     pub total: u64,
     /// The pending value that waits only on confirmations, by pool and
     /// transaction, read in the same snapshot as the amounts above. Empty
@@ -1056,7 +1095,9 @@ pub struct AddressValidationResult {
 
 // ======================== Panic Guard ========================
 
-fn catch<T, E: From<String>>(f: impl FnOnce() -> Result<T, E> + panic::UnwindSafe) -> Result<T, E> {
+pub(super) fn catch<T, E: From<String>>(
+    f: impl FnOnce() -> Result<T, E> + panic::UnwindSafe,
+) -> Result<T, E> {
     match panic::catch_unwind(f) {
         Ok(result) => result,
         Err(e) => Err(super::panic_message(e.as_ref()).into()),
@@ -1266,6 +1307,9 @@ pub fn get_balance(
             wallet_sync::WalletBalanceAvailability::AccountUnavailable => {
                 WalletBalanceAvailability::AccountUnavailable
             }
+            wallet_sync::WalletBalanceAvailability::ShieldedRecoveryRequired => {
+                WalletBalanceAvailability::ShieldedRecoveryRequired
+            }
         };
         let transparent_authority = match b.transparent_authority {
             wallet_sync::TransparentBalanceAuthority::Current => {
@@ -1288,16 +1332,40 @@ pub fn get_balance(
             }
             wallet_sync::TransparentStopReason::Withdrawn => TransparentStopReason::Withdrawn,
             wallet_sync::TransparentStopReason::Stalled => TransparentStopReason::Stalled,
+            wallet_sync::TransparentStopReason::IncompatibleServer => {
+                TransparentStopReason::IncompatibleServer
+            }
             wallet_sync::TransparentStopReason::OptOutUnfinished => {
                 TransparentStopReason::OptOutUnfinished
             }
         });
-        let spendable = b.sapling + b.orchard + b.ironwood;
-        let total_spendable = b.transparent + b.sapling + b.orchard + b.ironwood;
-        let locked = b.transparent_locked + b.sapling_locked + b.orchard_locked + b.ironwood_locked;
-        let pending =
-            b.transparent_pending + b.sapling_pending + b.orchard_pending + b.ironwood_pending;
+        let spendable = b.orchard + b.ironwood;
+        let locked = b.transparent_locked + b.orchard_locked + b.ironwood_locked;
+        let pending = b.transparent_pending + b.orchard_pending + b.ironwood_pending;
         Ok(WalletBalance {
+            transparent_check: if b.transparent_stop.is_some()
+                || pending_spendable.transparent_failed
+            {
+                Some(PaymentCheck::Failed)
+            } else if b.transparent_private
+                && !matches!(transparent_authority, TransparentBalanceAuthority::Current)
+            {
+                Some(PaymentCheck::Checking)
+            } else {
+                None
+            },
+            swap_check: if pending_spendable.swap_failed {
+                Some(PaymentCheck::Failed)
+            } else if pending_spendable.swap_checking {
+                Some(PaymentCheck::Checking)
+            } else {
+                use crate::wallet::sync_engine::payment_checks::FilterStatus;
+                pending_spendable.swap_filter.map(|status| match status {
+                    FilterStatus::Trailing => PaymentCheck::FilterLag,
+                    FilterStatus::Refreshing => PaymentCheck::FilterRefresh,
+                    FilterStatus::Behind => PaymentCheck::FilterBehind,
+                })
+            },
             vault_home,
             quantum_safe_total: quantum.map(|v: (u64, u64)| v.0),
             quantum_safe_spendable: quantum.map(|v: (u64, u64)| v.1),
@@ -1323,7 +1391,7 @@ pub fn get_balance(
             uneconomic_value: b.uneconomic_value,
             spendable,
             locked,
-            total: total_spendable + locked + pending,
+            total: b.transparent + spendable + locked + pending,
             pending_spendable_tip_height: pending_spendable.tip_height,
             pending_spendable: pending_spendable
                 .entries
@@ -1414,6 +1482,9 @@ pub struct ExecuteProposalResult {
     pub notices: Vec<BroadcastNotice>,
     /// Server rejection is distinct from a missing response, but is not finality.
     pub broadcast_failure_kind: Option<String>,
+    /// The pool the server's node refused the transaction for touching
+    /// because it is frozen: "sapling", "orchard" or "ironwood".
+    pub frozen_pool: Option<String>,
 }
 
 /// One sentence of a broadcast result's English `message`. The result's
@@ -1690,13 +1761,6 @@ pub struct OrchardMigrationPrivatePlan {
     pub scheduled_transfers: Vec<MigrationScheduledTransfer>,
 }
 
-pub struct OrchardMigrationImmediatePlan {
-    pub total_input_zatoshi: u64,
-    pub fee_zatoshi: u64,
-    pub migrated_zatoshi: u64,
-    pub input_note_count: u32,
-}
-
 fn to_wallet_migration_schedule(
     schedule: Vec<MigrationScheduledTransfer>,
 ) -> Vec<wallet_sync::MigrationScheduleEntry> {
@@ -1730,6 +1794,24 @@ pub struct StoreAndBroadcastPcztsResult {
     pub message: Option<String>,
     /// `message` as sentences; see [`BroadcastNotice`].
     pub notices: Vec<BroadcastNotice>,
+    /// For stored Quantum-Safe payments, distinguishes rejection from an unknown result.
+    pub broadcast_failure_kind: Option<String>,
+    pub frozen_pool: Option<String>,
+}
+
+impl From<wallet_sync::StoreAndBroadcastPcztsResult> for StoreAndBroadcastPcztsResult {
+    fn from(result: wallet_sync::StoreAndBroadcastPcztsResult) -> Self {
+        Self {
+            txids: result.txids,
+            status: result.status,
+            broadcasted_count: result.broadcasted_count,
+            total_count: result.total_count,
+            message: result.message,
+            notices: api_broadcast_notices(result.notices),
+            broadcast_failure_kind: result.broadcast_failure_kind,
+            frozen_pool: result.frozen_pool,
+        }
+    }
 }
 
 pub struct SendMaxEstimateResult {
@@ -1753,6 +1835,9 @@ pub struct ShieldTransparentStatus {
     pub fee_zatoshi: u64,
     pub shielded_zatoshi: u64,
     pub reason: String,
+    /// Shielding waits only for the wallet to observe its transparent coins
+    /// unspent through the latest block; a later sync restores it.
+    pub catching_up: bool,
 }
 
 pub struct ShieldTransparentPcztResult {
@@ -1932,6 +2017,79 @@ pub fn propose_quantum_safe_conversion(
     })
 }
 
+pub struct NoteConsolidationStatus {
+    pub spendable_note_count: u32,
+    pub orchard_spendable_note_count: u32,
+    pub ironwood_spendable_note_count: u32,
+    pub tx_actions_count_max: u32,
+    pub target_notes_max: u32,
+    pub max_inputs_per_batch: u32,
+    pub batches_needed_count: u32,
+    pub notes_to_consolidate_count: u32,
+    pub estimated_total_fee_zatoshi: u64,
+    pub can_consolidate: bool,
+    pub pool_name: String,
+}
+
+pub struct ConsolidationBatchProposalResult {
+    pub proposal_id: u64,
+    pub pool_name: String,
+    pub inputs_count: u32,
+    pub output_zatoshi: u64,
+    pub fee_zatoshi: u64,
+    pub remaining_spendable_note_count: u32,
+    pub needs_more_batches: bool,
+    pub needs_more_after_confirmation: bool,
+}
+
+pub struct ConsolidationBatchResult {
+    pub txid: String,
+    pub status: String,
+    pub inputs_consolidated_count: u32,
+    pub output_zatoshi: u64,
+    pub fee_zatoshi: u64,
+    pub remaining_spendable_note_count: u32,
+    pub needs_more_batches: bool,
+    pub message: Option<String>,
+    pub broadcast_failure_kind: Option<String>,
+}
+
+pub struct KeystoneConsolidationRoundMessage {
+    pub id: String,
+    pub redacted_pczt: Vec<u8>,
+    pub expected_signature_count: u32,
+    pub inputs_count: u32,
+    pub output_zatoshi: u64,
+    pub fee_zatoshi: u64,
+}
+
+pub struct KeystoneConsolidationRoundResult {
+    pub request_id: String,
+    pub pool_name: String,
+    pub batch_count: u32,
+    pub total_inputs_count: u32,
+    pub total_output_zatoshi: u64,
+    pub total_fee_zatoshi: u64,
+    pub remaining_spendable_note_count: u32,
+    pub needs_more_rounds: bool,
+    pub ur_parts: Vec<String>,
+    pub messages: Vec<KeystoneConsolidationRoundMessage>,
+}
+
+pub struct KeystoneConsolidationCompleteResult {
+    pub txids: Vec<String>,
+    pub status: String,
+    pub broadcasted_count: u32,
+    pub total_count: u32,
+    pub inputs_consolidated_count: u32,
+    pub remaining_spendable_note_count: u32,
+    pub needs_more_rounds: bool,
+    pub needs_more_after_confirmation: bool,
+    pub message: Option<String>,
+    pub broadcast_failure_kind: Option<String>,
+}
+
+/// Step 1: Propose a transfer. Returns proposal info including whether Sapling params are needed.
 pub fn propose_send(
     db_path: String,
     network: String,
@@ -2334,6 +2492,7 @@ pub fn execute_proposal(
             message: r.message,
             notices: api_broadcast_notices(r.notices),
             broadcast_failure_kind: r.broadcast_failure_kind,
+            frozen_pool: r.frozen_pool,
         })
     })
 }
@@ -2376,8 +2535,368 @@ pub fn execute_proposal_with_macos_stored_mnemonic(
             message: r.message,
             notices: api_broadcast_notices(r.notices),
             broadcast_failure_kind: r.broadcast_failure_kind,
+            frozen_pool: r.frozen_pool,
         })
     })
+}
+
+/// Inspect authoritative spendable Orchard/Ironwood note counts and plan how
+/// many single-tx consolidation batches are needed to fit within transaction
+/// limits.
+pub fn get_note_consolidation_status(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    required_action_reduction: Option<u32>,
+) -> Result<NoteConsolidationStatus, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let status = wallet_sync::get_note_consolidation_status(
+            &db_path,
+            network,
+            &account_uuid,
+            required_action_reduction,
+        )?;
+        Ok(status.into())
+    })
+}
+
+impl From<wallet_sync::consolidation::NoteConsolidationStatus> for NoteConsolidationStatus {
+    fn from(status: wallet_sync::consolidation::NoteConsolidationStatus) -> Self {
+        Self {
+            spendable_note_count: status.spendable_note_count,
+            orchard_spendable_note_count: status.orchard_spendable_note_count,
+            ironwood_spendable_note_count: status.ironwood_spendable_note_count,
+            tx_actions_count_max: status.tx_actions_count_max,
+            target_notes_max: status.target_notes_max,
+            max_inputs_per_batch: status.max_inputs_per_batch,
+            batches_needed_count: status.batches_needed_count,
+            notes_to_consolidate_count: status.notes_to_consolidate_count,
+            estimated_total_fee_zatoshi: status.estimated_total_fee_zatoshi,
+            can_consolidate: status.can_consolidate,
+            pool_name: status.pool_name,
+        }
+    }
+}
+
+/// A local preview. The opaque approvals bind each reviewed batch to its inputs and fee.
+pub struct Nu9PreparationQuote {
+    pub status: NoteConsolidationStatus,
+    pub approvals: Vec<String>,
+}
+
+/// Only suggest preparation while the observed chain and local rules both say NU8.
+/// A successor may not yet be in this SDK's schedule.
+#[frb(sync)]
+pub fn is_nu8_preparation_window(
+    network: String,
+    tip_height: u64,
+    consensus_branch_id: String,
+    upgrade_height: u64,
+) -> bool {
+    use crate::wallet::network::{highest_known_activation_before, RPC_UPGRADE_ALLOWLIST};
+    use crate::wallet::network_upgrade::{hold_heights, BROADCAST_HOLD_BLOCKS};
+    use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters};
+    let (Ok(network), Ok(tip), Ok(upgrade)) = (
+        keys::parse_network(&network),
+        u32::try_from(tip_height),
+        u32::try_from(upgrade_height),
+    ) else {
+        return false;
+    };
+    let raw = consensus_branch_id.trim();
+    let hex = raw
+        .strip_prefix("0x")
+        .or_else(|| raw.strip_prefix("0X"))
+        .unwrap_or(raw);
+    // Mainnet may learn the NU8 activation via RPC before a compiled-in
+    // schedule ships. No funds move until the payment resolver verifies it.
+    let local_nu8 = match network.activation_height(NetworkUpgrade::Nu8) {
+        Some(_) => BranchId::for_height(&network, BlockHeight::from_u32(tip)) == BranchId::Nu8,
+        None => {
+            RPC_UPGRADE_ALLOWLIST.contains(&NetworkUpgrade::Nu8)
+                && highest_known_activation_before(network, NetworkUpgrade::Nu8)
+                    .is_some_and(|floor| tip > floor)
+        }
+    };
+    tip > 0
+        && hex.len() == 8
+        && u32::from_str_radix(hex, 16) == Ok(u32::from(BranchId::Nu8))
+        && local_nu8
+        && !hold_heights(&network, tip).is_some_and(|h| h.holds_migrations_at(tip))
+        && (upgrade <= tip || upgrade > tip.saturating_add(1 + BROADCAST_HOLD_BLOCKS))
+}
+
+#[cfg(test)]
+mod nu9_window_tests {
+    use super::is_nu8_preparation_window;
+    use crate::wallet::network::WalletNetwork;
+    use zcash_protocol::consensus::{BranchId, NetworkUpgrade, Parameters};
+
+    #[test]
+    fn nu9_requires_nu8_at_tip_and_respects_the_broadcast_hold() {
+        let tip = u64::from(u32::from(
+            WalletNetwork::Test
+                .activation_height(NetworkUpgrade::Nu8)
+                .unwrap(),
+        ));
+        let nu8 = format!("0x{:08X}", u32::from(BranchId::Nu8));
+        let check = |height, branch: &str, next| {
+            is_nu8_preparation_window("test".into(), height, branch.into(), next)
+        };
+        assert!(check(tip, &nu8, 0));
+        assert!(check(tip, &nu8, tip + 12));
+        assert!(!check(tip, &nu8, tip + 11));
+        assert!(!check(tip - 1, &nu8, 0));
+        assert!(!check(tip, "", 0));
+        assert!(!check(tip, "ffffffff", 0));
+        assert!(!check(u64::MAX, &nu8, 0));
+    }
+}
+
+/// Inspect the selected account locally. This never reserves inputs or creates a payment.
+pub fn get_nu9_preparation_status(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+) -> Result<Option<Nu9PreparationQuote>, String> {
+    catch(|| {
+        let network = keys::parse_network(&network)?;
+        Ok(
+            wallet_sync::get_nu9_preparation_status(&db_path, network, &account_uuid)?.map(
+                |(status, approvals)| Nu9PreparationQuote {
+                    status: status.into(),
+                    approvals,
+                },
+            ),
+        )
+    })
+}
+
+/// Propose one single-transaction consolidation batch and store it in the
+/// proposal store for hardware (Keystone/Ledger) PCZT or software execution.
+pub fn propose_consolidation_batch(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    send_flow_id: String,
+    prior_pending_outputs_count: u32,
+    target_notes_max: Option<u32>,
+    nu9_approval: Option<Vec<String>>,
+    lightwalletd_url: Option<String>,
+) -> Result<ConsolidationBatchProposalResult, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        let result = rt.block_on(wallet_sync::propose_consolidation_batch(
+            &db_path,
+            network,
+            &account_uuid,
+            &send_flow_id,
+            prior_pending_outputs_count,
+            target_notes_max,
+            nu9_approval.as_deref(),
+            lightwalletd_url.as_deref(),
+        ))?;
+        Ok(ConsolidationBatchProposalResult {
+            proposal_id: result.proposal_id,
+            pool_name: result.pool_name,
+            inputs_count: result.inputs_count,
+            output_zatoshi: result.output_zatoshi,
+            fee_zatoshi: result.fee_zatoshi,
+            remaining_spendable_note_count: result.remaining_spendable_note_count,
+            needs_more_batches: result.needs_more_batches,
+            needs_more_after_confirmation: result.needs_more_after_confirmation,
+        })
+    })
+}
+
+/// Execute and broadcast one software-signed note consolidation batch.
+pub fn execute_consolidation_batch(
+    db_path: String,
+    lightwalletd_url: String,
+    network: String,
+    account_uuid: String,
+    mnemonic_bytes: Vec<u8>,
+    prior_pending_outputs_count: u32,
+    target_notes_max: Option<u32>,
+    nu9_approval: Option<Vec<String>>,
+) -> Result<ConsolidationBatchResult, String> {
+    catch(|| {
+        let mnemonic_bytes = Zeroizing::new(mnemonic_bytes);
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let seed = keys::mnemonic_bytes_to_seed(mnemonic_bytes.as_slice())?;
+        drop(mnemonic_bytes);
+
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        let r = rt.block_on(wallet_sync::consolidate_one_batch(
+            &db_path,
+            &lightwalletd_url,
+            network,
+            &account_uuid,
+            seed,
+            prior_pending_outputs_count,
+            target_notes_max,
+            nu9_approval.as_deref(),
+        ))?;
+        Ok(ConsolidationBatchResult {
+            txid: r.txid,
+            status: r.status,
+            inputs_consolidated_count: r.inputs_consolidated_count,
+            output_zatoshi: r.output_zatoshi,
+            fee_zatoshi: r.fee_zatoshi,
+            remaining_spendable_note_count: r.remaining_spendable_note_count,
+            needs_more_batches: r.needs_more_batches,
+            message: r.message,
+            broadcast_failure_kind: r.broadcast_failure_kind,
+        })
+    })
+}
+
+/// macOS-only software consolidation path that loads and decrypts the stored
+/// mnemonic inside Rust, derives the seed, and zeroizes intermediate material.
+pub fn execute_consolidation_batch_with_macos_stored_mnemonic(
+    db_path: String,
+    lightwalletd_url: String,
+    network: String,
+    account_uuid: String,
+    password: String,
+    prior_pending_outputs_count: u32,
+    target_notes_max: Option<u32>,
+    nu9_approval: Option<Vec<String>>,
+) -> Result<ConsolidationBatchResult, String> {
+    catch(|| {
+        let password = Zeroizing::new(password.into_bytes());
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        let r = rt.block_on(wallet_sync::consolidate_one_batch_with_seed_loader(
+            &db_path,
+            &lightwalletd_url,
+            network,
+            &account_uuid,
+            prior_pending_outputs_count,
+            target_notes_max,
+            nu9_approval.as_deref(),
+            move |network, account_id| {
+                secret_store::seed_from_macos_stored_mnemonic(
+                    network,
+                    &account_id.expose_uuid().to_string(),
+                    password,
+                )
+            },
+        ))?;
+        Ok(ConsolidationBatchResult {
+            txid: r.txid,
+            status: r.status,
+            inputs_consolidated_count: r.inputs_consolidated_count,
+            output_zatoshi: r.output_zatoshi,
+            fee_zatoshi: r.fee_zatoshi,
+            remaining_spendable_note_count: r.remaining_spendable_note_count,
+            needs_more_batches: r.needs_more_batches,
+            message: r.message,
+            broadcast_failure_kind: r.broadcast_failure_kind,
+        })
+    })
+}
+
+/// Prepare one multi-transaction Keystone batch consolidation signing round
+/// (`zcash-sign-batch`) bounded by Keystone firmware 3.1.4+ UR/signature caps.
+pub fn prepare_keystone_consolidation_round(
+    db_path: String,
+    lightwalletd_url: String,
+    network: String,
+    account_uuid: String,
+    prior_pending_outputs_count: u32,
+    target_notes_max: Option<u32>,
+    nu9_approval: Option<Vec<String>>,
+    max_fragment_len: usize,
+) -> Result<KeystoneConsolidationRoundResult, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        let r = rt.block_on(wallet_sync::prepare_keystone_consolidation_round(
+            &db_path,
+            &lightwalletd_url,
+            network,
+            &account_uuid,
+            prior_pending_outputs_count,
+            target_notes_max,
+            max_fragment_len,
+            nu9_approval.as_deref(),
+        ))?;
+        Ok(KeystoneConsolidationRoundResult {
+            request_id: r.request_id,
+            pool_name: r.pool_name,
+            batch_count: r.batch_count,
+            total_inputs_count: r.total_inputs_count,
+            total_output_zatoshi: r.total_output_zatoshi,
+            total_fee_zatoshi: r.total_fee_zatoshi,
+            remaining_spendable_note_count: r.remaining_spendable_note_count,
+            needs_more_rounds: r.needs_more_rounds,
+            ur_parts: r.ur_parts,
+            messages: r
+                .messages
+                .into_iter()
+                .map(|m| KeystoneConsolidationRoundMessage {
+                    id: m.id,
+                    redacted_pczt: m.redacted_pczt,
+                    expected_signature_count: m.expected_signature_count,
+                    inputs_count: m.inputs_count,
+                    output_zatoshi: m.output_zatoshi,
+                    fee_zatoshi: m.fee_zatoshi,
+                })
+                .collect(),
+        })
+    })
+}
+
+/// Prove all unproved PCZTs in a prepared Keystone consolidation round in the
+/// background while the user scans the batch QR on Keystone.
+pub fn prove_keystone_consolidation_round(request_id: String) -> Result<(), String> {
+    catch(|| wallet_sync::prove_keystone_consolidation_round(&request_id))
+}
+
+/// Verify compact Keystone signatures, finalize all transactions, broadcast
+/// each independent consolidation transaction, store the accepted-or-ambiguous
+/// prefix, and reconcile SQLite locks.
+pub fn complete_keystone_consolidation_round(
+    db_path: String,
+    lightwalletd_url: String,
+    network: String,
+    account_uuid: String,
+    request_id: String,
+    response_cbor: Vec<u8>,
+) -> Result<KeystoneConsolidationCompleteResult, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        let r = rt.block_on(wallet_sync::complete_keystone_consolidation_round(
+            &db_path,
+            &lightwalletd_url,
+            network,
+            &account_uuid,
+            &request_id,
+            &response_cbor,
+        ))?;
+        Ok(KeystoneConsolidationCompleteResult {
+            txids: r.txids,
+            status: r.status,
+            broadcasted_count: r.broadcasted_count,
+            total_count: r.total_count,
+            inputs_consolidated_count: r.inputs_consolidated_count,
+            remaining_spendable_note_count: r.remaining_spendable_note_count,
+            needs_more_rounds: r.needs_more_rounds,
+            needs_more_after_confirmation: r.needs_more_after_confirmation,
+            message: r.message,
+            broadcast_failure_kind: r.broadcast_failure_kind,
+        })
+    })
+}
+
+/// Idempotently discard a prepared Keystone consolidation round and unlock its
+/// reserved SQLite inputs.
+pub fn discard_keystone_consolidation_round(request_id: String) -> Result<(), String> {
+    catch(|| wallet_sync::discard_keystone_consolidation_round(&request_id))
 }
 
 pub fn migrate_orchard_to_ironwood(
@@ -2421,139 +2940,6 @@ pub fn migrate_orchard_to_ironwood(
             fee_zatoshi: r.fee_zatoshi,
             migrated_zatoshi: r.migrated_zatoshi,
         })
-    })
-}
-
-/// User-attended Immediate migration. This directly spends Orchard notes into
-/// Ironwood and intentionally does not create a staged migration run.
-pub fn migrate_orchard_to_ironwood_immediately(
-    db_path: String,
-    lightwalletd_url: String,
-    network: String,
-    account_uuid: String,
-    mnemonic_bytes: Vec<u8>,
-    approved_total_input_zatoshi: u64,
-    approved_fee_zatoshi: u64,
-    approved_migrated_zatoshi: u64,
-    approved_input_note_count: u32,
-) -> Result<IronwoodMigrationResult, String> {
-    catch(|| {
-        let mnemonic_bytes = Zeroizing::new(mnemonic_bytes);
-        let network = parse_network_and_migrate(&db_path, &network)?;
-        let seed = keys::mnemonic_bytes_to_seed(mnemonic_bytes.as_slice())?;
-        drop(mnemonic_bytes);
-        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
-        let r = rt.block_on(wallet_sync::migrate_orchard_to_ironwood_immediately(
-            &db_path,
-            &lightwalletd_url,
-            network,
-            &account_uuid,
-            seed,
-            wallet_sync::OrchardMigrationImmediatePlan {
-                total_input_zatoshi: approved_total_input_zatoshi,
-                fee_zatoshi: approved_fee_zatoshi,
-                migrated_zatoshi: approved_migrated_zatoshi,
-                input_note_count: approved_input_note_count,
-            },
-        ))?;
-        Ok(IronwoodMigrationResult {
-            txids: r.txids,
-            status: r.status,
-            broadcasted_count: r.broadcasted_count,
-            total_count: r.total_count,
-            message: r.message,
-            fee_zatoshi: r.fee_zatoshi,
-            migrated_zatoshi: r.migrated_zatoshi,
-        })
-    })
-}
-
-pub fn prepare_orchard_migration_immediate_pczt(
-    db_path: String,
-    network: String,
-    account_uuid: String,
-    approved_total_input_zatoshi: u64,
-    approved_fee_zatoshi: u64,
-    approved_migrated_zatoshi: u64,
-    approved_input_note_count: u32,
-    keystone_batch: bool,
-) -> Result<KeystoneMigrationSigningRequest, String> {
-    catch(|| {
-        let network = parse_network_and_migrate(&db_path, &network)?;
-        let request = wallet_sync::prepare_orchard_migration_immediate_pczt(
-            &db_path,
-            network,
-            &account_uuid,
-            wallet_sync::OrchardMigrationImmediatePlan {
-                total_input_zatoshi: approved_total_input_zatoshi,
-                fee_zatoshi: approved_fee_zatoshi,
-                migrated_zatoshi: approved_migrated_zatoshi,
-                input_note_count: approved_input_note_count,
-            },
-            keystone_batch,
-        )?;
-        Ok(KeystoneMigrationSigningRequest {
-            request_id: request.request_id,
-            signing_batch_limit: request.signing_batch_limit,
-            messages: request
-                .messages
-                .into_iter()
-                .map(|message| KeystoneMigrationMessage {
-                    id: message.id,
-                    redacted_pczt: message.redacted_pczt,
-                    expected_signature_count: message.expected_signature_count,
-                })
-                .collect(),
-        })
-    })
-}
-
-pub async fn complete_orchard_migration_immediate_pczt(
-    db_path: String,
-    lightwalletd_url: String,
-    network: String,
-    account_uuid: String,
-    request_id: String,
-    signed_messages: Vec<KeystoneSignedMigrationMessage>,
-) -> Result<IronwoodMigrationResult, String> {
-    let network = parse_network_and_migrate(&db_path, &network)?;
-    let r = wallet_sync::complete_orchard_migration_immediate_pczt(
-        &db_path,
-        &lightwalletd_url,
-        network,
-        &account_uuid,
-        &request_id,
-        to_wallet_signed_messages(signed_messages)?,
-    )
-    .await?;
-    Ok(IronwoodMigrationResult {
-        txids: r.txids,
-        status: r.status,
-        broadcasted_count: r.broadcasted_count,
-        total_count: r.total_count,
-        message: r.message,
-        fee_zatoshi: r.fee_zatoshi,
-        migrated_zatoshi: r.migrated_zatoshi,
-    })
-}
-
-pub fn get_orchard_migration_immediate_plan(
-    db_path: String,
-    network: String,
-    account_uuid: String,
-) -> Result<Option<OrchardMigrationImmediatePlan>, String> {
-    catch(|| {
-        let network = parse_network_and_migrate(&db_path, &network)?;
-        wallet_sync::get_orchard_migration_immediate_plan(&db_path, network, &account_uuid).map(
-            |plan| {
-                plan.map(|plan| OrchardMigrationImmediatePlan {
-                    total_input_zatoshi: plan.total_input_zatoshi,
-                    fee_zatoshi: plan.fee_zatoshi,
-                    migrated_zatoshi: plan.migrated_zatoshi,
-                    input_note_count: plan.input_note_count,
-                })
-            },
-        )
     })
 }
 
@@ -3397,6 +3783,7 @@ pub fn get_shield_transparent_status(
             fee_zatoshi: r.fee_zatoshi,
             shielded_zatoshi: r.shielded_zatoshi,
             reason: r.reason,
+            catching_up: r.catching_up,
         })
     })
 }
@@ -3415,13 +3802,37 @@ pub fn get_ledger_shielding_progress(
 ) -> Result<LedgerShieldingProgress, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
-        let progress =
-            wallet_sync::get_ledger_shielding_progress(&db_path, network, &account_uuid)?;
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        let progress = rt.block_on(wallet_sync::get_ledger_shielding_progress(
+            &db_path,
+            network,
+            &account_uuid,
+        ))?;
         Ok(LedgerShieldingProgress {
             input_count: progress.input_count,
             input_limit: progress.input_limit,
             below_threshold: progress.below_threshold,
         })
+    })
+}
+
+/// Reserve the transparent inputs for prepare_vault_payment.
+pub fn propose_vault_shield(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    send_flow_id: String,
+) -> Result<u64, ApiWalletError> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        rt.block_on(wallet_sync::propose_vault_shield(
+            &db_path,
+            network,
+            &account_uuid,
+            &send_flow_id,
+        ))
+        .map_err(Into::into)
     })
 }
 
@@ -3610,11 +4021,15 @@ pub struct TransactionInfo {
     pub block_time: u64,
     pub is_transparent: bool,
     pub tx_kind: String,
+    /// Number of spent notes for a fully classified same-pool consolidation only.
+    pub consolidation_input_count: Option<u32>,
     pub display_amount: u64,
     pub display_pool: String,
     /// Exact output pool for ordinary Activity labels. The legacy display pool
     /// remains available for Gift Cards; shielding and migration leave this unset.
     pub activity_pool: Option<String>,
+    /// The pool a `migration` moved funds out of: "orchard" or "sapling".
+    pub migration_source_pool: Option<String>,
     /// Hidden TEX funding step matched by the existing history classifier.
     pub funding_parent_txid: Option<String>,
     /// Zero means unmined; absent means no matched funding dependency.
@@ -3884,9 +4299,11 @@ fn api_transaction_info(t: wallet_sync::TransactionInfo) -> TransactionInfo {
         block_time: t.block_time,
         is_transparent: t.is_transparent,
         tx_kind: t.tx_kind,
+        consolidation_input_count: t.consolidation_input_count,
         display_amount: t.display_amount,
         display_pool: t.display_pool,
         activity_pool: t.activity_pool,
+        migration_source_pool: t.migration_source_pool,
         funding_parent_txid: t.funding_parent_txid,
         funding_parent_mined_height: t.funding_parent_mined_height,
         funding_parent_expired: t.funding_parent_expired,
@@ -4320,14 +4737,7 @@ pub async fn store_and_broadcast_signed_pczts_for_proposal(
         output_params_path.as_deref(),
     )
     .await?;
-    Ok(StoreAndBroadcastPcztsResult {
-        txids: result.txids,
-        status: result.status,
-        broadcasted_count: result.broadcasted_count,
-        total_count: result.total_count,
-        message: result.message,
-        notices: api_broadcast_notices(result.notices),
-    })
+    Ok(result.into())
 }
 
 /// Apply a compact Keystone batch response to wallet-owned proof PCZTs,
@@ -4392,14 +4802,7 @@ pub async fn store_and_broadcast_pczts_with_keystone_signatures_for_proposal(
         output_params_path.as_deref(),
     )
     .await?;
-    Ok(StoreAndBroadcastPcztsResult {
-        txids: result.txids,
-        status: result.status,
-        broadcasted_count: result.broadcasted_count,
-        total_count: result.total_count,
-        message: result.message,
-        notices: api_broadcast_notices(result.notices),
-    })
+    Ok(result.into())
 }
 
 /// Computes the stable transaction ID before a finalized PCZT crosses the
@@ -4485,6 +4888,12 @@ pub fn get_payment_link_spend_evidence(
 /// Durable signed or submitted transactions are retained for recovery.
 pub fn shutdown_signing_reservations() -> Result<(), String> {
     wallet_sync::shutdown_signing_reservations()
+}
+
+/// In-memory only. No wallet read or network request on the UI thread.
+#[frb(sync)]
+pub fn transparent_recovery_retry_delay_ms(db_path: String) -> Option<u32> {
+    sync_engine::transparent_ledger::retry_delay_ms(&db_path, std::time::Instant::now())
 }
 
 /// Durable pending work, including obligations that cannot currently be retried.
@@ -4699,25 +5108,36 @@ pub fn bonsai_keystone_provision(
 /// when the proposal is an ordinary one, as every proposal is without `bonsai-hardware`.
 /// With `signed_pczt`, the payload Keystone signed first, returns instead the second
 /// payload of a payment to a TEX address, or `None` for any other payment.
+/// Checks the selected server's branch and expiry window before releasing the QR payload.
 pub fn bonsai_keystone_sign_request(
     db_path: String,
+    lightwalletd_url: String,
     proposal_id: u64,
     send_flow_id: String,
     signed_pczt: Option<Vec<u8>>,
-) -> Result<Option<Vec<u8>>, String> {
+) -> Result<Option<Vec<u8>>, ApiWalletError> {
     catch(|| {
         #[cfg(feature = "bonsai-hardware")]
         {
-            wallet_sync::bonsai::keystone::sign_request(
+            let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+            rt.block_on(wallet_sync::bonsai::keystone::sign_request(
                 &db_path,
+                &lightwalletd_url,
                 proposal_id,
                 &send_flow_id,
                 signed_pczt.as_deref(),
-            )
+            ))
+            .map_err(Into::into)
         }
         #[cfg(not(feature = "bonsai-hardware"))]
         {
-            let _ = (db_path, proposal_id, send_flow_id, signed_pczt);
+            let _ = (
+                db_path,
+                lightwalletd_url,
+                proposal_id,
+                send_flow_id,
+                signed_pczt,
+            );
             Ok(None)
         }
     })
@@ -4793,6 +5213,7 @@ pub fn bonsai_keystone_finish(
                 message: r.message,
                 notices: api_broadcast_notices(r.notices),
                 broadcast_failure_kind: r.broadcast_failure_kind,
+                frozen_pool: r.frozen_pool,
             })
         }
         #[cfg(not(feature = "bonsai-hardware"))]

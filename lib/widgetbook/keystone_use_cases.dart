@@ -17,7 +17,7 @@ import '../src/core/layout/mobile/app_mobile_sheet.dart';
 import '../src/core/theme/app_theme.dart';
 import '../src/core/l10n/l10n.dart';
 import '../src/features/keystone/widgets/keystone_pczt_qr_stage.dart';
-import '../src/features/keystone/widgets/keystone_signing_modal.dart';
+import '../src/features/airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../src/features/keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
 import '../src/features/address_scan/widgets/address_qr_scan_modal.dart';
 import '../src/features/address_scan/widgets/mobile_address_scan_card.dart';
@@ -84,8 +84,8 @@ Widget buildMobileKeystonePcztQrOptimizedUseCase(BuildContext context) {
 }
 
 Widget buildDesktopKeystoneSigningReadyUseCase(BuildContext context) => Center(
-  child: KeystoneSigningModal(
-    phase: KeystoneSigningModalPhase.ready,
+  child: AirgappedSigningModal(
+    phase: AirgappedSigningModalPhase.ready,
     urParts: keystonePreviewUrParts(),
     error: null,
     title: context.l10n.commonConfirmWithKeystone,

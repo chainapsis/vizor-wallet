@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/features/donation/screens/donation_screen.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
@@ -2082,6 +2083,30 @@ void main() {
     );
   });
 
+  for (final closed in [false, true]) {
+    testWidgets('a Sapling address with the pool closed: $closed', (
+      tester,
+    ) async {
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(_sendHarness(postQuantumActive: closed));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        _editableIn('send_address_field'),
+        _saplingAddress,
+      );
+      await tester.enterText(_editableIn('send_amount_field'), '0.5');
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(testL10n.sendRecipientSaplingClosed),
+        closed ? findsOneWidget : findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('send_review_button')));
+      await tester.pumpAndSettle();
+      expect(rustApi.proposeSendCalls, closed ? 0 : 1);
+    });
+  }
+
   testWidgets('a malformed address keeps the plain invalid copy', (
     tester,
   ) async {
@@ -2120,6 +2145,73 @@ void main() {
     expect(find.text('Review'), findsOneWidget);
     expect(rustApi.proposeSendCalls, 0);
   });
+
+  for (final donation in [false, true]) {
+    testWidgets(
+      'proposal signer limit follows privacy changes (donation=$donation)',
+      (tester) async {
+        await _setDesktopViewport(tester);
+        rustApi.proposalError = ApiWalletError(
+          code: ApiWalletErrorCode.quantumSafeSignerLimit,
+          message: 'Your Keystone can sign up to 8 coins in one payment.',
+          signerLimit: ApiSignerLimit(
+            device: 'Keystone',
+            coins: 8,
+            needed: 9,
+            sendableZatoshi: BigInt.from(79578000),
+          ),
+        );
+        await tester.pumpWidget(
+          _sendHarness(
+            spendableBalance: BigInt.from(100000000),
+            privacyModeEnabled: true,
+            donation: donation,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final privacy = ProviderScope.containerOf(
+          tester.element(find.byType(donation ? DonationScreen : SendScreen)),
+        ).read(privacyModeProvider.notifier);
+        await privacy.set(false);
+        if (donation) {
+          await tester.enterText(
+            find.byKey(const ValueKey('donation_amount_field')),
+            '0.9',
+          );
+          await tester.pump(const Duration(milliseconds: 301));
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey('donation_continue_button')),
+          );
+        } else {
+          await tester.enterText(
+            _editableIn('send_address_field'),
+            _shieldedAddress,
+          );
+          await tester.pumpAndSettle();
+          await tester.enterText(_editableIn('send_amount_field'), '0.9');
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('send_review_button')));
+        }
+        await tester.pumpAndSettle();
+
+        final raw = find.textContaining('0.79578');
+        final spoken = find.bySemanticsLabel(RegExp(r'0\.79578'));
+        expect(raw, findsOneWidget);
+        expect(spoken, findsWidgets);
+        await privacy.set(true);
+        await tester.pump();
+        expect(raw, findsNothing);
+        expect(spoken, findsNothing);
+        expect(find.textContaining('•••••• ZEC now.'), findsOneWidget);
+        await privacy.set(false);
+        await tester.pump();
+        expect(raw, findsOneWidget);
+        expect(spoken, findsWidgets);
+        expect(rustApi.proposeSendCalls, 1);
+      },
+    );
+  }
 
   testWidgets('a hardware wallet limit masks what fits while hidden', (
     tester,
@@ -2607,10 +2699,17 @@ Widget _sendHarness({
   SpendableWait? spendableWait,
   NotifierProvider<_SpendableWaitSource, SpendableWait?>? spendableWaitSource,
   bool privacyModeEnabled = false,
+  bool donation = false,
 }) {
   final router = GoRouter(
-    initialLocation: '/send',
+    initialLocation: donation ? '/donation' : '/send',
     routes: [
+      if (donation)
+        GoRoute(
+          path: '/donation',
+          builder: (_, _) =>
+              DonationScreen(loadWalletDbPath: () async => '/tmp/test.db'),
+        ),
       GoRoute(
         path: '/send',
         builder: (_, _) => SendScreen(prefill: prefill),
@@ -3039,6 +3138,13 @@ class _RustApiFake implements RustLibApi {
         wrongNetwork: false,
       );
     }
+    if (address == _saplingAddress) {
+      return const AddressValidationResult(
+        isValid: true,
+        addressType: 'sapling',
+        wrongNetwork: false,
+      );
+    }
     if (address == 'pq-test') {
       return const AddressValidationResult(
         isValid: true,
@@ -3148,6 +3254,7 @@ const _texAddress = 'tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte';
 const _otherNetworkAddress =
     'utest1testnetshieldedaddress0000000000000000000000000000000000000000000';
 const _malformedAddress = 'not-an-address';
+const _saplingAddress = 'zs1saplingaddress';
 
 PaymentRequestPrecheck _readyPrecheck() => PaymentRequestPrecheck(
   readNetworkName: () => kZcashDefaultNetworkName,

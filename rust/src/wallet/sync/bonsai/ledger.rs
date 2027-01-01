@@ -169,9 +169,11 @@ pub(crate) fn imported_address(
 }
 
 /// The first receive key can be stored before discovery issues its address.
-pub(crate) fn has_receive_key(path: &str, id: AccountUuid) -> Result<bool, String> {
-    let conn = open_readonly_conn(path)?;
-    if !has_key_table(&conn)? {
+pub(super) fn has_imported_receive_key(
+    conn: &rusqlite::Connection,
+    id: AccountUuid,
+) -> Result<bool, String> {
+    if !has_key_table(conn)? {
         return Ok(false);
     }
     conn.query_row(

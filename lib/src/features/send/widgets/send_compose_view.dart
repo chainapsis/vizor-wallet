@@ -11,7 +11,7 @@ import '../../../core/widgets/decimal_amount_input_formatter.dart';
 
 /// Recipient address type used to choose the leading icon.
 ///
-/// The wallet always spends from the shielded pool (sapling + orchard), so
+/// The wallet always spends from its shielded pools (Orchard and Ironwood), so
 /// the spend source does not need a separate field-level caption.
 enum SendPoolRoute {
   /// No address entered yet.

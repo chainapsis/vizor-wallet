@@ -265,8 +265,9 @@ pub(in crate::wallet::sync_engine) fn decode_enhancement_payload(
     expected_txid: TxId,
 ) -> Result<(Transaction, Option<BlockHeight>), SyncError> {
     let mined_height = mined_height_from_raw_height(raw.height)?;
-    let tx = Transaction::read(&raw.data[..], BranchId::Sapling)
-        .map_err(|e| SyncError::parse(format!("enhancement transaction: {e}")))?;
+    let tx =
+        zcash_client_backend::data_api::read_history_transaction(&raw.data[..], BranchId::Sapling)
+            .map_err(|e| SyncError::parse(format!("enhancement transaction: {e}")))?;
     if tx.txid() != expected_txid {
         return Err(SyncError::parse("enhancement transaction ID mismatch"));
     }

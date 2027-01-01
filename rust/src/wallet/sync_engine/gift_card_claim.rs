@@ -805,9 +805,14 @@ async fn run_inner(
     if allow_resubmit && !funding_spends_settled(&c, &state)? {
         check_cancel(&cancel)?;
         let candidates = recovery::resubmittable_claims(path, network, &c, &state)?;
-        crate::wallet::sync::resubmit_transactions(url, &mut client, tip, candidates, || {
-            cancel.load(Ordering::Relaxed)
-        })
+        crate::wallet::sync::resubmit_transactions(
+            network,
+            url,
+            &mut client,
+            tip,
+            candidates,
+            || cancel.load(Ordering::Relaxed),
+        )
         .await;
     }
     check_cancel(&cancel)?;

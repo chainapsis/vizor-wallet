@@ -278,7 +278,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityBalanceOrchard => 'Orchard balance';
 
   @override
+  String get activityBalanceSapling => 'Sapling balance';
+
+  @override
   String get activityBalanceTransparent => 'Transparent balance';
+
+  @override
+  String get activityConsolidationCheck => 'Check status before retrying';
+
+  @override
+  String activityConsolidationCombined(int count) {
+    return '$count notes combined';
+  }
+
+  @override
+  String activityConsolidationConfirmations(int current, int total) {
+    return '$current of $total confirmations';
+  }
+
+  @override
+  String get activityConsolidationInputs => 'Notes combined';
+
+  @override
+  String get activityConsolidationUnknown => 'Submission unknown';
 
   @override
   String get activityDetailsGaveUp => 'Couldn\'t be looked up privately';
@@ -608,6 +630,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activitySwapTitle => 'Swap';
 
   @override
+  String get activityTitleConsolidated => 'Notes consolidated';
+
+  @override
+  String get activityTitleConsolidatingVerb => 'Consolidating notes';
+
+  @override
   String get activityTitleMigrated => 'Migrated to Ironwood';
 
   @override
@@ -672,9 +700,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get activityTitleTransaction => 'Transaction';
-
-  @override
-  String get activityToastHashCopiedMobile => 'Transaction Hash Copied';
 
   @override
   String get activityVaultDepositFailed => 'Deposit failed';
@@ -947,14 +972,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String appLinuxUpdateAvailableTor(String version) {
-    return 'Vizor $version is available. The release page opens in your browser, outside Vizor’s Tor connection.';
+    return 'Vizor $version is available. Your browser won’t use Vizor’s Tor connection.';
   }
 
   @override
   String get appLinuxUpdateOpenInBrowser => 'Open in browser';
-
-  @override
-  String get appLinuxUpdateViewRelease => 'View release';
 
   @override
   String get appOpenFailedTitle => 'Unable to open Vizor';
@@ -995,6 +1017,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appUpdateLater => 'Later';
+
+  @override
+  String get appUpdateNotes => 'What’s new';
+
+  @override
+  String get appUpdateNotesTitle => 'Release notes';
+
+  @override
+  String appUpdateNotesVersion(String version) {
+    return 'Vizor v$version';
+  }
 
   @override
   String get appUpdateReadyMessage => 'Restart when you are ready.';
@@ -2131,6 +2164,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get enhancePirUnchanged => 'Setting unchanged. Try again.';
 
   @override
+  String get fileTypeCsv => 'CSV file';
+
+  @override
+  String get fileTypePng => 'PNG image';
+
+  @override
   String get homeActivityEmpty => 'No activity, yet...';
 
   @override
@@ -2285,6 +2324,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String homeMigrationStillMigrating(String amount) {
     return '$amount still migrating';
   }
+
+  @override
+  String get homeNu9HardwareBody =>
+      'Fewer notes could save time during the NU9 key switch.';
+
+  @override
+  String get homeNu9Hide => 'Hide suggestion';
+
+  @override
+  String get homeNu9Review => 'Review plan';
+
+  @override
+  String get homeNu9Title => 'Consolidate notes';
 
   @override
   String get homePasswordChangeUnverified =>
@@ -2474,7 +2526,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeShieldWaitingForPrivateRecovery =>
-      'Private recovery is catching up with the latest block. Try again in a moment; your Keystone signature is kept.';
+      'Vizor is catching up with the latest block. Try again in a moment; your Keystone signature is kept.';
 
   @override
   String get homeShieldingBalance => 'Shielding your balance…';
@@ -2483,6 +2535,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String homeTransparentBalance(String balance) {
     return 'Transparent: $balance';
   }
+
+  @override
+  String get homeTransparentCatchingUp =>
+      'Shield is unavailable while Vizor checks that these funds are still unspent.';
 
   @override
   String homeTransparentLastKnown(String amount) {
@@ -2496,6 +2552,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeTransparentRecoveryStopped => 'Recovery stopped';
+
+  @override
+  String get homeTransparentStopIncompatibleServer =>
+      'This private query server couldn\'t be used. Choose another in Settings or update Vizor.';
 
   @override
   String get homeTransparentStopLegacyDiscrepancy =>
@@ -3267,7 +3327,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ledgerFailureMsgMigrationTooLarge =>
-      'This migration step is too large for your Ledger to sign. Vizor can’t split it yet.';
+      'This migration transaction is too large for your Ledger to sign.';
 
   @override
   String get ledgerFailureMsgOpenZcash => 'Open the Zcash app on your Ledger.';
@@ -4037,6 +4097,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lockBodySynced => 'Synced successfully. Unlock Vizor to continue.';
 
   @override
+  String lockCheckingBalance(String lineBreak) {
+    return 'Checking${lineBreak}balance…';
+  }
+
+  @override
   String get lockCheckingPasscode => 'Checking passcode...';
 
   @override
@@ -4195,6 +4260,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Migration completed successfully and you can\nspend your funds as usual.';
 
   @override
+  String get migrationCompleteRemainder =>
+      'You can move the remaining Orchard balance in Settings → Account.';
+
+  @override
   String migrationCompleteTitle(String amount) {
     return 'Your\n$amount ZEC\nare on Ironwood!';
   }
@@ -4256,10 +4325,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get migrationErrorContinue =>
       'Couldn\'t continue migration. Try again.';
-
-  @override
-  String get migrationErrorKeystonePrepare =>
-      'Couldn\'t prepare Keystone signing.';
 
   @override
   String get migrationErrorLedgerExcluded =>
@@ -4368,7 +4433,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationHowFrozenBody =>
-      'A one-time migration to Ironwood is required to spend your existing shielded balance.';
+      'You need to migrate your existing shielded balance to Ironwood before you can spend it.';
 
   @override
   String get migrationHowFrozenTitle =>
@@ -4420,12 +4485,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get migrationImmediateFees => 'Fees (estimate)';
 
   @override
-  String get migrationImmediateNoBalance =>
-      'No spendable Orchard balance is available for Immediate migration.';
-
-  @override
-  String get migrationImmediatePlanFailed =>
-      'Couldn\'t calculate the Immediate migration plan. Sync and try again.';
+  String get migrationImmediateOptional =>
+      'Moving your remaining Orchard balance is optional.';
 
   @override
   String get migrationImmediateRetryCalculation => 'Retry calculation';
@@ -4435,7 +4496,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String migrationImmediateTradeoffBody(String amount, String highlight) {
-    return 'Crosses in one visible step — your $amount and timing are $highlight.';
+    return 'The amount ($amount) and timing of this transaction are public and $highlight.';
   }
 
   @override
@@ -4452,6 +4513,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationImmediateTradeoffTitle => 'Privacy trade-off';
+
+  @override
+  String get migrationImmediateTransactionTime => 'Est. transaction time';
 
   @override
   String get migrationImmediateUnavailable => 'Unavailable';
@@ -4581,10 +4645,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Scan this request with Keystone to sign the preparation transactions and migration batches together.';
 
   @override
-  String get migrationKeystoneQrBodyImmediate =>
-      'Scan the QR code with your Keystone wallet to confirm migration.';
-
-  @override
   String get migrationKeystoneQrBodyRound =>
       'Scan this request QR with Keystone. Keystone will show a new signed QR when it finishes.';
 
@@ -4598,10 +4658,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationKeystoneRequestQr => 'Request QR';
-
-  @override
-  String get migrationKeystoneRequestUnusable =>
-      'This Keystone signing request can no longer be used. Prepare it again.';
 
   @override
   String migrationKeystoneRound(String current, String total) {
@@ -4639,15 +4695,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationKeystoneScanSignature => 'Scan Keystone signature';
-
-  @override
-  String get migrationKeystoneSignBatch => 'Sign Ironwood batch';
-
-  @override
-  String get migrationKeystoneSignMigration => 'Sign migration';
-
-  @override
-  String get migrationKeystoneSignPrivateSplit => 'Sign private split';
 
   @override
   String migrationKeystoneSignsAll(String transactions) {
@@ -4709,36 +4756,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get migrationKeystoneWrongRound =>
       'This signed QR is from another round. Go back, scan the current request with Keystone, then scan its new signed QR.';
-
-  @override
-  String get migrationLedgerBroadcast =>
-      'The migration transaction could not be broadcast.';
-
-  @override
-  String get migrationLedgerConnect =>
-      'Connect and unlock your Ledger, then open the Zcash app.';
-
-  @override
-  String get migrationLedgerFailed =>
-      'Ledger migration could not be completed.';
-
-  @override
-  String get migrationLedgerFailedTitle => 'Ledger migration failed';
-
-  @override
-  String get migrationLedgerPlanChanged =>
-      'The amount or fee changed. Return and review the updated plan.';
-
-  @override
-  String get migrationLedgerProofs =>
-      'Vizor could not finish preparing migration proofs.';
-
-  @override
-  String get migrationLedgerRejected =>
-      'The migration transaction was rejected on your Ledger.';
-
-  @override
-  String get migrationLedgerTitle => 'Migrate with Ledger';
 
   @override
   String migrationLeftToTransfer(String amount) {
@@ -4901,9 +4918,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get migrationMobileCanLeave => 'You can leave this screen.';
-
-  @override
   String get migrationMobileCompleteBody =>
       'Migration completed successfully and you can spend your funds as usual.';
 
@@ -4924,13 +4938,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your migration credentials need to be restored before continuing.';
 
   @override
-  String get migrationMobileFastPlanError =>
-      'Couldn\'t calculate the Immediate migration fee. Sync and try again.';
-
-  @override
-  String get migrationMobileFastPlanUnavailable => 'Unavailable';
-
-  @override
   String get migrationMobileFastPrivacyConsiderPrivate =>
       'Consider choosing a Private Migration option.';
 
@@ -4944,15 +4951,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get migrationMobileFastSubmittedNotTracked =>
-      'The network accepted this migration, but Vizor couldn\'t record it on this device. Sync will recover it.';
-
-  @override
   String get migrationMobileFastSubmittedTitle => 'Migration submitted';
-
-  @override
-  String get migrationMobileFastSubmittedUnconfirmed =>
-      'Vizor couldn\'t confirm that the network received this migration. It may already be on the network, so don\'t start it again until sync shows the result.';
 
   @override
   String get migrationMobileFastTitle => 'Fast Migration';
@@ -4970,12 +4969,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationMobileIntroTitle => 'Zcash Network Update';
-
-  @override
-  String get migrationMobileKeepOpenUnlocked => 'Keep Vizor open & unlocked.';
-
-  @override
-  String get migrationMobileKeepRunning => 'But keep Vizor open & running.';
 
   @override
   String get migrationMobileKeystoneConfirmPrepSemantics =>
@@ -5154,7 +5147,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String migrationMobileOptionImmediateBody(String estimate) {
-    return 'Migrates your entire balance in one batch. Fast ($estimate) but less private.';
+    return 'Fast ($estimate per transaction) but less private. You may need to approve several transactions.';
   }
 
   @override
@@ -5191,32 +5184,19 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get migrationMobileOptionsSubtitleVault =>
+      'Private migration is not available for Vizor Vault accounts. Choose Immediate to continue.';
+
+  @override
+  String migrationMobileOptionsSubtitleVaultRest(String amount) {
+    return '$amount ZEC is still in Orchard. Private migration is not available for Vizor Vault accounts. Choose Immediate to continue.';
+  }
+
+  @override
   String get migrationMobileOptionsTitle => 'Choose How to Migrate';
 
   @override
   String get migrationMobileOptionsTitleRest => 'How to Move the Rest';
-
-  @override
-  String migrationMobilePartConfirming(int count, int target) {
-    return 'Confirming · $count/$target';
-  }
-
-  @override
-  String migrationMobilePartLabel(int number) {
-    return 'Part $number';
-  }
-
-  @override
-  String migrationMobilePartProgress(String part, int percent) {
-    return '$part progress $percent%';
-  }
-
-  @override
-  String get migrationMobilePartQueued => 'Queued';
-
-  @override
-  String get migrationMobilePartsPlaceholder =>
-      'Migration parts will appear as transactions are prepared.';
 
   @override
   String get migrationMobilePrepAdvancing =>
@@ -5264,10 +5244,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationMobilePrepSyncingWallet => 'Syncing your wallet…';
-
-  @override
-  String get migrationMobilePreparingBody =>
-      'Preparing your balance for migration. This step usually takes 10-20 mins.';
 
   @override
   String get migrationMobilePreparingTitle => 'Preparing your migration';
@@ -5358,18 +5334,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get migrationMobileRecovering => 'Recovering...';
 
   @override
-  String get migrationMobileRecoveryRequired => 'Migration recovery required.';
-
-  @override
   String get migrationMobileResuming => 'Resuming...';
-
-  @override
-  String get migrationMobileRetryAutomatically =>
-      'Vizor will retry automatically.';
-
-  @override
-  String get migrationMobileSavedTxError =>
-      'Two saved transactions couldn\'t be reopened.';
 
   @override
   String get migrationMobileScheduleChange => 'Change';
@@ -5433,9 +5398,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Vizor couldn\'t load the latest schedule. Your saved migration state is unchanged.';
 
   @override
-  String get migrationMobileSpendableBalance => 'Currently spendable balance';
-
-  @override
   String get migrationMobileStartErrorFallback =>
       'Try again when you are ready.';
 
@@ -5460,16 +5422,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Continue to sign the preparation transactions and migration batches together with Keystone.';
 
   @override
-  String migrationMobileStatusNotesCount(int count) {
-    return '$count notes';
-  }
-
-  @override
-  String migrationMobileStatusNotesTitle(String notes) {
-    return 'Migration $notes';
-  }
-
-  @override
   String get migrationMobileSyncingProgress =>
       'Syncing the migration progress.';
 
@@ -5478,22 +5430,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationMobileViewSchedule => 'View schedule';
-
-  @override
-  String get migrationMobileWaitAutoStart =>
-      'Migration will start automatically once note split is complete.';
-
-  @override
-  String migrationMobileWaitBlocks(int count, int target) {
-    return '$count/$target blocks';
-  }
-
-  @override
-  String get migrationMobileWaitConfirmation => 'Wait for confirmation';
-
-  @override
-  String get migrationMobileWaitKeystoneAgain =>
-      'Another Keystone approval will be needed after these confirmations.';
 
   @override
   String get migrationMobileWaitLoopCaption =>
@@ -5513,18 +5449,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String migrationMobileWaitLoopWaitLine(String highlight) {
     return '$highlight for the window';
-  }
-
-  @override
-  String get migrationMobileWaitNoteSplit => 'Note Split';
-
-  @override
-  String get migrationMobileWaitSafeBlock =>
-      'Waiting for a safe block to continue.';
-
-  @override
-  String migrationMobileWaitSplitInto(int count) {
-    return 'Split Notes into $count Migration Parts';
   }
 
   @override
@@ -5616,7 +5540,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationOptionImmediateBody =>
-      'Migrates your entire balance in one batch. Fast but less private.';
+      'Fast but less private. You may need to approve more than one transaction.';
 
   @override
   String get migrationOptionPrivate => 'Private';
@@ -5628,6 +5552,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get migrationOptionPrivateLedger =>
       'Not available for Ledger accounts.';
+
+  @override
+  String get migrationOptionPrivateVault =>
+      'Not available for Vizor Vault accounts.';
 
   @override
   String get migrationOptionRecommended => 'Recommended';
@@ -5668,6 +5596,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationPoolOrchard => 'Orchard Pool';
+
+  @override
+  String get migrationPoolSapling => 'Sapling Pool';
 
   @override
   String migrationPreparationConfirmations(String confirmed, String target) {
@@ -7378,6 +7309,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get paymentLinkArtworkChestLava => 'Chest in lava cave';
 
   @override
+  String get paymentLinkArtworkChristmasRide => 'Christmas ride';
+
+  @override
   String get paymentLinkArtworkCoin => 'Zcash coin';
 
   @override
@@ -7393,6 +7327,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get paymentLinkArtworkGift => 'Gift box';
 
   @override
+  String get paymentLinkArtworkGoldenOrnament => 'Golden ornament';
+
+  @override
   String get paymentLinkArtworkKnightMagic => 'Magic knight';
 
   @override
@@ -7400,6 +7337,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get paymentLinkArtworkRuby => 'Ruby';
+
+  @override
+  String get paymentLinkArtworkSnowAngel => 'Snow angel';
 
   @override
   String get paymentLinkAvailabilityCheckingDescription =>
@@ -7546,6 +7486,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get paymentLinkBatchRejectedNotOneTransaction =>
       'This group can’t be funded in one transaction. Try fewer cards or a smaller amount per card.';
+
+  @override
+  String get paymentLinkBatchRejectedVaultSapling =>
+      'This group would spend older Sapling funds, which Vizor Vault can’t sign in a group. Try fewer cards or a smaller amount per card.';
+
+  @override
+  String get paymentLinkBatchRejectedVaultTooLarge =>
+      'This group is too large for Vizor Vault to sign at once. Try fewer cards or a smaller amount per card.';
 
   @override
   String get paymentLinkBatchRemoveCard => 'Remove a card';
@@ -8666,6 +8614,48 @@ class AppLocalizationsEn extends AppLocalizations {
       'This request link uses a feature Vizor doesn\'t support yet.';
 
   @override
+  String poolMigrationBannerTitle(String amount, String from) {
+    return 'Migrate $amount from $from';
+  }
+
+  @override
+  String poolMigrationBlockedTitle(String amount, String from) {
+    return 'Can\'t move $amount from $from';
+  }
+
+  @override
+  String poolMigrationNothing(String from) {
+    return 'There\'s nothing to migrate from $from right now.';
+  }
+
+  @override
+  String poolMigrationPublicBody(String amount) {
+    return '$amount and the time of the move are visible on the blockchain and may be linked to your wallet.';
+  }
+
+  @override
+  String poolMigrationPublicBodyMany(String count) {
+    return 'The amounts and times of $count transactions are visible on the blockchain and may be linked to your wallet.';
+  }
+
+  @override
+  String get poolMigrationPublicTitle => 'The amount you move is public';
+
+  @override
+  String get poolMigrationQueued =>
+      'Not confirmed yet. Vizor will keep trying.';
+
+  @override
+  String poolMigrationRefused(String from) {
+    return '$from withdrawals look paused.';
+  }
+
+  @override
+  String poolMigrationRetryTitle(String amount, String from) {
+    return 'Retry $amount from $from';
+  }
+
+  @override
   String get poolQuantumSafe => 'Post-quantum';
 
   @override
@@ -8959,7 +8949,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String receiveAboutPoolAddresses(String pool) {
-    return 'About $pool addresses';
+    return 'About $pool address';
   }
 
   @override
@@ -9232,6 +9222,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t share this address. Copy it instead.';
 
   @override
+  String receiveSharePoolAddress(String pool) {
+    return 'Share $pool address';
+  }
+
+  @override
   String get receiveSharePostQuantumAddress => 'Share post-quantum address';
 
   @override
@@ -9245,11 +9240,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn’t load your shielded address. Try again in a moment.';
 
   @override
-  String receiveShowPoolAddress(String pool) {
-    return 'Show $pool address';
-  }
-
-  @override
   String get receiveSyncingAddress => 'Syncing your address…';
 
   @override
@@ -9260,6 +9250,47 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get receiveTransparentAddressLoadFailed =>
       'Couldn’t load your transparent address. Try again in a moment.';
+
+  @override
+  String get receiveVaultInstructions =>
+      'In Vizor Vault, tap Connect Vizor Wallet, select Shielded + Quantum-Safe keys, then tap Show QR.';
+
+  @override
+  String get receiveVaultKeyBody =>
+      'Vizor needs a public key from Vizor Vault to show your vault address.';
+
+  @override
+  String get receiveVaultKeyScan => 'Scan account QR';
+
+  @override
+  String get receiveVaultKeyTitle => 'Set up your address';
+
+  @override
+  String get receiveVaultOpenCamera => 'Open camera';
+
+  @override
+  String get receiveVaultRequestTitle => 'Share a public key';
+
+  @override
+  String get receiveVaultScanWithVizor => 'Scan with Vizor';
+
+  @override
+  String get receiveVaultShareKeys => 'Share public key';
+
+  @override
+  String get receiveVaultShowQr => 'Show QR in Vizor Vault';
+
+  @override
+  String saplingMigrationBody(String amount) {
+    return 'Your $amount is currently in Sapling. The pool no longer takes new funds, and withdrawals may be paused soon, so your balance leaves it out. You\'ll review the migration plan before any funds move.';
+  }
+
+  @override
+  String get saplingMigrationTagline =>
+      'Move to Ironwood to keep using your funds.';
+
+  @override
+  String get saplingMigrationTitle => 'The Sapling pool is closing';
 
   @override
   String get secretPassphraseCopy => 'Copy secret passphrase';
@@ -9288,6 +9319,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendAvailableReceivedRow => 'Just received';
+
+  @override
+  String get sendAvailableReservedDetail => 'Pending transaction';
+
+  @override
+  String get sendAvailableReservedFootnote =>
+      'Reserved funds unlock automatically if the transaction does not go through.';
+
+  @override
+  String get sendAvailableReservedRow => 'Reserved';
 
   @override
   String get sendAvailableTitle => 'Available now';
@@ -9353,6 +9394,524 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendChangeRecipient => 'Change recipient';
+
+  @override
+  String get sendConsolidateAction => 'Consolidate notes';
+
+  @override
+  String get sendConsolidateBackToSend => 'Back to send';
+
+  @override
+  String sendConsolidateConfirmGuidance(int confirmations) {
+    return 'Wait for $confirmations confirmations before spending the consolidated funds.';
+  }
+
+  @override
+  String get sendConsolidateCtaFirst => 'Consolidate notes first';
+
+  @override
+  String get sendConsolidateDestinationLabel => 'Destination';
+
+  @override
+  String get sendConsolidateDoNotClose =>
+      'Do not close Vizor while consolidation is running.';
+
+  @override
+  String sendConsolidateDoneCapReached(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    String _temp0 = intl.Intl.pluralLogic(
+      notesCount,
+      locale: localeName,
+      other: '$notesCount notes',
+      one: '1 note',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other: '$txCount transactions',
+      one: '1 transaction',
+    );
+    return 'Consolidated $_temp0 in $_temp1, reaching the per-run limit. Wait for $confirmations confirmations, then consolidate the remaining notes.';
+  }
+
+  @override
+  String get sendConsolidateDoneForNow => 'Done for now';
+
+  @override
+  String sendConsolidateDoneMoreAfterConfirmation(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    String _temp0 = intl.Intl.pluralLogic(
+      notesCount,
+      locale: localeName,
+      other: '$notesCount notes',
+      one: '1 note',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other: '$txCount transactions',
+      one: '1 transaction',
+    );
+    return 'Consolidated $_temp0 in $_temp1. Wait for $confirmations confirmations, then consolidate the remaining notes before sending.';
+  }
+
+  @override
+  String get sendConsolidateDoneNoneNeeded =>
+      'No notes needed consolidation. Review and send your payment.';
+
+  @override
+  String sendConsolidateDonePendingBroadcast(int notesCount, int txCount) {
+    String _temp0 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other: '$txCount transactions',
+      one: '1 transaction',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      notesCount,
+      locale: localeName,
+      other: '$notesCount notes',
+      one: '1 note',
+    );
+    return 'Created $_temp0 for $_temp1. Consolidation paused while the last transaction is pending.';
+  }
+
+  @override
+  String get sendConsolidateDonePendingBroadcastUnknown =>
+      'A consolidation broadcast could not be confirmed. Consolidation paused so no further transactions are queued.';
+
+  @override
+  String sendConsolidateDoneStoppedEarly(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    String _temp0 = intl.Intl.pluralLogic(
+      notesCount,
+      locale: localeName,
+      other: '$notesCount notes',
+      one: '1 note',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other: '$txCount transactions',
+      one: '1 transaction',
+    );
+    return 'Stopped after consolidating $_temp0 in $_temp1. Wait for $confirmations confirmations before sending, or consolidate the remaining notes.';
+  }
+
+  @override
+  String get sendConsolidateDoneStorageFailed =>
+      'The consolidation transactions were sent, but this wallet couldn’t save them. Do not send them again. Wait for your wallet to sync.';
+
+  @override
+  String get sendConsolidateDoneStorageUncertain =>
+      'This wallet couldn’t save all consolidation transactions. Some may already be on the network. Do not send them again. Wait for your wallet to sync.';
+
+  @override
+  String sendConsolidateDoneSuccess(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    String _temp0 = intl.Intl.pluralLogic(
+      notesCount,
+      locale: localeName,
+      other: '$notesCount notes',
+      one: '1 note',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other: '$txCount transactions',
+      one: '1 transaction',
+    );
+    return 'Consolidated $_temp0 in $_temp1. Wait for $confirmations confirmations, then review and send your payment.';
+  }
+
+  @override
+  String get sendConsolidateErrorGeneric =>
+      'Note consolidation failed. Try again.';
+
+  @override
+  String get sendConsolidateErrorHardwareUnavailable =>
+      'Hardware signing is unavailable here. Open Send to sign a consolidation batch.';
+
+  @override
+  String get sendConsolidateErrorKeysUnavailable =>
+      'Wallet keys are unavailable. Unlock your wallet and try again.';
+
+  @override
+  String get sendConsolidateErrorKeystoneExpired =>
+      'This signing request expired. Start consolidation again.';
+
+  @override
+  String get sendConsolidateErrorKeystoneSignature =>
+      'Couldn\'t verify the Keystone signature. Please try again.';
+
+  @override
+  String get sendConsolidateErrorNoEligibleNotes =>
+      'No eligible notes are left to consolidate right now.';
+
+  @override
+  String get sendConsolidateGotIt => 'Got it';
+
+  @override
+  String get sendConsolidateHardwareGuidance =>
+      'Your hardware wallet signs one transaction at a time.';
+
+  @override
+  String get sendConsolidateHardwarePendingNotice =>
+      'Consolidation transaction sent, but broadcast confirmation is still pending. Check Activity before continuing.';
+
+  @override
+  String get sendConsolidateIntroBody =>
+      'This payment requires spending more notes at once than one transaction allows. Consolidate your notes first, then return to send.';
+
+  @override
+  String get sendConsolidateIntroTooLargeBody =>
+      'This payment cannot fit in one transaction, and there are no notes that can be consolidated first. Send a smaller amount in separate payments instead.';
+
+  @override
+  String get sendConsolidateKeystoneFailedSubtitle =>
+      'Unable to complete Keystone signing';
+
+  @override
+  String get sendConsolidateKeystoneGuidance =>
+      'Keystone can sign multiple consolidation transactions in one QR scan.';
+
+  @override
+  String get sendConsolidateKeystoneMobileDescription =>
+      'Scan with Keystone to approve this consolidation batch.';
+
+  @override
+  String get sendConsolidateKeystonePreparingInstruction =>
+      'Preparing QR code for Keystone...';
+
+  @override
+  String get sendConsolidateKeystonePreparingSubtitle =>
+      'Preparing Keystone batch request...';
+
+  @override
+  String get sendConsolidateKeystoneScanSignature => 'Scan signature';
+
+  @override
+  String sendConsolidateKeystoneSignInstruction(int txCount) {
+    String _temp0 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other:
+          'Scan with Keystone to approve all $txCount transactions in one batch.',
+      one: 'Scan with Keystone to approve 1 consolidation transaction.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String sendConsolidateKeystoneSignSubtitle(int notesCount, String fee) {
+    String _temp0 = intl.Intl.pluralLogic(
+      notesCount,
+      locale: localeName,
+      other: '$notesCount notes',
+      one: '1 note',
+    );
+    return '$_temp0 · $fee fee';
+  }
+
+  @override
+  String sendConsolidateKeystoneSignTitle(int txCount) {
+    String _temp0 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other: 'Sign $txCount consolidation transactions',
+      one: 'Sign 1 consolidation transaction',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sendConsolidateKeystoneSubmittingInstruction =>
+      'Do not close Vizor while transactions are being submitted.';
+
+  @override
+  String get sendConsolidateKeystoneSubmittingSubtitle =>
+      'Submitting signed consolidation transactions...';
+
+  @override
+  String get sendConsolidateLedgerGuidance =>
+      'Your Ledger signs one transaction at a time.';
+
+  @override
+  String get sendConsolidateNoEligibleGuidance =>
+      'No notes are eligible to consolidate right now. Try a smaller amount or wait for pending transactions to confirm.';
+
+  @override
+  String get sendConsolidateNu9After => 'After consolidation';
+
+  @override
+  String get sendConsolidateNu9Changed =>
+      'This plan is no longer available. Check Home for an updated suggestion.';
+
+  @override
+  String sendConsolidateNu9Combine(int inputs, int outputs) {
+    String _temp0 = intl.Intl.pluralLogic(
+      outputs,
+      locale: localeName,
+      other: '$outputs larger notes',
+      one: '1 larger note',
+    );
+    return 'Combine $inputs notes into $_temp0.';
+  }
+
+  @override
+  String sendConsolidateNu9Count(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count notes',
+      one: '1 note',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sendConsolidateNu9Fee => 'Estimated total fee';
+
+  @override
+  String get sendConsolidateNu9Intro =>
+      'Consolidation is optional. You’ll still need to switch keys after NU9.';
+
+  @override
+  String get sendConsolidateNu9Keystone => 'View Keystone signing request';
+
+  @override
+  String sendConsolidateNu9Ledger(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Approve $count transactions on Ledger, one at a time.',
+      one: 'Approve 1 transaction on Ledger.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sendConsolidateNu9LedgerHelp =>
+      'Approve on Ledger to submit this transaction.';
+
+  @override
+  String sendConsolidateNu9LedgerIndex(int current, int total) {
+    return 'Review Ledger transaction $current of $total';
+  }
+
+  @override
+  String get sendConsolidateNu9LedgerReview => 'Review Ledger transaction';
+
+  @override
+  String get sendConsolidateNu9Next => 'Sign next transaction';
+
+  @override
+  String get sendConsolidateNu9Notes => 'Notes to combine';
+
+  @override
+  String get sendConsolidateNu9Now => 'Now';
+
+  @override
+  String sendConsolidateNu9Progress(int completed, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: 'Sent $completed of $total transactions.',
+      one: 'Sent 1 transaction.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String sendConsolidateNu9SignIndex(int current, int total) {
+    return 'Sign transaction $current of $total';
+  }
+
+  @override
+  String get sendConsolidateNu9SignSend => 'Sign and send';
+
+  @override
+  String get sendConsolidateNu9Stop => 'Stop for now';
+
+  @override
+  String sendConsolidateNu9Submitted(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count consolidation transactions submitted.',
+      one: '1 consolidation transaction submitted.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sendConsolidateNu9TransactionFee => 'Transaction fee';
+
+  @override
+  String get sendConsolidateNu9Uncertain =>
+      'The last transaction may have been sent. Check Activity before starting another consolidation.';
+
+  @override
+  String get sendConsolidateNu9Updated =>
+      'Your consolidation plan has changed. Review the updated details before signing.';
+
+  @override
+  String sendConsolidateNu9Vault(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Scan and approve $count transactions one at a time with Vizor Vault.',
+      one: 'Scan and approve 1 transaction with Vizor Vault.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sendConsolidateNu9VaultHelp =>
+      'Sign with Vizor Vault, then scan the signature in Vizor to submit.';
+
+  @override
+  String get sendConsolidateNu9VaultRequest =>
+      'View Vizor Vault signing request';
+
+  @override
+  String get sendConsolidateNu9VaultReview => 'Review Vizor Vault transaction';
+
+  @override
+  String sendConsolidateNu9Wait(int confirmations) {
+    return 'Your combined ZEC becomes spendable after $confirmations confirmations.';
+  }
+
+  @override
+  String sendConsolidatePartialErrorGuidance(int confirmations) {
+    return 'Completed transactions remain valid and need $confirmations confirmations before spending.';
+  }
+
+  @override
+  String sendConsolidatePartialErrorSummary(int notesCount, int txCount) {
+    String _temp0 = intl.Intl.pluralLogic(
+      notesCount,
+      locale: localeName,
+      other: '$notesCount notes',
+      one: '1 note',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other: '$txCount transactions',
+      one: '1 transaction',
+    );
+    return 'Consolidated $_temp0 in $_temp1 before an error occurred.';
+  }
+
+  @override
+  String get sendConsolidatePendingGuidance =>
+      'The wallet will retry automatically. Check Activity before starting another consolidation.';
+
+  @override
+  String sendConsolidateProgressBatch(int current, int total) {
+    return 'Consolidating batch $current of $total...';
+  }
+
+  @override
+  String sendConsolidateRoundProgressSummary(int notesCount, int txCount) {
+    String _temp0 = intl.Intl.pluralLogic(
+      notesCount,
+      locale: localeName,
+      other: '$notesCount notes',
+      one: '1 note',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other: '$txCount transactions',
+      one: '1 transaction',
+    );
+    return 'Consolidated $_temp0 in $_temp1 so far.';
+  }
+
+  @override
+  String sendConsolidateSentWaitConfirmationsNotice(int confirmations) {
+    return 'Consolidation sent. Wait for $confirmations confirmations before sending your payment.';
+  }
+
+  @override
+  String sendConsolidateSentWaitMaxNotice(int confirmations) {
+    return 'Consolidation sent. Wait for $confirmations confirmations before sending max.';
+  }
+
+  @override
+  String get sendConsolidateSignNextBatch => 'Sign next batch';
+
+  @override
+  String get sendConsolidateStatusFailed => 'Consolidation failed';
+
+  @override
+  String get sendConsolidateStatusInProgress => 'Consolidating notes...';
+
+  @override
+  String sendConsolidateStatusMoreAfterConfirmationNotice(int confirmations) {
+    return 'Wait for $confirmations confirmations, then return to Send to consolidate the remaining notes.';
+  }
+
+  @override
+  String get sendConsolidateStatusMoreBatchesNotice =>
+      'More consolidation batches remain. Return to Send to consolidate the next batch.';
+
+  @override
+  String get sendConsolidateStatusSent => 'Consolidation sent';
+
+  @override
+  String get sendConsolidateStop => 'Stop';
+
+  @override
+  String get sendConsolidateStopping => 'Stopping...';
+
+  @override
+  String get sendConsolidateStoppingGuidance =>
+      'Stopping after the current transaction finishes...';
+
+  @override
+  String get sendConsolidateTitleInProgress => 'Consolidating notes';
+
+  @override
+  String get sendConsolidateTitleMoreNeeded => 'More consolidation needed';
+
+  @override
+  String get sendConsolidateTitlePaused => 'Consolidation paused';
+
+  @override
+  String get sendConsolidateTitleStopped => 'Consolidation stopped';
+
+  @override
+  String get sendConsolidateTitleTooLarge => 'Payment too large';
+
+  @override
+  String get sendConsolidateTitleWaitingConfirmation =>
+      'Waiting for confirmation';
+
+  @override
+  String get sendConsolidateTransactionsLabel => 'Transactions';
+
+  @override
+  String get sendConsolidateVaultGuidance =>
+      'Scan each transaction with Vizor Vault to approve it.';
+
+  @override
+  String get sendConsolidateYourOwnWallet => 'Your own wallet';
 
   @override
   String get sendContactPickerEmpty => 'No Zcash contacts';
@@ -9677,6 +10236,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'This link doesn\'t ask for a payable amount — enter one to continue';
 
   @override
+  String get sendPaymentRequestCheckTxLimitConsolidatable =>
+      'Your balance is split across too many notes for one transaction. Consolidate notes first, then try again';
+
+  @override
+  String get sendPaymentRequestCheckTxLimitTooLarge =>
+      'This payment is too large to send in one transaction. Try sending a smaller amount in separate payments';
+
+  @override
   String get sendPaymentRequestCheckUpgradeHold =>
       'Paused for the network upgrade. Try again in a few minutes.';
 
@@ -9861,6 +10428,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String sendRecipientOwnAccountName(String name) {
     return '$name (you)';
   }
+
+  @override
+  String get sendRecipientSaplingClosed =>
+      'Sapling addresses can\'t receive new funds';
 
   @override
   String get sendRecipientUnreadableRequestLink =>
@@ -10144,6 +10715,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendTransparentInputsWithdraw => 'Withdraw and send';
 
   @override
+  String get sendTrySmallerAmount => 'Try a smaller amount';
+
+  @override
+  String get sendTxLimitExceededConsolidatable =>
+      'This payment requires spending more notes at once than one transaction allows. Consolidate notes first, then try again.';
+
+  @override
+  String get sendTxLimitExceededTooLarge =>
+      'This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.';
+
+  @override
   String get sendUseMax => 'Use Max';
 
   @override
@@ -10177,6 +10759,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String sendWaitingMoreInUnderMinute(String amount) {
     return '+$amount in under 1 min';
+  }
+
+  @override
+  String sendWaitingReserved(String amount) {
+    return '$amount reserved';
   }
 
   @override
@@ -10414,7 +11001,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsNearSwapPrivacyHardware =>
-      'Not available for hardware wallet accounts. Their swaps use regular Zcash addresses.';
+      'Not available for this account. Its swaps use regular Zcash addresses.';
 
   @override
   String get settingsNearSwapPrivacyInfoChangesBody =>
@@ -10429,7 +11016,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsNearSwapPrivacyInfoLimitsBody =>
-      'It keeps these addresses from being tied to your wallet; it doesn\'t change how your funds are secured. Addresses you enter yourself, like an Ethereum address you reuse, can still link your swaps. Hardware wallet accounts use regular addresses.';
+      'It keeps these addresses from being tied to your wallet; it doesn\'t change how your funds are secured. Addresses you enter yourself, like an Ethereum address you reuse, can still link your swaps. Keystone and Ledger accounts use regular addresses.';
 
   @override
   String get settingsNearSwapPrivacyInfoLimitsTitle => 'What it doesn\'t cover';
@@ -10472,6 +11059,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsNearSwapPrivacyUnknown =>
       'Vizor couldn\'t read your saved choice. Set it again to swap.';
+
+  @override
+  String get settingsNearSwapPrivacyVault =>
+      'Swaps use one-time Zcash addresses. To spend payouts and refunds, turn on One-time address signing in Vizor Vault under Settings > Experimental.';
 
   @override
   String get settingsNewBadge => 'New';
@@ -10524,6 +11115,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsPfpViking => 'Viking';
 
   @override
+  String get settingsPirActive => 'Current server';
+
+  @override
+  String get settingsPirAutoDetail => 'Choose the fastest compatible server';
+
+  @override
   String get settingsPirCheckingUpdates => 'Checking for updates…';
 
   @override
@@ -10538,6 +11135,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The saved custom server is invalid. Edit it or choose another server.';
 
   @override
+  String get settingsPirCustomOnly =>
+      'Only this server will be used. If it’s unavailable, private queries will wait.';
+
+  @override
   String get settingsPirCustomServer => 'Custom server';
 
   @override
@@ -10549,6 +11150,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsPirEditCustomServer => 'Edit custom server…';
+
+  @override
+  String get settingsPirEnable => 'Turn on private queries';
+
+  @override
+  String get settingsPirEnableHint =>
+      'Turn on private queries to check servers and change the PIR endpoint.';
+
+  @override
+  String get settingsPirEndpoint => 'PIR endpoint';
+
+  @override
+  String get settingsPirFallback => 'Using a backup server';
+
+  @override
+  String get settingsPirIncompatible => 'Incompatible version';
 
   @override
   String get settingsPirListLoadFailed =>
@@ -10566,8 +11183,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsPirLoadingServers => 'Loading the server list…';
 
   @override
+  String get settingsPirNoCompatible =>
+      'No compatible server is available. Retrying…';
+
+  @override
   String get settingsPirNoServers =>
       'No servers are offered yet. You can enter a custom server.';
+
+  @override
+  String get settingsPirOpenOnGithub => 'Open on GitHub';
+
+  @override
+  String get settingsPirOperators => 'For server operators';
+
+  @override
+  String get settingsPirOutdated => 'Out of date';
+
+  @override
+  String get settingsPirRestored =>
+      'Switched back to your private query server.';
 
   @override
   String get settingsPirServerChangeFailed =>
@@ -10588,11 +11222,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsPirServerTitle => 'Private query server';
 
   @override
+  String get settingsPirServers => 'PIR servers';
+
+  @override
   String get settingsPirSettingsReadFailed =>
       'Couldn\'t read the private query server settings.';
 
   @override
   String get settingsPirShareServer => 'Share your server';
+
+  @override
+  String get settingsPirSuggestServer => 'Suggest a PIR server';
+
+  @override
+  String get settingsPirSwitched =>
+      'Switched to a backup private query server.';
 
   @override
   String get settingsPirUnavailable =>
@@ -11232,6 +11876,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sidebarShowBalance => 'Show balance';
 
   @override
+  String get signerComingToVault => 'This feature is coming to Vizor Vault.';
+
+  @override
   String get swapActionAddRecipientAddress => 'Add recipient address';
 
   @override
@@ -11744,6 +12391,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get swapDepositOneTimeAddress => 'One-time address';
 
   @override
+  String get swapDepositPrivateGuidance =>
+      'Use this wallet to receive refunds.';
+
+  @override
   String get swapDepositRecoveryHelp => 'What if I deposit incorrectly?';
 
   @override
@@ -11810,6 +12461,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get swapFailureNoQuote =>
       'No quote is available for this route or amount.\nAdjust the amount, slippage, or asset and try again.';
+
+  @override
+  String get swapFailurePricesUnavailable =>
+      'Prices could not be loaded.\nCheck your network or VPN.';
 
   @override
   String get swapFailureQuoteTimeout =>
@@ -12245,6 +12900,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get swapSignZecDeposit => 'Sign ZEC deposit';
 
   @override
+  String get swapSignerUnavailable => 'This account’s signer is unavailable.';
+
+  @override
   String get swapSlippageCustom => 'Custom';
 
   @override
@@ -12387,6 +13045,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncCatchingUpSemantics => 'Syncing';
 
   @override
+  String get syncCheckingBalance => 'Checking balance…';
+
+  @override
   String syncCheckingPercentSemantics(String percent) {
     return '$percent% checking';
   }
@@ -12472,6 +13133,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncFailureUnknown => 'Sync failed. Retry sync to continue.';
 
   @override
+  String get syncPartiallySynced => 'Partially synced';
+
+  @override
+  String get syncPaymentWarning => 'Some payments may be missing.';
+
+  @override
+  String get syncSwapWarning => 'A swap payment or refund may be missing.';
+
+  @override
   String get syncSynced => 'Synced';
 
   @override
@@ -12494,6 +13164,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncTorFailedSemantics => 'Tor couldn\'t connect';
+
+  @override
+  String get syncTransparentWarning => 'Transparent payments may be missing.';
 
   @override
   String get syncVizorSynced => 'Vizor is synced';
@@ -12527,6 +13200,316 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateRestart => 'Restart';
 
   @override
+  String get vaultAddQuantumSafe => 'Add Quantum-Safe';
+
+  @override
+  String get vaultAddQuantumSafeHint =>
+      'Vizor can then show this account\'s Quantum-Safe address and find payments to it.';
+
+  @override
+  String get vaultAddingSection => 'Adding';
+
+  @override
+  String get vaultAllowCameraAccessInSettingsThenTry =>
+      'Allow camera access in Settings, then try again.';
+
+  @override
+  String get vaultAnimatedVaultSigningRequestQR =>
+      'Animated Vizor Vault signing request QR';
+
+  @override
+  String get vaultBackToReview => 'Back to review';
+
+  @override
+  String get vaultBetaEnabled => 'Vizor Vault beta enabled.';
+
+  @override
+  String get vaultCameraAccessIsOff => 'Camera access is off';
+
+  @override
+  String get vaultCameraCleanupFailedCloseAndReopenVizor =>
+      'Camera cleanup failed. Close and reopen Vizor.';
+
+  @override
+  String get vaultCameraPermissionHint =>
+      'Allow camera access if prompted. Vizor needs it to scan the signed QR.';
+
+  @override
+  String get vaultCheckScreenTimeOrDeviceManagementSettings =>
+      'Check Screen Time or device management settings.';
+
+  @override
+  String get vaultCheckThatACameraIsConnectedAnd =>
+      'Check that a camera is connected and not in use, then try again.';
+
+  @override
+  String get vaultCheckWhatVizorCanSee => 'Check what Vizor can see';
+
+  @override
+  String get vaultChooseANameAndPictureForThis =>
+      'Choose a name and picture for this Vizor device.';
+
+  @override
+  String get vaultCloseOtherAppsUsingTheCameraThen =>
+      'Close other apps using the camera, then try again.';
+
+  @override
+  String get vaultConfirmWithVizorVault => 'Confirm with Vault';
+
+  @override
+  String get vaultConnectVizorVault => 'Connect Vizor Vault';
+
+  @override
+  String get vaultConnectedSection => 'Connected';
+
+  @override
+  String get vaultConnectingAccount => 'Connecting account...';
+
+  @override
+  String get vaultCouldNotCheckThisAccountStartA =>
+      'Could not check this account. Start a new scan.';
+
+  @override
+  String get vaultCouldNotConnectThisAccountTryAgain =>
+      'Could not connect this account. Try again.';
+
+  @override
+  String get vaultCouldNotFinishThePreviousScanTry =>
+      'Could not finish the previous scan. Try again to close it.';
+
+  @override
+  String get vaultCouldNotOpenTheAccountTryAgain =>
+      'Could not open the account. Try again.';
+
+  @override
+  String get vaultCouldNotReadThisAccountQRStart =>
+      'Could not read this account QR. Start a new scan.';
+
+  @override
+  String get vaultCouldNotReadThisResponseTryAgain =>
+      'Could not read this response. Try again to start a new scan.';
+
+  @override
+  String get vaultCouldNotScanThisAccountTryAgain =>
+      'Could not scan this account. Try again.';
+
+  @override
+  String get vaultCouldNotShowTheSigningRequestGo =>
+      'Could not show the signing request. Go back and try again.';
+
+  @override
+  String get vaultCouldNotStartScanningTryAgain =>
+      'Could not start scanning. Try again.';
+
+  @override
+  String get vaultCouldNotStartTheScannerTryAgain =>
+      'Could not start the scanner. Try again.';
+
+  @override
+  String get vaultDesktopRequestHint =>
+      'Scan this QR with Vizor Vault. Review the details on your phone before signing.';
+
+  @override
+  String get vaultDesktopRequestTitle => 'Sign on your phone';
+
+  @override
+  String get vaultDesktopResponseAction => 'Scan signed QR';
+
+  @override
+  String get vaultDesktopResponseHint =>
+      'Hold your phone up to this computer’s camera until the scan finishes.';
+
+  @override
+  String get vaultDesktopResponseTitle => 'Scan the signed QR';
+
+  @override
+  String vaultExistingHardwareAccount(String device) {
+    return 'This account is connected through $device. You can’t also connect it through Vizor Vault.';
+  }
+
+  @override
+  String get vaultExistingSoftwareAccount =>
+      'This is a software account. You can’t also connect it through Vizor Vault.';
+
+  @override
+  String get vaultFoundSeeBody => 'Balance, activity and messages';
+
+  @override
+  String get vaultFoundSeeTitle => 'Vizor can see';
+
+  @override
+  String get vaultFoundSendBody => 'You approve every payment there';
+
+  @override
+  String get vaultFoundSendTitle => 'Only Vizor Vault can send';
+
+  @override
+  String get vaultFoundTitle => 'Vault found';
+
+  @override
+  String get vaultIntroQuantumSafeStep =>
+      'Keep Shielded + Quantum-Safe keys selected or choose Shielded only. Tap Show QR.';
+
+  @override
+  String get vaultKeysStayOnAnotherPhone => 'Keys stay on another phone.';
+
+  @override
+  String get vaultNameInVizor => 'Name in Vizor';
+
+  @override
+  String get vaultNameThisAccountInVizor => 'Name this account in Vizor';
+
+  @override
+  String get vaultOnVizorVault => 'On Vizor Vault';
+
+  @override
+  String get vaultOnVizorVaultOpenConnectAWallet =>
+      'On Vizor Vault, open Connect wallet, then scan that QR.';
+
+  @override
+  String get vaultOpenAccount => 'Open account';
+
+  @override
+  String get vaultPaymentRequestTooLarge =>
+      'This payment is too large for one QR request. Go back and try a smaller amount.';
+
+  @override
+  String get vaultPaymentRequestTooLargeTitle => 'QR request too large';
+
+  @override
+  String get vaultPrepareYourVizorVault => 'Prepare your Vizor Vault';
+
+  @override
+  String get vaultPreparingCamera => 'Preparing camera…';
+
+  @override
+  String get vaultQrLowDensity => 'Low density';
+
+  @override
+  String get vaultQrNextFrame => 'Next frame';
+
+  @override
+  String get vaultQrPause => 'Pause playback';
+
+  @override
+  String get vaultQrPlay => 'Resume playback';
+
+  @override
+  String get vaultQrPreviousFrame => 'Previous frame';
+
+  @override
+  String get vaultQuantumSafeAccountMismatch =>
+      'This QR is for a different account. Scan the QR for this Vault account.';
+
+  @override
+  String get vaultQuantumSafeAdded => 'Quantum-Safe added';
+
+  @override
+  String get vaultQuantumSafeKeysDiffer =>
+      'This QR\'s Quantum-Safe keys don\'t match this account in Vizor.';
+
+  @override
+  String get vaultQuantumSafeLabel => 'Quantum-Safe';
+
+  @override
+  String get vaultQuantumSafeLaterHint =>
+      'You can add Quantum-Safe later from Receive.';
+
+  @override
+  String get vaultQuantumSafePublic =>
+      'Payments to Quantum-Safe addresses are public on chain.';
+
+  @override
+  String get vaultResponseExpired =>
+      'This payment expired. The signed response was discarded. Signing again with the same funds can link the two transactions.';
+
+  @override
+  String get vaultScanAccountQR => 'Scan Account QR';
+
+  @override
+  String get vaultScanTheAccountQR => 'Scan the account QR';
+
+  @override
+  String get vaultScanTheAccountQROnVizorVault =>
+      'Scan the account QR on Vizor Vault.';
+
+  @override
+  String get vaultScanTheQROnVizorVault =>
+      'Point this camera at the signed QR shown in Vizor Vault.';
+
+  @override
+  String get vaultScanTheSignedResponse => 'Scan the signed response';
+
+  @override
+  String get vaultScanTheVizorVaultAccountQR =>
+      'Scan the Vizor Vault account QR';
+
+  @override
+  String get vaultScanWithVizorVault => 'Scan with Vizor Vault';
+
+  @override
+  String get vaultScanningPausedStartANewScan =>
+      'Scanning paused. Start a new scan.';
+
+  @override
+  String get vaultScanningStoppedStartANewScan =>
+      'Scanning stopped. Start a new scan.';
+
+  @override
+  String get vaultSelectCamera => 'Select camera';
+
+  @override
+  String get vaultSignerTransactionSigningIsNotAvailable =>
+      'Vizor Vault cannot sign this transaction.';
+
+  @override
+  String get vaultStartNewScan => 'Start new scan';
+
+  @override
+  String get vaultTapConnectAWalletApp => 'Tap Connect wallet.';
+
+  @override
+  String get vaultTheNetworkChangedScanTheAccountQR =>
+      'The network changed. Scan the account QR on Vizor Vault again.';
+
+  @override
+  String get vaultThisAccountIsAlreadyInVizor =>
+      'This account is already in Vizor.';
+
+  @override
+  String get vaultThisAccountSSignerIsUnavailable =>
+      'This account’s signer is unavailable.';
+
+  @override
+  String get vaultThisQRExceedsTheAccountScanLimit =>
+      'This QR exceeds the account scan limit. Start a new scan.';
+
+  @override
+  String get vaultThisWalletNetworkDoesNotSupportVizor =>
+      'This wallet network does not support Vizor Vault.';
+
+  @override
+  String get vaultUpdateVizorToReadThisQR => 'Update Vizor to read this QR.';
+
+  @override
+  String get vaultUseTheSameNetworkInVizorAnd =>
+      'Use the same network in Vizor and Vizor Vault, then scan again.';
+
+  @override
+  String get vaultVizorGetsViewingAccessToThisAccount =>
+      'Vizor gets viewing access to this account\'s activity, amounts and memos. Signing keys stay in Vizor Vault.';
+
+  @override
+  String get vaultVizorVaultWillShowTheSameTransaction =>
+      'Use Vizor Vault to scan this QR. Check the payment details there before signing.';
+
+  @override
+  String get vaultWaitingForTheAccountQR => 'Waiting for the account QR';
+
+  @override
+  String get vaultZcashTestnet => 'Zcash testnet';
+
+  @override
   String get votingActionRetryEligibility => 'Retry eligibility';
 
   @override
@@ -12556,10 +13539,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get votingBallotCasting => 'Casting votes';
 
   @override
+  String get votingBallotConfirmed => 'Your votes have been confirmed';
+
+  @override
+  String get votingBallotDelivered =>
+      'Votes delivered. You can safely close Vizor';
+
+  @override
   String get votingBallotDelivering => 'Delivering your responses';
 
   @override
+  String get votingBallotEndedUnconfirmed =>
+      'Voting ended with some responses still unconfirmed';
+
+  @override
   String get votingBallotPreparing => 'Preparing your ballot';
+
+  @override
+  String get votingBallotReplicating =>
+      'Servers received your votes. Keep Vizor open to finish delivery';
 
   @override
   String get votingBallotWaitingChain => 'Waiting for chain confirmation';
@@ -13511,6 +14509,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get votingStepSigningLedger => 'Signing with Ledger';
 
   @override
+  String get votingStepSigningVault => 'Signing with Vizor Vault';
+
+  @override
   String get votingSubmissionInProgress =>
       'Vote submission is still running. Wait for it to finish before removing an account or resetting the wallet.';
 
@@ -13563,6 +14564,30 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get votingUseSignedBundles => 'Skip and use signed bundles only';
+
+  @override
+  String get votingVaultClosed =>
+      'Vizor Vault signing closed. Retry to continue from the saved signatures.';
+
+  @override
+  String get votingVaultConflict =>
+      'This signature conflicts with saved voting data. Return to voting and check the round.';
+
+  @override
+  String get votingVaultInstructions =>
+      'Check the voting round and voting power in Vizor Vault before signing.';
+
+  @override
+  String get votingVaultRoundName =>
+      'Vizor Vault can’t display this voting round’s name. Choose another round.';
+
+  @override
+  String get votingVaultSaveFailed =>
+      'Couldn’t save the voting signatures. Retry to check which bundles still need signing.';
+
+  @override
+  String get votingVaultSaved =>
+      'You can submit with just the signatures already saved from Vizor Vault.';
 
   @override
   String get votingViewLess => 'View less';
@@ -13863,4 +14888,27 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get windowsUpdateTorRouteUnavailable =>
       'The software updater is not connected to Tor. Retry updates in Settings, or turn off Tor and try again.';
+
+  @override
+  String get zecReceiveVaultConnect => 'Connect Vizor Wallet';
+
+  @override
+  String get zecReceiveVaultKeys => 'Shielded + Quantum-Safe keys';
+
+  @override
+  String zecReceiveVaultScanMobile(String action) {
+    return 'Tap $action, then scan the account QR in Vizor Vault.';
+  }
+
+  @override
+  String get zecReceiveVaultShowQr => 'Show QR';
+
+  @override
+  String zecReceiveVaultShowQrMobile(
+    String connect,
+    String keys,
+    String showQr,
+  ) {
+    return 'Tap $connect, select $keys, then tap $showQr.';
+  }
 }

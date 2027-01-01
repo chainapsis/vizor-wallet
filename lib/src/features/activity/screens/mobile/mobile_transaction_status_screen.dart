@@ -48,11 +48,13 @@ import '../../../send/widgets/send_recipient_resolver.dart';
 import '../../../send/widgets/send_review_layout.dart'
     show SendReviewAddressRecipient, SendReviewContactRecipient;
 import '../../../swap/models/swap_fiat_value_formatting.dart';
+import '../../consolidation_activity.dart';
 import '../../activity_row_mapper.dart'
     show
         activityKindIconName,
         formatActivityTimestamp,
         giftCardActivityTitle,
+        migrationSourceBalance,
         transactionActivityPool,
         transactionShowsZeroAmount;
 import '../../gift_card_activity_index.dart';
@@ -145,6 +147,9 @@ class _MobileTransactionStatusScreenState
   bool get _isShielding =>
       (receiptTransaction?.txKind ?? widget.args.txKind) == 'shielded';
 
+  bool get _isConsolidation =>
+      (receiptTransaction?.txKind ?? widget.args.txKind) == 'consolidation';
+
   bool get _isMigration =>
       (receiptTransaction?.txKind ?? widget.args.txKind) == 'migration';
 
@@ -167,7 +172,10 @@ class _MobileTransactionStatusScreenState
     return _phase;
   }
 
-  String _titleFor(GiftCardActivityMetadata? giftCard) {
+  String _titleFor(
+    GiftCardActivityMetadata? giftCard,
+    ConsolidationActivity consolidation,
+  ) {
     if (giftCard != null) {
       return giftCardActivityTitle(
         context.l10n,
@@ -191,6 +199,19 @@ class _MobileTransactionStatusScreenState
         _TxPhase.pending => context.l10n.commonShielding,
         _TxPhase.succeeded => context.l10n.activityTitleShielded,
         _TxPhase.failed => context.l10n.activityTitleShieldingFailed,
+      };
+    }
+    if (_isConsolidation) {
+      if (consolidation.unknown) {
+        return context.l10n.activityConsolidationUnknown;
+      }
+      if (consolidation.wait != null) {
+        return context.l10n.sendConsolidateStatusInProgress;
+      }
+      return switch (_phase) {
+        _TxPhase.pending => context.l10n.sendConsolidateStatusInProgress,
+        _TxPhase.succeeded => context.l10n.activityTitleConsolidated,
+        _TxPhase.failed => context.l10n.sendConsolidateStatusFailed,
       };
     }
     if (_isMigration) {
@@ -260,7 +281,7 @@ class _MobileTransactionStatusScreenState
       ),
     );
     if (!mounted) return;
-    showAppToast(context, context.l10n.activityToastHashCopiedMobile);
+    showAppToast(context, context.l10n.commonTransactionHashCopied);
   }
 
   /// Saves a sent payment's recipient as a Zcash contact, on the same card
@@ -597,7 +618,7 @@ class _MobileTransactionStatusScreenState
               text: l10n.activityBalanceIronwood,
             ),
           )
-        : _isShielding
+        : _isShielding || _isConsolidation
         ? _ListRow(
             label: l10n.commonTo,
             value: _ValueWithIcon(
@@ -630,14 +651,17 @@ class _MobileTransactionStatusScreenState
             value: _ValueWithIcon(
               leadingIconName: AppIcons.migrationSplit,
               leadingIconColor: colors.icon.regular,
-              text: l10n.activityBalanceOrchard,
+              text: migrationSourceBalance(l10n, tx),
             ),
           )
         : null;
     final phase = _phaseFor(giftCard);
+    final consolidation = ConsolidationActivity.watch(ref, tx);
     // A receipt whose funds cannot be spent yet says when they can.
     final spendableWait = giftCard != null || phase != _TxPhase.succeeded
         ? null
+        : _isConsolidation
+        ? consolidation.wait
         : receivedSpendableWaitFor(
             tx,
             ref.watch(activeReceivedSpendableWaitsProvider),
@@ -650,7 +674,10 @@ class _MobileTransactionStatusScreenState
         value: _StatusChip(
           phase: phase,
           waiting: spendableWait != null,
-          statusText: giftCard == null
+          wrapStatus: consolidation.unknown,
+          statusText: consolidation.unknown
+              ? l10n.activityConsolidationCheck
+              : giftCard == null
               ? (spendableWait == null
                     ? null
                     : availableInLabel(l10n, spendableWait.wait))
@@ -667,6 +694,27 @@ class _MobileTransactionStatusScreenState
                 },
         ),
       ),
+      if (!consolidation.unknown &&
+          _isConsolidation &&
+          phase == _TxPhase.pending)
+        _ListRow(
+          label: l10n.activityReceiptConfirmations,
+          value: _ValueWithIcon(
+            text: l10n.activityReceiptConfirmationsProgress(
+              '0',
+              kNoteConsolidationConfirmations.toString(),
+            ),
+          ),
+        ),
+      if (_isConsolidation &&
+          phase != _TxPhase.failed &&
+          tx.consolidationInputCount != null)
+        _ListRow(
+          label: phase == _TxPhase.pending
+              ? l10n.sendConsolidateNu9Notes
+              : l10n.activityConsolidationInputs,
+          value: _ValueWithIcon(text: tx.consolidationInputCount.toString()),
+        ),
       if (spendableWait != null)
         _ListRow(
           key: const ValueKey('mobile_tx_status_confirmations'),
@@ -699,7 +747,7 @@ class _MobileTransactionStatusScreenState
             child: Column(
               children: [
                 MobileTopNav.back(
-                  title: _titleFor(giftCard),
+                  title: _titleFor(giftCard, consolidation),
                   titleStyle: AppTypography.headlineSmall,
                   titleMaxLines: giftCard == null && vault == null ? 1 : 2,
                   onBack: () => Navigator.of(context).maybePop(),
@@ -808,7 +856,11 @@ class _MobileTransactionStatusScreenState
                                       receiptDetail,
                                     ) !=
                                     null,
-                            feeText: feeOnly
+                            feeText:
+                                feeOnly ||
+                                    (_isConsolidation &&
+                                        (phase == _TxPhase.failed ||
+                                            consolidation.unknown))
                                 ? null
                                 : _feeText(
                                     tx,
@@ -1478,11 +1530,13 @@ class _StatusChip extends StatelessWidget {
   const _StatusChip({
     required this.phase,
     this.statusText,
+    this.wrapStatus = false,
     this.waiting = false,
   });
 
   final _TxPhase phase;
   final String? statusText;
+  final bool wrapStatus;
 
   /// Completed, but its funds cannot be spent yet: a clock, not a check.
   final bool waiting;
@@ -1530,9 +1584,11 @@ class _StatusChip extends StatelessWidget {
           Flexible(
             child: Text(
               statusText ?? text,
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.ellipsis,
+              maxLines: wrapStatus ? null : 1,
+              softWrap: wrapStatus,
+              overflow: wrapStatus
+                  ? TextOverflow.visible
+                  : TextOverflow.ellipsis,
               // The card's value style; color and icon carry the state.
               style: AppTypography.labelLarge.copyWith(color: color),
             ),

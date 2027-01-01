@@ -271,8 +271,9 @@ void main() {
     },
   );
 
-  for (final update in ['completion', 'new block', 'follow-up']) {
+  for (final update in ['completion', 'new block', 'follow-up', 'failure']) {
     final newBlock = update == 'new block';
+    final completionChanged = update == 'completion' || newBlock;
     testWidgets('sync $update refreshes older history', (tester) async {
       final before = SyncState(
         accountUuid: 'account-1',
@@ -280,7 +281,7 @@ void main() {
         isSyncComplete: true,
         lastSyncCompletedAt: DateTime.utc(2026, 10, 6),
       );
-      final sync = FakeSyncNotifier(before);
+      final sync = ActivitySyncNotifier(before);
       var reads = 0;
       var refreshing = false;
       final refreshed = Completer<List<rust_sync.TransactionInfo>>();
@@ -313,6 +314,8 @@ void main() {
       if (update == 'follow-up') {
         // Only older history changed; recent rows and sync state stay the same.
         sync.reportFollowupUpdated();
+      } else if (update == 'failure') {
+        sync.failSync();
       } else {
         sync.emit(
           before.copyWith(
@@ -326,11 +329,11 @@ void main() {
       expect(reads, initialReads + 1);
       expect(
         find.text('Est. 1–3 min'),
-        update == 'follow-up' ? findsOneWidget : findsNothing,
+        completionChanged ? findsNothing : findsOneWidget,
       );
       expect(
         find.text('Checking status'),
-        update == 'follow-up' ? findsNothing : findsOneWidget,
+        completionChanged ? findsOneWidget : findsNothing,
       );
       refreshed.complete([
         _tx(
@@ -782,6 +785,45 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets(
+      'an incompatible server replaces the loader and offers Settings',
+      (tester) async {
+        final initial = SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+        );
+        final sync = FakeSyncNotifier(initial);
+        await tester.pumpWidget(
+          _app(
+            (_) async => history(3),
+            privateQueriesEnabled: true,
+            syncNotifier: sync,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text(testL10n.activityPrivateCheckNotice), findsOneWidget);
+
+        sync.emit(
+          initial.copyWith(
+            transparentAuthority: rust_sync.TransparentBalanceAuthority.stopped,
+            transparentStop: rust_sync.TransparentStopReason.incompatibleServer,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(testL10n.activityPrivateCheckNotice), findsNothing);
+        expect(find.text(testL10n.activityRowCheckingPrivately), findsNothing);
+        expect(
+          find.text(testL10n.homeTransparentStopIncompatibleServer),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('private_check_notice_settings')),
+          findsOneWidget,
+        );
+      },
+    );
 
     for (final waiting in [1, 3]) {
       testWidgets('a stopped recovery says why over $waiting waiting', (

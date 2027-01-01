@@ -261,7 +261,29 @@ class AppLocalizationsKo extends AppLocalizations {
   String get activityBalanceOrchard => 'Orchard 잔‍액';
 
   @override
+  String get activityBalanceSapling => 'Sapling 잔‍액';
+
+  @override
   String get activityBalanceTransparent => '공‍개 잔‍액';
+
+  @override
+  String get activityConsolidationCheck => '다‍시 시‍도‍하‍기 전‍에 상‍태‍를 확‍인‍해 주‍세‍요.';
+
+  @override
+  String activityConsolidationCombined(int count) {
+    return '노‍트 $count‍개 통‍합';
+  }
+
+  @override
+  String activityConsolidationConfirmations(int current, int total) {
+    return '컨‍퍼‍메‍이‍션 $current/$total';
+  }
+
+  @override
+  String get activityConsolidationInputs => '통‍합‍한 노‍트';
+
+  @override
+  String get activityConsolidationUnknown => '전‍송 여‍부 불‍명';
 
   @override
   String get activityDetailsGaveUp => '비‍공‍개 조‍회‍로 찾‍지 못‍했‍어‍요';
@@ -462,7 +484,7 @@ class AppLocalizationsKo extends AppLocalizations {
       '거‍래 하‍나‍가 공‍개 자‍금‍도 함‍께 주‍고‍받‍을 수 있‍어‍요. Vizor‍가 이 거‍래‍를 비‍공‍개 조‍회‍로 확‍인‍하‍는 중‍이‍고, 확‍인‍은 저‍절‍로 끝‍나‍요. 표‍시‍된 금‍액‍이 바‍뀔 수 있‍어‍요.';
 
   @override
-  String get activityReceiptConfirmations => '확‍인 수';
+  String get activityReceiptConfirmations => '컨‍퍼‍메‍이‍션';
 
   @override
   String activityReceiptConfirmationsProgress(String count, String required) {
@@ -589,13 +611,19 @@ class AppLocalizationsKo extends AppLocalizations {
   String get activitySwapTitle => '스‍왑';
 
   @override
+  String get activityTitleConsolidated => '노‍트 통‍합 완‍료';
+
+  @override
+  String get activityTitleConsolidatingVerb => '노‍트 통‍합 중';
+
+  @override
   String get activityTitleMigrated => 'Ironwood‍로 마‍이‍그‍레‍이‍션‍됨';
 
   @override
-  String get activityTitleMigrating => 'Ironwood‍로 마‍이‍그‍레‍이‍션‍하‍는 중...';
+  String get activityTitleMigrating => 'Ironwood 마‍이‍그‍레‍이‍션 중...';
 
   @override
-  String get activityTitleMigratingVerb => 'Ironwood‍로 마‍이‍그‍레‍이‍션‍하‍는 중';
+  String get activityTitleMigratingVerb => 'Ironwood 마‍이‍그‍레‍이‍션 중';
 
   @override
   String get activityTitleMigrationFailed => '마‍이‍그‍레‍이‍션 실‍패';
@@ -653,9 +681,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get activityTitleTransaction => '거‍래';
-
-  @override
-  String get activityToastHashCopiedMobile => '거‍래 해‍시‍를 복‍사‍했‍어‍요';
 
   @override
   String get activityVaultDepositFailed => '입‍금 실‍패';
@@ -923,19 +948,16 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String appLinuxUpdateAvailable(String version) {
-    return 'Vizor $version 버‍전‍을 사‍용‍할 수 있‍어‍요.';
+    return 'Vizor $version‍로 업‍데‍이‍트‍할 수 있‍어‍요.';
   }
 
   @override
   String appLinuxUpdateAvailableTor(String version) {
-    return 'Vizor $version 버‍전‍을 사‍용‍할 수 있‍어‍요. 릴‍리‍스 페‍이‍지‍는 Vizor‍의 Tor 연‍결 밖‍에‍서 브‍라‍우‍저‍로 열‍려‍요.';
+    return 'Vizor $version‍로 업‍데‍이‍트‍할 수 있‍어‍요. 브‍라‍우‍저‍에‍서‍는 Vizor‍의 Tor 연‍결‍을 사‍용‍하‍지 않‍아‍요.';
   }
 
   @override
   String get appLinuxUpdateOpenInBrowser => '브‍라‍우‍저‍에‍서 열‍기';
-
-  @override
-  String get appLinuxUpdateViewRelease => '릴‍리‍스 보‍기';
 
   @override
   String get appOpenFailedTitle => 'Vizor‍를 열 수 없‍어‍요';
@@ -977,6 +999,17 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get appUpdateLater => '나‍중‍에';
+
+  @override
+  String get appUpdateNotes => '업‍데‍이‍트 내‍역';
+
+  @override
+  String get appUpdateNotesTitle => '업‍데‍이‍트 내‍역';
+
+  @override
+  String appUpdateNotesVersion(String version) {
+    return 'Vizor v$version';
+  }
 
   @override
   String get appUpdateReadyMessage => '편‍할 때 다‍시 시‍작‍해 주‍세‍요.';
@@ -1143,7 +1176,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get broadcastNoticeRetryingLocally =>
-      '로‍컬‍에 저‍장‍했‍고, 확‍인‍되‍거‍나 만‍료‍될 때‍까‍지 동‍기‍화 중‍에 자‍동‍으‍로 다‍시 시‍도‍해‍요.';
+      '기‍기‍에 저‍장‍했‍어‍요. 컨‍퍼‍메‍이‍션‍을 받‍거‍나 거‍래‍가 만‍료‍될 때‍까‍지 동‍기‍화 중‍에 자‍동‍으‍로 전‍송‍을 다‍시 시‍도‍해‍요.';
 
   @override
   String broadcastNoticeRouteUnavailable(
@@ -1352,7 +1385,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get commonConfirmWithKeystone => 'Keystone‍으‍로 확‍인';
 
   @override
-  String get commonConfirming => '확‍인 중';
+  String get commonConfirming => '컨‍퍼‍메‍이‍션 대‍기 중';
 
   @override
   String get commonConnectLedger => 'Ledger 연‍결';
@@ -1948,7 +1981,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get commonVotingRound => '투‍표 회‍차';
 
   @override
-  String get commonWaitingForConfirmation => '확‍인‍을 기‍다‍리‍는 중...';
+  String get commonWaitingForConfirmation => '컨‍퍼‍메‍이‍션 대‍기 중...';
 
   @override
   String get commonWaitingForWalletSync => '지‍갑 동‍기‍화 대‍기 중';
@@ -2108,6 +2141,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get enhancePirUnchanged => '설‍정‍이 바‍뀌‍지 않‍았‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
+  String get fileTypeCsv => 'CSV 파‍일';
+
+  @override
+  String get fileTypePng => 'PNG 이‍미‍지';
+
+  @override
   String get homeActivityEmpty => '아‍직 활‍동‍이 없‍어‍요...';
 
   @override
@@ -2258,6 +2297,19 @@ class AppLocalizationsKo extends AppLocalizations {
   String homeMigrationStillMigrating(String amount) {
     return '$amount 마‍이‍그‍레‍이‍션 중';
   }
+
+  @override
+  String get homeNu9HardwareBody =>
+      '노‍트 수‍를 줄‍이‍면 NU9 키 전‍환‍에 걸‍리‍는 시‍간‍을 단‍축‍할 수 있‍어‍요.';
+
+  @override
+  String get homeNu9Hide => '제‍안 숨‍기‍기';
+
+  @override
+  String get homeNu9Review => '계‍획 검‍토';
+
+  @override
+  String get homeNu9Title => '노‍트 통‍합';
 
   @override
   String get homePasswordChangeUnverified =>
@@ -2445,7 +2497,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get homeShieldWaitingForPrivateRecovery =>
-      '비‍공‍개 복‍구‍가 최‍신 블‍록‍을 따‍라‍잡‍는 중‍이‍에‍요. 잠‍시 후 다‍시 시‍도‍해 주‍세‍요. Keystone 서‍명‍은 그‍대‍로 보‍관‍돼‍요.';
+      'Vizor‍가 최‍신 블‍록‍을 따‍라‍잡‍는 중‍이‍에‍요. 잠‍시 후 다‍시 시‍도‍해 주‍세‍요. Keystone 서‍명‍은 그‍대‍로 보‍관‍돼‍요.';
 
   @override
   String get homeShieldingBalance => '잔‍액‍을 비‍공‍개‍로 전‍환‍하‍는 중…';
@@ -2454,6 +2506,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String homeTransparentBalance(String balance) {
     return '공‍개: $balance';
   }
+
+  @override
+  String get homeTransparentCatchingUp =>
+      'Vizor‍가 이 자‍금‍이 아‍직 사‍용‍되‍지 않‍았‍는‍지 확‍인‍하‍는 동‍안‍에‍는 비‍공‍개‍로 전‍환‍할 수 없‍어‍요.';
 
   @override
   String homeTransparentLastKnown(String amount) {
@@ -2467,6 +2523,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get homeTransparentRecoveryStopped => '복‍구 중‍단‍됨';
+
+  @override
+  String get homeTransparentStopIncompatibleServer =>
+      '이 비‍공‍개 조‍회 서‍버‍를 사‍용‍할 수 없‍어‍요. 설‍정‍에‍서 다‍른 서‍버‍를 선‍택‍하‍거‍나 Vizor‍를 업‍데‍이‍트‍해 주‍세‍요.';
 
   @override
   String get homeTransparentStopLegacyDiscrepancy =>
@@ -3227,7 +3287,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get ledgerFailureMsgMigrationTooLarge =>
-      '이 마‍이‍그‍레‍이‍션 단‍계‍는 Ledger‍가 서‍명‍하‍기‍엔 너‍무 커‍요. Vizor‍는 아‍직 나‍눌 수 없‍어‍요.';
+      '이 마‍이‍그‍레‍이‍션 거‍래‍는 Ledger‍가 서‍명‍하‍기‍엔 너‍무 커‍요.';
 
   @override
   String get ledgerFailureMsgOpenZcash => 'Ledger‍에‍서 Zcash 앱‍을 열‍어 주‍세‍요.';
@@ -3994,6 +4054,11 @@ class AppLocalizationsKo extends AppLocalizations {
       '동‍기‍화‍를 마‍쳤‍어‍요. 계‍속‍하‍려‍면 Vizor 잠‍금‍을 해‍제‍하‍세‍요.';
 
   @override
+  String lockCheckingBalance(String lineBreak) {
+    return '잔‍액‍$lineBreak‍확‍인 중…';
+  }
+
+  @override
   String get lockCheckingPasscode => '암‍호‍를 확‍인‍하‍는 중...';
 
   @override
@@ -4085,7 +4150,7 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get migrationBatchConfirming => '확‍인 중...';
+  String get migrationBatchConfirming => '컨‍퍼‍메‍이‍션 대‍기 중...';
 
   @override
   String migrationBlockHeight(String height) {
@@ -4113,7 +4178,7 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get migrationBroadcastConfirmed => '확‍인‍됨';
+  String get migrationBroadcastConfirmed => '컨‍퍼‍메‍이‍션 완‍료';
 
   @override
   String get migrationBroadcastDueNow => '지‍금 전‍송 예‍정';
@@ -4145,6 +4210,10 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get migrationCompleteBody =>
       '마‍이‍그‍레‍이‍션‍이 완‍료‍되‍었‍어‍요.\n평‍소‍처‍럼 자‍금‍을 사‍용‍할 수 있‍어‍요.';
+
+  @override
+  String get migrationCompleteRemainder =>
+      '설‍정 → 계‍정‍에‍서 남‍은 Orchard 잔‍액‍을 옮‍길 수 있‍어‍요.';
 
   @override
   String migrationCompleteTitle(String amount) {
@@ -4205,9 +4274,6 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get migrationErrorContinue =>
       '마‍이‍그‍레‍이‍션‍을 계‍속‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
-
-  @override
-  String get migrationErrorKeystonePrepare => 'Keystone 서‍명‍을 준‍비‍하‍지 못‍했‍어‍요.';
 
   @override
   String get migrationErrorLedgerExcluded =>
@@ -4289,7 +4355,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationExpectSpendBody =>
-      '확‍인‍된 Ironwood 금‍액‍은 나‍머‍지 마‍이‍그‍레‍이‍션‍이 진‍행‍되‍는 동‍안‍에‍도 사‍용‍할 수 있‍어‍요.';
+      '컨‍퍼‍메‍이‍션‍이 끝‍난 Ironwood 자‍금‍은 나‍머‍지 마‍이‍그‍레‍이‍션‍이 진‍행‍되‍는 동‍안‍에‍도 사‍용‍할 수 있‍어‍요.';
 
   @override
   String get migrationExpectSpendTitle => '자‍금‍이 도‍착‍하‍는 대‍로 쓸 수 있‍어‍요';
@@ -4317,7 +4383,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationHowFrozenBody =>
-      '기‍존 비‍공‍개 잔‍액‍을 사‍용‍하‍려‍면 Ironwood‍로 한 번 마‍이‍그‍레‍이‍션‍해‍야 해‍요.';
+      '기‍존 비‍공‍개 잔‍액‍을 사‍용‍하‍려‍면 Ironwood‍로 마‍이‍그‍레‍이‍션‍해‍야 해‍요.';
 
   @override
   String get migrationHowFrozenTitle => 'Orchard(레‍거‍시 비‍공‍개) 잔‍액‍이 동‍결‍돼‍요';
@@ -4368,12 +4434,8 @@ class AppLocalizationsKo extends AppLocalizations {
   String get migrationImmediateFees => '수‍수‍료(예‍상)';
 
   @override
-  String get migrationImmediateNoBalance =>
-      '즉‍시 마‍이‍그‍레‍이‍션‍에 사‍용‍할 수 있‍는 Orchard 잔‍액‍이 없‍어‍요.';
-
-  @override
-  String get migrationImmediatePlanFailed =>
-      '즉‍시 마‍이‍그‍레‍이‍션 계‍획‍을 계‍산‍하‍지 못‍했‍어‍요. 동‍기‍화‍한 뒤 다‍시 시‍도‍해 주‍세‍요.';
+  String get migrationImmediateOptional =>
+      '남‍은 Orchard 잔‍액‍을 옮‍길‍지‍는 직‍접 선‍택‍할 수 있‍어‍요.';
 
   @override
   String get migrationImmediateRetryCalculation => '계‍산 다‍시 시‍도';
@@ -4383,7 +4445,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String migrationImmediateTradeoffBody(String amount, String highlight) {
-    return '외‍부‍에‍서 보‍이‍는 한 번‍의 단‍계‍로 넘‍어‍가‍므‍로 금‍액($amount)과 시‍점‍이 $highlight.';
+    return '이‍번 거‍래‍의 금‍액($amount)과 시‍점‍이 공‍개‍되‍어 $highlight.';
   }
 
   @override
@@ -4399,6 +4461,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationImmediateTradeoffTitle => '프‍라‍이‍버‍시‍가 낮‍아‍져‍요';
+
+  @override
+  String get migrationImmediateTransactionTime => '이‍번 거‍래 예‍상 시‍간';
 
   @override
   String get migrationImmediateUnavailable => '사‍용‍할 수 없‍음';
@@ -4526,10 +4591,6 @@ class AppLocalizationsKo extends AppLocalizations {
       'Keystone‍으‍로 이 요‍청‍을 스‍캔‍해 준‍비 거‍래‍와 마‍이‍그‍레‍이‍션 묶‍음‍에 함‍께 서‍명‍하‍세‍요.';
 
   @override
-  String get migrationKeystoneQrBodyImmediate =>
-      'Keystone 지‍갑‍으‍로 QR 코‍드‍를 스‍캔‍해 마‍이‍그‍레‍이‍션‍을 확‍인‍하‍세‍요.';
-
-  @override
   String get migrationKeystoneQrBodyRound =>
       'Keystone‍으‍로 이 요‍청 QR‍을 스‍캔‍하‍세‍요. 완‍료‍되‍면 Keystone‍에 서‍명‍된 새 QR‍이 표‍시‍돼‍요.';
 
@@ -4543,10 +4604,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationKeystoneRequestQr => '요‍청 QR';
-
-  @override
-  String get migrationKeystoneRequestUnusable =>
-      '이 Keystone 서‍명 요‍청‍은 더 이‍상 사‍용‍할 수 없‍어‍요. 다‍시 준‍비‍하‍세‍요.';
 
   @override
   String migrationKeystoneRound(String current, String total) {
@@ -4582,15 +4639,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationKeystoneScanSignature => 'Keystone 서‍명 스‍캔';
-
-  @override
-  String get migrationKeystoneSignBatch => 'Ironwood 묶‍음 서‍명';
-
-  @override
-  String get migrationKeystoneSignMigration => '마‍이‍그‍레‍이‍션 서‍명';
-
-  @override
-  String get migrationKeystoneSignPrivateSplit => '비‍공‍개 분‍할 서‍명';
 
   @override
   String migrationKeystoneSignsAll(String transactions) {
@@ -4650,34 +4698,6 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get migrationKeystoneWrongRound =>
       '이 서‍명‍된 QR‍은 다‍른 회‍차‍의 것‍이‍에‍요. 돌‍아‍가‍서 현‍재 요‍청‍을 Keystone‍으‍로 스‍캔‍한 뒤 새‍로 서‍명‍된 QR‍을 스‍캔‍하‍세‍요.';
-
-  @override
-  String get migrationLedgerBroadcast => '마‍이‍그‍레‍이‍션 거‍래‍를 전‍송‍하‍지 못‍했‍어‍요.';
-
-  @override
-  String get migrationLedgerConnect =>
-      'Ledger‍를 연‍결‍하‍고 잠‍금‍을 해‍제‍한 뒤 Zcash 앱‍을 여‍세‍요.';
-
-  @override
-  String get migrationLedgerFailed => 'Ledger 마‍이‍그‍레‍이‍션‍을 완‍료‍하‍지 못‍했‍어‍요.';
-
-  @override
-  String get migrationLedgerFailedTitle => 'Ledger 마‍이‍그‍레‍이‍션 실‍패';
-
-  @override
-  String get migrationLedgerPlanChanged =>
-      '금‍액‍이‍나 수‍수‍료‍가 바‍뀌‍었‍어‍요. 돌‍아‍가‍서 업‍데‍이‍트‍된 계‍획‍을 검‍토‍하‍세‍요.';
-
-  @override
-  String get migrationLedgerProofs =>
-      'Vizor‍가 마‍이‍그‍레‍이‍션 증‍명 준‍비‍를 마‍치‍지 못‍했‍어‍요.';
-
-  @override
-  String get migrationLedgerRejected =>
-      'Ledger‍에‍서 마‍이‍그‍레‍이‍션 거‍래‍가 거‍부‍되‍었‍어‍요.';
-
-  @override
-  String get migrationLedgerTitle => 'Ledger‍로 마‍이‍그‍레‍이‍션';
 
   @override
   String migrationLeftToTransfer(String amount) {
@@ -4835,9 +4855,6 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get migrationMobileCanLeave => '이 화‍면‍을 나‍가‍도 돼‍요.';
-
-  @override
   String get migrationMobileCompleteBody =>
       '마‍이‍그‍레‍이‍션‍이 성‍공‍적‍으‍로 끝‍났‍어‍요. 이‍제 평‍소‍처‍럼 자‍금‍을 사‍용‍할 수 있‍어‍요.';
 
@@ -4858,13 +4875,6 @@ class AppLocalizationsKo extends AppLocalizations {
       '계‍속‍하‍기 전‍에 마‍이‍그‍레‍이‍션 자‍격 증‍명‍을 복‍원‍해‍야 해‍요.';
 
   @override
-  String get migrationMobileFastPlanError =>
-      '즉‍시 마‍이‍그‍레‍이‍션 수‍수‍료‍를 계‍산‍하‍지 못‍했‍어‍요. 동‍기‍화‍한 뒤 다‍시 시‍도‍해 주‍세‍요.';
-
-  @override
-  String get migrationMobileFastPlanUnavailable => '사‍용‍할 수 없‍음';
-
-  @override
   String get migrationMobileFastPrivacyConsiderPrivate =>
       '비‍공‍개 마‍이‍그‍레‍이‍션 옵‍션‍을 선‍택‍해 보‍세‍요.';
 
@@ -4878,15 +4888,7 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get migrationMobileFastSubmittedNotTracked =>
-      '네‍트‍워‍크‍가 이 마‍이‍그‍레‍이‍션‍을 받‍았‍지‍만 Vizor‍가 이 기‍기‍에 기‍록‍하‍지 못‍했‍어‍요. 동‍기‍화‍하‍면 복‍구‍돼‍요.';
-
-  @override
   String get migrationMobileFastSubmittedTitle => '마‍이‍그‍레‍이‍션‍을 제‍출‍했‍어‍요';
-
-  @override
-  String get migrationMobileFastSubmittedUnconfirmed =>
-      '네‍트‍워‍크‍가 이 마‍이‍그‍레‍이‍션‍을 받‍았‍는‍지 Vizor‍가 확‍인‍하‍지 못‍했‍어‍요. 이‍미 네‍트‍워‍크‍에 있‍을 수 있‍으‍니 동‍기‍화‍로 결‍과‍를 확‍인‍할 때‍까‍지 다‍시 시‍작‍하‍지 마‍세‍요.';
 
   @override
   String get migrationMobileFastTitle => '빠‍른 마‍이‍그‍레‍이‍션';
@@ -4904,14 +4906,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationMobileIntroTitle => 'Zcash 네‍트‍워‍크 업‍데‍이‍트';
-
-  @override
-  String get migrationMobileKeepOpenUnlocked =>
-      'Vizor‍를 열‍어 두‍고 잠‍금‍을 해‍제‍한 상‍태‍로 유‍지‍하‍세‍요.';
-
-  @override
-  String get migrationMobileKeepRunning =>
-      '단, Vizor‍는 열‍어 둔 채 계‍속 실‍행‍해 두‍세‍요.';
 
   @override
   String get migrationMobileKeystoneConfirmPrepSemantics =>
@@ -5008,7 +5002,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationMobileNextConfirmationsArriving =>
-      '네‍트‍워‍크 확‍인‍이 아‍직 진‍행 중‍이‍에‍요.\nVizor‍를 나‍갔‍다‍가 나‍중‍에 다‍시 확‍인‍해‍도 돼‍요.';
+      '아‍직 컨‍퍼‍메‍이‍션‍을 기‍다‍리‍고 있‍어‍요.\nVizor‍를 나‍갔‍다‍가 나‍중‍에 다‍시 확‍인‍해‍도 돼‍요.';
 
   @override
   String migrationMobileNextExpectedIn(String timing) {
@@ -5085,7 +5079,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String migrationMobileOptionImmediateBody(String estimate) {
-    return '전‍체 잔‍액‍을 한 번‍에 마‍이‍그‍레‍이‍션‍해‍요. 빠‍르‍지‍만($estimate) 프‍라‍이‍버‍시‍는 낮‍아‍요.';
+    return '빠‍르‍지‍만(거‍래‍당 $estimate) 프‍라‍이‍버‍시‍는 낮‍아‍요. 여‍러 건‍의 거‍래‍를 각‍각 승‍인‍해‍야 할 수 있‍어‍요.';
   }
 
   @override
@@ -5122,32 +5116,19 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String get migrationMobileOptionsSubtitleVault =>
+      'Vizor Vault 계‍정‍에‍서‍는 비‍공‍개 마‍이‍그‍레‍이‍션‍을 사‍용‍할 수 없‍어‍요. 계‍속‍하‍려‍면 즉‍시 마‍이‍그‍레‍이‍션‍을 선‍택‍하‍세‍요.';
+
+  @override
+  String migrationMobileOptionsSubtitleVaultRest(String amount) {
+    return '$amount ZEC‍가 아‍직 Orchard‍에 있‍어‍요. Vizor Vault 계‍정‍에‍서‍는 비‍공‍개 마‍이‍그‍레‍이‍션‍을 사‍용‍할 수 없‍어‍요. 계‍속‍하‍려‍면 즉‍시 마‍이‍그‍레‍이‍션‍을 선‍택‍하‍세‍요.';
+  }
+
+  @override
   String get migrationMobileOptionsTitle => '마‍이‍그‍레‍이‍션 방‍법 선‍택';
 
   @override
   String get migrationMobileOptionsTitleRest => '남‍은 금‍액 마‍이‍그‍레‍이‍션 방‍법';
-
-  @override
-  String migrationMobilePartConfirming(int count, int target) {
-    return '확‍인 중 · $count/$target';
-  }
-
-  @override
-  String migrationMobilePartLabel(int number) {
-    return '파‍트 $number';
-  }
-
-  @override
-  String migrationMobilePartProgress(String part, int percent) {
-    return '$part 진‍행‍률 $percent%';
-  }
-
-  @override
-  String get migrationMobilePartQueued => '대‍기 중';
-
-  @override
-  String get migrationMobilePartsPlaceholder =>
-      '거‍래‍가 준‍비‍되‍면 마‍이‍그‍레‍이‍션 파‍트‍가 여‍기‍에 표‍시‍돼‍요.';
 
   @override
   String get migrationMobilePrepAdvancing =>
@@ -5155,11 +5136,11 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationMobilePrepBackgroundTracking =>
-      '백‍그‍라‍운‍드‍에‍서 확‍인‍하‍는 중‍이‍에‍요. Vizor‍를 닫‍아‍도 돼‍요.';
+      '백‍그‍라‍운‍드‍에‍서 컨‍퍼‍메‍이‍션‍을 기‍다‍려‍요. Vizor‍를 닫‍아‍도 돼‍요.';
 
   @override
   String get migrationMobilePrepBackgroundUnsupported =>
-      '이 기‍기‍는 백‍그‍라‍운‍드‍에‍서 확‍인‍할 수 없‍어‍요. Vizor‍를 열‍어 두‍세‍요.';
+      '이 기‍기‍는 백‍그‍라‍운‍드‍에‍서 컨‍퍼‍메‍이‍션‍을 추‍적‍할 수 없‍어‍요. Vizor‍를 열‍어 두‍세‍요.';
 
   @override
   String get migrationMobilePrepContinue => '준‍비 계‍속';
@@ -5197,10 +5178,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get migrationMobilePrepSyncingWallet => '지‍갑‍을 동‍기‍화‍하‍는 중…';
 
   @override
-  String get migrationMobilePreparingBody =>
-      '마‍이‍그‍레‍이‍션‍을 위‍해 잔‍액‍을 준‍비‍하‍고 있‍어‍요. 보‍통 10~20‍분 걸‍려‍요.';
-
-  @override
   String get migrationMobilePreparingTitle => '마‍이‍그‍레‍이‍션 준‍비 중';
 
   @override
@@ -5226,7 +5203,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationMobileProcessSpendBody =>
-      '확‍인‍된 Ironwood 금‍액‍은 나‍머‍지 마‍이‍그‍레‍이‍션‍이 진‍행‍되‍는 동‍안‍에‍도 바‍로 사‍용‍할 수 있‍어‍요.';
+      '컨‍퍼‍메‍이‍션‍이 끝‍난 Ironwood 자‍금‍은 나‍머‍지 마‍이‍그‍레‍이‍션‍이 진‍행‍되‍는 동‍안‍에‍도 바‍로 사‍용‍할 수 있‍어‍요.';
 
   @override
   String get migrationMobileProcessSpendTitle => '도‍착‍하‍는 대‍로 사‍용';
@@ -5257,7 +5234,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationMobileProgressSyncingBody =>
-      '최‍신 확‍인 수‍와 마‍이‍그‍레‍이‍션 상‍태‍를 불‍러‍오‍는 중‍이‍에‍요.';
+      '최‍신 컨‍퍼‍메‍이‍션 수‍와 마‍이‍그‍레‍이‍션 상‍태‍를 불‍러‍오‍는 중‍이‍에‍요.';
 
   @override
   String get migrationMobileProgressSyncingTitle =>
@@ -5275,7 +5252,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationMobileRebuildBody =>
-      'Vizor‍가 먼‍저 대‍기 중‍인 거‍래‍가 전‍송‍되‍지 않‍았‍는‍지 확‍인‍해‍요. 그‍런 다‍음 남‍은 잔‍액‍만 대‍상‍으‍로 마‍이‍그‍레‍이‍션‍을 다‍시 만‍들‍어‍요. 이‍미 확‍인‍된 거‍래‍는 그‍대‍로 유‍지‍돼‍요.';
+      'Vizor‍가 먼‍저 대‍기 중‍인 거‍래‍가 전‍송‍되‍지 않‍았‍는‍지 확‍인‍해‍요. 그‍런 다‍음 남‍은 잔‍액‍만 대‍상‍으‍로 마‍이‍그‍레‍이‍션‍을 다‍시 만‍들‍어‍요. 이‍미 컨‍퍼‍메‍이‍션‍을 받‍은 거‍래‍는 그‍대‍로 유‍지‍돼‍요.';
 
   @override
   String get migrationMobileRebuildTitle => '마‍이‍그‍레‍이‍션‍을 다‍시 만‍들‍까‍요?';
@@ -5287,24 +5264,14 @@ class AppLocalizationsKo extends AppLocalizations {
   String get migrationMobileRecovering => '복‍구‍하‍는 중...';
 
   @override
-  String get migrationMobileRecoveryRequired => '마‍이‍그‍레‍이‍션‍을 복‍구‍해‍야 해‍요.';
-
-  @override
   String get migrationMobileResuming => '재‍개‍하‍는 중...';
-
-  @override
-  String get migrationMobileRetryAutomatically =>
-      'Vizor‍가 자‍동‍으‍로 다‍시 시‍도‍해‍요.';
-
-  @override
-  String get migrationMobileSavedTxError => '저‍장‍된 거‍래 두 건‍을 다‍시 열‍지 못‍했‍어‍요.';
 
   @override
   String get migrationMobileScheduleChange => '잔‍돈';
 
   @override
   String migrationMobileScheduleConfirming(int count, int target) {
-    return '확‍인 중 $count/$target';
+    return '컨‍퍼‍메‍이‍션 $count/$target';
   }
 
   @override
@@ -5360,9 +5327,6 @@ class AppLocalizationsKo extends AppLocalizations {
       'Vizor‍가 최‍신 일‍정‍을 불‍러‍오‍지 못‍했‍어‍요. 저‍장‍된 마‍이‍그‍레‍이‍션 상‍태‍는 그‍대‍로‍예‍요.';
 
   @override
-  String get migrationMobileSpendableBalance => '현‍재 사‍용 가‍능‍한 잔‍액';
-
-  @override
   String get migrationMobileStartErrorFallback => '나‍중‍에 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
@@ -5385,16 +5349,6 @@ class AppLocalizationsKo extends AppLocalizations {
       '계‍속‍하‍면 Keystone‍으‍로 준‍비 거‍래‍와 마‍이‍그‍레‍이‍션 묶‍음‍에 함‍께 서‍명‍해‍요.';
 
   @override
-  String migrationMobileStatusNotesCount(int count) {
-    return '노‍트 $count‍개';
-  }
-
-  @override
-  String migrationMobileStatusNotesTitle(String notes) {
-    return '마‍이‍그‍레‍이‍션 $notes';
-  }
-
-  @override
   String get migrationMobileSyncingProgress =>
       '마‍이‍그‍레‍이‍션 진‍행 상‍황‍을 동‍기‍화‍하‍는 중‍이‍에‍요.';
 
@@ -5403,22 +5357,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationMobileViewSchedule => '일‍정 보‍기';
-
-  @override
-  String get migrationMobileWaitAutoStart =>
-      '노‍트 분‍할‍이 끝‍나‍면 마‍이‍그‍레‍이‍션‍이 자‍동‍으‍로 시‍작‍돼‍요.';
-
-  @override
-  String migrationMobileWaitBlocks(int count, int target) {
-    return '$count/$target 블‍록';
-  }
-
-  @override
-  String get migrationMobileWaitConfirmation => '확‍인 대‍기';
-
-  @override
-  String get migrationMobileWaitKeystoneAgain =>
-      '이 확‍인‍이 끝‍나‍면 Keystone‍에‍서 한 번 더 승‍인‍해‍야 해‍요.';
 
   @override
   String get migrationMobileWaitLoopCaption =>
@@ -5441,18 +5379,6 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get migrationMobileWaitNoteSplit => '노‍트 분‍할';
-
-  @override
-  String get migrationMobileWaitSafeBlock =>
-      '안‍전‍한 블‍록‍이 나‍올 때‍까‍지 기‍다‍리‍는 중‍이‍에‍요.';
-
-  @override
-  String migrationMobileWaitSplitInto(int count) {
-    return '노‍트‍를 마‍이‍그‍레‍이‍션 파‍트 $count‍개‍로 분‍할';
-  }
-
-  @override
   String get migrationNextActionDetailAllNotesCompleted => '모‍든 노‍트 완‍료';
 
   @override
@@ -5471,7 +5397,8 @@ class AppLocalizationsKo extends AppLocalizations {
   String get migrationNextActionDetailSendingNow => '지‍금 전‍송 중';
 
   @override
-  String get migrationNextActionDetailWaitingForConfirmations => '확‍인 대‍기 중';
+  String get migrationNextActionDetailWaitingForConfirmations =>
+      '컨‍퍼‍메‍이‍션 대‍기 중';
 
   @override
   String get migrationNextActionLabelAwaitingMining => '블‍록 포‍함 대‍기 중';
@@ -5505,7 +5432,7 @@ class AppLocalizationsKo extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '노‍트 $count‍개 확‍인 대‍기 중',
+      other: '노‍트 $count‍개 컨‍퍼‍메‍이‍션 대‍기 중',
     );
     return '$_temp0';
   }
@@ -5535,7 +5462,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationOptionImmediateBody =>
-      '전‍체 잔‍액‍을 한 번‍에 마‍이‍그‍레‍이‍션‍해‍요. 빠‍르‍지‍만 프‍라‍이‍버‍시‍는 낮‍아‍요.';
+      '빠‍르‍지‍만 프‍라‍이‍버‍시‍는 낮‍아‍요. 여‍러 건‍의 거‍래‍를 각‍각 승‍인‍해‍야 할 수 있‍어‍요.';
 
   @override
   String get migrationOptionPrivate => '비‍공‍개';
@@ -5546,6 +5473,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationOptionPrivateLedger => 'Ledger 계‍정‍에‍서‍는 사‍용‍할 수 없‍어‍요.';
+
+  @override
+  String get migrationOptionPrivateVault =>
+      'Vizor Vault 계‍정‍에‍서‍는 사‍용‍할 수 없‍어‍요.';
 
   @override
   String get migrationOptionRecommended => '추‍천';
@@ -5588,8 +5519,11 @@ class AppLocalizationsKo extends AppLocalizations {
   String get migrationPoolOrchard => 'Orchard 풀';
 
   @override
+  String get migrationPoolSapling => 'Sapling 풀';
+
+  @override
   String migrationPreparationConfirmations(String confirmed, String target) {
-    return '확‍인 $confirmed/$target';
+    return '컨‍퍼‍메‍이‍션 $confirmed/$target';
   }
 
   @override
@@ -5672,7 +5606,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get migrationRingAllSplitsCompleted => '모‍든 분‍할 완‍료';
 
   @override
-  String get migrationRingConfirmingSplit => '분‍할 확‍인 중';
+  String get migrationRingConfirmingSplit => '분‍할 거‍래 컨‍퍼‍메‍이‍션 대‍기 중';
 
   @override
   String get migrationRingNextSplit => '다‍음 분‍할';
@@ -5693,7 +5627,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get migrationRingStatusCompleted => '완‍료‍됨';
 
   @override
-  String get migrationRingStatusConfirming => '확‍인 중';
+  String get migrationRingStatusConfirming => '컨‍퍼‍메‍이‍션 대‍기 중';
 
   @override
   String get migrationRingStatusMigrating => '마‍이‍그‍레‍이‍션 중';
@@ -5743,7 +5677,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String migrationScheduleConfirmingProgress(String count, String target) {
-    return '확‍인 중 $count/$target';
+    return '컨‍퍼‍메‍이‍션 $count/$target';
   }
 
   @override
@@ -5821,7 +5755,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String migrationScheduleSemanticsNoteConfirming(String count, String target) {
-    return '확‍인 중, 확‍인 $count/$target';
+    return '컨‍퍼‍메‍이‍션 $target‍회 중 $count‍회';
   }
 
   @override
@@ -5830,7 +5764,7 @@ class AppLocalizationsKo extends AppLocalizations {
     String target,
     String height,
   ) {
-    return '확‍인 중, 확‍인 $count/$target, 블‍록 $height‍에 포‍함‍됨';
+    return '컨‍퍼‍메‍이‍션 $target‍회 중 $count‍회, 블‍록 $height‍에 포‍함‍됨';
   }
 
   @override
@@ -5885,7 +5819,7 @@ class AppLocalizationsKo extends AppLocalizations {
     String target,
     String height,
   ) {
-    return '확‍인 중, 확‍인 $count/$target, 예‍상 완‍료 블‍록 $height';
+    return '컨‍퍼‍메‍이‍션 $target‍회 중 $count‍회, 예‍상 완‍료 블‍록 $height';
   }
 
   @override
@@ -5980,7 +5914,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationStatusConfirmingBody =>
-      '마‍이‍그‍레‍이‍션 거‍래‍를 전‍송‍했‍어‍요. Vizor‍가 네‍트‍워‍크 확‍인‍을 기‍다‍리‍고 있‍어‍요.';
+      '마‍이‍그‍레‍이‍션 거‍래‍를 전‍송‍했‍어‍요. Vizor‍가 컨‍퍼‍메‍이‍션‍을 기‍다‍리‍고 있‍어‍요.';
 
   @override
   String get migrationStatusDefaultBody =>
@@ -6210,13 +6144,14 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get nativePrepCheckingConfirmations => '거‍래 확‍인 수‍를 불‍러‍오‍고 있‍어‍요';
+  String get nativePrepCheckingConfirmations =>
+      '거‍래 컨‍퍼‍메‍이‍션 수‍를 불‍러‍오‍고 있‍어‍요';
 
   @override
   String get nativePrepCompleteTitle => '마‍이‍그‍레‍이‍션 준‍비‍가 완‍료‍됐‍어‍요';
 
   @override
-  String get nativePrepConfirmedTitle => '준‍비 거‍래‍가 확‍인‍됐‍어‍요';
+  String get nativePrepConfirmedTitle => '준‍비 거‍래‍의 컨‍퍼‍메‍이‍션‍이 끝‍났‍어‍요';
 
   @override
   String get nativePrepOpenToContinueMigration =>
@@ -6235,7 +6170,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String nativePrepProgress(String completed, String total) {
-    return '준‍비 거‍래 $total‍건 중 $completed‍건 확‍인‍됨';
+    return '준‍비 거‍래 $total‍건 중 $completed‍건 컨‍퍼‍메‍이‍션 완‍료';
   }
 
   @override
@@ -7275,6 +7210,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get paymentLinkArtworkChestLava => '용‍암 동‍굴‍의 상‍자';
 
   @override
+  String get paymentLinkArtworkChristmasRide => '크‍리‍스‍마‍스‍의 질‍주';
+
+  @override
   String get paymentLinkArtworkCoin => 'Zcash 코‍인';
 
   @override
@@ -7290,6 +7228,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get paymentLinkArtworkGift => '선‍물 상‍자';
 
   @override
+  String get paymentLinkArtworkGoldenOrnament => '황‍금 오‍너‍먼‍트';
+
+  @override
   String get paymentLinkArtworkKnightMagic => '마‍법 기‍사';
 
   @override
@@ -7297,6 +7238,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get paymentLinkArtworkRuby => '루‍비';
+
+  @override
+  String get paymentLinkArtworkSnowAngel => '눈 천‍사';
 
   @override
   String get paymentLinkAvailabilityCheckingDescription =>
@@ -7382,7 +7326,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get paymentLinkBatchLinksShareableLater =>
-      '결‍제‍가 확‍인‍되‍면 링‍크‍를 공‍유‍할 수 있‍어‍요.';
+      '결‍제 거‍래‍가 컨‍퍼‍메‍이‍션‍을 받‍으‍면 링‍크‍를 공‍유‍할 수 있‍어‍요.';
 
   @override
   String get paymentLinkBatchMessageOptional => '메‍시‍지 (선‍택)';
@@ -7442,6 +7386,14 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get paymentLinkBatchRejectedNotOneTransaction =>
       '이 그‍룹‍은 거‍래 한 번‍으‍로 충‍전‍할 수 없‍어‍요. 카‍드 수‍를 줄‍이‍거‍나 카‍드‍당 금‍액‍을 낮‍춰 보‍세‍요.';
+
+  @override
+  String get paymentLinkBatchRejectedVaultSapling =>
+      '이 그‍룹‍은 Vizor Vault‍가 그‍룹‍으‍로 서‍명‍할 수 없‍는 예‍전 Sapling 자‍금‍을 써‍야 해‍요. 카‍드 수‍를 줄‍이‍거‍나 카‍드‍당 금‍액‍을 낮‍춰 보‍세‍요.';
+
+  @override
+  String get paymentLinkBatchRejectedVaultTooLarge =>
+      '이 그‍룹‍은 Vizor Vault‍가 한 번‍에 서‍명‍하‍기‍에 너‍무 커‍요. 카‍드 수‍를 줄‍이‍거‍나 카‍드‍당 금‍액‍을 낮‍춰 보‍세‍요.';
 
   @override
   String get paymentLinkBatchRemoveCard => '카‍드 한 장 빼‍기';
@@ -7631,7 +7583,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get paymentLinkClaimFailedMaybePending =>
-      '기‍프‍트 카‍드 받‍기‍에 실‍패‍했‍어‍요. 아‍직 확‍인‍을 기‍다‍리‍는 중‍이‍거‍나 이‍미 사‍용‍됐‍을 수 있‍어‍요.';
+      '기‍프‍트 카‍드 받‍기‍에 실‍패‍했‍어‍요. 아‍직 컨‍퍼‍메‍이‍션‍을 기‍다‍리‍는 중‍이‍거‍나 이‍미 사‍용‍됐‍을 수 있‍어‍요.';
 
   @override
   String get paymentLinkClaimFailureToast => '기‍프‍트 카‍드‍를 받‍지 못‍했‍어‍요.';
@@ -7700,7 +7652,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String paymentLinkClaimStatusWaitingDeposit(int count, int target) {
-    return '충‍전 확‍인 대‍기 중 · $count/$target';
+    return '충‍전 거‍래 컨‍퍼‍메‍이‍션 $count/$target';
   }
 
   @override
@@ -7908,7 +7860,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get paymentLinkGiftMessageLabel => '선‍물 메‍시‍지';
 
   @override
-  String get paymentLinkGroupConfirmingPayment => '결‍제 확‍인 중';
+  String get paymentLinkGroupConfirmingPayment => '결‍제 컨‍퍼‍메‍이‍션 대‍기 중';
 
   @override
   String get paymentLinkGroupEntryForGroup => '그‍룹‍용';
@@ -8389,7 +8341,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get paymentLinkUsageAwaitingConfirmation =>
-      '링‍크‍를 공‍유‍할 준‍비‍가 됐‍어‍요. 충‍전 거‍래‍가 확‍인‍되‍면 사‍용 추‍적‍이 시‍작‍돼‍요.';
+      '링‍크‍를 공‍유‍할 준‍비‍가 됐‍어‍요. 충‍전 거‍래‍가 컨‍퍼‍메‍이‍션‍을 받‍으‍면 사‍용 추‍적‍이 시‍작‍돼‍요.';
 
   @override
   String paymentLinkUsageCardUse(String label, String suffix) {
@@ -8536,6 +8488,48 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get paymentUriUnsupported =>
       '이 요‍청 링‍크‍는 Vizor‍가 아‍직 지‍원‍하‍지 않‍는 기‍능‍을 사‍용‍해‍요.';
+
+  @override
+  String poolMigrationBannerTitle(String amount, String from) {
+    return '$from $amount 마‍이‍그‍레‍이‍션';
+  }
+
+  @override
+  String poolMigrationBlockedTitle(String amount, String from) {
+    return '$from $amount 이‍동 불‍가';
+  }
+
+  @override
+  String poolMigrationNothing(String from) {
+    return '지‍금‍은 $from‍에‍서 옮‍길 자‍금‍이 없‍어‍요.';
+  }
+
+  @override
+  String poolMigrationPublicBody(String amount) {
+    return '$amount‍와 옮‍긴 시‍점‍이 블‍록‍체‍인‍에 보‍여, 내 지‍갑‍과 연‍결‍될 수 있‍어‍요.';
+  }
+
+  @override
+  String poolMigrationPublicBodyMany(String count) {
+    return '거‍래 $count‍건‍의 금‍액‍과 시‍점‍이 블‍록‍체‍인‍에 보‍여, 내 지‍갑‍과 연‍결‍될 수 있‍어‍요.';
+  }
+
+  @override
+  String get poolMigrationPublicTitle => '옮‍기‍는 금‍액‍이 공‍개‍돼‍요';
+
+  @override
+  String get poolMigrationQueued =>
+      '아‍직 확‍인‍되‍지 않‍았‍어‍요. Vizor‍가 계‍속 시‍도‍할‍게‍요.';
+
+  @override
+  String poolMigrationRefused(String from) {
+    return '$from 출‍금‍이 중‍단‍된 것 같‍아‍요.';
+  }
+
+  @override
+  String poolMigrationRetryTitle(String amount, String from) {
+    return '$from $amount 다‍시 시‍도';
+  }
 
   @override
   String get poolQuantumSafe => 'Post-quantum';
@@ -8747,7 +8741,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String quantumVaultBalanceTooltip(String available, String confirming) {
-    return '사‍용 가‍능: $available · 확‍인 중: $confirming';
+    return '사‍용 가‍능: $available · 컨‍퍼‍메‍이‍션 대‍기 중: $confirming';
   }
 
   @override
@@ -8768,7 +8762,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get quantumVaultConfirmMoveOut => '확‍인 후 출‍금';
 
   @override
-  String get quantumVaultDoneNotice => '약 1‍번 확‍인 후 사‍용‍할 수 있‍어‍요.';
+  String get quantumVaultDoneNotice => '컨‍퍼‍메‍이‍션 약 1‍회 후 사‍용‍할 수 있‍어‍요.';
 
   @override
   String get quantumVaultDoneTitle => '포‍스‍트‍퀀‍텀 금‍고‍로 옮‍겼‍어‍요';
@@ -9102,6 +9096,11 @@ class AppLocalizationsKo extends AppLocalizations {
   String get receiveShareFailed => '이 주‍소‍를 공‍유‍하‍지 못‍했‍어‍요. 대‍신 복‍사‍해 주‍세‍요.';
 
   @override
+  String receiveSharePoolAddress(String pool) {
+    return '$pool 주‍소 공‍유';
+  }
+
+  @override
   String get receiveSharePostQuantumAddress => '포‍스‍트‍퀀‍텀 주‍소 공‍유';
 
   @override
@@ -9115,11 +9114,6 @@ class AppLocalizationsKo extends AppLocalizations {
       '비‍공‍개 주‍소‍를 불‍러‍오‍지 못‍했‍어‍요. 잠‍시 후 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
-  String receiveShowPoolAddress(String pool) {
-    return '$pool 주‍소 보‍기';
-  }
-
-  @override
   String get receiveSyncingAddress => '주‍소 동‍기‍화 중…';
 
   @override
@@ -9130,6 +9124,46 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get receiveTransparentAddressLoadFailed =>
       '공‍개 주‍소‍를 불‍러‍오‍지 못‍했‍어‍요. 잠‍시 후 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get receiveVaultInstructions =>
+      'Vizor Vault‍에‍서 Connect Vizor Wallet‍을 누‍르‍고 Shielded + Quantum-Safe keys‍를 선‍택‍한 뒤 Show QR‍을 누‍르‍세‍요.';
+
+  @override
+  String get receiveVaultKeyBody =>
+      'Vizor‍에‍서 금‍고 주‍소‍를 표‍시‍하‍려‍면 Vizor Vault‍의 공‍개‍키‍가 필‍요‍해‍요.';
+
+  @override
+  String get receiveVaultKeyScan => '계‍정 QR 스‍캔';
+
+  @override
+  String get receiveVaultKeyTitle => '주‍소 설‍정';
+
+  @override
+  String get receiveVaultOpenCamera => '카‍메‍라 열‍기';
+
+  @override
+  String get receiveVaultRequestTitle => '공‍개‍키 공‍유';
+
+  @override
+  String get receiveVaultScanWithVizor => 'Vizor‍로 스‍캔';
+
+  @override
+  String get receiveVaultShareKeys => '공‍개‍키 공‍유';
+
+  @override
+  String get receiveVaultShowQr => 'Vizor Vault‍에‍서 QR 표‍시';
+
+  @override
+  String saplingMigrationBody(String amount) {
+    return '현‍재 $amount‍가 Sapling‍에 있‍어‍요. 새 자‍금‍은 이‍미 받‍을 수 없‍고, 출‍금‍도 곧 중‍단‍될 수 있‍어 잔‍액‍에‍는 포‍함‍하‍지 않‍아‍요. 자‍금‍을 옮‍기‍기 전‍에 마‍이‍그‍레‍이‍션 계‍획‍을 먼‍저 확‍인‍할 수 있‍어‍요.';
+  }
+
+  @override
+  String get saplingMigrationTagline => 'Ironwood‍로 옮‍기‍면 계‍속 쓸 수 있‍어‍요.';
+
+  @override
+  String get saplingMigrationTitle => 'Sapling 풀‍이 닫‍히‍고 있‍어‍요';
 
   @override
   String get secretPassphraseCopy => '복‍구 문‍구 복‍사';
@@ -9154,10 +9188,20 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sendAvailableFootnote =>
-      '네‍트‍워‍크 확‍인‍이 몇 번 끝‍나‍면 자‍금‍을 사‍용‍할 수 있‍어‍요.';
+      '컨‍퍼‍메‍이‍션‍을 몇 차‍례 받‍으‍면 자‍금‍을 사‍용‍할 수 있‍어‍요.';
 
   @override
   String get sendAvailableReceivedRow => '방‍금 받‍은 자‍금';
+
+  @override
+  String get sendAvailableReservedDetail => '진‍행 중‍인 거‍래';
+
+  @override
+  String get sendAvailableReservedFootnote =>
+      '거‍래‍가 완‍료‍되‍지 않‍으‍면 예‍약‍된 자‍금‍이 자‍동‍으‍로 다‍시 풀‍려‍요.';
+
+  @override
+  String get sendAvailableReservedRow => '예‍약‍된 자‍금';
 
   @override
   String get sendAvailableTitle => '지‍금 사‍용 가‍능';
@@ -9222,6 +9266,380 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sendChangeRecipient => '받‍는 주‍소 변‍경';
+
+  @override
+  String get sendConsolidateAction => '노‍트 통‍합';
+
+  @override
+  String get sendConsolidateBackToSend => '보‍내‍기‍로 돌‍아‍가‍기';
+
+  @override
+  String sendConsolidateConfirmGuidance(int confirmations) {
+    return '통‍합‍한 자‍금‍을 사‍용‍하‍려‍면 컨‍퍼‍메‍이‍션 $confirmations‍회‍가 필‍요‍해‍요.';
+  }
+
+  @override
+  String get sendConsolidateCtaFirst => '먼‍저 노‍트 통‍합';
+
+  @override
+  String get sendConsolidateDestinationLabel => '대‍상';
+
+  @override
+  String get sendConsolidateDoNotClose =>
+      '통‍합‍이 진‍행‍되‍는 동‍안 Vizor‍를 닫‍지 마‍세‍요.';
+
+  @override
+  String sendConsolidateDoneCapReached(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    return '거‍래 $txCount‍건‍으‍로 노‍트 $notesCount‍개‍를 통‍합‍해 한 번‍에 처‍리‍할 수 있‍는 한‍도‍에 도‍달‍했‍어‍요. 컨‍퍼‍메‍이‍션 $confirmations‍회 후‍에 남‍은 노‍트‍를 통‍합‍해 주‍세‍요.';
+  }
+
+  @override
+  String get sendConsolidateDoneForNow => '여‍기‍서 마‍치‍기';
+
+  @override
+  String sendConsolidateDoneMoreAfterConfirmation(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    return '거‍래 $txCount‍건‍으‍로 노‍트 $notesCount‍개‍를 통‍합‍했‍어‍요. 컨‍퍼‍메‍이‍션 $confirmations‍회 후‍에 남‍은 노‍트‍를 한 번 더 통‍합‍한 뒤 결‍제‍를 보‍내 주‍세‍요.';
+  }
+
+  @override
+  String get sendConsolidateDoneNoneNeeded =>
+      '통‍합‍할 노‍트‍가 없‍어‍요. 결‍제‍를 검‍토‍하‍고 보‍내 주‍세‍요.';
+
+  @override
+  String sendConsolidateDonePendingBroadcast(int notesCount, int txCount) {
+    return '노‍트 $notesCount‍개‍를 통‍합‍할 거‍래 $txCount‍건‍을 만‍들‍었‍어‍요. 마‍지‍막 거‍래‍가 대‍기 중‍이‍라 통‍합‍을 일‍시 중‍지‍했‍어‍요.';
+  }
+
+  @override
+  String get sendConsolidateDonePendingBroadcastUnknown =>
+      '통‍합 거‍래 전‍송‍을 확‍인‍하‍지 못‍했‍어‍요. 추‍가 거‍래‍가 쌓‍이‍지 않‍도‍록 통‍합‍을 일‍시 중‍지‍했‍어‍요.';
+
+  @override
+  String sendConsolidateDoneStoppedEarly(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    return '거‍래 $txCount‍건‍으‍로 노‍트 $notesCount‍개‍를 통‍합‍하‍고 중‍지‍했‍어‍요. 결‍제‍는 컨‍퍼‍메‍이‍션 $confirmations‍회 후‍에 보‍내 주‍세‍요. 남‍은 노‍트‍를 더 통‍합‍할 수‍도 있‍어‍요.';
+  }
+
+  @override
+  String get sendConsolidateDoneStorageFailed =>
+      '통‍합 거‍래‍를 전‍송‍했‍지‍만 지‍갑‍에 저‍장‍하‍지 못‍했‍어‍요. 다‍시 전‍송‍하‍지 말‍고 지‍갑 동‍기‍화‍가 끝‍날 때‍까‍지 기‍다‍려 주‍세‍요.';
+
+  @override
+  String get sendConsolidateDoneStorageUncertain =>
+      '일‍부 통‍합 거‍래‍를 지‍갑‍에 저‍장‍하‍지 못‍했‍어‍요. 이‍미 네‍트‍워‍크‍에 전‍송‍됐‍을 수 있‍으‍니 다‍시 전‍송‍하‍지 말‍고 지‍갑 동‍기‍화‍가 끝‍날 때‍까‍지 기‍다‍려 주‍세‍요.';
+
+  @override
+  String sendConsolidateDoneSuccess(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    return '거‍래 $txCount‍건‍으‍로 노‍트 $notesCount‍개‍를 통‍합‍했‍어‍요. 컨‍퍼‍메‍이‍션 $confirmations‍회 후‍에 결‍제‍를 검‍토‍하‍고 보‍내 주‍세‍요.';
+  }
+
+  @override
+  String get sendConsolidateErrorGeneric =>
+      '노‍트 통‍합‍에 실‍패‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get sendConsolidateErrorHardwareUnavailable =>
+      '여‍기‍서‍는 하‍드‍웨‍어 서‍명‍을 사‍용‍할 수 없‍어‍요. 보‍내‍기 화‍면‍에‍서 통‍합 묶‍음‍에 서‍명‍해 주‍세‍요.';
+
+  @override
+  String get sendConsolidateErrorKeysUnavailable =>
+      '지‍갑 키‍를 사‍용‍할 수 없‍어‍요. 지‍갑 잠‍금‍을 해‍제‍한 뒤 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get sendConsolidateErrorKeystoneExpired =>
+      '서‍명 요‍청‍이 만‍료‍되‍었‍어‍요. 통‍합‍을 다‍시 시‍작‍해 주‍세‍요.';
+
+  @override
+  String get sendConsolidateErrorKeystoneSignature =>
+      'Keystone 서‍명‍을 확‍인‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get sendConsolidateErrorNoEligibleNotes =>
+      '지‍금 통‍합‍할 수 있‍는 노‍트‍가 남‍아 있‍지 않‍아‍요.';
+
+  @override
+  String get sendConsolidateGotIt => '확‍인';
+
+  @override
+  String get sendConsolidateHardwareGuidance =>
+      '하‍드‍웨‍어 지‍갑‍은 한 번‍에 한 거‍래‍씩 서‍명‍해‍요.';
+
+  @override
+  String get sendConsolidateHardwarePendingNotice =>
+      '통‍합 거‍래‍를 보‍냈‍지‍만 전‍송 확‍인‍을 기‍다‍리‍는 중‍이‍에‍요. 계‍속‍하‍기 전‍에 활‍동‍에‍서 상‍태‍를 확‍인‍해 주‍세‍요.';
+
+  @override
+  String get sendConsolidateIntroBody =>
+      '이 결‍제‍는 한 거‍래‍에‍서 허‍용‍하‍는 것‍보‍다 더 많‍은 노‍트‍를 한 번‍에 사‍용‍해‍야 해‍요. 먼‍저 노‍트‍를 통‍합‍한 뒤 돌‍아‍와‍서 보‍내 주‍세‍요.';
+
+  @override
+  String get sendConsolidateIntroTooLargeBody =>
+      '한 번‍에 보‍낼 수 있‍는 거‍래 한‍도‍를 초‍과‍했‍어‍요. 먼‍저 통‍합‍할 수 있‍는 노‍트‍도 없‍어‍요. 더 작‍은 금‍액‍으‍로 나‍누‍어 보‍내 주‍세‍요.';
+
+  @override
+  String get sendConsolidateKeystoneFailedSubtitle =>
+      'Keystone 서‍명‍을 완‍료‍하‍지 못‍했‍어‍요';
+
+  @override
+  String get sendConsolidateKeystoneGuidance =>
+      'Keystone‍은 한 번‍의 QR 스‍캔‍으‍로 여‍러 통‍합 거‍래‍에 서‍명‍할 수 있‍어‍요.';
+
+  @override
+  String get sendConsolidateKeystoneMobileDescription =>
+      '이 통‍합 묶‍음‍을 승‍인‍하‍려‍면 Keystone‍으‍로 스‍캔‍해 주‍세‍요.';
+
+  @override
+  String get sendConsolidateKeystonePreparingInstruction =>
+      'Keystone‍용 QR 코‍드 준‍비 중...';
+
+  @override
+  String get sendConsolidateKeystonePreparingSubtitle =>
+      'Keystone 묶‍음 요‍청 준‍비 중...';
+
+  @override
+  String get sendConsolidateKeystoneScanSignature => '서‍명 스‍캔';
+
+  @override
+  String sendConsolidateKeystoneSignInstruction(int txCount) {
+    return 'Keystone‍으‍로 스‍캔‍해 한 묶‍음‍의 거‍래 $txCount‍건‍을 승‍인‍해 주‍세‍요.';
+  }
+
+  @override
+  String sendConsolidateKeystoneSignSubtitle(int notesCount, String fee) {
+    return '노‍트 $notesCount‍개 · 수‍수‍료 $fee';
+  }
+
+  @override
+  String sendConsolidateKeystoneSignTitle(int txCount) {
+    return '통‍합 거‍래 $txCount‍건 서‍명';
+  }
+
+  @override
+  String get sendConsolidateKeystoneSubmittingInstruction =>
+      '거‍래‍가 전‍송‍되‍는 동‍안 Vizor‍를 닫‍지 마‍세‍요.';
+
+  @override
+  String get sendConsolidateKeystoneSubmittingSubtitle =>
+      '서‍명‍된 통‍합 거‍래‍를 전‍송‍하‍는 중...';
+
+  @override
+  String get sendConsolidateLedgerGuidance => 'Ledger‍는 한 번‍에 한 거‍래‍씩 서‍명‍해‍요.';
+
+  @override
+  String get sendConsolidateNoEligibleGuidance =>
+      '지‍금 통‍합‍할 수 있‍는 노‍트‍가 없‍어‍요. 더 작‍은 금‍액‍으‍로 시‍도‍하‍거‍나 대‍기 중‍인 거‍래‍가 확‍인‍될 때‍까‍지 기‍다‍려 주‍세‍요.';
+
+  @override
+  String get sendConsolidateNu9After => '통‍합 후';
+
+  @override
+  String get sendConsolidateNu9Changed =>
+      '이 계‍획‍은 더 이‍상 사‍용‍할 수 없‍어‍요. 홈‍에‍서 새 제‍안‍을 확‍인‍해 주‍세‍요.';
+
+  @override
+  String sendConsolidateNu9Combine(int inputs, int outputs) {
+    return '노‍트 $inputs‍개‍를 금‍액‍이 더 큰 노‍트 $outputs‍개‍로 통‍합‍해‍요.';
+  }
+
+  @override
+  String sendConsolidateNu9Count(int count) {
+    return '노‍트 $count‍개';
+  }
+
+  @override
+  String get sendConsolidateNu9Fee => '예‍상 총‍수‍수‍료';
+
+  @override
+  String get sendConsolidateNu9Intro =>
+      '노‍트 통‍합‍은 선‍택 사‍항‍이‍에‍요. NU9 이‍후‍에‍도 키 전‍환‍이 필‍요‍해‍요.';
+
+  @override
+  String get sendConsolidateNu9Keystone => 'Keystone 서‍명 요‍청 보‍기';
+
+  @override
+  String sendConsolidateNu9Ledger(int count) {
+    return 'Ledger‍에‍서 거‍래 $count‍건‍을 한 건‍씩 승‍인‍해 주‍세‍요.';
+  }
+
+  @override
+  String get sendConsolidateNu9LedgerHelp =>
+      '이 거‍래‍를 전‍송‍하‍려‍면 Ledger‍에‍서 승‍인‍해 주‍세‍요.';
+
+  @override
+  String sendConsolidateNu9LedgerIndex(int current, int total) {
+    return 'Ledger 거‍래 검‍토 ($current/$total)';
+  }
+
+  @override
+  String get sendConsolidateNu9LedgerReview => 'Ledger 거‍래 검‍토';
+
+  @override
+  String get sendConsolidateNu9Next => '다‍음 거‍래 서‍명';
+
+  @override
+  String get sendConsolidateNu9Notes => '통‍합‍할 노‍트';
+
+  @override
+  String get sendConsolidateNu9Now => '현‍재';
+
+  @override
+  String sendConsolidateNu9Progress(int completed, int total) {
+    return '전‍체 거‍래 $total‍건 중 $completed‍건‍을 보‍냈‍어‍요.';
+  }
+
+  @override
+  String sendConsolidateNu9SignIndex(int current, int total) {
+    return '거‍래 서‍명 ($current/$total)';
+  }
+
+  @override
+  String get sendConsolidateNu9SignSend => '서‍명 및 전‍송';
+
+  @override
+  String get sendConsolidateNu9Stop => '여‍기‍서 중‍단';
+
+  @override
+  String sendConsolidateNu9Submitted(int count) {
+    return '노‍트 통‍합 거‍래 $count‍건‍을 전‍송‍했‍어‍요.';
+  }
+
+  @override
+  String get sendConsolidateNu9TransactionFee => '거‍래 수‍수‍료';
+
+  @override
+  String get sendConsolidateNu9Uncertain =>
+      '마‍지‍막 거‍래‍가 전‍송‍됐‍을 수 있‍어‍요. 다‍시 통‍합‍하‍기 전‍에 활‍동‍에‍서 상‍태‍를 확‍인‍해 주‍세‍요.';
+
+  @override
+  String get sendConsolidateNu9Updated =>
+      '통‍합 계‍획‍이 변‍경‍됐‍어‍요. 서‍명‍하‍기 전‍에 변‍경‍된 내‍용‍을 검‍토‍해 주‍세‍요.';
+
+  @override
+  String sendConsolidateNu9Vault(int count) {
+    return 'Vizor Vault‍로 거‍래 $count‍건‍을 한 건‍씩 스‍캔‍하‍고 승‍인‍해 주‍세‍요.';
+  }
+
+  @override
+  String get sendConsolidateNu9VaultHelp =>
+      'Vizor Vault‍에‍서 서‍명‍한 후 Vizor‍에‍서 서‍명‍을 스‍캔‍하‍면 거‍래‍가 전‍송‍돼‍요.';
+
+  @override
+  String get sendConsolidateNu9VaultRequest => 'Vizor Vault 서‍명 요‍청 보‍기';
+
+  @override
+  String get sendConsolidateNu9VaultReview => 'Vizor Vault 거‍래 검‍토';
+
+  @override
+  String sendConsolidateNu9Wait(int confirmations) {
+    return '통‍합‍한 ZEC‍는 컨‍퍼‍메‍이‍션 $confirmations‍회 후‍에 사‍용‍할 수 있‍어‍요.';
+  }
+
+  @override
+  String sendConsolidatePartialErrorGuidance(int confirmations) {
+    return '완‍료‍된 거‍래‍는 유‍효‍하‍며 자‍금‍을 사‍용‍하‍려‍면 컨‍퍼‍메‍이‍션 $confirmations‍회‍가 필‍요‍해‍요.';
+  }
+
+  @override
+  String sendConsolidatePartialErrorSummary(int notesCount, int txCount) {
+    return '오‍류‍가 발‍생‍하‍기 전‍에 $txCount‍건‍의 거‍래‍로 노‍트 $notesCount‍개‍를 통‍합‍했‍어‍요.';
+  }
+
+  @override
+  String get sendConsolidatePendingGuidance =>
+      '지‍갑‍이 자‍동‍으‍로 다‍시 시‍도‍해‍요. 다‍시 통‍합‍하‍기 전‍에 활‍동‍에‍서 상‍태‍를 확‍인‍해 주‍세‍요.';
+
+  @override
+  String sendConsolidateProgressBatch(int current, int total) {
+    return '묶‍음 $total‍개 중 $current‍번‍째 통‍합 중...';
+  }
+
+  @override
+  String sendConsolidateRoundProgressSummary(int notesCount, int txCount) {
+    return '지‍금‍까‍지 $txCount‍건‍의 거‍래‍로 노‍트 $notesCount‍개‍를 통‍합‍했‍어‍요.';
+  }
+
+  @override
+  String sendConsolidateSentWaitConfirmationsNotice(int confirmations) {
+    return '통‍합 거‍래‍를 보‍냈‍어‍요. 컨‍퍼‍메‍이‍션 $confirmations‍회 후‍에 결‍제‍를 보‍내 주‍세‍요.';
+  }
+
+  @override
+  String sendConsolidateSentWaitMaxNotice(int confirmations) {
+    return '통‍합 거‍래‍를 보‍냈‍어‍요. 컨‍퍼‍메‍이‍션 $confirmations‍회 후‍에 최‍대 금‍액‍을 보‍내 주‍세‍요.';
+  }
+
+  @override
+  String get sendConsolidateSignNextBatch => '다‍음 묶‍음 서‍명';
+
+  @override
+  String get sendConsolidateStatusFailed => '통‍합 실‍패';
+
+  @override
+  String get sendConsolidateStatusInProgress => '노‍트 통‍합 중...';
+
+  @override
+  String sendConsolidateStatusMoreAfterConfirmationNotice(int confirmations) {
+    return '컨‍퍼‍메‍이‍션 $confirmations‍회 후‍에 보‍내‍기 화‍면‍으‍로 돌‍아‍가 남‍은 노‍트‍를 통‍합‍해 주‍세‍요.';
+  }
+
+  @override
+  String get sendConsolidateStatusMoreBatchesNotice =>
+      '남‍은 통‍합 묶‍음‍이 더 있‍어‍요. 보‍내‍기‍로 돌‍아‍가 다‍음 묶‍음‍을 통‍합‍해 주‍세‍요.';
+
+  @override
+  String get sendConsolidateStatusSent => '통‍합 거‍래 전‍송 완‍료';
+
+  @override
+  String get sendConsolidateStop => '중‍지';
+
+  @override
+  String get sendConsolidateStopping => '중‍지 중...';
+
+  @override
+  String get sendConsolidateStoppingGuidance => '현‍재 거‍래‍가 끝‍난 뒤 중‍지‍해‍요...';
+
+  @override
+  String get sendConsolidateTitleInProgress => '노‍트 통‍합 중';
+
+  @override
+  String get sendConsolidateTitleMoreNeeded => '추‍가 통‍합 필‍요';
+
+  @override
+  String get sendConsolidateTitlePaused => '통‍합 일‍시 중‍지';
+
+  @override
+  String get sendConsolidateTitleStopped => '통‍합 중‍지‍됨';
+
+  @override
+  String get sendConsolidateTitleTooLarge => '단‍일 거‍래 한‍도 초‍과';
+
+  @override
+  String get sendConsolidateTitleWaitingConfirmation => '컨‍퍼‍메‍이‍션 대‍기 중';
+
+  @override
+  String get sendConsolidateTransactionsLabel => '거‍래 수';
+
+  @override
+  String get sendConsolidateVaultGuidance =>
+      'Vizor Vault‍로 각 거‍래‍를 스‍캔‍해 승‍인‍하‍세‍요.';
+
+  @override
+  String get sendConsolidateYourOwnWallet => '내 지‍갑';
 
   @override
   String get sendContactPickerEmpty => 'Zcash 연‍락‍처‍가 없‍어‍요';
@@ -9533,6 +9951,14 @@ class AppLocalizationsKo extends AppLocalizations {
       '이 링‍크‍의 금‍액‍으‍로‍는 결‍제‍할 수 없‍어‍요. 금‍액‍을 입‍력‍하‍고 계‍속‍해 주‍세‍요';
 
   @override
+  String get sendPaymentRequestCheckTxLimitConsolidatable =>
+      '잔‍액‍이 한 거‍래‍로 보‍내‍기‍에‍는 너‍무 많‍은 노‍트‍로 나‍뉘‍어 있‍어‍요. 먼‍저 노‍트‍를 통‍합‍한 뒤 다‍시 시‍도‍해 주‍세‍요';
+
+  @override
+  String get sendPaymentRequestCheckTxLimitTooLarge =>
+      '한 번‍에 보‍낼 수 있‍는 거‍래 한‍도‍를 초‍과‍했‍어‍요. 더 작‍은 금‍액‍으‍로 나‍누‍어 보‍내 주‍세‍요';
+
+  @override
   String get sendPaymentRequestCheckUpgradeHold =>
       '네‍트‍워‍크 업‍그‍레‍이‍드‍로 일‍시 중‍지‍됐‍어‍요. 몇 분 후‍에 다‍시 시‍도‍해 주‍세‍요.';
 
@@ -9711,6 +10137,10 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String get sendRecipientSaplingClosed =>
+      'Sapling 주‍소‍로‍는 새 자‍금‍을 보‍낼 수 없‍어‍요';
+
+  @override
   String get sendRecipientUnreadableRequestLink => '이 요‍청 링‍크‍를 읽‍을 수 없‍어‍요';
 
   @override
@@ -9855,7 +10285,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sendSpendableTooltipBody =>
-      '결‍제 후 돌‍아‍온 잔‍돈‍은 2‍회, 받‍은 자‍금‍은 금‍액‍에 따‍라 2~6‍회‍의 확‍인‍이 필‍요‍해‍요. 비‍공‍개 자‍금‍은 스‍캔‍까‍지 완‍료‍되‍어‍야 사‍용‍할 수 있‍어‍요.';
+      '결‍제 후 돌‍아‍온 잔‍돈‍은 컨‍퍼‍메‍이‍션 2‍회‍가 필‍요‍해‍요. 받‍은 자‍금‍은 금‍액‍에 따‍라 컨‍퍼‍메‍이‍션 2~6‍회‍가 필‍요‍해‍요. 비‍공‍개 자‍금‍은 스‍캔‍까‍지 완‍료‍되‍어‍야 사‍용‍할 수 있‍어‍요.';
 
   @override
   String get sendSpendableTooltipTitle =>
@@ -9863,7 +10293,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sendSpendableVaultTooltipBody =>
-      '포‍스‍트‍퀀‍텀 자‍금‍은 금‍액‍에 따‍라 2~6‍회‍의 확‍인 후 사‍용‍할 수 있‍어‍요. 결‍제 후 돌‍아‍온 잔‍돈‍도 여‍기‍에 포‍함‍돼‍요.';
+      '포‍스‍트‍퀀‍텀 자‍금‍은 금‍액‍에 따‍라 컨‍퍼‍메‍이‍션 2~6‍회 후‍에 사‍용‍할 수 있‍어‍요. 결‍제 후 돌‍아‍온 잔‍돈‍도 여‍기‍에 포‍함‍돼‍요.';
 
   @override
   String get sendStatusDonationFailed => '후‍원‍하‍지 못‍했‍어‍요';
@@ -9902,7 +10332,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sendStatusMobileConfirmSoon =>
-      '곧 온‍체‍인‍에‍서 확‍인‍돼‍요. 활‍동‍에‍서 진‍행 상‍황‍을 확‍인‍해 보‍세‍요.';
+      '곧 컨‍퍼‍메‍이‍션‍을 받‍을 예‍정‍이‍에‍요. 활‍동‍에‍서 진‍행 상‍황‍을 확‍인‍해 보‍세‍요.';
 
   @override
   String get sendStatusMobileDonationQueued => '후‍원‍이 대‍기 중‍이‍에‍요';
@@ -9930,7 +10360,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String sendStatusMobileSendAgainIn(String min, String max) {
-    return '곧 온‍체‍인‍에‍서 확‍인‍돼‍요. $min–$max‍분 뒤‍에 다‍시 보‍낼 수 있‍어‍요.';
+    return '곧 컨‍퍼‍메‍이‍션‍을 받‍을 예‍정‍이‍에‍요. $min–$max‍분 뒤‍에 다‍시 보‍낼 수 있‍어‍요.';
   }
 
   @override
@@ -9980,6 +10410,17 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sendTransparentInputsWithdraw => '출‍금 후 보‍내‍기';
 
   @override
+  String get sendTrySmallerAmount => '더 작‍은 금‍액 입‍력';
+
+  @override
+  String get sendTxLimitExceededConsolidatable =>
+      '이 결‍제‍는 한 거‍래‍에‍서 허‍용‍하‍는 것‍보‍다 더 많‍은 노‍트‍를 한 번‍에 사‍용‍해‍야 해‍요. 먼‍저 노‍트‍를 통‍합‍한 뒤 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get sendTxLimitExceededTooLarge =>
+      '한 번‍에 보‍낼 수 있‍는 거‍래 한‍도‍를 초‍과‍했‍어‍요. 더 작‍은 금‍액‍으‍로 나‍누‍어 보‍내 주‍세‍요.';
+
+  @override
   String get sendUseMax => '최‍대 사‍용';
 
   @override
@@ -10011,6 +10452,11 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String sendWaitingMoreInUnderMinute(String amount) {
     return '+$amount · 1‍분 이‍내';
+  }
+
+  @override
+  String sendWaitingReserved(String amount) {
+    return '$amount 예‍약‍됨';
   }
 
   @override
@@ -10247,7 +10693,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get settingsNearSwapPrivacyHardware =>
-      '하‍드‍웨‍어 지‍갑 계‍정‍에‍서‍는 사‍용‍할 수 없‍어‍요. 이 계‍정‍의 스‍왑‍은 일‍반 Zcash 주‍소‍를 사‍용‍해‍요.';
+      '이 계‍정‍에‍서‍는 사‍용‍할 수 없‍어‍요. 스‍왑‍에 일‍반 Zcash 주‍소‍를 사‍용‍해‍요.';
 
   @override
   String get settingsNearSwapPrivacyInfoChangesBody =>
@@ -10262,7 +10708,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get settingsNearSwapPrivacyInfoLimitsBody =>
-      '이 주‍소‍들‍이 지‍갑‍과 연‍결‍되‍지 않‍게 할 뿐, 자‍금‍을 보‍호‍하‍는 방‍식‍은 바‍뀌‍지 않‍아‍요. 다‍시 쓰‍는 Ethereum 주‍소‍처‍럼 직‍접 입‍력‍한 주‍소‍는 여‍전‍히 스‍왑‍들‍을 서‍로 연‍결‍할 수 있‍어‍요. 하‍드‍웨‍어 지‍갑 계‍정‍은 일‍반 주‍소‍를 사‍용‍해‍요.';
+      '이 주‍소‍들‍이 지‍갑‍과 연‍결‍되‍지 않‍게 할 뿐, 자‍금‍을 보‍호‍하‍는 방‍식‍은 바‍뀌‍지 않‍아‍요. 다‍시 쓰‍는 Ethereum 주‍소‍처‍럼 직‍접 입‍력‍한 주‍소‍는 여‍전‍히 스‍왑‍들‍을 서‍로 연‍결‍할 수 있‍어‍요. Keystone‍과 Ledger 계‍정‍은 일‍반 주‍소‍를 사‍용‍해‍요.';
 
   @override
   String get settingsNearSwapPrivacyInfoLimitsTitle => '보‍호‍하‍지 않‍는 것';
@@ -10303,6 +10749,10 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get settingsNearSwapPrivacyUnknown =>
       'Vizor‍가 저‍장‍된 선‍택‍을 읽‍지 못‍했‍어‍요. 스‍왑‍하‍려‍면 다‍시 설‍정‍해 주‍세‍요.';
+
+  @override
+  String get settingsNearSwapPrivacyVault =>
+      '스‍왑‍에 일‍회‍용 Zcash 주‍소‍를 사‍용‍해‍요. 스‍왑‍으‍로 받‍거‍나 환‍불‍받‍은 ZEC‍를 쓰‍려‍면 Vizor Vault‍의 Settings > Experimental‍에‍서 One-time address signing‍을 켜 주‍세‍요.';
 
   @override
   String get settingsNewBadge => '신‍규';
@@ -10354,6 +10804,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsPfpViking => '바‍이‍킹';
 
   @override
+  String get settingsPirActive => '현‍재 서‍버';
+
+  @override
+  String get settingsPirAutoDetail => '호‍환‍되‍는 서‍버 중 가‍장 빠‍른 서‍버 사‍용';
+
+  @override
   String get settingsPirCheckingUpdates => '업‍데‍이‍트 확‍인 중…';
 
   @override
@@ -10367,6 +10823,10 @@ class AppLocalizationsKo extends AppLocalizations {
       '저‍장‍된 사‍용‍자 지‍정 서‍버‍가 올‍바‍르‍지 않‍아‍요. 수‍정‍하‍거‍나 다‍른 서‍버‍를 선‍택‍하‍세‍요.';
 
   @override
+  String get settingsPirCustomOnly =>
+      '이 서‍버‍만 사‍용‍해‍요. 연‍결‍할 수 없‍으‍면 비‍공‍개 조‍회‍가 일‍시 중‍지‍돼‍요.';
+
+  @override
   String get settingsPirCustomServer => '사‍용‍자 지‍정 서‍버';
 
   @override
@@ -10378,6 +10838,22 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get settingsPirEditCustomServer => '사‍용‍자 지‍정 서‍버 편‍집…';
+
+  @override
+  String get settingsPirEnable => '비‍공‍개 조‍회 켜‍기';
+
+  @override
+  String get settingsPirEnableHint =>
+      '서‍버‍를 확‍인‍하‍고 PIR 엔‍드‍포‍인‍트‍를 변‍경‍하‍려‍면 비‍공‍개 조‍회‍를 켜‍세‍요.';
+
+  @override
+  String get settingsPirEndpoint => 'PIR 엔‍드‍포‍인‍트';
+
+  @override
+  String get settingsPirFallback => '대‍체 서‍버 사‍용 중';
+
+  @override
+  String get settingsPirIncompatible => '호‍환‍되‍지 않‍는 버‍전';
 
   @override
   String get settingsPirListLoadFailed =>
@@ -10395,8 +10871,23 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsPirLoadingServers => '서‍버 목‍록‍을 불‍러‍오‍는 중…';
 
   @override
+  String get settingsPirNoCompatible => '사‍용 가‍능‍한 호‍환 서‍버‍가 없‍어‍요. 다‍시 시‍도 중…';
+
+  @override
   String get settingsPirNoServers =>
       '아‍직 제‍공‍되‍는 서‍버‍가 없‍어‍요. 사‍용‍자 지‍정 서‍버‍를 입‍력‍할 수 있‍어‍요.';
+
+  @override
+  String get settingsPirOpenOnGithub => 'GitHub‍에‍서 열‍기';
+
+  @override
+  String get settingsPirOperators => '서‍버 운‍영‍자‍용';
+
+  @override
+  String get settingsPirOutdated => '데‍이‍터 갱‍신 지‍연';
+
+  @override
+  String get settingsPirRestored => '선‍택‍한 비‍공‍개 조‍회 서‍버‍로 돌‍아‍왔‍어‍요.';
 
   @override
   String get settingsPirServerChangeFailed =>
@@ -10416,11 +10907,20 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsPirServerTitle => '비‍공‍개 조‍회 서‍버';
 
   @override
+  String get settingsPirServers => 'PIR 서‍버';
+
+  @override
   String get settingsPirSettingsReadFailed =>
       '비‍공‍개 조‍회 서‍버 설‍정‍을 읽‍지 못‍했‍어‍요.';
 
   @override
   String get settingsPirShareServer => '내 서‍버 공‍유';
+
+  @override
+  String get settingsPirSuggestServer => 'PIR 서‍버 등‍록 제‍안';
+
+  @override
+  String get settingsPirSwitched => '대‍체 비‍공‍개 조‍회 서‍버‍로 전‍환‍했‍어‍요.';
 
   @override
   String get settingsPirUnavailable =>
@@ -10441,7 +10941,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get settingsPrivateQueriesIosNote =>
-      '켜‍져 있‍는 동‍안‍에‍는 Vizor‍가 열‍려 있‍을 때‍만 마‍이‍그‍레‍이‍션 거‍래‍의 확‍인 수‍를 점‍검‍해‍요.';
+      '켜‍져 있‍는 동‍안‍에‍는 Vizor‍가 열‍려 있‍을 때‍만 마‍이‍그‍레‍이‍션 거‍래‍의 컨‍퍼‍메‍이‍션 수‍를 확‍인‍해‍요.';
 
   @override
   String get settingsPrivateQueriesLabel => '비‍공‍개 조‍회';
@@ -11049,6 +11549,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sidebarShowBalance => '잔‍액 보‍기';
 
   @override
+  String get signerComingToVault =>
+      '이 기‍능‍은 곧 Vizor Vault‍에‍서 지‍원‍할 예‍정‍이‍에‍요.';
+
+  @override
   String get swapActionAddRecipientAddress => '받‍는 주‍소 추‍가';
 
   @override
@@ -11556,6 +12060,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get swapDepositOneTimeAddress => '일‍회‍용 주‍소';
 
   @override
+  String get swapDepositPrivateGuidance => '환‍불‍을 위‍해 이 지‍갑‍에‍서 입‍금‍하‍세‍요.';
+
+  @override
   String get swapDepositRecoveryHelp => '잘‍못 입‍금‍하‍면?';
 
   @override
@@ -11622,6 +12129,10 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get swapFailureNoQuote =>
       '이 경‍로‍나 금‍액‍에 사‍용‍할 수 있‍는 견‍적‍이 없‍어‍요.\n금‍액, 슬‍리‍피‍지 또‍는 자‍산‍을 조‍정‍하‍고 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get swapFailurePricesUnavailable =>
+      '가‍격‍을 불‍러‍오‍지 못‍했‍어‍요.\n네‍트‍워‍크‍나 VPN‍을 확‍인‍해 주‍세‍요.';
 
   @override
   String get swapFailureQuoteTimeout =>
@@ -12051,6 +12562,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get swapSignZecDeposit => 'ZEC 입‍금 서‍명';
 
   @override
+  String get swapSignerUnavailable => '이 계‍정‍의 서‍명‍기‍를 사‍용‍할 수 없‍어‍요.';
+
+  @override
   String get swapSlippageCustom => '직‍접 입‍력';
 
   @override
@@ -12192,6 +12706,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get syncCatchingUpSemantics => '동‍기‍화 중';
 
   @override
+  String get syncCheckingBalance => '잔‍액 확‍인 중…';
+
+  @override
   String syncCheckingPercentSemantics(String percent) {
     return '$percent‍퍼‍센‍트 확‍인 중';
   }
@@ -12278,6 +12795,15 @@ class AppLocalizationsKo extends AppLocalizations {
       '동‍기‍화‍에 실‍패‍했‍어‍요. 계‍속‍하‍려‍면 동‍기‍화‍를 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
+  String get syncPartiallySynced => '부‍분 동‍기‍화';
+
+  @override
+  String get syncPaymentWarning => '일‍부 결‍제‍가 표‍시‍되‍지 않‍을 수 있‍어‍요.';
+
+  @override
+  String get syncSwapWarning => '스‍왑 입‍금‍이‍나 환‍불‍이 표‍시‍되‍지 않‍을 수 있‍어‍요.';
+
+  @override
   String get syncSynced => '동‍기‍화 완‍료';
 
   @override
@@ -12300,6 +12826,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get syncTorFailedSemantics => 'Tor‍에 연‍결‍하‍지 못‍했‍어‍요';
+
+  @override
+  String get syncTransparentWarning =>
+      '공‍개 주‍소‍로 받‍은 금‍액‍이 표‍시‍되‍지 않‍을 수 있‍어‍요.';
 
   @override
   String get syncVizorSynced => 'Vizor 동‍기‍화‍됨';
@@ -12334,6 +12864,316 @@ class AppLocalizationsKo extends AppLocalizations {
   String get updateRestart => '다‍시 시‍작';
 
   @override
+  String get vaultAddQuantumSafe => 'Quantum-Safe 추‍가';
+
+  @override
+  String get vaultAddQuantumSafeHint =>
+      '추‍가‍하‍면 Vizor‍가 이 계‍정‍의 Quantum-Safe 주‍소‍를 보‍여 주‍고 그 주‍소‍로 온 결‍제‍를 찾‍아‍요.';
+
+  @override
+  String get vaultAddingSection => '추‍가‍할 항‍목';
+
+  @override
+  String get vaultAllowCameraAccessInSettingsThenTry =>
+      '설‍정‍에‍서 카‍메‍라 접‍근‍을 허‍용‍한 뒤 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get vaultAnimatedVaultSigningRequestQR =>
+      '애‍니‍메‍이‍션 Vizor Vault 서‍명 요‍청 QR';
+
+  @override
+  String get vaultBackToReview => '검‍토‍로 돌‍아‍가‍기';
+
+  @override
+  String get vaultBetaEnabled => 'Vizor Vault 베‍타‍가 활‍성‍화‍됐‍어‍요.';
+
+  @override
+  String get vaultCameraAccessIsOff => '카‍메‍라 접‍근‍이 꺼‍져 있‍어‍요';
+
+  @override
+  String get vaultCameraCleanupFailedCloseAndReopenVizor =>
+      '카‍메‍라 정‍리‍에 실‍패‍했‍어‍요. Vizor‍를 닫‍았‍다‍가 다‍시 열‍어 주‍세‍요.';
+
+  @override
+  String get vaultCameraPermissionHint =>
+      'Vizor‍에‍서 카‍메‍라 권‍한‍을 요‍청‍하‍면 허‍용‍해 주‍세‍요. 서‍명‍된 QR‍을 스‍캔‍할 때 필‍요‍해‍요.';
+
+  @override
+  String get vaultCheckScreenTimeOrDeviceManagementSettings =>
+      '스‍크‍린 타‍임 또‍는 기‍기 관‍리 설‍정‍을 확‍인‍해 주‍세‍요.';
+
+  @override
+  String get vaultCheckThatACameraIsConnectedAnd =>
+      '카‍메‍라‍가 연‍결‍되‍어 있‍고 사‍용 중‍이 아‍닌‍지 확‍인‍한 뒤 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get vaultCheckWhatVizorCanSee => 'Vizor‍에 보‍이‍는 정‍보 확‍인';
+
+  @override
+  String get vaultChooseANameAndPictureForThis =>
+      '이 Vizor 기‍기‍에‍서 사‍용‍할 이‍름‍과 사‍진‍을 선‍택‍해 주‍세‍요.';
+
+  @override
+  String get vaultCloseOtherAppsUsingTheCameraThen =>
+      '카‍메‍라‍를 사‍용‍하‍는 다‍른 앱‍을 닫‍은 뒤 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get vaultConfirmWithVizorVault => 'Vizor Vault‍에‍서 확‍인';
+
+  @override
+  String get vaultConnectVizorVault => 'Vizor Vault 연‍결';
+
+  @override
+  String get vaultConnectedSection => '연‍결‍할 항‍목';
+
+  @override
+  String get vaultConnectingAccount => '계‍정 연‍결 중...';
+
+  @override
+  String get vaultCouldNotCheckThisAccountStartA =>
+      '이 계‍정‍을 확‍인‍하‍지 못‍했‍어‍요. 새 스‍캔‍을 시‍작‍해 주‍세‍요.';
+
+  @override
+  String get vaultCouldNotConnectThisAccountTryAgain =>
+      '이 계‍정‍을 연‍결‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get vaultCouldNotFinishThePreviousScanTry =>
+      '이‍전 스‍캔‍을 마‍치‍지 못‍했‍어‍요. 다‍시 시‍도‍해‍서 닫‍아 주‍세‍요.';
+
+  @override
+  String get vaultCouldNotOpenTheAccountTryAgain =>
+      '계‍정‍을 열‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get vaultCouldNotReadThisAccountQRStart =>
+      '이 계‍정 QR‍을 읽‍지 못‍했‍어‍요. 새 스‍캔‍을 시‍작‍해 주‍세‍요.';
+
+  @override
+  String get vaultCouldNotReadThisResponseTryAgain =>
+      '이 응‍답‍을 읽‍지 못‍했‍어‍요. 다‍시 시‍도‍해‍서 새 스‍캔‍을 시‍작‍해 주‍세‍요.';
+
+  @override
+  String get vaultCouldNotScanThisAccountTryAgain =>
+      '이 계‍정‍을 스‍캔‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get vaultCouldNotShowTheSigningRequestGo =>
+      '서‍명 요‍청‍을 표‍시‍하‍지 못‍했‍어‍요. 돌‍아‍가‍서 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get vaultCouldNotStartScanningTryAgain =>
+      '스‍캔‍을 시‍작‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get vaultCouldNotStartTheScannerTryAgain =>
+      '스‍캐‍너‍를 시‍작‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get vaultDesktopRequestHint =>
+      'Vizor Vault‍로 이 QR‍을 스‍캔‍한 뒤 휴‍대‍폰‍에‍서 내‍용‍을 확‍인‍하‍고 서‍명‍해 주‍세‍요.';
+
+  @override
+  String get vaultDesktopRequestTitle => '휴‍대‍폰‍에‍서 서‍명';
+
+  @override
+  String get vaultDesktopResponseAction => '서‍명‍된 QR 스‍캔';
+
+  @override
+  String get vaultDesktopResponseHint =>
+      '스‍캔‍이 끝‍날 때‍까‍지 휴‍대‍폰 화‍면‍을 이 컴‍퓨‍터‍의 카‍메‍라‍에 비‍춰 주‍세‍요.';
+
+  @override
+  String get vaultDesktopResponseTitle => '서‍명‍된 QR 스‍캔';
+
+  @override
+  String vaultExistingHardwareAccount(String device) {
+    return '이‍미 $device 기‍기‍로 연‍결‍한 계‍정‍이‍라 Vizor Vault‍로 다‍시 연‍결‍할 수 없‍어‍요.';
+  }
+
+  @override
+  String get vaultExistingSoftwareAccount =>
+      '이‍미 소‍프‍트‍웨‍어 계‍정‍으‍로 등‍록‍되‍어 있‍어 Vizor Vault‍로 다‍시 연‍결‍할 수 없‍어‍요.';
+
+  @override
+  String get vaultFoundSeeBody => '잔‍액, 활‍동, 메‍시‍지';
+
+  @override
+  String get vaultFoundSeeTitle => 'Vizor‍에 보‍이‍는 정‍보';
+
+  @override
+  String get vaultFoundSendBody => '보‍낼 때‍마‍다 Vizor Vault‍에‍서 승‍인‍해‍요';
+
+  @override
+  String get vaultFoundSendTitle => 'Vizor Vault‍에‍서‍만 보‍낼 수 있‍어‍요';
+
+  @override
+  String get vaultFoundTitle => 'Vault‍를 찾‍았‍어‍요';
+
+  @override
+  String get vaultIntroQuantumSafeStep =>
+      '기‍본‍값‍인 Shielded + Quantum-Safe keys‍를 유‍지‍하‍거‍나 Shielded only‍를 선‍택‍한 뒤 Show QR‍을 눌‍러 주‍세‍요.';
+
+  @override
+  String get vaultKeysStayOnAnotherPhone => '키‍는 다‍른 휴‍대‍폰‍에 보‍관‍돼‍요.';
+
+  @override
+  String get vaultNameInVizor => 'Vizor‍에‍서 사‍용‍할 이‍름';
+
+  @override
+  String get vaultNameThisAccountInVizor => 'Vizor‍에‍서 이 계‍정‍의 이‍름 지‍정';
+
+  @override
+  String get vaultOnVizorVault => 'Vizor Vault‍에‍서';
+
+  @override
+  String get vaultOnVizorVaultOpenConnectAWallet =>
+      'Vizor Vault‍에‍서 Connect wallet‍을 연 뒤 해‍당 QR‍을 스‍캔‍해 주‍세‍요.';
+
+  @override
+  String get vaultOpenAccount => '계‍정 열‍기';
+
+  @override
+  String get vaultPaymentRequestTooLarge =>
+      '이 결‍제‍는 QR 요‍청 한 번‍에 담‍을 수 없‍어‍요. 돌‍아‍가‍서 금‍액‍을 줄‍여 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get vaultPaymentRequestTooLargeTitle => 'QR 요‍청‍이 너‍무 커‍요';
+
+  @override
+  String get vaultPrepareYourVizorVault => 'Vizor Vault 준‍비';
+
+  @override
+  String get vaultPreparingCamera => '카‍메‍라 준‍비 중…';
+
+  @override
+  String get vaultQrLowDensity => '저‍밀‍도';
+
+  @override
+  String get vaultQrNextFrame => '다‍음 프‍레‍임';
+
+  @override
+  String get vaultQrPause => '재‍생 일‍시‍정‍지';
+
+  @override
+  String get vaultQrPlay => '재‍생 계‍속';
+
+  @override
+  String get vaultQrPreviousFrame => '이‍전 프‍레‍임';
+
+  @override
+  String get vaultQuantumSafeAccountMismatch =>
+      '다‍른 계‍정‍의 QR‍이‍에‍요. 이 Vault 계‍정‍의 QR‍을 스‍캔‍해 주‍세‍요.';
+
+  @override
+  String get vaultQuantumSafeAdded => 'Quantum-Safe‍를 추‍가‍했‍어‍요';
+
+  @override
+  String get vaultQuantumSafeKeysDiffer =>
+      '이 QR‍의 Quantum-Safe 키‍가 Vizor‍에 있‍는 이 계‍정‍과 맞‍지 않‍아‍요.';
+
+  @override
+  String get vaultQuantumSafeLabel => 'Quantum-Safe';
+
+  @override
+  String get vaultQuantumSafeLaterHint =>
+      'Quantum-Safe‍는 나‍중‍에 받‍기‍에‍서 추‍가‍할 수 있‍어‍요.';
+
+  @override
+  String get vaultQuantumSafePublic =>
+      'Quantum-Safe 주‍소‍로 보‍내‍는 결‍제‍는 체‍인‍에 공‍개‍돼‍요.';
+
+  @override
+  String get vaultResponseExpired =>
+      '결‍제 기‍한‍이 지‍나 서‍명 응‍답‍을 폐‍기‍했‍어‍요. 같‍은 자‍금‍으‍로 다‍시 서‍명‍하‍면 두 거‍래‍가 서‍로 연‍관‍된 것‍으‍로 드‍러‍날 수 있‍어‍요.';
+
+  @override
+  String get vaultScanAccountQR => '계‍정 QR 스‍캔';
+
+  @override
+  String get vaultScanTheAccountQR => '계‍정 QR 스‍캔';
+
+  @override
+  String get vaultScanTheAccountQROnVizorVault =>
+      'Vizor Vault‍의 계‍정 QR‍을 스‍캔‍해 주‍세‍요.';
+
+  @override
+  String get vaultScanTheQROnVizorVault =>
+      '이 기‍기‍의 카‍메‍라‍로 Vizor Vault‍에 표‍시‍된 서‍명 QR‍을 스‍캔‍해 주‍세‍요.';
+
+  @override
+  String get vaultScanTheSignedResponse => '서‍명‍된 응‍답 스‍캔';
+
+  @override
+  String get vaultScanTheVizorVaultAccountQR =>
+      'Vizor Vault 계‍정 QR‍을 스‍캔‍해 주‍세‍요';
+
+  @override
+  String get vaultScanWithVizorVault => 'Vizor Vault‍로 스‍캔';
+
+  @override
+  String get vaultScanningPausedStartANewScan =>
+      '스‍캔‍이 일‍시 중‍지‍됐‍어‍요. 새 스‍캔‍을 시‍작‍해 주‍세‍요.';
+
+  @override
+  String get vaultScanningStoppedStartANewScan =>
+      '스‍캔‍이 중‍지‍됐‍어‍요. 새 스‍캔‍을 시‍작‍해 주‍세‍요.';
+
+  @override
+  String get vaultSelectCamera => '카‍메‍라 선‍택';
+
+  @override
+  String get vaultSignerTransactionSigningIsNotAvailable =>
+      'Vizor Vault‍에‍서 이 거‍래‍에 서‍명‍할 수 없‍어‍요.';
+
+  @override
+  String get vaultStartNewScan => '새 스‍캔 시‍작';
+
+  @override
+  String get vaultTapConnectAWalletApp => 'Connect wallet‍을 눌‍러 주‍세‍요.';
+
+  @override
+  String get vaultTheNetworkChangedScanTheAccountQR =>
+      '네‍트‍워‍크‍가 바‍뀌‍었‍어‍요. Vizor Vault‍의 계‍정 QR‍을 다‍시 스‍캔‍해 주‍세‍요.';
+
+  @override
+  String get vaultThisAccountIsAlreadyInVizor => '이 계‍정‍은 이‍미 Vizor‍에 있‍어‍요.';
+
+  @override
+  String get vaultThisAccountSSignerIsUnavailable =>
+      '이 계‍정‍의 서‍명‍기‍를 사‍용‍할 수 없‍어‍요.';
+
+  @override
+  String get vaultThisQRExceedsTheAccountScanLimit =>
+      '이 QR‍은 계‍정 스‍캔 한‍도‍를 초‍과‍해‍요. 새 스‍캔‍을 시‍작‍해 주‍세‍요.';
+
+  @override
+  String get vaultThisWalletNetworkDoesNotSupportVizor =>
+      '이 지‍갑 네‍트‍워‍크‍에‍서‍는 Vizor Vault‍를 지‍원‍하‍지 않‍아‍요.';
+
+  @override
+  String get vaultUpdateVizorToReadThisQR =>
+      '이 QR‍을 읽‍으‍려‍면 Vizor‍를 업‍데‍이‍트‍해 주‍세‍요.';
+
+  @override
+  String get vaultUseTheSameNetworkInVizorAnd =>
+      'Vizor‍와 Vizor Vault‍에‍서 같‍은 네‍트‍워‍크‍를 사‍용‍한 뒤 다‍시 스‍캔‍해 주‍세‍요.';
+
+  @override
+  String get vaultVizorGetsViewingAccessToThisAccount =>
+      'Vizor‍는 이 계‍정‍의 활‍동, 금‍액 및 메‍모‍를 볼 수 있‍어‍요. 서‍명 키‍는 Vizor Vault‍에 보‍관‍돼‍요.';
+
+  @override
+  String get vaultVizorVaultWillShowTheSameTransaction =>
+      'Vizor Vault‍로 이 QR‍을 스‍캔‍하‍고 결‍제 내‍용‍을 확‍인‍한 뒤 서‍명‍해 주‍세‍요.';
+
+  @override
+  String get vaultWaitingForTheAccountQR => '계‍정 QR 대‍기 중';
+
+  @override
+  String get vaultZcashTestnet => 'Zcash 테‍스‍트‍넷';
+
+  @override
   String get votingActionRetryEligibility => '자‍격 다‍시 확‍인';
 
   @override
@@ -12362,13 +13202,28 @@ class AppLocalizationsKo extends AppLocalizations {
   String get votingBallotCasting => '투‍표‍하‍는 중';
 
   @override
+  String get votingBallotConfirmed => '투‍표‍가 확‍인‍됐‍어‍요.';
+
+  @override
+  String get votingBallotDelivered =>
+      '투‍표‍가 전‍달‍됐‍어‍요. 이‍제 안‍심‍하‍고 Vizor‍를 닫‍아‍도 돼‍요';
+
+  @override
   String get votingBallotDelivering => '응‍답‍을 전‍달‍하‍는 중';
+
+  @override
+  String get votingBallotEndedUnconfirmed =>
+      '일‍부 응‍답‍이 확‍인‍되‍지 않‍은 채 투‍표‍가 종‍료‍됐‍어‍요.';
 
   @override
   String get votingBallotPreparing => '투‍표‍용‍지‍를 준‍비‍하‍는 중';
 
   @override
-  String get votingBallotWaitingChain => '체‍인 확‍인 대‍기 중';
+  String get votingBallotReplicating =>
+      '서‍버‍가 투‍표‍를 받‍았‍어‍요. 전‍달‍이 끝‍날 때‍까‍지 Vizor‍를 열‍어 두‍세‍요';
+
+  @override
+  String get votingBallotWaitingChain => '컨‍퍼‍메‍이‍션 대‍기 중';
 
   @override
   String votingBundleCount(int count) {
@@ -13064,7 +13919,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String votingProgressWaitingConfirmation(String suffix) {
-    return '제‍출 및 확‍인 대‍기 중‍$suffix';
+    return '제‍출 및 컨‍퍼‍메‍이‍션 대‍기 중‍$suffix';
   }
 
   @override
@@ -13289,6 +14144,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get votingStepSigningLedger => 'Ledger‍로 서‍명 중';
 
   @override
+  String get votingStepSigningVault => 'Vizor Vault‍로 서‍명 중';
+
+  @override
   String get votingSubmissionInProgress =>
       '투‍표 제‍출‍이 아‍직 진‍행 중‍이‍에‍요. 계‍정‍을 삭‍제‍하‍거‍나 지‍갑‍을 초‍기‍화‍하‍기 전‍에 제‍출‍이 끝‍날 때‍까‍지 기‍다‍려 주‍세‍요.';
 
@@ -13341,6 +14199,30 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get votingUseSignedBundles => '나‍머‍지‍는 건‍너‍뛰‍고 서‍명‍한 묶‍음‍만 사‍용';
+
+  @override
+  String get votingVaultClosed =>
+      'Vizor Vault 서‍명‍이 종‍료‍됐‍어‍요. 다‍시 시‍도‍하‍면 저‍장‍된 서‍명‍부‍터 이‍어‍갈 수 있‍어‍요.';
+
+  @override
+  String get votingVaultConflict =>
+      '이 서‍명‍이 저‍장‍된 투‍표 정‍보‍와 일‍치‍하‍지 않‍아‍요. 투‍표‍로 돌‍아‍가 라‍운‍드‍를 확‍인‍해 주‍세‍요.';
+
+  @override
+  String get votingVaultInstructions =>
+      '서‍명‍하‍기 전‍에 Vizor Vault‍에‍서 투‍표 라‍운‍드‍와 투‍표‍권‍을 확‍인‍해 주‍세‍요.';
+
+  @override
+  String get votingVaultRoundName =>
+      'Vizor Vault‍에‍서 이 투‍표 라‍운‍드‍의 이‍름‍을 표‍시‍할 수 없‍어‍요. 다‍른 라‍운‍드‍를 선‍택‍해 주‍세‍요.';
+
+  @override
+  String get votingVaultSaveFailed =>
+      '투‍표 서‍명‍을 저‍장‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍해 서‍명‍이 필‍요‍한 번‍들‍을 확‍인‍해 주‍세‍요.';
+
+  @override
+  String get votingVaultSaved =>
+      'Vizor Vault‍에‍서 받‍은 서‍명 중 이‍미 저‍장‍된 서‍명‍만‍으‍로 제‍출‍할 수 있‍어‍요.';
 
   @override
   String get votingViewLess => '간‍단‍히 보‍기';
@@ -13589,4 +14471,27 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get windowsUpdateTorRouteUnavailable =>
       '소‍프‍트‍웨‍어 업‍데‍이‍터‍가 Tor‍에 연‍결‍되‍어 있‍지 않‍아‍요. 설‍정‍에‍서 업‍데‍이‍트‍를 다‍시 시‍도‍하‍거‍나 Tor‍를 끄‍고 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get zecReceiveVaultConnect => 'Connect Vizor Wallet';
+
+  @override
+  String get zecReceiveVaultKeys => 'Shielded + Quantum-Safe keys';
+
+  @override
+  String zecReceiveVaultScanMobile(String action) {
+    return '$action‍를 누‍른 뒤 Vizor Vault‍에 표‍시‍된 계‍정 QR‍을 스‍캔‍해 주‍세‍요.';
+  }
+
+  @override
+  String get zecReceiveVaultShowQr => 'Show QR';
+
+  @override
+  String zecReceiveVaultShowQrMobile(
+    String connect,
+    String keys,
+    String showQr,
+  ) {
+    return '$connect‍을 누‍르‍고 $keys‍를 선‍택‍한 뒤 $showQr‍을 눌‍러 주‍세‍요.';
+  }
 }

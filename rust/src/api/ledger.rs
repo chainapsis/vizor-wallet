@@ -251,6 +251,7 @@ pub fn ledger_bonsai_execute_proposal(
             message: r.message,
             notices: vec![],
             broadcast_failure_kind: r.broadcast_failure_kind,
+            frozen_pool: r.frozen_pool,
         })
     })();
     #[cfg(not(feature = "bonsai-hardware"))]

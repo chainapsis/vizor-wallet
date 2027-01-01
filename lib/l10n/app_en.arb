@@ -324,9 +324,46 @@
   "@activityBalanceOrchard": {
     "description": "Value of the From row of a migration receipt."
   },
+  "activityBalanceSapling": "Sapling balance",
+  "@activityBalanceSapling": {
+    "description": "Names the older Sapling pool balance that a migration moved funds out of, on a transaction receipt."
+  },
   "activityBalanceTransparent": "Transparent balance",
   "@activityBalanceTransparent": {
     "description": "Value of the From row of a mobile shielding receipt: the transparent balance the funds came from."
+  },
+  "activityConsolidationCheck": "Check status before retrying",
+  "@activityConsolidationCheck": {
+    "description": "[security] Guidance on the Activity row for an ambiguous submission."
+  },
+  "activityConsolidationCombined": "{count} notes combined",
+  "@activityConsolidationCombined": {
+    "description": "Completed consolidation row. The input count is always at least two.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "activityConsolidationConfirmations": "{current} of {total} confirmations",
+  "@activityConsolidationConfirmations": {
+    "description": "Consolidation row progress until the resulting change is spendable.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "activityConsolidationInputs": "Notes combined",
+  "@activityConsolidationInputs": {
+    "description": "Receipt row for the number of input notes in a confirmed consolidation."
+  },
+  "activityConsolidationUnknown": "Submission unknown",
+  "@activityConsolidationUnknown": {
+    "description": "An ambiguous submission with a matching transaction ID. Do not suggest success or rejection."
   },
   "activityDetailsGaveUp": "Couldn't be looked up privately",
   "@activityDetailsGaveUp": {
@@ -798,6 +835,14 @@
   "@activitySwapTitle": {
     "description": "Title of the mobile swap detail screen when the swap is not loaded."
   },
+  "activityTitleConsolidated": "Notes consolidated",
+  "@activityTitleConsolidated": {
+    "description": "Activity row and receipt title for a confirmed note consolidation."
+  },
+  "activityTitleConsolidatingVerb": "Consolidating notes",
+  "@activityTitleConsolidatingVerb": {
+    "description": "Activity title while a note consolidation is pending. The row adds an ellipsis."
+  },
   "activityTitleMigrated": "Migrated to Ironwood",
   "@activityTitleMigrated": {
     "description": "Title of an activity row or receipt for funds moved from Orchard to Ironwood."
@@ -885,10 +930,6 @@
   "activityTitleTransaction": "Transaction",
   "@activityTitleTransaction": {
     "description": "Title of a receipt or activity row for a transaction of unknown kind."
-  },
-  "activityToastHashCopiedMobile": "Transaction Hash Copied",
-  "@activityToastHashCopiedMobile": {
-    "description": "Toast on the mobile receipt after the transaction hash was copied."
   },
   "activityVaultDepositFailed": "Deposit failed",
   "@activityVaultDepositFailed": {
@@ -1251,9 +1292,9 @@
       }
     }
   },
-  "appLinuxUpdateAvailableTor": "Vizor {version} is available. The release page opens in your browser, outside Vizor’s Tor connection.",
+  "appLinuxUpdateAvailableTor": "Vizor {version} is available. Your browser won’t use Vizor’s Tor connection.",
   "@appLinuxUpdateAvailableTor": {
-    "description": "Snackbar on Linux announcing a new version when Tor is on; warns that the release page opens in the browser outside Tor.",
+    "description": "Linux update snackbar shown when Tor is on. Warns that the external browser does not use Vizor’s Tor connection.",
     "placeholders": {
       "version": {
         "type": "String"
@@ -1262,11 +1303,7 @@
   },
   "appLinuxUpdateOpenInBrowser": "Open in browser",
   "@appLinuxUpdateOpenInBrowser": {
-    "description": "Snackbar action on Linux that opens the release page in the browser (shown when Tor is on)."
-  },
-  "appLinuxUpdateViewRelease": "View release",
-  "@appLinuxUpdateViewRelease": {
-    "description": "Snackbar action on Linux that opens the release page."
+    "description": "Snackbar action on Linux that opens the release page in the user's browser."
   },
   "appOpenFailedTitle": "Unable to open Vizor",
   "@appOpenFailedTitle": {
@@ -1325,6 +1362,23 @@
   "appUpdateLater": "Later",
   "@appUpdateLater": {
     "description": "Button on the in-app update prompt that postpones the update."
+  },
+  "appUpdateNotes": "What’s new",
+  "@appUpdateNotes": {
+    "description": "Short button on the desktop update prompt and in Windows update settings that opens the release notes for the displayed version."
+  },
+  "appUpdateNotesTitle": "Release notes",
+  "@appUpdateNotesTitle": {
+    "description": "Heading of the desktop release notes dialog above the version number."
+  },
+  "appUpdateNotesVersion": "Vizor v{version}",
+  "@appUpdateNotesVersion": {
+    "description": "Product and release version in the release notes dialog.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
   },
   "appUpdateReadyMessage": "Restart when you are ready.",
   "@appUpdateReadyMessage": {
@@ -2579,7 +2633,7 @@
   },
   "commonTransactionHashCopied": "Transaction hash copied",
   "@commonTransactionHashCopied": {
-    "description": "Toast on the desktop receipt after the transaction hash was copied. Shared by: activity, send."
+    "description": "Toast on the desktop and mobile receipts after the transaction hash was copied. Shared by: activity, send."
   },
   "commonTransparentAddress": "Transparent address",
   "@commonTransparentAddress": {
@@ -2830,6 +2884,14 @@
   "@enhancePirUnchanged": {
     "description": "Status line under the Private queries switch when the setting could not be changed at all."
   },
+  "fileTypeCsv": "CSV file",
+  "@fileTypeCsv": {
+    "description": "File type filter in the desktop save dialog for a Gift Card group export. Keep CSV uppercase."
+  },
+  "fileTypePng": "PNG image",
+  "@fileTypePng": {
+    "description": "File type filter in the desktop save dialog for a payment request or Gift Card QR image. Keep PNG uppercase."
+  },
   "homeActivityEmpty": "No activity, yet...",
   "@homeActivityEmpty": {
     "description": "Empty-state title on Home when the wallet has no transactions."
@@ -3033,6 +3095,22 @@
         "example": "1.5 ZEC"
       }
     }
+  },
+  "homeNu9HardwareBody": "Fewer notes could save time during the NU9 key switch.",
+  "@homeNu9HardwareBody": {
+    "description": "Home reminder for hardware accounts. The benefit is an estimate."
+  },
+  "homeNu9Hide": "Hide suggestion",
+  "@homeNu9Hide": {
+    "description": "Secondary action on the optional Home reminder."
+  },
+  "homeNu9Review": "Review plan",
+  "@homeNu9Review": {
+    "description": "Opens the consolidation review from Home without submitting anything."
+  },
+  "homeNu9Title": "Consolidate notes",
+  "@homeNu9Title": {
+    "description": "Title of the optional Home reminder before NU9."
   },
   "homePasswordChangeUnverified": "We couldn't verify the previous password change. Try again or restart Vizor.",
   "@homePasswordChangeUnverified": {
@@ -3260,9 +3338,9 @@
   "@homeShieldStatusUncertain": {
     "description": "Warning on the Keystone and Ledger shield dialogs when the outcome of the broadcast is unclear."
   },
-  "homeShieldWaitingForPrivateRecovery": "Private recovery is catching up with the latest block. Try again in a moment; your Keystone signature is kept.",
+  "homeShieldWaitingForPrivateRecovery": "Vizor is catching up with the latest block. Try again in a moment; your Keystone signature is kept.",
   "@homeShieldWaitingForPrivateRecovery": {
-    "description": "Message when a Keystone shield must wait for private recovery; the signature is kept for the retry."
+    "description": "Message when a Keystone shield must wait for the wallet to catch up with the latest block; the signature is kept for the retry."
   },
   "homeShieldingBalance": "Shielding your balance…",
   "@homeShieldingBalance": {
@@ -3277,6 +3355,10 @@
         "example": "0.5 ZEC"
       }
     }
+  },
+  "homeTransparentCatchingUp": "Shield is unavailable while Vizor checks that these funds are still unspent.",
+  "@homeTransparentCatchingUp": {
+    "description": "Tooltip on Home's transparent balance while Vizor confirms the funds were not spent elsewhere since it last looked; the Shield button is hidden meanwhile."
   },
   "homeTransparentLastKnown": "{amount} (last known)",
   "@homeTransparentLastKnown": {
@@ -3301,6 +3383,10 @@
   "homeTransparentRecoveryStopped": "Recovery stopped",
   "@homeTransparentRecoveryStopped": {
     "description": "Transparent balance row when private recovery stopped and no amount is known."
+  },
+  "homeTransparentStopIncompatibleServer": "This private query server couldn't be used. Choose another in Settings or update Vizor.",
+  "@homeTransparentStopIncompatibleServer": {
+    "description": "Home balance hint, Activity notice and receipt help when private recovery cannot use the selected server. The server or the app may need an update."
   },
   "homeTransparentStopLegacyDiscrepancy": "Earlier public records don't match private recovery. Turning off Private queries discards privately recovered records and looks up transparent funds publicly.",
   "@homeTransparentStopLegacyDiscrepancy": {
@@ -4219,7 +4305,7 @@
   "@ledgerFailureMsgMemoHashUnsupported": {
     "description": "Shown when the Zcash app on the Ledger is too old to sign a memo with non-English characters."
   },
-  "ledgerFailureMsgMigrationTooLarge": "This migration step is too large for your Ledger to sign. Vizor can’t split it yet.",
+  "ledgerFailureMsgMigrationTooLarge": "This migration transaction is too large for your Ledger to sign.",
   "@ledgerFailureMsgMigrationTooLarge": {
     "description": "Message when a migration step is too large for the Ledger to sign."
   },
@@ -4248,7 +4334,9 @@
     "description": "Message asking the user to close and reopen the Zcash app on the Ledger."
   },
   "ledgerFailureMsgReviewRefused": "The transaction was declined or your Ledger could not verify it. Check the message on your Ledger before trying again.",
-  "@ledgerFailureMsgReviewRefused": {"description": "Signing failure after a review-packet Deny on Ledger Zcash app 3.11.1 or newer; the response cannot distinguish user decline from device verification failure."},
+  "@ledgerFailureMsgReviewRefused": {
+    "description": "Signing failure after a review-packet Deny on Ledger Zcash app 3.11.1 or newer; the response cannot distinguish user decline from device verification failure."
+  },
   "ledgerFailureMsgSaplingRecipient": "Your Ledger can’t send to a Sapling address. Create a new request.",
   "@ledgerFailureMsgSaplingRecipient": {
     "description": "Message when a Ledger cannot send to a Sapling address. 'Sapling' is a Zcash pool name."
@@ -5177,6 +5265,15 @@
   "@lockBodySynced": {
     "description": "[security] Body of the passcode entry screen after sync has finished."
   },
+  "lockCheckingBalance": "Checking{lineBreak}balance…",
+  "@lockCheckingBalance": {
+    "description": "[security] Balance check inside the mobile privacy lock ring. Place {lineBreak} once between the two lines.",
+    "placeholders": {
+      "lineBreak": {
+        "type": "String"
+      }
+    }
+  },
   "lockCheckingPasscode": "Checking passcode...",
   "@lockCheckingPasscode": {
     "description": "[security] Body of the passcode entry screen while the entered passcode is verified."
@@ -5377,6 +5474,10 @@
   "@migrationCompleteBody": {
     "description": "Body text of the migration-complete screen, split over two lines."
   },
+  "migrationCompleteRemainder": "You can move the remaining Orchard balance in Settings → Account.",
+  "@migrationCompleteRemainder": {
+    "description": "Shown after migration when a separate optional Orchard move is available in the Account section of Settings."
+  },
   "migrationCompleteTitle": "Your\n{amount} ZEC\nare on Ironwood!",
   "@migrationCompleteTitle": {
     "description": "Headline of the migration-complete screen, split over three lines; {amount} is the migrated ZEC amount.",
@@ -5445,10 +5546,6 @@
   "migrationErrorContinue": "Couldn't continue migration. Try again.",
   "@migrationErrorContinue": {
     "description": "Error shown when continuing the migration failed for an unknown reason."
-  },
-  "migrationErrorKeystonePrepare": "Couldn't prepare Keystone signing.",
-  "@migrationErrorKeystonePrepare": {
-    "description": "[security] Error shown when the transaction could not be prepared for signing on Keystone."
   },
   "migrationErrorLedgerExcluded": "Ledger private migration is excluded because the current flow requires batched signing.",
   "@migrationErrorLedgerExcluded": {
@@ -5570,9 +5667,9 @@
   "@migrationHowDelayedTitle": {
     "description": "Heading of the third step of \"How the Migration Works\"."
   },
-  "migrationHowFrozenBody": "A one-time migration to Ironwood is required to spend your existing shielded balance.",
+  "migrationHowFrozenBody": "You need to migrate your existing shielded balance to Ironwood before you can spend it.",
   "@migrationHowFrozenBody": {
-    "description": "Explains that a one-time migration is needed to spend the Orchard balance."
+    "description": "Explains that a migration is needed to spend the Orchard balance."
   },
   "migrationHowFrozenTitle": "Orchard (legacy shielded) balance is frozen",
   "@migrationHowFrozenTitle": {
@@ -5649,13 +5746,9 @@
   "@migrationImmediateFees": {
     "description": "Row label for the estimated network fee of the one-step migration."
   },
-  "migrationImmediateNoBalance": "No spendable Orchard balance is available for Immediate migration.",
-  "@migrationImmediateNoBalance": {
-    "description": "Message shown when there is no spendable Orchard balance to move with the one-step migration."
-  },
-  "migrationImmediatePlanFailed": "Couldn't calculate the Immediate migration plan. Sync and try again.",
-  "@migrationImmediatePlanFailed": {
-    "description": "Error shown when the plan for the one-step (\"Immediate\") migration could not be calculated."
+  "migrationImmediateOptional": "Moving your remaining Orchard balance is optional.",
+  "@migrationImmediateOptional": {
+    "description": "Additional note on the optional Immediate migration review opened from Settings."
   },
   "migrationImmediateRetryCalculation": "Retry calculation",
   "@migrationImmediateRetryCalculation": {
@@ -5665,9 +5758,9 @@
   "@migrationImmediateReviewTitle": {
     "description": "Title of the review screen for the one-step (\"Immediate\") migration."
   },
-  "migrationImmediateTradeoffBody": "Crosses in one visible step — your {amount} and timing are {highlight}.",
+  "migrationImmediateTradeoffBody": "The amount ({amount}) and timing of this transaction are public and {highlight}.",
   "@migrationImmediateTradeoffBody": {
-    "description": "[security] Sentence of the privacy notice for the one-step migration. {amount} is the ZEC amount; {highlight} is the emphasized phrase 'easier to associate with your wallet' and can be moved anywhere in the sentence.",
+    "description": "[security] Sentence of the privacy notice for the current Immediate transaction. {amount} is the ZEC amount; {highlight} is the emphasized phrase 'easier to associate with your wallet' and can be moved anywhere in the sentence.",
     "placeholders": {
       "amount": {
         "type": "String"
@@ -5692,6 +5785,10 @@
   "migrationImmediateTradeoffTitle": "Privacy trade-off",
   "@migrationImmediateTradeoffTitle": {
     "description": "[security] Heading of the notice that the one-step migration is less private."
+  },
+  "migrationImmediateTransactionTime": "Est. transaction time",
+  "@migrationImmediateTransactionTime": {
+    "description": "Estimated time for the transaction currently under review. Other batches may still need approval."
   },
   "migrationImmediateUnavailable": "Unavailable",
   "@migrationImmediateUnavailable": {
@@ -5851,10 +5948,6 @@
   "@migrationKeystoneQrBodyCombined": {
     "description": "[security] Instruction under the request QR: Keystone signs the preparation transactions and migration batches together."
   },
-  "migrationKeystoneQrBodyImmediate": "Scan the QR code with your Keystone wallet to confirm migration.",
-  "@migrationKeystoneQrBodyImmediate": {
-    "description": "[security] Instruction under the request QR: scan it with Keystone to confirm the migration."
-  },
   "migrationKeystoneQrBodyRound": "Scan this request QR with Keystone. Keystone will show a new signed QR when it finishes.",
   "@migrationKeystoneQrBodyRound": {
     "description": "[security] Instruction under the request QR: after signing, Keystone shows a new signed QR code."
@@ -5870,10 +5963,6 @@
   "migrationKeystoneRequestQr": "Request QR",
   "@migrationKeystoneRequestQr": {
     "description": "Toolbar label while the request QR code for Keystone is shown."
-  },
-  "migrationKeystoneRequestUnusable": "This Keystone signing request can no longer be used. Prepare it again.",
-  "@migrationKeystoneRequestUnusable": {
-    "description": "[security] Error: the Keystone signing request is no longer valid and must be prepared again."
   },
   "migrationKeystoneRound": "Round {current} of {total}",
   "@migrationKeystoneRound": {
@@ -5919,18 +6008,6 @@
   "migrationKeystoneScanSignature": "Scan Keystone signature",
   "@migrationKeystoneScanSignature": {
     "description": "[security] Heading and button for scanning the signed QR shown on Keystone."
-  },
-  "migrationKeystoneSignBatch": "Sign Ironwood batch",
-  "@migrationKeystoneSignBatch": {
-    "description": "[security] Title of the Keystone signing step that signs one batch of Ironwood migration transfers."
-  },
-  "migrationKeystoneSignMigration": "Sign migration",
-  "@migrationKeystoneSignMigration": {
-    "description": "[security] Title of the Keystone signing step that signs the whole migration."
-  },
-  "migrationKeystoneSignPrivateSplit": "Sign private split",
-  "@migrationKeystoneSignPrivateSplit": {
-    "description": "[security] Title of the Keystone signing step that signs the note-splitting transactions."
   },
   "migrationKeystoneSignsAll": "Signs {transactions}",
   "@migrationKeystoneSignsAll": {
@@ -6002,38 +6079,6 @@
   "migrationKeystoneWrongRound": "This signed QR is from another round. Go back, scan the current request with Keystone, then scan its new signed QR.",
   "@migrationKeystoneWrongRound": {
     "description": "[security] Error shown when the scanned signed QR belongs to a different signing round."
-  },
-  "migrationLedgerBroadcast": "The migration transaction could not be broadcast.",
-  "@migrationLedgerBroadcast": {
-    "description": "Error shown when the signed migration transaction could not be sent to the network."
-  },
-  "migrationLedgerConnect": "Connect and unlock your Ledger, then open the Zcash app.",
-  "@migrationLedgerConnect": {
-    "description": "[security] Error shown when the Ledger is not reachable; asks the user to connect, unlock and open the Zcash app."
-  },
-  "migrationLedgerFailed": "Ledger migration could not be completed.",
-  "@migrationLedgerFailed": {
-    "description": "Error shown when the migration with a Ledger failed for an unknown reason."
-  },
-  "migrationLedgerFailedTitle": "Ledger migration failed",
-  "@migrationLedgerFailedTitle": {
-    "description": "Title of the Ledger signing dialog after the migration failed."
-  },
-  "migrationLedgerPlanChanged": "The amount or fee changed. Return and review the updated plan.",
-  "@migrationLedgerPlanChanged": {
-    "description": "Error shown when the migration amount or fee changed while the Ledger was signing."
-  },
-  "migrationLedgerProofs": "Vizor could not finish preparing migration proofs.",
-  "@migrationLedgerProofs": {
-    "description": "Error shown when the local proofs for the Ledger migration could not be prepared."
-  },
-  "migrationLedgerRejected": "The migration transaction was rejected on your Ledger.",
-  "@migrationLedgerRejected": {
-    "description": "[security] Error shown when the user rejected the migration transaction on the Ledger device."
-  },
-  "migrationLedgerTitle": "Migrate with Ledger",
-  "@migrationLedgerTitle": {
-    "description": "Title of the mobile screen where the migration is signed with a Ledger."
   },
   "migrationLeftToTransfer": "Left to transfer: {amount}",
   "@migrationLeftToTransfer": {
@@ -6239,10 +6284,6 @@
       }
     }
   },
-  "migrationMobileCanLeave": "You can leave this screen.",
-  "@migrationMobileCanLeave": {
-    "description": "First line on the mobile migration progress screens saying the user may leave the screen."
-  },
   "migrationMobileCompleteBody": "Migration completed successfully and you can spend your funds as usual.",
   "@migrationMobileCompleteBody": {
     "description": "Body of the migration complete screen."
@@ -6268,14 +6309,6 @@
   "@migrationMobileCredentialsRestore": {
     "description": "[security] Message on the migration progress screen when the saved migration credentials must be restored first."
   },
-  "migrationMobileFastPlanError": "Couldn't calculate the Immediate migration fee. Sync and try again.",
-  "@migrationMobileFastPlanError": {
-    "description": "Error under the Immediate migration review when the plan or fee could not be calculated."
-  },
-  "migrationMobileFastPlanUnavailable": "Unavailable",
-  "@migrationMobileFastPlanUnavailable": {
-    "description": "Placeholder value of the amount and fee rows on the Immediate migration review when no plan could be made."
-  },
   "migrationMobileFastPrivacyConsiderPrivate": "Consider choosing a Private Migration option.",
   "@migrationMobileFastPrivacyConsiderPrivate": {
     "description": "Last sentence of the privacy warning card suggesting the Private migration option."
@@ -6293,17 +6326,9 @@
       }
     }
   },
-  "migrationMobileFastSubmittedNotTracked": "The network accepted this migration, but Vizor couldn't record it on this device. Sync will recover it.",
-  "@migrationMobileFastSubmittedNotTracked": {
-    "description": "Warning on the Immediate migration success screen when the network accepted the transaction but storing it on the device failed. Raw details follow on the next line."
-  },
   "migrationMobileFastSubmittedTitle": "Migration submitted",
   "@migrationMobileFastSubmittedTitle": {
     "description": "Heading of the success screen after the Immediate migration was broadcast."
-  },
-  "migrationMobileFastSubmittedUnconfirmed": "Vizor couldn't confirm that the network received this migration. It may already be on the network, so don't start it again until sync shows the result.",
-  "@migrationMobileFastSubmittedUnconfirmed": {
-    "description": "Warning on the Immediate migration success screen when the broadcast response was lost, so the transaction may or may not be on the network. Raw details follow on the next line."
   },
   "migrationMobileFastTitle": "Fast Migration",
   "@migrationMobileFastTitle": {
@@ -6329,14 +6354,6 @@
   "migrationMobileIntroTitle": "Zcash Network Update",
   "@migrationMobileIntroTitle": {
     "description": "Title-case top bar title of the first mobile Ironwood migration screen, which announces the network update."
-  },
-  "migrationMobileKeepOpenUnlocked": "Keep Vizor open & unlocked.",
-  "@migrationMobileKeepOpenUnlocked": {
-    "description": "[security] First line on the mobile migration progress screen telling the user to keep the app open and unlocked so a step needing input can proceed."
-  },
-  "migrationMobileKeepRunning": "But keep Vizor open & running.",
-  "@migrationMobileKeepRunning": {
-    "description": "[security] Second line on the mobile migration progress screens telling the user to keep the app open and running so the migration continues."
   },
   "migrationMobileKeystoneConfirmPrepSemantics": "Confirm migration preparation with Keystone",
   "@migrationMobileKeystoneConfirmPrepSemantics": {
@@ -6540,9 +6557,9 @@
   "@migrationMobileNotifyTitle": {
     "description": "Top bar title of the mobile screen that asks the user to allow notifications for the private migration."
   },
-  "migrationMobileOptionImmediateBody": "Migrates your entire balance in one batch. Fast ({estimate}) but less private.",
+  "migrationMobileOptionImmediateBody": "Fast ({estimate} per transaction) but less private. You may need to approve several transactions.",
   "@migrationMobileOptionImmediateBody": {
-    "description": "Body of the Immediate migration option card. {estimate} is a short completion time estimate such as ~2 hours.",
+    "description": "Body of the Immediate migration option card. {estimate} is the estimated time per transaction, such as ~4 mins.",
     "placeholders": {
       "estimate": {
         "type": "String"
@@ -6591,6 +6608,19 @@
       }
     }
   },
+  "migrationMobileOptionsSubtitleVault": "Private migration is not available for Vizor Vault accounts. Choose Immediate to continue.",
+  "@migrationMobileOptionsSubtitleVault": {
+    "description": "Subtitle of the migration options screen for a Vizor Vault account. Immediate is the name of the fast option."
+  },
+  "migrationMobileOptionsSubtitleVaultRest": "{amount} ZEC is still in Orchard. Private migration is not available for Vizor Vault accounts. Choose Immediate to continue.",
+  "@migrationMobileOptionsSubtitleVaultRest": {
+    "description": "Subtitle of the migration options screen for a Vizor Vault account when part of the balance is already migrated. Immediate is the name of the fast option. {amount} is the remaining Orchard balance without the ZEC unit.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "migrationMobileOptionsTitle": "Choose How to Migrate",
   "@migrationMobileOptionsTitle": {
     "description": "Title-case heading of the migration options screen where the user picks Private or Immediate migration."
@@ -6598,47 +6628,6 @@
   "migrationMobileOptionsTitleRest": "How to Move the Rest",
   "@migrationMobileOptionsTitleRest": {
     "description": "Title-case heading of the migration options screen when part of the balance has already been migrated and the rest remains."
-  },
-  "migrationMobilePartConfirming": "Confirming · {count}/{target}",
-  "@migrationMobilePartConfirming": {
-    "description": "Status of a migration part waiting for network confirmations. {count} is the confirmations so far and {target} the number needed.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "target": {
-        "type": "int"
-      }
-    }
-  },
-  "migrationMobilePartLabel": "Part {number}",
-  "@migrationMobilePartLabel": {
-    "description": "Label of one migration part (one transaction of the split migration) in the progress list. {number} starts at 1.",
-    "placeholders": {
-      "number": {
-        "type": "int"
-      }
-    }
-  },
-  "migrationMobilePartProgress": "{part} progress {percent}%",
-  "@migrationMobilePartProgress": {
-    "description": "Screen reader label of a migration part's progress bar. {part} is the part label such as Part 2; {percent} is a whole number.",
-    "placeholders": {
-      "part": {
-        "type": "String"
-      },
-      "percent": {
-        "type": "int"
-      }
-    }
-  },
-  "migrationMobilePartQueued": "Queued",
-  "@migrationMobilePartQueued": {
-    "description": "Status of a migration part that is waiting for its turn and has no time estimate yet."
-  },
-  "migrationMobilePartsPlaceholder": "Migration parts will appear as transactions are prepared.",
-  "@migrationMobilePartsPlaceholder": {
-    "description": "Placeholder on the mobile migration progress screen while the list of migration parts is empty."
   },
   "migrationMobilePrepAdvancing": "Preparing the next transactions. Keep Vizor open.",
   "@migrationMobilePrepAdvancing": {
@@ -6691,10 +6680,6 @@
   "migrationMobilePrepSyncingWallet": "Syncing your wallet…",
   "@migrationMobilePrepSyncingWallet": {
     "description": "Text inside the preparation ring while the wallet syncs before preparation continues."
-  },
-  "migrationMobilePreparingBody": "Preparing your balance for migration. This step usually takes 10-20 mins.",
-  "@migrationMobilePreparingBody": {
-    "description": "Subtitle on the mobile migration preparation status screen while the balance is split into parts."
   },
   "migrationMobilePreparingTitle": "Preparing your migration",
   "@migrationMobilePreparingTitle": {
@@ -6802,21 +6787,9 @@
   "@migrationMobileRecovering": {
     "description": "Label of the Recover button while the migration is being rebuilt."
   },
-  "migrationMobileRecoveryRequired": "Migration recovery required.",
-  "@migrationMobileRecoveryRequired": {
-    "description": "First line on the mobile migration progress screen when saved transactions must be rebuilt."
-  },
   "migrationMobileResuming": "Resuming...",
   "@migrationMobileResuming": {
     "description": "Label of the action button on the migration progress screen while a paused migration resumes."
-  },
-  "migrationMobileRetryAutomatically": "Vizor will retry automatically.",
-  "@migrationMobileRetryAutomatically": {
-    "description": "Second line on the mobile migration progress screen saying the app retries on its own."
-  },
-  "migrationMobileSavedTxError": "Two saved transactions couldn't be reopened.",
-  "@migrationMobileSavedTxError": {
-    "description": "Second line on the mobile migration progress screen explaining why recovery is required."
   },
   "migrationMobileScheduleChange": "Change",
   "@migrationMobileScheduleChange": {
@@ -6912,10 +6885,6 @@
   "@migrationMobileScheduleUnavailableBody": {
     "description": "Body of the error state of the migration schedule screen."
   },
-  "migrationMobileSpendableBalance": "Currently spendable balance",
-  "@migrationMobileSpendableBalance": {
-    "description": "Label of the row showing the balance that can be spent right now while a migration is running."
-  },
   "migrationMobileStartErrorFallback": "Try again when you are ready.",
   "@migrationMobileStartErrorFallback": {
     "description": "Body of the error state of the private migration preparation screen when there is no specific error message."
@@ -6940,24 +6909,6 @@
   "@migrationMobileStartReadyBody": {
     "description": "[security] Body explaining that the user will sign the preparation transactions and all migration batches in one Keystone signing step."
   },
-  "migrationMobileStatusNotesCount": "{count} notes",
-  "@migrationMobileStatusNotesCount": {
-    "description": "Muted number of notes (migration parts) after the word Migration in the heading row of the progress screens.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "migrationMobileStatusNotesTitle": "Migration {notes}",
-  "@migrationMobileStatusNotesTitle": {
-    "description": "Heading row above the migration parts. {notes} is the muted note count such as '3 notes' and can be moved anywhere.",
-    "placeholders": {
-      "notes": {
-        "type": "String"
-      }
-    }
-  },
   "migrationMobileSyncingProgress": "Syncing the migration progress.",
   "@migrationMobileSyncingProgress": {
     "description": "Message under the loading indicator while the migration progress is syncing."
@@ -6969,30 +6920,6 @@
   "migrationMobileViewSchedule": "View schedule",
   "@migrationMobileViewSchedule": {
     "description": "Small button and its screen reader label that opens the migration schedule."
-  },
-  "migrationMobileWaitAutoStart": "Migration will start automatically once note split is complete.",
-  "@migrationMobileWaitAutoStart": {
-    "description": "Note under the note split card for software accounts: the migration starts by itself."
-  },
-  "migrationMobileWaitBlocks": "{count}/{target} blocks",
-  "@migrationMobileWaitBlocks": {
-    "description": "Progress of the confirmation wait. {count} is confirmed blocks and {target} the number needed.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "target": {
-        "type": "int"
-      }
-    }
-  },
-  "migrationMobileWaitConfirmation": "Wait for confirmation",
-  "@migrationMobileWaitConfirmation": {
-    "description": "Second step of the note split card: wait for blocks to confirm the split."
-  },
-  "migrationMobileWaitKeystoneAgain": "Another Keystone approval will be needed after these confirmations.",
-  "@migrationMobileWaitKeystoneAgain": {
-    "description": "Note under the note split card for Keystone accounts: another signing on the device is required afterwards."
   },
   "migrationMobileWaitLoopCaption": "Repeat several times,\nwaiting could take 2–10\nhours",
   "@migrationMobileWaitLoopCaption": {
@@ -7021,23 +6948,6 @@
     "placeholders": {
       "highlight": {
         "type": "String"
-      }
-    }
-  },
-  "migrationMobileWaitNoteSplit": "Note Split",
-  "@migrationMobileWaitNoteSplit": {
-    "description": "Title-case heading of the card on the preparation screen that shows the note split steps."
-  },
-  "migrationMobileWaitSafeBlock": "Waiting for a safe block to continue.",
-  "@migrationMobileWaitSafeBlock": {
-    "description": "First line on the mobile migration progress screen while the next step waits for a block that is safe to use."
-  },
-  "migrationMobileWaitSplitInto": "Split Notes into {count} Migration Parts",
-  "@migrationMobileWaitSplitInto": {
-    "description": "Title-case first step of the note split card. {count} is the number of migration parts.",
-    "placeholders": {
-      "count": {
-        "type": "int"
       }
     }
   },
@@ -7136,7 +7046,7 @@
   "@migrationOptionImmediate": {
     "description": "Name of the immediate (one-step, faster) migration option."
   },
-  "migrationOptionImmediateBody": "Migrates your entire balance in one batch. Fast but less private.",
+  "migrationOptionImmediateBody": "Fast but less private. You may need to approve more than one transaction.",
   "@migrationOptionImmediateBody": {
     "description": "Describes the immediate migration option."
   },
@@ -7151,6 +7061,10 @@
   "migrationOptionPrivateLedger": "Not available for Ledger accounts.",
   "@migrationOptionPrivateLedger": {
     "description": "Shown instead of the private option description for Ledger accounts."
+  },
+  "migrationOptionPrivateVault": "Not available for Vizor Vault accounts.",
+  "@migrationOptionPrivateVault": {
+    "description": "Shown instead of the private option description for Vizor Vault accounts."
   },
   "migrationOptionRecommended": "Recommended",
   "@migrationOptionRecommended": {
@@ -7213,6 +7127,10 @@
   "migrationPoolOrchard": "Orchard Pool",
   "@migrationPoolOrchard": {
     "description": "Name of the Orchard pool in the migration illustration."
+  },
+  "migrationPoolSapling": "Sapling Pool",
+  "@migrationPoolSapling": {
+    "description": "Name of the Sapling pool in the migration illustration."
   },
   "migrationPreparationConfirmations": "{confirmed} of {target} confirmations",
   "@migrationPreparationConfirmations": {
@@ -9466,6 +9384,10 @@
   "@paymentLinkArtworkChestLava": {
     "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
   },
+  "paymentLinkArtworkChristmasRide": "Christmas ride",
+  "@paymentLinkArtworkChristmasRide": {
+    "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
+  },
   "paymentLinkArtworkCoin": "Zcash coin",
   "@paymentLinkArtworkCoin": {
     "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
@@ -9486,6 +9408,10 @@
   "@paymentLinkArtworkGift": {
     "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
   },
+  "paymentLinkArtworkGoldenOrnament": "Golden ornament",
+  "@paymentLinkArtworkGoldenOrnament": {
+    "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
+  },
   "paymentLinkArtworkKnightMagic": "Magic knight",
   "@paymentLinkArtworkKnightMagic": {
     "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
@@ -9496,6 +9422,10 @@
   },
   "paymentLinkArtworkRuby": "Ruby",
   "@paymentLinkArtworkRuby": {
+    "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
+  },
+  "paymentLinkArtworkSnowAngel": "Snow angel",
+  "@paymentLinkArtworkSnowAngel": {
     "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
   },
   "paymentLinkAvailabilityCheckingDescription": "Your claim result is not confirmed yet. Check again shortly.",
@@ -9675,6 +9605,14 @@
   "paymentLinkBatchRejectedNotOneTransaction": "This group can’t be funded in one transaction. Try fewer cards or a smaller amount per card.",
   "@paymentLinkBatchRejectedNotOneTransaction": {
     "description": "Shown when a Gift Card group would need more than one funding transaction. Nothing was sent."
+  },
+  "paymentLinkBatchRejectedVaultSapling": "This group would spend older Sapling funds, which Vizor Vault can’t sign in a group. Try fewer cards or a smaller amount per card.",
+  "@paymentLinkBatchRejectedVaultSapling": {
+    "description": "Shown when a Gift Card group cannot be funded from a Vizor Vault account because it would spend Sapling funds. Nothing was sent."
+  },
+  "paymentLinkBatchRejectedVaultTooLarge": "This group is too large for Vizor Vault to sign at once. Try fewer cards or a smaller amount per card.",
+  "@paymentLinkBatchRejectedVaultTooLarge": {
+    "description": "Shown when a Gift Card group needs more inputs or outputs than one Vizor Vault signing request carries. Nothing was sent."
   },
   "paymentLinkBatchRemoveCard": "Remove a card",
   "@paymentLinkBatchRemoveCard": {
@@ -11068,6 +11006,86 @@
   "@paymentUriUnsupported": {
     "description": "Message shown when a payment request link or QR code asks for a feature Vizor does not support, such as several recipients."
   },
+  "poolMigrationBannerTitle": "Migrate {amount} from {from}",
+  "@poolMigrationBannerTitle": {
+    "description": "Home banner that opens the migration out of an older pool, on one line. {amount} is a ZEC amount with its ticker; {from} is the pool name, such as Sapling.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "from": {
+        "type": "String"
+      }
+    }
+  },
+  "poolMigrationBlockedTitle": "Can't move {amount} from {from}",
+  "@poolMigrationBlockedTitle": {
+    "description": "[security] Home banner, not tappable: these funds cannot be moved now, because the account is on a hardware wallet or a server just refused the transaction. {from} is the pool name, {amount} includes the ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "from": {
+        "type": "String"
+      }
+    }
+  },
+  "poolMigrationNothing": "There's nothing to migrate from {from} right now.",
+  "@poolMigrationNothing": {
+    "description": "Shown on the migration review when the pool holds nothing that can be moved. {from} is the pool name.",
+    "placeholders": {
+      "from": {
+        "type": "String"
+      }
+    }
+  },
+  "poolMigrationPublicBody": "{amount} and the time of the move are visible on the blockchain and may be linked to your wallet.",
+  "@poolMigrationPublicBody": {
+    "description": "[security] Privacy note on the migration review, for one transaction. {amount} includes the ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "poolMigrationPublicBodyMany": "The amounts and times of {count} transactions are visible on the blockchain and may be linked to your wallet.",
+  "@poolMigrationPublicBodyMany": {
+    "description": "[security] Privacy note on the migration review when the move takes several transactions. {count} is the number of transactions.",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "poolMigrationPublicTitle": "The amount you move is public",
+  "@poolMigrationPublicTitle": {
+    "description": "[security] Heading of the privacy note on the migration review."
+  },
+  "poolMigrationQueued": "Not confirmed yet. Vizor will keep trying.",
+  "@poolMigrationQueued": {
+    "description": "[security] Message on the migration review when a transaction was made but it is unknown whether the network has it. The wallet sends it again by itself."
+  },
+  "poolMigrationRefused": "{from} withdrawals look paused.",
+  "@poolMigrationRefused": {
+    "description": "[security] Message on the migration review after a server refused the transaction because the pool is paused. It is likely, not certain. {from} is the pool name.",
+    "placeholders": {
+      "from": {
+        "type": "String"
+      }
+    }
+  },
+  "poolMigrationRetryTitle": "Retry {amount} from {from}",
+  "@poolMigrationRetryTitle": {
+    "description": "Home banner that opens the migration again after a server refused it. {from} is the pool name, {amount} includes the ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "from": {
+        "type": "String"
+      }
+    }
+  },
   "poolQuantumSafe": "Post-quantum",
   "@poolQuantumSafe": {
     "description": "Address or funds type label for a Bonsai post-quantum transparent receiver; does not imply transaction privacy."
@@ -11425,7 +11443,7 @@
   "@receiveAboutAddressType": {
     "description": "Accessibility label of the help button that explains shielded versus transparent addresses."
   },
-  "receiveAboutPoolAddresses": "About {pool} addresses",
+  "receiveAboutPoolAddresses": "About {pool} address",
   "@receiveAboutPoolAddresses": {
     "description": "Receive overflow menu: receiveAboutPoolAddresses. Uses the selected address pool.",
     "placeholders": {
@@ -11794,6 +11812,15 @@
   "@receiveShareFailed": {
     "description": "Toast on the Receive screen when the system share sheet fails for an address."
   },
+  "receiveSharePoolAddress": "Share {pool} address",
+  "@receiveSharePoolAddress": {
+    "description": "Receive overflow menu on macOS and Windows: opens the system share menu with the address. Uses the selected address pool.",
+    "placeholders": {
+      "pool": {
+        "type": "String"
+      }
+    }
+  },
   "receiveSharePostQuantumAddress": "Share post-quantum address",
   "@receiveSharePostQuantumAddress": {
     "description": "Mobile Receive address options: share the selected Post-quantum address through the system share sheet."
@@ -11809,15 +11836,6 @@
   "receiveShieldedAddressLoadFailed": "Couldn’t load your shielded address. Try again in a moment.",
   "@receiveShieldedAddressLoadFailed": {
     "description": "Summary line of the inline Receive error when the shielded address could not be read; a technical details line follows."
-  },
-  "receiveShowPoolAddress": "Show {pool} address",
-  "@receiveShowPoolAddress": {
-    "description": "Receive overflow menu: receiveShowPoolAddress. Uses the selected address pool.",
-    "placeholders": {
-      "pool": {
-        "type": "String"
-      }
-    }
   },
   "receiveSyncingAddress": "Syncing your address…",
   "@receiveSyncingAddress": {
@@ -11835,6 +11853,59 @@
   "receiveTransparentAddressLoadFailed": "Couldn’t load your transparent address. Try again in a moment.",
   "@receiveTransparentAddressLoadFailed": {
     "description": "Summary line of the inline Receive error when the transparent address could not be read; a technical details line follows."
+  },
+  "receiveVaultInstructions": "In Vizor Vault, tap Connect Vizor Wallet, select Shielded + Quantum-Safe keys, then tap Show QR.",
+  "@receiveVaultInstructions": {
+    "description": "[security] First step for sharing public keys. Keep the English Vault control names."
+  },
+  "receiveVaultKeyBody": "Vizor needs a public key from Vizor Vault to show your vault address.",
+  "@receiveVaultKeyBody": {
+    "description": "[security] Explanation in place of the post-quantum address QR."
+  },
+  "receiveVaultKeyScan": "Scan account QR",
+  "@receiveVaultKeyScan": {
+    "description": "[security] Accessibility hint for the public key action."
+  },
+  "receiveVaultKeyTitle": "Set up your address",
+  "@receiveVaultKeyTitle": {
+    "description": "[security] Title in place of the post-quantum address QR."
+  },
+  "receiveVaultOpenCamera": "Open camera",
+  "@receiveVaultOpenCamera": {
+    "description": "[security] Open the account QR camera after the user reviews the steps."
+  },
+  "receiveVaultRequestTitle": "Share a public key",
+  "@receiveVaultRequestTitle": {
+    "description": "[security] Title of the desktop public key sharing dialog."
+  },
+  "receiveVaultScanWithVizor": "Scan with Vizor",
+  "@receiveVaultScanWithVizor": {
+    "description": "[security] Second step on the desktop wallet."
+  },
+  "receiveVaultShareKeys": "Share public key",
+  "@receiveVaultShareKeys": {
+    "description": "[security] Primary action replacing Copy address until the account has public keys."
+  },
+  "receiveVaultShowQr": "Show QR in Vizor Vault",
+  "@receiveVaultShowQr": {
+    "description": "[security] Heading for the first step on the signer."
+  },
+  "saplingMigrationBody": "Your {amount} is currently in Sapling. The pool no longer takes new funds, and withdrawals may be paused soon, so your balance leaves it out. You'll review the migration plan before any funds move.",
+  "@saplingMigrationBody": {
+    "description": "[security] Body of the introduction to moving funds out of the Sapling pool. Since NU8 nothing can enter the pool; a pause of withdrawals is proposed, not certain. {amount} includes the ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "saplingMigrationTagline": "Move to Ironwood to keep using your funds.",
+  "@saplingMigrationTagline": {
+    "description": "Line under saplingMigrationTitle."
+  },
+  "saplingMigrationTitle": "The Sapling pool is closing",
+  "@saplingMigrationTitle": {
+    "description": "Heading of the introduction to moving funds out of the Sapling pool."
   },
   "secretPassphraseCopy": "Copy secret passphrase",
   "@secretPassphraseCopy": {
@@ -11871,6 +11942,18 @@
   "sendAvailableReceivedRow": "Just received",
   "@sendAvailableReceivedRow": {
     "description": "Row label in the Available now sheet (mobile) and popover (desktop) on Send: funds received from someone else that cannot be spent yet."
+  },
+  "sendAvailableReservedDetail": "Pending transaction",
+  "@sendAvailableReservedDetail": {
+    "description": "Short one-line subtitle under the Reserved row in the Available now sheet (mobile) and popover (desktop) on Send: explains why reserved notes cannot be spent right now."
+  },
+  "sendAvailableReservedFootnote": "Reserved funds unlock automatically if the transaction does not go through.",
+  "@sendAvailableReservedFootnote": {
+    "description": "Footnote of the Available now sheet (mobile) and popover (desktop) on Send when only reserved funds are held and none are waiting on confirmations."
+  },
+  "sendAvailableReservedRow": "Reserved",
+  "@sendAvailableReservedRow": {
+    "description": "Row label in the Available now sheet (mobile) and popover (desktop) on Send: notes locked by an active proposal or unconfirmed broadcast hold."
   },
   "sendAvailableTitle": "Available now",
   "@sendAvailableTitle": {
@@ -11939,6 +12022,583 @@
   "sendChangeRecipient": "Change recipient",
   "@sendChangeRecipient": {
     "description": "Button on the mobile Send amount screen that returns to recipient entry to edit the address or its transparent-input requirement."
+  },
+  "sendConsolidateAction": "Consolidate notes",
+  "@sendConsolidateAction": {
+    "description": "Primary button and review title label for starting shielded note consolidation."
+  },
+  "sendConsolidateBackToSend": "Back to send",
+  "@sendConsolidateBackToSend": {
+    "description": "Primary button in the note consolidation modal to return to the Send screen after finishing."
+  },
+  "sendConsolidateConfirmGuidance": "Wait for {confirmations} confirmations before spending the consolidated funds.",
+  "@sendConsolidateConfirmGuidance": {
+    "description": "Guidance note in the note consolidation intro modal explaining the confirmation wait time before spending consolidated funds.",
+    "placeholders": {
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidateCtaFirst": "Consolidate notes first",
+  "@sendConsolidateCtaFirst": {
+    "description": "Short button label and modal title telling the user to consolidate notes before sending."
+  },
+  "sendConsolidateDestinationLabel": "Destination",
+  "@sendConsolidateDestinationLabel": {
+    "description": "Summary row label in the note consolidation modal showing where consolidated funds are sent."
+  },
+  "sendConsolidateDoNotClose": "Do not close Vizor while consolidation is running.",
+  "@sendConsolidateDoNotClose": {
+    "description": "Guidance shown under the progress bar while note consolidation batches are executing."
+  },
+  "sendConsolidateDoneCapReached": "Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}, reaching the per-run limit. Wait for {confirmations} confirmations, then consolidate the remaining notes.",
+  "@sendConsolidateDoneCapReached": {
+    "description": "Completion summary in the note consolidation modal when the per-run batch cap is reached and more consolidation is still needed.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "32"
+      },
+      "txCount": {
+        "type": "int",
+        "example": "2"
+      },
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidateDoneForNow": "Done for now",
+  "@sendConsolidateDoneForNow": {
+    "description": "Secondary button in the note consolidation modal when at least one hardware round finished and more remain."
+  },
+  "sendConsolidateDoneMoreAfterConfirmation": "Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}. Wait for {confirmations} confirmations, then consolidate the remaining notes before sending.",
+  "@sendConsolidateDoneMoreAfterConfirmation": {
+    "description": "Completion summary in the note consolidation modal when all currently eligible notes were consolidated, but another wave is required after confirmations.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "32"
+      },
+      "txCount": {
+        "type": "int",
+        "example": "2"
+      },
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidateDoneNoneNeeded": "No notes needed consolidation. Review and send your payment.",
+  "@sendConsolidateDoneNoneNeeded": {
+    "description": "Completion summary in the note consolidation modal when no batches were needed."
+  },
+  "sendConsolidateDonePendingBroadcast": "Created {txCount, plural, =1{1 transaction} other{{txCount} transactions}} for {notesCount, plural, =1{1 note} other{{notesCount} notes}}. Consolidation paused while the last transaction is pending.",
+  "@sendConsolidateDonePendingBroadcast": {
+    "description": "Completion summary in the note consolidation modal when the latest batch broadcast had an uncertain status and consolidation paused.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "16"
+      },
+      "txCount": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "sendConsolidateDonePendingBroadcastUnknown": "A consolidation broadcast could not be confirmed. Consolidation paused so no further transactions are queued.",
+  "@sendConsolidateDonePendingBroadcastUnknown": {
+    "description": "Completion summary in the note consolidation modal when the first broadcast had an uncertain status and consolidation paused."
+  },
+  "sendConsolidateDoneStoppedEarly": "Stopped after consolidating {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}. Wait for {confirmations} confirmations before sending, or consolidate the remaining notes.",
+  "@sendConsolidateDoneStoppedEarly": {
+    "description": "Completion summary in the note consolidation modal when the user stopped consolidation early after completing at least one batch.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "16"
+      },
+      "txCount": {
+        "type": "int",
+        "example": "1"
+      },
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidateDoneStorageFailed": "The consolidation transactions were sent, but this wallet couldn’t save them. Do not send them again. Wait for your wallet to sync.",
+  "@sendConsolidateDoneStorageFailed": {
+    "description": "Warning after Keystone consolidation was broadcast but could not be saved locally. The user must not resubmit."
+  },
+  "sendConsolidateDoneStorageUncertain": "This wallet couldn’t save all consolidation transactions. Some may already be on the network. Do not send them again. Wait for your wallet to sync.",
+  "@sendConsolidateDoneStorageUncertain": {
+    "description": "Warning when broadcast stopped partway through a Keystone round and this wallet could not store the submitted transactions."
+  },
+  "sendConsolidateDoneSuccess": "Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}. Wait for {confirmations} confirmations, then review and send your payment.",
+  "@sendConsolidateDoneSuccess": {
+    "description": "Completion summary in the note consolidation modal when all required consolidation batches finished cleanly.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "32"
+      },
+      "txCount": {
+        "type": "int",
+        "example": "2"
+      },
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidateErrorGeneric": "Note consolidation failed. Try again.",
+  "@sendConsolidateErrorGeneric": {
+    "description": "Generic fallback error message when a note consolidation step fails."
+  },
+  "sendConsolidateErrorHardwareUnavailable": "Hardware signing is unavailable here. Open Send to sign a consolidation batch.",
+  "@sendConsolidateErrorHardwareUnavailable": {
+    "description": "Error shown in the note consolidation modal when hardware signing is not wired for the current surface."
+  },
+  "sendConsolidateErrorKeysUnavailable": "Wallet keys are unavailable. Unlock your wallet and try again.",
+  "@sendConsolidateErrorKeysUnavailable": {
+    "description": "[security] Error shown when note consolidation cannot read wallet signing keys."
+  },
+  "sendConsolidateErrorKeystoneExpired": "This signing request expired. Start consolidation again.",
+  "@sendConsolidateErrorKeystoneExpired": {
+    "description": "Error shown when a Keystone consolidation signing round expired before completion."
+  },
+  "sendConsolidateErrorKeystoneSignature": "Couldn't verify the Keystone signature. Please try again.",
+  "@sendConsolidateErrorKeystoneSignature": {
+    "description": "Error shown when a scanned Keystone batch signature response cannot be verified."
+  },
+  "sendConsolidateErrorNoEligibleNotes": "No eligible notes are left to consolidate right now.",
+  "@sendConsolidateErrorNoEligibleNotes": {
+    "description": "Error shown when a consolidation attempt finds no eligible notes left to combine."
+  },
+  "sendConsolidateGotIt": "Got it",
+  "@sendConsolidateGotIt": {
+    "description": "Dismissal button label in the note consolidation modal when no consolidation action is available."
+  },
+  "sendConsolidateHardwareGuidance": "Your hardware wallet signs one transaction at a time.",
+  "@sendConsolidateHardwareGuidance": {
+    "description": "Guidance note in the note consolidation modal for hardware wallet accounts."
+  },
+  "sendConsolidateHardwarePendingNotice": "Consolidation transaction sent, but broadcast confirmation is still pending. Check Activity before continuing.",
+  "@sendConsolidateHardwarePendingNotice": {
+    "description": "Notice shown after a hardware-signed consolidation batch has an uncertain/pending broadcast status."
+  },
+  "sendConsolidateIntroBody": "This payment requires spending more notes at once than one transaction allows. Consolidate your notes first, then return to send.",
+  "@sendConsolidateIntroBody": {
+    "description": "Introductory explanation in the note consolidation modal when notes can be consolidated."
+  },
+  "sendConsolidateIntroTooLargeBody": "This payment cannot fit in one transaction, and there are no notes that can be consolidated first. Send a smaller amount in separate payments instead.",
+  "@sendConsolidateIntroTooLargeBody": {
+    "description": "Introductory explanation in the note consolidation modal when the payment exceeds transaction limits and cannot be consolidated."
+  },
+  "sendConsolidateKeystoneFailedSubtitle": "Unable to complete Keystone signing",
+  "@sendConsolidateKeystoneFailedSubtitle": {
+    "description": "Subtitle in the desktop Keystone consolidation modal when signing preparation or completion fails."
+  },
+  "sendConsolidateKeystoneGuidance": "Keystone can sign multiple consolidation transactions in one QR scan.",
+  "@sendConsolidateKeystoneGuidance": {
+    "description": "Guidance note in the note consolidation intro modal for Keystone hardware accounts."
+  },
+  "sendConsolidateKeystoneMobileDescription": "Scan with Keystone to approve this consolidation batch.",
+  "@sendConsolidateKeystoneMobileDescription": {
+    "description": "Description shown on the mobile Keystone signing screen for a consolidation batch."
+  },
+  "sendConsolidateKeystonePreparingInstruction": "Preparing QR code for Keystone...",
+  "@sendConsolidateKeystonePreparingInstruction": {
+    "description": "Instruction line in the desktop Keystone consolidation modal while preparing the batch QR."
+  },
+  "sendConsolidateKeystonePreparingSubtitle": "Preparing Keystone batch request...",
+  "@sendConsolidateKeystonePreparingSubtitle": {
+    "description": "Subtitle in the desktop Keystone consolidation modal while building the batch request."
+  },
+  "sendConsolidateKeystoneScanSignature": "Scan signature",
+  "@sendConsolidateKeystoneScanSignature": {
+    "description": "Primary button in the desktop Keystone consolidation modal to scan the signed QR from Keystone."
+  },
+  "sendConsolidateKeystoneSignInstruction": "{txCount, plural, =1{Scan with Keystone to approve 1 consolidation transaction.} other{Scan with Keystone to approve all {txCount} transactions in one batch.}}",
+  "@sendConsolidateKeystoneSignInstruction": {
+    "description": "Instruction line in the desktop Keystone consolidation modal telling the user to scan the QR.",
+    "placeholders": {
+      "txCount": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sendConsolidateKeystoneSignSubtitle": "{notesCount, plural, =1{1 note} other{{notesCount} notes}} · {fee} fee",
+  "@sendConsolidateKeystoneSignSubtitle": {
+    "description": "Subtitle in the desktop Keystone consolidation modal showing how many notes are included and the total network fee.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "32"
+      },
+      "fee": {
+        "type": "String",
+        "example": "0.0016 ZEC"
+      }
+    }
+  },
+  "sendConsolidateKeystoneSignTitle": "{txCount, plural, =1{Sign 1 consolidation transaction} other{Sign {txCount} consolidation transactions}}",
+  "@sendConsolidateKeystoneSignTitle": {
+    "description": "Title in the desktop Keystone consolidation modal when the batch QR is ready to scan.",
+    "placeholders": {
+      "txCount": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sendConsolidateKeystoneSubmittingInstruction": "Do not close Vizor while transactions are being submitted.",
+  "@sendConsolidateKeystoneSubmittingInstruction": {
+    "description": "Instruction line in the desktop Keystone consolidation modal while signed transactions are broadcasting."
+  },
+  "sendConsolidateKeystoneSubmittingSubtitle": "Submitting signed consolidation transactions...",
+  "@sendConsolidateKeystoneSubmittingSubtitle": {
+    "description": "Subtitle in the desktop Keystone consolidation modal while signed transactions are broadcasting."
+  },
+  "sendConsolidateLedgerGuidance": "Your Ledger signs one transaction at a time.",
+  "@sendConsolidateLedgerGuidance": {
+    "description": "Guidance note in the note consolidation intro modal for Ledger hardware accounts."
+  },
+  "sendConsolidateNoEligibleGuidance": "No notes are eligible to consolidate right now. Try a smaller amount or wait for pending transactions to confirm.",
+  "@sendConsolidateNoEligibleGuidance": {
+    "description": "Guidance in the note consolidation modal when status shows zero eligible notes to consolidate right now."
+  },
+  "sendConsolidateNu9After": "After consolidation",
+  "@sendConsolidateNu9After": {
+    "description": "Label below the projected note count."
+  },
+  "sendConsolidateNu9Changed": "This plan is no longer available. Check Home for an updated suggestion.",
+  "@sendConsolidateNu9Changed": {
+    "description": "NU9 consolidation review when the quote expires or is no longer useful."
+  },
+  "sendConsolidateNu9Combine": "Combine {inputs} notes into {outputs, plural, =1{1 larger note} other{{outputs} larger notes}}.",
+  "@sendConsolidateNu9Combine": {
+    "description": "Plan review. Number of selected inputs and new outputs in the same wallet.",
+    "placeholders": {
+      "inputs": {
+        "type": "int"
+      },
+      "outputs": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9Count": "{count, plural, =1{1 note} other{{count} notes}}",
+  "@sendConsolidateNu9Count": {
+    "description": "Exact eligible note count in the before and after chart.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9Fee": "Estimated total fee",
+  "@sendConsolidateNu9Fee": {
+    "description": "Total network fee of the entire consolidation plan."
+  },
+  "sendConsolidateNu9Intro": "Consolidation is optional. You’ll still need to switch keys after NU9.",
+  "@sendConsolidateNu9Intro": {
+    "description": "Explains that preparing notes does not switch keys."
+  },
+  "sendConsolidateNu9Keystone": "View Keystone signing request",
+  "@sendConsolidateNu9Keystone": {
+    "description": "Opens the Keystone QR request from the plan."
+  },
+  "sendConsolidateNu9Ledger": "{count, plural, =1{Approve 1 transaction on Ledger.} other{Approve {count} transactions on Ledger, one at a time.}}",
+  "@sendConsolidateNu9Ledger": {
+    "description": "NU9 consolidation review on Ledger. Remaining approvals in this plan.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "sendConsolidateNu9LedgerHelp": "Approve on Ledger to submit this transaction.",
+  "@sendConsolidateNu9LedgerHelp": {
+    "description": "[security] Explains when Ledger submits the transaction."
+  },
+  "sendConsolidateNu9LedgerIndex": "Review Ledger transaction {current} of {total}",
+  "@sendConsolidateNu9LedgerIndex": {
+    "description": "Review button for the next Ledger transaction in a plan.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9LedgerReview": "Review Ledger transaction",
+  "@sendConsolidateNu9LedgerReview": {
+    "description": "Opens a single Ledger proposal without signing."
+  },
+  "sendConsolidateNu9Next": "Sign next transaction",
+  "@sendConsolidateNu9Next": {
+    "description": "Review the next individual transaction after submission."
+  },
+  "sendConsolidateNu9Notes": "Notes to combine",
+  "@sendConsolidateNu9Notes": {
+    "description": "Number of notes in the individual transaction to sign."
+  },
+  "sendConsolidateNu9Now": "Now",
+  "@sendConsolidateNu9Now": {
+    "description": "Label below the original note count."
+  },
+  "sendConsolidateNu9Progress": "{total, plural, =1{Sent 1 transaction.} other{Sent {completed} of {total} transactions.}}",
+  "@sendConsolidateNu9Progress": {
+    "description": "NU9 consolidation result showing submitted transactions out of the reviewed total.",
+    "placeholders": {
+      "completed": {
+        "type": "int",
+        "example": "1"
+      },
+      "total": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sendConsolidateNu9SignIndex": "Sign transaction {current} of {total}",
+  "@sendConsolidateNu9SignIndex": {
+    "description": "Heading of the current transaction in a multi-transaction plan.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9SignSend": "Sign and send",
+  "@sendConsolidateNu9SignSend": {
+    "description": "[security] Starts device approval and submits the signed transaction."
+  },
+  "sendConsolidateNu9Stop": "Stop for now",
+  "@sendConsolidateNu9Stop": {
+    "description": "Stop after at least one submission. Completed transactions are kept."
+  },
+  "sendConsolidateNu9Submitted": "{count, plural, =1{1 consolidation transaction submitted.} other{{count} consolidation transactions submitted.}}",
+  "@sendConsolidateNu9Submitted": {
+    "description": "Home toast after all consolidation transactions are submitted.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidateNu9TransactionFee": "Transaction fee",
+  "@sendConsolidateNu9TransactionFee": {
+    "description": "Network fee for this transaction only."
+  },
+  "sendConsolidateNu9Uncertain": "The last transaction may have been sent. Check Activity before starting another consolidation.",
+  "@sendConsolidateNu9Uncertain": {
+    "description": "[security] NU9 preparation paused after hardware signing without a definitive receipt. An automatic retry is not guaranteed."
+  },
+  "sendConsolidateNu9Updated": "Your consolidation plan has changed. Review the updated details before signing.",
+  "@sendConsolidateNu9Updated": {
+    "description": "[security] Warning on a refreshed plan before authorizing any transaction."
+  },
+  "sendConsolidateNu9Vault": "{count, plural, =1{Scan and approve 1 transaction with Vizor Vault.} other{Scan and approve {count} transactions one at a time with Vizor Vault.}}",
+  "@sendConsolidateNu9Vault": {
+    "description": "NU9 consolidation review on Vizor Vault. Remaining approvals in this plan.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "sendConsolidateNu9VaultHelp": "Sign with Vizor Vault, then scan the signature in Vizor to submit.",
+  "@sendConsolidateNu9VaultHelp": {
+    "description": "[security] Explains how to submit the Vizor Vault transaction."
+  },
+  "sendConsolidateNu9VaultRequest": "View Vizor Vault signing request",
+  "@sendConsolidateNu9VaultRequest": {
+    "description": "Opens the Vizor Vault signing request."
+  },
+  "sendConsolidateNu9VaultReview": "Review Vizor Vault transaction",
+  "@sendConsolidateNu9VaultReview": {
+    "description": "Review the first Vizor Vault consolidation transaction before opening the signing request."
+  },
+  "sendConsolidateNu9Wait": "Your combined ZEC becomes spendable after {confirmations} confirmations.",
+  "@sendConsolidateNu9Wait": {
+    "description": "Review callout for the spendability of internal change.",
+    "placeholders": {
+      "confirmations": {
+        "type": "int"
+      }
+    }
+  },
+  "sendConsolidatePartialErrorGuidance": "Completed transactions remain valid and need {confirmations} confirmations before spending.",
+  "@sendConsolidatePartialErrorGuidance": {
+    "description": "Guidance under a partial note consolidation error reminding the user that earlier completed batches are still valid.",
+    "placeholders": {
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidatePartialErrorSummary": "Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}} before an error occurred.",
+  "@sendConsolidatePartialErrorSummary": {
+    "description": "Summary shown in the note consolidation error state when at least one batch succeeded before a later batch failed.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "16"
+      },
+      "txCount": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "sendConsolidatePendingGuidance": "The wallet will retry automatically. Check Activity before starting another consolidation.",
+  "@sendConsolidatePendingGuidance": {
+    "description": "Secondary guidance in the note consolidation modal when a batch broadcast is pending confirmation."
+  },
+  "sendConsolidateProgressBatch": "Consolidating batch {current} of {total}...",
+  "@sendConsolidateProgressBatch": {
+    "description": "Progress label in the note consolidation modal showing which batch is currently running.",
+    "placeholders": {
+      "current": {
+        "type": "int",
+        "example": "1"
+      },
+      "total": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sendConsolidateRoundProgressSummary": "Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}} so far.",
+  "@sendConsolidateRoundProgressSummary": {
+    "description": "Progress summary shown in the note consolidation intro modal between hardware signing rounds.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "32"
+      },
+      "txCount": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sendConsolidateSentWaitConfirmationsNotice": "Consolidation sent. Wait for {confirmations} confirmations before sending your payment.",
+  "@sendConsolidateSentWaitConfirmationsNotice": {
+    "description": "Notice shown on Send after a consolidation batch is broadcast and no immediate follow-up batch remains.",
+    "placeholders": {
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidateSentWaitMaxNotice": "Consolidation sent. Wait for {confirmations} confirmations before sending max.",
+  "@sendConsolidateSentWaitMaxNotice": {
+    "description": "Notice shown on Send after consolidation finishes while Send Max was active.",
+    "placeholders": {
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidateSignNextBatch": "Sign next batch",
+  "@sendConsolidateSignNextBatch": {
+    "description": "Primary button label in the note consolidation modal for signing a follow-up hardware batch."
+  },
+  "sendConsolidateStatusFailed": "Consolidation failed",
+  "@sendConsolidateStatusFailed": {
+    "description": "Title shown when a note consolidation transaction or modal fails."
+  },
+  "sendConsolidateStatusInProgress": "Consolidating notes...",
+  "@sendConsolidateStatusInProgress": {
+    "description": "Title shown on the send status receipt while a consolidation batch is broadcasting."
+  },
+  "sendConsolidateStatusMoreAfterConfirmationNotice": "Wait for {confirmations} confirmations, then return to Send to consolidate the remaining notes.",
+  "@sendConsolidateStatusMoreAfterConfirmationNotice": {
+    "description": "Notice shown after a consolidation batch succeeds when another consolidation wave is needed after confirmations.",
+    "placeholders": {
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidateStatusMoreBatchesNotice": "More consolidation batches remain. Return to Send to consolidate the next batch.",
+  "@sendConsolidateStatusMoreBatchesNotice": {
+    "description": "Notice shown after a hardware consolidation batch succeeds when more spendable batches remain immediately."
+  },
+  "sendConsolidateStatusSent": "Consolidation sent",
+  "@sendConsolidateStatusSent": {
+    "description": "Title shown on the send status receipt when a consolidation batch succeeds."
+  },
+  "sendConsolidateStop": "Stop",
+  "@sendConsolidateStop": {
+    "description": "Ghost button label in the note consolidation modal to stop after the current batch."
+  },
+  "sendConsolidateStopping": "Stopping...",
+  "@sendConsolidateStopping": {
+    "description": "Disabled button label in the note consolidation modal after the user taps Stop."
+  },
+  "sendConsolidateStoppingGuidance": "Stopping after the current transaction finishes...",
+  "@sendConsolidateStoppingGuidance": {
+    "description": "Guidance shown under the progress bar after the user requests to stop consolidation."
+  },
+  "sendConsolidateTitleInProgress": "Consolidating notes",
+  "@sendConsolidateTitleInProgress": {
+    "description": "Modal title while note consolidation is in progress."
+  },
+  "sendConsolidateTitleMoreNeeded": "More consolidation needed",
+  "@sendConsolidateTitleMoreNeeded": {
+    "description": "Modal title when consolidation finished the current wave or per-run cap and more consolidation is still needed."
+  },
+  "sendConsolidateTitlePaused": "Consolidation paused",
+  "@sendConsolidateTitlePaused": {
+    "description": "Modal title when consolidation paused due to a pending/uncertain broadcast."
+  },
+  "sendConsolidateTitleStopped": "Consolidation stopped",
+  "@sendConsolidateTitleStopped": {
+    "description": "Modal title when consolidation stopped with an error after completing earlier batches."
+  },
+  "sendConsolidateTitleTooLarge": "Payment too large",
+  "@sendConsolidateTitleTooLarge": {
+    "description": "Modal title when a payment exceeds transaction limits and cannot be consolidated."
+  },
+  "sendConsolidateTitleWaitingConfirmation": "Waiting for confirmation",
+  "@sendConsolidateTitleWaitingConfirmation": {
+    "description": "Modal title when consolidation batches succeeded and are awaiting confirmations."
+  },
+  "sendConsolidateTransactionsLabel": "Transactions",
+  "@sendConsolidateTransactionsLabel": {
+    "description": "Summary row label in the note consolidation modal showing the number of transactions."
+  },
+  "sendConsolidateVaultGuidance": "Scan each transaction with Vizor Vault to approve it.",
+  "@sendConsolidateVaultGuidance": {
+    "description": "Guidance for signing consolidation transactions using Vizor Vault."
+  },
+  "sendConsolidateYourOwnWallet": "Your own wallet",
+  "@sendConsolidateYourOwnWallet": {
+    "description": "Destination value shown in note consolidation summary, review, and status receipts."
   },
   "sendContactPickerEmpty": "No Zcash contacts",
   "@sendContactPickerEmpty": {
@@ -12337,6 +12997,14 @@
   "@sendPaymentRequestCheckNoAmount": {
     "description": "Status line on the payment request card when the link's amount cannot be paid as written."
   },
+  "sendPaymentRequestCheckTxLimitConsolidatable": "Your balance is split across too many notes for one transaction. Consolidate notes first, then try again",
+  "@sendPaymentRequestCheckTxLimitConsolidatable": {
+    "description": "Payment request pre-check issue shown when the payment exceeds transaction limits and can be resolved by consolidating notes."
+  },
+  "sendPaymentRequestCheckTxLimitTooLarge": "This payment is too large to send in one transaction. Try sending a smaller amount in separate payments",
+  "@sendPaymentRequestCheckTxLimitTooLarge": {
+    "description": "Payment request pre-check issue shown when the payment exceeds transaction limits and cannot be resolved by consolidating notes."
+  },
   "sendPaymentRequestCheckUpgradeHold": "Paused for the network upgrade. Try again in a few minutes.",
   "@sendPaymentRequestCheckUpgradeHold": {
     "description": "Status line on the payment request card while sending is paused just before a network upgrade."
@@ -12571,6 +13239,10 @@
         "description": "Name of the matching account, or of the saved contact for that address."
       }
     }
+  },
+  "sendRecipientSaplingClosed": "Sapling addresses can't receive new funds",
+  "@sendRecipientSaplingClosed": {
+    "description": "Error under the recipient field, and on a payment request, for a Sapling address after the network upgrade that closed the Sapling pool to new funds. 'Sapling' is a Zcash pool name."
   },
   "sendRecipientUnreadableRequestLink": "This request link couldn't be read",
   "@sendRecipientUnreadableRequestLink": {
@@ -12926,6 +13598,18 @@
   "@sendTransparentInputsWithdraw": {
     "description": "[security] Checkbox label below a validated P2PKH recipient when sending from the post-quantum vault. Withdraw to a temporary transparent address and send from there to the recipient."
   },
+  "sendTrySmallerAmount": "Try a smaller amount",
+  "@sendTrySmallerAmount": {
+    "description": "Short amount button error label on mobile Send when a payment exceeds transaction limits and cannot be consolidated."
+  },
+  "sendTxLimitExceededConsolidatable": "This payment requires spending more notes at once than one transaction allows. Consolidate notes first, then try again.",
+  "@sendTxLimitExceededConsolidatable": {
+    "description": "Error message shown when a transaction exceeds shielded action or size limits and can be resolved by consolidating notes."
+  },
+  "sendTxLimitExceededTooLarge": "This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.",
+  "@sendTxLimitExceededTooLarge": {
+    "description": "Error message shown when a transaction exceeds shielded action or size limits and cannot be resolved by consolidating notes."
+  },
   "sendUseMax": "Use Max",
   "@sendUseMax": {
     "description": "Button label that fills the amount field with the maximum spendable balance."
@@ -12977,6 +13661,16 @@
   "sendWaitingMoreInUnderMinute": "+{amount} in under 1 min",
   "@sendWaitingMoreInUnderMinute": {
     "description": "Same line as sendWaitingMoreInMinutes, when the wait is under a minute.",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "1.30 ZEC"
+      }
+    }
+  },
+  "sendWaitingReserved": "{amount} reserved",
+  "@sendWaitingReserved": {
+    "description": "Line under the spendable balance on the mobile send amount step when funds are reserved by a pending transaction and none are waiting on confirmations. Opens the Available now sheet. Keep it short; it shares a row with the Max button.",
     "placeholders": {
       "amount": {
         "type": "String",
@@ -13303,9 +13997,9 @@
   "@settingsNearSwapPrivacyCheckingPastSwaps": {
     "description": "Progress line with a loader under the Enhance swap privacy setting while the wallet looks for past one-time swap payments."
   },
-  "settingsNearSwapPrivacyHardware": "Not available for hardware wallet accounts. Their swaps use regular Zcash addresses.",
+  "settingsNearSwapPrivacyHardware": "Not available for this account. Its swaps use regular Zcash addresses.",
   "@settingsNearSwapPrivacyHardware": {
-    "description": "Subtitle under the Enhance swap privacy setting while a hardware wallet account is active."
+    "description": "Subtitle under Enhance swap privacy when the active account cannot spend one-time notes."
   },
   "settingsNearSwapPrivacyInfoChangesBody": "Swaps that send ZEC are paid from your Ironwood balance only. A swap can take a few minutes to prepare while Vizor checks its address's history.",
   "@settingsNearSwapPrivacyInfoChangesBody": {
@@ -13319,7 +14013,7 @@
   "@settingsNearSwapPrivacyInfoLead": {
     "description": "[security] First paragraph of the Enhance swap privacy explanation, opened from Learn more in Settings. NEAR Intents is a brand name."
   },
-  "settingsNearSwapPrivacyInfoLimitsBody": "It keeps these addresses from being tied to your wallet; it doesn't change how your funds are secured. Addresses you enter yourself, like an Ethereum address you reuse, can still link your swaps. Hardware wallet accounts use regular addresses.",
+  "settingsNearSwapPrivacyInfoLimitsBody": "It keeps these addresses from being tied to your wallet; it doesn't change how your funds are secured. Addresses you enter yourself, like an Ethereum address you reuse, can still link your swaps. Keystone and Ledger accounts use regular addresses.",
   "@settingsNearSwapPrivacyInfoLimitsBody": {
     "description": "[security] Body of the \"What it doesn't cover\" section of the Enhance swap privacy explanation. Ethereum is a brand name."
   },
@@ -13370,6 +14064,10 @@
   "settingsNearSwapPrivacyUnknown": "Vizor couldn't read your saved choice. Set it again to swap.",
   "@settingsNearSwapPrivacyUnknown": {
     "description": "Subtitle under the Enhance swap privacy setting when its saved value could not be read. Swaps are blocked until the user chooses again."
+  },
+  "settingsNearSwapPrivacyVault": "Swaps use one-time Zcash addresses. To spend payouts and refunds, turn on One-time address signing in Vizor Vault under Settings > Experimental.",
+  "@settingsNearSwapPrivacyVault": {
+    "description": "[security] Subtitle under Enhance swap privacy when enabled for a Vault account. Keep the Vizor Vault menu path Settings > Experimental and switch name One-time address signing in English."
   },
   "settingsNewBadge": "New",
   "@settingsNewBadge": {
@@ -13427,6 +14125,14 @@
   "@settingsPfpViking": {
     "description": "Name of a built-in profile picture (a viking character)."
   },
+  "settingsPirActive": "Current server",
+  "@settingsPirActive": {
+    "description": "Prefix before the active private query server URL."
+  },
+  "settingsPirAutoDetail": "Choose the fastest compatible server",
+  "@settingsPirAutoDetail": {
+    "description": "Description of automatic private query server selection."
+  },
   "settingsPirCheckingUpdates": "Checking for updates…",
   "@settingsPirCheckingUpdates": {
     "description": "Status while the server list is being refreshed."
@@ -13442,6 +14148,10 @@
   "settingsPirCustomInvalid": "The saved custom server is invalid. Edit it or choose another server.",
   "@settingsPirCustomInvalid": {
     "description": "Status shown when the saved custom server URL is invalid."
+  },
+  "settingsPirCustomOnly": "Only this server will be used. If it’s unavailable, private queries will wait.",
+  "@settingsPirCustomOnly": {
+    "description": "[security] PIR endpoint screen. Explains that a custom server has no fallback."
   },
   "settingsPirCustomServer": "Custom server",
   "@settingsPirCustomServer": {
@@ -13459,6 +14169,26 @@
   "@settingsPirEditCustomServer": {
     "description": "Button that edits the saved custom private query server."
   },
+  "settingsPirEnable": "Turn on private queries",
+  "@settingsPirEnable": {
+    "description": "PIR endpoint screen button to enable private queries."
+  },
+  "settingsPirEnableHint": "Turn on private queries to check servers and change the PIR endpoint.",
+  "@settingsPirEnableHint": {
+    "description": "PIR endpoint screen when the wallet is not using PIR."
+  },
+  "settingsPirEndpoint": "PIR endpoint",
+  "@settingsPirEndpoint": {
+    "description": "Privacy settings sub-option and the title of the private query server screen."
+  },
+  "settingsPirFallback": "Using a backup server",
+  "@settingsPirFallback": {
+    "description": "Shown before the temporary private query server URL."
+  },
+  "settingsPirIncompatible": "Incompatible version",
+  "@settingsPirIncompatible": {
+    "description": "Private query server protocol does not match the app."
+  },
   "settingsPirListLoadFailed": "Couldn't load the server list. Try again or enter a custom server.",
   "@settingsPirListLoadFailed": {
     "description": "Status shown when the server list could not be loaded at all."
@@ -13475,9 +14205,29 @@
   "@settingsPirLoadingServers": {
     "description": "Status while the list of private query servers is loading."
   },
+  "settingsPirNoCompatible": "No compatible server is available. Retrying…",
+  "@settingsPirNoCompatible": {
+    "description": "Private query server selection found no usable server."
+  },
   "settingsPirNoServers": "No servers are offered yet. You can enter a custom server.",
   "@settingsPirNoServers": {
     "description": "Status shown when the server list is empty."
+  },
+  "settingsPirOpenOnGithub": "Open on GitHub",
+  "@settingsPirOpenOnGithub": {
+    "description": "Subtitle of the server suggestion link in the expanded PIR server operator menu."
+  },
+  "settingsPirOperators": "For server operators",
+  "@settingsPirOperators": {
+    "description": "Disclosure at the bottom of the PIR server list that reveals a link for server operators."
+  },
+  "settingsPirOutdated": "Out of date",
+  "@settingsPirOutdated": {
+    "description": "Private query server data is stale."
+  },
+  "settingsPirRestored": "Switched back to your private query server.",
+  "@settingsPirRestored": {
+    "description": "Toast on recovery of the preferred private query server."
   },
   "settingsPirServerChangeFailed": "Couldn't change server. Try again.",
   "@settingsPirServerChangeFailed": {
@@ -13499,6 +14249,10 @@
   "@settingsPirServerTitle": {
     "description": "Title of the dialog and tooltip for choosing the server that answers private queries."
   },
+  "settingsPirServers": "PIR servers",
+  "@settingsPirServers": {
+    "description": "Group heading for listed servers on the PIR endpoint screen."
+  },
   "settingsPirSettingsReadFailed": "Couldn't read the private query server settings.",
   "@settingsPirSettingsReadFailed": {
     "description": "Error shown when the saved private query server settings could not be read."
@@ -13506,6 +14260,14 @@
   "settingsPirShareServer": "Share your server",
   "@settingsPirShareServer": {
     "description": "Button that opens the public config repository so the user can add their own private query server."
+  },
+  "settingsPirSuggestServer": "Suggest a PIR server",
+  "@settingsPirSuggestServer": {
+    "description": "Title of the link to the public GitHub repository where operators can propose their PIR server for the list."
+  },
+  "settingsPirSwitched": "Switched to a backup private query server.",
+  "@settingsPirSwitched": {
+    "description": "Toast on failover to another private query server."
   },
   "settingsPirUnavailable": "Private queries are unavailable on this network.",
   "@settingsPirUnavailable": {
@@ -14273,6 +15035,10 @@
   "sidebarShowBalance": "Show balance",
   "@sidebarShowBalance": {
     "description": "Screen-reader label of the sidebar button that shows hidden amounts."
+  },
+  "signerComingToVault": "This feature is coming to Vizor Vault.",
+  "@signerComingToVault": {
+    "description": "[security] Toast or error shown when a Vizor Vault account opens a feature Vizor cannot sign with Vault yet, such as swaps, gift cards or voting."
   },
   "swapActionAddRecipientAddress": "Add recipient address",
   "@swapActionAddRecipientAddress": {
@@ -15043,6 +15809,10 @@
   "@swapDepositOneTimeAddress": {
     "description": "[security] Row label for the one-time deposit address; it must not be reused."
   },
+  "swapDepositPrivateGuidance": "Use this wallet to receive refunds.",
+  "@swapDepositPrivateGuidance": {
+    "description": "[security] One short line under the private Swap or Pay deposit countdown. Tell the user to deposit from this wallet so it can find a refund."
+  },
   "swapDepositRecoveryHelp": "What if I deposit incorrectly?",
   "@swapDepositRecoveryHelp": {
     "description": "[security] Deposit screen button that opens the incorrect deposit help."
@@ -15122,6 +15892,10 @@
   "swapFailureNoQuote": "No quote is available for this route or amount.\nAdjust the amount, slippage, or asset and try again.",
   "@swapFailureNoQuote": {
     "description": "Swap or Pay quote error: no provider can fill this route or amount."
+  },
+  "swapFailurePricesUnavailable": "Prices could not be loaded.\nCheck your network or VPN.",
+  "@swapFailurePricesUnavailable": {
+    "description": "Swap or Pay error under the amounts: live prices failed to load, so no estimate is shown and the main button is Retry. Two lines: what happened, then what to check."
   },
   "swapFailureQuoteTimeout": "Quote request timed out.\nCheck your connection and try again.",
   "@swapFailureQuoteTimeout": {
@@ -15646,6 +16420,10 @@
   "@swapSignZecDeposit": {
     "description": "Title of the mobile signing screens for the ZEC deposit of a swap."
   },
+  "swapSignerUnavailable": "This account’s signer is unavailable.",
+  "@swapSignerUnavailable": {
+    "description": "[security] Error on the Swap or Pay composer, or on a swap's status, when the account's signer cannot sign the ZEC deposit at all (an unrecognized signer, or a Vizor Vault account this wallet cannot sign with on this network)."
+  },
   "swapSlippageCustom": "Custom",
   "@swapSlippageCustom": {
     "description": "Label of the custom slippage input option in the slippage modal."
@@ -15836,6 +16614,10 @@
   "@syncCatchingUpSemantics": {
     "description": "Screen-reader sync status while an already synced wallet catches up to a few new blocks."
   },
+  "syncCheckingBalance": "Checking balance…",
+  "@syncCheckingBalance": {
+    "description": "Short sync status while the wallet checks for payments after scanning blocks."
+  },
   "syncCheckingPercentSemantics": "{percent}% checking",
   "@syncCheckingPercentSemantics": {
     "description": "Screen-reader sync status while Vizor re-checks the wallet.",
@@ -15952,6 +16734,18 @@
   "@syncFailureUnknown": {
     "description": "Sync failure notice on Home: sync failed for an unknown reason."
   },
+  "syncPartiallySynced": "Partially synced",
+  "@syncPartiallySynced": {
+    "description": "Short sync status when a failed payment check may leave balances out of date."
+  },
+  "syncPaymentWarning": "Some payments may be missing.",
+  "@syncPaymentWarning": {
+    "description": "Generic warning about an incomplete balance, also shown on the privacy lock."
+  },
+  "syncSwapWarning": "A swap payment or refund may be missing.",
+  "@syncSwapWarning": {
+    "description": "Warning beside the shielded balance when private swap recovery failed."
+  },
   "syncSynced": "Synced",
   "@syncSynced": {
     "description": "Sync status when the wallet is up to date."
@@ -15994,6 +16788,10 @@
   "@syncTorFailedSemantics": {
     "description": "Screen-reader sync status, and sync failure reason, when the Tor connection failed."
   },
+  "syncTransparentWarning": "Transparent payments may be missing.",
+  "@syncTransparentWarning": {
+    "description": "Tooltip on the transparent balance after a private payment check failed."
+  },
   "syncVizorSynced": "Vizor is synced",
   "@syncVizorSynced": {
     "description": "Sync status, and screen-reader label, when the wallet is up to date. Shared by: lock, sync."
@@ -16029,6 +16827,364 @@
   "updateRestart": "Restart",
   "@updateRestart": {
     "description": "Button that restarts Vizor to apply a downloaded update."
+  },
+  "vaultAddQuantumSafe": "Add Quantum-Safe",
+  "@vaultAddQuantumSafe": {
+    "description": "[security] Title and button of the screen that adds Quantum-Safe to an existing Vizor Vault account after its account QR is scanned again."
+  },
+  "vaultAddQuantumSafeHint": "Vizor can then show this account's Quantum-Safe address and find payments to it.",
+  "@vaultAddQuantumSafeHint": {
+    "description": "[security] Under the Adding section of the Add Quantum-Safe screen."
+  },
+  "vaultAddingSection": "Adding",
+  "@vaultAddingSection": {
+    "description": "[security] Section heading on the Add Quantum-Safe screen, above what the account QR adds."
+  },
+  "vaultAllowCameraAccessInSettingsThenTry": "Allow camera access in Settings, then try again.",
+  "@vaultAllowCameraAccessInSettingsThenTry": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultAnimatedVaultSigningRequestQR": "Animated Vizor Vault signing request QR",
+  "@vaultAnimatedVaultSigningRequestQR": {
+    "description": "[security] Accessibility label for the rotating request QR."
+  },
+  "vaultBackToReview": "Back to review",
+  "@vaultBackToReview": {
+    "description": "[security] Button dismissing a Vault signing camera error and returning to payment review."
+  },
+  "vaultBetaEnabled": "Vizor Vault beta enabled.",
+  "@vaultBetaEnabled": {
+    "description": "Toast on the welcome screen after repeated taps enable the Vizor Vault beta import option."
+  },
+  "vaultCameraAccessIsOff": "Camera access is off",
+  "@vaultCameraAccessIsOff": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the heading or action label in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultCameraCleanupFailedCloseAndReopenVizor": "Camera cleanup failed. Close and reopen Vizor.",
+  "@vaultCameraCleanupFailedCloseAndReopenVizor": {
+    "description": "[security] On the Vault payment review or signing flow surface, the status or error body in vault_multiple_recipient_send_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultCameraPermissionHint": "Allow camera access if prompted. Vizor needs it to scan the signed QR.",
+  "@vaultCameraPermissionHint": {
+    "description": "[security] Shown while the camera starts for a signed Vault response, including a possible system permission prompt."
+  },
+  "vaultCheckScreenTimeOrDeviceManagementSettings": "Check Screen Time or device management settings.",
+  "@vaultCheckScreenTimeOrDeviceManagementSettings": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultCheckThatACameraIsConnectedAnd": "Check that a camera is connected and not in use, then try again.",
+  "@vaultCheckThatACameraIsConnectedAnd": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultCheckWhatVizorCanSee": "Check what Vizor can see",
+  "@vaultCheckWhatVizorCanSee": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the heading or action label in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultChooseANameAndPictureForThis": "Choose a name and picture for this Vizor device.",
+  "@vaultChooseANameAndPictureForThis": {
+    "description": "On the wallet connection or import surface, the supporting text in mobile_customise_account_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultCloseOtherAppsUsingTheCameraThen": "Close other apps using the camera, then try again.",
+  "@vaultCloseOtherAppsUsingTheCameraThen": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultConfirmWithVizorVault": "Confirm with Vault",
+  "@vaultConfirmWithVizorVault": {
+    "description": "[security] Button on the Send review that opens Vault signing."
+  },
+  "vaultConnectVizorVault": "Connect Vizor Vault",
+  "@vaultConnectVizorVault": {
+    "description": "On the wallet connection or import surface, the heading in mobile_method_selection_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultConnectedSection": "Connected",
+  "@vaultConnectedSection": {
+    "description": "[security] Section heading on the Vault found screen, above what the account QR connects."
+  },
+  "vaultConnectingAccount": "Connecting account...",
+  "@vaultConnectingAccount": {
+    "description": "On the wallet connection or import surface, the status or error body in mobile_customise_account_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultCouldNotCheckThisAccountStartA": "Could not check this account. Start a new scan.",
+  "@vaultCouldNotCheckThisAccountStartA": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultCouldNotConnectThisAccountTryAgain": "Could not connect this account. Try again.",
+  "@vaultCouldNotConnectThisAccountTryAgain": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultCouldNotFinishThePreviousScanTry": "Could not finish the previous scan. Try again to close it.",
+  "@vaultCouldNotFinishThePreviousScanTry": {
+    "description": "[security] On the Vizor Vault account connection surface, the error body in vault_account_scan_controller; retain the existing English meaning and punctuation."
+  },
+  "vaultCouldNotOpenTheAccountTryAgain": "Could not open the account. Try again.",
+  "@vaultCouldNotOpenTheAccountTryAgain": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultCouldNotReadThisAccountQRStart": "Could not read this account QR. Start a new scan.",
+  "@vaultCouldNotReadThisAccountQRStart": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_controller; retain the existing English meaning and punctuation."
+  },
+  "vaultCouldNotReadThisResponseTryAgain": "Could not read this response. Try again to start a new scan.",
+  "@vaultCouldNotReadThisResponseTryAgain": {
+    "description": "[security] Error when the signed response cannot be read."
+  },
+  "vaultCouldNotScanThisAccountTryAgain": "Could not scan this account. Try again.",
+  "@vaultCouldNotScanThisAccountTryAgain": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultCouldNotShowTheSigningRequestGo": "Could not show the signing request. Go back and try again.",
+  "@vaultCouldNotShowTheSigningRequestGo": {
+    "description": "[security] Error preparing the signing request."
+  },
+  "vaultCouldNotStartScanningTryAgain": "Could not start scanning. Try again.",
+  "@vaultCouldNotStartScanningTryAgain": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultCouldNotStartTheScannerTryAgain": "Could not start the scanner. Try again.",
+  "@vaultCouldNotStartTheScannerTryAgain": {
+    "description": "[security] On the Vizor Vault account connection surface, the error body in vault_account_scan_controller; retain the existing English meaning and punctuation."
+  },
+  "vaultDesktopRequestHint": "Scan this QR with Vizor Vault. Review the details on your phone before signing.",
+  "@vaultDesktopRequestHint": {
+    "description": "[security] Desktop Vizor Vault signing dialog. Default instruction above a request QR. The user must check the details on the other device before signing."
+  },
+  "vaultDesktopRequestTitle": "Sign on your phone",
+  "@vaultDesktopRequestTitle": {
+    "description": "[security] Desktop Vizor Vault signing dialog. Title above the request QR. The phone running Vizor Vault signs the request."
+  },
+  "vaultDesktopResponseAction": "Scan signed QR",
+  "@vaultDesktopResponseAction": {
+    "description": "[security] Desktop Vizor Vault signing dialog. Button opening this computer’s camera to read the signed QR on the phone."
+  },
+  "vaultDesktopResponseHint": "Hold your phone up to this computer’s camera until the scan finishes.",
+  "@vaultDesktopResponseHint": {
+    "description": "[security] Desktop Vizor Vault signing dialog. Above the camera preview while the computer reads a signed QR from the phone."
+  },
+  "vaultDesktopResponseTitle": "Scan the signed QR",
+  "@vaultDesktopResponseTitle": {
+    "description": "[security] Desktop Vizor Vault signing dialog. Title above the camera preview for the signed QR from Vizor Vault."
+  },
+  "vaultExistingHardwareAccount": "This account is connected through {device}. You can’t also connect it through Vizor Vault.",
+  "@vaultExistingHardwareAccount": {
+    "description": "[security] Explanation below the duplicate account notice on the Vizor Vault QR scanner when this account is already connected with a different hardware signer.",
+    "placeholders": {
+      "device": {
+        "type": "String",
+        "example": "Keystone"
+      }
+    }
+  },
+  "vaultExistingSoftwareAccount": "This is a software account. You can’t also connect it through Vizor Vault.",
+  "@vaultExistingSoftwareAccount": {
+    "description": "[security] Explanation below the duplicate account notice on the Vizor Vault QR scanner when this account is already a software account."
+  },
+  "vaultFoundSeeBody": "Balance, activity and messages",
+  "@vaultFoundSeeBody": {
+    "description": "[security] On the screen after a Vizor Vault's account QR is scanned, what Vizor can see once the vault is connected. Under vaultFoundSeeTitle."
+  },
+  "vaultFoundSeeTitle": "Vizor can see",
+  "@vaultFoundSeeTitle": {
+    "description": "[security] On the screen after a Vizor Vault's account QR is scanned, the heading over what Vizor can see, vaultFoundSeeBody."
+  },
+  "vaultFoundSendBody": "You approve every payment there",
+  "@vaultFoundSendBody": {
+    "description": "[security] On the screen after a Vizor Vault's account QR is scanned, under vaultFoundSendTitle. \"There\" is the Vizor Vault app."
+  },
+  "vaultFoundSendTitle": "Only Vizor Vault can send",
+  "@vaultFoundSendTitle": {
+    "description": "[security] On the screen after a Vizor Vault's account QR is scanned, the heading that says Vizor cannot send from this account on its own."
+  },
+  "vaultFoundTitle": "Vault found",
+  "@vaultFoundTitle": {
+    "description": "Title of the screen after a Vizor Vault's account QR is scanned. The card below shows the vault."
+  },
+  "vaultIntroQuantumSafeStep": "Keep Shielded + Quantum-Safe keys selected or choose Shielded only. Tap Show QR.",
+  "@vaultIntroQuantumSafeStep": {
+    "description": "[security] Step on the Connect Vizor Vault intro, under On Vizor Vault. Keep the English Vault options Shielded + Quantum-Safe keys and Shielded only, and the Show QR button label."
+  },
+  "vaultKeysStayOnAnotherPhone": "Keys stay on another phone.",
+  "@vaultKeysStayOnAnotherPhone": {
+    "description": "[security] On the wallet connection or import surface, the explanatory text in mobile_method_selection_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultNameInVizor": "Name in Vizor",
+  "@vaultNameInVizor": {
+    "description": "On the wallet connection or import surface, the heading or action label in mobile_customise_account_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultNameThisAccountInVizor": "Name this account in Vizor",
+  "@vaultNameThisAccountInVizor": {
+    "description": "On the wallet connection or import surface, the heading in mobile_customise_account_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultOnVizorVault": "On Vizor Vault",
+  "@vaultOnVizorVault": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the heading or action label in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultOnVizorVaultOpenConnectAWallet": "On Vizor Vault, open Connect wallet, then scan that QR.",
+  "@vaultOnVizorVaultOpenConnectAWallet": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_controller; retain the existing English meaning and punctuation. “Connect wallet” names an English control on Vizor Vault; keep that control name recognizable."
+  },
+  "vaultOpenAccount": "Open account",
+  "@vaultOpenAccount": {
+    "description": "[security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultPaymentRequestTooLarge": "This payment is too large for one QR request. Go back and try a smaller amount.",
+  "@vaultPaymentRequestTooLarge": {
+    "description": "Shown when a Vault payment cannot fit the selected QR profile."
+  },
+  "vaultPaymentRequestTooLargeTitle": "QR request too large",
+  "@vaultPaymentRequestTooLargeTitle": {
+    "description": "Title when a Vault payment exceeds the QR capacity."
+  },
+  "vaultPrepareYourVizorVault": "Prepare your Vizor Vault",
+  "@vaultPrepareYourVizorVault": {
+    "description": "[security] On the Vizor Vault account connection surface, the supporting text in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultPreparingCamera": "Preparing camera…",
+  "@vaultPreparingCamera": {
+    "description": "[security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultQrLowDensity": "Low density",
+  "@vaultQrLowDensity": {
+    "description": "Vizor Vault signing request QR controls. Switch to less data per QR frame and more frames."
+  },
+  "vaultQrNextFrame": "Next frame",
+  "@vaultQrNextFrame": {
+    "description": "Vizor Vault signing request QR controls. Pause and show the following frame."
+  },
+  "vaultQrPause": "Pause playback",
+  "@vaultQrPause": {
+    "description": "Vizor Vault signing request QR controls. Stop automatic QR playback."
+  },
+  "vaultQrPlay": "Resume playback",
+  "@vaultQrPlay": {
+    "description": "Vizor Vault signing request QR controls. Resume automatic QR playback."
+  },
+  "vaultQrPreviousFrame": "Previous frame",
+  "@vaultQrPreviousFrame": {
+    "description": "Vizor Vault signing request QR controls. Pause and show the preceding frame."
+  },
+  "vaultQuantumSafeAccountMismatch": "This QR is for a different account. Scan the QR for this Vault account.",
+  "@vaultQuantumSafeAccountMismatch": {
+    "description": "[security] Account QR scan error when adding Quantum-Safe to an existing Vault account and the scanned account does not match."
+  },
+  "vaultQuantumSafeAdded": "Quantum-Safe added",
+  "@vaultQuantumSafeAdded": {
+    "description": "[security] Toast after Quantum-Safe is added to an existing Vizor Vault account."
+  },
+  "vaultQuantumSafeKeysDiffer": "This QR's Quantum-Safe keys don't match this account in Vizor.",
+  "@vaultQuantumSafeKeysDiffer": {
+    "description": "[security] Error when a rescanned Vizor Vault account QR carries Quantum-Safe keys that differ from the ones Vizor stores. Vizor keeps its stored keys."
+  },
+  "vaultQuantumSafeLabel": "Quantum-Safe",
+  "@vaultQuantumSafeLabel": {
+    "description": "[security] Transparent Quantum-Safe key row on Vault account review and upgrade."
+  },
+  "vaultQuantumSafeLaterHint": "You can add Quantum-Safe later from Receive.",
+  "@vaultQuantumSafeLaterHint": {
+    "description": "[security] Under the Connected section of the Vault found screen, when the account QR has no Quantum-Safe keys."
+  },
+  "vaultQuantumSafePublic": "Payments to Quantum-Safe addresses are public on chain.",
+  "@vaultQuantumSafePublic": {
+    "description": "[security] Note under the Quantum-Safe line of the Connected or Adding section."
+  },
+  "vaultResponseExpired": "This payment expired. The signed response was discarded. Signing again with the same funds can link the two transactions.",
+  "@vaultResponseExpired": {
+    "description": "[security] Vault QR signing warning about linking transactions when signing again after expiry."
+  },
+  "vaultScanAccountQR": "Scan Account QR",
+  "@vaultScanAccountQR": {
+    "description": "[security] On the Vizor Vault account connection surface, the heading or action label in vault_onboarding_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultScanTheAccountQR": "Scan the account QR",
+  "@vaultScanTheAccountQR": {
+    "description": "[security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultScanTheAccountQROnVizorVault": "Scan the account QR on Vizor Vault.",
+  "@vaultScanTheAccountQROnVizorVault": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultScanTheQROnVizorVault": "Point this camera at the signed QR shown in Vizor Vault.",
+  "@vaultScanTheQROnVizorVault": {
+    "description": "[security] Camera instructions for the signed response."
+  },
+  "vaultScanTheSignedResponse": "Scan the signed response",
+  "@vaultScanTheSignedResponse": {
+    "description": "[security] Button and title for scanning the signed response."
+  },
+  "vaultScanTheVizorVaultAccountQR": "Scan the Vizor Vault account QR",
+  "@vaultScanTheVizorVaultAccountQR": {
+    "description": "[security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultScanWithVizorVault": "Scan with Vizor Vault",
+  "@vaultScanWithVizorVault": {
+    "description": "[security] Heading above the request QR."
+  },
+  "vaultScanningPausedStartANewScan": "Scanning paused. Start a new scan.",
+  "@vaultScanningPausedStartANewScan": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultScanningStoppedStartANewScan": "Scanning stopped. Start a new scan.",
+  "@vaultScanningStoppedStartANewScan": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultSelectCamera": "Select camera",
+  "@vaultSelectCamera": {
+    "description": "[security] On the Vizor Vault account connection surface, the control label in vault_scan_camera; retain the existing English meaning and punctuation."
+  },
+  "vaultSignerTransactionSigningIsNotAvailable": "Vizor Vault cannot sign this transaction.",
+  "@vaultSignerTransactionSigningIsNotAvailable": {
+    "description": "[security] On the Vault payment review or signing flow surface, the status or error body in vault_send_error_copy; retain the existing English meaning and punctuation."
+  },
+  "vaultStartNewScan": "Start new scan",
+  "@vaultStartNewScan": {
+    "description": "[security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultTapConnectAWalletApp": "Tap Connect wallet.",
+  "@vaultTapConnectAWalletApp": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation. “Connect wallet” names an English control on Vizor Vault; keep that control name recognizable."
+  },
+  "vaultTheNetworkChangedScanTheAccountQR": "The network changed. Scan the account QR on Vizor Vault again.",
+  "@vaultTheNetworkChangedScanTheAccountQR": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultThisAccountIsAlreadyInVizor": "This account is already in Vizor.",
+  "@vaultThisAccountIsAlreadyInVizor": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultThisAccountSSignerIsUnavailable": "This account’s signer is unavailable.",
+  "@vaultThisAccountSSignerIsUnavailable": {
+    "description": "[security] On the Vault payment review or signing flow surface, the status or error body in vault_send_error_copy; retain the existing English meaning and punctuation."
+  },
+  "vaultThisQRExceedsTheAccountScanLimit": "This QR exceeds the account scan limit. Start a new scan.",
+  "@vaultThisQRExceedsTheAccountScanLimit": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_controller; retain the existing English meaning and punctuation."
+  },
+  "vaultThisWalletNetworkDoesNotSupportVizor": "This wallet network does not support Vizor Vault.",
+  "@vaultThisWalletNetworkDoesNotSupportVizor": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultUpdateVizorToReadThisQR": "Update Vizor to read this QR.",
+  "@vaultUpdateVizorToReadThisQR": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing; retain the existing English meaning and punctuation."
+  },
+  "vaultUseTheSameNetworkInVizorAnd": "Use the same network in Vizor and Vizor Vault, then scan again.",
+  "@vaultUseTheSameNetworkInVizorAnd": {
+    "description": "[security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_controller; retain the existing English meaning and punctuation."
+  },
+  "vaultVizorGetsViewingAccessToThisAccount": "Vizor gets viewing access to this account's activity, amounts and memos. Signing keys stay in Vizor Vault.",
+  "@vaultVizorGetsViewingAccessToThisAccount": {
+    "description": "[security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation."
+  },
+  "vaultVizorVaultWillShowTheSameTransaction": "Use Vizor Vault to scan this QR. Check the payment details there before signing.",
+  "@vaultVizorVaultWillShowTheSameTransaction": {
+    "description": "[security] Explain the review on the offline signer."
+  },
+  "vaultWaitingForTheAccountQR": "Waiting for the account QR",
+  "@vaultWaitingForTheAccountQR": {
+    "description": "[security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation."
+  },
+  "vaultZcashTestnet": "Zcash testnet",
+  "@vaultZcashTestnet": {
+    "description": "[security] On the Vizor Vault account connection surface, the heading or action label in vault_account_summary; retain the existing English meaning and punctuation."
   },
   "votingActionRetryEligibility": "Retry eligibility",
   "@votingActionRetryEligibility": {
@@ -16066,13 +17222,29 @@
   "@votingBallotCasting": {
     "description": "Detail under the casting step while votes are being proved and cast."
   },
+  "votingBallotConfirmed": "Your votes have been confirmed",
+  "@votingBallotConfirmed": {
+    "description": "Status on the submission receipt and locked ballot when all vote shares are confirmed on the voting chain."
+  },
+  "votingBallotDelivered": "Votes delivered. You can safely close Vizor",
+  "@votingBallotDelivered": {
+    "description": "All votes reached their delivery targets and the immediate share is confirmed. Other confirmations can arrive while Vizor is closed."
+  },
   "votingBallotDelivering": "Delivering your responses",
   "@votingBallotDelivering": {
     "description": "Detail under the casting step while vote shares are delivered to the voting servers."
   },
+  "votingBallotEndedUnconfirmed": "Voting ended with some responses still unconfirmed",
+  "@votingBallotEndedUnconfirmed": {
+    "description": "Status on the voted poll page when voting has ended and the wallet still lacks confirmation for some responses. This does not mean they failed."
+  },
   "votingBallotPreparing": "Preparing your ballot",
   "@votingBallotPreparing": {
     "description": "Detail under the casting step while the ballot is being prepared."
+  },
+  "votingBallotReplicating": "Servers received your votes. Keep Vizor open to finish delivery",
+  "@votingBallotReplicating": {
+    "description": "Servers acknowledged every vote but some still need additional copies."
   },
   "votingBallotWaitingChain": "Waiting for chain confirmation",
   "@votingBallotWaitingChain": {
@@ -17368,6 +18540,10 @@
   "@votingStepSigningLedger": {
     "description": "Step label of the voting progress list while signing on a Ledger."
   },
+  "votingStepSigningVault": "Signing with Vizor Vault",
+  "@votingStepSigningVault": {
+    "description": "Voting delegation signing step."
+  },
   "votingSubmissionInProgress": "Vote submission is still running. Wait for it to finish before removing an account or resetting the wallet.",
   "@votingSubmissionInProgress": {
     "description": "[security] Toast shown when the user tries to remove an account or reset the wallet while a vote is still being submitted."
@@ -17452,6 +18628,30 @@
   "votingUseSignedBundles": "Skip and use signed bundles only",
   "@votingUseSignedBundles": {
     "description": "[security] Secondary desktop voting action that confirms dropping unsigned bundles and reduces voting power."
+  },
+  "votingVaultClosed": "Vizor Vault signing closed. Retry to continue from the saved signatures.",
+  "@votingVaultClosed": {
+    "description": "Cancelled voting delegation, before submission."
+  },
+  "votingVaultConflict": "This signature conflicts with saved voting data. Return to voting and check the round.",
+  "@votingVaultConflict": {
+    "description": "[security] A signature no longer matches the stored delegation."
+  },
+  "votingVaultInstructions": "Check the voting round and voting power in Vizor Vault before signing.",
+  "@votingVaultInstructions": {
+    "description": "[security] Review guidance before signing a voting delegation."
+  },
+  "votingVaultRoundName": "Vizor Vault can’t display this voting round’s name. Choose another round.",
+  "@votingVaultRoundName": {
+    "description": "[security] Round name failed Vault validation before voting."
+  },
+  "votingVaultSaveFailed": "Couldn’t save the voting signatures. Retry to check which bundles still need signing.",
+  "@votingVaultSaveFailed": {
+    "description": "[security] Voting signature storage failed."
+  },
+  "votingVaultSaved": "You can submit with just the signatures already saved from Vizor Vault.",
+  "@votingVaultSaved": {
+    "description": "[security] Confirmation before discarding unsigned voting bundles."
   },
   "votingViewLess": "View less",
   "@votingViewLess": {
@@ -17788,5 +18988,41 @@
   "windowsUpdateTorRouteUnavailable": "The software updater is not connected to Tor. Retry updates in Settings, or turn off Tor and try again.",
   "@windowsUpdateTorRouteUnavailable": {
     "description": "Error shown when a software update cannot start because the updater has no Tor connection."
+  },
+  "zecReceiveVaultConnect": "Connect Vizor Wallet",
+  "@zecReceiveVaultConnect": {
+    "description": "[security] Mobile Receive. Keep this Vizor Vault home button in English in every language."
+  },
+  "zecReceiveVaultKeys": "Shielded + Quantum-Safe keys",
+  "@zecReceiveVaultKeys": {
+    "description": "[security] Mobile Receive. Keep this Vizor Vault account QR option in English in every language."
+  },
+  "zecReceiveVaultScanMobile": "Tap {action}, then scan the account QR in Vizor Vault.",
+  "@zecReceiveVaultScanMobile": {
+    "description": "[security] Receive ZEC. Second mobile Vault step. {action} is the Open camera button.",
+    "placeholders": {
+      "action": {
+        "type": "String"
+      }
+    }
+  },
+  "zecReceiveVaultShowQr": "Show QR",
+  "@zecReceiveVaultShowQr": {
+    "description": "[security] Mobile Receive. Keep this Vizor Vault button that shows the account QR in English in every language."
+  },
+  "zecReceiveVaultShowQrMobile": "Tap {connect}, select {keys}, then tap {showQr}.",
+  "@zecReceiveVaultShowQrMobile": {
+    "description": "[security] Receive ZEC. First mobile Vault step. The three placeholders are the English controls in Vizor Vault.",
+    "placeholders": {
+      "connect": {
+        "type": "String"
+      },
+      "keys": {
+        "type": "String"
+      },
+      "showQr": {
+        "type": "String"
+      }
+    }
   }
 }

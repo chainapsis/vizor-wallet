@@ -31,6 +31,36 @@ abstract interface class SwapDepositSender {
   });
 }
 
+/// Private deposits must fund the quoted refund key in the same transaction,
+/// even if the preference has changed since the quote.
+Future<rust_sync.ProposalResult> proposeZecDeposit({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required String sendFlowId,
+  required String depositAddress,
+  required BigInt amountZatoshi,
+  required BigInt? refundIndex,
+}) => refundIndex != null
+    ? rust_sync.proposeSwapFunding(
+        dbPath: dbPath,
+        network: network,
+        accountUuid: accountUuid,
+        sendFlowId: sendFlowId,
+        depositAddress: depositAddress,
+        amountZatoshi: amountZatoshi,
+        refundIndex: refundIndex,
+      )
+    : rust_sync.proposeSend(
+        fundingPool: kShieldedOnlyFundingPool,
+        dbPath: dbPath,
+        network: network,
+        accountUuid: accountUuid,
+        sendFlowId: sendFlowId,
+        toAddress: depositAddress,
+        amountZatoshi: amountZatoshi,
+      );
+
 class RustSwapDepositSender implements SwapDepositSender {
   RustSwapDepositSender(this._ref);
 
@@ -122,26 +152,15 @@ class RustSwapDepositSender implements SwapDepositSender {
                   .read(rpcEndpointFailoverProvider.notifier)
                   .ensureReady();
               secretGuard.check();
-              final refundIndex = quote.swapRefundIndex;
-              final proposal = refundIndex != null
-                  ? await rust_sync.proposeSwapFunding(
-                      dbPath: dbPath,
-                      network: endpoint.networkName,
-                      accountUuid: accountUuid,
-                      sendFlowId: sendFlowId,
-                      depositAddress: quote.depositInstruction.address,
-                      amountZatoshi: amountZatoshi,
-                      refundIndex: refundIndex,
-                    )
-                  : await rust_sync.proposeSend(
-                      fundingPool: kShieldedOnlyFundingPool,
-                      dbPath: dbPath,
-                      network: endpoint.networkName,
-                      accountUuid: accountUuid,
-                      sendFlowId: sendFlowId,
-                      toAddress: quote.depositInstruction.address,
-                      amountZatoshi: amountZatoshi,
-                    );
+              final proposal = await proposeZecDeposit(
+                dbPath: dbPath,
+                network: endpoint.networkName,
+                accountUuid: accountUuid,
+                sendFlowId: sendFlowId,
+                depositAddress: quote.depositInstruction.address,
+                amountZatoshi: amountZatoshi,
+                refundIndex: quote.swapRefundIndex,
+              );
               return (proposal: proposal, dbPath: dbPath, endpoint: endpoint);
             },
           );

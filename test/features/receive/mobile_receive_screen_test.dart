@@ -12,8 +12,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
+import 'package:zcash_wallet/src/features/onboarding/vault/vault_account_scan_screen.dart'
+    show kVaultQuantumSafeScanLocation;
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_navigation.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_sheet.dart';
+import 'package:zcash_wallet/src/core/navigation/mobile_exit_back_guard.dart';
 import '../../support/app_test_fonts.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/profile_pictures.dart';
@@ -196,16 +199,29 @@ Future<void> _pumpReceive(
   await _settle(tester);
 }
 
+class _HardwareReceiveService extends ReceiveAddressService {
+  _HardwareReceiveService(super.ref);
+
+  @override
+  Future<String> loadTransparentReceiveAddress({
+    required String accountUuid,
+  }) async => _transparent;
+}
+
 Widget _app(
-  _FakeReceiveAddressService service, {
+  _FakeReceiveAddressService? service, {
+  FakeSyncNotifier? sync,
   List<Override> extraOverrides = const [],
   AccountState accountState = _accountState,
 }) {
   return ProviderScope(
     overrides: [
       appBootstrapProvider.overrideWithValue(_bootstrap(accountState)),
-      syncProvider.overrideWith(() => FakeSyncNotifier(SyncState())),
-      receiveAddressServiceProvider.overrideWithValue(service),
+      syncProvider.overrideWith(() => sync ?? FakeSyncNotifier(SyncState())),
+      if (service == null)
+        receiveAddressServiceProvider.overrideWith(_HardwareReceiveService.new)
+      else
+        receiveAddressServiceProvider.overrideWithValue(service),
       ...extraOverrides,
     ],
     child: MaterialApp.router(
@@ -214,9 +230,14 @@ Widget _app(
       routerConfig: GoRouter(
         initialLocation: '/receive',
         routes: [
+          GoRoute(path: '/home', builder: (_, _) => const Text('Wallet home')),
           GoRoute(
             path: '/receive',
             builder: (_, _) => const MobileReceiveScreen(),
+          ),
+          GoRoute(
+            path: Uri.parse(kVaultQuantumSafeScanLocation).path,
+            builder: (_, state) => Text(state.uri.toString()),
           ),
           GoRoute(
             path: kQuantumSafeHowItWorksRoute,
@@ -263,6 +284,68 @@ void main() {
       ],
     );
     tester.view.physicalSize = const Size(393, 852);
+  });
+
+  testWidgets('Vault key help scans only after Open camera', (tester) async {
+    await loadAppTestFonts();
+    await _pumpReceive(
+      tester,
+      _FakeReceiveAddressService(),
+      accountState: const AccountState(
+        accounts: [
+          AccountInfo(
+            uuid: 'account-1',
+            name: 'Vault account',
+            order: 0,
+            isHardware: true,
+            hardwareSignerKind: HardwareSignerKind.vault,
+            zip32AccountIndex: 0,
+          ),
+        ],
+        activeAccountUuid: 'account-1',
+        activeAddress: _shielded,
+      ),
+      extraOverrides: [
+        quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+        bonsaiReceiveAddressProvider.overrideWith2(
+          (_) => _RetryAddress(
+            () => const AsyncError(
+              VaultQuantumSafeKeyRequired(),
+              StackTrace.empty,
+            ),
+          ),
+        ),
+      ],
+    );
+    tester.view.physicalSize = const Size(393, 852);
+    await tester.tap(find.text('Transparent'));
+    await _settle(tester);
+    final share = find.text(testL10n.receiveVaultShareKeys);
+    final sheet = find.byType(MobileModalScaffold);
+    final scan = find.text(kVaultQuantumSafeScanLocation);
+    await tester.tap(share);
+    await _settle(tester);
+    expect(sheet, findsOneWidget);
+    expect(find.text('Share your Vizor Vault public key'), findsOneWidget);
+    expect(find.text(testL10n.receiveVaultShowQr), findsOneWidget);
+    expect(
+      find.textContaining('Connect Vizor Wallet', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.text(testL10n.receiveVaultScanWithVizor), findsOneWidget);
+    expect(scan, findsNothing);
+
+    await tester.tap(find.bySemanticsLabel(testL10n.commonClose));
+    await _settle(tester);
+    expect(sheet, findsNothing);
+    expect(scan, findsNothing);
+
+    await tester.tap(share);
+    await _settle(tester);
+    await tester.tap(find.text(testL10n.receiveVaultOpenCamera));
+    await _settle(tester);
+    expect(sheet, findsNothing);
+    expect(scan, findsOneWidget);
   });
 
   for (final pool in ['shielded', 'post-quantum', 'legacy']) {
@@ -790,7 +873,7 @@ void main() {
     await _openAddressOptions(tester);
     expect(find.text('Share shielded address'), findsOneWidget);
     expect(find.text('Request Shielded ZEC'), findsOneWidget);
-    expect(find.text('About Shielded addresses'), findsOneWidget);
+    expect(find.text('About Shielded address'), findsOneWidget);
   });
 
   testWidgets('the selected address stays visible while the cards slide', (
@@ -1196,6 +1279,45 @@ void main() {
     );
   });
 
+  for (final systemBack in [false, true]) {
+    final action = systemBack ? 'system Back' : 'the back button';
+    testWidgets('root Receive returns home via $action', (tester) async {
+      await _pumpReceive(tester, _FakeReceiveAddressService());
+      final router = GoRouter.of(
+        tester.element(find.byType(MobileReceiveScreen)),
+      );
+      expect(router.canPop(), isFalse);
+
+      if (systemBack) {
+        await tester.binding.handlePopRoute();
+      } else {
+        await tester.tap(find.bySemanticsLabel('Back'));
+      }
+      await _settle(tester);
+
+      expect(find.text('Wallet home'), findsOneWidget);
+      expect(find.byType(MobileReceiveScreen), findsNothing);
+    });
+  }
+
+  testWidgets('pushed Receive returns to the previous route', (tester) async {
+    await _pumpReceive(tester, _FakeReceiveAddressService());
+    final router = GoRouter.of(
+      tester.element(find.byType(MobileReceiveScreen)),
+    );
+    router.go('/settings');
+    await _settle(tester);
+    unawaited(router.push<void>('/receive'));
+    await _settle(tester);
+    expect(router.canPop(), isTrue);
+
+    await tester.tap(find.bySemanticsLabel('Back'));
+    await _settle(tester);
+
+    expect(find.text('Settings screen'), findsOneWidget);
+    expect(find.byType(MobileReceiveScreen), findsNothing);
+  });
+
   testWidgets('Back dismisses address options before leaving Receive', (
     tester,
   ) async {
@@ -1210,6 +1332,144 @@ void main() {
     expect(find.byKey(const ValueKey('receive_request_button')), findsNothing);
     expect(find.byType(MobileReceiveScreen), findsOneWidget);
   });
+
+  testWidgets(
+    'Android production MobileExitBackDispatcher delegates root /receive?pool=transparent to /home',
+    (tester) async {
+      tester.view.physicalSize = const Size(520, 932);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final platformCalls = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          platformCalls.add(call);
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+
+      final navigatorKey = GlobalKey<NavigatorState>();
+      final exitBackGuard = MobileExitBackGuard(
+        platform: TargetPlatform.android,
+      );
+      addTearDown(MobileExitBackGuard.dismissVisibleHint);
+      late final GoRouter router;
+      final dispatcher = MobileExitBackDispatcher(
+        exitBackGuard: exitBackGuard,
+        navigatorKey: navigatorKey,
+        canPop: () => router.canPop(),
+        currentLocation: () =>
+            router.routerDelegate.currentConfiguration.uri.toString(),
+      );
+      addTearDown(dispatcher.dispose);
+      router = GoRouter(
+        navigatorKey: navigatorKey,
+        initialLocation: '/receive?pool=transparent',
+        routes: [
+          GoRoute(path: '/home', builder: (_, _) => const Text('Wallet home')),
+          GoRoute(
+            path: '/receive',
+            builder: (_, state) => MobileReceiveScreen(
+              initialType: state.uri.queryParameters['pool'] == 'transparent'
+                  ? ReceiveAddressType.transparent
+                  : ReceiveAddressType.shielded,
+            ),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appBootstrapProvider.overrideWithValue(_bootstrap(_accountState)),
+            syncProvider.overrideWith(() => FakeSyncNotifier(SyncState())),
+            receiveAddressServiceProvider.overrideWithValue(
+              _FakeReceiveAddressService(),
+            ),
+          ],
+          child: MaterialApp.router(
+            localizationsDelegates: appLocalizationsDelegates,
+            routeInformationProvider: router.routeInformationProvider,
+            routeInformationParser: router.routeInformationParser,
+            routerDelegate: router.routerDelegate,
+            backButtonDispatcher: dispatcher,
+            onNavigationNotification: dispatcher.handleNavigationNotification,
+            builder: (_, child) =>
+                AppTheme(data: AppThemeData.dark, child: child!),
+          ),
+        ),
+      );
+      await _settle(tester);
+
+      expect(router.canPop(), isFalse);
+      expect(find.byType(MobileReceiveScreen), findsOneWidget);
+
+      expect(await dispatcher.didPopRoute(), isTrue);
+      await _settle(tester);
+
+      expect(find.text('Wallet home'), findsOneWidget);
+      expect(find.byType(MobileReceiveScreen), findsNothing);
+      expect(find.text('Go back again to exit'), findsNothing);
+      expect(
+        platformCalls.where((call) => call.method == 'SystemNavigator.pop'),
+        isEmpty,
+      );
+    },
+  );
+
+  testWidgets(
+    'root Receive still falls back to /home after rebuilding while address options sheet is open',
+    (tester) async {
+      final pendingService = _PendingReceiveAddressService();
+      await _pumpReceive(tester, pendingService);
+
+      final router = GoRouter.of(
+        tester.element(find.byType(MobileReceiveScreen)),
+      );
+      expect(router.canPop(), isFalse);
+
+      // Open the root-navigator modal sheet so GoRouter.canPop() flips to true.
+      await _openAddressOptions(tester);
+      expect(
+        find.byKey(const ValueKey('receive_request_button')),
+        findsOneWidget,
+      );
+      expect(router.canPop(), isTrue);
+
+      // Complete pending address reads while the modal sheet is mounted so
+      // MobileReceiveScreen calls setState and rebuilds under router.canPop()==true.
+      pendingService.transparent.complete(_freshTransparent);
+      pendingService.shielded.complete(orchardReceiveAddress);
+      await _settle(tester);
+      expect(
+        find.byKey(const ValueKey('receive_request_button')),
+        findsOneWidget,
+      );
+
+      // First system Back dismisses the modal sheet.
+      await tester.binding.handlePopRoute();
+      await _settle(tester);
+      expect(
+        find.byKey(const ValueKey('receive_request_button')),
+        findsNothing,
+      );
+      expect(find.byType(MobileReceiveScreen), findsOneWidget);
+      expect(router.canPop(), isFalse);
+
+      // Second system Back must still trigger PopScope -> router.go('/home').
+      await tester.binding.handlePopRoute();
+      await _settle(tester);
+      expect(find.text('Wallet home'), findsOneWidget);
+      expect(find.byType(MobileReceiveScreen), findsNothing);
+    },
+  );
 
   testWidgets('the text-only request can be opened with a keyboard', (
     tester,
@@ -1693,6 +1953,14 @@ void main() {
       tester.widget<RequestQrSurface>(find.byType(RequestQrSurface)).data,
       'zcash:$_transparent?amount=1',
     );
+  });
+
+  // Initialize the Rust mock only for these final tests.
+  registerPrivateReceiveKeyTests((tester, sync, overrides) async {
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_app(null, sync: sync, extraOverrides: overrides));
   });
 }
 

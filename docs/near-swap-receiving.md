@@ -1,6 +1,6 @@
 # Private swap recovery
 
-Software accounts can receive NEAR swap payouts and refunds at derived Ironwood addresses (one-time IVKs). Each account has its own receive and refund index sequences. Hardware and view-only accounts keep their existing swap addresses.
+Only software accounts can reserve one-time Ironwood addresses for NEAR swap payouts and refunds. Each account has its own receive and refund index sequences. Vizor Vault, Keystone and Ledger use fresh ordinary shielded addresses because NU9 HWKS v14 does not cover per-swap keys. Previously issued Vault addresses remain recoverable, including after re-importing the Vault QR.
 
 ## Settings
 
@@ -10,12 +10,12 @@ Enhance swap privacy (`set_near_swap_privacy_enabled`) decides whether new swaps
 
 ## Account set
 
-Each round and each filter step works out which accounts to watch. A software account is in the set if any of these holds:
+Each round and each filter step works out which accounts to watch. An eligible account is in the set if any of these holds:
 - Enhance swap privacy is on
 - the account's use marker is set
 - a history check is running for the account, or the round is that check's own round
 
-Accounts outside the set make no receiver requests. Hardware accounts are never in it. An account that leaves the set just stops being queried. Nothing is paused or deleted.
+Accounts outside the set make no receiver requests. Software and supported Vault accounts can participate in recovery. Keystone and Ledger cannot. An account that leaves the set just stops being queried. Nothing is paused or deleted.
 
 The use marker records that an account has used one-time addresses. It's set once and stays set, through reorgs too, so the account keeps being watched with Enhance swap privacy off. These set it:
 - handing out a receive address or a refund address
@@ -67,13 +67,15 @@ While the app is open (desktop, or mobile in the foreground and unlocked), the a
 
 A hit queues its lookup, which makes a round due. A step reports `needs_round` when a filter request fails, the gap is bigger than one range, the service's history changed, or an account needs a complete check because its marker is missing or outside the window. A failed filter request, or a step that fails, owes a round so its complete check covers what filters can't, and filters that stay unavailable don't stall detection. Every step starts at the committed marker, so a skipped or cancelled step is covered by the next one.
 
+A successful read can still leave the active account [too far behind](sync.md#when-a-balance-can-still-change) while its lookup queue is empty. In this case the app checks the filter again after 5 seconds, then 10, 20 and at most 30 seconds between attempts while the gap persists. Each step refreshes the pending balance. An ordinary publication gap within the allowance schedules no extra requests. A new scan, account or server change, lock or suspension of foreground work cancels the timer. A pending recovery round takes priority and keeps its own retry schedule.
+
 ## Triggers
 
 Rounds aren't tied to sync polling. The app owes one on launch, unlock, return to the app, an account switch, choosing a private query server, turning Enhance swap privacy on, a NEAR payout or refund status, a retry after a failure, the wallet reporting a round due (`SwapRecoveryStatus.round_due`: a queued lookup, an unfinished seed walk, or a marker more than 10 blocks behind the scanned tip), and a filter step's `needs_round`. It runs the owed round after the next completed sync, or at once when the wallet is already at the tip. A round does the active account's work first. It reports `more` when work is left that another round can run right away, so the app chains rounds, and otherwise says why the rest waits: no server, sync, a newer publication or a lookup's retry delay. A round that queued a rescan says so, and the app starts sync.
 
 ## Check swap history
 
-Check swap history is the manual fallback, only needed if a swap payment or refund is missing, or after lowering a birthday. It watches every software account until it ends and queries every address the wallet has enrolled, older ones and refund addresses past their window included. A new check first forgets the answers earlier lookups gave, as a server switch does, so every address is read again from its history start and a payment an earlier answer left out is found. Afterwards an account it found nothing for leaves the set if Enhance swap privacy is off. Pausing keeps the job's position, and the next check resumes it without starting over.
+Check swap history is the manual fallback, only needed if a swap payment or refund is missing, or after lowering a birthday. It watches every eligible account until it ends and queries every address the wallet has enrolled, older ones and refund addresses past their window included. A new check first forgets the answers earlier lookups gave, as a server switch does, so every address is read again from its history start and a payment an earlier answer left out is found. Afterwards an account it found nothing for leaves the set if Enhance swap privacy is off. Pausing keeps the job's position, and the next check resumes it without starting over.
 
 ## Tachyon
 

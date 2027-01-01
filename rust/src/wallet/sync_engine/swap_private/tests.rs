@@ -963,8 +963,8 @@ fn accounts_share_a_filter_range_but_not_cursors_budgets_or_credit() {
     let mut wallet = Wallet::new(4, activation());
     let created = wallet.account().clone();
     let added = wallet.add_account(5, activation());
-    // The worker visits software accounts in the wallet's account order.
-    let order = one_time_ivk::software_accounts(&wallet.db()).unwrap();
+    // The worker visits eligible accounts in the wallet's account order.
+    let order = one_time_ivk::eligible_accounts(&wallet.db()).unwrap();
     let (first, second) = if order[0] == created.id {
         (created, added)
     } else {
@@ -1044,7 +1044,7 @@ fn the_active_accounts_work_goes_first() {
     let mut wallet = Wallet::new(4, activation());
     let created = wallet.account().clone();
     let added = wallet.add_account(5, activation());
-    let order = one_time_ivk::software_accounts(&wallet.db()).unwrap();
+    let order = one_time_ivk::eligible_accounts(&wallet.db()).unwrap();
     let (first, second) = if order[0] == created.id {
         (created, added)
     } else {
@@ -1125,7 +1125,7 @@ fn accounts_a_round_left_no_time_take_turns_in_order() {
         wallet.add_account(5, activation()),
         wallet.add_account(6, activation()),
     ];
-    let order = one_time_ivk::software_accounts(&wallet.db()).unwrap();
+    let order = one_time_ivk::eligible_accounts(&wallet.db()).unwrap();
     accounts.sort_by_key(|a| order.iter().position(|id| *id == a.id));
     let [first, second, last] = &accounts[..] else {
         unreachable!()
@@ -1186,6 +1186,16 @@ fn a_failing_lookup_holds_back_no_other_lookup_of_its_account() {
     }
     assert_eq!(wallet.one_time_unspent(&account), 500_000);
     assert_eq!(wallet.queued(&account), BTreeSet::from([(RECEIVE, 0)]));
+    let read = || {
+        crate::wallet::sync::get_wallet_balance_with_pending(&wallet.path, NETWORK, &account.uuid)
+            .unwrap()
+            .1
+            .swap_failed
+    };
+    assert!(read());
+    wallet.recover(&Service::at_tip(&chain)).unwrap();
+    assert!(!read());
+    assert_eq!(wallet.one_time_unspent(&account), 600_000);
 }
 
 /// A lookup whose step overruns its account's slice and fails, round after round, holds
@@ -1881,7 +1891,7 @@ fn a_call_cancelled_while_queued_sends_and_writes_nothing() {
     ];
     for (name, call) in calls {
         let submitted = api::swap_recovery_generation();
-        api::cancel_swap_recovery();
+        api::cancel_swap_recovery(name == "round");
         let error = call(wallet.path.clone(), "main".into(), submitted).unwrap_err();
         assert!(
             error.message.contains("cancelled"),
@@ -2065,7 +2075,7 @@ fn with_the_toggle_off_unused_accounts_make_no_requests() {
     assert!(!wallet.state(&account).enabled);
 }
 
-/// Turning NEAR swap privacy on enables every software account at the next round.
+/// Turning NEAR swap privacy on enables every eligible account at the next round.
 #[test]
 fn turning_the_toggle_on_enables_every_account_at_the_next_round() {
     isolated!(turning_the_toggle_on_enables_every_account_at_the_next_round);
@@ -2125,7 +2135,7 @@ fn a_used_account_stays_watched_with_the_toggle_off_and_an_unused_one_stops() {
     assert_eq!(frontier(&wallet, &other), start);
 }
 
-/// With NEAR swap privacy off, a history check covers every software account. A check
+/// With NEAR swap privacy off, a history check covers every eligible account. A check
 /// the app stopped mid-way, as when it quits, keeps each account's job, and automatic
 /// rounds resume the jobs until they end. Afterwards only the account the check found a
 /// payment for is used and still queried.
@@ -2282,7 +2292,7 @@ fn a_history_check_starts_every_job_or_none() {
     let mut wallet = Wallet::new(4, activation());
     let created = wallet.account().clone();
     let added = wallet.add_account(5, activation());
-    let order = one_time_ivk::software_accounts(&wallet.db()).unwrap();
+    let order = one_time_ivk::eligible_accounts(&wallet.db()).unwrap();
     let (first, second) = if order[0] == created.id {
         (created, added)
     } else {
@@ -2461,6 +2471,17 @@ fn a_round_that_queues_a_rescan_reports_it() {
     let round = wallet.recover(&Service::at_tip(&chain)).unwrap();
     assert!(round.awaiting_admission && !round.more);
     assert_eq!(wallet.one_time_unspent(&account), 0, "admission waits");
+    let checking = |wallet: &Wallet| {
+        let (_, pending) = crate::wallet::sync::get_wallet_balance_with_pending(
+            &wallet.path,
+            NETWORK,
+            &account.uuid,
+        )
+        .unwrap();
+        assert!(!pending.swap_failed);
+        pending.swap_checking
+    };
+    assert!(checking(&wallet));
     assert!(wallet.scanned() < tip, "the tip is queued again");
     let readiness = |wallet: &Wallet| {
         crate::api::one_time_ivk::get_swap_account_readiness(
@@ -2478,7 +2499,195 @@ fn a_round_that_queues_a_rescan_reports_it() {
     let round = wallet.recover(&Service::at_tip(&chain)).unwrap();
     assert!(!round.awaiting_admission);
     assert!(!readiness(&wallet).awaiting_admission);
+    assert!(!checking(&wallet));
     assert_eq!(wallet.one_time_unspent(&account), 1_000_000);
+}
+
+/// A receiver can publish a few blocks behind the scan on every request.
+/// Exercise the balance snapshot itself after both kinds of receiver work.
+#[test]
+fn trailing_swap_filters_distinguish_progress_from_missing_work() {
+    isolated!(trailing_swap_filters_distinguish_progress_from_missing_work);
+    crate::api::sync::set_near_swap_privacy_enabled(false);
+    crate::api::sync::set_enhance_pir_enabled(false);
+    let mut chain = Chain::new();
+    let mut wallet = Wallet::new(4, activation());
+    let account = wallet.account().clone();
+    use crate::api::sync::PaymentCheck::{Checking, FilterBehind, FilterLag, FilterRefresh};
+    let read = |wallet: &Wallet| {
+        crate::api::sync::get_balance(wallet.path.clone(), "main".into(), account.uuid.clone())
+            .unwrap()
+            .swap_check
+    };
+    chain.mine(4);
+    wallet.scan(&chain);
+    wallet.recover(&Service::at_tip(&chain)).unwrap();
+    assert_eq!(read(&wallet), None);
+
+    // Keep only the use marker from the initial recovery.
+    wallet.in_use = false;
+    assert!(wallet.state(&account).used);
+    let lagging = |chain: &Chain, lag: u32| {
+        let end = chain.tip() - lag;
+        Service::publish(chain, end, activation(), end, &[])
+    };
+    chain.mine(2);
+    wallet.scan(&chain);
+    let unchanged = lagging(&chain, 2);
+    wallet.step(&unchanged).unwrap();
+    assert_eq!(read(&wallet), Some(FilterLag), "two behind");
+
+    chain.mine(1);
+    wallet.scan(&chain);
+    wallet.step(&unchanged).unwrap();
+    assert_eq!(read(&wallet), Some(FilterLag), "three without progress");
+
+    chain.mine(1);
+    wallet.scan(&chain);
+    assert_eq!(
+        read(&wallet),
+        Some(FilterRefresh),
+        "refreshing the last good read"
+    );
+    wallet.step(&unchanged).unwrap();
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
+    assert_eq!(read(&wallet), Some(FilterBehind), "four without progress");
+    assert!(!status(&wallet).round_due);
+
+    for lag in 4..=5 {
+        chain.mine(2);
+        wallet.scan(&chain);
+        let advancing = lagging(&chain, lag);
+        wallet.step(&advancing).unwrap();
+        assert_eq!(read(&wallet), Some(FilterLag), "advanced, lag {lag}");
+        wallet.step(&advancing).unwrap();
+        assert_eq!(read(&wallet), Some(FilterLag), "repeat at the same tip");
+    }
+    chain.mine(2);
+    wallet.scan(&chain);
+    wallet.step(&lagging(&chain, 6)).unwrap();
+    assert_eq!(
+        read(&wallet),
+        Some(FilterBehind),
+        "progress cannot excuse six"
+    );
+    assert!(!status(&wallet).round_due);
+    wallet.step(&lagging(&chain, 3)).unwrap();
+    assert_eq!(read(&wallet), Some(FilterLag), "caught up at the same tip");
+    wallet.recover(&lagging(&chain, 1)).unwrap();
+    assert_eq!(
+        read(&wallet),
+        Some(FilterLag),
+        "the round also read filters"
+    );
+
+    let old = recovery_generation();
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
+    assert_ne!(
+        recovery_generation(),
+        old,
+        "the outgoing worker is cancelled"
+    );
+    assert_eq!(read(&wallet), Some(FilterLag), "the verified read survives");
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
+    assert_eq!(
+        read(&wallet),
+        Some(FilterLag),
+        "rapid switches keep evidence"
+    );
+
+    cancel_recovery();
+    assert_eq!(
+        read(&wallet),
+        Some(Checking),
+        "cached marker alone is insufficient"
+    );
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
+    assert_eq!(read(&wallet), Some(Checking), "never revive a stale read");
+    wallet.step(&lagging(&chain, 1)).unwrap();
+    assert_eq!(read(&wallet), Some(FilterLag));
+    wallet.clear_marker(&account);
+    assert_eq!(read(&wallet), Some(Checking));
+}
+
+#[test]
+fn trailing_swap_filters_keep_unresolved_payments_and_failed_ranges_visible() {
+    isolated!(trailing_swap_filters_keep_unresolved_payments_and_failed_ranges_visible);
+    let mut chain = Chain::new();
+    let mut wallet = Wallet::new(4, activation());
+    let account = wallet.account().clone();
+    let read = |wallet: &Wallet| {
+        crate::wallet::sync::get_wallet_balance_with_pending(&wallet.path, NETWORK, &account.uuid)
+            .unwrap()
+            .1
+    };
+    chain.mine(3);
+    wallet.scan(&chain);
+    let initial = Service::at_tip(&chain);
+    wallet.recover(&initial).unwrap();
+
+    // An undiscovered payment in the unpublished tail is still found on
+    // the next range. A hit requires a lookup even within one block.
+    chain.pay(&account.key(Purpose::Receive, 0), 500_000, true);
+    wallet.scan(&chain);
+    wallet.step(&initial).unwrap();
+    assert_eq!(
+        read(&wallet).swap_filter,
+        Some(super::super::payment_checks::FilterStatus::Trailing)
+    );
+    let paid = Service::at_tip(&chain);
+    chain.mine(1);
+    wallet.scan(&chain);
+    wallet.step(&paid).unwrap();
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
+    assert!(read(&wallet).swap_checking);
+    assert_eq!(wallet.one_time_unspent(&account), 0);
+    wallet.recover(&paid).unwrap();
+    wallet.recover(&paid).unwrap();
+    assert_eq!(wallet.one_time_unspent(&account), 500_000);
+
+    // The failed request missed the current tip. The previous marker
+    // doesn't cover it. A subsequent scan can move the goalposts, but
+    // the old failure clears once the actual missed range is covered.
+    let retry = Service::at_tip(&chain);
+    let outage = Service::at_tip(&chain);
+    outage.fail("inventory", 0, || {
+        session::Error::Transport("HTTP 503".into())
+    });
+    assert!(wallet.recover(&outage).is_err());
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
+    assert!(read(&wallet).swap_failed);
+    wallet.step(&paid).unwrap();
+    assert!(read(&wallet).swap_failed);
+    chain.mine(1);
+    wallet.scan(&chain);
+    wallet.step(&retry).unwrap();
+    // The payment opened another receive index. Its bootstrap lookup
+    // must finish even though the filters now cover the failed block.
+    assert_eq!(wallet.queued(&account), BTreeSet::from([(RECEIVE, 4)]));
+    assert!(read(&wallet).swap_failed);
+    wallet.recover(&retry).unwrap();
+    let recovered = read(&wallet);
+    assert!(!recovered.swap_failed && !recovered.swap_checking);
+    assert!(recovered.swap_filter.is_some());
+    assert_eq!(wallet.one_time_unspent(&account), 500_000);
+
+    let retry = Service::at_tip(&chain);
+    let outage = Service::at_tip(&chain);
+    outage.fail("inventory", 0, || {
+        session::Error::Transport("HTTP 503".into())
+    });
+    assert!(wallet.recover(&outage).is_err());
+    assert!(read(&wallet).swap_failed);
+    chain.mine(4);
+    wallet.scan(&chain);
+    wallet.step(&retry).unwrap();
+    let behind = read(&wallet);
+    assert!(!behind.swap_failed);
+    assert_eq!(
+        behind.swap_filter,
+        Some(super::super::payment_checks::FilterStatus::Behind)
+    );
 }
 
 /// A round is due while a lookup is queued, as a filter hit queues one, or while the
@@ -2513,6 +2722,171 @@ fn a_round_is_due_for_queued_lookups_or_a_lagging_marker() {
     assert!(due(&wallet), "the marker lags");
     wallet.recover(&Service::at_tip(&chain)).unwrap();
     assert!(!due(&wallet));
+}
+
+/// A Vault QR can recover past payments and resume an already recorded deposit,
+/// but cannot issue new addresses. The compact QR still carries the old input.
+#[test]
+fn vault_refuses_new_one_time_addresses_but_recovers_existing_swaps() {
+    isolated!(vault_refuses_new_one_time_addresses_but_recovers_existing_swaps);
+    use crate::wallet::{keys, sync, vault};
+    use vizor_vault_protocol::{signing_round::SigningRoundRequest, NetworkId};
+    use zakura_one_time_ivk::KeyId;
+    use zcash_keys::keys::UnifiedFullViewingKey;
+
+    let mut chain = Chain::new();
+    let mut wallet = Wallet::new(4, activation());
+    wallet.in_use = false;
+    let qr = vault::synthetic_account_qr(NetworkId::Mainnet, false);
+    let export = vault::AccountExport::decode(&qr)
+        .unwrap()
+        .admit(NETWORK)
+        .unwrap();
+    let (uuid, _) =
+        keys::import_vault_account(&wallet.path, NETWORK, "Vault", &export, activation().into())
+            .unwrap();
+    let id = keys::parse_account_uuid(&uuid).unwrap();
+    // The test chain starts at activation and has no earlier restore checkpoints.
+    rusqlite::Connection::open(&wallet.path)
+        .unwrap()
+        .execute(
+            "UPDATE accounts SET birthday_height = ?1 WHERE uuid = ?2",
+            rusqlite::params![activation(), id.expose_uuid().as_bytes().as_slice()],
+        )
+        .unwrap();
+    let ufvk = UnifiedFullViewingKey::decode(&NETWORK, export.account().ufvk()).unwrap();
+    let received = KeyId::new(Purpose::Receive, 0);
+    let fvk = received.derive(ufvk.orchard().unwrap()).unwrap();
+    chain.mine(2);
+    wallet.scan(&chain);
+    // Even a pending seed walk cannot hold up an ordinary Vault quote.
+    wallet.db().enable_one_time_recovery(id).unwrap();
+    let readiness = crate::api::one_time_ivk::get_swap_account_readiness(
+        wallet.path.clone(),
+        "main".into(),
+        uuid.clone(),
+    )
+    .unwrap();
+    assert!(!readiness.seed_walk && !readiness.lookups && !readiness.awaiting_admission);
+    // Manual history includes Vault even with the preference off.
+    wallet
+        .recover_with(&Service::at_tip(&chain), true, Duration::from_secs(45))
+        .unwrap();
+    assert!(
+        wallet
+            .db()
+            .one_time_recovery(id, now(), None)
+            .unwrap()
+            .restore_complete
+    );
+    enable_feature();
+    wallet.settle(&Service::at_tip(&chain), 4);
+    for incoming in [true, false] {
+        let error = crate::api::one_time_ivk::reserve_swap_address(
+            wallet.path.clone(),
+            "main".into(),
+            uuid.clone(),
+            incoming,
+            chain.tip().into(),
+        )
+        .err()
+        .expect("Vault cannot reserve a payout or refund address");
+        assert_eq!(
+            error.message,
+            "This account cannot use private swap addresses"
+        );
+    }
+
+    let draft = wallet
+        .db()
+        .prepare_receive_reservation(id, now(), chain.tip().into())
+        .unwrap()
+        .unwrap();
+    assert!(crate::api::one_time_ivk::begin_receive_quote(
+        wallet.path.clone(),
+        "main".into(),
+        uuid.clone(),
+        draft.key_id().index(),
+        now() + 3600,
+    )
+    .is_err());
+
+    // Recreate a refund key issued by an earlier build in the wallet store.
+    let refund = wallet
+        .db()
+        .reserve_refund_key(id, chain.tip().into())
+        .unwrap()
+        .unwrap()
+        .key_id()
+        .index();
+    assert_eq!(refund, 0);
+    let deposit = zcash_keys::address::Address::Transparent(
+        transparent::address::TransparentAddress::PublicKeyHash([23; 20]),
+    )
+    .encode(&NETWORK);
+    assert!(crate::api::one_time_ivk::record_swap_refund_quote(
+        wallet.path.clone(),
+        "main".into(),
+        uuid.clone(),
+        refund,
+        deposit.clone(),
+        now() + 3600,
+    )
+    .is_err());
+    wallet
+        .db()
+        .record_refund_operation(id, refund, &deposit, now() + 3600, now())
+        .unwrap();
+    crate::api::sync::set_near_swap_privacy_enabled(false);
+    chain.pay(&fvk, 2_000_000, true);
+    chain.mine(12);
+    wallet.scan(&chain);
+    wallet.settle(&Service::at_tip(&chain), 4);
+    let flow = "vault-swap";
+    let proposal = sync::propose_send_with_swap_refund(
+        &wallet.path,
+        NETWORK,
+        &uuid,
+        flow,
+        &deposit,
+        1_000_000,
+        refund,
+    )
+    .unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let lwd = runtime.block_on(
+        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast(chain.tip().into()),
+    );
+    let mut payment = runtime
+        .block_on(sync::vault_send::Payment::prepare(
+            wallet.path.clone(),
+            &lwd.url,
+            "main",
+            uuid,
+            proposal.proposal_id,
+            flow.into(),
+            vault::qr_transport::VaultRequestQrProfile::Desktop,
+        ))
+        .unwrap();
+    let bytes = payment.request().unwrap();
+    let request = SigningRoundRequest::decode(&bytes).unwrap();
+    let pczt = pczt::Pczt::parse(request.children()[0].request().pczt()).unwrap();
+    let tags: Vec<_> = pczt
+        .ironwood()
+        .actions()
+        .iter()
+        .filter_map(|a| {
+            a.spend()
+                .proprietary()
+                .get(vizor_vault_protocol::one_time_ivk_key())
+        })
+        .map(|value| one_time_ivk::signing::decode(value).unwrap())
+        .collect();
+    assert_eq!(tags, [received]);
+    assert!(payment
+        .accept(&vault::sign_host_request_for(&bytes, NetworkId::Mainnet))
+        .unwrap());
+    payment.cancel().unwrap();
 }
 
 /// A receive address is handed out only once its own lookup completed and filters were
@@ -2724,6 +3098,18 @@ fn unsupported_service_requires_an_upgrade_and_keeps_pending_work() {
 
     let newer = Service::at_tip(&chain);
     newer.serve_protocol("ironwood-receiver-inventory-v2");
+    let selection = process_selection();
+    selection.finish_switch(selection.begin_switch(Some(ORIGIN)).unwrap().unwrap());
+    use crate::wallet::pir_config::health;
+    health::allow_fallback(ORIGIN, true);
+    assert!(matches!(
+        wallet.recover(&newer),
+        Err(RecoveryError::ReceiverBehind)
+    ));
+    assert!(health::peek(ORIGIN).incompatible);
+    assert!(!status().upgrade_required);
+    assert!(!wallet.state(&account).restore_complete);
+    health::allow_fallback(ORIGIN, false);
     let error = wallet.recover(&newer).unwrap_err();
     assert!(matches!(error, RecoveryError::UpgradeRequired), "{error}");
     let error = crate::api::one_time_ivk::ReceiveError::from(error);
@@ -2743,6 +3129,43 @@ fn unsupported_service_requires_an_upgrade_and_keeps_pending_work() {
     assert!(!status().upgrade_required);
     assert!(wallet.state(&account).restore_complete);
     assert_eq!(wallet.one_time_unspent(&account), 1_000_000);
+}
+
+/// In-flight requests are invalid as soon as the previous base is
+/// revoked. No stale client can dispatch while a Custom choice is saved.
+#[test]
+fn custom_change_drains_and_revokes_requests_on_every_product() {
+    isolated!(custom_change_drains_and_revokes_requests_on_every_product);
+    use crate::wallet::pir_config::health;
+    let selection = process_selection();
+    selection.finish_switch(selection.begin_switch(Some(ORIGIN)).unwrap().unwrap());
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let mut requests = vec![];
+        for product in ["enhance", "status", "receiver", "transparent"] {
+            let url = format!("{ORIGIN}/{product}/v1/query");
+            requests.push(health::admit(&url).await.unwrap());
+        }
+        assert!(requests.iter().all(|r| r.current()));
+        selection.finish_switch(selection.begin_switch(None).unwrap().unwrap());
+        assert!(requests.iter().all(|r| !r.current()));
+        let old = format!("{ORIGIN}/receiver/v1/query");
+        assert!(health::admit(&old).await.is_none());
+        let drain = health::drain();
+        tokio::pin!(drain);
+        assert!(futures::poll!(&mut drain).is_pending());
+        drop(requests);
+        drain.await;
+        selection.finish_switch(
+            selection
+                .begin_switch(Some("https://new.example/pir"))
+                .unwrap()
+                .unwrap(),
+        );
+        assert!(health::admit(&old).await.is_none());
+        assert!(health::admit("https://new.example/pir/status/v1/init")
+            .await
+            .is_some());
+    });
 }
 
 /// The error a broken Tor circuit gives a receiver request.
@@ -2811,6 +3234,14 @@ fn status_answers_and_unsupported_formats_are_not_retried() {
     });
     assert!(wallet.recover(&refusing).is_err());
     assert_eq!(refusing.count("inventory"), 1);
+    let pending = crate::wallet::sync::get_wallet_balance_with_pending(
+        &wallet.path,
+        NETWORK,
+        &wallet.account().uuid,
+    )
+    .unwrap()
+    .1;
+    assert!(pending.swap_failed);
 
     let refusing = Service::at_tip(&chain);
     refusing.fail("query", 0, || session::Error::Transport("HTTP 404".into()));
@@ -3429,7 +3860,7 @@ fn a_history_check_on_another_fork_fails_for_retry() {
 }
 
 /// An account with ZIP 32 metadata but no Orchard key, as an unbackfilled hardware import
-/// can be, is not a software account. Recovery, the status read and issuance keep working
+/// can be, is ineligible. Recovery, the status read and issuance keep working
 /// for the wallet's other accounts, with NEAR swap privacy off and on.
 #[test]
 fn an_account_without_an_orchard_key_leaves_other_accounts_working() {
@@ -3441,7 +3872,7 @@ fn an_account_without_an_orchard_key_leaves_other_accounts_working() {
     // The birthday is one past activation, so the account starts from activation's tree.
     wallet.import_without_orchard(9, activation() + 1, &chain);
     assert_eq!(
-        one_time_ivk::software_accounts(&wallet.db()).unwrap(),
+        one_time_ivk::eligible_accounts(&wallet.db()).unwrap(),
         [account.id]
     );
     let path = wallet.path.clone();

@@ -194,7 +194,7 @@ mixin TransactionReceiptLoading<W extends TransactionReceiptScreen>
   }
 
   /// Reloads the receipt when the account changes, when the shown row changes
-  /// among the recent transactions, when sync completes again, and when a
+  /// among the recent transactions, when sync completes or fails, and when a
   /// follow-up finishes after completion. Call at the top of `build`.
   void listenForReceiptRefresh() {
     ref.listen<AsyncValue<AccountState>>(accountProvider, (previous, next) {
@@ -212,7 +212,8 @@ mixin TransactionReceiptLoading<W extends TransactionReceiptScreen>
                   next.value?.lastSyncCompletedAt);
       if (_recentTxSignature(previous?.value) !=
               _recentTxSignature(next.value) ||
-          syncCompleted) {
+          syncCompleted ||
+          next.value?.activityRefreshRequestedSince(previous?.value) == true) {
         unawaited(loadReceipt());
       }
     });

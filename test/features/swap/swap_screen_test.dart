@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
+import 'package:zcash_wallet/src/features/swap/widgets/swap_skeleton_bar.dart';
 import 'package:zcash_wallet/src/features/swap/domain/near_intents_service_status.dart';
 import 'package:zcash_wallet/src/features/swap/providers/near_intents_service_status_provider.dart';
 
@@ -103,7 +104,15 @@ import '../../support/widget_test_viewport.dart';
 import 'package:zcash_wallet/src/core/zcash/network_upgrade_hold.dart';
 import 'package:zcash_wallet/src/providers/network_upgrade_window_provider.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
+import 'support/test_swap_rates.dart';
 
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:zcash_wallet/src/features/send/services/sapling_params.dart';
+import 'package:zcash_wallet/src/features/swap/models/swap_hardware_broadcast_result.dart';
+import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart';
+import 'package:zcash_wallet/src/features/swap/providers/swap_vault_deposit_service.dart';
+import 'package:zcash_wallet/src/rust/api/vault_send.dart';
+import 'package:zcash_wallet/src/rust/wallet/vault/qr_transport.dart';
 part 'support/swap_screen_test_fakes.dart';
 part 'support/swap_persistence_interleavings.dart';
 
@@ -5936,6 +5945,113 @@ void main() {
     },
   );
 
+  testWidgets('the first price load shows skeletons only for unknown values', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    final swapProvider = _PendingPricesSwapProvider();
+    await tester.pumpWidget(
+      _routerHarness(
+        GoRouter(
+          initialLocation: '/swap',
+          routes: [_swapRoute(), _swapActivityRoute()],
+        ),
+        swapProvider: swapProvider,
+        seedSwapActivityFixtures: false,
+        priceRefreshInterval: const Duration(seconds: 1),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    // Nothing typed yet: only the rate is unknown.
+    expect(find.byType(SwapSkeletonBar), findsOneWidget);
+    expect(find.byKey(const ValueKey('swap_rate_skeleton')), findsOneWidget);
+    expect(find.text(r'$0'), findsNWidgets(2));
+
+    await tester.enterText(
+      find.byKey(const ValueKey('swap_amount_field')),
+      '1',
+    );
+    await tester.pump();
+    // Rate, receive amount and both dollar values.
+    expect(find.byType(SwapSkeletonBar), findsNWidgets(4));
+    expect(find.textContaining('--'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+
+    // Automatic refreshes leave a slow load alone, so its reply still counts.
+    await tester.pump(const Duration(seconds: 3));
+    expect(swapProvider.pricingRequests, 1);
+    swapProvider.prices.complete(
+      SwapPricingSnapshot(usdPrices: {SwapAsset.zec: 800, SwapAsset.usdc: 1}),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(SwapSkeletonBar), findsNothing);
+    expect(find.text('1 ZEC = 800.00 USDC'), findsOneWidget);
+    expect(_fieldText(tester, 'swap_receive_amount_field'), '800.00');
+  });
+
+  testWidgets('a failed first price load shows no rate until Retry works', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    final swapProvider = _InitialPricingFailureSwapProvider();
+    await tester.pumpWidget(
+      _routerHarness(
+        GoRouter(
+          initialLocation: '/swap',
+          routes: [_swapRoute(), _swapActivityRoute()],
+        ),
+        swapProvider: swapProvider,
+        seedSwapActivityFixtures: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byKey(const ValueKey('swap_amount_field'))),
+    );
+    final notifier = container.read(swapStateProvider.notifier);
+    notifier.selectExternalAsset(SwapAsset.usdt);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('swap_amount_field')),
+      '1',
+    );
+    await tester.pumpAndSettle();
+
+    expect(_fieldText(tester, 'swap_receive_amount_field'), isEmpty);
+    expect(find.text('--'), findsNWidgets(2));
+    expect(find.text(r'$--'), findsNWidgets(2));
+    expect(find.textContaining('1 ZEC ='), findsNothing);
+    expect(find.textContaining('Prices could not be loaded'), findsOneWidget);
+
+    // The unknown USDT amount is not carried over as "1".
+    notifier.toggleDirection();
+    expect(container.read(swapStateProvider).amountText, isEmpty);
+    notifier.toggleDirection();
+    notifier.updateAmount('1');
+
+    await tester.pumpAndSettle();
+    final retry = find.descendant(
+      of: find.byKey(const ValueKey('swap_review_button')),
+      matching: find.text('Retry'),
+    );
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Prices could not be loaded'), findsOneWidget);
+
+    swapProvider.failing = false;
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Prices could not be loaded'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.text('Add recipient address'), findsOneWidget);
+    expect(find.text('1 ZEC = 800.00 USDT'), findsOneWidget);
+    expect(_fieldText(tester, 'swap_receive_amount_field'), '800.00');
+  });
+
   testWidgets('turning Tor off retries after the direct route is ready', (
     tester,
   ) async {
@@ -8978,7 +9094,7 @@ void main() {
         ),
       ),
     );
-    expect(buttonLoaderRect.left - gettingQuoteRect.right, closeTo(4, 1));
+    expect(gettingQuoteRect.left - buttonLoaderRect.right, closeTo(4, 1));
     expect(
       tester
           .widget<GestureDetector>(
@@ -12702,6 +12818,483 @@ void main() {
     );
   });
 
+  Future<GoRouter> startVaultSwap(
+    WidgetTester tester, {
+    required _FakeVaultDepositService service,
+    required _FakeSwapPersistenceStore sessionStore,
+    required _FakeSwapProvider swapProvider,
+    required VaultSigner signer,
+  }) async {
+    await _setDesktopViewport(tester);
+    final router = GoRouter(
+      initialLocation: '/swap',
+      routes: [_swapRoute(), _swapActivityRoute()],
+    );
+    await tester.pumpWidget(
+      _routerHarness(
+        router,
+        bootstrap: _vaultHardwareBootstrap,
+        swapProvider: swapProvider,
+        useProductionStaging: true,
+        nearSwapPrivacy: _OnNearSwapPrivacyNotifier.new,
+        ironwoodBalance: BigInt.from(100000000),
+        depositSender: _FakeSwapDepositSender(),
+        sessionStore: sessionStore,
+        overrides: [
+          swapVaultDepositServiceProvider.overrideWithValue(service),
+          vaultSignerProvider.overrideWithValue(signer),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('swap_amount_field')),
+      '0.003',
+    );
+    await _enterDestinationText(
+      tester,
+      '0x52908400098527886e0f7030069857d2e4169ee7',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('One-time address'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('swap_review_button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('swap_start_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('One-time address'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('swap_start_button')));
+    for (var i = 0; i < 30 && !service.settled; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    return router;
+  }
+
+  testWidgets('Vault ZEC swaps save the intent, sign with Vault and record '
+      'the broadcast', (tester) async {
+    final service = _FakeVaultDepositService();
+    final sessionStore = _FakeSwapPersistenceStore();
+    final swapProvider = _FakeSwapProvider(zecDepositMemo: null);
+    List<SwapIntent>? savedWhenSigning;
+    await startVaultSwap(
+      tester,
+      service: service,
+      sessionStore: sessionStore,
+      swapProvider: swapProvider,
+      signer:
+          (ref, {required accountUuid, required open, valid, guidance}) async {
+            savedWhenSigning = [...sessionStore.savedIntents];
+            expect(accountUuid, 'account-1');
+            return open(VaultRequestQrProfile.desktop);
+          },
+    );
+
+    // The intent is a recovery checkpoint before the QR round starts.
+    expect(savedWhenSigning, hasLength(1));
+    expect(savedWhenSigning!.single.id, 't1live-deposit');
+    expect(
+      swapProvider.requests.first.refundAddress,
+      'u1actualshieldedrecipient',
+    );
+    expect(savedWhenSigning!.single.swapRefundIndex, isNull);
+    expect(savedWhenSigning!.single.privateAddress, isFalse);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Swap in progress...'), findsOneWidget);
+    expect(find.text('One-time address'), findsNothing);
+    expect(savedWhenSigning!.single.depositTxHash, isNull);
+    expect(
+      savedWhenSigning!.single.nextAction,
+      SwapNextAction.signVaultDeposit.name,
+    );
+    expect(service.calls, ['propose', 'open', 'broadcast']);
+    expect(swapProvider.submittedDeposits.single.txHash, 'vault-txid');
+    expect(sessionStore.savedIntents.single.depositTxHash, 'vault-txid');
+    expect(
+      find.byKey(const ValueKey('swap_keystone_signing_overlay_surface')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('a late Vault result cannot replace a newer deposit hash', (
+    tester,
+  ) async {
+    final service = _FakeVaultDepositService();
+    final sessionStore = _FakeSwapPersistenceStore();
+    await startVaultSwap(
+      tester,
+      service: service,
+      sessionStore: sessionStore,
+      swapProvider: _FakeSwapProvider(),
+      signer:
+          (ref, {required accountUuid, required open, valid, guidance}) async =>
+              open(VaultRequestQrProfile.desktop),
+    );
+    final notifier = tester
+        .widget<UncontrolledProviderScope>(
+          find.byType(UncontrolledProviderScope).first,
+        )
+        .container
+        .read(swapStateProvider.notifier);
+    await notifier.submitDepositTransactionForIntent(
+      intentId: 't1live-deposit',
+      accountUuid: 'account-1',
+      txHash: 'replacement-txid',
+    );
+    service._attempts.add(VaultDepositAttemptState.pending);
+    service.attemptTxidOverride = 'replacement-txid';
+
+    await expectLater(
+      notifier.recordVaultDepositResultForIntent(
+        intentId: 't1live-deposit',
+        accountUuid: 'account-1',
+        result: const SwapHardwareBroadcastResult(
+          txHash: 'vault-txid',
+          status: 'broadcasted',
+        ),
+      ),
+      throwsStateError,
+    );
+    expect(sessionStore.savedIntents.single.depositTxHash, 'replacement-txid');
+    expect(service.acknowledged, ['t1live-deposit']);
+  });
+
+  testWidgets('a cancelled Vault round releases the deposit and removes the '
+      'unsent intent', (tester) async {
+    final service = _FakeVaultDepositService();
+    final sessionStore = _FakeSwapPersistenceStore();
+    final swapProvider = _FakeSwapProvider();
+    final router = await startVaultSwap(
+      tester,
+      service: service,
+      sessionStore: sessionStore,
+      swapProvider: swapProvider,
+      signer:
+          (ref, {required accountUuid, required open, valid, guidance}) async {
+            service.settled = true;
+            return null;
+          },
+    );
+    await tester.pumpAndSettle();
+
+    // Back where the swap started, not on a removed swap's page.
+    expect(router.routerDelegate.currentConfiguration.uri.path, '/swap');
+    expect(service.calls, ['propose', 'release']);
+    expect(swapProvider.submittedDeposits, isEmpty);
+    expect(sessionStore.savedIntents, isEmpty);
+  });
+
+  /// The provider has not seen the deposit, so the swap still awaits it.
+  _FakeSwapProvider awaitingDepositProvider() {
+    final provider = _FakeSwapProvider();
+    provider.statusSnapshots['t1live-deposit'] = SwapIntentSnapshot(
+      id: 't1live-deposit',
+      providerLabel: 'NEAR Intents',
+      pairText: '',
+      sellAmountText: '',
+      receiveEstimateText: '',
+      status: SwapIntentStatus.awaitingDeposit,
+      nextAction: 'Waiting for deposit',
+      depositInstruction: SwapDepositInstruction(
+        asset: SwapAsset.zec,
+        address: 't1live-deposit',
+        deadline: DateTime.now().toUtc().add(const Duration(hours: 1)),
+      ),
+      statusOnly: true,
+    );
+    return provider;
+  }
+
+  Future<void> restoreVaultSwap(
+    WidgetTester tester, {
+    required _FakeSwapPersistenceStore sessionStore,
+    required _FakeVaultDepositService service,
+    required _FakeSwapProvider swapProvider,
+  }) async {
+    await tester.pumpWidget(
+      _routerHarness(
+        GoRouter(
+          initialLocation: '/activity/swap/t1live-deposit',
+          routes: [_swapRoute(), _swapActivityRoute()],
+        ),
+        bootstrap: _vaultHardwareBootstrap,
+        swapProvider: swapProvider,
+        depositSender: _FakeSwapDepositSender(),
+        sessionStore: sessionStore,
+        overrides: [
+          swapVaultDepositServiceProvider.overrideWithValue(service),
+          vaultSignerProvider.overrideWithValue(
+            (
+              ref, {
+              required accountUuid,
+              required open,
+              valid,
+              guidance,
+            }) async => fail('Rust did not allow another signature'),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  for (final payMode in [false, true]) {
+    testWidgets(
+      'private Vault deposit only offers in-wallet funding (Pay=$payMode)',
+      (tester) async {
+        final intent = _persistedIntent(
+          id: 't1live-deposit',
+          txHash: null,
+          status: SwapIntentStatus.awaitingDeposit,
+        ).copyWith(privateAddress: true, payMode: payMode);
+        await restoreVaultSwap(
+          tester,
+          sessionStore: _FakeSwapPersistenceStore(initialIntents: [intent]),
+          service: _FakeVaultDepositService(),
+          swapProvider: awaitingDepositProvider(),
+        );
+        expect(find.text('Deposit ZEC'), findsOneWidget);
+        final card = find.byKey(const ValueKey('swap_private_deposit_card'));
+        final icon = tester.widget<SwapAssetIcon>(
+          find.descendant(of: card, matching: find.byType(SwapAssetIcon)),
+        );
+        expect(icon.asset, SwapAsset.zec);
+        expect(
+          find.descendant(
+            of: card,
+            matching: find.text(testL10n.swapDepositPrivateGuidance),
+          ),
+          findsOneWidget,
+        );
+        final button = find.byKey(
+          const ValueKey('swap_deposit_confirm_button'),
+        );
+        expect(
+          tester.getTopLeft(button).dy - tester.getBottomLeft(card).dy,
+          AppSpacing.lg,
+        );
+        expect(find.text(intent.sellAmount), findsOneWidget);
+        expect(find.text(intent.id), findsNothing);
+        expect(
+          find.byKey(const ValueKey('swap_activity_deposit_qr_panel')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('swap_deposit_details')),
+          findsNothing,
+        );
+      },
+    );
+  }
+
+  testWidgets(
+    'a restored Vault order recovers its recorded deposit without signing again',
+    (tester) async {
+      final intent = _persistedIntent(
+        id: 't1live-deposit',
+        txHash: null,
+        status: SwapIntentStatus.awaitingDeposit,
+      );
+      final sessionStore = _FakeSwapPersistenceStore(initialIntents: [intent]);
+      final service = _FakeVaultDepositService(
+        attempts: [VaultDepositAttemptState.result],
+      );
+      await restoreVaultSwap(
+        tester,
+        sessionStore: sessionStore,
+        service: service,
+        swapProvider: awaitingDepositProvider(),
+      );
+      expect(find.byType(SwapHardwareZecDepositPageContent), findsNothing);
+      expect(
+        sessionStore.intentsFor('account-1').single.depositTxHash,
+        'vault-txid',
+      );
+      expect(service.acknowledged, [intent.id]);
+      expect(service.calls, isEmpty);
+    },
+  );
+
+  testWidgets('a Vault deposit killed after its broadcast restores as '
+      'pending while Rust holds its attempt open', (tester) async {
+    final sessionStore = _FakeSwapPersistenceStore();
+    final firstRun = _FakeVaultDepositService(dieAfterBroadcast: true);
+    await startVaultSwap(
+      tester,
+      service: firstRun,
+      sessionStore: sessionStore,
+      swapProvider: _FakeSwapProvider(),
+      signer:
+          (ref, {required accountUuid, required open, valid, guidance}) async =>
+              open(VaultRequestQrProfile.desktop),
+    );
+    // Rust allowed the first signature; the deposit then reached the
+    // network and its result never came back.
+    expect(firstRun.attemptChecks, ['t1live-deposit']);
+    expect(firstRun.calls, ['propose', 'open', 'broadcast']);
+    expect(find.byType(SwapHardwareZecDepositPageContent), findsNothing);
+
+    // The process dies: only the saved intent and Rust's attempt survive.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+
+    final restoredRun = _FakeVaultDepositService(
+      attempts: [VaultDepositAttemptState.pending],
+    );
+    await restoreVaultSwap(
+      tester,
+      sessionStore: sessionStore,
+      service: restoredRun,
+      swapProvider: awaitingDepositProvider(),
+    );
+
+    // The intent holds no deposit hash, yet no page offers to sign: the
+    // answer is Rust's, and Rust says the attempt is open.
+    final restored = sessionStore.intentsFor('account-1').single;
+    expect(restored.status, SwapIntentStatus.awaitingDeposit);
+    expect(restored.depositTxHash, isNull);
+    expect(restoredRun.attemptChecks, ['t1live-deposit']);
+    expect(find.byType(SwapHardwareZecDepositPageContent), findsNothing);
+    expect(restoredRun.calls, isEmpty);
+  });
+
+  testWidgets('a status refresh cannot open a Vault deposit Rust holds '
+      'open; Rust closing it does', (tester) async {
+    final sessionStore = _FakeSwapPersistenceStore();
+    final firstRun = _FakeVaultDepositService(dieAfterBroadcast: true);
+    await startVaultSwap(
+      tester,
+      service: firstRun,
+      sessionStore: sessionStore,
+      swapProvider: _FakeSwapProvider(),
+      signer:
+          (ref, {required accountUuid, required open, valid, guidance}) async =>
+              open(VaultRequestQrProfile.desktop),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+
+    // Pending on open, then expired on the current fork.
+    final restoredRun = _FakeVaultDepositService(
+      attempts: [VaultDepositAttemptState.pending],
+    );
+    await restoreVaultSwap(
+      tester,
+      sessionStore: sessionStore,
+      service: restoredRun,
+      swapProvider: awaitingDepositProvider(),
+    );
+    expect(find.byType(SwapHardwareZecDepositPageContent), findsNothing);
+
+    // Provider status refreshes rewrite the saved intent; none of it is
+    // what decides the signature.
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SwapActivityDetailScreen)),
+    );
+    await container
+        .read(swapStateProvider.notifier)
+        .refreshOpenIntentStatuses();
+    await tester.pumpAndSettle();
+    expect(find.byType(SwapHardwareZecDepositPageContent), findsNothing);
+
+    // Rust settles the attempt as expired on the current fork; the next
+    // answer opens the deposit page.
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pumpAndSettle();
+    expect(restoredRun.attemptChecks, ['t1live-deposit', 't1live-deposit']);
+    expect(find.byType(SwapHardwareZecDepositPageContent), findsOneWidget);
+    expect(restoredRun.calls, isEmpty);
+  });
+
+  testWidgets('a Vault deposit Rust refuses until sync catches up goes out '
+      'on retry without a second Vault approval', (tester) async {
+    // Rust holds the attempt open throughout: only the kept signatures may
+    // be sent.
+    final service = _FakeVaultDepositService(
+      retryableFailures: 1,
+      attempts: [
+        VaultDepositAttemptState.closed,
+        ...List.filled(5, VaultDepositAttemptState.pending),
+      ],
+    );
+    final sessionStore = _FakeSwapPersistenceStore();
+    final swapProvider = awaitingDepositProvider();
+    var approvals = 0;
+    await startVaultSwap(
+      tester,
+      service: service,
+      sessionStore: sessionStore,
+      swapProvider: swapProvider,
+      signer:
+          (ref, {required accountUuid, required open, valid, guidance}) async {
+            approvals++;
+            return open(VaultRequestQrProfile.desktop);
+          },
+    );
+    await tester.pumpAndSettle();
+
+    // Kept, not released, and the user is told to retry after sync.
+    expect(service.calls, ['propose', 'open', 'broadcast']);
+    expect(swapProvider.submittedDeposits, isEmpty);
+    expect(
+      find.text('Wait for wallet sync, then retry this signed transaction.'),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    // The deposit page still offers Sign while Rust holds the attempt.
+    final page = find.byType(SwapHardwareZecDepositPageContent);
+    expect(page, findsOneWidget);
+    service.settled = false;
+    tester.widget<SwapHardwareZecDepositPageContent>(page).onDepositZec();
+    for (var i = 0; i < 30 && !service.settled; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+
+    expect(approvals, 1);
+    expect(service.calls, ['propose', 'open', 'broadcast', 'resend']);
+    expect(
+      identical(service.broadcastPayments[0], service.broadcastPayments[1]),
+      isTrue,
+    );
+    expect(swapProvider.submittedDeposits.single.txHash, 'vault-txid');
+    expect(service.acknowledged, ['t1live-deposit']);
+  });
+
+  testWidgets('a Vault cancel whose release fails keeps the intent and says '
+      'so', (tester) async {
+    final service = _FakeVaultDepositService(releaseSucceeds: false);
+    final sessionStore = _FakeSwapPersistenceStore();
+    final router = await startVaultSwap(
+      tester,
+      service: service,
+      sessionStore: sessionStore,
+      swapProvider: _FakeSwapProvider(),
+      signer:
+          (ref, {required accountUuid, required open, valid, guidance}) async {
+            service.settled = true;
+            return null;
+          },
+    );
+    await tester.pumpAndSettle();
+
+    // Not moved to a fresh quote, and the intent is not dropped while its
+    // inputs may still be reserved.
+    expect(service.calls, ['propose', 'release']);
+    expect(router.routerDelegate.currentConfiguration.uri.path, isNot('/swap'));
+    expect(sessionStore.savedIntents.single.id, 't1live-deposit');
+    expect(
+      find.text('Could not finish cancelling. Please try again.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('Ledger signing cancel keeps the provider intent for recovery', (
     tester,
   ) async {
@@ -12834,12 +13427,17 @@ void main() {
       expect(hardwareSigningService.proofDrafts, hasLength(1));
       expect(sessionStore.savedIntents, isEmpty);
       expect(find.text('Sign ZEC deposit on Keystone'), findsOneWidget);
-      // Matches the home shielding overlay: the modal stays in the preparing
-      // phase (no separate 'Preparing' button label) and 'Get signature'
-      // is rendered but inert until proving completes.
-      expect(find.text('Preparing'), findsNothing);
-      expect(find.text('Get signature'), findsOneWidget);
-      await tester.tap(find.text('Get signature'));
+      final primary = find.byKey(
+        const ValueKey('keystone_signing_primary_action'),
+      );
+      final enlarge = find
+          .byKey(const ValueKey('keystone_qr_enlarge'))
+          .hitTestable();
+      expect(find.text('Preparing'), findsOneWidget);
+      expect(find.text('Get signature'), findsNothing);
+      expect(tester.widget<AppButton>(primary).onPressed, isNull);
+      expect(enlarge, findsNothing);
+      await tester.tap(find.text('Preparing'));
       await tester.pump();
       expect(hardwareSigningService.proofDrafts, hasLength(1));
       expect(find.text('Sign ZEC deposit on Keystone'), findsOneWidget);
@@ -12848,7 +13446,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
+      expect(find.text('Preparing'), findsNothing);
       expect(find.text('Get signature'), findsOneWidget);
+      expect(tester.widget<AppButton>(primary).onPressed, isNotNull);
+      expect(enlarge, findsOneWidget);
     },
   );
 
@@ -14070,6 +14671,7 @@ Widget _routerHarness(
   Duration? statusPollInterval,
   Duration? priceRefreshInterval,
   ReserveOrchardAddress? loadShieldedAddress,
+  bool useProductionStaging = false,
   ReserveSwapAddress? reserveSwapAddress,
   ReceiveReservationStore? reservationStore,
   bool seedSwapActivityFixtures = true,
@@ -14092,6 +14694,7 @@ Widget _routerHarness(
   ({int chainTip, int scanned})? syncHeights,
   BigInt? ironwoodBalance,
   NearIntentsServiceStatus? serviceStatus,
+  List<Override> overrides = const [],
 }) {
   final fixtureIntents = seedSwapActivityFixtures
       ? _accountScopedSwapActivityFixtureIntents()
@@ -14100,6 +14703,7 @@ Widget _routerHarness(
       sessionStore ?? _FakeSwapPersistenceStore(initialIntents: fixtureIntents);
   return ProviderScope(
     overrides: [
+      ...overrides,
       appBootstrapProvider.overrideWithValue(bootstrap ?? _bootstrap),
       nearIntentsServiceStatusProvider.overrideWith(
         () => FixtureServiceStatusNotifier(serviceStatus),
@@ -14135,25 +14739,26 @@ Widget _routerHarness(
       receiveAddressServiceProvider.overrideWith(
         _FakeReceiveAddressService.new,
       ),
-      swapZecStagingAddressServiceProvider.overrideWith(
-        (ref) => SwapZecStagingAddressService(
-          reserveSwapAddress: reserveSwapAddress,
-          reserveFreshOrchardAddress:
-              loadShieldedAddress ??
-              ({required accountUuid}) {
-                final receiveAddressService = ref.read(
-                  receiveAddressServiceProvider,
-                );
-                return receiveAddressService.reserveOrchardAddress(
-                  accountUuid: accountUuid,
-                );
-              },
-          reservations: SwapReceiveReservationService(
-            store: (_) async =>
-                reservationStore ?? _FakeReceiveReservationStore(),
+      if (!useProductionStaging)
+        swapZecStagingAddressServiceProvider.overrideWith(
+          (ref) => SwapZecStagingAddressService(
+            reserveSwapAddress: reserveSwapAddress,
+            reserveFreshOrchardAddress:
+                loadShieldedAddress ??
+                ({required accountUuid}) {
+                  final receiveAddressService = ref.read(
+                    receiveAddressServiceProvider,
+                  );
+                  return receiveAddressService.reserveOrchardAddress(
+                    accountUuid: accountUuid,
+                  );
+                },
+            reservations: SwapReceiveReservationService(
+              store: (_) async =>
+                  reservationStore ?? _FakeReceiveReservationStore(),
+            ),
           ),
         ),
-      ),
       swapIntentProvider.overrideWithValue(swapProvider ?? _FakeSwapProvider()),
       swapDepositSenderProvider.overrideWithValue(
         depositSender ?? _FakeSwapDepositSender(),
@@ -15022,6 +15627,156 @@ final _hardwareBootstrap = AppBootstrapState(
   isUnlocked: true,
   passwordRotationRecoveryFailed: false,
 );
+
+final _vaultHardwareBootstrap = AppBootstrapState(
+  initialLocation: '/swap',
+  initialAccountState: const AccountState(
+    accounts: [
+      AccountInfo(
+        uuid: 'account-1',
+        name: 'Vault',
+        order: 0,
+        isHardware: true,
+        hardwareSignerKind: HardwareSignerKind.vault,
+        zip32AccountIndex: 0,
+      ),
+    ],
+    activeAccountUuid: 'account-1',
+    activeAddress: 'u1swapaddress',
+  ),
+  initialSyncSnapshot: AppSyncSnapshot.empty,
+  network: 'main',
+  rpcEndpointConfig: _fixedRpcEndpoint(),
+  themeMode: ThemeMode.system,
+  privacyModeEnabled: false,
+  isPasswordConfigured: true,
+  isUnlocked: true,
+  passwordRotationRecoveryFailed: false,
+);
+
+class _FakeVaultPayment implements VaultPayment {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeVaultDepositService implements SwapVaultDepositService {
+  _FakeVaultDepositService({
+    this.dieAfterBroadcast = false,
+    this.releaseSucceeds = true,
+    this.retryableFailures = 0,
+    List<VaultDepositAttemptState> attempts = const [],
+  }) : _attempts = [...attempts];
+
+  /// Broadcasts Rust refuses with its retry code, before anything is sent.
+  int retryableFailures;
+
+  /// The payments handed to [broadcast], in order.
+  final broadcastPayments = <VaultPayment>[];
+
+  /// What the shared proposal release reports.
+  final bool releaseSucceeds;
+
+  /// The network accepts the deposit but the app dies before the broadcast
+  /// result returns to Dart.
+  final bool dieAfterBroadcast;
+
+  /// Rust's answers to [attempt], in order; closed once they run out.
+  final List<VaultDepositAttemptState> _attempts;
+  final calls = <String>[];
+  final attemptChecks = <String>[];
+  final acknowledged = <String>[];
+  var settled = false;
+  var _broadcasted = false;
+  String? attemptTxidOverride;
+  final _deposit = SwapVaultDeposit(
+    accountUuid: 'account-1',
+    proposalId: BigInt.one,
+    sendFlowId: 'vault-flow',
+    needsSaplingParams: false,
+  );
+
+  @override
+  Future<SwapVaultDeposit> propose({
+    required String accountUuid,
+    required SwapIntent intent,
+  }) async {
+    calls.add('propose');
+    return _deposit;
+  }
+
+  @override
+  VaultPaymentOpener opener(
+    SwapVaultDeposit deposit, {
+    required String intentId,
+  }) => (_) async {
+    expect(intentId, 't1live-deposit');
+    calls.add('open');
+    return _FakeVaultPayment();
+  };
+
+  @override
+  Future<bool> release(
+    SwapVaultDeposit deposit, {
+    VaultPayment? payment,
+  }) async {
+    calls.add('release');
+    return releaseSucceeds;
+  }
+
+  @override
+  Future<SwapHardwareBroadcastResult> broadcast({
+    required SwapVaultDeposit deposit,
+    required VaultPayment payment,
+    required String intentId,
+    SaplingParamsStatus? saplingParams,
+    bool retrying = false,
+  }) async {
+    calls.add(retrying ? 'resend' : 'broadcast');
+    broadcastPayments.add(payment);
+    settled = true;
+    if (retryableFailures > 0) {
+      retryableFailures--;
+      throw const VaultDepositKeptForRetry(
+        rust_sync.ApiWalletError(
+          code: rust_sync.ApiWalletErrorCode.retryAfterRecovery,
+          message: 'Private recovery is catching up',
+        ),
+      );
+    }
+    if (dieAfterBroadcast) {
+      return Completer<SwapHardwareBroadcastResult>().future;
+    }
+    _broadcasted = true;
+    return const SwapHardwareBroadcastResult(
+      txHash: 'vault-txid',
+      status: 'broadcasted',
+    );
+  }
+
+  @override
+  Future<VaultDepositAttempt> attempt(String intentId) async {
+    attemptChecks.add(intentId);
+    final state = _attempts.isEmpty
+        ? (_broadcasted
+              ? VaultDepositAttemptState.result
+              : VaultDepositAttemptState.closed)
+        : _attempts.removeAt(0);
+    return VaultDepositAttempt(
+      state: state,
+      txid: state == VaultDepositAttemptState.closed
+          ? null
+          : attemptTxidOverride ?? 'vault-txid',
+      status: state == VaultDepositAttemptState.result ? 'broadcasted' : null,
+      notices: const [],
+    );
+  }
+
+  @override
+  Future<void> acknowledge(String intentId, String txid) async {
+    acknowledged.add(intentId);
+    _broadcasted = false;
+  }
+}
 
 final _ledgerHardwareBootstrap = AppBootstrapState(
   initialLocation: '/swap',

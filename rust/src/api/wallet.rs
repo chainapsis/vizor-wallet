@@ -1575,6 +1575,7 @@ pub fn delete_account(
 pub fn evict_wallet_summary_cache(db_path: String) {
     crate::wallet::wallet_summary_cache::evict_db(&db_path);
     crate::wallet::sync::history_pages::evict_db(&db_path);
+    crate::wallet::sync_engine::payment_checks::forget(&db_path, None);
 }
 
 /// Current and legacy receive representations owned by a local account.
@@ -1687,16 +1688,16 @@ pub fn validate_mnemonic(mnemonic: String) -> bool {
 /// On a receive cache miss, distinguish a stored key awaiting discovery
 /// from a missing key. This never connects to a device. Database errors propagate.
 pub fn has_hardware_receive_key(db_path: String, account_uuid: String) -> Result<bool, String> {
-    #[cfg(feature = "bonsai-hardware")]
+    #[cfg(feature = "bonsai-regtest")]
     {
         catch(|| {
-            crate::wallet::sync::bonsai::ledger::has_receive_key(
+            crate::wallet::sync::bonsai::has_receive_key(
                 &db_path,
                 keys::parse_account_uuid(&account_uuid)?,
             )
         })
     }
-    #[cfg(not(feature = "bonsai-hardware"))]
+    #[cfg(not(feature = "bonsai-regtest"))]
     {
         let _ = (db_path, account_uuid);
         Ok(false)

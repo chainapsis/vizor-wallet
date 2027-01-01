@@ -1143,34 +1143,89 @@ void main() {
     },
   );
 
-  testWidgets('renders the Orchard to Ironwood migration receipt', (
+  testWidgets('a pending consolidation does not claim the notes are combined', (
     tester,
   ) async {
+    const kind = 'consolidation';
     await _pumpScreen(
       tester,
       args: ActivityTransactionStatusArgs(
         txidHex: _txidHex,
-        txKind: 'migration',
+        txKind: kind,
         initialTransaction: _transaction(
-          txKind: 'migration',
-          fee: BigInt.from(105000),
+          txKind: kind,
+          minedHeight: BigInt.zero,
         ),
-        initialDetail: _detail(txKind: 'migration'),
+        initialDetail: _detail(txKind: kind),
       ),
     );
-
-    expect(find.byType(ReceivedReceiptView), findsNothing);
-    expect(find.byType(SendStatusContentView), findsNothing);
-    expect(find.byType(ShieldedReceiptView), findsNothing);
-    expect(find.text('Migrated to Ironwood'), findsOneWidget);
-    expect(find.text('Amount migrated'), findsOneWidget);
-    expect(find.text('From'), findsOneWidget);
-    expect(find.text('Orchard balance'), findsOneWidget);
-    expect(find.text('To'), findsOneWidget);
-    expect(find.text('Ironwood balance'), findsOneWidget);
-    expect(find.text('Completed'), findsOneWidget);
-    expect(find.text('0.00105 ZEC'), findsOneWidget);
+    expect(find.text('Notes to combine'), findsOneWidget);
+    expect(find.text('Notes combined'), findsNothing);
   });
+
+  for (final hidden in [false, true]) {
+    testWidgets('consolidation has no transparent source, privacy $hidden', (
+      tester,
+    ) async {
+      const kind = 'consolidation';
+      await _pumpScreen(
+        tester,
+        privacyEnabled: hidden,
+        args: ActivityTransactionStatusArgs(
+          txidHex: _txidHex,
+          txKind: kind,
+          initialTransaction: _transaction(
+            txKind: kind,
+            fee: BigInt.from(80000),
+          ),
+          initialDetail: _detail(txKind: kind),
+        ),
+      );
+      expect(find.text('Notes consolidated'), findsOneWidget);
+      expect(find.text('Notes combined'), findsOneWidget);
+      expect(find.text('From transparent balance'), findsNothing);
+      final view = tester.widget<ShieldedReceiptView>(
+        find.byType(ShieldedReceiptView),
+      );
+      expect(view.amountText.contains('120'), !hidden);
+      expect(view.feeText!.contains('0.0008'), !hidden);
+    });
+  }
+
+  for (final (source, balance) in [
+    ('orchard', 'Orchard balance'),
+    ('sapling', 'Sapling balance'),
+  ]) {
+    testWidgets('renders the $source to Ironwood migration receipt', (
+      tester,
+    ) async {
+      await _pumpScreen(
+        tester,
+        args: ActivityTransactionStatusArgs(
+          txidHex: _txidHex,
+          txKind: 'migration',
+          initialTransaction: _transaction(
+            txKind: 'migration',
+            migrationSourcePool: source,
+            fee: BigInt.from(105000),
+          ),
+          initialDetail: _detail(txKind: 'migration'),
+        ),
+      );
+
+      expect(find.byType(ReceivedReceiptView), findsNothing);
+      expect(find.byType(SendStatusContentView), findsNothing);
+      expect(find.byType(ShieldedReceiptView), findsNothing);
+      expect(find.text('Migrated to Ironwood'), findsOneWidget);
+      expect(find.text('Amount migrated'), findsOneWidget);
+      expect(find.text('From'), findsOneWidget);
+      expect(find.text(balance), findsOneWidget);
+      expect(find.text('To'), findsOneWidget);
+      expect(find.text('Ironwood balance'), findsOneWidget);
+      expect(find.text('Completed'), findsOneWidget);
+      expect(find.text('0.00105 ZEC'), findsOneWidget);
+    });
+  }
 
   testWidgets('renders a minimal fallback receipt for an unknown tx kind', (
     tester,
@@ -1743,6 +1798,7 @@ rust_sync.TransactionInfo _transaction({
   int accountBalanceDelta = 0,
   String displayPool = 'shielded',
   String? activityPool,
+  String? migrationSourcePool,
 }) {
   return rust_sync.TransactionInfo(
     txidHex: txidHex,
@@ -1758,9 +1814,11 @@ rust_sync.TransactionInfo _transaction({
     blockTime: _blockTime,
     isTransparent: displayPool == 'transparent',
     txKind: txKind,
+    consolidationInputCount: txKind == 'consolidation' ? 16 : null,
     displayAmount: displayAmount ?? BigInt.from(12000000000),
     displayPool: displayPool,
     activityPool: activityPool,
+    migrationSourcePool: migrationSourcePool,
     createdTime: _blockTime,
   );
 }

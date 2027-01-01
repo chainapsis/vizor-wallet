@@ -544,11 +544,47 @@ abstract class AppLocalizations {
   /// **'Orchard balance'**
   String get activityBalanceOrchard;
 
+  /// Names the older Sapling pool balance that a migration moved funds out of, on a transaction receipt.
+  ///
+  /// In en, this message translates to:
+  /// **'Sapling balance'**
+  String get activityBalanceSapling;
+
   /// Value of the From row of a mobile shielding receipt: the transparent balance the funds came from.
   ///
   /// In en, this message translates to:
   /// **'Transparent balance'**
   String get activityBalanceTransparent;
+
+  /// [security] Guidance on the Activity row for an ambiguous submission.
+  ///
+  /// In en, this message translates to:
+  /// **'Check status before retrying'**
+  String get activityConsolidationCheck;
+
+  /// Completed consolidation row. The input count is always at least two.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} notes combined'**
+  String activityConsolidationCombined(int count);
+
+  /// Consolidation row progress until the resulting change is spendable.
+  ///
+  /// In en, this message translates to:
+  /// **'{current} of {total} confirmations'**
+  String activityConsolidationConfirmations(int current, int total);
+
+  /// Receipt row for the number of input notes in a confirmed consolidation.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes combined'**
+  String get activityConsolidationInputs;
+
+  /// An ambiguous submission with a matching transaction ID. Do not suggest success or rejection.
+  ///
+  /// In en, this message translates to:
+  /// **'Submission unknown'**
+  String get activityConsolidationUnknown;
 
   /// Value of the Details row when the private lookup of a transaction's transparent outputs was given up; no later sync retries it.
   ///
@@ -1107,6 +1143,18 @@ abstract class AppLocalizations {
   /// **'Swap'**
   String get activitySwapTitle;
 
+  /// Activity row and receipt title for a confirmed note consolidation.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes consolidated'**
+  String get activityTitleConsolidated;
+
+  /// Activity title while a note consolidation is pending. The row adds an ellipsis.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidating notes'**
+  String get activityTitleConsolidatingVerb;
+
   /// Title of an activity row or receipt for funds moved from Orchard to Ironwood.
   ///
   /// In en, this message translates to:
@@ -1238,12 +1286,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Transaction'**
   String get activityTitleTransaction;
-
-  /// Toast on the mobile receipt after the transaction hash was copied.
-  ///
-  /// In en, this message translates to:
-  /// **'Transaction Hash Copied'**
-  String get activityToastHashCopiedMobile;
 
   /// Activity. Failed vault deposit title.
   ///
@@ -1725,23 +1767,17 @@ abstract class AppLocalizations {
   /// **'Vizor {version} is available.'**
   String appLinuxUpdateAvailable(String version);
 
-  /// Snackbar on Linux announcing a new version when Tor is on; warns that the release page opens in the browser outside Tor.
+  /// Linux update snackbar shown when Tor is on. Warns that the external browser does not use Vizor’s Tor connection.
   ///
   /// In en, this message translates to:
-  /// **'Vizor {version} is available. The release page opens in your browser, outside Vizor’s Tor connection.'**
+  /// **'Vizor {version} is available. Your browser won’t use Vizor’s Tor connection.'**
   String appLinuxUpdateAvailableTor(String version);
 
-  /// Snackbar action on Linux that opens the release page in the browser (shown when Tor is on).
+  /// Snackbar action on Linux that opens the release page in the user's browser.
   ///
   /// In en, this message translates to:
   /// **'Open in browser'**
   String get appLinuxUpdateOpenInBrowser;
-
-  /// Snackbar action on Linux that opens the release page.
-  ///
-  /// In en, this message translates to:
-  /// **'View release'**
-  String get appLinuxUpdateViewRelease;
 
   /// Title when Vizor cannot start because storage is unavailable.
   ///
@@ -1814,6 +1850,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Later'**
   String get appUpdateLater;
+
+  /// Short button on the desktop update prompt and in Windows update settings that opens the release notes for the displayed version.
+  ///
+  /// In en, this message translates to:
+  /// **'What’s new'**
+  String get appUpdateNotes;
+
+  /// Heading of the desktop release notes dialog above the version number.
+  ///
+  /// In en, this message translates to:
+  /// **'Release notes'**
+  String get appUpdateNotesTitle;
+
+  /// Product and release version in the release notes dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor v{version}'**
+  String appUpdateNotesVersion(String version);
 
   /// Message of the in-app update prompt when the update is ready to install.
   ///
@@ -3353,7 +3407,7 @@ abstract class AppLocalizations {
   /// **'Transaction expired'**
   String get commonTransactionExpired;
 
-  /// Toast on the desktop receipt after the transaction hash was copied. Shared by: activity, send.
+  /// Toast on the desktop and mobile receipts after the transaction hash was copied. Shared by: activity, send.
   ///
   /// In en, this message translates to:
   /// **'Transaction hash copied'**
@@ -3698,6 +3752,18 @@ abstract class AppLocalizations {
   /// **'Setting unchanged. Try again.'**
   String get enhancePirUnchanged;
 
+  /// File type filter in the desktop save dialog for a Gift Card group export. Keep CSV uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'CSV file'**
+  String get fileTypeCsv;
+
+  /// File type filter in the desktop save dialog for a payment request or Gift Card QR image. Keep PNG uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'PNG image'**
+  String get fileTypePng;
+
   /// Empty-state title on Home when the wallet has no transactions.
   ///
   /// In en, this message translates to:
@@ -3949,6 +4015,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{amount} still migrating'**
   String homeMigrationStillMigrating(String amount);
+
+  /// Home reminder for hardware accounts. The benefit is an estimate.
+  ///
+  /// In en, this message translates to:
+  /// **'Fewer notes could save time during the NU9 key switch.'**
+  String get homeNu9HardwareBody;
+
+  /// Secondary action on the optional Home reminder.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide suggestion'**
+  String get homeNu9Hide;
+
+  /// Opens the consolidation review from Home without submitting anything.
+  ///
+  /// In en, this message translates to:
+  /// **'Review plan'**
+  String get homeNu9Review;
+
+  /// Title of the optional Home reminder before NU9.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidate notes'**
+  String get homeNu9Title;
 
   /// [security] Notice on desktop Home when the outcome of an earlier wallet password change could not be confirmed.
   ///
@@ -4280,10 +4370,10 @@ abstract class AppLocalizations {
   /// **'The shield transaction status is uncertain. Check activity before trying again.'**
   String get homeShieldStatusUncertain;
 
-  /// Message when a Keystone shield must wait for private recovery; the signature is kept for the retry.
+  /// Message when a Keystone shield must wait for the wallet to catch up with the latest block; the signature is kept for the retry.
   ///
   /// In en, this message translates to:
-  /// **'Private recovery is catching up with the latest block. Try again in a moment; your Keystone signature is kept.'**
+  /// **'Vizor is catching up with the latest block. Try again in a moment; your Keystone signature is kept.'**
   String get homeShieldWaitingForPrivateRecovery;
 
   /// Status text on the mobile shield screens while the transparent balance is being shielded.
@@ -4297,6 +4387,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Transparent: {balance}'**
   String homeTransparentBalance(String balance);
+
+  /// Tooltip on Home's transparent balance while Vizor confirms the funds were not spent elsewhere since it last looked; the Shield button is hidden meanwhile.
+  ///
+  /// In en, this message translates to:
+  /// **'Shield is unavailable while Vizor checks that these funds are still unspent.'**
+  String get homeTransparentCatchingUp;
 
   /// Transparent balance row showing the last amount Vizor knew. {amount} is a formatted ZEC amount.
   ///
@@ -4315,6 +4411,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Recovery stopped'**
   String get homeTransparentRecoveryStopped;
+
+  /// Home balance hint, Activity notice and receipt help when private recovery cannot use the selected server. The server or the app may need an update.
+  ///
+  /// In en, this message translates to:
+  /// **'This private query server couldn\'t be used. Choose another in Settings or update Vizor.'**
+  String get homeTransparentStopIncompatibleServer;
 
   /// [security] Why private transparent recovery stopped: earlier public records disagree.
   ///
@@ -5579,7 +5681,7 @@ abstract class AppLocalizations {
   /// Message when a migration step is too large for the Ledger to sign.
   ///
   /// In en, this message translates to:
-  /// **'This migration step is too large for your Ledger to sign. Vizor can’t split it yet.'**
+  /// **'This migration transaction is too large for your Ledger to sign.'**
   String get ledgerFailureMsgMigrationTooLarge;
 
   /// Message asking the user to open the Zcash app on the Ledger. 'Zcash' is the app name shown on the device.
@@ -6854,6 +6956,12 @@ abstract class AppLocalizations {
   /// **'Synced successfully. Unlock Vizor to continue.'**
   String get lockBodySynced;
 
+  /// [security] Balance check inside the mobile privacy lock ring. Place {lineBreak} once between the two lines.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking{lineBreak}balance…'**
+  String lockCheckingBalance(String lineBreak);
+
   /// [security] Body of the passcode entry screen while the entered passcode is verified.
   ///
   /// In en, this message translates to:
@@ -7088,6 +7196,12 @@ abstract class AppLocalizations {
   /// **'Migration completed successfully and you can\nspend your funds as usual.'**
   String get migrationCompleteBody;
 
+  /// Shown after migration when a separate optional Orchard move is available in the Account section of Settings.
+  ///
+  /// In en, this message translates to:
+  /// **'You can move the remaining Orchard balance in Settings → Account.'**
+  String get migrationCompleteRemainder;
+
   /// Headline of the migration-complete screen, split over three lines; {amount} is the migrated ZEC amount.
   ///
   /// In en, this message translates to:
@@ -7153,12 +7267,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t continue migration. Try again.'**
   String get migrationErrorContinue;
-
-  /// [security] Error shown when the transaction could not be prepared for signing on Keystone.
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t prepare Keystone signing.'**
-  String get migrationErrorKeystonePrepare;
 
   /// Error shown when a Ledger account tries the private migration, which needs batched signing the Ledger flow does not support.
   ///
@@ -7310,10 +7418,10 @@ abstract class AppLocalizations {
   /// **'Delayed and randomized migrations'**
   String get migrationHowDelayedTitle;
 
-  /// Explains that a one-time migration is needed to spend the Orchard balance.
+  /// Explains that a migration is needed to spend the Orchard balance.
   ///
   /// In en, this message translates to:
-  /// **'A one-time migration to Ironwood is required to spend your existing shielded balance.'**
+  /// **'You need to migrate your existing shielded balance to Ironwood before you can spend it.'**
   String get migrationHowFrozenBody;
 
   /// Heading of the first step of "How the Migration Works".
@@ -7393,17 +7501,11 @@ abstract class AppLocalizations {
   /// **'Fees (estimate)'**
   String get migrationImmediateFees;
 
-  /// Message shown when there is no spendable Orchard balance to move with the one-step migration.
+  /// Additional note on the optional Immediate migration review opened from Settings.
   ///
   /// In en, this message translates to:
-  /// **'No spendable Orchard balance is available for Immediate migration.'**
-  String get migrationImmediateNoBalance;
-
-  /// Error shown when the plan for the one-step ("Immediate") migration could not be calculated.
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t calculate the Immediate migration plan. Sync and try again.'**
-  String get migrationImmediatePlanFailed;
+  /// **'Moving your remaining Orchard balance is optional.'**
+  String get migrationImmediateOptional;
 
   /// Button that recalculates the one-step migration plan after a failure.
   ///
@@ -7417,10 +7519,10 @@ abstract class AppLocalizations {
   /// **'Review Migration Plan'**
   String get migrationImmediateReviewTitle;
 
-  /// [security] Sentence of the privacy notice for the one-step migration. {amount} is the ZEC amount; {highlight} is the emphasized phrase 'easier to associate with your wallet' and can be moved anywhere in the sentence.
+  /// [security] Sentence of the privacy notice for the current Immediate transaction. {amount} is the ZEC amount; {highlight} is the emphasized phrase 'easier to associate with your wallet' and can be moved anywhere in the sentence.
   ///
   /// In en, this message translates to:
-  /// **'Crosses in one visible step — your {amount} and timing are {highlight}.'**
+  /// **'The amount ({amount}) and timing of this transaction are public and {highlight}.'**
   String migrationImmediateTradeoffBody(String amount, String highlight);
 
   /// [security] Emphasized phrase inserted into the privacy notice sentence as its highlight; it completes 'your amount and timing are …'.
@@ -7446,6 +7548,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Privacy trade-off'**
   String get migrationImmediateTradeoffTitle;
+
+  /// Estimated time for the transaction currently under review. Other batches may still need approval.
+  ///
+  /// In en, this message translates to:
+  /// **'Est. transaction time'**
+  String get migrationImmediateTransactionTime;
 
   /// Placeholder shown for the amount, fee or button when the Immediate migration plan is not available.
   ///
@@ -7645,12 +7753,6 @@ abstract class AppLocalizations {
   /// **'Scan this request with Keystone to sign the preparation transactions and migration batches together.'**
   String get migrationKeystoneQrBodyCombined;
 
-  /// [security] Instruction under the request QR: scan it with Keystone to confirm the migration.
-  ///
-  /// In en, this message translates to:
-  /// **'Scan the QR code with your Keystone wallet to confirm migration.'**
-  String get migrationKeystoneQrBodyImmediate;
-
   /// [security] Instruction under the request QR: after signing, Keystone shows a new signed QR code.
   ///
   /// In en, this message translates to:
@@ -7674,12 +7776,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Request QR'**
   String get migrationKeystoneRequestQr;
-
-  /// [security] Error: the Keystone signing request is no longer valid and must be prepared again.
-  ///
-  /// In en, this message translates to:
-  /// **'This Keystone signing request can no longer be used. Prepare it again.'**
-  String get migrationKeystoneRequestUnusable;
 
   /// Label showing which signing round (QR) is on screen, for example "Round 1 of 3".
   ///
@@ -7728,24 +7824,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Scan Keystone signature'**
   String get migrationKeystoneScanSignature;
-
-  /// [security] Title of the Keystone signing step that signs one batch of Ironwood migration transfers.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign Ironwood batch'**
-  String get migrationKeystoneSignBatch;
-
-  /// [security] Title of the Keystone signing step that signs the whole migration.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign migration'**
-  String get migrationKeystoneSignMigration;
-
-  /// [security] Title of the Keystone signing step that signs the note-splitting transactions.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign private split'**
-  String get migrationKeystoneSignPrivateSplit;
 
   /// Label under the request QR: it signs all the listed transactions; {transactions} is a count such as "3 transactions".
   ///
@@ -7818,54 +7896,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This signed QR is from another round. Go back, scan the current request with Keystone, then scan its new signed QR.'**
   String get migrationKeystoneWrongRound;
-
-  /// Error shown when the signed migration transaction could not be sent to the network.
-  ///
-  /// In en, this message translates to:
-  /// **'The migration transaction could not be broadcast.'**
-  String get migrationLedgerBroadcast;
-
-  /// [security] Error shown when the Ledger is not reachable; asks the user to connect, unlock and open the Zcash app.
-  ///
-  /// In en, this message translates to:
-  /// **'Connect and unlock your Ledger, then open the Zcash app.'**
-  String get migrationLedgerConnect;
-
-  /// Error shown when the migration with a Ledger failed for an unknown reason.
-  ///
-  /// In en, this message translates to:
-  /// **'Ledger migration could not be completed.'**
-  String get migrationLedgerFailed;
-
-  /// Title of the Ledger signing dialog after the migration failed.
-  ///
-  /// In en, this message translates to:
-  /// **'Ledger migration failed'**
-  String get migrationLedgerFailedTitle;
-
-  /// Error shown when the migration amount or fee changed while the Ledger was signing.
-  ///
-  /// In en, this message translates to:
-  /// **'The amount or fee changed. Return and review the updated plan.'**
-  String get migrationLedgerPlanChanged;
-
-  /// Error shown when the local proofs for the Ledger migration could not be prepared.
-  ///
-  /// In en, this message translates to:
-  /// **'Vizor could not finish preparing migration proofs.'**
-  String get migrationLedgerProofs;
-
-  /// [security] Error shown when the user rejected the migration transaction on the Ledger device.
-  ///
-  /// In en, this message translates to:
-  /// **'The migration transaction was rejected on your Ledger.'**
-  String get migrationLedgerRejected;
-
-  /// Title of the mobile screen where the migration is signed with a Ledger.
-  ///
-  /// In en, this message translates to:
-  /// **'Migrate with Ledger'**
-  String get migrationLedgerTitle;
 
   /// Line on the legacy migration screen; {amount} is a ZEC amount, possibly starting with "~".
   ///
@@ -8101,12 +8131,6 @@ abstract class AppLocalizations {
   /// **'{completed}/{total} Batch'**
   String migrationMobileBatchProgress(int completed, int total);
 
-  /// First line on the mobile migration progress screens saying the user may leave the screen.
-  ///
-  /// In en, this message translates to:
-  /// **'You can leave this screen.'**
-  String get migrationMobileCanLeave;
-
   /// Body of the migration complete screen.
   ///
   /// In en, this message translates to:
@@ -8137,18 +8161,6 @@ abstract class AppLocalizations {
   /// **'Your migration credentials need to be restored before continuing.'**
   String get migrationMobileCredentialsRestore;
 
-  /// Error under the Immediate migration review when the plan or fee could not be calculated.
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t calculate the Immediate migration fee. Sync and try again.'**
-  String get migrationMobileFastPlanError;
-
-  /// Placeholder value of the amount and fee rows on the Immediate migration review when no plan could be made.
-  ///
-  /// In en, this message translates to:
-  /// **'Unavailable'**
-  String get migrationMobileFastPlanUnavailable;
-
   /// Last sentence of the privacy warning card suggesting the Private migration option.
   ///
   /// In en, this message translates to:
@@ -8167,23 +8179,11 @@ abstract class AppLocalizations {
   /// **'{amount} is on its way to Ironwood.'**
   String migrationMobileFastSubmittedBody(String amount);
 
-  /// Warning on the Immediate migration success screen when the network accepted the transaction but storing it on the device failed. Raw details follow on the next line.
-  ///
-  /// In en, this message translates to:
-  /// **'The network accepted this migration, but Vizor couldn\'t record it on this device. Sync will recover it.'**
-  String get migrationMobileFastSubmittedNotTracked;
-
   /// Heading of the success screen after the Immediate migration was broadcast.
   ///
   /// In en, this message translates to:
   /// **'Migration submitted'**
   String get migrationMobileFastSubmittedTitle;
-
-  /// Warning on the Immediate migration success screen when the broadcast response was lost, so the transaction may or may not be on the network. Raw details follow on the next line.
-  ///
-  /// In en, this message translates to:
-  /// **'Vizor couldn\'t confirm that the network received this migration. It may already be on the network, so don\'t start it again until sync shows the result.'**
-  String get migrationMobileFastSubmittedUnconfirmed;
 
   /// Title-case top bar title of the mobile Immediate (fast) migration success screen.
   ///
@@ -8214,18 +8214,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Zcash Network Update'**
   String get migrationMobileIntroTitle;
-
-  /// [security] First line on the mobile migration progress screen telling the user to keep the app open and unlocked so a step needing input can proceed.
-  ///
-  /// In en, this message translates to:
-  /// **'Keep Vizor open & unlocked.'**
-  String get migrationMobileKeepOpenUnlocked;
-
-  /// [security] Second line on the mobile migration progress screens telling the user to keep the app open and running so the migration continues.
-  ///
-  /// In en, this message translates to:
-  /// **'But keep Vizor open & running.'**
-  String get migrationMobileKeepRunning;
 
   /// [security] Screen reader label of the Keystone request screen for the preparation (note split) signing round.
   ///
@@ -8503,10 +8491,10 @@ abstract class AppLocalizations {
   /// **'Enable notifications'**
   String get migrationMobileNotifyTitle;
 
-  /// Body of the Immediate migration option card. {estimate} is a short completion time estimate such as ~2 hours.
+  /// Body of the Immediate migration option card. {estimate} is the estimated time per transaction, such as ~4 mins.
   ///
   /// In en, this message translates to:
-  /// **'Migrates your entire balance in one batch. Fast ({estimate}) but less private.'**
+  /// **'Fast ({estimate} per transaction) but less private. You may need to approve several transactions.'**
   String migrationMobileOptionImmediateBody(String estimate);
 
   /// Body of the Private migration option card.
@@ -8557,6 +8545,18 @@ abstract class AppLocalizations {
   /// **'{amount} ZEC is still in Orchard. Private migration is not available for Ledger accounts. Choose Immediate to continue.'**
   String migrationMobileOptionsSubtitleLedgerRest(String amount);
 
+  /// Subtitle of the migration options screen for a Vizor Vault account. Immediate is the name of the fast option.
+  ///
+  /// In en, this message translates to:
+  /// **'Private migration is not available for Vizor Vault accounts. Choose Immediate to continue.'**
+  String get migrationMobileOptionsSubtitleVault;
+
+  /// Subtitle of the migration options screen for a Vizor Vault account when part of the balance is already migrated. Immediate is the name of the fast option. {amount} is the remaining Orchard balance without the ZEC unit.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} ZEC is still in Orchard. Private migration is not available for Vizor Vault accounts. Choose Immediate to continue.'**
+  String migrationMobileOptionsSubtitleVaultRest(String amount);
+
   /// Title-case heading of the migration options screen where the user picks Private or Immediate migration.
   ///
   /// In en, this message translates to:
@@ -8568,36 +8568,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'How to Move the Rest'**
   String get migrationMobileOptionsTitleRest;
-
-  /// Status of a migration part waiting for network confirmations. {count} is the confirmations so far and {target} the number needed.
-  ///
-  /// In en, this message translates to:
-  /// **'Confirming · {count}/{target}'**
-  String migrationMobilePartConfirming(int count, int target);
-
-  /// Label of one migration part (one transaction of the split migration) in the progress list. {number} starts at 1.
-  ///
-  /// In en, this message translates to:
-  /// **'Part {number}'**
-  String migrationMobilePartLabel(int number);
-
-  /// Screen reader label of a migration part's progress bar. {part} is the part label such as Part 2; {percent} is a whole number.
-  ///
-  /// In en, this message translates to:
-  /// **'{part} progress {percent}%'**
-  String migrationMobilePartProgress(String part, int percent);
-
-  /// Status of a migration part that is waiting for its turn and has no time estimate yet.
-  ///
-  /// In en, this message translates to:
-  /// **'Queued'**
-  String get migrationMobilePartQueued;
-
-  /// Placeholder on the mobile migration progress screen while the list of migration parts is empty.
-  ///
-  /// In en, this message translates to:
-  /// **'Migration parts will appear as transactions are prepared.'**
-  String get migrationMobilePartsPlaceholder;
 
   /// [security] Text inside the preparation ring while the next preparation transactions are being made; the app must stay open.
   ///
@@ -8676,12 +8646,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Syncing your wallet…'**
   String get migrationMobilePrepSyncingWallet;
-
-  /// Subtitle on the mobile migration preparation status screen while the balance is split into parts.
-  ///
-  /// In en, this message translates to:
-  /// **'Preparing your balance for migration. This step usually takes 10-20 mins.'**
-  String get migrationMobilePreparingBody;
 
   /// Top bar title of the mobile private migration preparation screen.
   ///
@@ -8827,29 +8791,11 @@ abstract class AppLocalizations {
   /// **'Recovering...'**
   String get migrationMobileRecovering;
 
-  /// First line on the mobile migration progress screen when saved transactions must be rebuilt.
-  ///
-  /// In en, this message translates to:
-  /// **'Migration recovery required.'**
-  String get migrationMobileRecoveryRequired;
-
   /// Label of the action button on the migration progress screen while a paused migration resumes.
   ///
   /// In en, this message translates to:
   /// **'Resuming...'**
   String get migrationMobileResuming;
-
-  /// Second line on the mobile migration progress screen saying the app retries on its own.
-  ///
-  /// In en, this message translates to:
-  /// **'Vizor will retry automatically.'**
-  String get migrationMobileRetryAutomatically;
-
-  /// Second line on the mobile migration progress screen explaining why recovery is required.
-  ///
-  /// In en, this message translates to:
-  /// **'Two saved transactions couldn\'t be reopened.'**
-  String get migrationMobileSavedTxError;
 
   /// Label of a split output that is change returned to the wallet, in the preparation schedule.
   ///
@@ -8953,12 +8899,6 @@ abstract class AppLocalizations {
   /// **'Vizor couldn\'t load the latest schedule. Your saved migration state is unchanged.'**
   String get migrationMobileScheduleUnavailableBody;
 
-  /// Label of the row showing the balance that can be spent right now while a migration is running.
-  ///
-  /// In en, this message translates to:
-  /// **'Currently spendable balance'**
-  String get migrationMobileSpendableBalance;
-
   /// Body of the error state of the private migration preparation screen when there is no specific error message.
   ///
   /// In en, this message translates to:
@@ -8995,18 +8935,6 @@ abstract class AppLocalizations {
   /// **'Continue to sign the preparation transactions and migration batches together with Keystone.'**
   String get migrationMobileStartReadyBody;
 
-  /// Muted number of notes (migration parts) after the word Migration in the heading row of the progress screens.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} notes'**
-  String migrationMobileStatusNotesCount(int count);
-
-  /// Heading row above the migration parts. {notes} is the muted note count such as '3 notes' and can be moved anywhere.
-  ///
-  /// In en, this message translates to:
-  /// **'Migration {notes}'**
-  String migrationMobileStatusNotesTitle(String notes);
-
   /// Message under the loading indicator while the migration progress is syncing.
   ///
   /// In en, this message translates to:
@@ -9024,30 +8952,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'View schedule'**
   String get migrationMobileViewSchedule;
-
-  /// Note under the note split card for software accounts: the migration starts by itself.
-  ///
-  /// In en, this message translates to:
-  /// **'Migration will start automatically once note split is complete.'**
-  String get migrationMobileWaitAutoStart;
-
-  /// Progress of the confirmation wait. {count} is confirmed blocks and {target} the number needed.
-  ///
-  /// In en, this message translates to:
-  /// **'{count}/{target} blocks'**
-  String migrationMobileWaitBlocks(int count, int target);
-
-  /// Second step of the note split card: wait for blocks to confirm the split.
-  ///
-  /// In en, this message translates to:
-  /// **'Wait for confirmation'**
-  String get migrationMobileWaitConfirmation;
-
-  /// Note under the note split card for Keystone accounts: another signing on the device is required afterwards.
-  ///
-  /// In en, this message translates to:
-  /// **'Another Keystone approval will be needed after these confirmations.'**
-  String get migrationMobileWaitKeystoneAgain;
 
   /// Caption in the middle of the animated loop that explains the sign-and-wait cycle; the line breaks are intentional and the dash is an en dash.
   ///
@@ -9078,24 +8982,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{highlight} for the window'**
   String migrationMobileWaitLoopWaitLine(String highlight);
-
-  /// Title-case heading of the card on the preparation screen that shows the note split steps.
-  ///
-  /// In en, this message translates to:
-  /// **'Note Split'**
-  String get migrationMobileWaitNoteSplit;
-
-  /// First line on the mobile migration progress screen while the next step waits for a block that is safe to use.
-  ///
-  /// In en, this message translates to:
-  /// **'Waiting for a safe block to continue.'**
-  String get migrationMobileWaitSafeBlock;
-
-  /// Title-case first step of the note split card. {count} is the number of migration parts.
-  ///
-  /// In en, this message translates to:
-  /// **'Split Notes into {count} Migration Parts'**
-  String migrationMobileWaitSplitInto(int count);
 
   /// Ring sub-caption: every note has been migrated.
   ///
@@ -9220,7 +9106,7 @@ abstract class AppLocalizations {
   /// Describes the immediate migration option.
   ///
   /// In en, this message translates to:
-  /// **'Migrates your entire balance in one batch. Fast but less private.'**
+  /// **'Fast but less private. You may need to approve more than one transaction.'**
   String get migrationOptionImmediateBody;
 
   /// Name of the private (slower, split) migration option.
@@ -9240,6 +9126,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not available for Ledger accounts.'**
   String get migrationOptionPrivateLedger;
+
+  /// Shown instead of the private option description for Vizor Vault accounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available for Vizor Vault accounts.'**
+  String get migrationOptionPrivateVault;
 
   /// Badge on the recommended migration option.
   ///
@@ -9306,6 +9198,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Orchard Pool'**
   String get migrationPoolOrchard;
+
+  /// Name of the Sapling pool in the migration illustration.
+  ///
+  /// In en, this message translates to:
+  /// **'Sapling Pool'**
+  String get migrationPoolSapling;
 
   /// Progress label for confirmations received by the split transactions.
   ///
@@ -12164,6 +12062,12 @@ abstract class AppLocalizations {
   /// Name of a built-in Gift Card artwork, read aloud by screen readers.
   ///
   /// In en, this message translates to:
+  /// **'Christmas ride'**
+  String get paymentLinkArtworkChristmasRide;
+
+  /// Name of a built-in Gift Card artwork, read aloud by screen readers.
+  ///
+  /// In en, this message translates to:
   /// **'Zcash coin'**
   String get paymentLinkArtworkCoin;
 
@@ -12194,6 +12098,12 @@ abstract class AppLocalizations {
   /// Name of a built-in Gift Card artwork, read aloud by screen readers.
   ///
   /// In en, this message translates to:
+  /// **'Golden ornament'**
+  String get paymentLinkArtworkGoldenOrnament;
+
+  /// Name of a built-in Gift Card artwork, read aloud by screen readers.
+  ///
+  /// In en, this message translates to:
   /// **'Magic knight'**
   String get paymentLinkArtworkKnightMagic;
 
@@ -12208,6 +12118,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ruby'**
   String get paymentLinkArtworkRuby;
+
+  /// Name of a built-in Gift Card artwork, read aloud by screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'Snow angel'**
+  String get paymentLinkArtworkSnowAngel;
 
   /// Explanation shown while the result of claiming a received Gift Card is not yet confirmed.
   ///
@@ -12436,6 +12352,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This group can’t be funded in one transaction. Try fewer cards or a smaller amount per card.'**
   String get paymentLinkBatchRejectedNotOneTransaction;
+
+  /// Shown when a Gift Card group cannot be funded from a Vizor Vault account because it would spend Sapling funds. Nothing was sent.
+  ///
+  /// In en, this message translates to:
+  /// **'This group would spend older Sapling funds, which Vizor Vault can’t sign in a group. Try fewer cards or a smaller amount per card.'**
+  String get paymentLinkBatchRejectedVaultSapling;
+
+  /// Shown when a Gift Card group needs more inputs or outputs than one Vizor Vault signing request carries. Nothing was sent.
+  ///
+  /// In en, this message translates to:
+  /// **'This group is too large for Vizor Vault to sign at once. Try fewer cards or a smaller amount per card.'**
+  String get paymentLinkBatchRejectedVaultTooLarge;
 
   /// Screen reader label of the button that decreases the number of cards in a batch.
   ///
@@ -14204,6 +14132,60 @@ abstract class AppLocalizations {
   /// **'This request link uses a feature Vizor doesn\'t support yet.'**
   String get paymentUriUnsupported;
 
+  /// Home banner that opens the migration out of an older pool, on one line. {amount} is a ZEC amount with its ticker; {from} is the pool name, such as Sapling.
+  ///
+  /// In en, this message translates to:
+  /// **'Migrate {amount} from {from}'**
+  String poolMigrationBannerTitle(String amount, String from);
+
+  /// [security] Home banner, not tappable: these funds cannot be moved now, because the account is on a hardware wallet or a server just refused the transaction. {from} is the pool name, {amount} includes the ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t move {amount} from {from}'**
+  String poolMigrationBlockedTitle(String amount, String from);
+
+  /// Shown on the migration review when the pool holds nothing that can be moved. {from} is the pool name.
+  ///
+  /// In en, this message translates to:
+  /// **'There\'s nothing to migrate from {from} right now.'**
+  String poolMigrationNothing(String from);
+
+  /// [security] Privacy note on the migration review, for one transaction. {amount} includes the ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} and the time of the move are visible on the blockchain and may be linked to your wallet.'**
+  String poolMigrationPublicBody(String amount);
+
+  /// [security] Privacy note on the migration review when the move takes several transactions. {count} is the number of transactions.
+  ///
+  /// In en, this message translates to:
+  /// **'The amounts and times of {count} transactions are visible on the blockchain and may be linked to your wallet.'**
+  String poolMigrationPublicBodyMany(String count);
+
+  /// [security] Heading of the privacy note on the migration review.
+  ///
+  /// In en, this message translates to:
+  /// **'The amount you move is public'**
+  String get poolMigrationPublicTitle;
+
+  /// [security] Message on the migration review when a transaction was made but it is unknown whether the network has it. The wallet sends it again by itself.
+  ///
+  /// In en, this message translates to:
+  /// **'Not confirmed yet. Vizor will keep trying.'**
+  String get poolMigrationQueued;
+
+  /// [security] Message on the migration review after a server refused the transaction because the pool is paused. It is likely, not certain. {from} is the pool name.
+  ///
+  /// In en, this message translates to:
+  /// **'{from} withdrawals look paused.'**
+  String poolMigrationRefused(String from);
+
+  /// Home banner that opens the migration again after a server refused it. {from} is the pool name, {amount} includes the ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry {amount} from {from}'**
+  String poolMigrationRetryTitle(String amount, String from);
+
   /// Address or funds type label for a Bonsai post-quantum transparent receiver; does not imply transaction privacy.
   ///
   /// In en, this message translates to:
@@ -14693,7 +14675,7 @@ abstract class AppLocalizations {
   /// Receive overflow menu: receiveAboutPoolAddresses. Uses the selected address pool.
   ///
   /// In en, this message translates to:
-  /// **'About {pool} addresses'**
+  /// **'About {pool} address'**
   String receiveAboutPoolAddresses(String pool);
 
   /// Receive overflow menu: opens the Post-quantum vault explanation.
@@ -15128,6 +15110,12 @@ abstract class AppLocalizations {
   /// **'Couldn\'t share this address. Copy it instead.'**
   String get receiveShareFailed;
 
+  /// Receive overflow menu on macOS and Windows: opens the system share menu with the address. Uses the selected address pool.
+  ///
+  /// In en, this message translates to:
+  /// **'Share {pool} address'**
+  String receiveSharePoolAddress(String pool);
+
   /// Mobile Receive address options: share the selected Post-quantum address through the system share sheet.
   ///
   /// In en, this message translates to:
@@ -15152,12 +15140,6 @@ abstract class AppLocalizations {
   /// **'Couldn’t load your shielded address. Try again in a moment.'**
   String get receiveShieldedAddressLoadFailed;
 
-  /// Receive overflow menu: receiveShowPoolAddress. Uses the selected address pool.
-  ///
-  /// In en, this message translates to:
-  /// **'Show {pool} address'**
-  String receiveShowPoolAddress(String pool);
-
   /// A saved receiving key is awaiting wallet discovery.
   ///
   /// In en, this message translates to:
@@ -15175,6 +15157,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn’t load your transparent address. Try again in a moment.'**
   String get receiveTransparentAddressLoadFailed;
+
+  /// [security] First step for sharing public keys. Keep the English Vault control names.
+  ///
+  /// In en, this message translates to:
+  /// **'In Vizor Vault, tap Connect Vizor Wallet, select Shielded + Quantum-Safe keys, then tap Show QR.'**
+  String get receiveVaultInstructions;
+
+  /// [security] Explanation in place of the post-quantum address QR.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor needs a public key from Vizor Vault to show your vault address.'**
+  String get receiveVaultKeyBody;
+
+  /// [security] Accessibility hint for the public key action.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan account QR'**
+  String get receiveVaultKeyScan;
+
+  /// [security] Title in place of the post-quantum address QR.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up your address'**
+  String get receiveVaultKeyTitle;
+
+  /// [security] Open the account QR camera after the user reviews the steps.
+  ///
+  /// In en, this message translates to:
+  /// **'Open camera'**
+  String get receiveVaultOpenCamera;
+
+  /// [security] Title of the desktop public key sharing dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Share a public key'**
+  String get receiveVaultRequestTitle;
+
+  /// [security] Second step on the desktop wallet.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan with Vizor'**
+  String get receiveVaultScanWithVizor;
+
+  /// [security] Primary action replacing Copy address until the account has public keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Share public key'**
+  String get receiveVaultShareKeys;
+
+  /// [security] Heading for the first step on the signer.
+  ///
+  /// In en, this message translates to:
+  /// **'Show QR in Vizor Vault'**
+  String get receiveVaultShowQr;
+
+  /// [security] Body of the introduction to moving funds out of the Sapling pool. Since NU8 nothing can enter the pool; a pause of withdrawals is proposed, not certain. {amount} includes the ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Your {amount} is currently in Sapling. The pool no longer takes new funds, and withdrawals may be paused soon, so your balance leaves it out. You\'ll review the migration plan before any funds move.'**
+  String saplingMigrationBody(String amount);
+
+  /// Line under saplingMigrationTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to Ironwood to keep using your funds.'**
+  String get saplingMigrationTagline;
+
+  /// Heading of the introduction to moving funds out of the Sapling pool.
+  ///
+  /// In en, this message translates to:
+  /// **'The Sapling pool is closing'**
+  String get saplingMigrationTitle;
 
   /// [security] Button that copies the seed phrase to the clipboard.
   ///
@@ -15229,6 +15283,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Just received'**
   String get sendAvailableReceivedRow;
+
+  /// Short one-line subtitle under the Reserved row in the Available now sheet (mobile) and popover (desktop) on Send: explains why reserved notes cannot be spent right now.
+  ///
+  /// In en, this message translates to:
+  /// **'Pending transaction'**
+  String get sendAvailableReservedDetail;
+
+  /// Footnote of the Available now sheet (mobile) and popover (desktop) on Send when only reserved funds are held and none are waiting on confirmations.
+  ///
+  /// In en, this message translates to:
+  /// **'Reserved funds unlock automatically if the transaction does not go through.'**
+  String get sendAvailableReservedFootnote;
+
+  /// Row label in the Available now sheet (mobile) and popover (desktop) on Send: notes locked by an active proposal or unconfirmed broadcast hold.
+  ///
+  /// In en, this message translates to:
+  /// **'Reserved'**
+  String get sendAvailableReservedRow;
 
   /// Heading above the spendable amount in the sheet (mobile) and popover (desktop) that Send opens to show which funds cannot be spent yet.
   ///
@@ -15331,6 +15403,574 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Change recipient'**
   String get sendChangeRecipient;
+
+  /// Primary button and review title label for starting shielded note consolidation.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidate notes'**
+  String get sendConsolidateAction;
+
+  /// Primary button in the note consolidation modal to return to the Send screen after finishing.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to send'**
+  String get sendConsolidateBackToSend;
+
+  /// Guidance note in the note consolidation intro modal explaining the confirmation wait time before spending consolidated funds.
+  ///
+  /// In en, this message translates to:
+  /// **'Wait for {confirmations} confirmations before spending the consolidated funds.'**
+  String sendConsolidateConfirmGuidance(int confirmations);
+
+  /// Short button label and modal title telling the user to consolidate notes before sending.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidate notes first'**
+  String get sendConsolidateCtaFirst;
+
+  /// Summary row label in the note consolidation modal showing where consolidated funds are sent.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination'**
+  String get sendConsolidateDestinationLabel;
+
+  /// Guidance shown under the progress bar while note consolidation batches are executing.
+  ///
+  /// In en, this message translates to:
+  /// **'Do not close Vizor while consolidation is running.'**
+  String get sendConsolidateDoNotClose;
+
+  /// Completion summary in the note consolidation modal when the per-run batch cap is reached and more consolidation is still needed.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}, reaching the per-run limit. Wait for {confirmations} confirmations, then consolidate the remaining notes.'**
+  String sendConsolidateDoneCapReached(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  );
+
+  /// Secondary button in the note consolidation modal when at least one hardware round finished and more remain.
+  ///
+  /// In en, this message translates to:
+  /// **'Done for now'**
+  String get sendConsolidateDoneForNow;
+
+  /// Completion summary in the note consolidation modal when all currently eligible notes were consolidated, but another wave is required after confirmations.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}. Wait for {confirmations} confirmations, then consolidate the remaining notes before sending.'**
+  String sendConsolidateDoneMoreAfterConfirmation(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  );
+
+  /// Completion summary in the note consolidation modal when no batches were needed.
+  ///
+  /// In en, this message translates to:
+  /// **'No notes needed consolidation. Review and send your payment.'**
+  String get sendConsolidateDoneNoneNeeded;
+
+  /// Completion summary in the note consolidation modal when the latest batch broadcast had an uncertain status and consolidation paused.
+  ///
+  /// In en, this message translates to:
+  /// **'Created {txCount, plural, =1{1 transaction} other{{txCount} transactions}} for {notesCount, plural, =1{1 note} other{{notesCount} notes}}. Consolidation paused while the last transaction is pending.'**
+  String sendConsolidateDonePendingBroadcast(int notesCount, int txCount);
+
+  /// Completion summary in the note consolidation modal when the first broadcast had an uncertain status and consolidation paused.
+  ///
+  /// In en, this message translates to:
+  /// **'A consolidation broadcast could not be confirmed. Consolidation paused so no further transactions are queued.'**
+  String get sendConsolidateDonePendingBroadcastUnknown;
+
+  /// Completion summary in the note consolidation modal when the user stopped consolidation early after completing at least one batch.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped after consolidating {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}. Wait for {confirmations} confirmations before sending, or consolidate the remaining notes.'**
+  String sendConsolidateDoneStoppedEarly(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  );
+
+  /// Warning after Keystone consolidation was broadcast but could not be saved locally. The user must not resubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'The consolidation transactions were sent, but this wallet couldn’t save them. Do not send them again. Wait for your wallet to sync.'**
+  String get sendConsolidateDoneStorageFailed;
+
+  /// Warning when broadcast stopped partway through a Keystone round and this wallet could not store the submitted transactions.
+  ///
+  /// In en, this message translates to:
+  /// **'This wallet couldn’t save all consolidation transactions. Some may already be on the network. Do not send them again. Wait for your wallet to sync.'**
+  String get sendConsolidateDoneStorageUncertain;
+
+  /// Completion summary in the note consolidation modal when all required consolidation batches finished cleanly.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}. Wait for {confirmations} confirmations, then review and send your payment.'**
+  String sendConsolidateDoneSuccess(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  );
+
+  /// Generic fallback error message when a note consolidation step fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Note consolidation failed. Try again.'**
+  String get sendConsolidateErrorGeneric;
+
+  /// Error shown in the note consolidation modal when hardware signing is not wired for the current surface.
+  ///
+  /// In en, this message translates to:
+  /// **'Hardware signing is unavailable here. Open Send to sign a consolidation batch.'**
+  String get sendConsolidateErrorHardwareUnavailable;
+
+  /// [security] Error shown when note consolidation cannot read wallet signing keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Wallet keys are unavailable. Unlock your wallet and try again.'**
+  String get sendConsolidateErrorKeysUnavailable;
+
+  /// Error shown when a Keystone consolidation signing round expired before completion.
+  ///
+  /// In en, this message translates to:
+  /// **'This signing request expired. Start consolidation again.'**
+  String get sendConsolidateErrorKeystoneExpired;
+
+  /// Error shown when a scanned Keystone batch signature response cannot be verified.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t verify the Keystone signature. Please try again.'**
+  String get sendConsolidateErrorKeystoneSignature;
+
+  /// Error shown when a consolidation attempt finds no eligible notes left to combine.
+  ///
+  /// In en, this message translates to:
+  /// **'No eligible notes are left to consolidate right now.'**
+  String get sendConsolidateErrorNoEligibleNotes;
+
+  /// Dismissal button label in the note consolidation modal when no consolidation action is available.
+  ///
+  /// In en, this message translates to:
+  /// **'Got it'**
+  String get sendConsolidateGotIt;
+
+  /// Guidance note in the note consolidation modal for hardware wallet accounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Your hardware wallet signs one transaction at a time.'**
+  String get sendConsolidateHardwareGuidance;
+
+  /// Notice shown after a hardware-signed consolidation batch has an uncertain/pending broadcast status.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidation transaction sent, but broadcast confirmation is still pending. Check Activity before continuing.'**
+  String get sendConsolidateHardwarePendingNotice;
+
+  /// Introductory explanation in the note consolidation modal when notes can be consolidated.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment requires spending more notes at once than one transaction allows. Consolidate your notes first, then return to send.'**
+  String get sendConsolidateIntroBody;
+
+  /// Introductory explanation in the note consolidation modal when the payment exceeds transaction limits and cannot be consolidated.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment cannot fit in one transaction, and there are no notes that can be consolidated first. Send a smaller amount in separate payments instead.'**
+  String get sendConsolidateIntroTooLargeBody;
+
+  /// Subtitle in the desktop Keystone consolidation modal when signing preparation or completion fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to complete Keystone signing'**
+  String get sendConsolidateKeystoneFailedSubtitle;
+
+  /// Guidance note in the note consolidation intro modal for Keystone hardware accounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Keystone can sign multiple consolidation transactions in one QR scan.'**
+  String get sendConsolidateKeystoneGuidance;
+
+  /// Description shown on the mobile Keystone signing screen for a consolidation batch.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan with Keystone to approve this consolidation batch.'**
+  String get sendConsolidateKeystoneMobileDescription;
+
+  /// Instruction line in the desktop Keystone consolidation modal while preparing the batch QR.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing QR code for Keystone...'**
+  String get sendConsolidateKeystonePreparingInstruction;
+
+  /// Subtitle in the desktop Keystone consolidation modal while building the batch request.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing Keystone batch request...'**
+  String get sendConsolidateKeystonePreparingSubtitle;
+
+  /// Primary button in the desktop Keystone consolidation modal to scan the signed QR from Keystone.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan signature'**
+  String get sendConsolidateKeystoneScanSignature;
+
+  /// Instruction line in the desktop Keystone consolidation modal telling the user to scan the QR.
+  ///
+  /// In en, this message translates to:
+  /// **'{txCount, plural, =1{Scan with Keystone to approve 1 consolidation transaction.} other{Scan with Keystone to approve all {txCount} transactions in one batch.}}'**
+  String sendConsolidateKeystoneSignInstruction(int txCount);
+
+  /// Subtitle in the desktop Keystone consolidation modal showing how many notes are included and the total network fee.
+  ///
+  /// In en, this message translates to:
+  /// **'{notesCount, plural, =1{1 note} other{{notesCount} notes}} · {fee} fee'**
+  String sendConsolidateKeystoneSignSubtitle(int notesCount, String fee);
+
+  /// Title in the desktop Keystone consolidation modal when the batch QR is ready to scan.
+  ///
+  /// In en, this message translates to:
+  /// **'{txCount, plural, =1{Sign 1 consolidation transaction} other{Sign {txCount} consolidation transactions}}'**
+  String sendConsolidateKeystoneSignTitle(int txCount);
+
+  /// Instruction line in the desktop Keystone consolidation modal while signed transactions are broadcasting.
+  ///
+  /// In en, this message translates to:
+  /// **'Do not close Vizor while transactions are being submitted.'**
+  String get sendConsolidateKeystoneSubmittingInstruction;
+
+  /// Subtitle in the desktop Keystone consolidation modal while signed transactions are broadcasting.
+  ///
+  /// In en, this message translates to:
+  /// **'Submitting signed consolidation transactions...'**
+  String get sendConsolidateKeystoneSubmittingSubtitle;
+
+  /// Guidance note in the note consolidation intro modal for Ledger hardware accounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Ledger signs one transaction at a time.'**
+  String get sendConsolidateLedgerGuidance;
+
+  /// Guidance in the note consolidation modal when status shows zero eligible notes to consolidate right now.
+  ///
+  /// In en, this message translates to:
+  /// **'No notes are eligible to consolidate right now. Try a smaller amount or wait for pending transactions to confirm.'**
+  String get sendConsolidateNoEligibleGuidance;
+
+  /// Label below the projected note count.
+  ///
+  /// In en, this message translates to:
+  /// **'After consolidation'**
+  String get sendConsolidateNu9After;
+
+  /// NU9 consolidation review when the quote expires or is no longer useful.
+  ///
+  /// In en, this message translates to:
+  /// **'This plan is no longer available. Check Home for an updated suggestion.'**
+  String get sendConsolidateNu9Changed;
+
+  /// Plan review. Number of selected inputs and new outputs in the same wallet.
+  ///
+  /// In en, this message translates to:
+  /// **'Combine {inputs} notes into {outputs, plural, =1{1 larger note} other{{outputs} larger notes}}.'**
+  String sendConsolidateNu9Combine(int inputs, int outputs);
+
+  /// Exact eligible note count in the before and after chart.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 note} other{{count} notes}}'**
+  String sendConsolidateNu9Count(int count);
+
+  /// Total network fee of the entire consolidation plan.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated total fee'**
+  String get sendConsolidateNu9Fee;
+
+  /// Explains that preparing notes does not switch keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidation is optional. You’ll still need to switch keys after NU9.'**
+  String get sendConsolidateNu9Intro;
+
+  /// Opens the Keystone QR request from the plan.
+  ///
+  /// In en, this message translates to:
+  /// **'View Keystone signing request'**
+  String get sendConsolidateNu9Keystone;
+
+  /// NU9 consolidation review on Ledger. Remaining approvals in this plan.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Approve 1 transaction on Ledger.} other{Approve {count} transactions on Ledger, one at a time.}}'**
+  String sendConsolidateNu9Ledger(int count);
+
+  /// [security] Explains when Ledger submits the transaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve on Ledger to submit this transaction.'**
+  String get sendConsolidateNu9LedgerHelp;
+
+  /// Review button for the next Ledger transaction in a plan.
+  ///
+  /// In en, this message translates to:
+  /// **'Review Ledger transaction {current} of {total}'**
+  String sendConsolidateNu9LedgerIndex(int current, int total);
+
+  /// Opens a single Ledger proposal without signing.
+  ///
+  /// In en, this message translates to:
+  /// **'Review Ledger transaction'**
+  String get sendConsolidateNu9LedgerReview;
+
+  /// Review the next individual transaction after submission.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign next transaction'**
+  String get sendConsolidateNu9Next;
+
+  /// Number of notes in the individual transaction to sign.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes to combine'**
+  String get sendConsolidateNu9Notes;
+
+  /// Label below the original note count.
+  ///
+  /// In en, this message translates to:
+  /// **'Now'**
+  String get sendConsolidateNu9Now;
+
+  /// NU9 consolidation result showing submitted transactions out of the reviewed total.
+  ///
+  /// In en, this message translates to:
+  /// **'{total, plural, =1{Sent 1 transaction.} other{Sent {completed} of {total} transactions.}}'**
+  String sendConsolidateNu9Progress(int completed, int total);
+
+  /// Heading of the current transaction in a multi-transaction plan.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign transaction {current} of {total}'**
+  String sendConsolidateNu9SignIndex(int current, int total);
+
+  /// [security] Starts device approval and submits the signed transaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign and send'**
+  String get sendConsolidateNu9SignSend;
+
+  /// Stop after at least one submission. Completed transactions are kept.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop for now'**
+  String get sendConsolidateNu9Stop;
+
+  /// Home toast after all consolidation transactions are submitted.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 consolidation transaction submitted.} other{{count} consolidation transactions submitted.}}'**
+  String sendConsolidateNu9Submitted(int count);
+
+  /// Network fee for this transaction only.
+  ///
+  /// In en, this message translates to:
+  /// **'Transaction fee'**
+  String get sendConsolidateNu9TransactionFee;
+
+  /// [security] NU9 preparation paused after hardware signing without a definitive receipt. An automatic retry is not guaranteed.
+  ///
+  /// In en, this message translates to:
+  /// **'The last transaction may have been sent. Check Activity before starting another consolidation.'**
+  String get sendConsolidateNu9Uncertain;
+
+  /// [security] Warning on a refreshed plan before authorizing any transaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Your consolidation plan has changed. Review the updated details before signing.'**
+  String get sendConsolidateNu9Updated;
+
+  /// NU9 consolidation review on Vizor Vault. Remaining approvals in this plan.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Scan and approve 1 transaction with Vizor Vault.} other{Scan and approve {count} transactions one at a time with Vizor Vault.}}'**
+  String sendConsolidateNu9Vault(int count);
+
+  /// [security] Explains how to submit the Vizor Vault transaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign with Vizor Vault, then scan the signature in Vizor to submit.'**
+  String get sendConsolidateNu9VaultHelp;
+
+  /// Opens the Vizor Vault signing request.
+  ///
+  /// In en, this message translates to:
+  /// **'View Vizor Vault signing request'**
+  String get sendConsolidateNu9VaultRequest;
+
+  /// Review the first Vizor Vault consolidation transaction before opening the signing request.
+  ///
+  /// In en, this message translates to:
+  /// **'Review Vizor Vault transaction'**
+  String get sendConsolidateNu9VaultReview;
+
+  /// Review callout for the spendability of internal change.
+  ///
+  /// In en, this message translates to:
+  /// **'Your combined ZEC becomes spendable after {confirmations} confirmations.'**
+  String sendConsolidateNu9Wait(int confirmations);
+
+  /// Guidance under a partial note consolidation error reminding the user that earlier completed batches are still valid.
+  ///
+  /// In en, this message translates to:
+  /// **'Completed transactions remain valid and need {confirmations} confirmations before spending.'**
+  String sendConsolidatePartialErrorGuidance(int confirmations);
+
+  /// Summary shown in the note consolidation error state when at least one batch succeeded before a later batch failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}} before an error occurred.'**
+  String sendConsolidatePartialErrorSummary(int notesCount, int txCount);
+
+  /// Secondary guidance in the note consolidation modal when a batch broadcast is pending confirmation.
+  ///
+  /// In en, this message translates to:
+  /// **'The wallet will retry automatically. Check Activity before starting another consolidation.'**
+  String get sendConsolidatePendingGuidance;
+
+  /// Progress label in the note consolidation modal showing which batch is currently running.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidating batch {current} of {total}...'**
+  String sendConsolidateProgressBatch(int current, int total);
+
+  /// Progress summary shown in the note consolidation intro modal between hardware signing rounds.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}} so far.'**
+  String sendConsolidateRoundProgressSummary(int notesCount, int txCount);
+
+  /// Notice shown on Send after a consolidation batch is broadcast and no immediate follow-up batch remains.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidation sent. Wait for {confirmations} confirmations before sending your payment.'**
+  String sendConsolidateSentWaitConfirmationsNotice(int confirmations);
+
+  /// Notice shown on Send after consolidation finishes while Send Max was active.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidation sent. Wait for {confirmations} confirmations before sending max.'**
+  String sendConsolidateSentWaitMaxNotice(int confirmations);
+
+  /// Primary button label in the note consolidation modal for signing a follow-up hardware batch.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign next batch'**
+  String get sendConsolidateSignNextBatch;
+
+  /// Title shown when a note consolidation transaction or modal fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidation failed'**
+  String get sendConsolidateStatusFailed;
+
+  /// Title shown on the send status receipt while a consolidation batch is broadcasting.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidating notes...'**
+  String get sendConsolidateStatusInProgress;
+
+  /// Notice shown after a consolidation batch succeeds when another consolidation wave is needed after confirmations.
+  ///
+  /// In en, this message translates to:
+  /// **'Wait for {confirmations} confirmations, then return to Send to consolidate the remaining notes.'**
+  String sendConsolidateStatusMoreAfterConfirmationNotice(int confirmations);
+
+  /// Notice shown after a hardware consolidation batch succeeds when more spendable batches remain immediately.
+  ///
+  /// In en, this message translates to:
+  /// **'More consolidation batches remain. Return to Send to consolidate the next batch.'**
+  String get sendConsolidateStatusMoreBatchesNotice;
+
+  /// Title shown on the send status receipt when a consolidation batch succeeds.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidation sent'**
+  String get sendConsolidateStatusSent;
+
+  /// Ghost button label in the note consolidation modal to stop after the current batch.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get sendConsolidateStop;
+
+  /// Disabled button label in the note consolidation modal after the user taps Stop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopping...'**
+  String get sendConsolidateStopping;
+
+  /// Guidance shown under the progress bar after the user requests to stop consolidation.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopping after the current transaction finishes...'**
+  String get sendConsolidateStoppingGuidance;
+
+  /// Modal title while note consolidation is in progress.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidating notes'**
+  String get sendConsolidateTitleInProgress;
+
+  /// Modal title when consolidation finished the current wave or per-run cap and more consolidation is still needed.
+  ///
+  /// In en, this message translates to:
+  /// **'More consolidation needed'**
+  String get sendConsolidateTitleMoreNeeded;
+
+  /// Modal title when consolidation paused due to a pending/uncertain broadcast.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidation paused'**
+  String get sendConsolidateTitlePaused;
+
+  /// Modal title when consolidation stopped with an error after completing earlier batches.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidation stopped'**
+  String get sendConsolidateTitleStopped;
+
+  /// Modal title when a payment exceeds transaction limits and cannot be consolidated.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment too large'**
+  String get sendConsolidateTitleTooLarge;
+
+  /// Modal title when consolidation batches succeeded and are awaiting confirmations.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for confirmation'**
+  String get sendConsolidateTitleWaitingConfirmation;
+
+  /// Summary row label in the note consolidation modal showing the number of transactions.
+  ///
+  /// In en, this message translates to:
+  /// **'Transactions'**
+  String get sendConsolidateTransactionsLabel;
+
+  /// Guidance for signing consolidation transactions using Vizor Vault.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan each transaction with Vizor Vault to approve it.'**
+  String get sendConsolidateVaultGuidance;
+
+  /// Destination value shown in note consolidation summary, review, and status receipts.
+  ///
+  /// In en, this message translates to:
+  /// **'Your own wallet'**
+  String get sendConsolidateYourOwnWallet;
 
   /// Empty-state title in the contact picker when the user has no Zcash contacts.
   ///
@@ -15847,6 +16487,18 @@ abstract class AppLocalizations {
   /// **'This link doesn\'t ask for a payable amount — enter one to continue'**
   String get sendPaymentRequestCheckNoAmount;
 
+  /// Payment request pre-check issue shown when the payment exceeds transaction limits and can be resolved by consolidating notes.
+  ///
+  /// In en, this message translates to:
+  /// **'Your balance is split across too many notes for one transaction. Consolidate notes first, then try again'**
+  String get sendPaymentRequestCheckTxLimitConsolidatable;
+
+  /// Payment request pre-check issue shown when the payment exceeds transaction limits and cannot be resolved by consolidating notes.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment is too large to send in one transaction. Try sending a smaller amount in separate payments'**
+  String get sendPaymentRequestCheckTxLimitTooLarge;
+
   /// Status line on the payment request card while sending is paused just before a network upgrade.
   ///
   /// In en, this message translates to:
@@ -16146,6 +16798,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{name} (you)'**
   String sendRecipientOwnAccountName(String name);
+
+  /// Error under the recipient field, and on a payment request, for a Sapling address after the network upgrade that closed the Sapling pool to new funds. 'Sapling' is a Zcash pool name.
+  ///
+  /// In en, this message translates to:
+  /// **'Sapling addresses can\'t receive new funds'**
+  String get sendRecipientSaplingClosed;
 
   /// [security] Error under the recipient field when a pasted zcash: payment link is not a valid address or request.
   ///
@@ -16603,6 +17261,24 @@ abstract class AppLocalizations {
   /// **'Withdraw and send'**
   String get sendTransparentInputsWithdraw;
 
+  /// Short amount button error label on mobile Send when a payment exceeds transaction limits and cannot be consolidated.
+  ///
+  /// In en, this message translates to:
+  /// **'Try a smaller amount'**
+  String get sendTrySmallerAmount;
+
+  /// Error message shown when a transaction exceeds shielded action or size limits and can be resolved by consolidating notes.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment requires spending more notes at once than one transaction allows. Consolidate notes first, then try again.'**
+  String get sendTxLimitExceededConsolidatable;
+
+  /// Error message shown when a transaction exceeds shielded action or size limits and cannot be resolved by consolidating notes.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.'**
+  String get sendTxLimitExceededTooLarge;
+
   /// Button label that fills the amount field with the maximum spendable balance.
   ///
   /// In en, this message translates to:
@@ -16644,6 +17320,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'+{amount} in under 1 min'**
   String sendWaitingMoreInUnderMinute(String amount);
+
+  /// Line under the spendable balance on the mobile send amount step when funds are reserved by a pending transaction and none are waiting on confirmations. Opens the Available now sheet. Keep it short; it shares a row with the Max button.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} reserved'**
+  String sendWaitingReserved(String amount);
 
   /// [security] Error shown when the selected account changed while a passcode-protected secret screen was open.
   ///
@@ -17029,10 +17711,10 @@ abstract class AppLocalizations {
   /// **'Checking past swaps'**
   String get settingsNearSwapPrivacyCheckingPastSwaps;
 
-  /// Subtitle under the Enhance swap privacy setting while a hardware wallet account is active.
+  /// Subtitle under Enhance swap privacy when the active account cannot spend one-time notes.
   ///
   /// In en, this message translates to:
-  /// **'Not available for hardware wallet accounts. Their swaps use regular Zcash addresses.'**
+  /// **'Not available for this account. Its swaps use regular Zcash addresses.'**
   String get settingsNearSwapPrivacyHardware;
 
   /// Body of the "What changes" section of the Enhance swap privacy explanation.
@@ -17056,7 +17738,7 @@ abstract class AppLocalizations {
   /// [security] Body of the "What it doesn't cover" section of the Enhance swap privacy explanation. Ethereum is a brand name.
   ///
   /// In en, this message translates to:
-  /// **'It keeps these addresses from being tied to your wallet; it doesn\'t change how your funds are secured. Addresses you enter yourself, like an Ethereum address you reuse, can still link your swaps. Hardware wallet accounts use regular addresses.'**
+  /// **'It keeps these addresses from being tied to your wallet; it doesn\'t change how your funds are secured. Addresses you enter yourself, like an Ethereum address you reuse, can still link your swaps. Keystone and Ledger accounts use regular addresses.'**
   String get settingsNearSwapPrivacyInfoLimitsBody;
 
   /// Section heading in the Enhance swap privacy explanation, about what the setting does not protect.
@@ -17130,6 +17812,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Vizor couldn\'t read your saved choice. Set it again to swap.'**
   String get settingsNearSwapPrivacyUnknown;
+
+  /// [security] Subtitle under Enhance swap privacy when enabled for a Vault account. Keep the Vizor Vault menu path Settings > Experimental and switch name One-time address signing in English.
+  ///
+  /// In en, this message translates to:
+  /// **'Swaps use one-time Zcash addresses. To spend payouts and refunds, turn on One-time address signing in Vizor Vault under Settings > Experimental.'**
+  String get settingsNearSwapPrivacyVault;
 
   /// Small pill next to a Settings row label that flags a recently added feature (gift cards).
   ///
@@ -17215,6 +17903,18 @@ abstract class AppLocalizations {
   /// **'Viking'**
   String get settingsPfpViking;
 
+  /// Prefix before the active private query server URL.
+  ///
+  /// In en, this message translates to:
+  /// **'Current server'**
+  String get settingsPirActive;
+
+  /// Description of automatic private query server selection.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the fastest compatible server'**
+  String get settingsPirAutoDetail;
+
   /// Status while the server list is being refreshed.
   ///
   /// In en, this message translates to:
@@ -17238,6 +17938,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The saved custom server is invalid. Edit it or choose another server.'**
   String get settingsPirCustomInvalid;
+
+  /// [security] PIR endpoint screen. Explains that a custom server has no fallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Only this server will be used. If it’s unavailable, private queries will wait.'**
+  String get settingsPirCustomOnly;
 
   /// Label of the custom private query server field and list entry.
   ///
@@ -17263,6 +17969,36 @@ abstract class AppLocalizations {
   /// **'Edit custom server…'**
   String get settingsPirEditCustomServer;
 
+  /// PIR endpoint screen button to enable private queries.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on private queries'**
+  String get settingsPirEnable;
+
+  /// PIR endpoint screen when the wallet is not using PIR.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on private queries to check servers and change the PIR endpoint.'**
+  String get settingsPirEnableHint;
+
+  /// Privacy settings sub-option and the title of the private query server screen.
+  ///
+  /// In en, this message translates to:
+  /// **'PIR endpoint'**
+  String get settingsPirEndpoint;
+
+  /// Shown before the temporary private query server URL.
+  ///
+  /// In en, this message translates to:
+  /// **'Using a backup server'**
+  String get settingsPirFallback;
+
+  /// Private query server protocol does not match the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Incompatible version'**
+  String get settingsPirIncompatible;
+
   /// Status shown when the server list could not be loaded at all.
   ///
   /// In en, this message translates to:
@@ -17287,11 +18023,41 @@ abstract class AppLocalizations {
   /// **'Loading the server list…'**
   String get settingsPirLoadingServers;
 
+  /// Private query server selection found no usable server.
+  ///
+  /// In en, this message translates to:
+  /// **'No compatible server is available. Retrying…'**
+  String get settingsPirNoCompatible;
+
   /// Status shown when the server list is empty.
   ///
   /// In en, this message translates to:
   /// **'No servers are offered yet. You can enter a custom server.'**
   String get settingsPirNoServers;
+
+  /// Subtitle of the server suggestion link in the expanded PIR server operator menu.
+  ///
+  /// In en, this message translates to:
+  /// **'Open on GitHub'**
+  String get settingsPirOpenOnGithub;
+
+  /// Disclosure at the bottom of the PIR server list that reveals a link for server operators.
+  ///
+  /// In en, this message translates to:
+  /// **'For server operators'**
+  String get settingsPirOperators;
+
+  /// Private query server data is stale.
+  ///
+  /// In en, this message translates to:
+  /// **'Out of date'**
+  String get settingsPirOutdated;
+
+  /// Toast on recovery of the preferred private query server.
+  ///
+  /// In en, this message translates to:
+  /// **'Switched back to your private query server.'**
+  String get settingsPirRestored;
 
   /// Error shown when switching the private query server failed.
   ///
@@ -17323,6 +18089,12 @@ abstract class AppLocalizations {
   /// **'Private query server'**
   String get settingsPirServerTitle;
 
+  /// Group heading for listed servers on the PIR endpoint screen.
+  ///
+  /// In en, this message translates to:
+  /// **'PIR servers'**
+  String get settingsPirServers;
+
   /// Error shown when the saved private query server settings could not be read.
   ///
   /// In en, this message translates to:
@@ -17334,6 +18106,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Share your server'**
   String get settingsPirShareServer;
+
+  /// Title of the link to the public GitHub repository where operators can propose their PIR server for the list.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggest a PIR server'**
+  String get settingsPirSuggestServer;
+
+  /// Toast on failover to another private query server.
+  ///
+  /// In en, this message translates to:
+  /// **'Switched to a backup private query server.'**
+  String get settingsPirSwitched;
 
   /// Status shown when the current network has no private query service.
   ///
@@ -18433,6 +19217,12 @@ abstract class AppLocalizations {
   /// **'Show balance'**
   String get sidebarShowBalance;
 
+  /// [security] Toast or error shown when a Vizor Vault account opens a feature Vizor cannot sign with Vault yet, such as swaps, gift cards or voting.
+  ///
+  /// In en, this message translates to:
+  /// **'This feature is coming to Vizor Vault.'**
+  String get signerComingToVault;
+
   /// Primary button label on the swap screen that opens the recipient address editor.
   ///
   /// In en, this message translates to:
@@ -19223,6 +20013,12 @@ abstract class AppLocalizations {
   /// **'One-time address'**
   String get swapDepositOneTimeAddress;
 
+  /// [security] One short line under the private Swap or Pay deposit countdown. Tell the user to deposit from this wallet so it can find a refund.
+  ///
+  /// In en, this message translates to:
+  /// **'Use this wallet to receive refunds.'**
+  String get swapDepositPrivateGuidance;
+
   /// [security] Deposit screen button that opens the incorrect deposit help.
   ///
   /// In en, this message translates to:
@@ -19330,6 +20126,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No quote is available for this route or amount.\nAdjust the amount, slippage, or asset and try again.'**
   String get swapFailureNoQuote;
+
+  /// Swap or Pay error under the amounts: live prices failed to load, so no estimate is shown and the main button is Retry. Two lines: what happened, then what to check.
+  ///
+  /// In en, this message translates to:
+  /// **'Prices could not be loaded.\nCheck your network or VPN.'**
+  String get swapFailurePricesUnavailable;
 
   /// Swap or Pay error: the quote request to the provider timed out.
   ///
@@ -20045,6 +20847,12 @@ abstract class AppLocalizations {
   /// **'Sign ZEC deposit'**
   String get swapSignZecDeposit;
 
+  /// [security] Error on the Swap or Pay composer, or on a swap's status, when the account's signer cannot sign the ZEC deposit at all (an unrecognized signer, or a Vizor Vault account this wallet cannot sign with on this network).
+  ///
+  /// In en, this message translates to:
+  /// **'This account’s signer is unavailable.'**
+  String get swapSignerUnavailable;
+
   /// Label of the custom slippage input option in the slippage modal.
   ///
   /// In en, this message translates to:
@@ -20290,6 +21098,12 @@ abstract class AppLocalizations {
   /// **'Syncing'**
   String get syncCatchingUpSemantics;
 
+  /// Short sync status while the wallet checks for payments after scanning blocks.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking balance…'**
+  String get syncCheckingBalance;
+
   /// Screen-reader sync status while Vizor re-checks the wallet.
   ///
   /// In en, this message translates to:
@@ -20428,6 +21242,24 @@ abstract class AppLocalizations {
   /// **'Sync failed. Retry sync to continue.'**
   String get syncFailureUnknown;
 
+  /// Short sync status when a failed payment check may leave balances out of date.
+  ///
+  /// In en, this message translates to:
+  /// **'Partially synced'**
+  String get syncPartiallySynced;
+
+  /// Generic warning about an incomplete balance, also shown on the privacy lock.
+  ///
+  /// In en, this message translates to:
+  /// **'Some payments may be missing.'**
+  String get syncPaymentWarning;
+
+  /// Warning beside the shielded balance when private swap recovery failed.
+  ///
+  /// In en, this message translates to:
+  /// **'A swap payment or refund may be missing.'**
+  String get syncSwapWarning;
+
   /// Sync status when the wallet is up to date.
   ///
   /// In en, this message translates to:
@@ -20463,6 +21295,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tor couldn\'t connect'**
   String get syncTorFailedSemantics;
+
+  /// Tooltip on the transparent balance after a private payment check failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Transparent payments may be missing.'**
+  String get syncTransparentWarning;
 
   /// Sync status, and screen-reader label, when the wallet is up to date. Shared by: lock, sync.
   ///
@@ -20518,6 +21356,534 @@ abstract class AppLocalizations {
   /// **'Restart'**
   String get updateRestart;
 
+  /// [security] Title and button of the screen that adds Quantum-Safe to an existing Vizor Vault account after its account QR is scanned again.
+  ///
+  /// In en, this message translates to:
+  /// **'Add Quantum-Safe'**
+  String get vaultAddQuantumSafe;
+
+  /// [security] Under the Adding section of the Add Quantum-Safe screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor can then show this account\'s Quantum-Safe address and find payments to it.'**
+  String get vaultAddQuantumSafeHint;
+
+  /// [security] Section heading on the Add Quantum-Safe screen, above what the account QR adds.
+  ///
+  /// In en, this message translates to:
+  /// **'Adding'**
+  String get vaultAddingSection;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow camera access in Settings, then try again.'**
+  String get vaultAllowCameraAccessInSettingsThenTry;
+
+  /// [security] Accessibility label for the rotating request QR.
+  ///
+  /// In en, this message translates to:
+  /// **'Animated Vizor Vault signing request QR'**
+  String get vaultAnimatedVaultSigningRequestQR;
+
+  /// [security] Button dismissing a Vault signing camera error and returning to payment review.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to review'**
+  String get vaultBackToReview;
+
+  /// Toast on the welcome screen after repeated taps enable the Vizor Vault beta import option.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor Vault beta enabled.'**
+  String get vaultBetaEnabled;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the heading or action label in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera access is off'**
+  String get vaultCameraAccessIsOff;
+
+  /// [security] On the Vault payment review or signing flow surface, the status or error body in vault_multiple_recipient_send_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera cleanup failed. Close and reopen Vizor.'**
+  String get vaultCameraCleanupFailedCloseAndReopenVizor;
+
+  /// [security] Shown while the camera starts for a signed Vault response, including a possible system permission prompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow camera access if prompted. Vizor needs it to scan the signed QR.'**
+  String get vaultCameraPermissionHint;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Check Screen Time or device management settings.'**
+  String get vaultCheckScreenTimeOrDeviceManagementSettings;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Check that a camera is connected and not in use, then try again.'**
+  String get vaultCheckThatACameraIsConnectedAnd;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the heading or action label in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Check what Vizor can see'**
+  String get vaultCheckWhatVizorCanSee;
+
+  /// On the wallet connection or import surface, the supporting text in mobile_customise_account_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a name and picture for this Vizor device.'**
+  String get vaultChooseANameAndPictureForThis;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Close other apps using the camera, then try again.'**
+  String get vaultCloseOtherAppsUsingTheCameraThen;
+
+  /// [security] Button on the Send review that opens Vault signing.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm with Vault'**
+  String get vaultConfirmWithVizorVault;
+
+  /// On the wallet connection or import surface, the heading in mobile_method_selection_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect Vizor Vault'**
+  String get vaultConnectVizorVault;
+
+  /// [security] Section heading on the Vault found screen, above what the account QR connects.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected'**
+  String get vaultConnectedSection;
+
+  /// On the wallet connection or import surface, the status or error body in mobile_customise_account_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting account...'**
+  String get vaultConnectingAccount;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check this account. Start a new scan.'**
+  String get vaultCouldNotCheckThisAccountStartA;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not connect this account. Try again.'**
+  String get vaultCouldNotConnectThisAccountTryAgain;
+
+  /// [security] On the Vizor Vault account connection surface, the error body in vault_account_scan_controller; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not finish the previous scan. Try again to close it.'**
+  String get vaultCouldNotFinishThePreviousScanTry;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the account. Try again.'**
+  String get vaultCouldNotOpenTheAccountTryAgain;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_controller; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read this account QR. Start a new scan.'**
+  String get vaultCouldNotReadThisAccountQRStart;
+
+  /// [security] Error when the signed response cannot be read.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read this response. Try again to start a new scan.'**
+  String get vaultCouldNotReadThisResponseTryAgain;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not scan this account. Try again.'**
+  String get vaultCouldNotScanThisAccountTryAgain;
+
+  /// [security] Error preparing the signing request.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not show the signing request. Go back and try again.'**
+  String get vaultCouldNotShowTheSigningRequestGo;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start scanning. Try again.'**
+  String get vaultCouldNotStartScanningTryAgain;
+
+  /// [security] On the Vizor Vault account connection surface, the error body in vault_account_scan_controller; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start the scanner. Try again.'**
+  String get vaultCouldNotStartTheScannerTryAgain;
+
+  /// [security] Desktop Vizor Vault signing dialog. Default instruction above a request QR. The user must check the details on the other device before signing.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan this QR with Vizor Vault. Review the details on your phone before signing.'**
+  String get vaultDesktopRequestHint;
+
+  /// [security] Desktop Vizor Vault signing dialog. Title above the request QR. The phone running Vizor Vault signs the request.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign on your phone'**
+  String get vaultDesktopRequestTitle;
+
+  /// [security] Desktop Vizor Vault signing dialog. Button opening this computer’s camera to read the signed QR on the phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan signed QR'**
+  String get vaultDesktopResponseAction;
+
+  /// [security] Desktop Vizor Vault signing dialog. Above the camera preview while the computer reads a signed QR from the phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold your phone up to this computer’s camera until the scan finishes.'**
+  String get vaultDesktopResponseHint;
+
+  /// [security] Desktop Vizor Vault signing dialog. Title above the camera preview for the signed QR from Vizor Vault.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the signed QR'**
+  String get vaultDesktopResponseTitle;
+
+  /// [security] Explanation below the duplicate account notice on the Vizor Vault QR scanner when this account is already connected with a different hardware signer.
+  ///
+  /// In en, this message translates to:
+  /// **'This account is connected through {device}. You can’t also connect it through Vizor Vault.'**
+  String vaultExistingHardwareAccount(String device);
+
+  /// [security] Explanation below the duplicate account notice on the Vizor Vault QR scanner when this account is already a software account.
+  ///
+  /// In en, this message translates to:
+  /// **'This is a software account. You can’t also connect it through Vizor Vault.'**
+  String get vaultExistingSoftwareAccount;
+
+  /// [security] On the screen after a Vizor Vault's account QR is scanned, what Vizor can see once the vault is connected. Under vaultFoundSeeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Balance, activity and messages'**
+  String get vaultFoundSeeBody;
+
+  /// [security] On the screen after a Vizor Vault's account QR is scanned, the heading over what Vizor can see, vaultFoundSeeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor can see'**
+  String get vaultFoundSeeTitle;
+
+  /// [security] On the screen after a Vizor Vault's account QR is scanned, under vaultFoundSendTitle. "There" is the Vizor Vault app.
+  ///
+  /// In en, this message translates to:
+  /// **'You approve every payment there'**
+  String get vaultFoundSendBody;
+
+  /// [security] On the screen after a Vizor Vault's account QR is scanned, the heading that says Vizor cannot send from this account on its own.
+  ///
+  /// In en, this message translates to:
+  /// **'Only Vizor Vault can send'**
+  String get vaultFoundSendTitle;
+
+  /// Title of the screen after a Vizor Vault's account QR is scanned. The card below shows the vault.
+  ///
+  /// In en, this message translates to:
+  /// **'Vault found'**
+  String get vaultFoundTitle;
+
+  /// [security] Step on the Connect Vizor Vault intro, under On Vizor Vault. Keep the English Vault options Shielded + Quantum-Safe keys and Shielded only, and the Show QR button label.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep Shielded + Quantum-Safe keys selected or choose Shielded only. Tap Show QR.'**
+  String get vaultIntroQuantumSafeStep;
+
+  /// [security] On the wallet connection or import surface, the explanatory text in mobile_method_selection_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Keys stay on another phone.'**
+  String get vaultKeysStayOnAnotherPhone;
+
+  /// On the wallet connection or import surface, the heading or action label in mobile_customise_account_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Name in Vizor'**
+  String get vaultNameInVizor;
+
+  /// On the wallet connection or import surface, the heading in mobile_customise_account_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Name this account in Vizor'**
+  String get vaultNameThisAccountInVizor;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the heading or action label in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'On Vizor Vault'**
+  String get vaultOnVizorVault;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_controller; retain the existing English meaning and punctuation. “Connect wallet” names an English control on Vizor Vault; keep that control name recognizable.
+  ///
+  /// In en, this message translates to:
+  /// **'On Vizor Vault, open Connect wallet, then scan that QR.'**
+  String get vaultOnVizorVaultOpenConnectAWallet;
+
+  /// [security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Open account'**
+  String get vaultOpenAccount;
+
+  /// Shown when a Vault payment cannot fit the selected QR profile.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment is too large for one QR request. Go back and try a smaller amount.'**
+  String get vaultPaymentRequestTooLarge;
+
+  /// Title when a Vault payment exceeds the QR capacity.
+  ///
+  /// In en, this message translates to:
+  /// **'QR request too large'**
+  String get vaultPaymentRequestTooLargeTitle;
+
+  /// [security] On the Vizor Vault account connection surface, the supporting text in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepare your Vizor Vault'**
+  String get vaultPrepareYourVizorVault;
+
+  /// [security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing camera…'**
+  String get vaultPreparingCamera;
+
+  /// Vizor Vault signing request QR controls. Switch to less data per QR frame and more frames.
+  ///
+  /// In en, this message translates to:
+  /// **'Low density'**
+  String get vaultQrLowDensity;
+
+  /// Vizor Vault signing request QR controls. Pause and show the following frame.
+  ///
+  /// In en, this message translates to:
+  /// **'Next frame'**
+  String get vaultQrNextFrame;
+
+  /// Vizor Vault signing request QR controls. Stop automatic QR playback.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause playback'**
+  String get vaultQrPause;
+
+  /// Vizor Vault signing request QR controls. Resume automatic QR playback.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume playback'**
+  String get vaultQrPlay;
+
+  /// Vizor Vault signing request QR controls. Pause and show the preceding frame.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous frame'**
+  String get vaultQrPreviousFrame;
+
+  /// [security] Account QR scan error when adding Quantum-Safe to an existing Vault account and the scanned account does not match.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR is for a different account. Scan the QR for this Vault account.'**
+  String get vaultQuantumSafeAccountMismatch;
+
+  /// [security] Toast after Quantum-Safe is added to an existing Vizor Vault account.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantum-Safe added'**
+  String get vaultQuantumSafeAdded;
+
+  /// [security] Error when a rescanned Vizor Vault account QR carries Quantum-Safe keys that differ from the ones Vizor stores. Vizor keeps its stored keys.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR\'s Quantum-Safe keys don\'t match this account in Vizor.'**
+  String get vaultQuantumSafeKeysDiffer;
+
+  /// [security] Transparent Quantum-Safe key row on Vault account review and upgrade.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantum-Safe'**
+  String get vaultQuantumSafeLabel;
+
+  /// [security] Under the Connected section of the Vault found screen, when the account QR has no Quantum-Safe keys.
+  ///
+  /// In en, this message translates to:
+  /// **'You can add Quantum-Safe later from Receive.'**
+  String get vaultQuantumSafeLaterHint;
+
+  /// [security] Note under the Quantum-Safe line of the Connected or Adding section.
+  ///
+  /// In en, this message translates to:
+  /// **'Payments to Quantum-Safe addresses are public on chain.'**
+  String get vaultQuantumSafePublic;
+
+  /// [security] Vault QR signing warning about linking transactions when signing again after expiry.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment expired. The signed response was discarded. Signing again with the same funds can link the two transactions.'**
+  String get vaultResponseExpired;
+
+  /// [security] On the Vizor Vault account connection surface, the heading or action label in vault_onboarding_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan Account QR'**
+  String get vaultScanAccountQR;
+
+  /// [security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the account QR'**
+  String get vaultScanTheAccountQR;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the account QR on Vizor Vault.'**
+  String get vaultScanTheAccountQROnVizorVault;
+
+  /// [security] Camera instructions for the signed response.
+  ///
+  /// In en, this message translates to:
+  /// **'Point this camera at the signed QR shown in Vizor Vault.'**
+  String get vaultScanTheQROnVizorVault;
+
+  /// [security] Button and title for scanning the signed response.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the signed response'**
+  String get vaultScanTheSignedResponse;
+
+  /// [security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the Vizor Vault account QR'**
+  String get vaultScanTheVizorVaultAccountQR;
+
+  /// [security] Heading above the request QR.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan with Vizor Vault'**
+  String get vaultScanWithVizorVault;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning paused. Start a new scan.'**
+  String get vaultScanningPausedStartANewScan;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning stopped. Start a new scan.'**
+  String get vaultScanningStoppedStartANewScan;
+
+  /// [security] On the Vizor Vault account connection surface, the control label in vault_scan_camera; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Select camera'**
+  String get vaultSelectCamera;
+
+  /// [security] On the Vault payment review or signing flow surface, the status or error body in vault_send_error_copy; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor Vault cannot sign this transaction.'**
+  String get vaultSignerTransactionSigningIsNotAvailable;
+
+  /// [security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Start new scan'**
+  String get vaultStartNewScan;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation. “Connect wallet” names an English control on Vizor Vault; keep that control name recognizable.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap Connect wallet.'**
+  String get vaultTapConnectAWalletApp;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'The network changed. Scan the account QR on Vizor Vault again.'**
+  String get vaultTheNetworkChangedScanTheAccountQR;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'This account is already in Vizor.'**
+  String get vaultThisAccountIsAlreadyInVizor;
+
+  /// [security] On the Vault payment review or signing flow surface, the status or error body in vault_send_error_copy; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'This account’s signer is unavailable.'**
+  String get vaultThisAccountSSignerIsUnavailable;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_controller; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR exceeds the account scan limit. Start a new scan.'**
+  String get vaultThisQRExceedsTheAccountScanLimit;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'This wallet network does not support Vizor Vault.'**
+  String get vaultThisWalletNetworkDoesNotSupportVizor;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Update Vizor to read this QR.'**
+  String get vaultUpdateVizorToReadThisQR;
+
+  /// [security] On the Vizor Vault account connection surface, the status or error body in vault_account_scan_controller; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the same network in Vizor and Vizor Vault, then scan again.'**
+  String get vaultUseTheSameNetworkInVizorAnd;
+
+  /// [security] On the Vault request QR and signed-response flow surface, the status or error body in vault_batch_signing_flow; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor gets viewing access to this account\'s activity, amounts and memos. Signing keys stay in Vizor Vault.'**
+  String get vaultVizorGetsViewingAccessToThisAccount;
+
+  /// [security] Explain the review on the offline signer.
+  ///
+  /// In en, this message translates to:
+  /// **'Use Vizor Vault to scan this QR. Check the payment details there before signing.'**
+  String get vaultVizorVaultWillShowTheSameTransaction;
+
+  /// [security] On the Vizor Vault account connection surface, the heading or action label in vault_account_scan_screen; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the account QR'**
+  String get vaultWaitingForTheAccountQR;
+
+  /// [security] On the Vizor Vault account connection surface, the heading or action label in vault_account_summary; retain the existing English meaning and punctuation.
+  ///
+  /// In en, this message translates to:
+  /// **'Zcash testnet'**
+  String get vaultZcashTestnet;
+
   /// Label of the bottom button that re-checks whether the account may vote.
   ///
   /// In en, this message translates to:
@@ -20572,17 +21938,41 @@ abstract class AppLocalizations {
   /// **'Casting votes'**
   String get votingBallotCasting;
 
+  /// Status on the submission receipt and locked ballot when all vote shares are confirmed on the voting chain.
+  ///
+  /// In en, this message translates to:
+  /// **'Your votes have been confirmed'**
+  String get votingBallotConfirmed;
+
+  /// All votes reached their delivery targets and the immediate share is confirmed. Other confirmations can arrive while Vizor is closed.
+  ///
+  /// In en, this message translates to:
+  /// **'Votes delivered. You can safely close Vizor'**
+  String get votingBallotDelivered;
+
   /// Detail under the casting step while vote shares are delivered to the voting servers.
   ///
   /// In en, this message translates to:
   /// **'Delivering your responses'**
   String get votingBallotDelivering;
 
+  /// Status on the voted poll page when voting has ended and the wallet still lacks confirmation for some responses. This does not mean they failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Voting ended with some responses still unconfirmed'**
+  String get votingBallotEndedUnconfirmed;
+
   /// Detail under the casting step while the ballot is being prepared.
   ///
   /// In en, this message translates to:
   /// **'Preparing your ballot'**
   String get votingBallotPreparing;
+
+  /// Servers acknowledged every vote but some still need additional copies.
+  ///
+  /// In en, this message translates to:
+  /// **'Servers received your votes. Keep Vizor open to finish delivery'**
+  String get votingBallotReplicating;
 
   /// Detail under the casting step while waiting for the votes to confirm on chain.
   ///
@@ -22082,6 +23472,12 @@ abstract class AppLocalizations {
   /// **'Signing with Ledger'**
   String get votingStepSigningLedger;
 
+  /// Voting delegation signing step.
+  ///
+  /// In en, this message translates to:
+  /// **'Signing with Vizor Vault'**
+  String get votingStepSigningVault;
+
   /// [security] Toast shown when the user tries to remove an account or reset the wallet while a vote is still being submitted.
   ///
   /// In en, this message translates to:
@@ -22159,6 +23555,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Skip and use signed bundles only'**
   String get votingUseSignedBundles;
+
+  /// Cancelled voting delegation, before submission.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor Vault signing closed. Retry to continue from the saved signatures.'**
+  String get votingVaultClosed;
+
+  /// [security] A signature no longer matches the stored delegation.
+  ///
+  /// In en, this message translates to:
+  /// **'This signature conflicts with saved voting data. Return to voting and check the round.'**
+  String get votingVaultConflict;
+
+  /// [security] Review guidance before signing a voting delegation.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the voting round and voting power in Vizor Vault before signing.'**
+  String get votingVaultInstructions;
+
+  /// [security] Round name failed Vault validation before voting.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor Vault can’t display this voting round’s name. Choose another round.'**
+  String get votingVaultRoundName;
+
+  /// [security] Voting signature storage failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t save the voting signatures. Retry to check which bundles still need signing.'**
+  String get votingVaultSaveFailed;
+
+  /// [security] Confirmation before discarding unsigned voting bundles.
+  ///
+  /// In en, this message translates to:
+  /// **'You can submit with just the signatures already saved from Vizor Vault.'**
+  String get votingVaultSaved;
 
   /// Button that collapses a long description.
   ///
@@ -22561,6 +23993,40 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The software updater is not connected to Tor. Retry updates in Settings, or turn off Tor and try again.'**
   String get windowsUpdateTorRouteUnavailable;
+
+  /// [security] Mobile Receive. Keep this Vizor Vault home button in English in every language.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect Vizor Wallet'**
+  String get zecReceiveVaultConnect;
+
+  /// [security] Mobile Receive. Keep this Vizor Vault account QR option in English in every language.
+  ///
+  /// In en, this message translates to:
+  /// **'Shielded + Quantum-Safe keys'**
+  String get zecReceiveVaultKeys;
+
+  /// [security] Receive ZEC. Second mobile Vault step. {action} is the Open camera button.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap {action}, then scan the account QR in Vizor Vault.'**
+  String zecReceiveVaultScanMobile(String action);
+
+  /// [security] Mobile Receive. Keep this Vizor Vault button that shows the account QR in English in every language.
+  ///
+  /// In en, this message translates to:
+  /// **'Show QR'**
+  String get zecReceiveVaultShowQr;
+
+  /// [security] Receive ZEC. First mobile Vault step. The three placeholders are the English controls in Vizor Vault.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap {connect}, select {keys}, then tap {showQr}.'**
+  String zecReceiveVaultShowQrMobile(
+    String connect,
+    String keys,
+    String showQr,
+  );
 }
 
 class _AppLocalizationsDelegate

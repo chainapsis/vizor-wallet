@@ -151,8 +151,18 @@ pub(crate) fn checkpoint_batch(
     let operation_kind = OperationKind::parse(kind)?;
     validate_external_ref(operation_kind, external_ref)?;
     let expiry_height = validated_expiry_height(proof_pczts, signature_pczts)?;
-    crate::wallet::sync::validate_signed_pczts(proof_pczts, signature_pczts, None, None)
-        .map_err(|error| format!("Validate Ledger signed checkpoint: {error}"))?;
+    let txids =
+        crate::wallet::sync::validate_signed_pczts(proof_pczts, signature_pczts, None, None)
+            .map_err(|error| format!("Validate Ledger signed checkpoint: {error}"))?;
+    // The receipt can track a queued send even if endpoint selection fails
+    // before broadcast. These IDs identify the signed effects, not acceptance.
+    let receipt_txids = (operation_kind == OperationKind::Send).then(|| {
+        txids
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    });
     let proof_pczt = encode_pczt_batch(proof_pczts)?;
     let signature_pczt = encode_pczt_batch(signature_pczts)?;
     let now = now_ms()?;
@@ -173,7 +183,7 @@ pub(crate) fn checkpoint_batch(
                     network, operation_id, account_uuid, kind, external_ref,
                     proof_pczt, signature_pczt, expiry_height, state,
                     txid, status, message, created_at_ms, updated_at_ms
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, NULL, NULL, ?10, ?10)
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, NULL, ?11, ?11)
                  ON CONFLICT(network, operation_id) DO NOTHING"
                 ),
                 params![
@@ -186,6 +196,7 @@ pub(crate) fn checkpoint_batch(
                     &signature_pczt,
                     expiry_height.map(i64::from),
                     STATE_SIGNED_PENDING_BROADCAST,
+                    receipt_txids,
                     now,
                 ],
             )
@@ -238,9 +249,14 @@ pub(crate) fn checkpoint_batch(
                 }
             }
         }
-        let metadata = load_metadata(&conn, network, operation_id)?.ok_or_else(|| {
+        let mut metadata = load_metadata(&conn, network, operation_id)?.ok_or_else(|| {
             format!("Ledger operation {operation_id} was not found after checkpointing")
         })?;
+        // An identical checkpoint from an older build can lack receipt IDs.
+        // Return the IDs validated above even if the original row omitted them.
+        if metadata.state == STATE_SIGNED_PENDING_BROADCAST && receipt_txids.is_some() {
+            metadata.txid = receipt_txids;
+        }
         conn.commit()
             .map_err(|e| format!("Commit signed checkpoint: {e}"))?;
         Ok(metadata)
@@ -466,16 +482,11 @@ pub(crate) fn acknowledge(
                 "Ledger operation {operation_id} has no broadcast result awaiting acknowledgment"
             )
             })?;
-        // Partial results may still report failed wallet storage. Caller metadata
-        // alone cannot protect inputs while sync recovers an unrecorded spend.
-        // store_and_broadcast_pczts_inner reports it when both wallet-storage
-        // paths fail, regardless of the broadcast count. Rows from earlier
-        // builds have only the English message.
-        let storage_failed = result_reports_storage_failure(
+        let release = acknowledgment_releases_reservation(
+            status.as_deref(),
             message.as_deref(),
             &broadcast_notice::notices_from_json(notices.as_deref()),
         );
-        let release = status.as_deref() == Some("partial_broadcast") && !storage_failed;
         if release {
             proposal_locks::release_operation(&conn, operation_id)?;
         }
@@ -528,6 +539,21 @@ fn load_for_broadcast(
             })
         })
     })
+}
+
+/// Whether acknowledging a broadcast result may release the inputs it
+/// reserved. Only a partial batch whose wallet storage succeeded may: a
+/// broadcast whose storage failed keeps its inputs until expiry or until
+/// sync reconciles the spend, since caller metadata alone cannot protect
+/// them; a stored or expired result was settled when it was recorded.
+/// store_and_broadcast_pczts_inner reports a storage failure when both
+/// wallet-storage paths fail, regardless of the broadcast count.
+pub(crate) fn acknowledgment_releases_reservation(
+    status: Option<&str>,
+    message: Option<&str>,
+    notices: &[BroadcastNotice],
+) -> bool {
+    status == Some("partial_broadcast") && !result_reports_storage_failure(message, notices)
 }
 
 /// Whether a stored result says wallet storage failed after the broadcast.
@@ -659,6 +685,9 @@ fn record_broadcast_failure(
 }
 
 fn is_terminal_broadcast_failure(failure: &WalletFailure) -> bool {
+    if failure.code == Some(FailureCode::RetryAfterRecovery) {
+        return false;
+    }
     if failure.code == Some(FailureCode::AuthorityRefused) {
         return true;
     }
@@ -1385,6 +1414,13 @@ mod tests {
         let first = checkpoint_test_operation(db_path, "op-1", "send");
         let second = checkpoint_test_operation(db_path, "op-1", "send");
         assert_eq!(second, first);
+        assert!(first.txid.is_some());
+        rusqlite::Connection::open(db_path)
+            .unwrap()
+            .execute(&format!("UPDATE {TABLE} SET txid = NULL"), [])
+            .unwrap();
+        let repeated = checkpoint_test_operation(db_path, "op-1", "send");
+        assert_eq!(repeated.txid, first.txid);
 
         let (different_proof, different_signature, _) = signed_pczt(1_234_501);
         let error = checkpoint(

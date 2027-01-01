@@ -6,6 +6,10 @@ import '../../rust/api/sync.dart' as rust_sync;
 import '../l10n/l10n.dart';
 import 'block_spacing.dart';
 
+/// Number of confirmations consolidated notes require (`TRUSTED_CONFIRMATIONS`)
+/// before they can be spent in a fresh send proposal.
+const kNoteConsolidationConfirmations = 2;
+
 /// Held back for the fee of an amount whose fee is not known yet: the
 /// two-action minimum before NU7, the larger of the two eras. Display only.
 ///
@@ -59,8 +63,9 @@ String availableInLabel(AppLocalizations l10n, AvailableIn wait) =>
         wait.maxMinutes.toString(),
       );
 
-/// Funds from the selected source the account holds that wait only on confirmations, split
-/// by cause. A cause has a wait exactly when it has an amount.
+/// Funds from the selected source the account holds that cannot be spent yet:
+/// confirming outputs (split by cause) and notes reserved by pending proposals.
+/// A confirming cause has a wait exactly when it has an amount.
 class SpendableWait {
   SpendableWait({
     required this.availableNow,
@@ -68,9 +73,11 @@ class SpendableWait {
     required this.receivedWaiting,
     this.changeWait,
     this.receivedWait,
+    BigInt? reserved,
     List<SpendableArrival>? arrivals,
   }) : assert(changeWaiting > BigInt.zero == (changeWait != null)),
        assert(receivedWaiting > BigInt.zero == (receivedWait != null)),
+       reserved = reserved ?? BigInt.zero,
        arrivals =
            arrivals ??
            [
@@ -91,6 +98,9 @@ class SpendableWait {
   /// Funds received from others, short of their confirmations.
   final BigInt receivedWaiting;
 
+  /// Notes locked by an active proposal or unconfirmed broadcast hold.
+  final BigInt reserved;
+
   /// When all of [changeWaiting] is spendable.
   final AvailableIn? changeWait;
 
@@ -102,9 +112,10 @@ class SpendableWait {
   final List<SpendableArrival> arrivals;
 
   BigInt get waiting => changeWaiting + receivedWaiting;
-  BigInt get total => availableNow + waiting;
+  BigInt get total => availableNow + waiting + reserved;
 
-  bool get hasWait => waiting > BigInt.zero;
+  bool get hasReserved => reserved > BigInt.zero;
+  bool get hasWait => waiting > BigInt.zero || hasReserved;
 
   /// When all of [waiting] is spendable.
   AvailableIn? get wait {
@@ -119,7 +130,7 @@ class SpendableWait {
   /// [kSpendableWaitFeeReserve] is then held back for it.
   AvailableIn? waitFor(BigInt amount, {bool includesFee = true}) {
     final needed = includesFee ? amount : amount + kSpendableWaitFeeReserve;
-    if (needed <= availableNow || needed > total) return null;
+    if (needed <= availableNow || needed > availableNow + waiting) return null;
     final ordered = [...arrivals]..sort((a, b) => a.wait.compareTo(b.wait));
     var covered = availableNow;
     for (final (:wait, :value) in ordered) {
@@ -135,6 +146,7 @@ class SpendableWait {
       other.availableNow == availableNow &&
       other.changeWaiting == changeWaiting &&
       other.receivedWaiting == receivedWaiting &&
+      other.reserved == reserved &&
       other.changeWait == changeWait &&
       other.receivedWait == receivedWait &&
       listEquals(other.arrivals, arrivals);
@@ -144,6 +156,7 @@ class SpendableWait {
     availableNow,
     changeWaiting,
     receivedWaiting,
+    reserved,
     changeWait,
     receivedWait,
     Object.hashAll(arrivals),
@@ -206,6 +219,7 @@ SpendableWait spendableWaitOf({
   required PendingSpendable pending,
   required int scannedHeight,
   required BlockSpacing spacing,
+  BigInt? reserved,
 }) {
   final height = math.max(scannedHeight, pending.tipHeight);
   var changeWaiting = BigInt.zero;
@@ -230,6 +244,7 @@ SpendableWait spendableWaitOf({
     availableNow: availableNow,
     changeWaiting: changeWaiting,
     receivedWaiting: receivedWaiting,
+    reserved: reserved,
     changeWait: changeWaiting == BigInt.zero
         ? null
         : _waitForBlocks(changeBlocks, height, spacing),
@@ -256,13 +271,14 @@ typedef ReceivedSpendableWait = ({
 ///
 /// A receipt still in the mempool is left to its pending row.
 Map<String, ReceivedSpendableWait> receivedSpendableWaits({
+  bool changeOnly = false,
   required PendingSpendable pending,
   required int scannedHeight,
   required BlockSpacing spacing,
 }) {
   final waits = <String, ReceivedSpendableWait>{};
   for (final (:entry, :blocks, :confirmations) in pending.at(scannedHeight)) {
-    if (entry.isChange || confirmations == 0) continue;
+    if (entry.isChange != changeOnly || confirmations == 0) continue;
     // A single receipt can have outputs in more than one pool.
     final prior = waits[entry.txidHex];
     if (prior != null &&
@@ -289,6 +305,7 @@ ReceivedSpendableWait? receivedSpendableWaitFor(
 ) => switch (transaction.txKind) {
   'received' ||
   'vault_deposit' ||
-  'vault_withdrawal' => waits[transaction.txidHex],
+  'vault_withdrawal' ||
+  'consolidation' => waits[transaction.txidHex],
   _ => null,
 };

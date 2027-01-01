@@ -28,6 +28,7 @@ import 'package:zcash_wallet/src/features/payment_links/services/payment_link_tr
 import 'package:zcash_wallet/src/features/payment_links/widgets/payment_link_gift_card.dart';
 import 'package:zcash_wallet/src/features/send/widgets/send_recipient_resolver.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
 import 'package:zcash_wallet/src/providers/spendable_wait_provider.dart';
@@ -94,6 +95,7 @@ rust_sync.TransactionInfo _tx({
   BigInt? fee,
   String displayPool = 'shielded',
   String? activityPool,
+  String? migrationSourcePool,
   BigInt? blockTime,
   BigInt? createdTime,
   rust_sync.TransactionFeeState feeState = rust_sync.TransactionFeeState.known,
@@ -118,9 +120,11 @@ rust_sync.TransactionInfo _tx({
     blockTime: blockTime ?? BigInt.from(1750000000),
     isTransparent: displayPool == 'transparent',
     txKind: kind,
+    consolidationInputCount: kind == 'consolidation' ? 16 : null,
     displayAmount: displayAmount ?? BigInt.from(12312000000),
     displayPool: displayPool,
     activityPool: activityPool,
+    migrationSourcePool: migrationSourcePool,
     createdTime: createdTime ?? BigInt.from(1750000000),
   );
 }
@@ -194,6 +198,8 @@ Widget _app(
   rust_sync.TransparentStopReason? transparentStop,
   String? routeTxid,
   List<rust_sync.TransactionInfo>? history,
+  FakeSyncNotifier? syncNotifier,
+  VoidCallback? onHistoryRead,
   Map<String, ReceivedSpendableWait>? spendableWaits,
   double? zecUsdPrice,
 }) {
@@ -211,13 +217,15 @@ Widget _app(
       ),
       appBootstrapProvider.overrideWithValue(_bootstrap()),
       syncProvider.overrideWith(
-        () => FakeSyncNotifier(
-          SyncState(
-            accountUuid: 'account-1',
-            hasAccountScopedData: true,
-            transparentStop: transparentStop,
-          ),
-        ),
+        () =>
+            syncNotifier ??
+            FakeSyncNotifier(
+              SyncState(
+                accountUuid: 'account-1',
+                hasAccountScopedData: true,
+                transparentStop: transparentStop,
+              ),
+            ),
       ),
       addressBookRepositoryProvider.overrideWithValue(
         _FakeAddressBookRepository(contacts),
@@ -241,7 +249,10 @@ Widget _app(
             initialDetail: resolvedDetail,
             giftCard: giftCard,
           ),
-          historyLoader: (_, _) async => history ?? [tx],
+          historyLoader: (_, _) async {
+            onHistoryRead?.call();
+            return history ?? [tx];
+          },
           detailLoader: (_, _) async => resolvedDetail,
         ),
       ),
@@ -280,6 +291,56 @@ void main() {
       );
     },
   );
+
+  for (final (outcome, label, recent) in [
+    ('mined', 'Completed', 'changed'),
+    ('mined', 'Completed', 'unavailable'),
+    ('expired', 'Failed, funds returned', 'unchanged'),
+    ('pending', 'In progress', 'unchanged'),
+  ]) {
+    testWidgets(
+      'failed sync reloads the $outcome receipt once with $recent recent history',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(393, 1200));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final initial = _tx(minedHeight: BigInt.zero);
+        final history = [initial];
+        final notifier = ActivitySyncNotifier(
+          SyncState(
+            accountUuid: 'account-1',
+            hasAccountScopedData: true,
+            isSyncing: true,
+            recentTransactions: recent == 'changed' ? [initial] : const [],
+          ),
+        );
+        var reads = 0;
+        await tester.pumpWidget(
+          _app(
+            initial,
+            history: history,
+            syncNotifier: notifier,
+            onHistoryRead: () => reads++,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('In progress'), findsOneWidget);
+        final initialReads = reads;
+        history[0] = _tx(
+          minedHeight: outcome == 'mined' ? BigInt.from(3685011) : BigInt.zero,
+          expired: outcome == 'expired',
+        );
+        notifier.recent = recent == 'changed' ? [history.first] : const [];
+        notifier.failHistory = recent == 'unavailable';
+        notifier.failSync();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(notifier.recentReads, 1);
+        expect(reads, initialReads + 1);
+        expect(find.text(label), findsOneWidget);
+      },
+    );
+  }
 
   testWidgets(
     'older mobile receipt refreshes on sync completion without recent changes',
@@ -386,6 +447,7 @@ void main() {
     expect(launched, hasLength(1));
     expect(Uri.parse(launched.single).path, '/tx/$displayTxid');
     expect(copied, [displayTxid]);
+    expect(find.text('Transaction hash copied'), findsOneWidget);
   });
 
   testWidgets(
@@ -1727,30 +1789,94 @@ void main() {
     expect(sourceY, lessThan(toY));
   });
 
-  testWidgets('migration tx shows the Orchard -> Ironwood balance flow', (
+  testWidgets('an uncertain consolidation shows the full retry warning', (
     tester,
   ) async {
     await tester.pumpWidget(
-      _app(
-        _tx(kind: 'migration', displayPool: 'ironwood'),
-        detail: _detail(kind: 'migration'),
-      ),
+      _app(_tx(kind: 'consolidation', minedHeight: BigInt.zero)),
     );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Migrated to Ironwood'), findsOneWidget);
-    expect(find.text('Orchard balance'), findsOneWidget);
-    expect(find.text('To'), findsOneWidget);
-    expect(find.text('Ironwood balance'), findsOneWidget);
-    expect(
-      find.byWidgetPredicate(
-        (w) => w is AppIcon && w.semanticLabel == 'Ironwood',
-      ),
-      findsOneWidget,
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Notes to combine'), findsOneWidget);
+    expect(find.text('Notes combined'), findsNothing);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MobileTransactionStatusScreen)),
+      listen: false,
     );
-    expect(find.text('Completed'), findsOneWidget);
-    expect(find.text(_address), findsNothing);
+    final evidence = container.read(pendingActivityEvidenceProvider.notifier);
+    evidence.uncertainSubmissionObserver('account-1')(_txid);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Submission unknown'), findsOneWidget);
+    final warning = tester.widget<Text>(
+      find.text('Check status before retrying'),
+    );
+    expect(warning.softWrap, isTrue);
+    expect(warning.maxLines, isNull);
+    expect(find.text('0.00015 ZEC'), findsNothing);
+    evidence.broadcastObserver('account-1')(_txid);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Submission unknown'), findsNothing);
   });
+
+  for (final hidden in [false, true]) {
+    testWidgets(
+      'consolidation shows only the internal destination, privacy $hidden',
+      (tester) async {
+        await tester.pumpWidget(
+          _app(
+            _tx(kind: 'consolidation'),
+            detail: _detail(kind: 'consolidation'),
+            privacyEnabled: hidden,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Notes consolidated'), findsOneWidget);
+        expect(find.text('Notes combined'), findsOneWidget);
+        expect(find.text('From'), findsNothing);
+        expect(find.text('123.12 ZEC'), hidden ? findsNothing : findsOneWidget);
+        expect(
+          find.text('0.00015 ZEC'),
+          hidden ? findsNothing : findsOneWidget,
+        );
+      },
+    );
+  }
+
+  for (final (source, balance) in [
+    ('orchard', 'Orchard balance'),
+    ('sapling', 'Sapling balance'),
+  ]) {
+    testWidgets('migration tx shows the $source -> Ironwood balance flow', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _app(
+          _tx(
+            kind: 'migration',
+            displayPool: 'ironwood',
+            migrationSourcePool: source,
+          ),
+          detail: _detail(kind: 'migration'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Migrated to Ironwood'), findsOneWidget);
+      expect(find.text(balance), findsOneWidget);
+      expect(find.text('To'), findsOneWidget);
+      expect(find.text('Ironwood balance'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is AppIcon && w.semanticLabel == 'Ironwood',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Completed'), findsOneWidget);
+      expect(find.text(_address), findsNothing);
+    });
+  }
 
   for (final privacyEnabled in [false, true]) {
     testWidgets('hero amount and fee follow privacy mode: $privacyEnabled', (

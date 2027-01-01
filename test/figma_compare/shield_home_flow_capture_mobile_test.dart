@@ -43,11 +43,18 @@ void main() {
           );
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 600));
-          for (var i = 0; i < 30; i++) {
-            await tester.runAsync(
-              () => Future<void>.delayed(const Duration(milliseconds: 20)),
-            );
-            await tester.pump(const Duration(milliseconds: 17));
+          if (output.isNotEmpty) {
+            for (var i = 0; i < 30; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 20)),
+              );
+              await tester.pump(const Duration(milliseconds: 17));
+            }
+          } else {
+            for (var i = 0; i < 2; i++) {
+              await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+              await tester.pump(const Duration(milliseconds: 17));
+            }
           }
           expect(find.text('Transparent Balance'), findsOneWidget);
           if (shot.seconds == 0) return;
@@ -58,9 +65,20 @@ void main() {
           await gesture.moveBy(Offset(tester.getSize(slider).width - 60, 0));
           await gesture.up();
           await tester.pump();
-          final frames = (shot.seconds * 60).round();
-          for (var i = 0; i < frames; i++) {
-            await tester.pump(const Duration(microseconds: 16667));
+          if (output.isNotEmpty) {
+            final frames = (shot.seconds * 60).round();
+            for (var i = 0; i < frames; i++) {
+              await tester.pump(const Duration(microseconds: 16667));
+            }
+          } else {
+            final totalMicros = (shot.seconds * 1000000).round();
+            const stepMicros = 50000;
+            var remaining = totalMicros;
+            while (remaining > 0) {
+              final step = remaining > stepMicros ? stepMicros : remaining;
+              await tester.pump(Duration(microseconds: step));
+              remaining -= step;
+            }
           }
           if (shot.name == 'result') {
             expect(find.text('Shielded successfully'), findsOneWidget);

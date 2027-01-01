@@ -1,8 +1,15 @@
+import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart'
+    show VaultSigningPage;
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
+import '../../support/pool_migration_harness.dart';
 import '../../support/home_initialization_checks.dart';
 import '../../support/home_keystone_address_checks.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:zcash_wallet/src/features/home/widgets/home_activity_skeleton.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:zcash_wallet/src/features/send/services/note_consolidation_service.dart';
+import 'package:zcash_wallet/src/features/home/providers/nu9_preparation_provider.dart';
+import 'package:zcash_wallet/src/features/home/services/nu9_preparation_dismissal.dart';
 import 'package:zcash_wallet/src/features/activity/swap_activity_row_items_provider.dart';
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
@@ -21,14 +28,18 @@ import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
+import 'package:zcash_wallet/src/core/widgets/app_toast.dart';
 import 'package:zcash_wallet/src/features/activity/screens/activity_screen.dart';
 import 'package:zcash_wallet/src/features/activity/screens/activity_transaction_status_screen.dart';
 import 'package:zcash_wallet/src/features/activity/gift_card_activity_index.dart';
 import 'package:zcash_wallet/src/features/home/screens/home_screen.dart';
+import 'package:zcash_wallet/src/features/home/services/transparent_shielding_service.dart'
+    show VaultShieldRetry, vaultShieldRetryProvider;
 import 'package:zcash_wallet/src/features/settings/screens/settings_screen.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signing_service.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signed_operation_service.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
+import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_coordinator_provider.dart';
 import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/features/pay/screens/pay_screen.dart';
@@ -60,6 +71,47 @@ import '../../support/wallet_path_read_blocker.dart';
 import '../../fakes/fake_zec_market_data_cache.dart';
 import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
 import '../../support/test_l10n.dart';
+
+class _ReadyEndpoint extends RpcEndpointFailoverNotifier {
+  @override
+  RpcEndpointFailoverState build() {
+    final endpoint = defaultRpcEndpointConfig(
+      'main',
+    ).copyWith(presetId: kManualUsRpcEndpointPresetId);
+    return RpcEndpointFailoverState(
+      primary: endpoint,
+      current: endpoint,
+      fallbackCandidates: const [],
+    );
+  }
+}
+
+class _PreparationPreview extends Fake implements NoteConsolidationService {
+  final requests = <String>[];
+
+  @override
+  Future<Nu9PreparationQuote?> loadNu9Preparation({
+    required String accountUuid,
+  }) async {
+    requests.add(accountUuid);
+    return Nu9PreparationQuote(
+      status: rust_sync.NoteConsolidationStatus(
+        spendableNoteCount: 40,
+        orchardSpendableNoteCount: 0,
+        ironwoodSpendableNoteCount: 40,
+        txActionsCountMax: 50,
+        targetNotesMax: 10,
+        maxInputsPerBatch: 31,
+        batchesNeededCount: 1,
+        notesToConsolidateCount: 31,
+        estimatedTotalFeeZatoshi: BigInt.from(155000),
+        canConsolidate: true,
+        poolName: 'ironwood',
+      ),
+      approvals: const ['preview'],
+    );
+  }
+}
 
 void main() {
   registerHomeKeystoneAddressChecks(
@@ -103,6 +155,214 @@ void main() {
       }
       await loader.load();
     }
+  });
+
+  for (final blocked in [false, true]) {
+    testWidgets(
+      'NU9 coexists only with an unmovable hardware balance (paused: $blocked)',
+      (tester) async {
+        await tester.pumpWidget(
+          _appHarness(
+            '/home',
+            overrides: [
+              poolMigrationOfferProvider(
+                poolMigrationTestCrossing,
+              ).overrideWithValue(
+                blocked
+                    ? PoolMigrationOffer(
+                        amount: BigInt.one,
+                        plan: null,
+                        paused: true,
+                      )
+                    : null,
+              ),
+              unmovablePoolBalanceProvider(
+                poolMigrationTestCrossing,
+              ).overrideWithValue(BigInt.one),
+              nu9PreparationReminderProvider.overrideWith(
+                (ref) async => (
+                  accountUuid: 'account-1',
+                  dismissal: Nu9PreparationDismissal('main', 'account-1'),
+                ),
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(
+            const ValueKey('pool_migration_banner_sapling_to_ironwood'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(testL10n.homeNu9Title),
+          blocked ? findsNothing : findsOneWidget,
+        );
+      },
+    );
+  }
+
+  testWidgets('NU9 keeps its place while refreshing the same wallet', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final refresh = Completer<bool>();
+    var checks = 0;
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        overrides: [
+          rpcEndpointFailoverProvider.overrideWith(_ReadyEndpoint.new),
+          nu9PreparationAccountProvider.overrideWithValue('account-1'),
+          nu9PreparationWindowProvider.overrideWith(
+            (ref) => ++checks == 1 ? Future.value(true) : refresh.future,
+          ),
+          noteConsolidationServiceProvider.overrideWithValue(
+            _PreparationPreview(),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final title = find.text(testL10n.homeNu9Title);
+    final container = ProviderScope.containerOf(
+      tester.element(title),
+      listen: false,
+    );
+    container.invalidate(nu9PreparationWindowProvider);
+    await tester.pump();
+    await tester.pump();
+    expect(checks, 2);
+    expect(title, findsOneWidget);
+    refresh.complete(false);
+    await tester.pumpAndSettle();
+    expect(title, findsNothing);
+  });
+
+  testWidgets('software Home never requests a NU9 quote', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final preview = _PreparationPreview();
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        syncState: SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          isSyncComplete: true,
+          scannedHeight: 100,
+          chainTipHeight: 100,
+          ironwoodBalance: BigInt.from(200000000),
+        ),
+        overrides: [
+          nu9PreparationWindowProvider.overrideWith((ref) async => true),
+          noteConsolidationServiceProvider.overrideWithValue(preview),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home_nu9_open')), findsNothing);
+    expect(preview.requests, isEmpty);
+  });
+
+  testWidgets('NU9 opens a review and Cancel keeps the Home invitation', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final preview = _PreparationPreview();
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        hardwareSignerKind: HardwareSignerKind.keystone,
+        syncState: SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          isSyncComplete: true,
+          scannedHeight: 100,
+          chainTipHeight: 100,
+          ironwoodBalance: BigInt.from(200000000),
+        ),
+        overrides: [
+          nu9PreparationWindowProvider.overrideWith((ref) async => true),
+          noteConsolidationServiceProvider.overrideWithValue(preview),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final body = tester.widget<Text>(find.text(testL10n.homeNu9HardwareBody));
+    final action = tester.renderObject<RenderParagraph>(
+      find.text(testL10n.homeNu9Review),
+    );
+    expect(body.style?.fontSize, AppTypography.bodySmall.fontSize);
+    expect(action.text.style?.fontSize, AppTypography.labelMedium.fontSize);
+    final open = find.byKey(const ValueKey('home_nu9_open'));
+    await Scrollable.ensureVisible(tester.element(open), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.sendConsolidateNu9Intro), findsOneWidget);
+    final later = find.text(testL10n.commonCancel);
+    await tester.ensureVisible(later);
+    await tester.tap(later);
+    await tester.pumpAndSettle();
+    expect(later, findsNothing);
+    expect(find.text(testL10n.homeNu9Title), findsOneWidget);
+    expect(
+      await Nu9PreparationDismissal('main', 'account-1').isDismissed(),
+      isFalse,
+    );
+    expect(preview.requests, everyElement('account-1'));
+  });
+
+  testWidgets('NU9 silently hides the only setup card', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final dismissal = Nu9PreparationDismissal('main', 'account-1');
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        hardwareSignerKind: HardwareSignerKind.ledger,
+        overrides: [
+          nu9PreparationReminderProvider.overrideWith(
+            (ref) async => await dismissal.isDismissed()
+                ? null
+                : (accountUuid: 'account-1', dismissal: dismissal),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.homeNu9HardwareBody), findsOneWidget);
+    expect(find.text(testL10n.homeNu9Review), findsOneWidget);
+    final close = find.byKey(const ValueKey('home_nu9_dismiss'));
+    await tester.ensureVisible(close);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(await dismissal.isDismissed(), isTrue);
+    expect(find.text(testL10n.homeNu9Title), findsNothing);
+    expect(find.byType(AppToast), findsNothing);
+  });
+
+  testWidgets('NU9 defers to a migration action', (tester) async {
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        ironwoodHomeMigrationCtaState:
+            const IronwoodHomeMigrationCtaState.start(
+              network: 'main',
+              accountUuid: 'account-1',
+            ),
+        overrides: [
+          nu9PreparationReminderProvider.overrideWith(
+            (ref) async => (
+              accountUuid: 'account-1',
+              dismissal: Nu9PreparationDismissal('main', 'account-1'),
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.homeNu9Title), findsNothing);
   });
 
   testWidgets(
@@ -519,6 +779,31 @@ void main() {
     );
   });
 
+  testWidgets('a wallet with funds only in Sapling is not a new one', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        syncState: SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          saplingBalance: BigInt.from(300000000),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('home_desktop_send_button')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('home_desktop_receive_first_button')),
+      findsNothing,
+    );
+  });
+
   testWidgets('Send on a vault-only wallet opens the vault Send', (
     tester,
   ) async {
@@ -546,22 +831,20 @@ void main() {
     expect(extra, isNull);
   });
 
-  testWidgets('Send after migration with Sapling and vault funds opens the '
-      'ordinary Send', (tester) async {
+  testWidgets('Send with only Sapling and vault funds opens the vault Send', (
+    tester,
+  ) async {
     final extra = await _sendExtraFromHome(
       tester,
       SyncState(
         accountUuid: 'account-1',
         hasAccountScopedData: true,
         saplingBalance: BigInt.from(100000000),
-        spendableBalance: BigInt.from(100000000),
-        totalBalance: BigInt.from(100000000),
         quantumSafeSnapshot: _vaultOnlySyncState.quantumSafeSnapshot,
       ),
-      balancePresentation: IronwoodHomeBalancePresentationMode.ironwoodOnly,
     );
 
-    expect(extra, isNull);
+    expect((extra! as SendPrefillArgs).fromVault, isTrue);
   });
 
   testWidgets('home desktop send action opens send screen', (tester) async {
@@ -697,6 +980,67 @@ void main() {
 
     expect(find.byType(ReceiveScreen), findsOneWidget);
   });
+
+  for (final leavesOrchard in [false, true]) {
+    testWidgets('home desktop opens a move out of Sapling under the card'
+        '${leavesOrchard ? ', with the one out of Orchard inside' : ''}', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _appHarness(
+          '/home',
+          ironwoodHomeMigrationCtaState: leavesOrchard
+              ? const IronwoodHomeMigrationCtaState.start(
+                  network: 'main',
+                  accountUuid: 'account-1',
+                )
+              : const IronwoodHomeMigrationCtaState.hidden(),
+          syncState: SyncState(
+            accountUuid: 'account-1',
+            hasAccountScopedData: true,
+            orchardBalance: BigInt.from(14_312_000_000),
+            spendableBalance: BigInt.from(14_312_000_000),
+            totalBalance: BigInt.from(14_312_000_000),
+          ),
+          overrides: [
+            poolMigrationOfferProvider(
+              poolMigrationTestCrossing,
+            ).overrideWithValue(
+              PoolMigrationOffer.of(poolMigrationTestPlan([300004000])),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final orchard = find.byKey(
+        const ValueKey('home_desktop_ironwood_migration_cta_button'),
+      );
+      final sapling = find.byKey(
+        const ValueKey('pool_migration_banner_sapling_to_ironwood'),
+      );
+      expect(orchard, leavesOrchard ? findsOneWidget : findsNothing);
+      expect(find.text('Migrate 3.00004 ZEC from Sapling'), findsOneWidget);
+      expect(tester.getSize(sapling), const Size(396, 52));
+      if (leavesOrchard) {
+        expect(tester.getSize(orchard), const Size(364, 52));
+        expect(
+          tester.getTopLeft(orchard).dy,
+          lessThan(tester.getTopLeft(sapling).dy),
+        );
+        expect(find.text('Migrate 143.12 ZEC from Orchard'), findsOneWidget);
+      }
+      for (final action in ['send', 'receive', 'pay']) {
+        expect(
+          find.byKey(ValueKey('home_desktop_${action}_button')),
+          findsOneWidget,
+        );
+      }
+
+      await tester.tap(sapling);
+      await _pumpUntilPresent(tester, find.byType(PoolMigrationIntroScreen));
+    });
+  }
 
   testWidgets(
     'home desktop enables wallet actions but keeps shielding disabled while migration is required',
@@ -1365,7 +1709,11 @@ void main() {
 
   group('the private check notice speaks only for the rows Home shows', () {
     // Seven receives, newest last; Home shows the newest five.
-    Future<void> pumpWith(WidgetTester tester, Set<int> waiting) async {
+    Future<void> pumpWith(
+      WidgetTester tester,
+      Set<int> waiting, {
+      rust_sync.TransparentStopReason? stop,
+    }) async {
       await tester.pumpWidget(
         _appHarness(
           '/home',
@@ -1374,6 +1722,10 @@ void main() {
           syncState: SyncState(
             accountUuid: 'account-1',
             hasAccountScopedData: true,
+            transparentAuthority: stop == null
+                ? rust_sync.TransparentBalanceAuthority.current
+                : rust_sync.TransparentBalanceAuthority.stopped,
+            transparentStop: stop,
             recentTransactions: [
               for (var i = 0; i < 7; i++)
                 _receivedZecTx(
@@ -1388,6 +1740,27 @@ void main() {
       );
       await _pumpUntilPresent(tester, find.text('Received'));
     }
+
+    testWidgets(
+      'an incompatible server replaces checking with recovery guidance',
+      (tester) async {
+        await pumpWith(tester, {
+          5,
+          6,
+        }, stop: rust_sync.TransparentStopReason.incompatibleServer);
+        expect(find.text(testL10n.activityPrivateCheckNotice), findsNothing);
+        expect(find.text(testL10n.activityRowCheckingPrivately), findsNothing);
+        expect(
+          find.text(testL10n.homeTransparentStopIncompatibleServer),
+          findsOneWidget,
+        );
+        expect(find.text('Transparent: Recovery stopped'), findsOneWidget);
+        final hint = tester.widget<AppTooltip>(
+          find.byKey(const ValueKey('home_transparent_balance_hint')),
+        );
+        expect(hint.message, testL10n.homeTransparentStopIncompatibleServer);
+      },
+    );
 
     testWidgets('waiting rows below the cut show no notice', (tester) async {
       await pumpWith(tester, {0, 1});
@@ -1595,6 +1968,39 @@ void main() {
     expect(find.text('Shield'), findsOneWidget);
   });
 
+  testWidgets('private payment warnings survive hiding both amounts', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        privacyModeEnabled: true,
+        syncState: SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          percentage: 1,
+          transparentAuthority: rust_sync.TransparentBalanceAuthority.lastKnown,
+          transparentLastKnownBalance: BigInt.from(242000000),
+          transparentPrivate: true,
+          transparentCheck: rust_sync.PaymentCheck.failed,
+          swapCheck: rust_sync.PaymentCheck.failed,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Partially synced'), findsOneWidget);
+    expect(
+      find.text('A swap payment or refund may be missing.'),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('home_transparent_balance_hint')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('2.42'), findsNothing);
+    expect(find.bySemanticsLabel(RegExp('2[.]42')), findsNothing);
+  });
+
   testWidgets('home desktop shows a stopped recovery with its reason', (
     tester,
   ) async {
@@ -1628,6 +2034,59 @@ void main() {
       find.byKey(const ValueKey('home_transparent_balance_hint')),
     );
     expect(hint.message, contains('Turn it off again'));
+  });
+
+  testWidgets('Vizor Vault shielding opens the QR signing page', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        hardwareSignerKind: HardwareSignerKind.vault,
+        syncState: SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          transparentBalance: BigInt.from(242_000_000),
+          canShieldTransparentBalance: true,
+          totalBalance: BigInt.from(242_000_000),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('home_shield_balance_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(VaultSigningPage), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('a kept Vault shield keeps Shield available', (tester) async {
+    // The kept shield holds every UTXO, so no new shield can be planned.
+    final locked = SyncState(
+      accountUuid: 'account-1',
+      hasAccountScopedData: true,
+      transparentBalance: BigInt.from(242_000_000),
+      canShieldTransparentBalance: false,
+      totalBalance: BigInt.from(242_000_000),
+    );
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        hardwareSignerKind: HardwareSignerKind.vault,
+        syncState: locked,
+        keptVaultShield: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('home_shield_balance_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(VaultSigningPage), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
   });
 
   testWidgets('Ledger hardware account opens direct shielding approval', (
@@ -2289,9 +2748,12 @@ Widget _appHarness(
   _FakeNetworkPrivacyNotifier? networkPrivacy,
   HardwareSignerKind? hardwareSignerKind,
   bool privateQueriesEnabled = false,
+  bool keptVaultShield = false,
 }) {
   return ProviderScope(
     overrides: [
+      if (keptVaultShield)
+        vaultShieldRetryProvider.overrideWith(_KeptVaultShield.new),
       ...overrides,
       if (quantumSafe) postQuantumActiveProvider.overrideWithValue(true),
       if (etaLabels != null)
@@ -2417,7 +2879,7 @@ class _EmptyLedgerSignedOperationService
   Future<List<LedgerSignedOperationMetadata>> list() async => const [];
 
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -2438,11 +2900,7 @@ class _EmptyLedgerSignedOperationService
 }
 
 /// Taps Home's Send for a quantum-safe account and returns the `/send` extra.
-Future<Object?> _sendExtraFromHome(
-  WidgetTester tester,
-  SyncState sync, {
-  IronwoodHomeBalancePresentationMode? balancePresentation,
-}) async {
+Future<Object?> _sendExtraFromHome(WidgetTester tester, SyncState sync) async {
   Object? extra;
   final router = GoRouter(
     initialLocation: '/home',
@@ -2459,13 +2917,7 @@ Future<Object?> _sendExtraFromHome(
   );
   addTearDown(router.dispose);
   await tester.pumpWidget(
-    _appHarness(
-      '/home',
-      router: router,
-      syncState: sync,
-      quantumSafe: true,
-      ironwoodHomeBalancePresentationMode: balancePresentation,
-    ),
+    _appHarness('/home', router: router, syncState: sync, quantumSafe: true),
   );
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('home_desktop_send_button')));
@@ -2497,6 +2949,9 @@ AppBootstrapState _bootstrap(
           name: 'Account 1',
           order: 0,
           isHardware: hardwareSignerKind != null,
+          zip32AccountIndex: hardwareSignerKind == HardwareSignerKind.vault
+              ? 0
+              : null,
           hardwareSignerKind: hardwareSignerKind,
         ),
       ],
@@ -2667,4 +3122,12 @@ String _desktopHeroText(WidgetTester tester) {
     find.byKey(const ValueKey('home_desktop_balance_amount_text')),
   );
   return text.data ?? text.textSpan!.toPlainText();
+}
+
+class _KeptVaultShield extends VaultShieldRetry {
+  @override
+  Set<String> build() {
+    super.build();
+    return const {'account-1'};
+  }
 }

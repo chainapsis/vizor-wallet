@@ -7,6 +7,7 @@ import '../../../core/l10n/untranslated_text_log.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../models/swap_amount_input_mapper.dart';
 import '../models/swap_deposit_broadcast_result.dart';
+import '../models/swap_hardware_broadcast_result.dart';
 import '../models/swap_intent_presentation_mapper.dart';
 import '../models/swap_models.dart';
 import '../../../providers/account_provider.dart';
@@ -17,6 +18,8 @@ import '../../../providers/sync_provider.dart';
 import '../../../rust/api/one_time_ivk.dart'
     show ReceiveError, ReceiveErrorKind;
 import '../../../rust/api/sync.dart' show BroadcastNotice;
+import '../../../rust/api/vault_send.dart' show VaultDepositAttemptState;
+import '../../send/services/note_consolidation_service.dart';
 import 'swap_activity_tracker.dart';
 import 'swap_address_wait_provider.dart';
 import 'swap_deposit_sender.dart';
@@ -25,8 +28,12 @@ import 'swap_max_amount_estimator.dart';
 import 'pay_selected_asset_store.dart';
 import 'swap_composer_preferences_store.dart';
 import 'swap_provider_config.dart';
+import 'swap_ledger_completion_service.dart'
+    show LedgerDepositBroadcastDisposition, classifyDepositBroadcast;
+import 'swap_vault_deposit_service.dart';
 import 'swap_zec_staging_address_service.dart';
 import '../../../providers/network_upgrade_window_provider.dart';
+import '../../../providers/signer_capabilities.dart';
 
 export 'swap_provider_config.dart';
 
@@ -72,6 +79,25 @@ SwapQuoteMode _inputQuoteModeForDirection(SwapDirection direction) =>
 
 class SwapNotifier extends Notifier<SwapState> {
   var _quoteGeneration = 0;
+  final _vaultDepositIntentLocks = <String, Future<void>>{};
+
+  Future<T> _withVaultDepositIntentLock<T>(
+    String intentId,
+    Future<T> Function() action,
+  ) async {
+    final previous = _vaultDepositIntentLocks[intentId];
+    final done = Completer<void>();
+    _vaultDepositIntentLocks[intentId] = done.future;
+    if (previous != null) await previous;
+    try {
+      return await action();
+    } finally {
+      done.complete();
+      if (identical(_vaultDepositIntentLocks[intentId], done.future)) {
+        _vaultDepositIntentLocks.remove(intentId);
+      }
+    }
+  }
 
   /// Swap addresses prepared for review, per account and direction, so amount
   /// edits, cancels, direction switches and quote errors reuse one reservation
@@ -179,6 +205,9 @@ class SwapNotifier extends Notifier<SwapState> {
     ref.onDispose(pollTimer.cancel);
     final priceRefreshInterval = ref.watch(swapPriceRefreshIntervalProvider);
     final priceRefreshTimer = Timer.periodic(priceRefreshInterval, (_) {
+      // A newer load drops the reply of the one before it, so on a slow
+      // network let the load in progress finish.
+      if (state.pricingLoading) return;
       unawaited(_loadSupportedExternalAssets(forceRefreshPrices: true));
     });
     ref.onDispose(priceRefreshTimer.cancel);
@@ -228,9 +257,13 @@ class SwapNotifier extends Notifier<SwapState> {
   void toggleDirection() {
     final currentQuote = state.quote;
     final nextDirection = state.direction.toggled;
-    final nextAmountText = currentQuote == null
-        ? state.quoteAmountText
-        : currentQuote.receiveAsset.formatAmount(currentQuote.receiveAmount);
+    // Without a price the receive side is unknown, and the amount to pay is in
+    // the other asset, so it can't be carried over.
+    final nextAmountText = currentQuote != null
+        ? currentQuote.receiveAsset.formatAmount(currentQuote.receiveAmount)
+        : state.quoteAmount != null && state.quoteMode.usesInputAmount
+        ? ''
+        : state.quoteAmountText;
 
     _clearReviewState();
     state = swapStateWithDerivedFiatTexts(
@@ -667,17 +700,30 @@ class SwapNotifier extends Notifier<SwapState> {
         state = state.copyWith(maxAmountLoading: false);
         return;
       }
+      final txLimit = parseTxLimitExceededError(e);
       final msg = e.toString().toLowerCase();
       state = state.copyWith(
         maxAmountLoading: false,
-        maxAmountError: SwapNotice(
-          msg.contains('insufficient')
-              ? SwapNoticeKind.insufficientShieldedBalanceForFee
-              : SwapNoticeKind.maxAmountUnavailable,
-        ),
+        maxAmountError: txLimit != null
+            ? SwapNotice(
+                txLimit.consolidatable
+                    ? SwapNoticeKind.txLimitConsolidatable
+                    : SwapNoticeKind.txLimitTooLarge,
+              )
+            : SwapNotice(
+                msg.contains('insufficient')
+                    ? SwapNoticeKind.insufficientShieldedBalanceForFee
+                    : SwapNoticeKind.maxAmountUnavailable,
+              ),
       );
       log('SwapMaxAmount: estimate failed error=$e');
     }
+  }
+
+  /// Loads the token list and prices again, for the Retry button.
+  void retryPricing() {
+    if (state.pricingLoading) return;
+    unawaited(_loadSupportedExternalAssets(forceRefreshPrices: true));
   }
 
   Future<void> _loadSupportedExternalAssets({
@@ -708,6 +754,13 @@ class SwapNotifier extends Notifier<SwapState> {
           : catalog;
       if (generation != _pricingLoadGeneration) return;
       _hasResolvedSupportedAssets = true;
+      state = state.copyWith(
+        // An empty catalog is "not supported", which a retry can't fix.
+        pricingLoadFailed:
+            catalog.isNotEmpty &&
+            pricing != null &&
+            pricing.externalPerZec.isEmpty,
+      );
       _deprecatedAssetIdentityKeys = {
         for (final asset in catalog)
           if (asset.isDeprecated) asset.identityKey,
@@ -796,6 +849,7 @@ class SwapNotifier extends Notifier<SwapState> {
       );
     } catch (error) {
       if (generation != _pricingLoadGeneration) return;
+      state = state.copyWith(pricingLoadFailed: true);
       final torEnabled = ref.read(networkPrivacyProvider).torEnabled;
       final category = swapFailureCategory(
         SwapFailureOperation.tokenList,
@@ -836,14 +890,20 @@ class SwapNotifier extends Notifier<SwapState> {
   /// shared: when the account uses ordinary addresses, each quote prepares its
   /// own at once, as before private swaps. So does a quote that joined a
   /// preparation that turned out ordinary, or failed before reserving anything.
-  /// A software account's quote waits while NEAR swap privacy is unknown (see
+  /// An eligible account's quote waits while NEAR swap privacy is unknown (see
   /// [NearSwapPrivacyNotifier]).
   Future<SwapZecStagingAddress> _prepareReviewAddress(
     String accountUuid,
     SwapDirection direction,
   ) async {
     if (ref.read(nearSwapPrivacyProvider) == null &&
-        !ref.read(accountProvider.notifier).isHardwareAccount(accountUuid)) {
+        ref.read(
+              signerRefusalProvider((
+                accountUuid,
+                SignerCapability.privateSwap,
+              )),
+            ) ==
+            null) {
       throw const NearSwapPrivacyUnknownException();
     }
     final service = ref.read(swapZecStagingAddressServiceProvider);
@@ -919,6 +979,13 @@ class SwapNotifier extends Notifier<SwapState> {
     }
 
     final direction = state.direction;
+    if (direction.sendsZec) {
+      final refusal = _depositSignerRefusal(accountUuid);
+      if (refusal != null) {
+        state = state.copyWith(quoteError: refusal);
+        return;
+      }
+    }
     final externalAsset = state.externalAsset;
     final userExternalAddress = state.destinationText;
     final quoteMode = state.quoteMode;
@@ -1184,8 +1251,8 @@ class SwapNotifier extends Notifier<SwapState> {
     log(
       'Swap: start begin pair=${quote.pairText} '
       'direction=${quote.direction.name} '
-      'quote=${_shortSwapValue(quote.providerQuoteId)} '
-      'deposit=${_shortSwapValue(quote.depositInstruction.address)}',
+      'quote=${shortSwapLogValue(quote.providerQuoteId)} '
+      'deposit=${shortSwapLogValue(quote.depositInstruction.address)}',
     );
     // Only private swaps hold wallet state for their account, so only they
     // stay with it across an account switch during the start.
@@ -1216,10 +1283,22 @@ class SwapNotifier extends Notifier<SwapState> {
     final hardwareSignerKind = ref
         .read(accountProvider.notifier)
         .hardwareSignerKindForAccount(accountUuid);
-    final hardwareSignerLabel = hardwareSignerKind == HardwareSignerKind.ledger
-        ? 'Ledger' // l10n-ignore: device name
-        : 'Keystone'; // l10n-ignore: device name
+    final hardwareSignerLabel = switch (hardwareSignerKind) {
+      HardwareSignerKind.ledger => 'Ledger', // l10n-ignore: device name
+      HardwareSignerKind.vault => 'Vizor Vault', // l10n-ignore: device name
+      _ => 'Keystone', // l10n-ignore: device name
+    };
+    // A Vault QR round can outlast the app, so its intent is saved before
+    // signing, as Ledger's is.
+    final persistsBeforeSigning =
+        hardwareSignerKind == HardwareSignerKind.ledger ||
+        hardwareSignerKind == HardwareSignerKind.vault;
     if (quote.direction.sendsZec) {
+      final refusal = _depositSignerRefusal(accountUuid);
+      if (refusal != null) {
+        state = state.copyWith(startSubmitting: false, statusError: refusal);
+        return null;
+      }
       // The provider would open a swap for a deposit Rust then refuses.
       if (ref.read(networkUpgradeWindowProvider).holdsTransactions) {
         log('Swap: start held for the network upgrade');
@@ -1238,7 +1317,7 @@ class SwapNotifier extends Notifier<SwapState> {
         if (privateQuote && screenMoved()) return null;
         log(
           'Swap: live ZEC deposit preflight failed '
-          'quote=${_shortSwapValue(quote.providerQuoteId)} error=$e',
+          'quote=${shortSwapLogValue(quote.providerQuoteId)} error=$e',
         );
         state = state.copyWith(
           startSubmitting: false,
@@ -1286,9 +1365,11 @@ class SwapNotifier extends Notifier<SwapState> {
     );
     state = state.copyWith(slippageBps: defaultSwapSlippageBps);
     if (activeAccountIsHardware && quote.direction.sendsZec) {
-      final nextAction = hardwareSignerKind == HardwareSignerKind.ledger
-          ? SwapNextAction.signLedgerDeposit
-          : SwapNextAction.signKeystoneDeposit;
+      final nextAction = switch (hardwareSignerKind) {
+        HardwareSignerKind.ledger => SwapNextAction.signLedgerDeposit,
+        HardwareSignerKind.vault => SwapNextAction.signVaultDeposit,
+        _ => SwapNextAction.signKeystoneDeposit,
+      };
       intent = intent.copyWith(nextAction: nextAction.name);
     }
     // Only an incoming private quote holds a wallet reservation to start.
@@ -1298,11 +1379,10 @@ class SwapNotifier extends Notifier<SwapState> {
     }
     _quoteGeneration++;
     if (activeAccountIsHardware && quote.direction.sendsZec) {
-      if (hardwareSignerKind == HardwareSignerKind.ledger) {
+      if (persistsBeforeSigning) {
         // The provider intent already exists at this point. Persist it before
-        // opening the direct-USB signing surface so an app exit, device
-        // disconnect, or expired Ledger request cannot orphan the swap/pay
-        // intent. The deposit PCZT itself is safe to recreate while the
+        // opening the signing surface so an app exit, device disconnect, or
+        // expired request cannot orphan the swap/pay intent. The deposit PCZT itself is safe to recreate while the
         // provider intent remains within its deadline.
         state = state.copyWith(
           reviewVisible: false,
@@ -1333,14 +1413,14 @@ class SwapNotifier extends Notifier<SwapState> {
             ? _saveStartedIntentForAccount(accountUuid, intent)
             : _persistCurrentIntents());
         log(
-          'Swap: persisted Ledger signing checkpoint '
-          'intent=${_shortSwapValue(intent.id)}',
+          'Swap: persisted $hardwareSignerLabel signing checkpoint '
+          'intent=${shortSwapLogValue(intent.id)}',
         );
         return SwapStartedHardwareSigning(intent.id);
       }
       log(
         'Swap: start pending $hardwareSignerLabel signing '
-        'intent=${_shortSwapValue(intent.id)} '
+        'intent=${shortSwapLogValue(intent.id)} '
         'status=${intent.status.name}',
       );
       state = state.copyWith(
@@ -1365,13 +1445,13 @@ class SwapNotifier extends Notifier<SwapState> {
       );
       log(
         'Swap: hardware ZEC deposit waiting for $hardwareSignerLabel signing '
-        'intent=${_shortSwapValue(intent.id)}',
+        'intent=${shortSwapLogValue(intent.id)}',
       );
       return SwapStartedHardwareSigning(intent.id);
     }
 
     log(
-      'Swap: start saved intent=${_shortSwapValue(intent.id)} '
+      'Swap: start saved intent=${shortSwapLogValue(intent.id)} '
       'status=${intent.status.name}',
     );
     state = state.copyWith(
@@ -1539,6 +1619,81 @@ class SwapNotifier extends Notifier<SwapState> {
     if (pending == null || pending.id != intentId) return;
     state = state.copyWith(clearPendingHardwareSigningIntent: true);
   }
+
+  /// Whether the Vault deposit of swap [intentId] may be signed, as Rust
+  /// decides it from the wallet database and the chain. A broadcast result
+  /// Rust still holds is recorded on the intent and acknowledged first; the
+  /// deposit is then sent, not signable. Throws if Rust cannot answer, so
+  /// callers offer no signature.
+  Future<bool> vaultDepositMaySign({
+    required String intentId,
+    required String accountUuid,
+  }) => _withVaultDepositIntentLock(intentId, () async {
+    final service = ref.read(swapVaultDepositServiceProvider);
+    final attempt = await service.attempt(intentId);
+    switch (attempt.state) {
+      case VaultDepositAttemptState.closed:
+        return true;
+      case VaultDepositAttemptState.pending:
+        log(
+          'Swap: Vault deposit pending intent=${shortSwapLogValue(intentId)} '
+          'tx=${shortSwapLogValue(attempt.txid ?? '')}',
+        );
+        return false;
+      case VaultDepositAttemptState.result:
+        final txid = attempt.txid?.trim() ?? '';
+        final status = attempt.status?.trim() ?? '';
+        switch (classifyDepositBroadcast(status: status, txid: txid)) {
+          case LedgerDepositBroadcastDisposition.invalid:
+            return false;
+          case LedgerDepositBroadcastDisposition.expired:
+            // Refused before submission: nothing to record.
+            await service.acknowledge(intentId, txid);
+            return true;
+          case LedgerDepositBroadcastDisposition.accepted:
+            break;
+        }
+        await submitDepositTransactionForIntent(
+          intentId: intentId,
+          accountUuid: accountUuid,
+          txHash: txid,
+          broadcastStatus: status,
+          broadcastMessage: attempt.message,
+          broadcastNotices: attempt.notices,
+        );
+        await service.acknowledge(intentId, txid);
+        return false;
+    }
+  });
+
+  /// Records a result returned by the Vault send only while Rust still holds
+  /// the same transaction for this intent. A second result handler cannot
+  /// acknowledge A, open B, and then let A overwrite B's intent.
+  Future<void> recordVaultDepositResultForIntent({
+    required String intentId,
+    required String accountUuid,
+    required SwapHardwareBroadcastResult result,
+  }) => _withVaultDepositIntentLock(intentId, () async {
+    final service = ref.read(swapVaultDepositServiceProvider);
+    final attempt = await service.attempt(intentId);
+    if (attempt.state == VaultDepositAttemptState.closed ||
+        attempt.txid != result.txHash) {
+      throw StateError('The Vault deposit attempt was replaced');
+    }
+    await submitDepositTransactionForIntent(
+      intentId: intentId,
+      accountUuid: accountUuid,
+      txHash: result.txHash,
+      broadcastStatus: result.status,
+      broadcastMessage: result.message,
+      broadcastNotices: result.notices,
+    );
+    try {
+      await service.acknowledge(intentId, result.txHash);
+    } catch (error) {
+      log('SwapVaultDeposit: acknowledgment failed: $error');
+    }
+  });
 
   void cancelReviewQuote() {
     _clearReviewState();
@@ -1761,7 +1916,7 @@ class SwapNotifier extends Notifier<SwapState> {
         // A failed submit is a missed speed-up; the checkpoint stays as saved.
         log(
           'Swap: hardware deposit submit failed for stored intent '
-          'intent=${_shortSwapValue(intent.id)} error=$e',
+          'intent=${shortSwapLogValue(intent.id)} error=$e',
         );
       }
       return;
@@ -1769,9 +1924,9 @@ class SwapNotifier extends Notifier<SwapState> {
 
     log(
       'Swap: hardware deposit checkpoint begin '
-      'intent=${_shortSwapValue(intent.id)} '
-      'deposit=${_shortSwapValue(_providerDepositAddress(intent))} '
-      'tx=${_shortSwapValue(normalizedTxHash)} '
+      'intent=${shortSwapLogValue(intent.id)} '
+      'deposit=${shortSwapLogValue(_providerDepositAddress(intent))} '
+      'tx=${shortSwapLogValue(normalizedTxHash)} '
       'submitProviderStatus=$submitProviderStatus',
     );
     state = state.copyWith(
@@ -1814,15 +1969,15 @@ class SwapNotifier extends Notifier<SwapState> {
         clearStatusError: true,
       );
       log(
-        'Swap: hardware deposit submitted intent=${_shortSwapValue(updated.id)} '
+        'Swap: hardware deposit submitted intent=${shortSwapLogValue(updated.id)} '
         'status=${updated.status.name}',
       );
       await _persistCurrentIntents();
     } catch (e) {
       log(
         'Swap: hardware deposit submit failed after broadcast '
-        'intent=${_shortSwapValue(intent.id)} '
-        'tx=${_shortSwapValue(normalizedTxHash)} error=$e',
+        'intent=${shortSwapLogValue(intent.id)} '
+        'tx=${shortSwapLogValue(normalizedTxHash)} error=$e',
       );
       // The wallet broadcast this deposit, so it ends like a successful submit.
       state = state.copyWith(depositSubmitting: false, clearStatusError: true);
@@ -1857,9 +2012,9 @@ class SwapNotifier extends Notifier<SwapState> {
 
     log(
       'Swap: deposit tx checkpoint begin '
-      'intent=${_shortSwapValue(selected.id)} '
-      'deposit=${_shortSwapValue(_providerDepositAddress(selected))} '
-      'tx=${_shortSwapValue(txHash)} '
+      'intent=${shortSwapLogValue(selected.id)} '
+      'deposit=${shortSwapLogValue(_providerDepositAddress(selected))} '
+      'tx=${shortSwapLogValue(txHash)} '
       'submitProviderStatus=$submitProviderStatus',
     );
     state = state.copyWith(depositSubmitting: true, clearStatusError: true);
@@ -1923,13 +2078,13 @@ class SwapNotifier extends Notifier<SwapState> {
         clearStatusError: true,
       );
       log(
-        'Swap: submit deposit complete intent=${_shortSwapValue(updated.id)} '
+        'Swap: submit deposit complete intent=${shortSwapLogValue(updated.id)} '
         'status=${updated.status.name}',
       );
       await _persistCurrentIntents();
     } catch (e) {
       log(
-        'Swap: submit deposit failed intent=${_shortSwapValue(selected.id)} '
+        'Swap: submit deposit failed intent=${shortSwapLogValue(selected.id)} '
         'error=$e',
       );
       final message = reportSubmitFailure
@@ -2004,7 +2159,7 @@ class SwapNotifier extends Notifier<SwapState> {
       if (!reportSubmitFailure) {
         log(
           'Swap: submit deposit failed for stored intent '
-          'intent=${_shortSwapValue(intentId)} error=$e',
+          'intent=${shortSwapLogValue(intentId)} error=$e',
         );
         return;
       }
@@ -2053,9 +2208,9 @@ class SwapNotifier extends Notifier<SwapState> {
     required String intentId,
   }) async {
     log(
-      'Swap: live ZEC deposit begin intent=${_shortSwapValue(intentId)} '
-      'quote=${_shortSwapValue(quote.providerQuoteId)} '
-      'deposit=${_shortSwapValue(quote.depositInstruction.address)}',
+      'Swap: live ZEC deposit begin intent=${shortSwapLogValue(intentId)} '
+      'quote=${shortSwapLogValue(quote.providerQuoteId)} '
+      'deposit=${shortSwapLogValue(quote.depositInstruction.address)}',
     );
     state = state.copyWith(depositSubmitting: true, clearStatusError: true);
     late final SwapDepositBroadcastResult broadcast;
@@ -2065,7 +2220,7 @@ class SwapNotifier extends Notifier<SwapState> {
           .sendZecDeposit(accountUuid: accountUuid, quote: quote);
     } catch (e) {
       log(
-        'Swap: live ZEC deposit failed intent=${_shortSwapValue(intentId)} '
+        'Swap: live ZEC deposit failed intent=${shortSwapLogValue(intentId)} '
         'error=$e',
       );
       final message = _providerFailureMessage(
@@ -2080,8 +2235,8 @@ class SwapNotifier extends Notifier<SwapState> {
     }
 
     log(
-      'Swap: live ZEC deposit broadcast tx=${_shortSwapValue(broadcast.txHash)} '
-      'status=${broadcast.status} intent=${_shortSwapValue(intentId)}',
+      'Swap: live ZEC deposit broadcast tx=${shortSwapLogValue(broadcast.txHash)} '
+      'status=${broadcast.status} intent=${shortSwapLogValue(intentId)}',
     );
     if (!_isAccountActive(accountUuid)) {
       await _submitDepositTransactionForStoredIntent(
@@ -2162,14 +2317,14 @@ class SwapNotifier extends Notifier<SwapState> {
         clearStatusError: true,
       );
       log(
-        'Swap: live ZEC deposit submitted intent=${_shortSwapValue(intentId)} '
+        'Swap: live ZEC deposit submitted intent=${shortSwapLogValue(intentId)} '
         'status=${updated.status.name}',
       );
       await _persistCurrentIntents();
     } catch (e) {
       log(
         'Swap: live ZEC deposit submit failed after broadcast '
-        'intent=${_shortSwapValue(intentId)} tx=${_shortSwapValue(broadcast.txHash)} '
+        'intent=${shortSwapLogValue(intentId)} tx=${shortSwapLogValue(broadcast.txHash)} '
         'error=$e',
       );
       // The deposit is on chain and the provider finds it without the hint,
@@ -2418,7 +2573,7 @@ class SwapNotifier extends Notifier<SwapState> {
       final previous = before.swapIntentById(updated.id);
       if (previous == null || previous.status == updated.status) continue;
       log(
-        'Swap: status transition intent=${_shortSwapValue(updated.id)} '
+        'Swap: status transition intent=${shortSwapLogValue(updated.id)} '
         '${previous.status.name}->${updated.status.name}',
       );
     }
@@ -2558,7 +2713,7 @@ class SwapNotifier extends Notifier<SwapState> {
     if (screenMoved()) {
       log(
         'Swap: start saved after an account switch '
-        'intent=${_shortSwapValue(intent.id)}',
+        'intent=${shortSwapLogValue(intent.id)}',
       );
       return false;
     }
@@ -2598,7 +2753,7 @@ class SwapNotifier extends Notifier<SwapState> {
     } catch (e) {
       log(
         'Swap: unstarted swap not removed '
-        'intent=${_shortSwapValue(intentId)} error=$e',
+        'intent=${shortSwapLogValue(intentId)} error=$e',
       );
     }
     dropFromScreen();
@@ -2609,7 +2764,7 @@ class SwapNotifier extends Notifier<SwapState> {
   /// a new quote says so (see [_receiveErrorMessage]).
   void _showStartFailure(String accountUuid, SwapQuote quote, Object error) {
     log(
-      'Swap: start failed quote=${_shortSwapValue(quote.providerQuoteId)} '
+      'Swap: start failed quote=${shortSwapLogValue(quote.providerQuoteId)} '
       'error=$error',
     );
     final receiveError = _receiveError(error);
@@ -2894,6 +3049,19 @@ class SwapNotifier extends Notifier<SwapState> {
     return snapshot;
   }
 
+  /// Why this account cannot sign a ZEC deposit, or null when it can.
+  SwapMessage? _depositSignerRefusal(String accountUuid) {
+    final refusal = ref.read(
+      signerRefusalProvider((accountUuid, SignerCapability.swapDeposit)),
+    );
+    if (refusal == null) return null;
+    return SwapNotice(
+      refusal.comingToVault
+          ? SwapNoticeKind.comingToVault
+          : SwapNoticeKind.signerUnavailable,
+    );
+  }
+
   bool _isHardwareIntent(SwapIntent intent) {
     final accountUuid = _accountUuidForIntent(intent);
     if (accountUuid == null || accountUuid.trim().isEmpty) return false;
@@ -2984,7 +3152,8 @@ SwapAsset? _supportedAssetFor(SwapAsset asset, List<SwapAsset> supported) {
   return null;
 }
 
-String _shortSwapValue(String? value) {
+/// [value] shortened for a log line, as swap logs show ids and addresses.
+String shortSwapLogValue(String? value) {
   final trimmed = value?.trim();
   if (trimmed == null || trimmed.isEmpty) return '-';
   if (trimmed.length <= 14) return trimmed;

@@ -419,42 +419,128 @@ pub(super) fn provision_stored(
 /// Returns the request Keystone signs for a reviewed payment, or `None` when `handle` is
 /// not a Bonsai payment. With `signed`, leg A as Keystone signed it, returns instead the
 /// leg B request of a payment to a TEX address, or `None` for any other payment.
-pub(crate) fn sign_request(
+pub(crate) async fn sign_request(
     path: &str,
+    url: &str,
     handle: u64,
     flow: &str,
     signed: Option<&[u8]>,
-) -> Result<Option<Vec<u8>>, String> {
-    let Some(r) = REQUESTS.lock().map_err(error)?.get(&handle).cloned() else {
-        return Ok(None);
+) -> Result<Option<Vec<u8>>, WalletFailure> {
+    let ready = |r: &Request| -> Result<(), String> {
+        if r.path != path || r.flow != flow {
+            return Err("Proposal owner mismatch".into());
+        }
+        if r.state != RequestState::Ready {
+            return Err("Proposal already executing or consumed".into());
+        }
+        Ok(())
     };
-    if r.path != path || r.flow != flow {
-        return Err("Proposal owner mismatch".into());
-    }
+    let wallet_network = {
+        let requests = REQUESTS.lock().map_err(error)?;
+        let Some(r) = requests.get(&handle) else {
+            return Ok(None);
+        };
+        ready(r)?;
+        r.network
+    };
+    let payment = signing_payment_target(url, wallet_network).await?;
+    // Cancellation or another signing session may have consumed the proposal during RPC.
+    let r = REQUESTS
+        .lock()
+        .map_err(error)?
+        .get(&handle)
+        .cloned()
+        .ok_or("Proposal not found")?;
+    ready(&r)?;
     let _scope = crate::wallet::network::enter_pq_network(r.network);
     let db = open_wallet_db_for_read(path, bonsai_network())?;
+    let height = target(&db)?;
+    let parse = || {
+        Pczt::parse(&r.envelope, &bonsai_network(), height)
+            .map_err(|e| format!("Invalid proposal: {e:?}"))
+    };
+    let mut pczt = parse()?;
+    check_reviewed_payment(&pczt, &payment)?;
     if let Some(signed) = signed {
         let Some(leg) = &r.tex else {
             return Ok(None);
         };
-        let height = target(&db)?;
         let b = tex::payment_bytes(path, r.account, leg, &tex::funding(signed, height)?, height)?;
         return super::super::pczt::prepare_tex_pczt_for_keystone(&b, bonsai_network(), None)
-            .map(Some);
+            .map(Some)
+            .map_err(Into::into);
     }
     let (seed, account) = keystone(&db, r.account)?;
-    let height = target(&db)?;
-    let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
-        .map_err(|e| format!("Invalid proposal: {e:?}"))?;
     let internal_change = signing_checks::legacy_change(&db, &r, &pczt)?;
+    // Name the key of each legacy output that pays this account, so the device can show it
+    // as the user's. A payment with no room for that in one QR round goes as reviewed.
+    let viewing = db.get_unified_full_viewing_keys().map_err(error)?;
+    if let Some(p2pkh) = viewing.get(&r.account).and_then(|v| v.p2pkh()) {
+        let mut own: HashMap<_, _> = db
+            .get_transparent_receivers(r.account, true, false)
+            .map_err(error)?
+            .into_iter()
+            .filter_map(|(address, m)| Some((address, (m.scope()?, m.address_index()?))))
+            .collect();
+        if let Some((index, _)) = internal_change {
+            let index = NonHardenedChildIndex::from_index(index).ok_or("Invalid change index")?;
+            let key = p2pkh
+                .derive_address_pubkey(TransparentKeyScope::INTERNAL, index)
+                .map_err(error)?;
+            own.insert(
+                transparent::address::TransparentAddress::from_pubkey(&key),
+                (TransparentKeyScope::INTERNAL, index),
+            );
+        }
+        let paid: Vec<_> = pczt
+            .transparent()
+            .outputs()
+            .iter()
+            .map(|output| {
+                transparent::address::TransparentAddress::from_script_pubkey(output.script_pubkey())
+                    .and_then(|address| own.get(&address).copied())
+            })
+            .collect();
+        let hardened = |i: u32| i | (1 << 31);
+        for (i, (scope, index)) in paid
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, key)| Some((i, key?)))
+        {
+            let scope_index = match scope {
+                TransparentKeyScope::EXTERNAL => 0,
+                TransparentKeyScope::INTERNAL => 1,
+                _ => continue,
+            };
+            let key = p2pkh
+                .derive_address_pubkey(scope, index)
+                .map_err(error)?
+                .serialize();
+            let path = vec![
+                hardened(44),
+                hardened(bonsai_network().coin_type()),
+                hardened(account.into()),
+                scope_index,
+                index.index(),
+            ];
+            let derivation = transparent::pczt::Bip32Derivation::parse(seed.to_bytes(), path)
+                .map_err(|e| format!("Invalid derivation: {e:?}"))?;
+            pczt.update_legacy_output(i, |mut output| {
+                output.set_bip32_derivation(key, derivation);
+                Ok(())
+            })
+            .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+        }
+        if !signs(&pczt, false) {
+            pczt = parse()?;
+        }
+    }
     // Reserved transparent-only proposals already have fixed inputs and outputs.
-    let envelope = if pczt.has_shielded_activity() {
+    if pczt.has_shielded_activity() {
         pczt.finalize_io()
             .map_err(|e| format!("Invalid proposal: {e:?}"))?;
-        pczt.serialize()
-    } else {
-        r.envelope
-    };
+    }
+    let envelope = pczt.serialize();
     let legacy_keys = r
         .legacy
         .iter()
@@ -616,6 +702,40 @@ mod tests {
         );
     }
 
+    #[test]
+    fn keystone_receive_key_presence_includes_staged_keys_for_this_account_only() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        let conn = rusqlite::Connection::open(path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE accounts (id INTEGER PRIMARY KEY, uuid BLOB UNIQUE, key_source TEXT);
+             CREATE TABLE pq_transparent_keys (account_id INTEGER, scope INTEGER, key_index INTEGER);",
+        ).unwrap();
+        let [a, b] = [Uuid::new_v4(), Uuid::new_v4()];
+        conn.execute(
+            "INSERT INTO accounts VALUES (1,?1,?3),(2,?2,?3)",
+            params![a, b, keys::KEY_SOURCE_KEYSTONE],
+        )
+        .unwrap();
+        let has_key = |id: Uuid| {
+            crate::api::wallet::has_hardware_receive_key(path.into(), id.to_string()).unwrap()
+        };
+        conn.execute_batch("INSERT INTO pq_transparent_keys VALUES (1,1,0),(2,0,3)")
+            .unwrap();
+        assert!(!has_key(a));
+        assert!(has_key(b));
+        create_device_keys(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO ext_vizor_bonsai_device_keys VALUES (?1,2,zeroblob(40))",
+            [a],
+        )
+        .unwrap();
+        assert!(has_key(a));
+        conn.execute_batch("DELETE FROM pq_transparent_keys")
+            .unwrap();
+        assert!(!has_key(b));
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn settlement_needs_no_second_keystone_key() {
         use crate::wallet::network::{
@@ -660,6 +780,9 @@ mod tests {
             keys::HardwareSignerKind::Keystone,
         )
         .unwrap();
+        let has_key =
+            || crate::api::wallet::has_hardware_receive_key(path.into(), uuid.clone()).unwrap();
+        assert!(!has_key(), "no keys before the first sync");
         open_wallet_db_for_read(path, network)
             .unwrap()
             .update_chain_tip(20.into())
@@ -713,6 +836,7 @@ mod tests {
         assert!(provision(path, &uuid, &reply([7; 32])).is_err());
         assert!(indices("ext_vizor_bonsai_device_keys").is_empty());
         provision(path, &uuid, &reply(fingerprint)).unwrap();
+        assert!(has_key(), "provisioned, awaiting discovery");
         assert_eq!(indices("pq_transparent_keys"), [0]);
         assert!(indices("ext_vizor_bonsai_device_keys").is_empty());
         assert!(refresh_at(path, &server.url, &uuid, None).await.unwrap());
@@ -725,6 +849,7 @@ mod tests {
         assert!(refresh_at(path, &server.url, &uuid, None).await.unwrap());
         assert_eq!(indices("pq_transparent_keys"), [0]);
         assert!(indices("ext_vizor_bonsai_device_keys").is_empty());
+        assert!(has_key(), "settlement does not remove the key");
         assert_eq!(key_request(path, &server.url, &uuid).await.unwrap(), None);
     }
 }

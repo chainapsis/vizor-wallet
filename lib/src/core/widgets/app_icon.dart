@@ -40,6 +40,7 @@ abstract final class AppIcons {
   static const collapsed = 'collapsed';
   static const cog = 'cog';
   static const coins = 'coins';
+  static const consolidation = 'consolidation';
   static const coinholderVoting = 'coinholder_voting';
   static const copy = 'copy';
   static const cross = 'cross';
@@ -121,6 +122,7 @@ abstract final class AppIcons {
   static const users = 'users';
   static const uturnUp = 'uturn_up';
   static const vizor = 'vizor';
+  static const vizorVault = 'vizor_vault';
   static const vote = 'vote';
   static const wallet = 'wallet';
   static const warning = 'warning';

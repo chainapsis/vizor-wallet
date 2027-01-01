@@ -26,6 +26,7 @@ import '../../../providers/sync_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../migration/providers/ironwood_migration_announcement_provider.dart';
+import '../../send/services/note_consolidation_service.dart';
 import '../../send/services/send_amount_conversion.dart';
 import '../../send/services/send_flow.dart';
 import '../../send/services/send_proving_key_warmup.dart';
@@ -51,7 +52,7 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
   String? _selectedPreset;
   String? _amountError;
   BigInt? _feeShortfallTotal;
-  String? _globalError;
+  SendErrorMessage? _globalError;
   bool _submitting = false;
   int _validationSequence = 0;
   Timer? _validationTimer;
@@ -240,7 +241,12 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
       });
     } catch (error) {
       if (!mounted || sequence != _validationSequence) return;
-      if (error.toString().toLowerCase().contains('insufficient')) {
+      final txLimit = parseTxLimitExceededError(error);
+      if (txLimit != null) {
+        setState(() {
+          _amountError = friendlyTxLimitExceededMessage(context.l10n, txLimit);
+        });
+      } else if (error.toString().toLowerCase().contains('insufficient')) {
         setState(() {
           _amountError =
               context.l10n.sendInsufficientBalanceIncludingFeeShielded;
@@ -298,11 +304,7 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
       if (!mounted) return;
       setState(() {
         _submitting = false;
-        _globalError = friendlyProposeSendError(
-          context.l10n,
-          error,
-          privacyModeEnabled: ref.read(privacyModeProvider),
-        );
+        _globalError = SendErrorMessage.proposal(context.l10n, error);
       });
     } finally {
       if (proposalId != null && !openedReview) {
@@ -373,6 +375,9 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
         : amount == null || amount <= BigInt.zero || price == null
         ? r'$ 0'
         : r'$ ' + sendUsdDisplayTextForZatoshi(amount, price);
+    final globalError = _globalError?.text(
+      privacyModeEnabled: ref.watch(privacyModeProvider),
+    );
     final canContinue =
         !_submitting &&
         waitLabel == null &&
@@ -414,8 +419,8 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
                     waitLabel: waitLabel,
                     waitDetails: wait?.details,
                     errorText: waitLabel == null
-                        ? _amountError ?? _globalError
-                        : _globalError,
+                        ? _amountError ?? globalError
+                        : globalError,
                     onAmountChanged: _handleAmountChanged,
                     onToggleMode: _isUsd || price != null ? _toggleMode : null,
                     onPresetSelected: _selectPreset,
@@ -448,8 +453,8 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
                 waitLabel: waitLabel,
                 waitDetails: wait?.details,
                 errorText: waitLabel == null
-                    ? _amountError ?? _globalError
-                    : _globalError,
+                    ? _amountError ?? globalError
+                    : globalError,
                 isSubmitting: _submitting,
                 onAmountChanged: _handleAmountChanged,
                 onToggleMode: _isUsd || price != null ? _toggleMode : null,

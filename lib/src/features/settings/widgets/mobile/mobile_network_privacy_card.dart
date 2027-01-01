@@ -11,6 +11,7 @@ import '../../../../core/widgets/mobile/mobile_section.dart';
 import '../../settings_focus.dart';
 import '../near_swap_privacy_info.dart';
 import '../settings_sub_option.dart';
+import '../wallet_pir_endpoint_row.dart';
 import 'mobile_tor_control.dart';
 import 'mobile_private_queries_control.dart';
 export 'mobile_tor_control.dart' show MobilePrivacyToggle;
@@ -46,8 +47,21 @@ class MobileNetworkPrivacyCard extends ConsumerWidget {
           const MobileTorControl(),
           const SettingsFocusTarget(
             focus: SettingsFocus.privateQueries,
-            child: MobilePrivateQueriesControl(divided: true),
+            child: MobilePrivateQueriesControl(
+              divided: true,
+              showServerPopup: false,
+            ),
           ),
+          if (ref.watch(enhancePirAvailableProvider) ||
+              ref.watch(privateQueriesControlEnabledProvider)) ...[
+            const SizedBox(height: AppSpacing.sm),
+            WalletPirEndpointRow(
+              enabled:
+                  ref.watch(enhancePirTransitionProvider) !=
+                  EnhancePirTransition.changing,
+              divider: nearSwapPrivacy != null,
+            ),
+          ],
           if (nearSwapPrivacy != null) ...[
             const SizedBox(height: AppSpacing.md),
             // An option of Private queries: its icon sits under the label

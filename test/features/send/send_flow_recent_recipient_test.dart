@@ -28,6 +28,7 @@ import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/ledger.dart'
     show LedgerBonsaiPaymentEvent, LedgerBonsaiPaymentStep;
 import 'package:zcash_wallet/src/rust/api/sync.dart';
+import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import '../../support/test_l10n.dart';
@@ -54,6 +55,8 @@ void main() {
     rustApi.discards = 0;
     rustApi.txids = 'aa' * 32;
     rustApi.totalCount = 1;
+    rustApi.message = null;
+    rustApi.frozenPool = null;
     _catchUpFailure = null;
     FlutterSecureStorage.setMockInitialValues({});
     final root = await Directory.systemTemp.createTemp('send_recents_test');
@@ -69,20 +72,30 @@ void main() {
     bool recoveryRetry = false,
     bool software = false,
     bool fromVault = false,
+    VaultPayment? vaultPayment,
     SendFlowKind flowKind = SendFlowKind.send,
     bool isPaymentRequest = false,
     Future<void> Function(Ref)? onCatchUp,
     _TestEndpoint? endpoint,
+    void Function(WidgetRef)? onRef,
   }) async {
     rustApi.status = status;
-    final nativeLedger = quantumSafe && !software && !keystone;
+    final nativeLedger =
+        quantumSafe && !software && !keystone && vaultPayment == null;
     final store = _MemoryRecentStore();
     late WidgetRef widgetRef;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           appBootstrapProvider.overrideWithValue(
-            _bootstrap(isHardware: !software, isLedger: nativeLedger),
+            _bootstrap(
+              isHardware: !software,
+              signer: vaultPayment != null
+                  ? HardwareSignerKind.vault
+                  : nativeLedger
+                  ? HardwareSignerKind.ledger
+                  : null,
+            ),
           ),
           if (nativeLedger)
             ledgerBonsaiTransportProvider.overrideWithValue(
@@ -119,6 +132,7 @@ void main() {
       ),
     );
     await tester.pump();
+    onRef?.call(widgetRef);
     final isDeposit = flowKind == SendFlowKind.quantumSafeMoveIn;
     final args = SendReviewArgs(
       proposalId: BigInt.one,
@@ -141,7 +155,13 @@ void main() {
       () => runSendBroadcast(
         ref: widgetRef,
         l10n: testL10n,
-        args: args,
+        args: vaultPayment == null
+            ? args
+            : VaultSignedReview(
+                args,
+                widgetRef.read(rpcEndpointProvider).networkName,
+                payment: vaultPayment,
+              ),
         keystone: keystone
             ? KeystoneBroadcastArgs(
                 reviewArgs: args,
@@ -155,7 +175,7 @@ void main() {
                 isRecoveryRetry: recoveryRetry,
               )
             : null,
-        ledger: keystone || software || nativeLedger
+        ledger: keystone || software || nativeLedger || vaultPayment != null
             ? null
             : LedgerBroadcastArgs(
                 reviewArgs: args,
@@ -273,6 +293,61 @@ void main() {
     },
   );
 
+  testWidgets('a frozen pool is reported and does not switch servers', (
+    tester,
+  ) async {
+    rustApi.frozenPool = 'sapling';
+    // Read as a server fault, this text would start a failover.
+    rustApi.message =
+        'SendTransaction gRPC failed: status: Unavailable, message: "the '
+        'sapling pool is frozen from height 60"';
+    late WidgetRef ref;
+    final store = await broadcast(
+      tester,
+      software: true,
+      status: 'pending_broadcast',
+      flowKind: SendFlowKind.poolMigration,
+      onRef: (value) => ref = value,
+    );
+
+    expect(lastOutcome?.phase, SendBroadcastPhase.pendingBroadcast);
+    expect(lastOutcome?.frozenPool, 'sapling');
+    final servers = ref.read(rpcEndpointFailoverProvider);
+    expect(servers.current, servers.primary);
+    expect(store.records, isEmpty);
+  });
+
+  for (final (refusal, pool) in [
+    ('the Sapling pool is frozen from height 60', 'sapling'),
+    ('this node\'s mempool refuses sapling transactions', null),
+  ]) {
+    testWidgets('a Vault move reports a frozen pool ($pool): $refusal', (
+      tester,
+    ) async {
+      late WidgetRef ref;
+      final payment = _RefusedVaultPayment(
+        'Transaction 1 of 1 has an unknown broadcast result: '
+        'SendTransaction gRPC failed: status: Unavailable, message: "$refusal"',
+      );
+      await broadcast(
+        tester,
+        vaultPayment: payment,
+        flowKind: SendFlowKind.poolMigration,
+        onRef: (value) => ref = value,
+      );
+
+      expect(lastOutcome?.phase, SendBroadcastPhase.pendingBroadcast);
+      expect(lastOutcome?.frozenPool, pool);
+      // Rust keeps the stored transaction's notes until it expires.
+      expect(lastOutcome?.proposalConsumed, isTrue);
+      expect((payment.broadcasts, payment.cancels), (1, 0));
+      if (pool != null) {
+        final servers = ref.read(rpcEndpointFailoverProvider);
+        expect(servers.current, servers.primary);
+      }
+    });
+  }
+
   testWidgets('a queued Quantum-Safe Keystone payment follows sync', (
     tester,
   ) async {
@@ -288,7 +363,7 @@ void main() {
     expect(lastOutcome?.activityTxid, _fundingTxid);
   });
 
-  for (final wallet in ['Keystone', 'software', 'Ledger']) {
+  for (final wallet in ['Keystone', 'software', 'Ledger', 'Vault']) {
     final software = wallet == 'software';
     final keystone = wallet == 'Keystone';
     testWidgets('a $wallet deposit retries on the fallback server', (
@@ -303,6 +378,7 @@ void main() {
         quantumSafe: true,
         flowKind: SendFlowKind.quantumSafeMoveIn,
         endpoint: endpoint,
+        vaultPayment: wallet == 'Vault' ? _TipRacePayment(rustApi) : null,
         onCatchUp: (ref) async {
           final switched = await ref
               .read(rpcEndpointFailoverProvider.notifier)
@@ -344,6 +420,8 @@ void main() {
           software: software,
           quantumSafe: true,
           endpoint: endpoint,
+          fromVault: wallet == 'Vault',
+          vaultPayment: wallet == 'Vault' ? _TipRacePayment(rustApi) : null,
           onCatchUp: (_) async => endpoint.selectCustomServer(),
         );
 
@@ -353,6 +431,49 @@ void main() {
         expect(rustApi.attemptUrls, [
           endpoint.initial.normalizedLightwalletdUrl,
         ]);
+      },
+    );
+  }
+
+  testWidgets('Vault never replays a tip error without a retained payment', (
+    tester,
+  ) async {
+    final payment = _TipRacePayment(rustApi, code: ApiWalletErrorCode.other);
+    rustApi.tipRaces = 1;
+    await broadcast(tester, vaultPayment: payment, fromVault: true);
+    expect(lastOutcome?.phase, SendBroadcastPhase.failed);
+    expect(lastOutcome?.canRetryBroadcast, isFalse);
+    expect(_syncSteps, isEmpty);
+    expect(rustApi.attemptUrls, hasLength(1));
+    expect(payment.cancels, 1);
+  });
+
+  testWidgets('Vault keeps a non-tip retry code for manual recovery only', (
+    tester,
+  ) async {
+    final payment = _TipRacePayment(rustApi, message: 'transport error');
+    rustApi.tipRaces = 1;
+    await broadcast(tester, vaultPayment: payment, fromVault: true);
+    expect(lastOutcome?.phase, SendBroadcastPhase.failed);
+    expect(lastOutcome?.canRetryBroadcast, isTrue);
+    expect(_syncSteps, isEmpty);
+    expect(rustApi.attemptUrls, hasLength(1));
+    expect(payment.cancels, 0);
+  });
+
+  for (final failedCatchUp in [true, false]) {
+    testWidgets(
+      'Vault retains the signed payment when retry fails (catch-up=$failedCatchUp)',
+      (tester) async {
+        final payment = _TipRacePayment(rustApi);
+        rustApi.tipRaces = 3;
+        if (failedCatchUp) _catchUpFailure = StateError('sync timed out');
+        await broadcast(tester, vaultPayment: payment, fromVault: true);
+        expect(lastOutcome?.phase, SendBroadcastPhase.failed);
+        expect(lastOutcome?.canRetryBroadcast, isTrue);
+        expect(lastOutcome?.proposalConsumed, isFalse);
+        expect(rustApi.attemptUrls, hasLength(failedCatchUp ? 1 : 3));
+        expect(payment.cancels, 0);
       },
     );
   }
@@ -473,7 +594,7 @@ class _MemoryRecentStore implements SendRecentRecipientStore {
 
 AppBootstrapState _bootstrap({
   required bool isHardware,
-  required bool isLedger,
+  required HardwareSignerKind? signer,
 }) {
   return AppBootstrapState(
     initialLocation: '/send/status',
@@ -484,7 +605,8 @@ AppBootstrapState _bootstrap({
           name: 'Account 1',
           order: 0,
           isHardware: isHardware,
-          hardwareSignerKind: isLedger ? HardwareSignerKind.ledger : null,
+          hardwareSignerKind: signer,
+          zip32AccountIndex: signer == HardwareSignerKind.vault ? 0 : null,
         ),
       ],
       activeAccountUuid: _account,
@@ -578,14 +700,14 @@ class _FakeLedgerSignedOperationService
   final String status;
 
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
     required List<int> pcztWithProofsBytes,
     required List<int> pcztWithSignaturesBytes,
     String? externalRef,
-  }) async {}
+  }) async => null;
 
   @override
   Future<List<LedgerSignedOperationMetadata>> list() async => const [];
@@ -606,6 +728,70 @@ class _FakeLedgerSignedOperationService
   Future<void> acknowledge(String operationId) async {}
 }
 
+class _TipRacePayment extends Fake implements VaultPayment {
+  _TipRacePayment(
+    this.api, {
+    this.code = ApiWalletErrorCode.retryAfterRecovery,
+    this.message = 'Sync Quantum-Safe funds before sending',
+  });
+
+  final _ProposalRustApi api;
+  final ApiWalletErrorCode code;
+  final String message;
+  int cancels = 0;
+
+  @override
+  Future<StoreAndBroadcastPcztsResult> broadcast({
+    required String lightwalletdUrl,
+    String? spendParamsPath,
+    String? outputParamsPath,
+  }) async {
+    api.attemptUrls.add(lightwalletdUrl);
+    if (api.tipRaces > 0) {
+      api.tipRaces--;
+      throw ApiWalletError(code: code, message: message);
+    }
+    return StoreAndBroadcastPcztsResult(
+      notices: const [],
+      txids: _fundingTxid,
+      status: 'broadcasted',
+      broadcastedCount: 1,
+      totalCount: 1,
+    );
+  }
+
+  @override
+  Future<void> cancel() async => cancels++;
+}
+
+class _RefusedVaultPayment extends Fake implements VaultPayment {
+  _RefusedVaultPayment(this.message);
+
+  final String message;
+  int broadcasts = 0;
+  int cancels = 0;
+
+  @override
+  Future<StoreAndBroadcastPcztsResult> broadcast({
+    required String lightwalletdUrl,
+    String? spendParamsPath,
+    String? outputParamsPath,
+  }) async {
+    broadcasts++;
+    return StoreAndBroadcastPcztsResult(
+      notices: const [],
+      txids: 'aa' * 32,
+      status: 'broadcast_unknown',
+      broadcastedCount: 0,
+      totalCount: 1,
+      message: message,
+    );
+  }
+
+  @override
+  Future<void> cancel() async => cancels++;
+}
+
 class _FakeLedgerTransport extends Fake implements LedgerBonsaiTransport {
   @override
   Future<T> run<T>(
@@ -622,9 +808,13 @@ class _ProposalRustApi extends Fake implements RustLibApi {
 
   String txids = 'aa' * 32;
   int totalCount = 1;
+  String? message;
+  String? frozenPool;
 
   ExecuteProposalResult get _executed => ExecuteProposalResult(
     notices: const [],
+    message: message,
+    frozenPool: frozenPool,
     txids: txids,
     status: status,
     broadcastedCount: switch (status) {

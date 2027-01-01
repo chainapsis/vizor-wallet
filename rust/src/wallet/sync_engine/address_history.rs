@@ -14,6 +14,9 @@ use super::SyncError;
 use crate::wallet::network::WalletNetwork;
 
 const MAX_ADDRESS_STREAMS: usize = 4;
+/// Most pieces one pass reads ahead for an address that is behind: about a
+/// day of blocks in either block-spacing era.
+const MAX_CATCH_UP_PIECES: u32 = 32;
 type HistoryStream = BoxStream<'static, Result<RawTransaction, SyncError>>;
 pub(super) type OpenHistory = Box<
     dyn Fn(TransactionsInvolvingAddress) -> BoxFuture<'static, Result<HistoryStream, SyncError>>,
@@ -89,6 +92,35 @@ pub(super) fn plan(
             }
             chunks.sort_by_key(|r| (r.block_range_start(), r.block_range_end()));
             chunks.into()
+        })
+        .collect()
+}
+
+/// Extends each request that ends at or below `tip` toward `tip + 1`, by at
+/// most [`MAX_CATCH_UP_PIECES`] pieces. The backend asks one piece per output
+/// per pass, so an output last checked a week ago would wait about 200 passes
+/// before the spend search reached the tip. [`plan`] splits the extended range
+/// back into pieces, read in order.
+pub(super) fn extend_toward_tip(
+    requests: &[TransactionDataRequest],
+    tip: zcash_protocol::consensus::BlockHeight,
+    network: WalletNetwork,
+) -> Vec<TransactionDataRequest> {
+    requests
+        .iter()
+        .map(|request| {
+            let TransactionDataRequest::TransactionsInvolvingAddress(req) = request;
+            match req.block_range_end() {
+                Some(end) if end <= tip => {
+                    let start = req.block_range_start();
+                    let piece = default_tx_expiry_delta(&network, start + 1) + 1;
+                    let end = (tip + 1).min(start + MAX_CATCH_UP_PIECES * piece);
+                    TransactionDataRequest::TransactionsInvolvingAddress(with_range(
+                        req, start, end,
+                    ))
+                }
+                _ => request.clone(),
+            }
         })
         .collect()
 }
@@ -292,6 +324,30 @@ mod tests {
                 (start + pre + post, end)
             ]
         );
+    }
+
+    #[test]
+    fn address_history_extends_lagging_requests_toward_the_tip() {
+        let piece = PRE_NU7_DEFAULT_TX_EXPIRY_DELTA + 1;
+        let extended = extend_toward_tip(
+            &[
+                request(1, 100, 100 + piece),
+                request(2, 9_990, 10_001),
+                request(3, 9_950, 9_950 + piece),
+            ],
+            BlockHeight::from_u32(10_000),
+            WalletNetwork::Main,
+        );
+        let plans = plan(&extended, WalletNetwork::Main);
+        // Far behind: one pass reads the capped number of pieces, in order.
+        let far = ranges(&plans[0]);
+        assert_eq!(far.len(), MAX_CATCH_UP_PIECES as usize);
+        assert_eq!(far[0], (100, 100 + piece));
+        assert_eq!(far.last().unwrap().1, 100 + MAX_CATCH_UP_PIECES * piece);
+        // Already at the tip: unchanged.
+        assert_eq!(ranges(&plans[1]), vec![(9_990, 10_001)]);
+        // Close behind: reaches the tip.
+        assert_eq!(ranges(&plans[2]), vec![(9_950, 9_991), (9_991, 10_001)]);
     }
 
     struct Live(Arc<AtomicUsize>);

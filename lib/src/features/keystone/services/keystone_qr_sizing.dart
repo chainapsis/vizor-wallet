@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'keystone_qr_encoder.dart';
+import '../../airgapped_signing/services/airgapped_qr_encoder.dart';
 
 /// The camera-facing renderer reserves this many modules on every side.
 const keystoneQrQuietZoneModules = 4;
@@ -14,14 +14,16 @@ class KeystoneQrSizing {
     // A request normally has hundreds of frames but only a few such pairs.
     final samples = <(int, bool), String>{};
     for (final part in parts) {
-      final alpha = keystoneQrUsesAlphanumeric(part);
+      final alpha = airgappedQrUsesAlphanumeric(part);
       samples[(alpha ? part.length : utf8.encode(part).length, alpha)] = part;
     }
     _moduleCounts = {
       for (final part in samples.values)
-        encodeKeystoneQrImage(part).moduleCount,
+        encodeAirgappedQrImage(part).moduleCount,
     }.toList();
   }
+
+  KeystoneQrSizing.single(int modules) : _moduleCounts = [modules];
 
   late final List<int> _moduleCounts;
 

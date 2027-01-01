@@ -24,6 +24,7 @@ import '../../../../providers/pending_activity_evidence_provider.dart';
 import '../../../../rust/api/sync.dart' as rust_sync;
 import '../../activity_feed_sections.dart';
 import '../../activity_eta_provider.dart';
+import '../../consolidation_activity.dart';
 import '../../activity_row_mapper.dart';
 import '../../gift_card_activity_index.dart';
 import '../../../swap/models/swap_activity_navigation.dart';
@@ -251,6 +252,7 @@ class _MobileActivityScreenState extends ConsumerState<MobileActivityScreen> {
           transactionActivityTimestamp(transaction, now: activityNow),
       transaction: transaction,
       row: buildTransactionActivityRow(
+        consolidation: ConsolidationActivity.watch(ref, transaction),
         context: context,
         transaction: transaction,
         privateQueriesEnabled: ref.watch(privateDetailsMarkedProvider),
@@ -330,7 +332,8 @@ class _MobileActivityScreenState extends ConsumerState<MobileActivityScreen> {
           next.value?.isSyncComplete == true &&
           previous?.value?.isSyncComplete != true;
       if (_recentSignature(previous?.value) != _recentSignature(next.value) ||
-          syncCompleted) {
+          syncCompleted ||
+          next.value?.activityRefreshRequestedSince(previous?.value) == true) {
         _refreshTransactionsAfterSyncChange();
       }
     });

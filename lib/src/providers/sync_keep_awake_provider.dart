@@ -163,10 +163,43 @@ final syncKeepAwakePrivacyLockProvider =
       SyncKeepAwakePrivacyLockState
     >(SyncKeepAwakePrivacyLockNotifier.new);
 
-enum SyncKeepAwakePrivacyLockMode { hidden, syncing, done, interrupted }
+enum SyncKeepAwakePrivacyLockMode {
+  hidden,
+  syncing,
+  done,
+  checking,
+  partial,
+  interrupted,
+}
+
+/// Count open signing routes so closing one cannot release another's hold.
+class VaultSigningKeepAwakeNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  Future<T> during<T>(Future<T> Function() operation) async {
+    state++;
+    try {
+      return await operation();
+    } finally {
+      if (ref.mounted) state--;
+    }
+  }
+}
+
+final vaultSigningKeepAwakeProvider =
+    NotifierProvider<VaultSigningKeepAwakeNotifier, int>(
+      VaultSigningKeepAwakeNotifier.new,
+    );
 
 final syncKeepAwakeActiveProvider = Provider<bool>((ref) {
   if (ref.watch(appSecurityProvider).requiresUnlock) return false;
+  // Signing uses the same idle lock as sync. Once covered, only a real sync
+  // can keep the display awake. Unlocking resumes the still-mounted round.
+  if (ref.watch(vaultSigningKeepAwakeProvider) > 0 &&
+      !ref.watch(syncKeepAwakePrivacyLockProvider).isLocked) {
+    return true;
+  }
   final settings = ref.watch(syncKeepAwakeProvider);
   final sync = ref.watch(syncProvider).asData?.value;
   if (sync == null) return false;
@@ -186,10 +219,14 @@ final syncKeepAwakePrivacyLockModeProvider =
         return SyncKeepAwakePrivacyLockMode.hidden;
       }
       final sync = ref.watch(syncProvider).asData?.value;
-      if (sync != null && isSyncKeepAwakeCompletedSync(sync)) {
-        return SyncKeepAwakePrivacyLockMode.done;
-      }
-      if (ref.watch(syncKeepAwakeCompleteThroughCatchUpProvider)) {
+      if ((sync != null && isSyncKeepAwakeCompletedSync(sync)) ||
+          ref.watch(syncKeepAwakeCompleteThroughCatchUpProvider)) {
+        if (sync?.partiallySynced ?? false) {
+          return SyncKeepAwakePrivacyLockMode.partial;
+        }
+        if (sync?.showCheckingPayments ?? false) {
+          return SyncKeepAwakePrivacyLockMode.checking;
+        }
         return SyncKeepAwakePrivacyLockMode.done;
       }
       if (sync?.isSyncing == true && sync?.isBackgroundMode != true) {

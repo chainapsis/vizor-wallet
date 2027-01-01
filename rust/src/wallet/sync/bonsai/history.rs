@@ -242,11 +242,13 @@ pub(crate) fn rows_on(
                 block_time,
                 is_transparent: true,
                 tx_kind: kind.into(),
+                consolidation_input_count: None,
                 display_amount: known.map_or(delta.unsigned_abs(), |p| p.amount),
                 display_pool: known
                     .map_or("quantum_safe", |p| p.destination.as_str())
                     .into(),
                 activity_pool: Some(activity_pool.into()),
+                migration_source_pool: None,
                 funding_parent_txid: None,
                 funding_parent_mined_height: None,
                 funding_parent_expired: None,

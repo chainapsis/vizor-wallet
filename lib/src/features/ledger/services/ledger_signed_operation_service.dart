@@ -91,7 +91,9 @@ class LedgerSignedOperationBroadcastResult {
 }
 
 abstract interface class LedgerSignedOperationService {
-  Future<void> checkpoint({
+  /// Signed send TXIDs in payment order, when available. These identify the
+  /// saved transaction, without implying that it reached the network.
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -114,7 +116,7 @@ abstract interface class LedgerSignedOperationService {
 /// Optional capability for operations that contain dependent PCZT rounds.
 /// Existing one-round callers and test doubles keep the singular interface.
 abstract interface class LedgerSignedOperationBatchCheckpointService {
-  Future<void> checkpointBatch({
+  Future<String?> checkpointBatch({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -197,7 +199,7 @@ class RustLedgerSignedOperationService
   }
 
   @override
-  Future<void> checkpoint({
+  Future<String?> checkpoint({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -206,7 +208,7 @@ class RustLedgerSignedOperationService
     String? externalRef,
   }) => _run(() async {
     final dbPath = await loadWalletDbPath();
-    await rust_ledger.ledgerCheckpointSignedOperation(
+    final saved = await rust_ledger.ledgerCheckpointSignedOperation(
       dbPath: dbPath,
       network: network,
       operationId: operationId,
@@ -216,10 +218,11 @@ class RustLedgerSignedOperationService
       pcztWithProofsBytes: pcztWithProofsBytes,
       pcztWithSignaturesBytes: pcztWithSignaturesBytes,
     );
+    return saved.txid;
   });
 
   @override
-  Future<void> checkpointBatch({
+  Future<String?> checkpointBatch({
     required String operationId,
     required String accountUuid,
     required LedgerSignedOperationKind kind,
@@ -228,7 +231,7 @@ class RustLedgerSignedOperationService
     String? externalRef,
   }) => _run(() async {
     final dbPath = await loadWalletDbPath();
-    await rust_ledger.ledgerCheckpointSignedOperationBatch(
+    final saved = await rust_ledger.ledgerCheckpointSignedOperationBatch(
       dbPath: dbPath,
       network: network,
       operationId: operationId,
@@ -238,6 +241,7 @@ class RustLedgerSignedOperationService
       pcztWithProofs: pcztsWithProofs.map(Uint8List.fromList).toList(),
       pcztWithSignatures: pcztsWithSignatures.map(Uint8List.fromList).toList(),
     );
+    return saved.txid;
   });
 
   @override

@@ -84,10 +84,14 @@ terms:
     en: pending
     ko: {term: 대기 중, status: candidate}
     zh: {term: 处理中, status: candidate}
+  - id: notes
+    en: notes
+    ko: {term: 노트, status: candidate, note: "Zcash notes only."}
+    zh: {term: 票据, status: candidate, forbidden: [笔记], note: "Zcash notes only. Release notes and payment request messages have separate translations."}
   - id: confirmations
     en: confirmations
-    ko: {term: 확인 수, status: candidate}
-    zh: {term: 确认数, status: candidate}
+    ko: {term: 컨퍼메이션, status: confirmed, note: "Block confirmations. Keep user confirmation, device approval and broadcast acknowledgement distinct."}
+    zh: {term: 确认数, status: candidate, note: "Use 区块确认 for standalone progress and waiting states, and 次确认 after a number."}
   - id: sync
     en: sync
     ko: {term: 동기화, status: candidate}

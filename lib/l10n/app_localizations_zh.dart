@@ -249,7 +249,29 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityBalanceOrchard => 'Orchard 余额';
 
   @override
+  String get activityBalanceSapling => 'Sapling 余额';
+
+  @override
   String get activityBalanceTransparent => '公开余额';
+
+  @override
+  String get activityConsolidationCheck => '重试前请先检查状态';
+
+  @override
+  String activityConsolidationCombined(int count) {
+    return '已合并 $count 个票据';
+  }
+
+  @override
+  String activityConsolidationConfirmations(int current, int total) {
+    return '区块确认 $current/$total';
+  }
+
+  @override
+  String get activityConsolidationInputs => '已合并的票据';
+
+  @override
+  String get activityConsolidationUnknown => '提交状态未知';
 
   @override
   String get activityDetailsGaveUp => '隐私查询未能查到';
@@ -569,6 +591,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activitySwapTitle => '兑换';
 
   @override
+  String get activityTitleConsolidated => '票据已合并';
+
+  @override
+  String get activityTitleConsolidatingVerb => '正在合并票据';
+
+  @override
   String get activityTitleMigrated => '已迁移到 Ironwood';
 
   @override
@@ -633,9 +661,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get activityTitleTransaction => '交易';
-
-  @override
-  String get activityToastHashCopiedMobile => '交易哈希已复制';
 
   @override
   String get activityVaultDepositFailed => '存入失败';
@@ -895,14 +920,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String appLinuxUpdateAvailableTor(String version) {
-    return 'Vizor $version 已发布。发布页面将在浏览器中打开，不经过 Vizor 的 Tor 连接。';
+    return 'Vizor $version 已发布。浏览器不会使用 Vizor 的 Tor 连接。';
   }
 
   @override
   String get appLinuxUpdateOpenInBrowser => '在浏览器中打开';
-
-  @override
-  String get appLinuxUpdateViewRelease => '查看发布页面';
 
   @override
   String get appOpenFailedTitle => '无法打开 Vizor';
@@ -943,6 +965,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appUpdateLater => '稍后';
+
+  @override
+  String get appUpdateNotes => '更新内容';
+
+  @override
+  String get appUpdateNotesTitle => '更新日志';
+
+  @override
+  String appUpdateNotesVersion(String version) {
+    return 'Vizor v$version';
+  }
 
   @override
   String get appUpdateReadyMessage => '准备好后请重启。';
@@ -1313,7 +1346,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get commonConfirmWithKeystone => '使用 Keystone 确认';
 
   @override
-  String get commonConfirming => '确认中';
+  String get commonConfirming => '等待区块确认';
 
   @override
   String get commonConnectLedger => '连接 Ledger';
@@ -1894,7 +1927,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get commonVotingRound => '投票轮次';
 
   @override
-  String get commonWaitingForConfirmation => '正在等待确认...';
+  String get commonWaitingForConfirmation => '正在等待区块确认...';
 
   @override
   String get commonWaitingForWalletSync => '等待钱包同步';
@@ -2048,6 +2081,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get enhancePirUnchanged => '设置未更改。请重试。';
 
   @override
+  String get fileTypeCsv => 'CSV 文件';
+
+  @override
+  String get fileTypePng => 'PNG 图片';
+
+  @override
   String get homeActivityEmpty => '暂无活动记录...';
 
   @override
@@ -2185,6 +2224,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String homeMigrationStillMigrating(String amount) {
     return '$amount 仍在迁移';
   }
+
+  @override
+  String get homeNu9HardwareBody => '减少票据数量可能会缩短 NU9 密钥切换所需的时间。';
+
+  @override
+  String get homeNu9Hide => '隐藏建议';
+
+  @override
+  String get homeNu9Review => '查看计划';
+
+  @override
+  String get homeNu9Title => '合并票据';
 
   @override
   String get homePasswordChangeUnverified => '无法确认之前的密码更改。请重试或重新启动 Vizor。';
@@ -2356,7 +2407,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get homeShieldWaitingForPrivateRecovery =>
-      '私密恢复正在同步最新区块。请稍后重试，Keystone 签名已保留。';
+      'Vizor 正在同步最新区块。请稍后重试，Keystone 签名已保留。';
 
   @override
   String get homeShieldingBalance => '正在转为隐私余额…';
@@ -2365,6 +2416,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String homeTransparentBalance(String balance) {
     return '公开：$balance';
   }
+
+  @override
+  String get homeTransparentCatchingUp => 'Vizor 确认这些资金尚未被花费期间，暂时无法转为隐私余额。';
 
   @override
   String homeTransparentLastKnown(String amount) {
@@ -2378,6 +2432,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get homeTransparentRecoveryStopped => '恢复已停止';
+
+  @override
+  String get homeTransparentStopIncompatibleServer =>
+      '无法使用当前隐私查询服务器。请在设置中选择其他服务器，或更新 Vizor。';
 
   @override
   String get homeTransparentStopLegacyDiscrepancy =>
@@ -3068,8 +3126,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '请更新 Ledger 的 Zcash 应用以签署非英文备注';
 
   @override
-  String get ledgerFailureMsgMigrationTooLarge =>
-      '此迁移步骤过大，Ledger 无法签名。Vizor 暂时无法拆分。';
+  String get ledgerFailureMsgMigrationTooLarge => '这笔迁移交易过大，Ledger 无法签名。';
 
   @override
   String get ledgerFailureMsgOpenZcash => '请在 Ledger 上打开 Zcash 应用。';
@@ -3776,6 +3833,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lockBodySynced => '同步成功。解锁 Vizor 以继续。';
 
   @override
+  String lockCheckingBalance(String lineBreak) {
+    return '正在检查$lineBreak余额…';
+  }
+
+  @override
   String get lockCheckingPasscode => '正在验证数字密码...';
 
   @override
@@ -3863,7 +3925,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get migrationBatchConfirming => '确认中...';
+  String get migrationBatchConfirming => '等待区块确认...';
 
   @override
   String migrationBlockHeight(String height) {
@@ -3924,6 +3986,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationCompleteBody => '迁移已成功完成，\n你可以像往常一样使用资金。';
 
   @override
+  String get migrationCompleteRemainder => '你可以在“设置 → 账户”中迁移剩余的 Orchard 余额。';
+
+  @override
   String migrationCompleteTitle(String amount) {
     return '你的 $amount ZEC\n已在 Ironwood 上！';
   }
@@ -3980,9 +4045,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationErrorContinue => '无法继续迁移，请重试。';
-
-  @override
-  String get migrationErrorKeystonePrepare => '无法准备 Keystone 签名。';
 
   @override
   String get migrationErrorLedgerExcluded => '当前流程需要批量签名，因此不支持 Ledger 私密迁移。';
@@ -4079,7 +4141,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationHowDelayedTitle => '延迟且随机的迁移';
 
   @override
-  String get migrationHowFrozenBody => '要使用现有的隐私余额，需要先迁移到 Ironwood（只需迁移一次）。';
+  String get migrationHowFrozenBody => '要使用现有的隐私余额，需要先迁移到 Ironwood。';
 
   @override
   String get migrationHowFrozenTitle => 'Orchard（旧版隐私）余额已冻结';
@@ -4130,10 +4192,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationImmediateFees => '手续费（预估）';
 
   @override
-  String get migrationImmediateNoBalance => '没有可用于即时迁移的可花费 Orchard 余额。';
-
-  @override
-  String get migrationImmediatePlanFailed => '无法计算即时迁移计划，请同步后重试。';
+  String get migrationImmediateOptional => '是否迁移剩余的 Orchard 余额由你决定。';
 
   @override
   String get migrationImmediateRetryCalculation => '重试计算';
@@ -4143,7 +4202,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String migrationImmediateTradeoffBody(String amount, String highlight) {
-    return '将在一个链上可见的步骤中完成，你的 $amount 和时间点会$highlight。';
+    return '这笔交易的金额（$amount）和时间会公开，因此$highlight。';
   }
 
   @override
@@ -4157,6 +4216,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationImmediateTradeoffTitle => '隐私权衡';
+
+  @override
+  String get migrationImmediateTransactionTime => '本次交易预计用时';
 
   @override
   String get migrationImmediateUnavailable => '不可用';
@@ -4275,9 +4337,6 @@ class AppLocalizationsZh extends AppLocalizations {
       '使用 Keystone 扫描此请求，一并签署准备交易和迁移批次。';
 
   @override
-  String get migrationKeystoneQrBodyImmediate => '使用 Keystone 钱包扫描二维码以确认迁移。';
-
-  @override
   String get migrationKeystoneQrBodyRound =>
       '使用 Keystone 扫描此请求二维码。完成后，Keystone 会显示新的已签名二维码。';
 
@@ -4289,9 +4348,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationKeystoneRequestQr => '请求二维码';
-
-  @override
-  String get migrationKeystoneRequestUnusable => '此 Keystone 签名请求已无法使用，请重新准备。';
 
   @override
   String migrationKeystoneRound(String current, String total) {
@@ -4326,15 +4382,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationKeystoneScanSignature => '扫描 Keystone 签名';
-
-  @override
-  String get migrationKeystoneSignBatch => '签署 Ironwood 批次';
-
-  @override
-  String get migrationKeystoneSignMigration => '签署迁移';
-
-  @override
-  String get migrationKeystoneSignPrivateSplit => '签署私密拆分';
 
   @override
   String migrationKeystoneSignsAll(String transactions) {
@@ -4391,30 +4438,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get migrationKeystoneWrongRound =>
       '此已签名二维码来自另一轮。请返回，用 Keystone 扫描当前请求，然后扫描其新的已签名二维码。';
-
-  @override
-  String get migrationLedgerBroadcast => '无法广播迁移交易。';
-
-  @override
-  String get migrationLedgerConnect => '请连接并解锁你的 Ledger，然后打开 Zcash 应用。';
-
-  @override
-  String get migrationLedgerFailed => '无法完成 Ledger 迁移。';
-
-  @override
-  String get migrationLedgerFailedTitle => 'Ledger 迁移失败';
-
-  @override
-  String get migrationLedgerPlanChanged => '金额或手续费已变更。请返回并查看更新后的计划。';
-
-  @override
-  String get migrationLedgerProofs => 'Vizor 无法完成迁移证明的准备。';
-
-  @override
-  String get migrationLedgerRejected => '迁移交易已在你的 Ledger 上被拒绝。';
-
-  @override
-  String get migrationLedgerTitle => '使用 Ledger 迁移';
 
   @override
   String migrationLeftToTransfer(String amount) {
@@ -4562,9 +4585,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get migrationMobileCanLeave => '你可以离开此页面。';
-
-  @override
   String get migrationMobileCompleteBody => '迁移已成功完成，你可以像往常一样使用资金。';
 
   @override
@@ -4582,12 +4602,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationMobileCredentialsRestore => '继续之前，需要先恢复你的迁移凭据。';
 
   @override
-  String get migrationMobileFastPlanError => '无法计算即时迁移的手续费。请同步后重试。';
-
-  @override
-  String get migrationMobileFastPlanUnavailable => '不可用';
-
-  @override
   String get migrationMobileFastPrivacyConsiderPrivate => '建议选择私密迁移选项。';
 
   @override
@@ -4599,15 +4613,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get migrationMobileFastSubmittedNotTracked =>
-      '网络已接受此迁移，但 Vizor 无法在此设备上记录它。同步后会恢复。';
-
-  @override
   String get migrationMobileFastSubmittedTitle => '迁移已提交';
-
-  @override
-  String get migrationMobileFastSubmittedUnconfirmed =>
-      'Vizor 无法确认网络是否已收到此迁移。它可能已在网络上，在同步显示结果之前请勿再次发起。';
 
   @override
   String get migrationMobileFastTitle => '快速迁移';
@@ -4625,12 +4631,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationMobileIntroTitle => 'Zcash 网络升级';
-
-  @override
-  String get migrationMobileKeepOpenUnlocked => '请保持 Vizor 打开且处于解锁状态。';
-
-  @override
-  String get migrationMobileKeepRunning => '但请保持 Vizor 打开并运行。';
 
   @override
   String get migrationMobileKeystoneConfirmPrepSemantics =>
@@ -4792,7 +4792,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String migrationMobileOptionImmediateBody(String estimate) {
-    return '一次性迁移你的全部余额。速度快（$estimate），但隐私性较低。';
+    return '速度快（每笔交易$estimate），但隐私性较低。可能需要逐笔批准多笔交易。';
   }
 
   @override
@@ -4827,31 +4827,19 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get migrationMobileOptionsSubtitleVault =>
+      'Vizor Vault 账户不支持私密迁移。请选择“即时”以继续。';
+
+  @override
+  String migrationMobileOptionsSubtitleVaultRest(String amount) {
+    return '$amount ZEC 仍在 Orchard 中。Vizor Vault 账户不支持私密迁移。请选择“即时”以继续。';
+  }
+
+  @override
   String get migrationMobileOptionsTitle => '选择迁移方式';
 
   @override
   String get migrationMobileOptionsTitleRest => '如何迁移剩余部分';
-
-  @override
-  String migrationMobilePartConfirming(int count, int target) {
-    return '确认中 · $count/$target';
-  }
-
-  @override
-  String migrationMobilePartLabel(int number) {
-    return '第 $number 部分';
-  }
-
-  @override
-  String migrationMobilePartProgress(String part, int percent) {
-    return '$part进度 $percent%';
-  }
-
-  @override
-  String get migrationMobilePartQueued => '排队中';
-
-  @override
-  String get migrationMobilePartsPlaceholder => '随着交易准备就绪，迁移部分将显示在此处。';
 
   @override
   String get migrationMobilePrepAdvancing => '正在准备下一批交易。请保持 Vizor 打开。';
@@ -4893,9 +4881,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationMobilePrepSyncingWallet => '正在同步你的钱包…';
-
-  @override
-  String get migrationMobilePreparingBody => '正在为迁移准备你的余额。此步骤通常需要 10-20 分钟。';
 
   @override
   String get migrationMobilePreparingTitle => '正在准备迁移';
@@ -4978,23 +4963,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationMobileRecovering => '正在恢复...';
 
   @override
-  String get migrationMobileRecoveryRequired => '需要恢复迁移。';
-
-  @override
   String get migrationMobileResuming => '正在恢复...';
-
-  @override
-  String get migrationMobileRetryAutomatically => 'Vizor 将自动重试。';
-
-  @override
-  String get migrationMobileSavedTxError => '无法重新打开两笔已保存的交易。';
 
   @override
   String get migrationMobileScheduleChange => '找零';
 
   @override
   String migrationMobileScheduleConfirming(int count, int target) {
-    return '确认中 $count/$target';
+    return '区块确认 $count/$target';
   }
 
   @override
@@ -5050,9 +5026,6 @@ class AppLocalizationsZh extends AppLocalizations {
       'Vizor 无法加载最新时间表。你已保存的迁移状态保持不变。';
 
   @override
-  String get migrationMobileSpendableBalance => '当前可花费余额';
-
-  @override
   String get migrationMobileStartErrorFallback => '方便时请重试。';
 
   @override
@@ -5071,16 +5044,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationMobileStartReadyBody => '继续后，使用 Keystone 一并签署准备交易和迁移批次。';
 
   @override
-  String migrationMobileStatusNotesCount(int count) {
-    return '$count 个票据';
-  }
-
-  @override
-  String migrationMobileStatusNotesTitle(String notes) {
-    return '迁移 $notes';
-  }
-
-  @override
   String get migrationMobileSyncingProgress => '正在同步迁移进度。';
 
   @override
@@ -5088,20 +5051,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationMobileViewSchedule => '查看时间表';
-
-  @override
-  String get migrationMobileWaitAutoStart => '票据拆分完成后，迁移将自动开始。';
-
-  @override
-  String migrationMobileWaitBlocks(int count, int target) {
-    return '$count/$target 个区块';
-  }
-
-  @override
-  String get migrationMobileWaitConfirmation => '等待确认';
-
-  @override
-  String get migrationMobileWaitKeystoneAgain => '这些确认完成后，还需要再次在 Keystone 上批准。';
 
   @override
   String get migrationMobileWaitLoopCaption => '需重复多次，\n等待可能需要 2–10\n小时';
@@ -5123,17 +5072,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get migrationMobileWaitNoteSplit => '票据拆分';
-
-  @override
-  String get migrationMobileWaitSafeBlock => '正在等待安全区块以继续。';
-
-  @override
-  String migrationMobileWaitSplitInto(int count) {
-    return '将票据拆分为 $count 个迁移部分';
-  }
-
-  @override
   String get migrationNextActionDetailAllNotesCompleted => '所有票据已完成';
 
   @override
@@ -5152,7 +5090,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationNextActionDetailSendingNow => '正在发送';
 
   @override
-  String get migrationNextActionDetailWaitingForConfirmations => '等待确认';
+  String get migrationNextActionDetailWaitingForConfirmations => '等待区块确认';
 
   @override
   String get migrationNextActionLabelAwaitingMining => '等待打包';
@@ -5186,7 +5124,7 @@ class AppLocalizationsZh extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count 个票据等待确认',
+      other: '$count 个票据正在等待区块确认',
     );
     return '$_temp0';
   }
@@ -5215,7 +5153,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationOptionImmediate => '即时';
 
   @override
-  String get migrationOptionImmediateBody => '一次性迁移全部余额。速度快，但隐私性较低。';
+  String get migrationOptionImmediateBody => '速度快，但隐私性较低。可能需要逐笔批准多笔交易。';
 
   @override
   String get migrationOptionPrivate => '私密';
@@ -5225,6 +5163,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationOptionPrivateLedger => 'Ledger 账户不可用。';
+
+  @override
+  String get migrationOptionPrivateVault => 'Vizor Vault 账户不可用。';
 
   @override
   String get migrationOptionRecommended => '推荐';
@@ -5266,8 +5207,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationPoolOrchard => 'Orchard 资金池';
 
   @override
+  String get migrationPoolSapling => 'Sapling 资金池';
+
+  @override
   String migrationPreparationConfirmations(String confirmed, String target) {
-    return '已确认 $confirmed/$target';
+    return '区块确认 $confirmed/$target';
   }
 
   @override
@@ -5365,7 +5309,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationRingStatusCompleted => '已完成';
 
   @override
-  String get migrationRingStatusConfirming => '确认中';
+  String get migrationRingStatusConfirming => '等待区块确认';
 
   @override
   String get migrationRingStatusMigrating => '迁移中';
@@ -5413,7 +5357,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String migrationScheduleConfirmingProgress(String count, String target) {
-    return '确认中 $count/$target';
+    return '区块确认 $count/$target';
   }
 
   @override
@@ -5491,7 +5435,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String migrationScheduleSemanticsNoteConfirming(String count, String target) {
-    return '确认中，已确认 $count/$target';
+    return '区块确认 $count/$target';
   }
 
   @override
@@ -5500,7 +5444,7 @@ class AppLocalizationsZh extends AppLocalizations {
     String target,
     String height,
   ) {
-    return '确认中，已确认 $count/$target，已在区块 $height 打包';
+    return '区块确认 $count/$target，已在区块 $height 打包';
   }
 
   @override
@@ -5555,7 +5499,7 @@ class AppLocalizationsZh extends AppLocalizations {
     String target,
     String height,
   ) {
-    return '确认中，已确认 $count/$target，预计在区块 $height 完成';
+    return '区块确认 $count/$target，预计在区块 $height 完成';
   }
 
   @override
@@ -6850,6 +6794,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentLinkArtworkChestLava => '熔岩洞穴中的宝箱';
 
   @override
+  String get paymentLinkArtworkChristmasRide => '圣诞骑行';
+
+  @override
   String get paymentLinkArtworkCoin => 'Zcash 硬币';
 
   @override
@@ -6865,6 +6812,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentLinkArtworkGift => '礼盒';
 
   @override
+  String get paymentLinkArtworkGoldenOrnament => '金色挂饰';
+
+  @override
   String get paymentLinkArtworkKnightMagic => '魔法骑士';
 
   @override
@@ -6872,6 +6822,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get paymentLinkArtworkRuby => '红宝石';
+
+  @override
+  String get paymentLinkArtworkSnowAngel => '雪天使';
 
   @override
   String get paymentLinkAvailabilityCheckingDescription => '领取结果尚未确认。请稍后再查看。';
@@ -7003,6 +6956,14 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get paymentLinkBatchRejectedNotOneTransaction =>
       '此卡片组无法通过一笔交易完成充值。请减少卡片数量或降低每张卡片的金额。';
+
+  @override
+  String get paymentLinkBatchRejectedVaultSapling =>
+      '此卡片组需要花费较早的 Sapling 资金，而 Vizor Vault 无法以卡片组形式签署。请减少卡片数量或降低每张卡片的金额。';
+
+  @override
+  String get paymentLinkBatchRejectedVaultTooLarge =>
+      '此卡片组过大，Vizor Vault 无法一次签署。请减少卡片数量或降低每张卡片的金额。';
 
   @override
   String get paymentLinkBatchRemoveCard => '减少一张卡片';
@@ -7183,7 +7144,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentLinkClaimCheckingHeading => '正在检查\n你的礼品卡';
 
   @override
-  String get paymentLinkClaimFailedMaybePending => '礼品卡领取失败。它可能仍在等待确认，或已被使用。';
+  String get paymentLinkClaimFailedMaybePending => '礼品卡领取失败。它可能仍在等待区块确认，或已被使用。';
 
   @override
   String get paymentLinkClaimFailureToast => '无法领取你的礼品卡。';
@@ -8012,6 +7973,47 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentUriUnsupported => '此收款链接使用了 Vizor 尚不支持的功能。';
 
   @override
+  String poolMigrationBannerTitle(String amount, String from) {
+    return '迁移 $from 中的 $amount';
+  }
+
+  @override
+  String poolMigrationBlockedTitle(String amount, String from) {
+    return '$from 中的 $amount 暂时无法迁移';
+  }
+
+  @override
+  String poolMigrationNothing(String from) {
+    return '目前 $from 中没有可迁移的资金。';
+  }
+
+  @override
+  String poolMigrationPublicBody(String amount) {
+    return '$amount 和迁移时间会显示在区块链上，可能与你的钱包关联。';
+  }
+
+  @override
+  String poolMigrationPublicBodyMany(String count) {
+    return '$count 笔交易的金额和时间会显示在区块链上，可能与你的钱包关联。';
+  }
+
+  @override
+  String get poolMigrationPublicTitle => '迁移金额会公开';
+
+  @override
+  String get poolMigrationQueued => '尚未确认，Vizor 会继续尝试。';
+
+  @override
+  String poolMigrationRefused(String from) {
+    return '$from 似乎已暂停转出。';
+  }
+
+  @override
+  String poolMigrationRetryTitle(String amount, String from) {
+    return '重试迁移 $from 中的 $amount';
+  }
+
+  @override
   String get poolQuantumSafe => 'Post-quantum';
 
   @override
@@ -8211,7 +8213,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String quantumVaultBalanceTooltip(String available, String confirming) {
-    return '可用：$available · 确认中：$confirming';
+    return '可用：$available · 等待区块确认：$confirming';
   }
 
   @override
@@ -8539,6 +8541,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveShareFailed => '无法分享此地址。请改为复制。';
 
   @override
+  String receiveSharePoolAddress(String pool) {
+    return '分享$pool地址';
+  }
+
+  @override
   String get receiveSharePostQuantumAddress => '分享后量子地址';
 
   @override
@@ -8551,11 +8558,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveShieldedAddressLoadFailed => '无法加载你的隐私地址。请稍后重试。';
 
   @override
-  String receiveShowPoolAddress(String pool) {
-    return '显示$pool地址';
-  }
-
-  @override
   String get receiveSyncingAddress => '正在同步地址…';
 
   @override
@@ -8565,6 +8567,45 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get receiveTransparentAddressLoadFailed => '无法加载你的公开地址。请稍后重试。';
+
+  @override
+  String get receiveVaultInstructions =>
+      '在 Vizor Vault 中点按 Connect Vizor Wallet，选择 Shielded + Quantum-Safe keys，然后点按 Show QR。';
+
+  @override
+  String get receiveVaultKeyBody => 'Vizor 需要 Vizor Vault 的公钥才能显示你的金库地址。';
+
+  @override
+  String get receiveVaultKeyScan => '扫描账户二维码';
+
+  @override
+  String get receiveVaultKeyTitle => '设置地址';
+
+  @override
+  String get receiveVaultOpenCamera => '打开相机';
+
+  @override
+  String get receiveVaultRequestTitle => '共享公钥';
+
+  @override
+  String get receiveVaultScanWithVizor => '使用 Vizor 扫描';
+
+  @override
+  String get receiveVaultShareKeys => '共享公钥';
+
+  @override
+  String get receiveVaultShowQr => '在 Vizor Vault 中显示二维码';
+
+  @override
+  String saplingMigrationBody(String amount) {
+    return '你的 $amount 目前在 Sapling 中。该资金池已不再接收新资金，转出也可能很快暂停，因此未计入你的余额。资金转移前，你会先查看迁移计划。';
+  }
+
+  @override
+  String get saplingMigrationTagline => '迁移到 Ironwood 即可继续使用。';
+
+  @override
+  String get saplingMigrationTitle => 'Sapling 资金池正在关闭';
 
   @override
   String get secretPassphraseCopy => '复制助记词';
@@ -8592,6 +8633,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendAvailableReceivedRow => '刚刚收到';
+
+  @override
+  String get sendAvailableReservedDetail => '处理中的交易';
+
+  @override
+  String get sendAvailableReservedFootnote => '如果交易未完成，预留资金将自动重新可用。';
+
+  @override
+  String get sendAvailableReservedRow => '已预留资金';
 
   @override
   String get sendAvailableTitle => '现在可用';
@@ -8651,6 +8701,360 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendChangeRecipient => '更改收款方';
+
+  @override
+  String get sendConsolidateAction => '合并票据';
+
+  @override
+  String get sendConsolidateBackToSend => '返回发送';
+
+  @override
+  String sendConsolidateConfirmGuidance(int confirmations) {
+    return '请等待 $confirmations 次确认后再使用合并的资金。';
+  }
+
+  @override
+  String get sendConsolidateCtaFirst => '请先合并票据';
+
+  @override
+  String get sendConsolidateDestinationLabel => '目标';
+
+  @override
+  String get sendConsolidateDoNotClose => '合并进行期间请勿关闭 Vizor。';
+
+  @override
+  String sendConsolidateDoneCapReached(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    return '已通过 $txCount 笔交易合并 $notesCount 个票据，达到单次运行上限。请等待 $confirmations 次确认后再合并剩余票据。';
+  }
+
+  @override
+  String get sendConsolidateDoneForNow => '先到这里';
+
+  @override
+  String sendConsolidateDoneMoreAfterConfirmation(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    return '已通过 $txCount 笔交易合并 $notesCount 个票据。请等待 $confirmations 次确认，合并剩余票据后再发送。';
+  }
+
+  @override
+  String get sendConsolidateDoneNoneNeeded => '无需合并票据。请核对并发送付款。';
+
+  @override
+  String sendConsolidateDonePendingBroadcast(int notesCount, int txCount) {
+    return '已为 $notesCount 个票据创建 $txCount 笔交易。最后一笔交易仍在等待处理，合并已暂停。';
+  }
+
+  @override
+  String get sendConsolidateDonePendingBroadcastUnknown =>
+      '合并交易广播未能确认。已暂停合并，以免继续排队发送交易。';
+
+  @override
+  String sendConsolidateDoneStoppedEarly(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    return '已通过 $txCount 笔交易合并 $notesCount 个票据后停止。请等待 $confirmations 次确认后再发送，或继续合并剩余票据。';
+  }
+
+  @override
+  String get sendConsolidateDoneStorageFailed =>
+      '合并交易已发送，但此钱包未能保存这些交易。请勿再次发送，请等待钱包完成同步。';
+
+  @override
+  String get sendConsolidateDoneStorageUncertain =>
+      '此钱包未能保存所有合并交易。部分交易可能已发送到网络。请勿再次发送，请等待钱包完成同步。';
+
+  @override
+  String sendConsolidateDoneSuccess(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    return '已通过 $txCount 笔交易合并 $notesCount 个票据。请等待 $confirmations 次确认后，再核对并发送付款。';
+  }
+
+  @override
+  String get sendConsolidateErrorGeneric => '票据合并失败，请重试。';
+
+  @override
+  String get sendConsolidateErrorHardwareUnavailable =>
+      '此处无法使用硬件签名。请前往发送页面签署合并批次。';
+
+  @override
+  String get sendConsolidateErrorKeysUnavailable => '钱包密钥不可用。请解锁钱包后再试。';
+
+  @override
+  String get sendConsolidateErrorKeystoneExpired => '此签名请求已过期。请重新开始合并。';
+
+  @override
+  String get sendConsolidateErrorKeystoneSignature => '无法验证 Keystone 签名。请重试。';
+
+  @override
+  String get sendConsolidateErrorNoEligibleNotes => '当前没有可合并的票据。';
+
+  @override
+  String get sendConsolidateGotIt => '知道了';
+
+  @override
+  String get sendConsolidateHardwareGuidance => '硬件钱包每次只能签署一笔交易。';
+
+  @override
+  String get sendConsolidateHardwarePendingNotice =>
+      '合并交易已发送，但广播确认仍在等待中。继续前请在活动记录中查看状态。';
+
+  @override
+  String get sendConsolidateIntroBody => '此笔付款所需的票据数量超出单笔交易上限。请先合并票据，再返回发送。';
+
+  @override
+  String get sendConsolidateIntroTooLargeBody =>
+      '此笔付款超出单笔交易限制，且没有可合并的票据。请分几次发送，每次发送较小的金额。';
+
+  @override
+  String get sendConsolidateKeystoneFailedSubtitle => '无法完成 Keystone 签名';
+
+  @override
+  String get sendConsolidateKeystoneGuidance => 'Keystone 可通过一次 QR 扫描签署多笔合并交易。';
+
+  @override
+  String get sendConsolidateKeystoneMobileDescription =>
+      '使用 Keystone 扫描以批准此合并批次。';
+
+  @override
+  String get sendConsolidateKeystonePreparingInstruction =>
+      '正在为 Keystone 准备二维码…';
+
+  @override
+  String get sendConsolidateKeystonePreparingSubtitle => '正在准备 Keystone 批次请求…';
+
+  @override
+  String get sendConsolidateKeystoneScanSignature => '扫描签名';
+
+  @override
+  String sendConsolidateKeystoneSignInstruction(int txCount) {
+    return '使用 Keystone 扫描，在一个批次中批准全部 $txCount 笔交易。';
+  }
+
+  @override
+  String sendConsolidateKeystoneSignSubtitle(int notesCount, String fee) {
+    return '$notesCount 个票据 · $fee 手续费';
+  }
+
+  @override
+  String sendConsolidateKeystoneSignTitle(int txCount) {
+    return '签署 $txCount 笔合并交易';
+  }
+
+  @override
+  String get sendConsolidateKeystoneSubmittingInstruction =>
+      '交易提交期间请勿关闭 Vizor。';
+
+  @override
+  String get sendConsolidateKeystoneSubmittingSubtitle => '正在提交已签名的合并交易…';
+
+  @override
+  String get sendConsolidateLedgerGuidance => 'Ledger 每次只能签署一笔交易。';
+
+  @override
+  String get sendConsolidateNoEligibleGuidance =>
+      '当前没有符合条件的票据可供合并。请尝试较小金额，或等待处理中的交易确认。';
+
+  @override
+  String get sendConsolidateNu9After => '合并后';
+
+  @override
+  String get sendConsolidateNu9Changed => '此方案已不可用。请返回主页查看最新建议。';
+
+  @override
+  String sendConsolidateNu9Combine(int inputs, int outputs) {
+    return '将 $inputs 个票据合并为 $outputs 个金额更大的票据。';
+  }
+
+  @override
+  String sendConsolidateNu9Count(int count) {
+    return '$count 个票据';
+  }
+
+  @override
+  String get sendConsolidateNu9Fee => '预计总手续费';
+
+  @override
+  String get sendConsolidateNu9Intro => '合并票据是可选操作。NU9 升级后仍需切换密钥。';
+
+  @override
+  String get sendConsolidateNu9Keystone => '查看 Keystone 签名请求';
+
+  @override
+  String sendConsolidateNu9Ledger(int count) {
+    return '请在 Ledger 上逐笔批准 $count 笔交易。';
+  }
+
+  @override
+  String get sendConsolidateNu9LedgerHelp => '在 Ledger 上批准即可提交此交易。';
+
+  @override
+  String sendConsolidateNu9LedgerIndex(int current, int total) {
+    return '查看第 $current 笔 Ledger 交易（共 $total 笔）';
+  }
+
+  @override
+  String get sendConsolidateNu9LedgerReview => '查看 Ledger 交易';
+
+  @override
+  String get sendConsolidateNu9Next => '签署下一笔交易';
+
+  @override
+  String get sendConsolidateNu9Notes => '要合并的票据';
+
+  @override
+  String get sendConsolidateNu9Now => '当前';
+
+  @override
+  String sendConsolidateNu9Progress(int completed, int total) {
+    return '共 $total 笔交易，已发送 $completed 笔。';
+  }
+
+  @override
+  String sendConsolidateNu9SignIndex(int current, int total) {
+    return '签署第 $current 笔交易（共 $total 笔）';
+  }
+
+  @override
+  String get sendConsolidateNu9SignSend => '签署并发送';
+
+  @override
+  String get sendConsolidateNu9Stop => '暂时停止';
+
+  @override
+  String sendConsolidateNu9Submitted(int count) {
+    return '已提交 $count 笔合并交易。';
+  }
+
+  @override
+  String get sendConsolidateNu9TransactionFee => '交易手续费';
+
+  @override
+  String get sendConsolidateNu9Uncertain => '最后一笔交易可能已发送。再次合并前，请先查看活动记录。';
+
+  @override
+  String get sendConsolidateNu9Updated => '合并计划已更改。请在签名前查看更新后的详情。';
+
+  @override
+  String sendConsolidateNu9Vault(int count) {
+    return '请用 Vizor Vault 逐笔扫描并批准 $count 笔交易。';
+  }
+
+  @override
+  String get sendConsolidateNu9VaultHelp =>
+      '使用 Vizor Vault 签名后，在 Vizor 中扫描签名即可提交交易。';
+
+  @override
+  String get sendConsolidateNu9VaultRequest => '查看 Vizor Vault 签名请求';
+
+  @override
+  String get sendConsolidateNu9VaultReview => '查看 Vizor Vault 交易';
+
+  @override
+  String sendConsolidateNu9Wait(int confirmations) {
+    return '合并的 ZEC 在获得 $confirmations 次确认后即可使用。';
+  }
+
+  @override
+  String sendConsolidatePartialErrorGuidance(int confirmations) {
+    return '已完成的交易仍然有效，需要 $confirmations 次确认后才能花费。';
+  }
+
+  @override
+  String sendConsolidatePartialErrorSummary(int notesCount, int txCount) {
+    return '发生错误前，已通过 $txCount 笔交易合并 $notesCount 个票据。';
+  }
+
+  @override
+  String get sendConsolidatePendingGuidance => '钱包会自动重试。再次合并前，请先查看活动记录。';
+
+  @override
+  String sendConsolidateProgressBatch(int current, int total) {
+    return '正在合并第 $current/$total 批次…';
+  }
+
+  @override
+  String sendConsolidateRoundProgressSummary(int notesCount, int txCount) {
+    return '目前为止已通过 $txCount 笔交易合并 $notesCount 个票据。';
+  }
+
+  @override
+  String sendConsolidateSentWaitConfirmationsNotice(int confirmations) {
+    return '合并交易已发送。请等待 $confirmations 次确认后再发送付款。';
+  }
+
+  @override
+  String sendConsolidateSentWaitMaxNotice(int confirmations) {
+    return '合并交易已发送。请等待 $confirmations 次确认后再发送全部金额。';
+  }
+
+  @override
+  String get sendConsolidateSignNextBatch => '签署下一批次';
+
+  @override
+  String get sendConsolidateStatusFailed => '合并失败';
+
+  @override
+  String get sendConsolidateStatusInProgress => '正在合并票据…';
+
+  @override
+  String sendConsolidateStatusMoreAfterConfirmationNotice(int confirmations) {
+    return '请等待 $confirmations 次确认，然后返回发送页面合并剩余票据。';
+  }
+
+  @override
+  String get sendConsolidateStatusMoreBatchesNotice =>
+      '还有更多合并批次。请返回发送页面合并下一批次。';
+
+  @override
+  String get sendConsolidateStatusSent => '合并交易已发送';
+
+  @override
+  String get sendConsolidateStop => '停止';
+
+  @override
+  String get sendConsolidateStopping => '正在停止…';
+
+  @override
+  String get sendConsolidateStoppingGuidance => '将在当前交易完成后停止…';
+
+  @override
+  String get sendConsolidateTitleInProgress => '正在合并票据';
+
+  @override
+  String get sendConsolidateTitleMoreNeeded => '需要进一步合并';
+
+  @override
+  String get sendConsolidateTitlePaused => '合并已暂停';
+
+  @override
+  String get sendConsolidateTitleStopped => '合并已停止';
+
+  @override
+  String get sendConsolidateTitleTooLarge => '超出单笔交易限制';
+
+  @override
+  String get sendConsolidateTitleWaitingConfirmation => '等待区块确认';
+
+  @override
+  String get sendConsolidateTransactionsLabel => '交易笔数';
+
+  @override
+  String get sendConsolidateVaultGuidance => '使用 Vizor Vault 扫描并批准每笔交易。';
+
+  @override
+  String get sendConsolidateYourOwnWallet => '自己的钱包';
 
   @override
   String get sendContactPickerEmpty => '没有 Zcash 联系人';
@@ -8933,6 +9337,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendPaymentRequestCheckNoAmount => '此链接未提供可支付的金额——请输入金额后继续';
 
   @override
+  String get sendPaymentRequestCheckTxLimitConsolidatable =>
+      '余额分散在多个票据中，所需票据数量超出单笔交易上限。请先合并票据，然后再试';
+
+  @override
+  String get sendPaymentRequestCheckTxLimitTooLarge =>
+      '此笔付款超出单笔交易限制。请分几次发送，每次发送较小的金额';
+
+  @override
   String get sendPaymentRequestCheckUpgradeHold => '因网络升级已暂停。请几分钟后重试。';
 
   @override
@@ -9096,6 +9508,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String sendRecipientOwnAccountName(String name) {
     return '$name（我）';
   }
+
+  @override
+  String get sendRecipientSaplingClosed => 'Sapling 地址无法再接收新资金';
 
   @override
   String get sendRecipientUnreadableRequestLink => '无法读取此收款链接';
@@ -9346,6 +9761,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendTransparentInputsWithdraw => '提取并发送';
 
   @override
+  String get sendTrySmallerAmount => '请尝试较小金额';
+
+  @override
+  String get sendTxLimitExceededConsolidatable =>
+      '此笔付款所需的票据数量超出单笔交易上限。请先合并票据，然后再试。';
+
+  @override
+  String get sendTxLimitExceededTooLarge => '此笔付款超出单笔交易限制。请分几次发送，每次发送较小的金额。';
+
+  @override
   String get sendUseMax => '最大';
 
   @override
@@ -9377,6 +9802,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String sendWaitingMoreInUnderMinute(String amount) {
     return '+$amount，1 分钟内';
+  }
+
+  @override
+  String sendWaitingReserved(String amount) {
+    return '$amount 已预留';
   }
 
   @override
@@ -9601,8 +10031,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsNearSwapPrivacyCheckingPastSwaps => '正在检查过往兑换';
 
   @override
-  String get settingsNearSwapPrivacyHardware =>
-      '硬件钱包账户不支持此功能。其兑换使用普通 Zcash 地址。';
+  String get settingsNearSwapPrivacyHardware => '此账户不支持此功能。兑换时使用普通 Zcash 地址。';
 
   @override
   String get settingsNearSwapPrivacyInfoChangesBody =>
@@ -9617,7 +10046,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsNearSwapPrivacyInfoLimitsBody =>
-      '它能防止这些地址与你的钱包关联，但不会改变资金的安全保护方式。你自行输入的地址（例如重复使用的 Ethereum 地址）仍可能将你的兑换关联起来。硬件钱包账户使用普通地址。';
+      '它能防止这些地址与你的钱包关联，但不会改变资金的安全保护方式。你自行输入的地址（例如重复使用的 Ethereum 地址）仍可能将你的兑换关联起来。Keystone 和 Ledger 账户使用普通地址。';
 
   @override
   String get settingsNearSwapPrivacyInfoLimitsTitle => '不涵盖的内容';
@@ -9656,6 +10085,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsNearSwapPrivacyUnknown => 'Vizor 无法读取你保存的选择。请重新设置后再兑换。';
+
+  @override
+  String get settingsNearSwapPrivacyVault =>
+      '兑换使用一次性 Zcash 地址。要使用兑换收到或退回的 ZEC，请在 Vizor Vault 的 Settings > Experimental 中开启 One-time address signing。';
 
   @override
   String get settingsNewBadge => '新';
@@ -9702,6 +10135,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPfpViking => '维京人';
 
   @override
+  String get settingsPirActive => '当前服务器';
+
+  @override
+  String get settingsPirAutoDetail => '选择响应最快的兼容服务器';
+
+  @override
   String get settingsPirCheckingUpdates => '正在检查更新…';
 
   @override
@@ -9712,6 +10151,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsPirCustomInvalid => '已保存的自定义服务器无效。请编辑它或选择其他服务器。';
+
+  @override
+  String get settingsPirCustomOnly => '仅使用此服务器。如果无法连接，隐私查询将等待。';
 
   @override
   String get settingsPirCustomServer => '自定义服务器';
@@ -9726,6 +10168,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirEditCustomServer => '编辑自定义服务器…';
 
   @override
+  String get settingsPirEnable => '开启隐私查询';
+
+  @override
+  String get settingsPirEnableHint => '开启隐私查询后即可检查服务器并更改 PIR 节点。';
+
+  @override
+  String get settingsPirEndpoint => 'PIR 节点';
+
+  @override
+  String get settingsPirFallback => '正在使用备用服务器';
+
+  @override
+  String get settingsPirIncompatible => '版本不兼容';
+
+  @override
   String get settingsPirListLoadFailed => '无法加载服务器列表。请重试或输入自定义服务器。';
 
   @override
@@ -9738,7 +10195,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirLoadingServers => '正在加载服务器列表…';
 
   @override
+  String get settingsPirNoCompatible => '没有可用的兼容服务器。正在重试…';
+
+  @override
   String get settingsPirNoServers => '暂无可用服务器。你可以输入自定义服务器。';
+
+  @override
+  String get settingsPirOpenOnGithub => '在 GitHub 上打开';
+
+  @override
+  String get settingsPirOperators => '服务器运营者专区';
+
+  @override
+  String get settingsPirOutdated => '数据已过期';
+
+  @override
+  String get settingsPirRestored => '已切换回你选择的隐私查询服务器。';
 
   @override
   String get settingsPirServerChangeFailed => '无法更换服务器。请重试。';
@@ -9756,10 +10228,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirServerTitle => '隐私查询服务器';
 
   @override
+  String get settingsPirServers => 'PIR 服务器';
+
+  @override
   String get settingsPirSettingsReadFailed => '无法读取隐私查询服务器设置。';
 
   @override
   String get settingsPirShareServer => '分享你的服务器';
+
+  @override
+  String get settingsPirSuggestServer => '推荐 PIR 服务器';
+
+  @override
+  String get settingsPirSwitched => '已切换到备用隐私查询服务器。';
 
   @override
   String get settingsPirUnavailable => '此网络不支持隐私查询。';
@@ -10346,6 +10827,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sidebarShowBalance => '显示余额';
 
   @override
+  String get signerComingToVault => 'Vizor Vault 即将支持此功能。';
+
+  @override
   String get swapActionAddRecipientAddress => '添加收款地址';
 
   @override
@@ -10844,6 +11328,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get swapDepositOneTimeAddress => '一次性地址';
 
   @override
+  String get swapDepositPrivateGuidance => '请从此钱包存入，以便接收退款。';
+
+  @override
   String get swapDepositRecoveryHelp => '如果入金有误？';
 
   @override
@@ -10900,6 +11387,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get swapFailureNoQuote => '此路径或金额暂无可用报价。\n请调整金额、滑点或资产后重试。';
+
+  @override
+  String get swapFailurePricesUnavailable => '无法加载价格。\n请检查网络或 VPN。';
 
   @override
   String get swapFailureQuoteTimeout => '报价请求超时。\n请检查网络连接后重试。';
@@ -11292,6 +11782,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get swapSignZecDeposit => '签署 ZEC 存入';
 
   @override
+  String get swapSignerUnavailable => '此账户的签名器不可用。';
+
+  @override
   String get swapSlippageCustom => '自定义';
 
   @override
@@ -11427,6 +11920,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get syncCatchingUpSemantics => '同步中';
 
   @override
+  String get syncCheckingBalance => '正在检查余额…';
+
+  @override
   String syncCheckingPercentSemantics(String percent) {
     return '检查中，$percent%';
   }
@@ -11505,6 +12001,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get syncFailureUnknown => '同步失败。请重试同步以继续。';
 
   @override
+  String get syncPartiallySynced => '部分已同步';
+
+  @override
+  String get syncPaymentWarning => '部分款项可能尚未显示。';
+
+  @override
+  String get syncSwapWarning => '兑换到账或退款可能尚未显示。';
+
+  @override
   String get syncSynced => '已同步';
 
   @override
@@ -11527,6 +12032,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get syncTorFailedSemantics => 'Tor 无法连接';
+
+  @override
+  String get syncTransparentWarning => '公开地址的收款可能尚未显示。';
 
   @override
   String get syncVizorSynced => 'Vizor 已同步';
@@ -11557,6 +12065,286 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateRestart => '重启';
 
   @override
+  String get vaultAddQuantumSafe => '添加 Quantum-Safe';
+
+  @override
+  String get vaultAddQuantumSafeHint =>
+      '添加后，Vizor 可以显示此账户的 Quantum-Safe 地址，并找到发往该地址的付款。';
+
+  @override
+  String get vaultAddingSection => '将添加';
+
+  @override
+  String get vaultAllowCameraAccessInSettingsThenTry => '请在设置中允许使用相机，然后重试。';
+
+  @override
+  String get vaultAnimatedVaultSigningRequestQR => '动态 Vizor Vault 签名请求二维码';
+
+  @override
+  String get vaultBackToReview => '返回核对页面';
+
+  @override
+  String get vaultBetaEnabled => '已启用 Vizor Vault 测试版。';
+
+  @override
+  String get vaultCameraAccessIsOff => '相机访问已关闭';
+
+  @override
+  String get vaultCameraCleanupFailedCloseAndReopenVizor =>
+      '相机清理失败。请关闭并重新打开 Vizor。';
+
+  @override
+  String get vaultCameraPermissionHint => '如有提示，请允许 Vizor 使用相机，以便扫描已签名的二维码。';
+
+  @override
+  String get vaultCheckScreenTimeOrDeviceManagementSettings =>
+      '请检查屏幕使用时间或设备管理设置。';
+
+  @override
+  String get vaultCheckThatACameraIsConnectedAnd => '请确认相机已连接且未被占用，然后重试。';
+
+  @override
+  String get vaultCheckWhatVizorCanSee => '查看 Vizor 可见的信息';
+
+  @override
+  String get vaultChooseANameAndPictureForThis => '选择在此 Vizor 设备上使用的名称和图片。';
+
+  @override
+  String get vaultCloseOtherAppsUsingTheCameraThen => '请关闭其他正在使用相机的应用，然后重试。';
+
+  @override
+  String get vaultConfirmWithVizorVault => '在 Vizor Vault 上确认';
+
+  @override
+  String get vaultConnectVizorVault => '连接 Vizor Vault';
+
+  @override
+  String get vaultConnectedSection => '将连接';
+
+  @override
+  String get vaultConnectingAccount => '正在连接账户...';
+
+  @override
+  String get vaultCouldNotCheckThisAccountStartA => '未能检查此账户。请重新扫描。';
+
+  @override
+  String get vaultCouldNotConnectThisAccountTryAgain => '未能连接此账户。请重试。';
+
+  @override
+  String get vaultCouldNotFinishThePreviousScanTry => '未能结束上一次扫描。请重试以关闭。';
+
+  @override
+  String get vaultCouldNotOpenTheAccountTryAgain => '无法打开账户。请重试。';
+
+  @override
+  String get vaultCouldNotReadThisAccountQRStart => '无法读取此账户二维码。请重新扫描。';
+
+  @override
+  String get vaultCouldNotReadThisResponseTryAgain => '无法读取此响应。请重试以开始新的扫描。';
+
+  @override
+  String get vaultCouldNotScanThisAccountTryAgain => '无法扫描此账户。请重试。';
+
+  @override
+  String get vaultCouldNotShowTheSigningRequestGo => '无法显示签名请求。请返回并重试。';
+
+  @override
+  String get vaultCouldNotStartScanningTryAgain => '无法开始扫描。请重试。';
+
+  @override
+  String get vaultCouldNotStartTheScannerTryAgain => '无法启动扫描器。请重试。';
+
+  @override
+  String get vaultDesktopRequestHint => '用 Vizor Vault 扫描此二维码，在手机上核对详情后再签名。';
+
+  @override
+  String get vaultDesktopRequestTitle => '在手机上签名';
+
+  @override
+  String get vaultDesktopResponseAction => '扫描已签名的二维码';
+
+  @override
+  String get vaultDesktopResponseHint => '将手机屏幕对准这台电脑的相机，直到扫描完成。';
+
+  @override
+  String get vaultDesktopResponseTitle => '扫描已签名的二维码';
+
+  @override
+  String vaultExistingHardwareAccount(String device) {
+    return '此账户已通过 $device 连接，无法再通过 Vizor Vault 连接。';
+  }
+
+  @override
+  String get vaultExistingSoftwareAccount =>
+      '此账户已添加为软件账户，无法再通过 Vizor Vault 连接。';
+
+  @override
+  String get vaultFoundSeeBody => '余额、活动记录和留言';
+
+  @override
+  String get vaultFoundSeeTitle => 'Vizor 可见的信息';
+
+  @override
+  String get vaultFoundSendBody => '每次发送都需在 Vizor Vault 中批准';
+
+  @override
+  String get vaultFoundSendTitle => '仅 Vizor Vault 可以发送';
+
+  @override
+  String get vaultFoundTitle => '已找到 Vault';
+
+  @override
+  String get vaultIntroQuantumSafeStep =>
+      '保留默认选项 Shielded + Quantum-Safe keys 或选择 Shielded only，然后点按 Show QR。';
+
+  @override
+  String get vaultKeysStayOnAnotherPhone => '密钥保留在另一部手机上。';
+
+  @override
+  String get vaultNameInVizor => 'Vizor 中的名称';
+
+  @override
+  String get vaultNameThisAccountInVizor => '在 Vizor 中命名此账户';
+
+  @override
+  String get vaultOnVizorVault => '在 Vizor Vault 上';
+
+  @override
+  String get vaultOnVizorVaultOpenConnectAWallet =>
+      '在 Vizor Vault 上打开 Connect wallet，然后扫描该二维码。';
+
+  @override
+  String get vaultOpenAccount => '打开账户';
+
+  @override
+  String get vaultPaymentRequestTooLarge => '这笔付款超出单次二维码请求的上限。请返回并尝试较小的金额。';
+
+  @override
+  String get vaultPaymentRequestTooLargeTitle => '二维码请求过大';
+
+  @override
+  String get vaultPrepareYourVizorVault => '准备您的 Vizor Vault';
+
+  @override
+  String get vaultPreparingCamera => '正在准备相机…';
+
+  @override
+  String get vaultQrLowDensity => '低密度';
+
+  @override
+  String get vaultQrNextFrame => '下一帧';
+
+  @override
+  String get vaultQrPause => '暂停播放';
+
+  @override
+  String get vaultQrPlay => '继续播放';
+
+  @override
+  String get vaultQrPreviousFrame => '上一帧';
+
+  @override
+  String get vaultQuantumSafeAccountMismatch => '此二维码属于其他账户。请扫描此 Vault 账户的二维码。';
+
+  @override
+  String get vaultQuantumSafeAdded => '已添加 Quantum-Safe';
+
+  @override
+  String get vaultQuantumSafeKeysDiffer =>
+      '此二维码中的 Quantum-Safe 密钥与 Vizor 中的此账户不一致。';
+
+  @override
+  String get vaultQuantumSafeLabel => 'Quantum-Safe';
+
+  @override
+  String get vaultQuantumSafeLaterHint => '之后可以在“接收”中添加 Quantum-Safe。';
+
+  @override
+  String get vaultQuantumSafePublic => '发往 Quantum-Safe 地址的付款在链上公开。';
+
+  @override
+  String get vaultResponseExpired =>
+      '这笔付款已过期，签名响应已丢弃。使用同一笔资金重新签名可能会暴露两笔交易之间的关联。';
+
+  @override
+  String get vaultScanAccountQR => '扫描账户二维码';
+
+  @override
+  String get vaultScanTheAccountQR => '扫描账户二维码';
+
+  @override
+  String get vaultScanTheAccountQROnVizorVault => '扫描 Vizor Vault 上的账户二维码。';
+
+  @override
+  String get vaultScanTheQROnVizorVault => '将此设备的相机对准 Vizor Vault 显示的已签名二维码。';
+
+  @override
+  String get vaultScanTheSignedResponse => '扫描签名响应';
+
+  @override
+  String get vaultScanTheVizorVaultAccountQR => '扫描 Vizor Vault 账户二维码';
+
+  @override
+  String get vaultScanWithVizorVault => '使用 Vizor Vault 扫描';
+
+  @override
+  String get vaultScanningPausedStartANewScan => '扫描已暂停。请重新扫描。';
+
+  @override
+  String get vaultScanningStoppedStartANewScan => '扫描已停止。请重新扫描。';
+
+  @override
+  String get vaultSelectCamera => '选择相机';
+
+  @override
+  String get vaultSignerTransactionSigningIsNotAvailable =>
+      'Vizor Vault 无法签署此交易。';
+
+  @override
+  String get vaultStartNewScan => '开始新扫描';
+
+  @override
+  String get vaultTapConnectAWalletApp => '点击 Connect wallet。';
+
+  @override
+  String get vaultTheNetworkChangedScanTheAccountQR =>
+      '网络已更改。请重新扫描 Vizor Vault 上的账户二维码。';
+
+  @override
+  String get vaultThisAccountIsAlreadyInVizor => '此账户已在 Vizor 中。';
+
+  @override
+  String get vaultThisAccountSSignerIsUnavailable => '此账户的签名器不可用。';
+
+  @override
+  String get vaultThisQRExceedsTheAccountScanLimit => '此二维码超出账户扫描上限。请重新扫描。';
+
+  @override
+  String get vaultThisWalletNetworkDoesNotSupportVizor =>
+      '此钱包网络不支持 Vizor Vault。';
+
+  @override
+  String get vaultUpdateVizorToReadThisQR => '请更新 Vizor 以读取此二维码。';
+
+  @override
+  String get vaultUseTheSameNetworkInVizorAnd =>
+      '请在 Vizor 和 Vizor Vault 中使用相同网络，然后重新扫描。';
+
+  @override
+  String get vaultVizorGetsViewingAccessToThisAccount =>
+      'Vizor 可以查看此账户的活动、金额和备注。签名密钥保留在 Vizor Vault 中。';
+
+  @override
+  String get vaultVizorVaultWillShowTheSameTransaction =>
+      '用 Vizor Vault 扫描此二维码，核对付款详情后再签名。';
+
+  @override
+  String get vaultWaitingForTheAccountQR => '正在等待账户二维码';
+
+  @override
+  String get vaultZcashTestnet => 'Zcash 测试网';
+
+  @override
   String get votingActionRetryEligibility => '重新检查资格';
 
   @override
@@ -11584,10 +12372,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get votingBallotCasting => '正在投票';
 
   @override
+  String get votingBallotConfirmed => '你的投票已确认';
+
+  @override
+  String get votingBallotDelivered => '投票已送达。你可以放心关闭 Vizor';
+
+  @override
   String get votingBallotDelivering => '正在发送你的答案';
 
   @override
+  String get votingBallotEndedUnconfirmed => '投票已结束，部分答案尚未确认';
+
+  @override
   String get votingBallotPreparing => '正在准备你的选票';
+
+  @override
+  String get votingBallotReplicating => '服务器已收到你的投票。请保持 Vizor 开启，直到发送完成';
 
   @override
   String get votingBallotWaitingChain => '正在等待链上确认';
@@ -12467,6 +13267,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get votingStepSigningLedger => '正在使用 Ledger 签名';
 
   @override
+  String get votingStepSigningVault => '正在使用 Vizor Vault 签名';
+
+  @override
   String get votingSubmissionInProgress => '投票仍在提交中。请等待提交完成后再移除账户或重置钱包。';
 
   @override
@@ -12516,6 +13319,24 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get votingUseSignedBundles => '跳过其余票据包，仅使用已签名票据包';
+
+  @override
+  String get votingVaultClosed => 'Vizor Vault 签名已关闭。请重试以从已保存的签名继续。';
+
+  @override
+  String get votingVaultConflict => '此签名与已保存的投票数据冲突。请返回投票并检查轮次。';
+
+  @override
+  String get votingVaultInstructions => '签名前，请在 Vizor Vault 中核对投票轮次和投票权。';
+
+  @override
+  String get votingVaultRoundName => 'Vizor Vault 无法显示本轮投票的名称。请选择其他轮次。';
+
+  @override
+  String get votingVaultSaveFailed => '无法保存投票签名。请重试以检查哪些捆绑包仍需签名。';
+
+  @override
+  String get votingVaultSaved => '你可以仅使用已从 Vizor Vault 保存的签名提交。';
 
   @override
   String get votingViewLess => '收起';
@@ -12739,4 +13560,27 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get windowsUpdateTorRouteUnavailable =>
       '软件更新程序未连接到 Tor。请在设置中重试更新，或关闭 Tor 后重试。';
+
+  @override
+  String get zecReceiveVaultConnect => 'Connect Vizor Wallet';
+
+  @override
+  String get zecReceiveVaultKeys => 'Shielded + Quantum-Safe keys';
+
+  @override
+  String zecReceiveVaultScanMobile(String action) {
+    return '点按“$action”，然后扫描 Vizor Vault 中的账户二维码。';
+  }
+
+  @override
+  String get zecReceiveVaultShowQr => 'Show QR';
+
+  @override
+  String zecReceiveVaultShowQrMobile(
+    String connect,
+    String keys,
+    String showQr,
+  ) {
+    return '点按“$connect”，选择“$keys”，然后点按“$showQr”。';
+  }
 }

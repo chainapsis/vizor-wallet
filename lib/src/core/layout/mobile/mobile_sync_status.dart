@@ -84,10 +84,15 @@ class MobileSyncStatus extends StatefulWidget {
         indicator: colors.sync.lightSuccess,
         highlight: colors.sync.text,
       ),
-      SyncStatusKind.syncing => (
+      SyncStatusKind.syncing || SyncStatusKind.checkingBalance => (
         label: colors.sync.textSyncing,
         indicator: colors.text.muted,
         highlight: colors.sync.lightSuccess,
+      ),
+      SyncStatusKind.partial => (
+        label: colors.text.warning,
+        indicator: colors.text.warning,
+        highlight: colors.text.warning,
       ),
       SyncStatusKind.failed => (
         label: colors.sync.textError,
@@ -113,7 +118,9 @@ class MobileSyncStatus extends StatefulWidget {
       leading: leading,
       wrapLabel: wrapLabel,
       semanticsLabel: status.semanticsLabel,
-      liveRegion: status.kind == SyncStatusKind.failed,
+      liveRegion:
+          status.kind == SyncStatusKind.failed ||
+          status.kind == SyncStatusKind.partial,
     );
   }
 

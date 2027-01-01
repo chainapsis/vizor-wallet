@@ -15,6 +15,7 @@ import '../models/swap_token_amount_formatting.dart';
 import 'one_time_address_label.dart';
 import 'swap_asset_icon.dart';
 import 'swap_quote_error_text.dart';
+import 'swap_skeleton_bar.dart';
 import 'swap_confidential_ui.dart';
 
 class SwapComposerPanel extends StatefulWidget {
@@ -207,12 +208,19 @@ class _SwapComposerPanelState extends State<SwapComposerPanel> {
         active: payActive,
         amount: _SwapAmountInput(
           key: const ValueKey('swap_amount_field'),
+          loading:
+              state.priceLoading &&
+              swapAmountEstimateMissing(state, SwapAmountInputSide.pay),
           controller: _amountController,
           focusNode: _amountFocusNode,
           onChanged: payInputIsFiat
               ? widget.onAmountFiatChanged
               : widget.onAmountChanged,
-          hintText: payInputIsFiat ? '0.00' : '0',
+          hintText: swapAmountEstimateMissing(state, SwapAmountInputSide.pay)
+              ? '--' // l10n-ignore: placeholder glyph
+              : payInputIsFiat
+              ? '0.00'
+              : '0',
           prefixText: payInputIsFiat ? r'$' : null,
           maxFractionDigits: payInputIsFiat
               ? 2
@@ -249,12 +257,8 @@ class _SwapComposerPanelState extends State<SwapComposerPanel> {
         footer: sendsZec
             ? _SwapCardFooter(
                 leading: _SwapFiatValueText(
-                  text: _amountMetaText(
-                    state,
-                    asset: SwapAsset.zec,
-                    tokenAmountText: state.amountText,
-                    inputMode: state.amountInputMode,
-                  ),
+                  loading: state.priceLoading,
+                  text: swapAmountMetaText(state, SwapAmountInputSide.pay),
                   showModeIcon: payActive,
                   active: payInputIsFiat,
                   emphasized: true,
@@ -271,12 +275,8 @@ class _SwapComposerPanelState extends State<SwapComposerPanel> {
               )
             : _SwapCardFooter(
                 leading: _SwapFiatValueText(
-                  text: _amountMetaText(
-                    state,
-                    asset: state.externalAsset,
-                    tokenAmountText: state.amountText,
-                    inputMode: state.amountInputMode,
-                  ),
+                  loading: state.priceLoading,
+                  text: swapAmountMetaText(state, SwapAmountInputSide.pay),
                   showModeIcon: payActive,
                   active: payInputIsFiat,
                   emphasized: true,
@@ -296,6 +296,9 @@ class _SwapComposerPanelState extends State<SwapComposerPanel> {
         active: receiveActive,
         amount: _SwapAmountInput(
           key: const ValueKey('swap_receive_amount_field'),
+          loading:
+              state.priceLoading &&
+              swapAmountEstimateMissing(state, SwapAmountInputSide.receive),
           controller: _receiveAmountController,
           focusNode: _receiveAmountFocusNode,
           onChanged: receiveInputIsFiat
@@ -303,7 +306,11 @@ class _SwapComposerPanelState extends State<SwapComposerPanel> {
               : widget.onReceiveAmountChanged,
           hintText:
               widget.receiveAmountPlaceholder ??
-              (receiveInputIsFiat ? '0.00' : '0'),
+              (swapAmountEstimateMissing(state, SwapAmountInputSide.receive)
+                  ? '--' // l10n-ignore: placeholder glyph
+                  : receiveInputIsFiat
+                  ? '0.00'
+                  : '0'),
           prefixText: receiveInputIsFiat ? r'$' : null,
           maxFractionDigits: receiveInputIsFiat
               ? 2
@@ -322,14 +329,10 @@ class _SwapComposerPanelState extends State<SwapComposerPanel> {
         footer: sendsZec
             ? _SwapCardFooter(
                 leading: _SwapFiatValueText(
+                  loading: state.priceLoading,
                   text:
                       widget.receiveAmountMetaText ??
-                      _amountMetaText(
-                        state,
-                        asset: state.externalAsset,
-                        tokenAmountText: state.receiveAmountText,
-                        inputMode: state.receiveAmountInputMode,
-                      ),
+                      swapAmountMetaText(state, SwapAmountInputSide.receive),
                   showModeIcon: receiveActive,
                   active: receiveInputIsFiat,
                   onTap: () =>
@@ -345,14 +348,10 @@ class _SwapComposerPanelState extends State<SwapComposerPanel> {
               )
             : _SwapCardFooter(
                 leading: _SwapFiatValueText(
+                  loading: state.priceLoading,
                   text:
                       widget.receiveAmountMetaText ??
-                      _amountMetaText(
-                        state,
-                        asset: SwapAsset.zec,
-                        tokenAmountText: state.receiveAmountText,
-                        inputMode: state.receiveAmountInputMode,
-                      ),
+                      swapAmountMetaText(state, SwapAmountInputSide.receive),
                   showModeIcon: receiveActive,
                   active: receiveInputIsFiat,
                   onTap: () =>
@@ -383,6 +382,7 @@ class _SwapComposerPanelState extends State<SwapComposerPanel> {
             const SizedBox(height: AppSpacing.sm),
             _SwapTicketFooter(
               rateText: rateText,
+              rateLoading: state.priceLoading && widget.rateText == null,
               slippageBps: state.slippageBps,
               confidential: state.confidential,
               confidentialReveal: widget.confidentialReveal,
@@ -418,6 +418,7 @@ class _SwapComposerPanelState extends State<SwapComposerPanel> {
 class _SwapTicketFooter extends StatelessWidget {
   const _SwapTicketFooter({
     required this.rateText,
+    required this.rateLoading,
     required this.slippageBps,
     required this.confidential,
     required this.confidentialReveal,
@@ -428,6 +429,7 @@ class _SwapTicketFooter extends StatelessWidget {
   });
 
   final String rateText;
+  final bool rateLoading;
   final int slippageBps;
   final bool confidential;
   final int confidentialReveal;
@@ -444,7 +446,9 @@ class _SwapTicketFooter extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Expanded(child: _SwapRateInline(rateText: rateText)),
+          Expanded(
+            child: _SwapRateInline(rateText: rateText, loading: rateLoading),
+          ),
           const SizedBox(width: 8),
           settingsControl ??
               _SlippageControl(
@@ -462,9 +466,10 @@ class _SwapTicketFooter extends StatelessWidget {
 }
 
 class _SwapRateInline extends StatelessWidget {
-  const _SwapRateInline({required this.rateText});
+  const _SwapRateInline({required this.rateText, required this.loading});
 
   final String rateText;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
@@ -479,15 +484,23 @@ class _SwapRateInline extends StatelessWidget {
         ),
         const SizedBox(width: 4),
         Expanded(
-          child: Text(
-            rateText,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.labelLarge.copyWith(
-              fontWeight: FontWeight.w400,
-              color: colors.text.secondary,
-            ),
-          ),
+          child: loading
+              ? const Align(
+                  alignment: Alignment.centerLeft,
+                  child: SwapSkeletonBar(
+                    key: ValueKey('swap_rate_skeleton'),
+                    width: 120,
+                  ),
+                )
+              : Text(
+                  rateText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.labelLarge.copyWith(
+                    fontWeight: FontWeight.w400,
+                    color: colors.text.secondary,
+                  ),
+                ),
         ),
       ],
     );
@@ -628,6 +641,7 @@ class _SwapAmountInput extends StatelessWidget {
     required this.hintText,
     required this.maxFractionDigits,
     this.prefixText,
+    this.loading = false,
     super.key,
   });
 
@@ -637,6 +651,9 @@ class _SwapAmountInput extends StatelessWidget {
   final String hintText;
   final String? prefixText;
   final int maxFractionDigits;
+
+  /// Shows a skeleton over the empty field; typing in it still works.
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
@@ -660,23 +677,36 @@ class _SwapAmountInput extends StatelessWidget {
           const SizedBox(width: 4),
         ],
         Expanded(
-          child: TextField(
-            controller: controller,
-            focusNode: focusNode,
-            onChanged: onChanged,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: [
-              // The decimal-pad key follows the device locale, so map a
-              // comma to the period the validator below expects.
-              const CommaToDotInputFormatter(),
-              DecimalAmountInputFormatter(maxFractionDigits: maxFractionDigits),
+          child: Stack(
+            alignment: Alignment.centerLeft,
+            children: [
+              TextField(
+                controller: controller,
+                focusNode: focusNode,
+                onChanged: onChanged,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: [
+                  // The decimal-pad key follows the device locale, so map a
+                  // comma to the period the validator below expects.
+                  const CommaToDotInputFormatter(),
+                  DecimalAmountInputFormatter(
+                    maxFractionDigits: maxFractionDigits,
+                  ),
+                ],
+                style: valueStyle,
+                cursorColor: colors.text.accent,
+                decoration: InputDecoration.collapsed(
+                  hintText: loading ? '' : hintText,
+                  hintStyle: valueStyle.copyWith(color: colors.text.disabled),
+                ),
+              ),
+              if (loading)
+                const IgnorePointer(
+                  child: SwapSkeletonBar(width: 96, height: 20),
+                ),
             ],
-            style: valueStyle,
-            cursorColor: colors.text.accent,
-            decoration: InputDecoration.collapsed(
-              hintText: hintText,
-              hintStyle: valueStyle.copyWith(color: colors.text.disabled),
-            ),
           ),
         ),
       ],
@@ -707,6 +737,7 @@ class _SwapCardFooter extends StatelessWidget {
 class _SwapFiatValueText extends StatelessWidget {
   const _SwapFiatValueText({
     required this.text,
+    this.loading = false,
     this.showModeIcon = false,
     this.active = false,
     this.emphasized = false,
@@ -714,6 +745,9 @@ class _SwapFiatValueText extends StatelessWidget {
   });
 
   final String text;
+
+  /// Shows a skeleton where [text] has `--`.
+  final bool loading;
   final bool showModeIcon;
   final bool active;
   final bool emphasized;
@@ -722,6 +756,7 @@ class _SwapFiatValueText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final unknown = loading && text.endsWith('--');
     final content = Align(
       alignment: Alignment.centerLeft,
       child: Row(
@@ -738,7 +773,7 @@ class _SwapFiatValueText extends StatelessWidget {
           ],
           Flexible(
             child: Text(
-              text,
+              unknown ? text.replaceFirst('--', '') : text,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTypography.labelLarge.copyWith(
@@ -747,6 +782,10 @@ class _SwapFiatValueText extends StatelessWidget {
               ),
             ),
           ),
+          if (unknown) ...[
+            const SizedBox(width: AppSpacing.xxs),
+            const SwapSkeletonBar(width: 48),
+          ],
         ],
       ),
     );
@@ -894,10 +933,8 @@ String _rateTextForState(AppLocalizations l10n, SwapState state) {
   final quote = state.quote;
   if (quote != null) return swapDetailValueText(l10n, quote.rateText);
 
-  final externalPerZec =
-      state.indicativeExternalPerZec[state.externalAsset] ??
-      state.externalAsset.fallbackExternalPerZec;
-  if (externalPerZec <= 0) return '--'; // l10n-ignore: placeholder glyph
+  final externalPerZec = state.indicativeRate;
+  if (externalPerZec == null) return '--'; // l10n-ignore: placeholder glyph
   return swapZecRateText(state.externalAsset, externalPerZec);
 }
 
@@ -1042,22 +1079,6 @@ class _TokenPill extends StatelessWidget {
       ),
     );
   }
-}
-
-String _amountMetaText(
-  SwapState state, {
-  required SwapAsset asset,
-  required String tokenAmountText,
-  required SwapAmountInputMode inputMode,
-}) {
-  if (inputMode == SwapAmountInputMode.fiat) {
-    return swapTokenAmountDisplayText(tokenAmountText: tokenAmountText);
-  }
-  return swapFiatDisplayText(
-    state,
-    asset: asset,
-    tokenAmountText: tokenAmountText,
-  );
 }
 
 class _SlippageControl extends StatelessWidget {

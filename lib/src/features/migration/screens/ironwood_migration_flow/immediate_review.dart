@@ -1,151 +1,55 @@
 part of '../ironwood_migration_flow_screen.dart';
 
-class _IronwoodMigrationImmediateReviewContent extends ConsumerStatefulWidget {
-  const _IronwoodMigrationImmediateReviewContent({
-    required this.data,
-    this.previewPlan,
+/// The review of a move that happens in one step, whichever pool it leaves.
+class _ImmediateReviewLayout extends StatelessWidget {
+  const _ImmediateReviewLayout({
+    required this.amount,
+    required this.fee,
+    required this.completion,
+    required this.tradeoffTitle,
+    required this.tradeoff,
+    required this.message,
+    required this.backLabel,
+    required this.onBack,
+    required this.confirmKey,
+    required this.confirmLabel,
+    required this.warns,
+    required this.busy,
+    required this.onConfirm,
+    this.tradeoffNote = '',
   });
 
-  final IronwoodMigrationFlowData data;
-  final rust_sync.OrchardMigrationImmediatePlan? previewPlan;
+  final String amount;
+  final String fee;
+  final String completion;
 
-  @override
-  ConsumerState<_IronwoodMigrationImmediateReviewContent> createState() =>
-      _IronwoodMigrationImmediateReviewContentState();
-}
+  /// What the move gives away. The highlighted words stand out in it.
+  final String tradeoffTitle;
+  final String tradeoff;
 
-class _IronwoodMigrationImmediateReviewContentState
-    extends ConsumerState<_IronwoodMigrationImmediateReviewContent> {
-  bool _isBroadcasting = false;
-  String? _error;
-  String? _ledgerAccountUuid;
-  rust_sync.OrchardMigrationImmediatePlan? _ledgerPlan;
+  /// Follows [tradeoff], on a line of its own.
+  final String tradeoffNote;
 
-  void _retryPlan() {
-    setState(() => _error = null);
-    ref.invalidate(ironwoodMigrationImmediatePlanProvider);
-  }
+  /// Why it cannot go on, under the cards.
+  final String? message;
 
-  Future<void> _start(rust_sync.OrchardMigrationImmediatePlan plan) async {
-    if (_isBroadcasting) return;
-    setState(() {
-      _isBroadcasting = true;
-      _error = null;
-    });
-    try {
-      final accountState = await ref.read(accountProvider.future);
-      final accountUuid = accountState.activeAccountUuid;
-      if (accountUuid == null) {
-        throw StateError('No active account is selected.');
-      }
-      final activeAccount = accountState.activeAccount;
-      if (activeAccount?.isLedger ?? false) {
-        if (!mounted) return;
-        setState(() {
-          _ledgerAccountUuid = accountUuid;
-          _ledgerPlan = plan;
-        });
-        return;
-      }
-      if (activeAccount?.isKeystone ?? false) {
-        if (!mounted) return;
-        context.go('/migration/immediate/keystone/sign', extra: plan);
-        return;
-      }
-      await ref
-          .read(ironwoodMigrationServiceProvider)
-          .startSoftwareImmediateMigration(
-            accountUuid: accountUuid,
-            approvedPlan: plan,
-          );
-      if (!mounted) return;
-      try {
-        await ref.read(syncProvider.notifier).refreshAfterSend();
-      } catch (_) {
-        // Broadcast already succeeded; the regular sync loop will reconcile it.
-      }
-      if (mounted) context.go('/home');
-    } catch (error) {
-      if (!mounted) return;
-      if (error.toString().toLowerCase().contains('plan changed')) {
-        ref.invalidate(ironwoodMigrationImmediatePlanProvider);
-      }
-      setState(() {
-        _error = _immediateMigrationStartErrorMessage(context.l10n, error);
-      });
-    } finally {
-      if (mounted) setState(() => _isBroadcasting = false);
-    }
-  }
+  /// Null leaves the button as the only way on.
+  final String? backLabel;
+  final VoidCallback? onBack;
+  final Key confirmKey;
+  final String confirmLabel;
 
-  Future<void> _completeLedgerMigration(
-    rust_sync.IronwoodMigrationResult _,
-  ) async {
-    try {
-      await ref.read(syncProvider.notifier).refreshAfterSend();
-    } catch (_) {
-      // Broadcast completion is authoritative; regular sync will reconcile it.
-    }
-    if (mounted) context.go('/home');
-  }
-
-  void _cancelLedgerMigration() {
-    if (!mounted) return;
-    setState(() {
-      _ledgerAccountUuid = null;
-      _ledgerPlan = null;
-    });
-  }
+  /// Whether the button warns, as when there is a more private way.
+  final bool warns;
+  final bool busy;
+  final VoidCallback? onConfirm;
 
   @override
   Widget build(BuildContext context) {
-    final ledgerAccountUuid = _ledgerAccountUuid;
-    final ledgerPlan = _ledgerPlan;
-    if (ledgerAccountUuid != null && ledgerPlan != null) {
-      return LedgerImmediateMigrationSigningOverlay(
-        accountUuid: ledgerAccountUuid,
-        plan: ledgerPlan,
-        onCancel: _cancelLedgerMigration,
-        onComplete: _completeLedgerMigration,
-      );
-    }
-
-    final planAsync = widget.previewPlan == null
-        ? ref.watch(ironwoodMigrationImmediatePlanProvider)
-        : AsyncValue<rust_sync.OrchardMigrationImmediatePlan?>.data(
-            widget.previewPlan,
-          );
-    final plan = planAsync.asData?.value;
-    final tipHeight = ref.watch(
-      syncProvider.select((sync) => sync.asData?.value.chainTipHeight),
-    );
-    final blockTimes = ref.watch(blockSpacingProvider).fromTip(tipHeight ?? 0);
-    final planFailed = planAsync.hasError;
-    final planUnavailable = planAsync.asData != null && plan == null;
-    final planLoading = planAsync.isLoading;
     final colors = context.colors;
-    final privacyModeEnabled = ref.watch(privacyModeProvider);
-    final amount = plan != null
-        ? '${_displayZecAmountCompact(plan.migratedZatoshi, privacyModeEnabled: privacyModeEnabled)} ZEC' // l10n-ignore: amount format
-        : planLoading
-        ? context.l10n.commonCalculatingEllipsis
-        : context.l10n.migrationImmediateUnavailable;
-    final fee = plan != null
-        ? '~${_formatZecAmountCompact(plan.feeZatoshi)} ZEC' // l10n-ignore: amount format
-        : planLoading
-        ? context.l10n.commonCalculatingEllipsis
-        : context.l10n.migrationImmediateUnavailable;
-    final planMessage = planFailed
-        ? context.l10n.migrationImmediatePlanFailed
-        : planUnavailable
-        ? context.l10n.migrationImmediateNoBalance
-        : null;
-    final displayedError = _error ?? planMessage;
-    final isLedgerAccount =
-        ref.watch(accountProvider).value?.activeAccount?.isLedger ?? false;
-
+    final message = this.message;
+    final backLabel = this.backLabel;
     return SizedBox(
-      key: const ValueKey('ironwood_migration_immediate_review_screen'),
       width: 420,
       height: 656,
       child: Stack(
@@ -187,11 +91,8 @@ class _IronwoodMigrationImmediateReviewContentState
                         ),
                         const SizedBox(height: 8),
                         _ImmediateReviewRow(
-                          label: context.l10n.migrationReviewCompleteIn,
-                          value: ironwoodImmediateMigrationCompletionEstimate(
-                            context.l10n,
-                            blockTimes,
-                          ),
+                          label: context.l10n.migrationImmediateTransactionTime,
+                          value: completion,
                         ),
                       ],
                     ),
@@ -200,9 +101,8 @@ class _IronwoodMigrationImmediateReviewContentState
                 const SizedBox(height: 16),
                 DecoratedBox(
                   decoration: BoxDecoration(
-                    color: colors.background.ground,
+                    color: colors.background.inverse,
                     borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: colors.border.subtle),
                   ),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 22, 16, 22),
@@ -212,7 +112,7 @@ class _IronwoodMigrationImmediateReviewContentState
                         AppIcon(
                           AppIcons.transparentBalance,
                           size: 20,
-                          color: colors.icon.accent,
+                          color: colors.text.inverse,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -220,29 +120,21 @@ class _IronwoodMigrationImmediateReviewContentState
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                context.l10n.migrationImmediateTradeoffTitle,
+                                tradeoffTitle,
                                 style: AppTypography.bodyMediumStrong.copyWith(
-                                  color: colors.text.accent,
+                                  color: colors.text.inverse,
                                 ),
                               ),
                               const SizedBox(height: 8),
                               Text.rich(
                                 TextSpan(
                                   children: [
-                                    ..._tradeoffSpans(context, amount),
-                                    TextSpan(
-                                      text: isLedgerAccount
-                                          ? context
-                                                .l10n
-                                                .migrationImmediateTradeoffLedger
-                                          : context
-                                                .l10n
-                                                .migrationImmediateTradeoffPrivate,
-                                    ),
+                                    ..._tradeoffSpans(context, tradeoff),
+                                    TextSpan(text: tradeoffNote),
                                   ],
                                 ),
                                 style: AppTypography.bodyMedium.copyWith(
-                                  color: colors.text.secondary,
+                                  color: colors.text.inverse,
                                 ),
                               ),
                             ],
@@ -252,10 +144,10 @@ class _IronwoodMigrationImmediateReviewContentState
                     ),
                   ),
                 ),
-                if (displayedError != null) ...[
+                if (message != null) ...[
                   const SizedBox(height: 12),
                   Text(
-                    displayedError,
+                    message,
                     textAlign: TextAlign.center,
                     style: AppTypography.bodySmall.copyWith(
                       color: colors.text.destructive,
@@ -271,40 +163,29 @@ class _IronwoodMigrationImmediateReviewContentState
             width: 230,
             child: Column(
               children: [
-                AppButton(
-                  onPressed: _isBroadcasting
-                      ? null
-                      : () => context.go('/migration/options'),
-                  variant: AppButtonVariant.ghost,
-                  height: 44,
-                  minWidth: 230,
-                  expand: true,
-                  leading: const AppIcon(AppIcons.chevronBackward, size: 18),
-                  child: Text(
-                    isLedgerAccount
-                        ? context.l10n.commonBack
-                        : context.l10n.migrationImmediateConsiderOther,
+                if (backLabel == null)
+                  const SizedBox(height: 44)
+                else
+                  AppButton(
+                    onPressed: onBack,
+                    variant: AppButtonVariant.ghost,
+                    height: 44,
+                    minWidth: 230,
+                    expand: true,
+                    leading: const AppIcon(AppIcons.chevronBackward, size: 18),
+                    child: Text(backLabel),
                   ),
-                ),
                 const SizedBox(height: 12),
                 AppButton(
-                  key: const ValueKey(
-                    'ironwood_migration_immediate_broadcast_button',
-                  ),
-                  onPressed: _isBroadcasting
-                      ? null
-                      : planFailed
-                      ? _retryPlan
-                      : plan == null
-                      ? null
-                      : () => unawaited(_start(plan)),
-                  variant: planFailed
-                      ? AppButtonVariant.primary
-                      : AppButtonVariant.destructive,
+                  key: confirmKey,
+                  onPressed: onConfirm,
+                  variant: warns
+                      ? AppButtonVariant.destructive
+                      : AppButtonVariant.primary,
                   height: 44,
                   minWidth: 230,
                   expand: true,
-                  leading: _isBroadcasting
+                  leading: busy
                       ? AppIcon(
                           AppIcons.loader,
                           size: 18,
@@ -312,18 +193,10 @@ class _IronwoodMigrationImmediateReviewContentState
                               .l10n
                               .migrationImmediateAuthorisingSemantics,
                         )
-                      : const AppIcon(AppIcons.warning, size: 18),
-                  child: Text(
-                    _isBroadcasting
-                        ? context.l10n.migrationImmediateAuthorising
-                        : planFailed
-                        ? context.l10n.migrationImmediateRetryCalculation
-                        : planLoading
-                        ? context.l10n.commonCalculatingEllipsis
-                        : planUnavailable
-                        ? context.l10n.migrationImmediateUnavailable
-                        : context.l10n.migrationImmediateAuthoriseAnyway,
-                  ),
+                      : warns
+                      ? const AppIcon(AppIcons.warning, size: 18)
+                      : null,
+                  child: Text(confirmLabel),
                 ),
               ],
             ),
@@ -369,30 +242,9 @@ class _ImmediateReviewRow extends StatelessWidget {
   }
 }
 
-String _immediateMigrationStartErrorMessage(
-  AppLocalizations l10n,
-  Object error,
-) {
-  final upgradeHold = networkUpgradeHoldMessage(l10n, error);
-  if (upgradeHold != null) return upgradeHold;
-  final message = error.toString().toLowerCase();
-  if (message.contains('plan changed')) {
-    return l10n.migrationErrorPlanChanged;
-  }
-  if (message.contains('mnemonic')) {
-    return l10n.homeShieldErrorSeedUnavailable;
-  }
-  if (message.contains('keystone')) return l10n.migrationErrorKeystonePrepare;
-  if (message.contains('sync')) {
-    return l10n.migrationErrorWaitForSync;
-  }
-  return l10n.migrationErrorStart;
-}
-
 /// The desktop design tints the sentence's closing period with the highlight.
-List<InlineSpan> _tradeoffSpans(BuildContext context, String amount) {
+List<InlineSpan> _tradeoffSpans(BuildContext context, String body) {
   final highlight = context.l10n.migrationImmediateTradeoffHighlight;
-  final body = context.l10n.migrationImmediateTradeoffBody(amount, highlight);
   final end = body.indexOf(highlight) + highlight.length;
   final emphasized =
       end > highlight.length - 1 &&
@@ -402,5 +254,5 @@ List<InlineSpan> _tradeoffSpans(BuildContext context, String amount) {
       : highlight;
   return emphasisSpans(body, [
     emphasized,
-  ], const TextStyle(color: Color(0xFFCA4ADC)));
+  ], TextStyle(color: migrationTradeoffHighlight(context)));
 }

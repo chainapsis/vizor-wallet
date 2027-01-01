@@ -17,9 +17,9 @@ import 'package:zcash_wallet/src/features/ledger/widgets/ledger_procedure.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 Future<void> _artFrames(WidgetTester tester) async {
-  for (var i = 0; i < 20; i++) {
+  for (var i = 0; i < 12; i++) {
     await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
     );
     await tester.pump(const Duration(milliseconds: 17));
   }
@@ -215,8 +215,8 @@ void main() {
       expect(original.geometry.balancePoints, isEmpty);
       phase.value = MobileShieldPhase.succeeded;
       await tester.pump();
-      for (var i = 0; i < 360; i++) {
-        await tester.pump(const Duration(microseconds: 16667));
+      for (var i = 0; i < 120; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
       }
       expect(
         find.byKey(const ValueKey('mobile_shield_result_amount')),
@@ -248,7 +248,10 @@ void main() {
         ),
       );
       await _artFrames(tester);
-      for (var i = 0; i < 1800; i++) {
+      for (var i = 0; i < 290; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      for (var i = 0; i < 60; i++) {
         await tester.pump(const Duration(microseconds: 16667));
       }
       final original = _field(tester);

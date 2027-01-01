@@ -161,6 +161,7 @@ class AppSyncSnapshot {
     required this.orchardBalance,
     required this.ironwoodBalance,
     required this.orchardLockedBalance,
+    this.ironwoodLockedBalance,
     required this.transparentPendingBalance,
     this.transparentLockedBalance,
     this.transparentAuthority = rust_sync.TransparentBalanceAuthority.current,
@@ -198,6 +199,9 @@ class AppSyncSnapshot {
   final BigInt orchardBalance;
   final BigInt ironwoodBalance;
   final BigInt orchardLockedBalance;
+
+  /// See `SyncState.ironwoodLockedBalance`; `null` is none.
+  final BigInt? ironwoodLockedBalance;
   final BigInt transparentPendingBalance;
 
   /// See `SyncState.transparentLockedBalance`; `null` is none.
@@ -426,7 +430,10 @@ Future<AppBootstrapState> loadAppBootstrap({
         log('bootstrap: failed to list Rust accounts: $e');
         // An unreadable DB is not an empty DB. Preserve the setup records and
         // stop startup rather than discard credentials or reopen onboarding.
-        if (hasPendingGiftSetup) rethrow;
+        if (hasPendingGiftSetup ||
+            storedAccounts.any((account) => account.isVaultSigner)) {
+          rethrow;
+        }
       }
     }
 
@@ -560,7 +567,7 @@ Future<AppBootstrapState> loadAppBootstrap({
 List<rust_wallet.LegacyHardwareAccount> legacyHardwareAccountsForBackfill(
   Iterable<AccountInfo> accounts,
 ) => accounts
-    .where((account) => account.isHardware)
+    .where((account) => account.isKeystone || account.isLedger)
     .map(
       (account) => rust_wallet.LegacyHardwareAccount(
         accountUuid: account.uuid,

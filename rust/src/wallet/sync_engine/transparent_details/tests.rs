@@ -49,8 +49,10 @@ use crate::wallet::sync_engine::enhancement::{
     response, test_log::log_lines, test_mode, ObservedRequest, RequestObserver,
 };
 use crate::wallet::sync_engine::test_lwd::{transition_on_first_dispatch, CapturingLwd};
-use crate::wallet::sync_engine::transparent_recovery_tests::{downloaded, legacy_transaction};
-use crate::wallet::sync_engine::{store_transparent_outputs, watch_for_exit, SyncEventKind};
+use crate::wallet::sync_engine::transparent_recovery_tests::{
+    downloaded, legacy_transaction, store_at_tip,
+};
+use crate::wallet::sync_engine::{watch_for_exit, SyncEventKind};
 
 mod live;
 
@@ -168,7 +170,7 @@ fn unguarded_wallet(birthday: u32) -> (Fixture, Vec<u8>) {
 pub(crate) fn utxo_receipt(fixture: &Fixture, tag: u8, height: u32) -> Transaction {
     let tx = legacy_transaction(OutPoint::new([tag; 32], 0), fixture.address, VALUE);
     let mut db = open_wallet_db_with_timeout(&fixture.path, MAIN, SYNC_DB_BUSY_TIMEOUT).unwrap();
-    store_transparent_outputs(&mut db, &[downloaded(&fixture.uuid, &tx, height)]).unwrap();
+    store_at_tip(&mut db, &[downloaded(&fixture.uuid, &tx, height)]);
     let conn = rusqlite::Connection::open(&fixture.path).unwrap();
     conn.execute(
         "DELETE FROM tx_retrieval_queue WHERE txid = ?1",

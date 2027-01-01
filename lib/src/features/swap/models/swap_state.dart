@@ -115,6 +115,7 @@ class SwapState {
     this.indicativeExternalPerZec = const {},
     this.indicativeUsdPrices = const {},
     this.pricingLoading = false,
+    this.pricingLoadFailed = false,
     this.supportedAssetsError,
     this.reviewQuote,
     this.reviewAddressPlan,
@@ -157,6 +158,10 @@ class SwapState {
   /// True only while the supported-asset/indicative-price snapshot is being
   /// loaded or refreshed. Live review quote submission uses [quoteLoading].
   final bool pricingLoading;
+
+  /// The last finished price load brought no prices. A reload in progress keeps
+  /// it, so [priceUnavailable] does not flicker with every automatic retry.
+  final bool pricingLoadFailed;
   final SwapMessage? supportedAssetsError;
   final SwapQuote? reviewQuote;
   final SwapAddressPlan? reviewAddressPlan;
@@ -294,6 +299,7 @@ class SwapState {
   }
 
   String? externalAssetSupportError(AppLocalizations l10n) {
+    if (priceUnavailable) return l10n.swapFailurePricesUnavailable;
     if (pricingLoading) return null;
     final loadError = supportedAssetsError;
     if (loadError != null) return loadError.text(l10n);
@@ -310,7 +316,9 @@ class SwapState {
   /// [supportedAssetsError] is set — every surface that gates on asset support
   /// must use this, or it offers an action the review path will refuse.
   bool get externalAssetIsAvailable =>
-      externalAssetIsSupported && supportedAssetsError == null;
+      externalAssetIsSupported &&
+      supportedAssetsError == null &&
+      !priceUnavailable;
 
   bool get canReviewQuote =>
       quoteAmount != null &&
@@ -325,43 +333,61 @@ class SwapState {
 
   SwapQuote? get quote => reviewQuote ?? draftQuote;
 
+  /// The live price of one ZEC in [externalAsset], or null until one loads.
+  double? get indicativeRate {
+    final rate = indicativeExternalPerZec[externalAsset];
+    return rate != null && rate.isFinite && rate > 0 ? rate : null;
+  }
+
+  /// Whether values that need a price are on their way. A refresh of prices
+  /// already shown does not count.
+  bool get priceLoading => pricingLoading && indicativeRate == null;
+
+  /// Whether prices could not be loaded, so the primary action is Retry.
+  /// [supportedAssetsError] already explains the same failure when it is set.
+  bool get priceUnavailable =>
+      pricingLoadFailed &&
+      indicativeRate == null &&
+      supportedAssetsError == null;
+
+  /// The estimate at the live price, or null without one.
   SwapQuote? get draftQuote {
     final amount = quoteAmount;
-    if (amount == null) return null;
+    final rate = indicativeRate;
+    if (amount == null || rate == null) return null;
     return SwapQuote.estimate(
       direction: direction,
       externalAsset: externalAsset,
       mode: quoteMode,
       amount: amount,
-      externalPerZec: indicativeExternalPerZec[externalAsset],
+      externalPerZec: rate,
       slippageBps: slippageBps,
     );
   }
 
   String? reviewAmountDifferenceWarning(AppLocalizations l10n) {
     final liveQuote = reviewQuote;
-    final estimate = draftQuote;
-    if (liveQuote == null || estimate == null) return null;
+    final typedSellAmount = sellAmount;
+    if (liveQuote == null || typedSellAmount == null) return null;
     if (liveQuote.direction != direction ||
         liveQuote.externalAsset != externalAsset ||
         !quoteMode.usesInputAmount) {
       return null;
     }
-    if (estimate.sellAmount > 0) {
-      final sellDelta =
-          (liveQuote.sellAmount - estimate.sellAmount) / estimate.sellAmount;
-      if (sellDelta.abs() >= swapQuoteDifferenceWarningThreshold) {
-        final sellAsset = estimate.sellAsset;
-        final liveText = sellAsset.formatAmount(liveQuote.sellAmount);
-        final estimateText = sellAsset.formatAmount(estimate.sellAmount);
-        return l10n.swapActivityStateQuoteUsesDifferentSell(
-          payMode ? liveText : groupSwapAmountText(liveText),
-          payMode ? estimateText : groupSwapAmountText(estimateText),
-          sellAsset.symbol,
-        );
-      }
+    final sellDelta =
+        (liveQuote.sellAmount - typedSellAmount) / typedSellAmount;
+    if (sellDelta.abs() >= swapQuoteDifferenceWarningThreshold) {
+      final sellAsset = liveQuote.sellAsset;
+      final liveText = sellAsset.formatAmount(liveQuote.sellAmount);
+      final typedText = sellAsset.formatAmount(typedSellAmount);
+      return l10n.swapActivityStateQuoteUsesDifferentSell(
+        payMode ? liveText : groupSwapAmountText(liveText),
+        payMode ? typedText : groupSwapAmountText(typedText),
+        sellAsset.symbol,
+      );
     }
-    if (estimate.receiveAmount <= 0) return null;
+    final estimate = draftQuote;
+    if (estimate == null || estimate.receiveAmount <= 0) return null;
     final delta =
         (liveQuote.receiveAmount - estimate.receiveAmount) /
         estimate.receiveAmount;
@@ -394,6 +420,7 @@ class SwapState {
     Map<SwapAsset, double>? indicativeExternalPerZec,
     Map<SwapAsset, double>? indicativeUsdPrices,
     bool? pricingLoading,
+    bool? pricingLoadFailed,
     SwapMessage? supportedAssetsError,
     SwapQuote? reviewQuote,
     SwapAddressPlan? reviewAddressPlan,
@@ -446,6 +473,7 @@ class SwapState {
           indicativeExternalPerZec ?? this.indicativeExternalPerZec,
       indicativeUsdPrices: indicativeUsdPrices ?? this.indicativeUsdPrices,
       pricingLoading: pricingLoading ?? this.pricingLoading,
+      pricingLoadFailed: pricingLoadFailed ?? this.pricingLoadFailed,
       supportedAssetsError: clearSupportedAssetsError
           ? null
           : supportedAssetsError ?? this.supportedAssetsError,

@@ -24,7 +24,6 @@ const _scenariosThatNeedARouter = {
   'mobile-ironwood-migration-how-it-works',
   'mobile-ironwood-migration-options',
   'mobile-ironwood-migration-android-options',
-  'mobile-ironwood-migration-fast-review',
 };
 
 // The desktop loop in figma_compare_test.dart smokes every `desktop: true`

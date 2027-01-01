@@ -189,7 +189,7 @@ pub fn reserve_swap_address(
         .map(BlockHeight::from_u32)
         .map_err(|_| "Invalid chain tip".to_string())?;
     let key = with_db(&db_path, network, &account_uuid, |db, a| {
-        one_time_ivk::require_software_account(db, a)?;
+        one_time_ivk::require_private_swap_account(db, a)?;
         db.enable_one_time_recovery(a)?;
         let now = one_time_ivk::now()?;
         Ok::<_, ReceiveError>(if incoming {
@@ -222,6 +222,7 @@ pub fn begin_receive_quote(
 ) -> Result<String, ReceiveError> {
     let network = parse_network_and_migrate(&db_path, &network_name)?;
     with_db(&db_path, network, &account_uuid, |db, a| {
+        one_time_ivk::require_private_swap_account(db, a)?;
         db.enable_one_time_recovery(a)?;
         Ok(db.begin_receive_operation(
             a,
@@ -292,6 +293,7 @@ pub fn record_swap_refund_quote(
 ) -> Result<(), ReceiveError> {
     let network = parse_network_and_migrate(&db_path, &network_name)?;
     with_db(&db_path, network, &account_uuid, |db, a| {
+        one_time_ivk::require_private_swap_account(db, a)?;
         Ok(db.record_refund_operation(
             a,
             refund_index,
@@ -385,8 +387,12 @@ pub fn observe_swap_status(
 
 /// Stops the network worker. Durable manual and automatic progress remains resumable.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cancel_swap_recovery() {
-    crate::wallet::sync_engine::cancel_recovery();
+pub fn cancel_swap_recovery(account_switch: bool) {
+    if account_switch {
+        crate::wallet::sync_engine::payment_checks::cancel_for_account_switch();
+    } else {
+        crate::wallet::sync_engine::cancel_recovery();
+    }
 }
 
 /// The cancellation generation to pass to the next [`run_swap_recovery`],
@@ -527,7 +533,7 @@ fn active_account() -> Option<zcash_client_sqlite::AccountUuid> {
 }
 
 /// Starts or resumes an explicit PIR search of every address the wallet has enrolled, on
-/// every software account whatever NEAR swap privacy says, and returns its round. Its
+/// every eligible account whatever NEAR swap privacy says, and returns its round. Its
 /// jobs start on every account or none. A new check first forgets earlier answers, so
 /// every address is read again from its history start, while a paused one resumes. Refunds require known funding memos, so a refund
 /// funded before the wallet birthday is found only after restoring with an earlier
@@ -568,7 +574,7 @@ pub fn cancel_swap_history(db_path: String, network_name: String) -> Result<(), 
     crate::wallet::db::with_wallet_db_write_lock("swap.cancel", || {
         let mut db =
             open_existing_wallet_db_with_timeout(&db_path, network, WALLET_DB_BUSY_TIMEOUT)?;
-        for account in one_time_ivk::software_accounts(&db)? {
+        for account in one_time_ivk::eligible_accounts(&db)? {
             db.cancel_one_time_history(account)
                 .map_err(|e| e.to_string())?;
         }
@@ -603,7 +609,7 @@ fn watched_network(
     existing_network(db_path, network_name)
 }
 
-/// Private swap recovery state across the software accounts, read without network
+/// Private swap recovery state across the eligible accounts, read without network
 /// access (see `one_time_ivk::recovery_status`). The work and history fields cover only
 /// accounts in the set rounds cover (see `one_time_ivk::in_set`).
 pub struct SwapRecoveryStatus {
@@ -612,7 +618,7 @@ pub struct SwapRecoveryStatus {
     /// unfinished seed walk, or filters read more than 10 blocks behind the scanned tip
     /// (see `RecoveryStatus::round_due`).
     pub round_due: bool,
-    /// Found payments on any software account wait for ordinary sync, or a rescan it
+    /// Found payments on any eligible account wait for ordinary sync, or a rescan it
     /// queued, to admit them, so the app should start sync.
     pub awaiting_admission: bool,
     /// An enabled account has unfinished seed recovery or an active history check.
@@ -685,6 +691,10 @@ pub fn get_swap_account_readiness(
     let account = keys::parse_account_uuid(&account_uuid)?;
     // A reset may delete the wallet after the existence check, so never create one.
     let db = open_existing_wallet_db_with_timeout(&db_path, network, WALLET_DB_BUSY_TIMEOUT)?;
+    // Recovery of historical Vault payments never blocks an ordinary quote.
+    if one_time_ivk::swap_access(&db, account)? != one_time_ivk::SwapAccess::Issue {
+        return Ok(READY);
+    }
     // Read at the end of time, so lookups waiting out a retry delay count too.
     let state = db
         .one_time_recovery(account, i64::MAX, None)

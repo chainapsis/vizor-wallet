@@ -1859,6 +1859,21 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
     XCTAssertNil(renotice)
   }
 
+  func testOnlyABackgroundedAppConnectsWithoutTheUsersRoute() {
+    let center = NotificationCenter()
+    let app = NativeAppVisibility()
+    XCTAssertEqual(app.route, .appSetting, "before the state is known")
+    app.start(inBackground: true, center: center)
+    XCTAssertEqual(app.route, .direct, "launched for a background task")
+    center.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+    XCTAssertEqual(app.route, .appSetting, "opened while the task runs")
+    center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+    center.post(name: UIApplication.willResignActiveNotification, object: nil)
+    XCTAssertEqual(app.route, .appSetting, "inactive, but still open")
+    center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+    XCTAssertEqual(app.route, .direct)
+  }
+
   func testRunnerRetriesAnUndeliveredUnverifiedProofReadyNotice() throws {
     let harness = try makeStoreHarness()
     defer { harness.cleanup() }

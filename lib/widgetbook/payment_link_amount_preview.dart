@@ -186,7 +186,7 @@ class _PaymentLinkAmountPreviewState extends State<PaymentLinkAmountPreview> {
       cardHeight: mobile ? 225.625 : PaymentLinkGiftCard.height,
     );
     final selector = PaymentLinkCardSelectorRail(
-      artworks: PaymentLinkCardArtwork.values,
+      artworks: PaymentLinkCardArtwork.selectableArtworks,
       selected: _artwork,
       onSelected: (artwork) {
         setState(() => _artwork = artwork);

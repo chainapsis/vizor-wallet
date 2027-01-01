@@ -4,6 +4,8 @@ import '../widgets/home_card_inset.dart';
 import '../widgets/home_nu8_background.dart';
 import '../../../providers/post_quantum_activation_provider.dart';
 import '../widgets/home_keystone_address_setup.dart';
+import '../../migration/models/pool_crossing.dart';
+import '../../migration/widgets/pool_migration_home_cta.dart';
 import '../widgets/post_quantum_home.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
 // ignore_for_file: unused_element, unused_field
@@ -40,6 +42,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_tooltip.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/enhance_pir_provider.dart';
@@ -49,10 +52,12 @@ import '../../../providers/network_privacy_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/wallet_provider.dart';
+import '../../../providers/signer_capabilities.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../activity/activity_feed_sections.dart';
 import '../../activity/gift_card_activity_index.dart';
 import '../../activity/activity_eta_provider.dart';
+import '../../activity/consolidation_activity.dart';
 import '../../activity/activity_row_mapper.dart';
 import '../../activity/models/activity_row_data.dart';
 import '../../activity/screens/activity_transaction_status_screen.dart';
@@ -64,6 +69,7 @@ import '../../swap/models/swap_fiat_value_formatting.dart';
 import '../../swap/providers/swap_activity_tracker.dart';
 import '../../swap/providers/swap_payout_discovery_provider.dart';
 import '../widgets/desktop_home_setup_carousel.dart';
+import '../widgets/nu9_preparation_card.dart';
 import '../../swap/providers/swap_state_provider.dart';
 import '../services/home_displayed_balance.dart';
 import '../services/transparent_balance_display.dart';
@@ -149,8 +155,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       return;
     }
 
+    final refusal = ref.read(
+      signerRefusalProvider((
+        accountUuid,
+        SignerCapability.transparentShielding,
+      )),
+    );
+    if (refusal != null) {
+      showAppToast(context, refusal.text(context.l10n));
+      return;
+    }
+
     final accountNotifier = ref.read(accountProvider.notifier);
-    if (accountNotifier.isHardwareAccount(accountUuid)) {
+    final vault =
+        accountNotifier.hardwareSignerKindForAccount(accountUuid) ==
+        HardwareSignerKind.vault;
+    if (!vault && accountNotifier.isHardwareAccount(accountUuid)) {
       setState(() {
         _shieldHardwareSignerKind = accountNotifier
             .hardwareSignerKindForAccount(accountUuid);
@@ -167,6 +187,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     });
 
     try {
+      if (vault) {
+        final notice = await shieldTransparentVaultBalance(ref, accountUuid);
+        if (mounted && notice != null) {
+          setState(() => _shieldBalanceError = notice);
+        }
+        return;
+      }
       final result = await shieldTransparentSoftwareBalance(
         ref: ref,
         accountUuid: accountUuid,
@@ -258,8 +285,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
     final priceChange24hPct = ref.watch(zecPriceChange24hPctProvider);
     final transparentBalance = TransparentBalanceDisplay.of(sync);
+    // A kept Vault shield can lock every UTXO a new shield would plan.
+    final keptVaultShield = ref.watch(
+      vaultShieldRetryProvider.select(
+        (accounts) => accounts.contains(activeAccountUuid),
+      ),
+    );
     final canShieldTransparentBalance =
-        sync.canShieldTransparentBalance && !isMigrationRequired;
+        (sync.canShieldTransparentBalance || keptVaultShield) &&
+        !isMigrationRequired;
     final isImportingForBackground = ref
         .watch(homeInitializationPresentationProvider)
         .showImporting;
@@ -301,12 +335,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 migratingBalanceText: formatZecAmount(migratingBalance),
                 waitingForMigrationConfirmation:
                     waitingForMigrationConfirmation,
-                transparentBalanceText: transparentBalance.text(
+                transparentBalanceText: transparentBalance.textWithTicker(
                   context.l10n,
                   _formatZec,
                 ),
                 transparentBalanceHint: transparentBalance.hint(context.l10n),
                 hasTransparentBalance: transparentBalance.visible,
+                swapWarning: sync.swapRecoveryFailed,
                 canShieldBalance: canShieldTransparentBalance,
                 isShieldingBalance: _isShieldingBalance,
                 shieldBalanceError: _shieldBalanceError,
@@ -365,6 +400,7 @@ class _HomePane extends ConsumerStatefulWidget {
     required this.transparentBalanceText,
     this.transparentBalanceHint,
     required this.hasTransparentBalance,
+    required this.swapWarning,
     required this.canShieldBalance,
     required this.isShieldingBalance,
     required this.shieldBalanceError,
@@ -392,6 +428,7 @@ class _HomePane extends ConsumerStatefulWidget {
   /// Why private transparent recovery stopped, shown on the transparent row.
   final String? transparentBalanceHint;
   final bool hasTransparentBalance;
+  final bool swapWarning;
   final bool canShieldBalance;
   final bool isShieldingBalance;
   final String? shieldBalanceError;
@@ -532,7 +569,8 @@ class _HomePaneState extends ConsumerState<_HomePane> {
             ) >
             BigInt.zero ||
         (!widget.showsIronwoodOnlyBalance &&
-            widget.sync.displayTotalBalance > BigInt.zero);
+            widget.sync.displayTotalBalance > BigInt.zero) ||
+        PoolCrossing.holdsFunds(widget.sync);
     final hasVaultBalance =
         (homeQuantumSafeTotal(ref) ?? BigInt.zero) > BigInt.zero;
     final sendFromVault = homeSendsFromVault(ref, widget.sync);
@@ -562,7 +600,14 @@ class _HomePaneState extends ConsumerState<_HomePane> {
             ],
           );
 
+    final poolMigrationCtas = watchPoolMigrationHomeCtas(ref, context.l10n);
     final content = _HomeDesktopPane(
+      preparationCard:
+          !isImporting &&
+              !widget.ironwoodMigrationCta.visible &&
+              !poolMigrationCtas.any((cta) => cta.blocksNu9Preparation)
+          ? watchNu9PreparationCard(context, ref)
+          : null,
       hasSetupReminders: ref.watch(showDesktopHomeSetupCarouselProvider),
       isImporting: isImporting,
       importingAccountName: activeAccountName,
@@ -578,6 +623,7 @@ class _HomePaneState extends ConsumerState<_HomePane> {
       transparentBalanceText: widget.transparentBalanceText,
       transparentBalanceHint: widget.transparentBalanceHint,
       hasTransparentBalance: widget.hasTransparentBalance,
+      swapWarning: widget.swapWarning,
       canShieldBalance: widget.canShieldBalance,
       isShieldingBalance: widget.isShieldingBalance,
       privacyModeEnabled: widget.privacyModeEnabled,
@@ -596,6 +642,7 @@ class _HomePaneState extends ConsumerState<_HomePane> {
       onPay: payAvailable ? _openPay : null,
       onActivity: () => context.push('/activity'),
       ironwoodMigrationCta: widget.ironwoodMigrationCta,
+      poolMigrationCtas: poolMigrationCtas,
       animateMigrationCta: animateMigrationCta,
       onIronwoodMigrationCta: widget.onIronwoodMigrationCta,
     );
@@ -712,6 +759,7 @@ class _HomePaneState extends ConsumerState<_HomePane> {
           giftCard?.activityTimestamp ??
           transactionActivityTimestamp(transaction),
       row: () => buildTransactionActivityRow(
+        consolidation: ConsolidationActivity.watch(ref, transaction),
         homeStyle: true,
         context: context,
         transaction: transaction,
@@ -861,7 +909,7 @@ class _HomeTransparentBalanceStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final displayedBalance = hideAmountIfPrivacyMode(
-      '$balanceText $kZcashDefaultCurrencyTicker',
+      balanceText,
       privacyModeEnabled: privacyModeEnabled,
     );
     final canHoverShieldBalance = canShieldBalance && !isShieldingBalance;
@@ -883,9 +931,13 @@ class _HomeTransparentBalanceStrip extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   AppIcon(
-                    AppIcons.transparentBalance,
+                    balanceHint == null
+                        ? AppIcons.transparentBalance
+                        : AppIcons.warning,
                     size: 20,
-                    color: colors.text.primary,
+                    color: balanceHint == null
+                        ? colors.text.primary
+                        : colors.text.warning,
                   ),
                   const SizedBox(width: AppSpacing.xs),
                   Flexible(
@@ -1109,6 +1161,7 @@ class _HomeDesktopPane extends StatelessWidget {
   const _HomeDesktopPane({
     required this.isImporting,
     required this.hasSetupReminders,
+    required this.preparationCard,
     required this.importingAccountName,
     required this.hasBalance,
     this.hasVaultBalance = false,
@@ -1122,6 +1175,7 @@ class _HomeDesktopPane extends StatelessWidget {
     required this.transparentBalanceText,
     this.transparentBalanceHint,
     required this.hasTransparentBalance,
+    required this.swapWarning,
     required this.canShieldBalance,
     required this.isShieldingBalance,
     required this.privacyModeEnabled,
@@ -1137,12 +1191,14 @@ class _HomeDesktopPane extends StatelessWidget {
     required this.onPay,
     required this.onActivity,
     required this.ironwoodMigrationCta,
+    required this.poolMigrationCtas,
     required this.animateMigrationCta,
     required this.onIronwoodMigrationCta,
   });
 
   final bool isImporting;
   final bool hasSetupReminders;
+  final Widget? preparationCard;
   final String? importingAccountName;
   final bool hasBalance;
 
@@ -1161,6 +1217,7 @@ class _HomeDesktopPane extends StatelessWidget {
   /// Why private transparent recovery stopped, shown on the transparent row.
   final String? transparentBalanceHint;
   final bool hasTransparentBalance;
+  final bool swapWarning;
   final bool canShieldBalance;
   final bool isShieldingBalance;
   final bool privacyModeEnabled;
@@ -1176,6 +1233,7 @@ class _HomeDesktopPane extends StatelessWidget {
   final VoidCallback? onPay;
   final VoidCallback onActivity;
   final IronwoodHomeMigrationCtaState ironwoodMigrationCta;
+  final List<PoolMigrationHomeCta> poolMigrationCtas;
   final bool animateMigrationCta;
   final VoidCallback onIronwoodMigrationCta;
 
@@ -1194,7 +1252,8 @@ class _HomeDesktopPane extends StatelessWidget {
       builder: (context, constraints) {
         final contentTop = _contentTop(constraints.maxHeight);
         final hasMigrationHomeState =
-            ironwoodMigrationCta.mode != IronwoodHomeMigrationCtaMode.hidden;
+            ironwoodMigrationCta.mode != IronwoodHomeMigrationCtaMode.hidden ||
+            poolMigrationCtas.isNotEmpty;
         if (!isImporting) {
           return AppPaneScrollbar(
             builder: (context, controller) => CustomScrollView(
@@ -1212,31 +1271,55 @@ class _HomeDesktopPane extends StatelessWidget {
                       AppSpacing.s,
                       0,
                     ),
-                    child: _HomeDesktopBalanceCard(
-                      hasBalance: hasBalance,
-                      hasVaultBalance: hasVaultBalance,
-                      balanceIsAvailable: balanceIsAvailable,
-                      showsIronwoodOnlyBalance: showsIronwoodOnlyBalance,
-                      shieldedBalanceText: shieldedBalanceText,
-                      shieldedFiatBalanceText: shieldedFiatBalanceText,
-                      priceChange24hPct: priceChange24hPct,
-                      migratingBalanceText: migratingBalanceText,
-                      waitingForMigrationConfirmation:
-                          waitingForMigrationConfirmation,
-                      transparentBalanceText: transparentBalanceText,
-                      transparentBalanceHint: transparentBalanceHint,
-                      hasTransparentBalance: hasTransparentBalance,
-                      canShieldBalance: canShieldBalance,
-                      isShieldingBalance: isShieldingBalance,
-                      privacyModeEnabled: privacyModeEnabled,
-                      onTogglePrivacyMode: onTogglePrivacyMode,
-                      onShieldBalancePressed: onShieldBalancePressed,
-                      onSend: onSend,
-                      onReceive: onReceive,
-                      onPay: onPay,
-                      ironwoodMigrationCta: ironwoodMigrationCta,
-                      animateMigrationCta: animateMigrationCta,
-                      onIronwoodMigrationCta: onIronwoodMigrationCta,
+                    child: Column(
+                      children: [
+                        _HomeDesktopBalanceCard(
+                          hasBalance: hasBalance,
+                          hasVaultBalance: hasVaultBalance,
+                          balanceIsAvailable: balanceIsAvailable,
+                          showsIronwoodOnlyBalance: showsIronwoodOnlyBalance,
+                          shieldedBalanceText: shieldedBalanceText,
+                          shieldedFiatBalanceText: shieldedFiatBalanceText,
+                          priceChange24hPct: priceChange24hPct,
+                          migratingBalanceText: migratingBalanceText,
+                          waitingForMigrationConfirmation:
+                              waitingForMigrationConfirmation,
+                          transparentBalanceText: transparentBalanceText,
+                          transparentBalanceHint: transparentBalanceHint,
+                          hasTransparentBalance: hasTransparentBalance,
+                          swapWarning: swapWarning,
+                          canShieldBalance: canShieldBalance,
+                          isShieldingBalance: isShieldingBalance,
+                          privacyModeEnabled: privacyModeEnabled,
+                          onTogglePrivacyMode: onTogglePrivacyMode,
+                          onShieldBalancePressed: onShieldBalancePressed,
+                          onSend: onSend,
+                          onReceive: onReceive,
+                          onPay: onPay,
+                          ironwoodMigrationCta: ironwoodMigrationCta,
+                          holdsPoolFunds: poolMigrationCtas.isNotEmpty,
+                          animateMigrationCta: animateMigrationCta,
+                          onIronwoodMigrationCta: onIronwoodMigrationCta,
+                        ),
+                        // Outside the card: its balance leaves them out.
+                        for (final cta in poolMigrationCtas) ...[
+                          const SizedBox(height: AppSpacing.s),
+                          // Dark in both themes, like the card.
+                          AppTheme(
+                            data: AppThemeData.dark,
+                            child: _HomeDesktopMigrationCtaButton(
+                              targetKey: cta.key,
+                              label: cta.label,
+                              stopped: cta.warns,
+                              background: cta.background,
+                              animateIndicator: animateMigrationCta,
+                              onTap: cta.route == null
+                                  ? null
+                                  : () => context.go(cta.route!),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ),
@@ -1248,11 +1331,15 @@ class _HomeDesktopPane extends StatelessWidget {
                     child: _HomeNoticeCard(data: notice!),
                   ),
                 ],
-                if (hasSetupReminders)
-                  const SliverToBoxAdapter(
+                if (hasSetupReminders || preparationCard != null)
+                  SliverToBoxAdapter(
                     child: Padding(
-                      padding: EdgeInsets.only(top: AppSpacing.xs),
-                      child: Center(child: DesktopHomeSetupCarousel()),
+                      padding: const EdgeInsets.only(top: AppSpacing.xs),
+                      child: Center(
+                        child: DesktopHomeSetupCarousel(
+                          preparationCard: preparationCard,
+                        ),
+                      ),
                     ),
                   ),
                 SliverPadding(
@@ -1463,6 +1550,7 @@ class _HomeDesktopBalanceCard extends StatefulWidget {
     required this.transparentBalanceText,
     this.transparentBalanceHint,
     required this.hasTransparentBalance,
+    required this.swapWarning,
     required this.canShieldBalance,
     required this.isShieldingBalance,
     required this.privacyModeEnabled,
@@ -1472,6 +1560,7 @@ class _HomeDesktopBalanceCard extends StatefulWidget {
     required this.onReceive,
     required this.onPay,
     required this.ironwoodMigrationCta,
+    required this.holdsPoolFunds,
     required this.animateMigrationCta,
     required this.onIronwoodMigrationCta,
   });
@@ -1493,6 +1582,7 @@ class _HomeDesktopBalanceCard extends StatefulWidget {
   /// Why private transparent recovery stopped, shown on the transparent row.
   final String? transparentBalanceHint;
   final bool hasTransparentBalance;
+  final bool swapWarning;
   final bool canShieldBalance;
   final bool isShieldingBalance;
   final bool privacyModeEnabled;
@@ -1502,6 +1592,9 @@ class _HomeDesktopBalanceCard extends StatefulWidget {
   final VoidCallback onReceive;
   final VoidCallback? onPay;
   final IronwoodHomeMigrationCtaState ironwoodMigrationCta;
+
+  /// Whether a banner under the card holds funds its balance leaves out.
+  final bool holdsPoolFunds;
   final bool animateMigrationCta;
   final VoidCallback onIronwoodMigrationCta;
 
@@ -1573,6 +1666,10 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
       1.0,
       MediaQuery.textScalerOf(context).scale(13) / 13,
     );
+    final migratingAmount = hideAmountIfPrivacyMode(
+      '${widget.migratingBalanceText} ZEC', // l10n-ignore: amount format
+      privacyModeEnabled: widget.privacyModeEnabled,
+    );
     final actions = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1617,24 +1714,25 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
           const SizedBox(height: AppSpacing.s),
           _HomeDesktopMigrationCtaButton(
             label: migrationRequired
-                ? context.l10n.commonMigrateToIronwood
+                ? widget.holdsPoolFunds
+                      ? context.l10n.poolMigrationBannerTitle(
+                          migratingAmount,
+                          'Orchard', // l10n-ignore: product name
+                        )
+                      : context.l10n.commonMigrateToIronwood
                 : migrationStopped
                 ? context.l10n.commonMigrationStoppedByNetworkUpgrade
                 : widget.waitingForMigrationConfirmation
                 ? context.l10n.commonWaitingForConfirmation
-                : context.l10n.homeMigrationStillMigrating(
-                    hideAmountIfPrivacyMode(
-                      '${widget.migratingBalanceText} ZEC', // l10n-ignore: amount format
-                      privacyModeEnabled: widget.privacyModeEnabled,
-                    ),
-                  ),
+                : context.l10n.homeMigrationStillMigrating(migratingAmount),
             stopped: migrationStopped,
             animateIndicator: widget.animateMigrationCta,
             onTap: widget.onIronwoodMigrationCta,
           ),
         ] else if (widget.balanceIsAvailable &&
             !widget.hasBalance &&
-            !widget.hasVaultBalance) ...[
+            !widget.hasVaultBalance &&
+            !widget.holdsPoolFunds) ...[
           _HomeDesktopActionButton(
             key: const ValueKey('home_desktop_receive_first_button'),
             icon: AppIcons.arrowDownCircle,
@@ -1854,6 +1952,13 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
                                   ),
                                 ),
                               ),
+                              if (widget.swapWarning)
+                                Text(
+                                  context.l10n.syncSwapWarning,
+                                  style: AppTypography.bodySmall.copyWith(
+                                    color: colors.text.homeCard,
+                                  ),
+                                ),
                               const SizedBox(height: 16),
                               AppTheme(data: AppThemeData.dark, child: actions),
                             ],
@@ -2027,18 +2132,28 @@ class _HomeMigrationPulseIndicatorState
 
 class _HomeDesktopMigrationCtaButton extends StatelessWidget {
   const _HomeDesktopMigrationCtaButton({
+    this.targetKey = const ValueKey(
+      'home_desktop_ironwood_migration_cta_button',
+    ),
     required this.label,
     this.stopped = false,
+    this.background,
     required this.animateIndicator,
     required this.onTap,
   });
 
+  final Key targetKey;
   final String label;
 
-  /// The NU7 upgrade ended the run, so the card asks for attention.
+  /// Something keeps the funds from moving, so the card asks for attention.
   final bool stopped;
+
+  /// The picture behind the label; Ironwood's tree when null.
+  final Widget? background;
   final bool animateIndicator;
-  final VoidCallback onTap;
+
+  /// Null when there is nothing to open.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -2047,7 +2162,7 @@ class _HomeDesktopMigrationCtaButton extends StatelessWidget {
       semanticsLabel: label,
       onTap: onTap,
       builder: (hovered, focused, _) => SizedBox(
-        key: const ValueKey('home_desktop_ironwood_migration_cta_button'),
+        key: targetKey,
         width: double.infinity,
         height: 52,
         child: Stack(
@@ -2085,13 +2200,15 @@ class _HomeDesktopMigrationCtaButton extends StatelessWidget {
                       ).createShader(bounds),
                       child: Opacity(
                         opacity: hovered ? 0.82 : 1,
-                        child: Image.asset(
-                          _ironwoodMigrationIllustrationAsset,
-                          key: const ValueKey(
-                            'home_desktop_ironwood_migration_background',
-                          ),
-                          fit: BoxFit.cover,
-                        ),
+                        child:
+                            background ??
+                            Image.asset(
+                              _ironwoodMigrationIllustrationAsset,
+                              key: const ValueKey(
+                                'home_desktop_ironwood_migration_background',
+                              ),
+                              fit: BoxFit.cover,
+                            ),
                       ),
                     ),
                   Padding(
@@ -2127,11 +2244,12 @@ class _HomeDesktopMigrationCtaButton extends StatelessWidget {
                             ),
                           ),
                         ),
-                        AppIcon(
-                          AppIcons.chevronForward,
-                          size: 20,
-                          color: colors.text.homeCard,
-                        ),
+                        if (onTap != null)
+                          AppIcon(
+                            AppIcons.chevronForward,
+                            size: 20,
+                            color: colors.text.homeCard,
+                          ),
                       ],
                     ),
                   ),
@@ -2364,7 +2482,8 @@ class _HomeDesktopInteractiveTarget extends StatefulWidget {
     this.semanticsLabel,
   });
 
-  final VoidCallback onTap;
+  /// Null leaves only the look.
+  final VoidCallback? onTap;
   final String? semanticsLabel;
   final Widget Function(bool hovered, bool focused, bool pressed) builder;
 
@@ -2393,11 +2512,12 @@ class _HomeDesktopInteractiveTargetState
 
   void _activate() {
     _setHovered(false);
-    widget.onTap();
+    widget.onTap?.call();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (widget.onTap == null) return widget.builder(false, false, false);
     return Semantics(
       button: true,
       label: widget.semanticsLabel,

@@ -5,7 +5,6 @@ class IronwoodMigrationFlowScreen extends ConsumerWidget {
     required this.step,
     this.previewData,
     this.previewPrivatePlan,
-    this.previewImmediatePlan,
     this.previewReviewStage = IronwoodMigrationReviewPreviewStage.review,
     this.onOpenReleaseNotesOverride,
     super.key,
@@ -14,7 +13,6 @@ class IronwoodMigrationFlowScreen extends ConsumerWidget {
   final IronwoodMigrationFlowStep step;
   final IronwoodMigrationFlowData? previewData;
   final rust_sync.OrchardMigrationPrivatePlan? previewPrivatePlan;
-  final rust_sync.OrchardMigrationImmediatePlan? previewImmediatePlan;
   final IronwoodMigrationReviewPreviewStage previewReviewStage;
   final VoidCallback? onOpenReleaseNotesOverride;
 
@@ -28,7 +26,6 @@ class IronwoodMigrationFlowScreen extends ConsumerWidget {
       step: step,
       data: data,
       previewPrivatePlan: previewPrivatePlan,
-      previewImmediatePlan: previewImmediatePlan,
       previewReviewStage: previewReviewStage,
       onOpenReleaseNotesOverride: onOpenReleaseNotesOverride,
     );
@@ -67,7 +64,11 @@ class _IronwoodMigrationPrepareScreenState
     extends ConsumerState<IronwoodMigrationPrepareScreen> {
   bool _redirectScheduled = false;
 
-  void _go(String location, {String? toast}) {
+  void _go(
+    String location, {
+    String? toast,
+    IronwoodMigrationStatusRequest? extra,
+  }) {
     if (_redirectScheduled) return;
     _redirectScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -75,7 +76,7 @@ class _IronwoodMigrationPrepareScreenState
       if (toast != null) {
         showAppToast(context, toast, iconName: AppIcons.warning);
       }
-      context.go(location);
+      context.go(location, extra: extra);
     });
   }
 
@@ -121,6 +122,9 @@ class _IronwoodMigrationPrepareScreenState
       data: (status) {
         if (_routeShouldResumeMigration(status)) {
           _go('/migration/private/status');
+        } else if (status.phase == kIronwoodMigrationReadyImmediatePhase &&
+            inputs.orchardBalance > BigInt.zero) {
+          _go(PoolCrossing.orchardToIronwood.reviewRoute, extra: request);
         } else if (inputs.hasOrchardFunds &&
             _routeShouldStartMigration(status.phase)) {
           _go('/migration/intro');

@@ -1,3 +1,5 @@
+import '../../../core/widgets/vault_app_icon.dart';
+import '../../send/widgets/vault_sign_dialog.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_form_factor.dart';
 import '../../ledger/widgets/mobile/mobile_ledger_sheet_content.dart';
@@ -30,7 +32,7 @@ import '../../../providers/voting/voting_state.dart';
 import '../../keystone/widgets/keystone_pczt_qr_stage.dart';
 import '../../keystone/services/keystone_qr_sizing.dart';
 import '../../keystone/widgets/keystone_scan_help.dart';
-import '../../keystone/widgets/keystone_signing_focus.dart';
+import '../../airgapped_signing/widgets/airgapped_signing_focus.dart';
 import '../../ledger/services/ledger_app_readiness_service.dart';
 import '../../ledger/services/ledger_failure_guidance.dart';
 import '../voting_error_messages.dart';
@@ -284,6 +286,38 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
               ));
   }
 
+  Future<void> _signWithVault(VotingSessionKey key) async {
+    final signer = ref.read(vaultSignerProvider);
+    final guidance = context.l10n.votingVaultInstructions;
+    final notifier = ref.read(votingSubmissionJobProvider(key).notifier);
+    await notifier.signWithVault((open, current) async {
+      bool valid() =>
+          mounted &&
+          _selectedJobKey() == key &&
+          current() &&
+          ref.read(accountProvider).value?.activeAccountUuid == key.accountUuid;
+      final result = await signer(
+        ref,
+        accountUuid: key.accountUuid,
+        open: open,
+        valid: valid,
+        guidance: guidance,
+      );
+      return result != null && valid();
+    });
+  }
+
+  Future<void> _skipRemainingVaultBundles(VotingSessionKey key) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => const _SkipSignedBundlesDialog(vault: true),
+    );
+    if (!mounted || _selectedJobKey() != key || confirmed != true) return;
+    await ref
+        .read(votingSubmissionJobProvider(key).notifier)
+        .skipRemainingVaultBundles();
+  }
+
   Future<void> _scanKeystoneSignature() async {
     if (_keystoneScanInFlight) return;
     final key = _selectedJobKey();
@@ -489,6 +523,7 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
             (!submissionJobInFlight && sessionCompleted) ||
             (submissionJobInFlight &&
                 sessionCompleted &&
+                pendingShareDelivery(state) == null &&
                 _hasCompletedCurrentSubmissionProgress(state));
         final phase = job?.status != VotingSubmissionJobStatus.error
             ? _displayPhase(
@@ -496,6 +531,20 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
                 completedSubmission: completedSubmission,
               )
             : VotingSessionPhase.error;
+        if (selectedKey != null &&
+            state.isVaultAccount &&
+            phase == VotingSessionPhase.vaultSigning &&
+            job?.status == VotingSubmissionJobStatus.waitingForVault) {
+          return ExternalActionGuardHold(
+            child: VaultVotingPrompt(
+              count: state.pendingVaultBundles.length,
+              onSign: () => _signWithVault(selectedKey),
+              onSkip: state.canSkipRemainingVaultBundles
+                  ? () => _skipRemainingVaultBundles(selectedKey)
+                  : null,
+            ),
+          );
+        }
         final keystoneBuilder = widget.keystoneStatusBuilder;
         final bundleIndex = state.keystoneSigningRequest?.bundleIndex;
         final urParts = job?.keystoneUrParts ?? const <String>[];
@@ -527,7 +576,9 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
         );
         final progress = _progressRatchet.advance(
           step: votingSubmissionProgressStepFor(
-            phase: phase,
+            phase: reportedBallot.stage == VotingBallotStage.delivering
+                ? VotingSessionPhase.submittingShares
+                : phase,
             voteStepComplete:
                 completedSubmission ||
                 reportedBallot.stage == VotingBallotStage.complete,
@@ -606,6 +657,7 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
           submissionJobInFlight: submissionJobInFlight,
           softwareAccountRequired: job?.softwareAccountRequired ?? false,
           isHardwareAccount: state.isHardwareAccount,
+          isVaultAccount: state.isVaultAccount,
           isLedgerAccount: state.isLedgerAccount,
           keystoneSigningBundleIndex: state.keystoneSigningRequest?.bundleIndex,
           canSkipRemainingKeystoneBundles:
@@ -682,6 +734,7 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
       VotingSessionPhase.castingVotes ||
       VotingSessionPhase.submittingShares ||
       VotingSessionPhase.keystoneSigning ||
+      VotingSessionPhase.vaultSigning ||
       VotingSessionPhase.ledgerSigning ||
       VotingSessionPhase.done ||
       VotingSessionPhase.error => phase,
@@ -810,8 +863,71 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
   }
 }
 
+class VaultVotingPrompt extends StatelessWidget {
+  const VaultVotingPrompt({
+    super.key,
+    required this.count,
+    required this.onSign,
+    this.onSkip,
+  });
+  final int count;
+  final VoidCallback onSign;
+  final VoidCallback? onSkip;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const VaultAppIcon(size: 56),
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                l.votingKeystoneSignLabel(count),
+                textAlign: TextAlign.center,
+                style: AppTypography.bodyMediumStrong.copyWith(
+                  color: context.colors.text.accent,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                l.votingVaultInstructions,
+                textAlign: TextAlign.center,
+                style: AppTypography.bodyMedium.copyWith(
+                  color: context.colors.text.secondary,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              AppButton(
+                expand: true,
+                onPressed: onSign,
+                child: Text(l.vaultConfirmWithVizorVault),
+              ),
+              if (onSkip != null) ...[
+                const SizedBox(height: AppSpacing.xs),
+                AppButton(
+                  expand: true,
+                  variant: AppButtonVariant.secondary,
+                  onPressed: onSkip,
+                  child: Text(l.votingMobileKeystoneSkipUnsigned),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SkipSignedBundlesDialog extends StatelessWidget {
-  const _SkipSignedBundlesDialog();
+  const _SkipSignedBundlesDialog({this.vault = false});
+  final bool vault;
 
   @override
   Widget build(BuildContext context) {
@@ -847,7 +963,9 @@ class _SkipSignedBundlesDialog extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.sm),
               Text(
-                context.l10n.votingSignedOnlyBody,
+                vault
+                    ? context.l10n.votingVaultSaved
+                    : context.l10n.votingSignedOnlyBody,
                 style: AppTypography.bodyMedium.copyWith(
                   color: colors.text.secondary,
                 ),
@@ -900,6 +1018,7 @@ class VotingStatusContent extends StatelessWidget {
     this.softwareAccountRequired = false,
     this.isHardwareAccount = false,
     this.isLedgerAccount = false,
+    this.isVaultAccount = false,
     this.keystoneSigningBundleIndex,
     this.canSkipRemainingKeystoneBundles = false,
     this.keystoneUrParts = const [],
@@ -946,6 +1065,7 @@ class VotingStatusContent extends StatelessWidget {
   final bool softwareAccountRequired;
   final bool isHardwareAccount;
   final bool isLedgerAccount;
+  final bool isVaultAccount;
   final int? keystoneSigningBundleIndex;
   final bool canSkipRemainingKeystoneBundles;
   final List<String> keystoneUrParts;
@@ -979,6 +1099,11 @@ class VotingStatusContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final signingPhase = isVaultAccount
+        ? VotingSessionPhase.vaultSigning
+        : isLedgerAccount
+        ? VotingSessionPhase.ledgerSigning
+        : VotingSessionPhase.keystoneSigning;
     if (softwareAccountRequired) {
       return Padding(
         padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
@@ -1101,19 +1226,13 @@ class VotingStatusContent extends StatelessWidget {
               ],
               if (isHardwareAccount)
                 _StepRow(
-                  label: isLedgerAccount
+                  label: isVaultAccount
+                      ? context.l10n.votingStepSigningVault
+                      : isLedgerAccount
                       ? context.l10n.votingStepSigningLedger
                       : context.l10n.votingStepSigningKeystone,
-                  active:
-                      phase ==
-                      (isLedgerAccount
-                          ? VotingSessionPhase.ledgerSigning
-                          : VotingSessionPhase.keystoneSigning),
-                  complete: _after(
-                    isLedgerAccount
-                        ? VotingSessionPhase.ledgerSigning
-                        : VotingSessionPhase.keystoneSigning,
-                  ),
+                  active: phase == signingPhase,
+                  complete: _after(signingPhase),
                 ),
               _StepRow(
                 label: context.l10n.votingStepProving,
@@ -1880,6 +1999,7 @@ class _KeystoneMemoNavigationButton extends StatelessWidget {
     final colors = context.colors;
     return IconButton(
       onPressed: onPressed,
+      style: const ButtonStyle(mouseCursor: WidgetStateMouseCursor.clickable),
       tooltip: tooltip,
       iconSize: 16,
       padding: EdgeInsets.zero,

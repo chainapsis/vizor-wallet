@@ -23,13 +23,15 @@ import '../../features/home/screens/mobile/mobile_keystone_shield_screen.dart';
 import '../../features/home/screens/mobile/mobile_ledger_shield_screen.dart';
 import '../../features/home/widgets/mobile/shield/mobile_shield_backdrop.dart';
 import '../../features/keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import '../../features/keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
+import 'external_action_guard_hold.dart';
+import '../../features/migration/models/pool_crossing.dart';
 import '../../features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
 import '../../features/migration/models/mobile_ironwood_migration_status_entry.dart';
 import '../../features/migration/screens/ironwood_migration_flow_screen.dart'
     show
         MobileIronwoodMigrationKeystoneCombinedSignEntry,
         MobileIronwoodMigrationKeystoneCombinedSignScreen,
-        MobileIronwoodMigrationKeystoneImmediateSignScreen,
         MobileIronwoodMigrationKeystoneBatchSignScreen,
         MobileIronwoodMigrationKeystoneDenominationSignEntry,
         MobileIronwoodMigrationKeystoneDenominationSignScreen;
@@ -65,6 +67,7 @@ import '../../features/send/screens/mobile/mobile_send_screen.dart';
 import '../../features/send/screens/mobile/mobile_send_status_screen.dart';
 import '../../rust/api/sync.dart' as rust_sync;
 import '../../features/about/screens/mobile/mobile_about_screens.dart';
+import '../../features/settings/screens/wallet_pir_endpoint_screen.dart';
 import '../../features/settings/screens/mobile/mobile_change_passcode_screen.dart';
 import '../../features/settings/screens/mobile/mobile_endpoint_screen.dart';
 import '../../features/settings/screens/mobile/mobile_explorer_screen.dart';
@@ -104,6 +107,18 @@ import 'mobile_shield_page.dart';
 List<RouteBase> buildMobileRoutes({required List<RouteBase> entryRoutes}) {
   return [
     ...entryRoutes,
+    // The consolidation sheet is on the root Navigator above the wallet shell.
+    GoRoute(
+      path: '/send/consolidation/keystone-sign',
+      redirect: (_, state) =>
+          state.extra is MobileKeystonePcztSigningFlow ? null : '/send',
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: ExternalActionGuardHold(
+          child: state.extra! as MobileKeystonePcztSigningFlow,
+        ),
+      ),
+    ),
     // Root modals cover the full window. The wallet Navigator covers the
     // right pane; each opaque page constrains only its foreground content.
     ShellRoute(
@@ -227,6 +242,13 @@ List<RouteBase> _walletRoutes() {
       pageBuilder: (context, state) => _mobilePage(
         key: state.pageKey,
         child: const MobileAddressBookScreen(),
+      ),
+    ),
+    GoRoute(
+      path: WalletPirEndpointScreen.path,
+      pageBuilder: (_, state) => _mobilePage(
+        key: state.pageKey,
+        child: const WalletPirEndpointScreen(),
       ),
     ),
     GoRoute(
@@ -748,7 +770,7 @@ List<RouteBase> _walletRoutes() {
         key: state.pageKey,
         child: MobileIronwoodMigrationFlowScreen(
           step: MobileIronwoodMigrationStep.notifications,
-          previewPrivatePlan: switch (state.extra) {
+          approvedPlan: switch (state.extra) {
             rust_sync.OrchardMigrationPrivatePlan plan => plan,
             _ => null,
           },
@@ -778,6 +800,22 @@ List<RouteBase> _walletRoutes() {
         child: const MobileIronwoodMigrationCompleteScreen(),
       ),
     ),
+    for (final crossing in PoolCrossing.introduced)
+      GoRoute(
+        path: crossing.introRoute,
+        pageBuilder: (context, state) => _mobilePage(
+          key: state.pageKey,
+          child: MobilePoolMigrationIntroScreen(crossing: crossing),
+        ),
+      ),
+    for (final crossing in PoolCrossing.values)
+      GoRoute(
+        path: crossing.reviewRoute,
+        pageBuilder: (context, state) => _mobilePage(
+          key: state.pageKey,
+          child: MobilePoolMigrationReviewScreen(crossing: crossing),
+        ),
+      ),
     GoRoute(
       path: '/migration/private/status',
       pageBuilder: (context, state) {
@@ -859,30 +897,6 @@ List<RouteBase> _walletRoutes() {
       ),
     ),
     GoRoute(
-      path: '/migration/immediate/keystone/sign',
-      redirect: (_, state) =>
-          state.extra is rust_sync.OrchardMigrationImmediatePlan
-          ? null
-          : '/migration/fast/review',
-      pageBuilder: (context, state) => _mobilePage(
-        key: state.pageKey,
-        child: MobileIronwoodMigrationKeystoneImmediateSignScreen(
-          approvedPlan: state.extra! as rust_sync.OrchardMigrationImmediatePlan,
-        ),
-      ),
-    ),
-    // Immediate migration skips notification setup and opens its review
-    // directly from the production option picker.
-    GoRoute(
-      path: '/migration/fast/review',
-      pageBuilder: (context, state) => _mobilePage(
-        key: state.pageKey,
-        child: const MobileIronwoodMigrationFlowScreen(
-          step: MobileIronwoodMigrationStep.fastReview,
-        ),
-      ),
-    ),
-    GoRoute(
       path: '/about',
       pageBuilder: (context, state) =>
           _mobilePage(key: state.pageKey, child: const MobileAboutScreen()),
@@ -917,7 +931,9 @@ MobilePage<dynamic> _mobilePage({
 String? _redirectUnsupportedPrivateMigration(
   BuildContext context,
   GoRouterState state,
-) => supportsPrivateMobileIronwoodMigration() ? null : '/migration/fast/review';
+) => supportsPrivateMobileIronwoodMigration()
+    ? null
+    : PoolCrossing.orchardToIronwood.reviewRoute;
 
 class _MobileTab {
   const _MobileTab({

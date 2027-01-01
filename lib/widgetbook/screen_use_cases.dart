@@ -37,6 +37,7 @@ import '../src/features/voting/screens/voting_polls_screen.dart';
 import '../src/providers/voting/voting_home_entry_provider.dart';
 import '../src/features/payment_links/models/vizor_payment_link.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     as frb;
 import 'package:go_router/go_router.dart';
@@ -89,6 +90,7 @@ import '../src/features/home/screens/home_screen.dart';
 import '../src/features/home/screens/mobile/mobile_home_screen.dart';
 import '../src/features/home/services/transparent_shielding_service.dart';
 import '../src/features/migration/providers/ironwood_migration_announcement_provider.dart';
+import '../src/features/migration/providers/optional_orchard_migration_provider.dart';
 import '../src/features/migration/providers/ironwood_migration_coordinator_provider.dart';
 import '../src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import '../src/features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
@@ -112,6 +114,9 @@ import '../src/features/onboarding/create/desktop_gift_education_screen.dart';
 import '../src/features/onboarding/shared/onboarding_flow_args.dart';
 import '../src/features/settings/screens/settings_change_password_screen.dart';
 import '../src/features/settings/screens/settings_endpoint_screen.dart';
+import '../src/features/settings/screens/wallet_pir_endpoint_screen.dart';
+import '../src/providers/wallet_pir_server_provider.dart';
+import 'pir_endpoint_preview.dart';
 import '../src/features/settings/screens/settings_explorer_screen.dart';
 import '../src/features/settings/screens/settings_screen.dart';
 import '../src/features/settings/screens/settings_seed_phrase_screen.dart';
@@ -830,6 +835,8 @@ Widget buildMobileSettingsMainUseCase(
 }) {
   return ProviderScope(
     overrides: [
+      optionalOrchardMigrationProvider.overrideWith((_) async => null),
+      walletPirServerProvider.overrideWith(PreviewPirServers.new),
       postQuantumActiveProvider.overrideWithValue(false),
       hideBalanceOnUnlockProvider.overrideWith(
         () => _PreviewHideBalanceOnUnlockNotifier(false),
@@ -889,6 +896,7 @@ Widget buildMobileSettingsFooterUseCase(BuildContext context) =>
 Widget _buildMobileSettingsFooterUseCase({bool recoveryChanging = false}) {
   return ProviderScope(
     overrides: [
+      optionalOrchardMigrationProvider.overrideWith((_) async => null),
       hideBalanceOnUnlockProvider.overrideWith(
         () => _PreviewHideBalanceOnUnlockNotifier(false),
       ),
@@ -1097,10 +1105,13 @@ Widget _buildSettingsMainUseCase(
   bool recoveryChanging = false,
   bool hideOnUnlock = false,
   bool bonsai = false,
+  bool openPir = false,
   SyncState? syncState,
 }) {
   return ProviderScope(
     overrides: [
+      optionalOrchardMigrationProvider.overrideWith((_) async => null),
+      ...PreviewPirServers().overrides(enabled: openPir ? true : null),
       if (bonsai) postQuantumActiveProvider.overrideWithValue(true),
       hideBalanceOnUnlockProvider.overrideWith(
         () => _PreviewHideBalanceOnUnlockNotifier(hideOnUnlock),
@@ -1127,9 +1138,23 @@ Widget _buildSettingsMainUseCase(
         () => _PreviewNetworkPrivacyNotifier(networkPrivacyState),
       ),
     ],
-    child: _SettingsHarness(initialScrollOffset: initialScrollOffset),
+    child: _SettingsHarness(
+      initialScrollOffset: initialScrollOffset,
+      openPir: openPir,
+    ),
   );
 }
+
+Widget buildDesktopPirEndpointUseCase(BuildContext context) =>
+    _buildSettingsMainUseCase(const NetworkPrivacyState.off(), openPir: true);
+
+Widget buildMobilePirEndpointUseCase(BuildContext context) => ProviderScope(
+  overrides: PreviewPirServers().overrides(),
+  child: const _SettingsSubScreenHarness(
+    path: WalletPirEndpointScreen.path,
+    screen: WalletPirEndpointScreen(),
+  ),
+);
 
 Widget buildSettingsEndpointUseCase(BuildContext context) {
   return _buildSettingsSubScreenUseCase(
@@ -1208,6 +1233,7 @@ Widget _buildMobileSettingsTargetUseCase({
 }) {
   return ProviderScope(
     overrides: [
+      optionalOrchardMigrationProvider.overrideWith((_) async => null),
       postQuantumActiveProvider.overrideWithValue(false),
       hideBalanceOnUnlockProvider.overrideWith(
         () => _PreviewHideBalanceOnUnlockNotifier(hideOnUnlock),
@@ -3420,38 +3446,6 @@ Widget buildIronwoodMigrationUpgradeStoppedUseCase(BuildContext context) {
   );
 }
 
-Widget buildIronwoodMigrationImmediateReviewUseCase(BuildContext context) {
-  return _buildIronwoodMigrationUseCase(
-    initialLocation: '/migration/immediate/review',
-    step: IronwoodMigrationFlowStep.immediateReview,
-    data: _ironwoodMigrationFlowData(zatoshi: BigInt.from(14_224_000_000)),
-    previewImmediatePlan: _previewMobileImmediateMigrationPlan(),
-  );
-}
-
-Widget buildIronwoodMigrationImmediateKeystoneRequestUseCase(
-  BuildContext context,
-) {
-  return _buildIronwoodMigrationUseCase(
-    initialLocation: '/migration/immediate/keystone/sign',
-    step: IronwoodMigrationFlowStep.immediateReview,
-    data: _ironwoodMigrationFlowData(zatoshi: BigInt.from(14_224_000_000)),
-    previewImmediatePlan: _previewMobileImmediateMigrationPlan(),
-  );
-}
-
-Widget buildIronwoodMigrationImmediateKeystoneScannerUseCase(
-  BuildContext context,
-) {
-  return _buildIronwoodMigrationUseCase(
-    initialLocation: '/migration/immediate/keystone/sign',
-    step: IronwoodMigrationFlowStep.immediateReview,
-    data: _ironwoodMigrationFlowData(zatoshi: BigInt.from(14_224_000_000)),
-    previewImmediatePlan: _previewMobileImmediateMigrationPlan(),
-    previewImmediateKeystoneScanner: true,
-  );
-}
-
 Widget buildIronwoodMigrationPrivateKeystoneRequestUseCase(
   BuildContext context,
 ) {
@@ -3572,7 +3566,6 @@ Widget buildIronwoodMigrationImmediateConfirmationUseCase(
     previewStatus: _previewMigrationScheduleStatus(),
     schedulePreviewOverlay:
         IronwoodMigrationSchedulePreviewOverlay.immediateConfirmation,
-    schedulePreviewImmediatePlan: _previewMobileImmediateMigrationPlan(),
     schedulePreviewCanStop: true,
   );
 }
@@ -3653,13 +3646,6 @@ Widget buildMobileIronwoodMigrationAndroidOptionsUseCase(BuildContext context) {
   return _buildMobileIronwoodMigrationUseCase(
     step: MobileIronwoodMigrationStep.options,
     privateMigrationSupported: false,
-  );
-}
-
-Widget buildMobileIronwoodMigrationFastReviewUseCase(BuildContext context) {
-  return _buildMobileIronwoodMigrationUseCase(
-    step: MobileIronwoodMigrationStep.fastReview,
-    previewImmediatePlan: _previewMobileImmediateMigrationPlan(),
   );
 }
 
@@ -3984,24 +3970,8 @@ class _KeystoneMigrationCameraPreview extends StatelessWidget {
 
 Widget _buildMobileIronwoodMigrationUseCase({
   required MobileIronwoodMigrationStep step,
-  rust_sync.OrchardMigrationImmediatePlan? previewImmediatePlan,
-  MobileIronwoodMigrationPreviewSurface? previewSurface,
   bool? privateMigrationSupported,
 }) {
-  final zatoshi = switch (step) {
-    MobileIronwoodMigrationStep.intro => BigInt.from(14_223_000_000),
-    MobileIronwoodMigrationStep.howItWorks ||
-    MobileIronwoodMigrationStep.options => BigInt.from(14_223_000_000),
-    MobileIronwoodMigrationStep.fastReview => BigInt.from(14_224_000_000),
-    MobileIronwoodMigrationStep.notifications ||
-    MobileIronwoodMigrationStep.preparing ||
-    MobileIronwoodMigrationStep.migrating => BigInt.from(14_220_000_000),
-  };
-  final accountName = switch (step) {
-    MobileIronwoodMigrationStep.preparing ||
-    MobileIronwoodMigrationStep.migrating => 'Account1',
-    _ => 'Username',
-  };
   return ProviderScope(
     child: _MobilePreviewFrame(
       // The back scope asks the router whether it can pop.
@@ -4009,12 +3979,9 @@ Widget _buildMobileIronwoodMigrationUseCase({
         child: MobileIronwoodMigrationFlowScreen(
           step: step,
           previewData: _ironwoodMigrationFlowData(
-            zatoshi: zatoshi,
-            accountName: accountName,
+            zatoshi: BigInt.from(14_223_000_000),
+            accountName: 'Username',
           ),
-          previewPrivatePlan: _previewMobilePrivateMigrationPlan(),
-          previewImmediatePlan: previewImmediatePlan,
-          previewSurface: previewSurface,
           privateMigrationSupported: privateMigrationSupported,
         ),
       ),
@@ -4025,9 +3992,12 @@ Widget _buildMobileIronwoodMigrationUseCase({
 Widget _buildMobileIronwoodMigrationPreviewSurfaceUseCase(
   MobileIronwoodMigrationPreviewSurface surface,
 ) {
-  return _buildMobileIronwoodMigrationUseCase(
-    step: MobileIronwoodMigrationStep.migrating,
-    previewSurface: surface,
+  return ProviderScope(
+    child: _MobilePreviewFrame(
+      child: _PreviewRouterHarness(
+        child: MobileIronwoodMigrationPreview(surface: surface),
+      ),
+    ),
   );
 }
 
@@ -4101,6 +4071,7 @@ Widget _buildMobileHomeUseCase({
   NetworkPrivacyState? networkPrivacyState,
   Map<String, ReceivedSpendableWait>? receivedSpendableWaits,
   bool quantumSafe = false,
+  List<Override> overrides = const [],
 }) {
   final harness = _MobileHomeHarness(
     adaptive: adaptive,
@@ -4112,6 +4083,7 @@ Widget _buildMobileHomeUseCase({
   );
   return ProviderScope(
     overrides: [
+      ...overrides,
       if (quantumSafe && accountState.activeAccount?.isKeystone == true) ...[
         bonsaiHardwareEnabledProvider.overrideWithValue(true),
         bonsaiReceiveAddressProvider.overrideWith2(
@@ -4257,6 +4229,48 @@ Widget buildDesktopVotingPollsUseCase(BuildContext context) =>
       ),
     );
 
+/// Home, or [child] in its place, with a synced software account. With
+/// [saplingOnly] that is all it holds.
+Widget buildHomeCaptureScope({
+  Widget? child,
+  bool leavesOrchard = false,
+  BigInt? saplingOnly,
+  List<Override> overrides = const [],
+}) {
+  final sync = _homeSyncedState(
+    saplingBalance: saplingOnly,
+    orchardBalance: leavesOrchard ? BigInt.from(14_323_000_000) : null,
+    ironwoodBalance: leavesOrchard || saplingOnly != null
+        ? null
+        : BigInt.from(1_250_000_000),
+    recentTransactions: [_homeTx(1), _homeTx(2), _homeTx(3)],
+  );
+  final migrationCta = leavesOrchard
+      ? IronwoodHomeMigrationCtaState.start(
+          network: 'main',
+          accountUuid: _accountsDesignState.activeAccountUuid!,
+          status: _previewMigrationStatus(kIronwoodMigrationReadyPhase),
+        )
+      : const IronwoodHomeMigrationCtaState.hidden();
+  return kAppFormFactor == AppFormFactor.mobile
+      ? _buildMobileHomeUseCase(
+          accountState: _accountsDesignState,
+          syncState: sync,
+          migrationCta: migrationCta,
+          votingVisible: false,
+          previewChild: child,
+          overrides: overrides,
+        )
+      : _buildDesktopHomeUseCase(
+          accountState: _accountsDesignState,
+          syncState: sync,
+          migrationCta: migrationCta,
+          swapEnabled: true,
+          previewChild: child,
+          overrides: overrides,
+        );
+}
+
 /// Deterministic account/providers for full-screen signing captures.
 Widget buildKeystoneSigningCaptureScope({required Widget child}) =>
     _buildDesktopHomeUseCase(
@@ -4285,9 +4299,11 @@ Widget _buildDesktopHomeUseCase({
   Widget? sendScreen,
   bool quantumSafe = false,
   bool? swapEnabled,
+  List<Override> overrides = const [],
 }) {
   return ProviderScope(
     overrides: [
+      ...overrides,
       if (quantumSafe && accountState.activeAccount?.isKeystone == true) ...[
         bonsaiHardwareEnabledProvider.overrideWithValue(true),
         bonsaiReceiveAddressProvider.overrideWith2(
@@ -4389,10 +4405,7 @@ Widget _buildIronwoodMigrationUseCase({
   IronwoodMigrationReviewPreviewStage reviewPreviewStage =
       IronwoodMigrationReviewPreviewStage.review,
   bool isHardware = false,
-  rust_sync.OrchardMigrationImmediatePlan? previewImmediatePlan,
-  bool previewImmediateKeystoneScanner = false,
   IronwoodMigrationSchedulePreviewOverlay? schedulePreviewOverlay,
-  rust_sync.OrchardMigrationImmediatePlan? schedulePreviewImmediatePlan,
   bool schedulePreviewCanStop = false,
 }) {
   final accountState = _ironwoodMigrationAccountState(isHardware: isHardware);
@@ -4436,10 +4449,7 @@ Widget _buildIronwoodMigrationUseCase({
       data: data,
       previewStatus: previewStatus,
       reviewPreviewStage: reviewPreviewStage,
-      previewImmediatePlan: previewImmediatePlan,
-      previewImmediateKeystoneScanner: previewImmediateKeystoneScanner,
       schedulePreviewOverlay: schedulePreviewOverlay,
-      schedulePreviewImmediatePlan: schedulePreviewImmediatePlan,
       schedulePreviewCanStop: schedulePreviewCanStop,
     ),
   );
@@ -4742,7 +4752,8 @@ class _SettingsSubScreenHarnessState extends State<_SettingsSubScreenHarness> {
 }
 
 class _SettingsHarness extends StatefulWidget {
-  const _SettingsHarness({this.initialScrollOffset = 0});
+  const _SettingsHarness({this.initialScrollOffset = 0, this.openPir = false});
+  final bool openPir;
 
   final double initialScrollOffset;
 
@@ -4763,6 +4774,10 @@ class _SettingsHarnessState extends State<_SettingsHarness> {
     _router = GoRouter(
       initialLocation: '/settings',
       routes: [
+        GoRoute(
+          path: WalletPirEndpointScreen.path,
+          builder: (_, _) => const WalletPirEndpointScreen(),
+        ),
         GoRoute(
           path: '/settings',
           builder: (_, _) =>
@@ -4798,6 +4813,11 @@ class _SettingsHarnessState extends State<_SettingsHarness> {
           ),
       ],
     );
+    if (widget.openPir) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _router.push(WalletPirEndpointScreen.path);
+      });
+    }
   }
 
   @override
@@ -5320,10 +5340,7 @@ class _IronwoodMigrationHarness extends StatefulWidget {
     required this.data,
     this.previewStatus,
     this.reviewPreviewStage = IronwoodMigrationReviewPreviewStage.review,
-    this.previewImmediatePlan,
-    this.previewImmediateKeystoneScanner = false,
     this.schedulePreviewOverlay,
-    this.schedulePreviewImmediatePlan,
     this.schedulePreviewCanStop = false,
   });
 
@@ -5332,10 +5349,7 @@ class _IronwoodMigrationHarness extends StatefulWidget {
   final IronwoodMigrationFlowData data;
   final rust_sync.MigrationStatus? previewStatus;
   final IronwoodMigrationReviewPreviewStage reviewPreviewStage;
-  final rust_sync.OrchardMigrationImmediatePlan? previewImmediatePlan;
-  final bool previewImmediateKeystoneScanner;
   final IronwoodMigrationSchedulePreviewOverlay? schedulePreviewOverlay;
-  final rust_sync.OrchardMigrationImmediatePlan? schedulePreviewImmediatePlan;
   final bool schedulePreviewCanStop;
 
   @override
@@ -5436,7 +5450,6 @@ class _IronwoodMigrationHarnessState extends State<_IronwoodMigrationHarness> {
             previewStatus:
                 widget.previewStatus ?? _previewPrivateMigrationStatus(),
             previewOverlay: widget.schedulePreviewOverlay,
-            previewImmediatePlan: widget.schedulePreviewImmediatePlan,
             previewCanStop: widget.schedulePreviewCanStop,
           ),
         ),
@@ -5446,49 +5459,8 @@ class _IronwoodMigrationHarnessState extends State<_IronwoodMigrationHarness> {
             previewStatus:
                 widget.previewStatus ?? _previewPrivateMigrationStatus(),
             previewOverlay: widget.schedulePreviewOverlay,
-            previewImmediatePlan: widget.schedulePreviewImmediatePlan,
             previewCanStop: widget.schedulePreviewCanStop,
           ),
-        ),
-        GoRoute(
-          path: '/migration/immediate/review',
-          builder: (_, _) => IronwoodMigrationFlowScreen(
-            step: IronwoodMigrationFlowStep.immediateReview,
-            previewData:
-                widget.initialStep == IronwoodMigrationFlowStep.immediateReview
-                ? widget.data
-                : _ironwoodMigrationFlowData(
-                    zatoshi: BigInt.from(14_224_000_000),
-                  ),
-            previewImmediatePlan:
-                widget.previewImmediatePlan ??
-                _previewMobileImmediateMigrationPlan(),
-            onOpenReleaseNotesOverride: () {},
-          ),
-        ),
-        GoRoute(
-          path: '/migration/immediate/keystone/sign',
-          builder: (_, _) {
-            final plan =
-                widget.previewImmediatePlan ??
-                _previewMobileImmediateMigrationPlan();
-            return IronwoodMigrationKeystoneImmediateSignScreen(
-              approvedPlan: plan,
-              previewRequest: rust_sync.KeystoneMigrationSigningRequest(
-                requestId: 'preview-immediate',
-                messages: [
-                  rust_sync.KeystoneMigrationMessage(
-                    id: 'preview-immediate-transaction',
-                    redactedPczt: Uint8List.fromList(const [1, 2, 3]),
-                    expectedSignatureCount: 0,
-                  ),
-                ],
-                signingBatchLimit: 1,
-              ),
-              previewUrParts: keystonePreviewUrParts(),
-              previewStartScanning: widget.previewImmediateKeystoneScanner,
-            );
-          },
         ),
         GoRoute(
           path: '/migration/private/keystone/sign',
@@ -5626,7 +5598,11 @@ class _WelcomeHarnessState extends State<_WelcomeHarness> {
           path: '/import',
           builder: (_, _) => const _PreviewRoutePlaceholder(label: '/import'),
         ),
-        for (final path in ['/onboarding/keystone', '/onboarding/ledger'])
+        for (final path in [
+          '/onboarding/keystone',
+          '/onboarding/ledger',
+          '/onboarding/vault/intro',
+        ])
           GoRoute(
             path: path,
             builder: (_, _) => _PreviewRoutePlaceholder(label: path),
@@ -6236,6 +6212,7 @@ AppBootstrapState _homeBootstrap(AccountState accountState) {
 
 SyncState _homeSyncedState({
   String? accountUuid,
+  BigInt? saplingBalance,
   BigInt? orchardBalance,
   BigInt? ironwoodBalance,
   BigInt? transparentBalance,
@@ -6252,6 +6229,7 @@ SyncState _homeSyncedState({
     percentage: 1,
     scannedHeight: 3_428_143,
     chainTipHeight: 3_428_143,
+    saplingBalance: saplingBalance,
     orchardBalance: resolvedOrchardBalance,
     ironwoodBalance: resolvedIronwoodBalance,
     transparentBalance: resolvedTransparentBalance,
@@ -6410,79 +6388,6 @@ rust_sync.OrchardMigrationPrivatePlan _previewPrivateMigrationPlan() {
         partIndex: 2,
         valueZatoshi: BigInt.from(1_000_000_000),
         blockOffset: 864,
-        blocksPerReferenceBlock: 1,
-      ),
-    ],
-  );
-}
-
-rust_sync.OrchardMigrationImmediatePlan _previewMobileImmediateMigrationPlan() {
-  return rust_sync.OrchardMigrationImmediatePlan(
-    totalInputZatoshi: BigInt.from(14_223_060_000),
-    feeZatoshi: BigInt.from(60_000),
-    migratedZatoshi: BigInt.from(14_223_000_000),
-    inputNoteCount: 12,
-  );
-}
-
-rust_sync.OrchardMigrationPrivatePlan _previewMobilePrivateMigrationPlan() {
-  return rust_sync.OrchardMigrationPrivatePlan(
-    targetValuesZatoshi: frb.Uint64List.fromList([
-      4_000_000_000,
-      500_000_000,
-      8_000_000_000,
-      100_000_000,
-      500_000_000,
-      1_000_000_000,
-    ]),
-    totalInputZatoshi: BigInt.from(14_223_000_000),
-    totalMigratableZatoshi: BigInt.from(14_220_000_000),
-    orchardChangeZatoshi: BigInt.zero,
-    denominationSplitFeeZatoshi: BigInt.from(150_000),
-    migrationFeeZatoshi: BigInt.from(150_000),
-    estimatedTotalFeeZatoshi: BigInt.from(300_000),
-    plannedBatchCount: 6,
-    denominationSplitStageCount: 1,
-    denominationSplitLayerCount: 1,
-    signingBatchLimit: 35,
-    scheduleMeanDelayBlocks: 144,
-    scheduleMaxDelayBlocks: 960,
-    proofReadinessDelayBlocks: 146,
-    scheduledTransfers: [
-      rust_sync.MigrationScheduledTransfer(
-        partIndex: 0,
-        valueZatoshi: BigInt.from(4_000_000_000),
-        blockOffset: 12,
-        blocksPerReferenceBlock: 1,
-      ),
-      rust_sync.MigrationScheduledTransfer(
-        partIndex: 1,
-        valueZatoshi: BigInt.from(500_000_000),
-        blockOffset: 960,
-        blocksPerReferenceBlock: 1,
-      ),
-      rust_sync.MigrationScheduledTransfer(
-        partIndex: 2,
-        valueZatoshi: BigInt.from(8_000_000_000),
-        blockOffset: 960,
-        blocksPerReferenceBlock: 1,
-      ),
-      rust_sync.MigrationScheduledTransfer(
-        partIndex: 3,
-        valueZatoshi: BigInt.from(100_000_000),
-        blockOffset: 960,
-        blocksPerReferenceBlock: 1,
-      ),
-      rust_sync.MigrationScheduledTransfer(
-        partIndex: 4,
-        valueZatoshi: BigInt.from(500_000_000),
-        blockOffset: 960,
-        blocksPerReferenceBlock: 1,
-      ),
-      rust_sync.MigrationScheduledTransfer(
-        partIndex: 5,
-        valueZatoshi: BigInt.from(1_000_000_000),
-        blockOffset: 960,
         blocksPerReferenceBlock: 1,
       ),
     ],

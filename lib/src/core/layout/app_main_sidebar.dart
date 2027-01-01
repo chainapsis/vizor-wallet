@@ -43,6 +43,7 @@ import '../theme/app_theme.dart';
 import '../widgets/app_copy_feedback.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/app_profile_picture.dart';
+import '../widgets/hardware_signer_badge.dart';
 import '../widgets/app_tappable.dart';
 import '../widgets/app_tooltip.dart';
 import '../widgets/app_toast.dart';
@@ -556,6 +557,7 @@ class _AppMainSidebarState extends ConsumerState<AppMainSidebar> {
                             activeAccount?.profilePictureId ??
                             kDefaultProfilePictureId,
                         balanceLabel: balanceLabel,
+                        swapWarning: accountSync.swapRecoveryFailed,
                         hardwareSignerKind: activeAccount?.hardwareSignerKind,
                         privacyModeEnabled: privacyModeEnabled,
                         onTogglePrivacyMode: () =>
@@ -584,9 +586,7 @@ class _AppMainSidebarState extends ConsumerState<AppMainSidebar> {
                         balanceIsAvailable: accountSync.hasDisplayBalance,
                         orchardBalance:
                             accountSync.displayOrchardHoldingsBalance,
-                        ironwoodBalance:
-                            accountSync.displayIronwoodBalance +
-                            accountSync.displayIronwoodPendingBalance,
+                        ironwoodBalance: accountSync.homeBalances.ironwood,
                         privacyModeEnabled: privacyModeEnabled,
                         active: _homeShouldBeActive,
                         onHome: () => _navigateTo('/home'),
@@ -690,7 +690,7 @@ class _AppMainSidebarState extends ConsumerState<AppMainSidebar> {
                     Align(
                       alignment: Alignment.centerLeft,
                       child: _SidebarSyncStatus(
-                        sync: sync,
+                        sync: accountSync,
                         networkPrivacy: networkPrivacy,
                         shortCatchUp: ref.watch(syncShortCatchUpProvider),
                       ),
@@ -1047,6 +1047,7 @@ class _SidebarAccountHeader extends StatelessWidget {
     required this.accountName,
     required this.profilePictureId,
     required this.balanceLabel,
+    required this.swapWarning,
     required this.hardwareSignerKind,
     required this.privacyModeEnabled,
     required this.onTogglePrivacyMode,
@@ -1058,6 +1059,7 @@ class _SidebarAccountHeader extends StatelessWidget {
   final String accountName;
   final String profilePictureId;
   final String balanceLabel;
+  final bool swapWarning;
   final HardwareSignerKind? hardwareSignerKind;
   final bool privacyModeEnabled;
   final VoidCallback onTogglePrivacyMode;
@@ -1117,6 +1119,15 @@ class _SidebarAccountHeader extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: AppSpacing.xxs),
+                      if (swapWarning)
+                        AppTooltip(
+                          message: context.l10n.syncSwapWarning,
+                          child: AppIcon(
+                            AppIcons.warning,
+                            size: 16,
+                            color: colors.text.warning,
+                          ),
+                        ),
                       _SidebarHideBalanceButton(
                         enabled: true,
                         privacyModeEnabled: privacyModeEnabled,
@@ -1171,30 +1182,10 @@ class _SidebarAccountAvatar extends StatelessWidget {
             Positioned(
               right: -5,
               bottom: 0,
-              child: Container(
-                width: 16,
-                height: 16,
-                decoration: BoxDecoration(
-                  color: colors.background.inverse,
-                  borderRadius: BorderRadius.circular(4),
-                  // The ring sits OUTSIDE the 16px badge like the Figma
-                  // stroke, leaving the full box to the 14px logo.
-                  border: Border.all(
-                    color: colors.background.ground,
-                    width: 2,
-                    strokeAlign: BorderSide.strokeAlignOutside,
-                  ),
-                ),
-                child: Center(
-                  child: AppIcon(
-                    signerKind == HardwareSignerKind.keystone
-                        ? AppIcons.keystone
-                        : AppIcons.ledger,
-                    key: ValueKey('hardware_signer_badge_${signerKind.name}'),
-                    size: signerKind == HardwareSignerKind.ledger ? 16 : 14,
-                    color: colors.text.inverse,
-                  ),
-                ),
+              child: HardwareSignerBadge(
+                kind: signerKind,
+                ringColor: colors.background.ground,
+                iconColor: colors.text.inverse,
               ),
             ),
         ],
@@ -1704,7 +1695,10 @@ class _SidebarSyncStatusState extends ConsumerState<_SidebarSyncStatus>
     final showsHeight = switch (status.kind) {
       SyncStatusKind.synced => widget.sync.isSyncComplete,
       SyncStatusKind.catchingUp => true,
-      SyncStatusKind.syncing || SyncStatusKind.failed => false,
+      SyncStatusKind.syncing ||
+      SyncStatusKind.checkingBalance ||
+      SyncStatusKind.partial ||
+      SyncStatusKind.failed => false,
     };
     final syncedHeight = showsHeight && widget.sync.scannedHeight > 0
         ? widget.sync.scannedHeight
@@ -1724,12 +1718,16 @@ class _SidebarSyncStatusState extends ConsumerState<_SidebarSyncStatus>
           : context.l10n.syncSyncedAtBlock(height);
     }
     final textColor = switch (status.kind) {
-      SyncStatusKind.syncing => colors.sync.textSyncing,
+      SyncStatusKind.syncing ||
+      SyncStatusKind.checkingBalance => colors.sync.textSyncing,
+      SyncStatusKind.partial => colors.text.warning,
       SyncStatusKind.failed => colors.sync.textError,
       SyncStatusKind.synced || SyncStatusKind.catchingUp => colors.sync.text,
     };
     final indicatorColor = switch (status.kind) {
-      SyncStatusKind.syncing => colors.text.muted,
+      SyncStatusKind.syncing ||
+      SyncStatusKind.checkingBalance => colors.text.muted,
+      SyncStatusKind.partial => colors.text.warning,
       SyncStatusKind.failed => colors.sync.lightError,
       SyncStatusKind.synced ||
       SyncStatusKind.catchingUp => colors.sync.lightSuccess,
@@ -1761,7 +1759,9 @@ class _SidebarSyncStatusState extends ConsumerState<_SidebarSyncStatus>
             text: _SidebarSyncStaticLabel(
               label: label,
               tooltipMessage: status.semanticsLabel,
-              showTooltipOnOverflow: status.kind == SyncStatusKind.failed,
+              showTooltipOnOverflow:
+                  status.kind == SyncStatusKind.failed ||
+                  status.kind == SyncStatusKind.partial,
               style: withTabularFigures(
                 AppTypography.labelLarge,
               ).copyWith(color: textColor),

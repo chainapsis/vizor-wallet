@@ -43,6 +43,7 @@ void main() {
     String network, {
     bool bonsai = true,
     bool bonsaiHardware = true,
+    FakeSyncNotifier? sync,
   }) => ProviderContainer(
     overrides: [
       appBootstrapProvider.overrideWithValue(
@@ -63,7 +64,7 @@ void main() {
       postQuantumActiveProvider.overrideWithValue(bonsai),
       bonsaiHardwareEnabledProvider.overrideWithValue(bonsaiHardware),
       syncProvider.overrideWith(
-        () => FakeSyncNotifier(SyncState(accountUuid: 'a')),
+        () => sync ?? FakeSyncNotifier(SyncState(accountUuid: 'a')),
       ),
       quantumSafeWalletDbPathProvider.overrideWithValue(
         () async => '${support.path}/qa.db',
@@ -645,12 +646,86 @@ void main() {
     },
   );
 
+  for (final (kind, missing) in [
+    (HardwareSignerKind.keystone, isA<KeystoneBonsaiKeysNeeded>()),
+    (HardwareSignerKind.vault, isA<VaultQuantumSafeKeyRequired>()),
+  ]) {
+    for (final stored in [false, true]) {
+      test(
+        '$kind Receive waits for a scan only with stored keys (stored=$stored)',
+        () async {
+          c.dispose();
+          final sync = _PendingScan();
+          c = containerFor('test', sync: sync);
+          await c.read(accountProvider.future);
+          (c.read(accountProvider.notifier) as _Accounts).hardware(kind);
+          api.storedKey = stored;
+          api.gate = Completer<bool>();
+          final provider = bonsaiReceiveAddressProvider('a');
+          final subscription = c.listen(provider, (_, _) {});
+          addTearDown(subscription.close);
+          await Future<void>.delayed(Duration.zero);
+          expect(sync.waits, stored ? 1 : 0);
+          expect(api.calls, 0);
+          expect(api.addressCalls, 0);
+          if (!stored) {
+            expect(c.read(provider).error, missing);
+            // Even if the key has just landed, only invalidation may restart preparation.
+            api.storedKey = true;
+            sync.reportFollowupUpdated();
+            await Future<void>.delayed(Duration.zero);
+            expect(sync.waits, 0);
+            expect(api.calls, 0);
+            expect(c.read(provider).error, missing);
+            c.invalidate(provider);
+            await c.pump();
+            await Future<void>.delayed(Duration.zero);
+            expect(sync.waits, 1);
+          }
+          expect(c.read(provider).isLoading, isTrue);
+          sync.scan.complete();
+          await Future<void>.delayed(Duration.zero);
+          expect(api.calls, 1);
+          expect(api.addressCalls, 0);
+          final refusal = StateError('private retrieval is required');
+          api.gate!.completeError(refusal);
+          await Future<void>.delayed(Duration.zero);
+          expect(c.read(provider).error, same(refusal));
+          expect(api.addressCalls, 0);
+        },
+      );
+    }
+
+    test(
+      '$kind drops a cached address when the local key disappears',
+      () async {
+        c.dispose();
+        c = containerFor('test');
+        await c.read(accountProvider.future);
+        (c.read(accountProvider.notifier) as _Accounts).hardware(kind);
+        api.cachedAddress = 'cached-a';
+        final provider = bonsaiReceiveAddressProvider('a');
+        final subscription = c.listen(provider, (_, _) {});
+        addTearDown(subscription.close);
+        await Future<void>.delayed(Duration.zero);
+        expect(c.read(provider).requireValue, 'cached-a');
+        api.cachedAddress = null;
+        c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+        await Future<void>.delayed(Duration.zero);
+        expect(c.read(provider).error, missing);
+        expect(c.read(provider).hasValue, isFalse);
+        expect(api.calls, 0);
+      },
+    );
+  }
+
   test(
     'Keystone Receive retries a failed load and keeps its key request',
     () async {
       (c.read(accountProvider.notifier) as _Accounts).hardware(
         HardwareSignerKind.keystone,
       );
+      api.storedKey = true;
       api.keysMissing = true;
       api.gate = Completer<bool>();
       final provider = bonsaiReceiveAddressProvider('a');
@@ -682,6 +757,25 @@ void main() {
   );
 }
 
+class _PendingScan extends FakeSyncNotifier {
+  _PendingScan() : super(SyncState(accountUuid: 'a', isSyncing: true));
+
+  final scan = Completer<void>();
+  int waits = 0;
+
+  @override
+  Future<void> waitForAuthoritativeSpendable({
+    required String accountUuid,
+    Duration timeout = const Duration(seconds: 30),
+    bool requireScanComplete = false,
+  }) {
+    expect(accountUuid, 'a');
+    expect(requireScanComplete, isTrue);
+    waits++;
+    return scan.future;
+  }
+}
+
 class _Accounts extends AccountNotifier {
   @override
   AccountState build() => const AccountState(
@@ -702,6 +796,7 @@ class _Accounts extends AccountNotifier {
           order: 0,
           isHardware: true,
           hardwareSignerKind: kind,
+          zip32AccountIndex: 0,
         ),
       ],
       activeAccountUuid: 'a',

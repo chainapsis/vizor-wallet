@@ -690,7 +690,9 @@ void main() {
     );
     final rotationReachedSnapshot = await Future.any([
       blockingStorage.readAllFinished.future.then((_) => true),
-      Future<void>.delayed(const Duration(seconds: 6)).then((_) => false),
+      Future<void>.delayed(
+        const Duration(milliseconds: 150),
+      ).then((_) => false),
     ]);
 
     if (rotationReachedSnapshot) {

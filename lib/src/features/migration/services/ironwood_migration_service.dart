@@ -120,13 +120,6 @@ typedef IronwoodMigrationPrivatePlanGetter =
       required String accountUuid,
     });
 
-typedef IronwoodMigrationImmediatePlanGetter =
-    Future<rust_sync.OrchardMigrationImmediatePlan?> Function({
-      required String dbPath,
-      required String network,
-      required String accountUuid,
-    });
-
 typedef IronwoodMigrationWalletDbPathGetter = Future<String> Function();
 typedef IronwoodMigrationEndpointGetter = RpcEndpointConfig Function();
 typedef IronwoodMigrationPasswordGetter = String Function();
@@ -226,18 +219,6 @@ typedef IronwoodMigrationSoftwareStarter =
       required String password,
       required String saltBase64,
       required List<rust_sync.MigrationScheduledTransfer> approvedSchedule,
-    });
-typedef IronwoodMigrationImmediateStarter =
-    Future<rust_sync.IronwoodMigrationResult> Function({
-      required String dbPath,
-      required String lightwalletdUrl,
-      required String network,
-      required String accountUuid,
-      required List<int> mnemonicBytes,
-      required BigInt approvedTotalInputZatoshi,
-      required BigInt approvedFeeZatoshi,
-      required BigInt approvedMigratedZatoshi,
-      required int approvedInputNoteCount,
     });
 typedef IronwoodMigrationUnbroadcastRetirer =
     Future<void> Function({
@@ -432,26 +413,6 @@ typedef IronwoodMigrationKeystoneSingleQrPreparer =
       required String network,
       required String accountUuid,
       required List<rust_sync.MigrationScheduledTransfer> approvedSchedule,
-    });
-typedef IronwoodMigrationKeystoneImmediatePreparer =
-    Future<rust_sync.KeystoneMigrationSigningRequest> Function({
-      required String dbPath,
-      required String network,
-      required String accountUuid,
-      required BigInt approvedTotalInputZatoshi,
-      required BigInt approvedFeeZatoshi,
-      required BigInt approvedMigratedZatoshi,
-      required int approvedInputNoteCount,
-      required bool keystoneBatch,
-    });
-typedef IronwoodMigrationKeystoneImmediateCompleter =
-    Future<rust_sync.IronwoodMigrationResult> Function({
-      required String dbPath,
-      required String lightwalletdUrl,
-      required String network,
-      required String accountUuid,
-      required String requestId,
-      required List<rust_sync.KeystoneSignedMigrationMessage> signedMessages,
     });
 typedef IronwoodMigrationPrivateDraftCreator =
     Future<String> Function({
@@ -669,8 +630,6 @@ class IronwoodMigrationService {
     getNotificationAuthorizationStatus,
     IronwoodMigrationNotificationSettingsOpener? openNotificationSettings,
     IronwoodMigrationSoftwareStarter? startSoftwareMigration,
-    IronwoodMigrationImmediatePlanGetter? getImmediatePlan,
-    IronwoodMigrationImmediateStarter? startImmediateMigration,
     IronwoodMigrationUnbroadcastRetirer? retireUnbroadcastMigration,
     IronwoodMigrationStopper? stopMigrationRun,
     IronwoodMigrationMacosSoftwareStarter? startMacosSoftwareMigration,
@@ -694,10 +653,6 @@ class IronwoodMigrationService {
     IronwoodMigrationKeystoneDenominationPreparer?
     prepareKeystoneDenominationMigration,
     IronwoodMigrationKeystoneSingleQrPreparer? prepareKeystoneSingleQrMigration,
-    IronwoodMigrationKeystoneImmediatePreparer?
-    prepareKeystoneImmediateMigration,
-    IronwoodMigrationKeystoneImmediateCompleter?
-    completeKeystoneImmediateMigration,
     IronwoodMigrationPrivateDraftCreator? createPrivateMigrationDraft,
     IronwoodMigrationKeystoneDenominationCompleter?
     completeKeystoneDenominationMigration,
@@ -772,11 +727,6 @@ class IronwoodMigrationService {
            openNotificationSettings ?? _defaultOpenNotificationSettings,
        startSoftwareMigration =
            startSoftwareMigration ?? _defaultStartSoftwareMigration,
-       getImmediatePlan =
-           getImmediatePlan ?? rust_sync.getOrchardMigrationImmediatePlan,
-       startImmediateMigration =
-           startImmediateMigration ??
-           rust_sync.migrateOrchardToIronwoodImmediately,
        retireUnbroadcastMigration =
            retireUnbroadcastMigration ??
            rust_sync.retireUnbroadcastOrchardMigration,
@@ -820,12 +770,6 @@ class IronwoodMigrationService {
        prepareKeystoneSingleQrMigration =
            prepareKeystoneSingleQrMigration ??
            _defaultPrepareKeystoneSingleQrMigration,
-       prepareKeystoneImmediateMigration =
-           prepareKeystoneImmediateMigration ??
-           rust_sync.prepareOrchardMigrationImmediatePczt,
-       completeKeystoneImmediateMigration =
-           completeKeystoneImmediateMigration ??
-           rust_sync.completeOrchardMigrationImmediatePczt,
        createPrivateMigrationDraft =
            createPrivateMigrationDraft ?? _defaultCreatePrivateMigrationDraft,
        completeKeystoneDenominationMigration =
@@ -852,7 +796,6 @@ class IronwoodMigrationService {
   final IronwoodMigrationStatusGetter getStatus;
   final IronwoodMigrationStatusesGetter getStatuses;
   final IronwoodMigrationPrivatePlanGetter getPrivatePlan;
-  final IronwoodMigrationImmediatePlanGetter getImmediatePlan;
   final AppSecureStore secureStore;
   final LinuxKeyringCoordinator keyringCoordinator;
   final bool Function() isRequestCurrent;
@@ -886,7 +829,6 @@ class IronwoodMigrationService {
   _getNotificationAuthorizationStatus;
   final IronwoodMigrationNotificationSettingsOpener _openNotificationSettings;
   final IronwoodMigrationSoftwareStarter startSoftwareMigration;
-  final IronwoodMigrationImmediateStarter startImmediateMigration;
   final IronwoodMigrationUnbroadcastRetirer retireUnbroadcastMigration;
   final IronwoodMigrationStopper stopMigrationRun;
   final IronwoodMigrationMacosSoftwareStarter startMacosSoftwareMigration;
@@ -913,10 +855,6 @@ class IronwoodMigrationService {
   prepareKeystoneDenominationMigration;
   final IronwoodMigrationKeystoneSingleQrPreparer
   prepareKeystoneSingleQrMigration;
-  final IronwoodMigrationKeystoneImmediatePreparer
-  prepareKeystoneImmediateMigration;
-  final IronwoodMigrationKeystoneImmediateCompleter
-  completeKeystoneImmediateMigration;
   final IronwoodMigrationPrivateDraftCreator createPrivateMigrationDraft;
   final IronwoodMigrationKeystoneDenominationCompleter
   completeKeystoneDenominationMigration;
@@ -1497,24 +1435,6 @@ class IronwoodMigrationService {
     );
   }
 
-  Future<rust_sync.OrchardMigrationImmediatePlan?> immediatePlan({
-    required String network,
-    required String accountUuid,
-  }) async {
-    return operationRegistry.run(
-      network: network,
-      accountUuid: accountUuid,
-      operation: () async {
-        final dbPath = await getWalletDbPath();
-        return getImmediatePlan(
-          dbPath: dbPath,
-          network: network,
-          accountUuid: accountUuid,
-        );
-      },
-    );
-  }
-
   Future<String> pendingTxSaltBase64({
     required String network,
     required String accountUuid,
@@ -1587,56 +1507,6 @@ class IronwoodMigrationService {
       },
     );
     return result;
-  }
-
-  /// Directly moves spendable Orchard notes to Ironwood in one foreground
-  /// transaction. Immediate migration has no denomination stages, schedule,
-  /// background credential, or migration outbox.
-  Future<rust_sync.IronwoodMigrationResult> startSoftwareImmediateMigration({
-    required String accountUuid,
-    required rust_sync.OrchardMigrationImmediatePlan approvedPlan,
-  }) async {
-    final secretGeneration = secureStore.sessionGeneration;
-    final dbPath = await getWalletDbPath();
-    final endpoint = await _readyEndpoint();
-    final context = _MigrationCredentialContext(
-      dbPath: dbPath,
-      network: endpoint.networkName,
-      accountUuid: accountUuid,
-      lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-    );
-
-    try {
-      return await operationRegistry.run(
-        network: context.network,
-        accountUuid: context.accountUuid,
-        operation: () async {
-          _checkLinuxSecretOperation(secretGeneration, context);
-          final mnemonicBytes = await getMnemonicBytesForAccount(accountUuid);
-          if (mnemonicBytes == null || mnemonicBytes.isEmpty) {
-            throw Exception('Mnemonic not found for the migration account.');
-          }
-          try {
-            _checkLinuxSecretOperation(secretGeneration, context);
-            return await startImmediateMigration(
-              dbPath: dbPath,
-              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-              network: endpoint.networkName,
-              accountUuid: accountUuid,
-              mnemonicBytes: mnemonicBytes,
-              approvedTotalInputZatoshi: approvedPlan.totalInputZatoshi,
-              approvedFeeZatoshi: approvedPlan.feeZatoshi,
-              approvedMigratedZatoshi: approvedPlan.migratedZatoshi,
-              approvedInputNoteCount: approvedPlan.inputNoteCount,
-            );
-          } finally {
-            mnemonicBytes.fillRange(0, mnemonicBytes.length, 0);
-          }
-        },
-      );
-    } catch (_) {
-      rethrow;
-    }
   }
 
   /// [walletOpenTipHeight] is the authoritative tip observed at desktop
@@ -2066,89 +1936,6 @@ class IronwoodMigrationService {
         network: endpoint.networkName,
         accountUuid: accountUuid,
         approvedSchedule: approvedSchedule,
-      ),
-    );
-  }
-
-  Future<rust_sync.KeystoneMigrationSigningRequest>
-  prepareKeystoneImmediateMigrationRequest({
-    required String accountUuid,
-    required rust_sync.OrchardMigrationImmediatePlan approvedPlan,
-  }) => _prepareHardwareImmediateMigrationRequest(
-    accountUuid: accountUuid,
-    approvedPlan: approvedPlan,
-    keystoneBatch: true,
-  );
-
-  /// Ledger signs the standard signer view: Keystone's batch view drops the
-  /// `alpha` of preauthorized padding spends, which Ledger needs.
-  Future<rust_sync.KeystoneMigrationSigningRequest>
-  prepareLedgerImmediateMigrationRequest({
-    required String accountUuid,
-    required rust_sync.OrchardMigrationImmediatePlan approvedPlan,
-  }) => _prepareHardwareImmediateMigrationRequest(
-    accountUuid: accountUuid,
-    approvedPlan: approvedPlan,
-    keystoneBatch: false,
-  );
-
-  /// Prepares the single Immediate-migration PCZT for an external signer.
-  ///
-  /// The Rust bridge still uses the historical `Keystone*` wire structs for
-  /// both hardware signers.
-  Future<rust_sync.KeystoneMigrationSigningRequest>
-  _prepareHardwareImmediateMigrationRequest({
-    required String accountUuid,
-    required rust_sync.OrchardMigrationImmediatePlan approvedPlan,
-    required bool keystoneBatch,
-  }) async {
-    final dbPath = await getWalletDbPath();
-    final endpoint = getEndpoint();
-    return operationRegistry.run(
-      network: endpoint.networkName,
-      accountUuid: accountUuid,
-      operation: () => prepareKeystoneImmediateMigration(
-        dbPath: dbPath,
-        network: endpoint.networkName,
-        accountUuid: accountUuid,
-        approvedTotalInputZatoshi: approvedPlan.totalInputZatoshi,
-        approvedFeeZatoshi: approvedPlan.feeZatoshi,
-        approvedMigratedZatoshi: approvedPlan.migratedZatoshi,
-        approvedInputNoteCount: approvedPlan.inputNoteCount,
-        keystoneBatch: keystoneBatch,
-      ),
-    );
-  }
-
-  Future<rust_sync.IronwoodMigrationResult>
-  completeKeystoneImmediateMigrationRequest({
-    required String accountUuid,
-    required String requestId,
-    required List<rust_sync.KeystoneSignedMigrationMessage> signedMessages,
-  }) => completeHardwareImmediateMigrationRequest(
-    accountUuid: accountUuid,
-    requestId: requestId,
-    signedMessages: signedMessages,
-  );
-
-  Future<rust_sync.IronwoodMigrationResult>
-  completeHardwareImmediateMigrationRequest({
-    required String accountUuid,
-    required String requestId,
-    required List<rust_sync.KeystoneSignedMigrationMessage> signedMessages,
-  }) async {
-    final dbPath = await getWalletDbPath();
-    final endpoint = await _readyEndpoint();
-    return operationRegistry.run(
-      network: endpoint.networkName,
-      accountUuid: accountUuid,
-      operation: () => completeKeystoneImmediateMigration(
-        dbPath: dbPath,
-        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-        network: endpoint.networkName,
-        accountUuid: accountUuid,
-        requestId: requestId,
-        signedMessages: signedMessages,
       ),
     );
   }
@@ -3067,14 +2854,6 @@ class IronwoodMigrationService {
   Future<void> discardKeystonePrivateMigrationRequest({
     required String accountUuid,
     required String requestId,
-  }) => discardHardwareMigrationRequest(
-    accountUuid: accountUuid,
-    requestId: requestId,
-  );
-
-  Future<void> discardHardwareMigrationRequest({
-    required String accountUuid,
-    required String requestId,
   }) {
     final endpoint = getEndpoint();
     return operationRegistry.run(
@@ -3085,10 +2864,6 @@ class IronwoodMigrationService {
   }
 
   Future<rust_sync.KeystoneMigrationProofStatus> keystoneProofStatus({
-    required String requestId,
-  }) => hardwareMigrationProofStatus(requestId: requestId);
-
-  Future<rust_sync.KeystoneMigrationProofStatus> hardwareMigrationProofStatus({
     required String requestId,
   }) {
     return getKeystoneProofStatus(requestId: requestId);

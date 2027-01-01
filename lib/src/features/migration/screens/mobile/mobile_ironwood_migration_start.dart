@@ -300,6 +300,13 @@ class _MobileIronwoodMigrationStartScreenState
           'Private migration is not available for Ledger accounts.',
         );
       }
+      final refusal = ref.read(
+        signerRefusalProvider((
+          accountUuid,
+          SignerCapability.ironwoodMigrationPrivate,
+        )),
+      );
+      if (refusal != null) throw refusal;
       final isKeystone = activeAccount?.isKeystone ?? false;
       if (isKeystone && !_keystoneTwoRoundPlanSupported(plan)) {
         throw StateError(
@@ -428,7 +435,7 @@ class _MobileIronwoodMigrationStartScreenState
           '/migration/options',
         ),
       },
-      child: _MigrationPreviewPage(
+      child: _MigrationPage(
         navTitle: context.l10n.migrationMobilePreparingTitle,
         showBackButton: _phase == _MobileMigrationStartPhase.error,
         onBack: _phase == _MobileMigrationStartPhase.error
@@ -501,54 +508,6 @@ class _MobileIronwoodMigrationStartScreenState
                     ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MobileMigrationStartPreview extends StatelessWidget {
-  const _MobileMigrationStartPreview({this.ready = false});
-
-  final bool ready;
-
-  @override
-  Widget build(BuildContext context) {
-    return _MigrationPreviewPage(
-      navTitle: context.l10n.migrationMobilePreparingTitle,
-      showBackButton: false,
-      bottom: ready
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AppButton(
-                  expand: true,
-                  constrainContent: true,
-                  height: 50,
-                  onPressed: _noopMigrationPreviewAction,
-                  leading: const AppIcon(AppIcons.qr, size: 20),
-                  child: Text(context.l10n.commonContinue),
-                ),
-                const SizedBox(height: AppSpacing.s),
-                AppButton(
-                  variant: AppButtonVariant.ghost,
-                  expand: true,
-                  constrainContent: true,
-                  height: 50,
-                  onPressed: _noopMigrationPreviewAction,
-                  child: Text(context.l10n.commonCancel),
-                ),
-              ],
-            )
-          : null,
-      child: Center(
-        child: SizedBox(
-          width: 320,
-          child: ready
-              ? const _MobileMigrationStartReadyContent()
-              : _MobileMigrationStartLoadingContent(
-                  message: context.l10n.migrationMobileStartMessagePreparing,
-                ),
         ),
       ),
     );

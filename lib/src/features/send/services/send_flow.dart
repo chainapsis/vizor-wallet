@@ -31,6 +31,7 @@ import '../../../core/storage/linux_secret_operation_guard.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../core/zcash/broadcast_notice_text.dart';
 import '../models/send_funding.dart';
+import '../../../rust/api/vault_send.dart';
 import '../../../core/zcash/transparent_ledger_errors.dart';
 import '../../../core/zcash/wallet_error_code.dart';
 import '../../../core/zcash/zip321_payment_request.dart'
@@ -40,6 +41,7 @@ import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
+import '../../../providers/signer_capabilities.dart';
 import '../../../providers/quantum_safe_discovery_provider.dart'
     show KeystoneBonsaiKeysNeeded, quantumSafeDiscoveryProvider;
 import '../../../providers/sync_provider.dart';
@@ -55,6 +57,7 @@ import '../../ledger/services/ledger_mobile_ble_service.dart'
 import '../../ledger/services/ledger_operation_lifecycle.dart';
 import '../../ledger/services/ledger_signed_operation_service.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
+import 'note_consolidation_service.dart';
 import 'recent_send_recipients.dart';
 import 'sapling_params.dart';
 import '../../../core/zcash/network_upgrade_hold.dart';
@@ -97,11 +100,16 @@ String? sanitisePaymentRequestLabel(String? raw) {
 enum SendFlowKind {
   send,
   donation,
+  consolidation,
 
   /// Moving transparent funds into Quantum-Safe storage: a Send to the own
   /// Quantum-Safe address that starts and ends on the storage page.
   quantumSafeMoveIn,
   quantumSafeMoveOut,
+
+  /// One transaction of a move out of a closing pool. It has no recipient and
+  /// its own screens, which run it through [runSendBroadcast].
+  poolMigration,
 }
 
 /// Only show a source on Vault sends and explicit moves between balances.
@@ -121,7 +129,9 @@ String? reviewFundingSource(
 
 /// Where a send flow returns when it ends; ordinary sends go Home.
 String sendFlowExitLocation(SendFlowKind kind) => switch (kind) {
-  SendFlowKind.send => '/home',
+  SendFlowKind.send ||
+  SendFlowKind.consolidation ||
+  SendFlowKind.poolMigration => '/home',
   SendFlowKind.donation => '/settings',
   SendFlowKind.quantumSafeMoveIn ||
   SendFlowKind.quantumSafeMoveOut => '/settings/quantum-safe-storage',
@@ -154,6 +164,11 @@ class SendReviewArgs {
     this.flowKind = SendFlowKind.send,
     this.requiresTransparentInputs = false,
     this.texAddress,
+    this.consolidationTargetNotesMax,
+    this.consolidationRemainingSpendable,
+    this.consolidationPriorPendingOutputsCount = 0,
+    this.consolidationNeedsMoreBatches = false,
+    this.consolidationNeedsMoreAfterConfirmation = false,
   });
 
   final BigInt proposalId;
@@ -183,6 +198,24 @@ class SendReviewArgs {
   bool get fromVault =>
       flowKind == SendFlowKind.send && fundingPool == SendFunding.vault.pool;
 
+  /// Effective post-consolidation target note count preserved across hardware
+  /// cancel-and-repropose in [SendReviewScreen].
+  final int? consolidationTargetNotesMax;
+
+  /// Spendable notes left by the exact proposal presented to the signer.
+  final int? consolidationRemainingSpendable;
+
+  /// Count of prior unconfirmed consolidation outputs already broadcast before
+  /// this batch in the same run.
+  final int consolidationPriorPendingOutputsCount;
+
+  /// Whether additional consolidation batches are still needed after this batch.
+  final bool consolidationNeedsMoreBatches;
+
+  /// Whether another consolidation wave is still needed after confirmations
+  /// when no immediately spendable notes remain.
+  final bool consolidationNeedsMoreAfterConfirmation;
+
   /// This send answers a ZIP-321 payment request rather than being composed
   /// from scratch. The review framing reads it, and a completed broadcast
   /// skips Recents for it; the proposal and the receipt are identical.
@@ -204,6 +237,175 @@ class SendReviewArgs {
     final requested = requestedAmountZatoshi;
     if (requested == null || requested == amountZatoshi) return null;
     return requested;
+  }
+}
+
+/// Only the proposal that produced the QR may carry its approval to status.
+class VaultSignedReview extends SendReviewArgs {
+  VaultSignedReview(
+    SendReviewArgs review,
+    this.network, {
+    required this.payment,
+    this.isRecoveryRetry = false,
+  }) : super(
+         proposalId: review.proposalId,
+         sendFlowId: review.sendFlowId,
+         proposalAccountUuid: review.proposalAccountUuid,
+         address: review.address,
+         addressType: review.addressType,
+         amountZatoshi: review.amountZatoshi,
+         feeZatoshi: review.feeZatoshi,
+         needsSaplingParams: review.needsSaplingParams,
+         memo: review.memo,
+         fundingPool: review.fundingPool,
+         flowKind: review.flowKind,
+         consolidationTargetNotesMax: review.consolidationTargetNotesMax,
+         consolidationRemainingSpendable:
+             review.consolidationRemainingSpendable,
+         consolidationPriorPendingOutputsCount:
+             review.consolidationPriorPendingOutputsCount,
+         consolidationNeedsMoreBatches: review.consolidationNeedsMoreBatches,
+         consolidationNeedsMoreAfterConfirmation:
+             review.consolidationNeedsMoreAfterConfirmation,
+         isPaymentRequest: review.isPaymentRequest,
+         requestedBy: review.requestedBy,
+         requestedAmountZatoshi: review.requestedAmountZatoshi,
+         requiresTransparentInputs: review.requiresTransparentInputs,
+         texAddress: review.texAddress,
+       );
+  final String network;
+  final VaultPayment payment;
+  final bool isRecoveryRetry;
+
+  VaultSignedReview forRecoveryRetry() =>
+      VaultSignedReview(this, network, payment: payment, isRecoveryRetry: true);
+}
+
+/// The capability a payment of this shape needs, or null for a shape the table
+/// does not name.
+SignerCapability? sendCapability({
+  required SendFlowKind flowKind,
+  required String? fundingPool,
+  required String addressType,
+  required bool requiresTransparentInputs,
+}) {
+  SignerCapability? fromQuantumSafe() => requiresTransparentInputs
+      ? (addressType == 'transparent'
+            ? SignerCapability.quantumSafeToTex
+            : null)
+      : switch (addressType) {
+          'transparent' ||
+          'quantum_safe' ||
+          'unified' => SignerCapability.quantumSafeSend,
+          'tex' => SignerCapability.quantumSafeToTex,
+          _ => null,
+        };
+  SignerCapability? fromShielded() {
+    final supported = requiresTransparentInputs
+        ? addressType == 'transparent'
+        : const {
+            'unified',
+            'sapling',
+            'transparent',
+            'tex',
+          }.contains(addressType);
+    return supported ? SignerCapability.ordinarySend : null;
+  }
+
+  return switch (flowKind) {
+    // Internal transfers have no Send funding selection. Rust builds the
+    // consolidation from the approved notes, with only an internal output.
+    SendFlowKind.consolidation || SendFlowKind.poolMigration =>
+      addressType == 'unified' &&
+              fundingPool == null &&
+              !requiresTransparentInputs
+          ? SignerCapability.ordinarySend
+          : null,
+    SendFlowKind.donation =>
+      fundingPool == SendFunding.shielded.pool && addressType == 'unified'
+          ? SignerCapability.donation
+          : null,
+    // A deposit from Shielded is a different request from a transparent one.
+    SendFlowKind.quantumSafeMoveIn => switch ((fundingPool, addressType)) {
+      ('ironwood', 'quantum_safe') => SignerCapability.shieldedToQuantumSafe,
+      ('transparent', 'quantum_safe') => SignerCapability.quantumSafeDeposit,
+      _ => null,
+    },
+    SendFlowKind.quantumSafeMoveOut =>
+      fundingPool == SendFunding.vault.pool && addressType == 'unified'
+          ? SignerCapability.quantumSafeToOwnShielded
+          : null,
+    SendFlowKind.send
+        when fundingPool == 'transparent' &&
+            addressType == 'quantum_safe' &&
+            !requiresTransparentInputs =>
+      SignerCapability.quantumSafeDeposit,
+    SendFlowKind.send =>
+      fundingPool == SendFunding.vault.pool
+          ? fromQuantumSafe()
+          : fundingPool == SendFunding.ironwood.pool &&
+                addressType == 'quantum_safe' &&
+                !requiresTransparentInputs
+          ? SignerCapability.shieldedToQuantumSafe
+          : fundingPool == SendFunding.shielded.pool
+          ? fromShielded()
+          : null,
+  };
+}
+
+/// Every capability a payment of this shape may need, or null for a shape the
+/// table does not name. Rust plans a Quantum-Safe payment to the account's own
+/// transparent address as [SignerCapability.quantumSafeToOwnTransparent] and to
+/// any other one as [SignerCapability.quantumSafeSend] (`bonsai.rs` `plan`).
+/// The recipient's ownership is not known here, so both are required.
+Set<SignerCapability>? sendCapabilities({
+  required SendFlowKind flowKind,
+  required String? fundingPool,
+  required String addressType,
+  required bool requiresTransparentInputs,
+}) {
+  final capability = sendCapability(
+    flowKind: flowKind,
+    fundingPool: fundingPool,
+    addressType: addressType,
+    requiresTransparentInputs: requiresTransparentInputs,
+  );
+  if (capability == null) return null;
+  return {
+    capability,
+    if (capability == SignerCapability.quantumSafeSend &&
+        addressType == 'transparent')
+      SignerCapability.quantumSafeToOwnTransparent,
+  };
+}
+
+void requireSendSigner({
+  required AccountInfo? account,
+  required String accountUuid,
+  required String network,
+  required SendFlowKind flowKind,
+  required String? fundingPool,
+  required String addressType,
+  required bool requiresTransparentInputs,
+}) {
+  if (account == null || account.uuid != accountUuid) {
+    throw const SignerCapabilityException();
+  }
+  final needed = sendCapabilities(
+    flowKind: flowKind,
+    fundingPool: fundingPool,
+    addressType: addressType,
+    requiresTransparentInputs: requiresTransparentInputs,
+  );
+  final capabilities = SignerCapabilities.of(account, network: network);
+  // Other signers keep their own recipient rules and messages downstream.
+  if (!capabilities.limitsPaymentShapes && needed == null) {
+    return;
+  }
+  if (needed == null) throw capabilities.refused;
+  for (final capability in needed) {
+    final refusal = capabilities.refusal(capability);
+    if (refusal != null) throw refusal;
   }
 }
 
@@ -248,10 +450,12 @@ class LedgerBroadcastArgs {
   const LedgerBroadcastArgs({
     required this.reviewArgs,
     required this.operationId,
+    this.checkpointTxids,
   });
 
   final SendReviewArgs reviewArgs;
   final String operationId;
+  final String? checkpointTxids;
 }
 
 class SendStatusRoutePayloadNotifier extends Notifier<Object?> {
@@ -518,6 +722,7 @@ Future<SendReviewArgs> proposeSendTransfer({
   Future<String> Function() loadDbPath = getWalletDbPath,
 }) async {
   Future<SendReviewArgs> propose() => proposeSendTransferWith(
+    readAccount: () => ref.read(accountProvider).value?.activeAccount,
     syncNotifier: ref.read(syncProvider.notifier),
     prepareHardwareKeys: prepareHardwareKeys,
     readEndpoint: () => ref.read(rpcEndpointProvider),
@@ -558,6 +763,7 @@ Future<SendReviewArgs> proposeSendTransfer({
 /// can outlast an endpoint failover, and the proposal must use the endpoint in
 /// effect when it is actually made.
 Future<SendReviewArgs> proposeSendTransferWith({
+  required AccountInfo? Function() readAccount,
   bool prepareHardwareKeys = false,
   required SyncNotifier syncNotifier,
   required RpcEndpointConfig Function() readEndpoint,
@@ -583,16 +789,37 @@ Future<SendReviewArgs> proposeSendTransferWith({
     requiresTransparentInputs: requiresTransparentInputs,
   );
   // Re-resolve at the shared boundary, including review retries. Only the
-  // explicit Vault deposit/withdraw flows may choose their own input pools.
+  // explicit Vault moves and transparent-to-PQ payments choose their own pool.
   final nativeFundingPool = switch (flowKind) {
-    SendFlowKind.donation => SendFunding.shielded.pool,
+    SendFlowKind.donation ||
+    SendFlowKind.consolidation => SendFunding.shielded.pool,
+    SendFlowKind.send
+        when fundingPool == 'transparent' &&
+            addressType == 'quantum_safe' &&
+            readAccount()?.isVaultSigner == true =>
+      fundingPool,
     SendFlowKind.send => SendFunding.resolve(
       fromVault: fundingPool == SendFunding.vault.pool,
       addressType: addressType,
     ).pool,
     SendFlowKind.quantumSafeMoveIn ||
     SendFlowKind.quantumSafeMoveOut => fundingPool,
+    SendFlowKind.poolMigration => throw ArgumentError.value(
+      flowKind,
+      'flowKind',
+      'PoolMigrationService proposes these',
+    ),
   };
+  void checkSigner(String network) => requireSendSigner(
+    account: readAccount(),
+    accountUuid: accountUuid,
+    network: network,
+    flowKind: flowKind,
+    fundingPool: nativeFundingPool,
+    addressType: addressType,
+    requiresTransparentInputs: requiresTransparentInputs,
+  );
+  checkSigner(readEndpoint().networkName);
   final transactionAddress = target.transactionAddress;
   final proposal = await syncNotifier.runWithAuthoritativeSpendable(
     accountUuid: accountUuid,
@@ -605,6 +832,7 @@ Future<SendReviewArgs> proposeSendTransferWith({
     operation: () async {
       final dbPath = await loadDbPath();
       final endpoint = readEndpoint();
+      checkSigner(endpoint.networkName);
       return rust_sync.proposeSend(
         dbPath: dbPath,
         network: endpoint.networkName,
@@ -648,6 +876,7 @@ Duration debugUnconfirmedReleaseGrace = const Duration(seconds: 3);
 /// it must not enable signing the old proposal or proposing a replacement.
 /// Capture [syncNotifier] before leaving a widget so disposal never reads ref.
 Future<bool> discardSendProposal({
+  VaultPayment? payment,
   required BigInt proposalId,
   required String sendFlowId,
   required String logContext,
@@ -658,10 +887,14 @@ Future<bool> discardSendProposal({
   var released = false;
   for (var attempt = 1; attempt <= 3; attempt++) {
     try {
-      await rust_sync.discardProposal(
-        proposalId: proposalId,
-        sendFlowId: sendFlowId,
-      );
+      if (payment != null) {
+        await payment.cancel();
+      } else {
+        await rust_sync.discardProposal(
+          proposalId: proposalId,
+          sendFlowId: sendFlowId,
+        );
+      }
       log('$logContext: released proposal $proposalId');
       released = true;
       break;
@@ -706,6 +939,12 @@ Future<void> retainSendProposalLockUntilExpiry({
 
 /// Classifies a propose-time failure for the payment-request card.
 PaymentRequestCheckIssue paymentRequestCheckIssueFor(String raw) {
+  final txLimit = parseTxLimitExceededError(raw);
+  if (txLimit != null) {
+    return txLimit.consolidatable
+        ? PaymentRequestCheckIssue.txLimitConsolidatable
+        : PaymentRequestCheckIssue.txLimitTooLarge;
+  }
   switch (networkUpgradeHoldKind(raw)) {
     case NetworkUpgradeHold.hold:
       return PaymentRequestCheckIssue.networkUpgradeHold;
@@ -770,27 +1009,79 @@ bool sendNeedsWalletSync(String raw) {
 bool isSendShortfall(String lower) =>
     lower.contains('insufficient') || lower.contains('not enough');
 
+/// Keep both presentations of a balance-derived limit so even a retained
+/// error or toast can switch when the user hides or reveals amounts.
+class SendErrorMessage {
+  SendErrorMessage(this.visible, {this.hidden});
+
+  factory SendErrorMessage.proposal(
+    AppLocalizations l10n,
+    Object error, {
+    SendFlowKind flowKind = SendFlowKind.send,
+    bool fromVault = false,
+  }) {
+    final limit = quantumSafeSignerLimit(error);
+    if (limit != null) {
+      String message(bool hidden) => quantumSafeSignerLimitMessage(
+        l10n,
+        limit,
+        privacyModeEnabled: hidden,
+      );
+      return SendErrorMessage(message(false), hidden: message(true));
+    }
+    return SendErrorMessage(
+      _otherProposalError(
+        l10n,
+        error,
+        flowKind: flowKind,
+        fromVault: fromVault,
+      ),
+    );
+  }
+
+  final String visible;
+  final String? hidden;
+
+  String text({required bool privacyModeEnabled}) =>
+      privacyModeEnabled ? hidden ?? visible : visible;
+}
+
 String friendlyProposeSendError(
   AppLocalizations l10n,
   Object error, {
   SendFlowKind flowKind = SendFlowKind.send,
   required bool privacyModeEnabled,
   bool fromVault = false,
+}) => SendErrorMessage.proposal(
+  l10n,
+  error,
+  flowKind: flowKind,
+  fromVault: fromVault,
+).text(privacyModeEnabled: privacyModeEnabled);
+
+String _otherProposalError(
+  AppLocalizations l10n,
+  Object error, {
+  required SendFlowKind flowKind,
+  required bool fromVault,
 }) {
-  final signerLimit = quantumSafeSignerLimit(error);
-  if (signerLimit != null) {
-    return quantumSafeSignerLimitMessage(
-      l10n,
-      signerLimit,
-      privacyModeEnabled: privacyModeEnabled,
-    );
-  }
   final raw = error.toString();
+  final txLimit = parseTxLimitExceededError(raw);
+  if (txLimit != null) {
+    return friendlyTxLimitExceededMessage(l10n, txLimit);
+  }
   if (raw.contains('requires an Ironwood receiver')) {
     return l10n.sendQuantumSafeIronwoodRequired;
   }
+  if (raw.contains('too large for one Vizor Vault request')) {
+    return l10n.vaultPaymentRequestTooLarge;
+  }
   final deviceError = ledgerPreparationError(l10n, error);
   if (deviceError != null) return deviceError;
+  for (final comingToVault in const [true, false]) {
+    final refusal = SignerCapabilityException(comingToVault: comingToVault);
+    if (raw.contains(refusal.toString())) return refusal.text(l10n);
+  }
   final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
   if (upgradeHold != null) return upgradeHold;
   if (isTransparentLedgerNeedsNewerBuildError(raw)) {
@@ -833,6 +1124,10 @@ String friendlyBroadcastError(
   String raw, {
   bool fromVault = false,
 }) {
+  final txLimit = parseTxLimitExceededError(raw);
+  if (txLimit != null) {
+    return friendlyTxLimitExceededMessage(l10n, txLimit);
+  }
   if (sendNeedsWalletSync(raw)) return l10n.sendErrorSyncFinishing;
   if (raw.contains('ledger_shielding_unsupported:')) {
     return l10n.sendQuantumSafeLedgerUpdate;
@@ -866,6 +1161,11 @@ String friendlyBroadcastError(
   }
   return l10n.sendErrorCouldNotBeSent;
 }
+
+typedef ConsolidationReviewResult = ({
+  SendReviewArgs args,
+  SendBroadcastPhase phase,
+});
 
 enum SendBroadcastPhase { succeeded, pendingBroadcast, failed, aborted }
 
@@ -909,6 +1209,7 @@ class SendBroadcastOutcome {
     this.errorHold,
     this.canRetryBroadcast = false,
     this.activityTxid,
+    this.frozenPool,
   });
 
   final SendBroadcastPhase phase;
@@ -937,6 +1238,10 @@ class SendBroadcastOutcome {
   /// that pays the recipient.
   final String? activityTxid;
   final String? statusMessage;
+
+  /// The pool a node refused the transaction for touching because it is
+  /// frozen. The transaction is saved and holds its inputs until it expires.
+  final String? frozenPool;
   final String? error;
 
   /// The upgrade hold [error] explains, so screens need not compare its text.
@@ -971,14 +1276,15 @@ String? _paymentTxid(String txids, int totalCount) {
 
 String _broadcastStatusMessage(
   AppLocalizations l10n,
-  rust_sync.ExecuteProposalResult result,
+  String status,
+  String? broadcastFailureKind,
 ) {
-  if (result.status == 'partial_broadcast') {
+  if (status == 'partial_broadcast') {
     return l10n.sendBroadcastPartial;
   }
   // Rust sets this when the server answered with a rejection, and logs the
   // server's reason.
-  if (result.broadcastFailureKind == 'rejected') {
+  if (broadcastFailureKind == 'rejected') {
     return l10n.sendBroadcastRejectedLocal;
   }
   return l10n.sendBroadcastLocalRetry;
@@ -988,6 +1294,15 @@ String _pcztBroadcastStatusMessage(
   AppLocalizations l10n,
   rust_sync.StoreAndBroadcastPcztsResult result,
 ) {
+  // Vault returns stored Quantum-Safe payments through the PCZT bridge.
+  // Their message is diagnostic only, even for a partially submitted TEX.
+  if (result.broadcastFailureKind != null) {
+    return _broadcastStatusMessage(
+      l10n,
+      result.status,
+      result.broadcastFailureKind,
+    );
+  }
   final detail = broadcastResultText(
     l10n,
     notices: result.notices,
@@ -1096,6 +1411,21 @@ Future<SendBroadcastOutcome> runSendBroadcast({
   try {
     return await ref.read(ledgerOperationLifecycleProvider).run(execute);
   } catch (error) {
+    // A lock/reset may stop the lifecycle from taking a lease after device
+    // approval. Its saved operation can still be sent by outbox recovery.
+    if (args.flowKind == SendFlowKind.consolidation) {
+      await retainSendProposalLockUntilExpiry(
+        proposalId: args.proposalId,
+        sendFlowId: args.sendFlowId,
+        logContext:
+            'SendBroadcast(ledger-consolidation)', // l10n-ignore: diagnostic label
+      );
+      return SendBroadcastOutcome(
+        phase: SendBroadcastPhase.pendingBroadcast,
+        proposalConsumed: true,
+        statusMessage: l10n.sendBroadcastLocalRetry,
+      );
+    }
     return SendBroadcastOutcome(
       phase: SendBroadcastPhase.failed,
       proposalConsumed: true,
@@ -1117,15 +1447,22 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
   required Future<bool> Function() confirmSaplingParamsDownload,
   Future<bool> Function()? shouldAbort,
 }) async {
-  final hasHardwarePayload = ledger != null || keystone != null;
+  final vault = args is VaultSignedReview ? args : null;
+  final hasHardwarePayload =
+      ledger != null || keystone != null || vault != null;
   var proposalConsumed = hasHardwarePayload;
   // Rust keeps a retried Quantum-Safe request open, so Dart still releases it.
   var proposalReleased =
       (keystone?.isRecoveryRetry ?? false) && !keystone!.quantumSafe;
   var keystoneRustAttempted = false;
+  var vaultPreparing = vault != null;
+  var vaultSubmitting = false;
   var ledgerStarted = false;
   var ledgerReviewing = false;
   var ledgerBonsai = false;
+  final ledgerOperations = ledger == null
+      ? null
+      : ref.read(ledgerSignedOperationServiceProvider);
   final owner = ref.context;
   LinuxSecretOperationGuard? secretGuard;
   final syncNotifier = ref.read(syncProvider.notifier);
@@ -1145,6 +1482,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         // A release Rust never confirmed leaves the proposal for the receipt
         // to release; only a confirmed one counts as consumed.
         proposalConsumed = await discardSendProposal(
+          payment: vault?.payment,
           proposalId: args.proposalId,
           sendFlowId: args.sendFlowId,
           logContext: 'SendBroadcast(abort)',
@@ -1162,7 +1500,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     proposalConsumed: proposalConsumed,
   );
 
-  /// The outcome when the signed Keystone batch stays retained for a retry.
+  /// The outcome when the signed payment stays retained for a retry.
   /// The batch is the caller's again: a retry reuses it, and leaving, now or
   /// later, releases it. Rust keeps the inputs locked through that release
   /// once a submission has started.
@@ -1208,6 +1546,47 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       endpoint = route.current;
     }
 
+    // A block can arrive after signing but before Rust stores the payment.
+    // Vault can also report terminal failures with the same tip error text.
+    Future<T> submitSigned<T>(Future<T> Function() submit) async {
+      Object? retainedFailure;
+      try {
+        return await retryAfterQuantumSafeTipRace(
+          () async {
+            retainedFailure = null;
+            try {
+              return await submit();
+            } catch (error) {
+              if (walletErrorCode(error) ==
+                  rust_sync.ApiWalletErrorCode.retryAfterRecovery) {
+                retainedFailure = error;
+              }
+              rethrow;
+            }
+          },
+          canRetry: () => vault == null || retainedFailure != null,
+          catchUp: () async {
+            await syncNotifier.catchUpToTip(
+              accountUuid: args.proposalAccountUuid,
+            );
+            await refreshRetryEndpoint();
+            // The wallet balance can be ready while PQ history is still behind.
+            await ref
+                .read(quantumSafeDiscoveryProvider)
+                .refresh(args.proposalAccountUuid);
+          },
+          beforeRetry: refreshRetryEndpoint,
+        );
+      } on _SendAborted {
+        rethrow;
+      } catch (error) {
+        // A failed catch-up leaves the last signed request open in Rust.
+        final retained = retainedFailure;
+        if (retained != null && !identical(error, retained)) throw retained;
+        rethrow;
+      }
+    }
+
     var saplingParams = await loadSaplingParamsStatus();
 
     if (args.needsSaplingParams) {
@@ -1215,7 +1594,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         if (await abortRequested()) return aborted();
         final downloadConfirmed = await confirmSaplingParamsDownload();
         if (!downloadConfirmed) {
-          if (keystone?.isRecoveryRetry ?? false) {
+          if (keystone?.isRecoveryRetry == true ||
+              vault?.isRecoveryRetry == true) {
             return await retainedForRetry(
               l10n.sendBroadcastProofParamsRequired,
             );
@@ -1230,6 +1610,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
               );
             } else {
               proposalConsumed = await discardSendProposal(
+                payment: vault?.payment,
                 proposalId: args.proposalId,
                 sendFlowId: args.sendFlowId,
                 logContext: 'SendBroadcast(params-declined)',
@@ -1261,13 +1642,19 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       args.proposalAccountUuid,
     );
 
+    final uncertainConsolidation = args.flowKind == SendFlowKind.consolidation
+        ? ref
+              .read(pendingActivityEvidenceProvider.notifier)
+              .uncertainSubmissionObserver(args.proposalAccountUuid)
+        : null;
     late final String txids;
     late final bool broadcastComplete;
     late final bool broadcastExpired;
     late final String? receiptTxid;
-    String? paymentTxid;
+    final String? paymentTxid;
     late final String? pendingStatusMessage;
     String? broadcastMessageForFallback;
+    String? frozenPool;
     // A Ledger reviews and signs a Quantum-Safe payment inside Rust, so it
     // arrives here without a hardware payload and runs like a software send.
     ledgerBonsai =
@@ -1276,44 +1663,92 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         accountNotifier.isLedgerAccount(args.proposalAccountUuid) &&
         isLedgerBonsaiProposal(ref, args);
 
-    if (isHardware && !ledgerBonsai) {
+    if (vault != null) {
+      final rust_sync.StoreAndBroadcastPcztsResult result;
+      try {
+        result = await submitSigned(() {
+          // Signing context mismatches are terminal, even on a retry.
+          vaultPreparing = false;
+          final account = ref.read(accountProvider).value?.activeAccount;
+          if (!isHardware ||
+              account?.isVaultSigner != true ||
+              endpoint.networkName != vault.network ||
+              ref.read(appSecurityProvider).requiresUnlock ||
+              ledger != null ||
+              keystone != null) {
+            throw StateError('Vault signing context changed');
+          }
+          requireSendSigner(
+            account: account,
+            accountUuid: args.proposalAccountUuid,
+            network: vault.network,
+            flowKind: args.flowKind,
+            fundingPool: args.fundingPool,
+            addressType: args.addressType,
+            requiresTransparentInputs: args.requiresTransparentInputs,
+          );
+          vaultSubmitting = true;
+          return vault.payment.broadcast(
+            lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+            spendParamsPath: args.needsSaplingParams
+                ? saplingParams.spendPath
+                : null,
+            outputParamsPath: args.needsSaplingParams
+                ? saplingParams.outputPath
+                : null,
+          );
+        });
+      } on _SendAborted {
+        return aborted();
+      }
+      vaultSubmitting = false;
+      proposalReleased = true;
+      txids = result.txids;
+      if (result.status == 'broadcast_unknown' &&
+          result.broadcastFailureKind != 'rejected' &&
+          result.totalCount == 1) {
+        uncertainConsolidation?.call(_firstTxid(txids) ?? '');
+      }
+      broadcastComplete = result.status == 'broadcasted';
+      broadcastExpired = result.status == 'expired';
+      paymentTxid = _paymentTxid(txids, result.totalCount);
+      receiptTxid = broadcastExpired
+          ? null
+          : broadcastComplete
+          ? paymentTxid
+          : _firstTxid(txids);
+      pendingStatusMessage = broadcastComplete || broadcastExpired
+          ? null
+          : _pcztBroadcastStatusMessage(l10n, result);
+      broadcastMessageForFallback = result.message;
+      frozenPool = result.frozenPool;
+      // PCZT results carry the node refusal in the notice text. Match the
+      // same consensus refusal as Rust's broadcast::frozen_pool, so a frozen
+      // move does not fail over to another node or start the next batch.
+      if (args.flowKind == SendFlowKind.poolMigration &&
+          !broadcastComplete &&
+          !broadcastExpired &&
+          (result.message?.toLowerCase().contains(
+                'the sapling pool is frozen from height',
+              ) ??
+              false)) {
+        frozenPool = 'sapling';
+      }
+    } else if (isHardware && !ledgerBonsai) {
       if (!hasHardwarePayload) {
         throw Exception('Missing hardware transaction signature.');
       }
       proposalConsumed = true;
       if (ledger != null) {
-        late final LedgerSignedOperationBroadcastResult result;
-        try {
-          result = await ref
-              .read(ledgerSignedOperationServiceProvider)
-              .broadcast(
-                operationId: ledger.operationId,
-                spendParamsPath: args.needsSaplingParams
-                    ? saplingParams.spendPath
-                    : null,
-                outputParamsPath: args.needsSaplingParams
-                    ? saplingParams.outputPath
-                    : null,
-              );
-        } catch (error) {
-          if (isTerminalLedgerSignedOperationError(error)) {
-            await discardSendProposal(
-              proposalId: args.proposalId,
-              sendFlowId: args.sendFlowId,
-              logContext: 'SendBroadcast(ledger-terminal)',
-              syncNotifier: syncNotifier,
-              accountUuid: args.proposalAccountUuid,
-            );
-          } else {
-            await retainSendProposalLockUntilExpiry(
-              proposalId: args.proposalId,
-              sendFlowId: args.sendFlowId,
-              logContext: 'SendBroadcast(ledger-retryable)',
-            );
-          }
-          proposalReleased = true;
-          rethrow;
-        }
+        final result = await ledgerOperations!.broadcast(
+          operationId: ledger.operationId,
+          spendParamsPath: args.needsSaplingParams
+              ? saplingParams.spendPath
+              : null,
+          outputParamsPath: args.needsSaplingParams
+              ? saplingParams.outputPath
+              : null,
+        );
         if (result.status == 'broadcast_unknown' ||
             result.status == 'broadcasted_storage_failed') {
           await retainSendProposalLockUntilExpiry(
@@ -1332,6 +1767,9 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         }
         proposalReleased = true;
         txids = result.txid;
+        if (result.status == 'broadcast_unknown') {
+          uncertainConsolidation?.call(result.txid);
+        }
         broadcastComplete = result.status == 'broadcasted';
         broadcastExpired = result.status == 'expired';
         paymentTxid = _paymentTxid(txids, args.usesTexFlow ? 2 : 1);
@@ -1357,55 +1795,23 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         }
         final signed = Uint8List.fromList(first);
 
-        // A block that lands while the device signs fails the pre-broadcast
-        // check before anything is stored, and the signature stays valid, so
-        // catch up and submit the same signed PCZT again.
         keystoneRustAttempted = true;
-        Object? lastFailure;
         final rust_sync.ExecuteProposalResult result;
         try {
-          result = await retryAfterQuantumSafeTipRace(
-            () async {
-              try {
-                return await rust_sync.bonsaiKeystoneFinish(
-                  dbPath: dbPath,
-                  lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-                  proposalId: args.proposalId,
-                  sendFlowId: args.sendFlowId,
-                  signedPczt: signed,
-                  paymentPczt: payment.isEmpty
-                      ? null
-                      : Uint8List.fromList(payment.single),
-                );
-              } catch (e) {
-                lastFailure = e;
-                rethrow;
-              }
-            },
-            catchUp: () async {
-              await syncNotifier.catchUpToTip(
-                accountUuid: args.proposalAccountUuid,
-              );
-              await refreshRetryEndpoint();
-              // The wallet balance can be ready while PQ history is still behind.
-              await ref
-                  .read(quantumSafeDiscoveryProvider)
-                  .refresh(args.proposalAccountUuid);
-            },
-            beforeRetry: refreshRetryEndpoint,
+          result = await submitSigned(
+            () => rust_sync.bonsaiKeystoneFinish(
+              dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+              proposalId: args.proposalId,
+              sendFlowId: args.sendFlowId,
+              signedPczt: signed,
+              paymentPczt: payment.isEmpty
+                  ? null
+                  : Uint8List.fromList(payment.single),
+            ),
           );
         } on _SendAborted {
           return aborted();
-        } catch (e) {
-          // A failed catch-up between attempts leaves Rust's request open.
-          final failure = lastFailure;
-          if (failure != null &&
-              !identical(e, failure) &&
-              walletErrorCode(failure) ==
-                  rust_sync.ApiWalletErrorCode.retryAfterRecovery) {
-            throw failure;
-          }
-          rethrow;
         }
         txids = result.txids;
         broadcastComplete = result.status == 'broadcasted';
@@ -1414,7 +1820,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         receiptTxid = broadcastComplete ? paymentTxid : _firstTxid(txids);
         pendingStatusMessage = broadcastComplete
             ? null
-            : _broadcastStatusMessage(l10n, result);
+            : _broadcastStatusMessage(
+                l10n,
+                result.status,
+                result.broadcastFailureKind,
+              );
         broadcastMessageForFallback = result.message;
       } else {
         final payload = keystone;
@@ -1661,8 +2071,13 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       receiptTxid = broadcastComplete ? paymentTxid : _firstTxid(txids);
       pendingStatusMessage = broadcastComplete
           ? null
-          : _broadcastStatusMessage(l10n, result);
+          : _broadcastStatusMessage(
+              l10n,
+              result.status,
+              result.broadcastFailureKind,
+            );
       broadcastMessageForFallback = result.message;
+      frozenPool = result.frozenPool;
     }
 
     final canReadProviders =
@@ -1671,6 +2086,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         ledger == null &&
         !broadcastComplete &&
         !broadcastExpired &&
+        // A freeze is the network's answer, not a fault of this server.
+        frozenPool == null &&
         broadcastMessageForFallback != null) {
       final switched = await ref
           .read(rpcEndpointFailoverProvider.notifier)
@@ -1753,6 +2170,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           ? _firstTxid(txids)
           : paymentTxid,
       statusMessage: pendingStatusMessage,
+      frozenPool: frozenPool,
       error: broadcastExpired
           ? expiredHold?.message(l10n) ?? l10n.sendBroadcastHardwareExpired
           : null,
@@ -1770,8 +2188,9 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     // Only Rust can confirm, with its retry code, that a failed native call
     // retained the signed proposal.
     final canRetryBroadcast =
-        keystone != null &&
-        ((keystone.isRecoveryRetry && !keystoneRustAttempted) ||
+        (keystone?.isRecoveryRetry == true && !keystoneRustAttempted) ||
+        (vault?.isRecoveryRetry == true && vaultPreparing) ||
+        ((keystone != null || vaultSubmitting) &&
             walletErrorCode(e) ==
                 rust_sync.ApiWalletErrorCode.retryAfterRecovery);
     final message = canRetryBroadcast
@@ -1783,9 +2202,59 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                 fromVault: args.fromVault,
               );
     if (canRetryBroadcast) return await retainedForRetry(message);
-    if (await abortRequested()) return aborted();
+    // A terminal refusal has deleted the outbox entry. Release its proposal
+    // even when the receipt was closed while the call was in flight.
+    final terminalLedger =
+        ledger != null && isTerminalLedgerSignedOperationError(e);
+    if (!terminalLedger && await abortRequested()) return aborted();
+    // The Ledger checkpoint predates endpoint selection. Even a failure
+    // before the native broadcast can leave recovery responsible for sending.
+    if (ledger != null && !proposalReleased && !terminalLedger) {
+      await retainSendProposalLockUntilExpiry(
+        proposalId: args.proposalId,
+        sendFlowId: args.sendFlowId,
+        logContext: 'SendBroadcast(ledger-retryable)',
+      );
+      proposalReleased = true;
+      // A signed checkpoint survives endpoint and outbox read failures.
+      // Use its validated IDs even if recovery already consumed the row.
+      var ids = ledger.checkpointTxids;
+      if (ids == null || ids.isEmpty) {
+        // Older checkpoints may not have returned IDs. Retry a transient
+        // read once without ever repeating the broadcast or signing request.
+        for (var attempt = 0; attempt < 2; attempt++) {
+          try {
+            final operations = await ledgerOperations!.list();
+            ids = operations
+                .where(
+                  (op) =>
+                      op.operationId == ledger.operationId &&
+                      op.accountUuid == args.proposalAccountUuid &&
+                      op.kind == LedgerSignedOperationKind.send &&
+                      op.state == 'signed_pending_broadcast',
+                )
+                .firstOrNull
+                ?.txid;
+            break;
+          } catch (error) {
+            log('SendBroadcast: Ledger outbox lookup failed: $error');
+          }
+        }
+      }
+      final signedIds = ids ?? '';
+      final recipient = _paymentTxid(signedIds, args.usesTexFlow ? 2 : 1);
+      return SendBroadcastOutcome(
+        phase: SendBroadcastPhase.pendingBroadcast,
+        proposalConsumed: true,
+        txid: _firstTxid(signedIds),
+        paymentTxid: recipient,
+        activityTxid: recipient,
+        statusMessage: l10n.sendBroadcastLocalRetry,
+      );
+    }
     if (!proposalReleased) {
       proposalConsumed = await discardSendProposal(
+        payment: vault?.payment,
         proposalId: args.proposalId,
         sendFlowId: args.sendFlowId,
         logContext: 'SendBroadcast(pre-broadcast-failure)',

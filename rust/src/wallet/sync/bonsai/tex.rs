@@ -22,6 +22,8 @@ use zcash_primitives::transaction::{
         zip317::{P2PKH_STANDARD_INPUT_SIZE, P2PKH_STANDARD_OUTPUT_SIZE},
         FeeRule as _,
     },
+    txid::{to_txid, TxIdDigester},
+    Authorization, TransactionData,
 };
 use zcash_protocol::consensus::NetworkUpgrade;
 
@@ -35,7 +37,7 @@ pub(super) struct Leg {
     /// What the TEX receives.
     value: Zatoshis,
     /// Leg B's fee, which leg A pays to the ephemeral address on top of `value`.
-    fee: Zatoshis,
+    pub(super) fee: Zatoshis,
 }
 
 /// The P2PKH address `to` encodes, when `to` is a TEX address.
@@ -107,11 +109,13 @@ pub(super) fn release(conn: &rusqlite::Connection, proposal: Uuid) -> Result<(),
 
 /// Builds leg B, which spends `a`'s output to the ephemeral address and pays the
 /// TEX, expiring with `a`.
-pub(super) fn payment_pczt(
+/// ZIP 244 commits to the effects, so Vault can use these same inputs before
+/// signing A. The other signers supply the finalized transaction.
+pub(super) fn payment_pczt<A: Authorization>(
     db: &mut WalletDatabase,
     id: AccountUuid,
     leg: &Leg,
-    a: &Transaction,
+    a: &TransactionData<A>,
     height: BlockHeight,
 ) -> Result<::pczt::Pczt, String> {
     let network = bonsai_network();
@@ -127,8 +131,13 @@ pub(super) fn payment_pczt(
     let (Some((index, out)), None) = (paid.next(), paid.next()) else {
         return Err("TEX funding must pay the ephemeral address exactly once".into());
     };
+    let txid = to_txid(
+        a.version(),
+        a.consensus_branch_id(),
+        &a.digest(TxIdDigester),
+    );
     let input = WalletTransparentOutput::from_parts(
-        OutPoint::new(*a.txid().as_ref(), index as u32),
+        OutPoint::new(*txid.as_ref(), index as u32),
         out.clone(),
         None,
         Some(()),
@@ -254,10 +263,22 @@ pub(super) async fn hand_off(
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .map_err(error)?;
+    drop(conn);
     let (a, b_raw) = (read(&a)?, b);
     let b = read(&b_raw)?;
     let refusal = match client {
         Some(client) => {
+            // A may have been submitted much earlier or on a different route.
+            // Leave B with the signed proposal for the next refresh if this
+            // channel cannot relay it. Past expiry the no-client path still
+            // reconciles mined pairs without broadcasting.
+            let payment =
+                crate::wallet::sync_engine::fresh_payment_target(client, bonsai_network())
+                    .await
+                    .map_err(error)?;
+            check_payment_window(b.transaction_branch(), b.expiry_height(), &payment)
+                .map_err(|e| e.message)?;
+            proposal_locks::require_active_session()?;
             match crate::wallet::sync_engine::send_transaction_with_status(client, &b_raw).await {
                 Ok(response) => super::super::broadcast::send_response_rejection_error(&response),
                 Err(e) => Some(e.to_string()),

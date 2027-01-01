@@ -155,7 +155,7 @@ silently stops matching.
 | `voting_config_error_text.dart` `votingConfigSourceErrorText` (desktop panel, mobile sheet) | `resolve_static_voting_config` / `resolve_voting_config_from_attempts` (`VotingErrorView`) | Behind "Show details", as `kind: message`, under `votingConfigLoadFailed` |
 | `voting_message.dart` `VotingLiteralMessage` (voting status, polls, results, review) | voting SDK errors with no code, chain diagnostics | Behind "Show details" under the session or chain summary, or under `votingLoadFailedRetry` on a screen that failed to load |
 | `mobile_ironwood_migration_review.dart` Fast migration warning | `IronwoodMigrationResult.message` ("The Immediate migration broadcast response was unavailable …") | Behind "Show details" under `migrationMobileFastSubmittedUnconfirmed` or `migrationMobileFastSubmittedNotTracked` |
-| `private_status.dart`, `mobile_ironwood_migration_redesigned_status.dart` | `migration_status` `last_error` | Detail under the phase title, labelled `commonDetails`. It also holds progress notes such as "Waiting for the anchor block". |
+| `private_status.dart`, `mobile_ironwood_migration_status.dart` | `migration_status` `last_error` | Detail under the phase title, labelled `commonDetails`. It also holds progress notes such as "Waiting for the anchor block". |
 | `onboarding_error_messages.dart` `onboardingSubmitErrorMessage`, errors other than the three duplicates | create/import FRB functions in `api/wallet.rs` | Logged; the one-line field message shows `onboardingSubmitFailed` |
 | Logs, `rpc_endpoint_failover_provider.dart` `lastFailure`, `NetworkPrivacyState.error` | various | Not displayed |
 

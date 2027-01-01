@@ -105,6 +105,42 @@ void main() {
     );
   });
 
+  testWidgets(
+    'a saved shield with no reply directs the user to Activity without asking for another signature',
+    (tester) async {
+      api.broadcastResult = const StoreAndBroadcastPcztsResult(
+        txids: 'ab',
+        status: 'broadcast_unknown',
+        broadcastedCount: 0,
+        totalCount: 1,
+        message: 'Timeout expired',
+        notices: [
+          BroadcastNotice(
+            kind: 'transaction_unknown',
+            index: 1,
+            total: 1,
+            detail: 'Timeout expired',
+          ),
+          BroadcastNotice(kind: 'stored_locally'),
+        ],
+      );
+      await tester.pumpWidget(
+        _app(onComplete: () => fail('Broadcast is unconfirmed')),
+      );
+      await _getSignature(tester);
+
+      expect(api.broadcasts, [_signature]);
+      expect(find.text(testL10n.homeShieldAttentionTitle), findsOneWidget);
+      expect(find.text(testL10n.homeShieldStatusUncertain), findsOneWidget);
+      expect(find.text(testL10n.homeShieldScanToSign), findsNothing);
+      expect(find.text(testL10n.commonTryAgain), findsNothing);
+      expect(
+        find.text(testL10n.homeShieldBackToWalletTitleCase),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets('an upgrade hold before signing shows the upgrade copy', (
     tester,
   ) async {
@@ -238,11 +274,13 @@ class _ShieldApi extends RustLibApi {
 
   final broadcasts = <List<int>>[];
   List<ApiWalletError> refusals = [];
+  StoreAndBroadcastPcztsResult? broadcastResult;
   Object? createError;
   int scans = 0;
 
   void reset() {
     broadcasts.clear();
+    broadcastResult = null;
     refusals = [];
     createError = null;
     scans = 0;
@@ -301,13 +339,14 @@ class _ShieldApi extends RustLibApi {
   }) async {
     broadcasts.add(List.of(pcztWithSignatures.single));
     if (refusals.isNotEmpty) throw refusals.removeAt(0);
-    return const StoreAndBroadcastPcztsResult(
-      notices: [],
-      broadcastedCount: 1,
-      totalCount: 1,
-      txids: 'ab',
-      status: 'broadcasted',
-    );
+    return broadcastResult ??
+        const StoreAndBroadcastPcztsResult(
+          notices: [],
+          broadcastedCount: 1,
+          totalCount: 1,
+          txids: 'ab',
+          status: 'broadcasted',
+        );
   }
 
   @override

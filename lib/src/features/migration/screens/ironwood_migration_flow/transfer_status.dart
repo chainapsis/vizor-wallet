@@ -164,7 +164,7 @@ class _MigrationStatusContent extends StatelessWidget {
   }
 }
 
-class _MigrationCompleteStatusContent extends StatelessWidget {
+class _MigrationCompleteStatusContent extends ConsumerWidget {
   const _MigrationCompleteStatusContent({
     super.key,
     required this.totalZatoshi,
@@ -177,7 +177,7 @@ class _MigrationCompleteStatusContent extends StatelessWidget {
   final VoidCallback? onDone;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
     final usesLargeText = MediaQuery.textScalerOf(context).scale(1) > 1;
     final copy = Column(
@@ -197,7 +197,9 @@ class _MigrationCompleteStatusContent extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Text(
-          context.l10n.migrationCompleteBody,
+          ref.watch(optionalOrchardMigrationProvider).asData?.value != null
+              ? context.l10n.migrationCompleteRemainder
+              : context.l10n.migrationCompleteBody,
           textAlign: TextAlign.center,
           style: AppTypography.bodyMedium.copyWith(
             color: colors.text.secondary,
@@ -2323,6 +2325,7 @@ int _currentMigrationHeight(SyncState? syncState) {
 }
 
 String _privateMigrationStartErrorMessage(AppLocalizations l10n, Object error) {
+  if (error is SignerCapabilityException) return error.text(l10n);
   final upgradeHold = networkUpgradeHoldMessage(l10n, error);
   if (upgradeHold != null) return upgradeHold;
   final message = error.toString();

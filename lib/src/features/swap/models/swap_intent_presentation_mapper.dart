@@ -52,6 +52,7 @@ SwapIntent _swapIntentFromRecord(SwapIntentRecord record, {DateTime? now}) {
     accountUuid: record.accountUuid,
     payMode: record.payMode,
     privateAddress: record.privateAddress,
+    swapRefundIndex: record.swapRefundIndex,
     walletReleased: record.walletReleased,
     startPending: record.startPending,
     confidential: record.confidential,

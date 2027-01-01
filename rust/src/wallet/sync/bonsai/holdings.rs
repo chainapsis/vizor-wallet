@@ -40,10 +40,13 @@ pub(super) fn read_checked(
         let home = {
             let delta = adjustment(&conn, account, pending.tip_height);
             match delta {
-                Ok(d) if d.locked <= i128::from(b.ironwood_locked) => {
+                Ok(d) => {
                     let adjusted =
                         |base: u64, change: i128| u64::try_from(i128::from(base) + change).ok();
-                    let ironwood = adjusted(b.ironwood + b.ironwood_pending, d.ironwood + d.locked);
+                    let ironwood = adjusted(
+                        b.ironwood + b.ironwood_pending + b.ironwood_locked,
+                        d.ironwood,
+                    );
                     let transparent = (b.transparent_authority
                         == TransparentBalanceAuthority::Current)
                         .then(|| {
@@ -124,7 +127,6 @@ fn has_moves(conn: &rusqlite::Connection, account: AccountUuid) -> rusqlite::Res
 
 #[derive(Default)]
 struct Adjustment {
-    locked: i128,
     ironwood: i128,
     transparent: i128,
     pq: i128,
@@ -138,24 +140,10 @@ fn adjustment(
     account: AccountUuid,
     tip: u32,
 ) -> rusqlite::Result<Adjustment> {
-    // SDK pq_transparent::proposals::lock_owner encodes "pq payment"
-    // padded to 16 bytes followed by the durable proposal UUID.
-    let locked = conn.query_row(
-        &format!("SELECT COALESCE(SUM(n.value),0) FROM ironwood_received_notes n
-          JOIN accounts a ON a.id=n.account_id WHERE a.uuid=?1 AND n.lock_expiry_height>?2
-          AND n.lock_owner IN (SELECT CAST(X'7071207061796D656E74000000000000' || m.proposal_id AS BLOB)
-            {MOVES} AND source_pool='ironwood')
-          AND NOT EXISTS (SELECT 1 FROM ironwood_received_note_spends s
-            JOIN transactions t ON t.id_tx=s.transaction_id WHERE s.ironwood_received_note_id=n.id
-            AND (t.mined_height<=?2 OR t.expiry_height=0 OR t.expiry_height>?2 OR
-              (t.expiry_height IS NULL AND COALESCE(t.target_height,t.min_observed_height)+?3>?2)))"),
-        params![account.expose_uuid(),tip,NU7_DEFAULT_TX_EXPIRY_DELTA], |r| r.get::<_,u64>(0))?;
-    let mut delta = Adjustment {
-        locked: locked.into(),
-        ..Default::default()
-    };
-    // A review without a signed transfer only needs its lock. Avoid walking
-    // the receipt index for accounts with unsigned proposals alone.
+    let mut delta = Adjustment::default();
+    // A review without a signed transfer keeps its locked inputs in the base
+    // balance. Avoid walking the receipt index for accounts with unsigned
+    // proposals alone.
     if !conn.query_row(
         &format!("SELECT EXISTS(SELECT 1 {MOVES} AND m.txid IS NOT NULL)"),
         [account.expose_uuid()],

@@ -5,9 +5,12 @@ import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/features/activity/activity_amount_text.dart';
 import 'package:zcash_wallet/src/features/activity/activity_row_mapper.dart';
+import 'package:zcash_wallet/src/features/activity/consolidation_activity.dart';
+import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
 import 'package:zcash_wallet/src/features/activity/gift_card_activity_index.dart';
 import 'package:zcash_wallet/src/features/activity/models/activity_row_data.dart';
 import 'package:zcash_wallet/src/features/activity/transaction_completeness.dart';
+import 'package:zcash_wallet/src/features/activity/widgets/activity_feed.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
 import '../../fixtures/private_shielding_activity.dart';
@@ -32,6 +35,8 @@ void main() {
     String? giftCardDisplayPool,
     String? pendingLabel,
     bool showPendingEstimate = true,
+    bool hidden = false,
+    ConsolidationActivity consolidation = const ConsolidationActivity(),
   }) async {
     late ActivityRowData row;
     await tester.pumpWidget(
@@ -50,6 +55,8 @@ void main() {
                     ? pendingLabel
                     : null,
                 showPendingEstimate: showPendingEstimate,
+                privacyModeEnabled: hidden,
+                consolidation: consolidation,
                 giftCardKind: giftCardKind,
                 giftCardAmountZatoshi: giftCardAmountZatoshi,
                 giftCardBatchCount: giftCardBatchCount,
@@ -572,19 +579,138 @@ void main() {
     }
   });
 
-  testWidgets('confirmed migration renders as an Ironwood activity row', (
-    tester,
-  ) async {
-    final row = await mapRow(
-      tester,
-      _transaction(txKind: 'migration', displayPool: 'ironwood'),
-    );
+  testWidgets(
+    'consolidation shows the unsigned output and time unless expired',
+    (tester) async {
+      for (final (mined, expired, title) in [
+        (true, false, 'Notes consolidated'),
+        (false, false, _pendingTitle('Consolidating notes')),
+        (false, true, 'Consolidation failed'),
+      ]) {
+        final row = await mapRow(
+          tester,
+          _transaction(
+            txKind: 'consolidation',
+            fee: BigInt.from(16000),
+            minedHeight: mined ? BigInt.one : BigInt.zero,
+            expiredUnmined: expired,
+          ),
+        );
+        expect(row.title, title);
+        expect(row.amountText, expired ? '--' : '120 ZEC');
+        expect(row.amountSubtitle, isNull);
+        expect(row.statusIsRoutine, !expired);
+        if (expired) expect(row.statusText, 'Failed');
+        expect(row.timestampText, isNotEmpty);
+        expect(
+          row.subtitle,
+          expired
+              ? null
+              : mined
+              ? '16 notes combined'
+              : '0 of 2 confirmations',
+        );
+        expect(
+          row.leadingIconName,
+          mined || expired ? AppIcons.consolidation : AppIcons.loader,
+        );
+      }
+    },
+  );
 
-    expect(row.title, 'Migrated to Ironwood');
-    expect(row.subtitle, 'Orchard → Ironwood');
-    expect(row.leadingIconName, AppIcons.migrationFast);
-    expect(row.amountText, '120 ZEC');
-  });
+  testWidgets(
+    'consolidation keeps the output amount while waiting or submission is unknown',
+    (tester) async {
+      final tx = _transaction(txKind: 'consolidation', fee: BigInt.from(16000));
+      final waiting = await mapRow(
+        tester,
+        tx,
+        consolidation: const ConsolidationActivity(
+          wait: (
+            confirmations: 1,
+            requiredConfirmations: 2,
+            wait: AvailableIn.underMinute(),
+          ),
+        ),
+      );
+      expect(waiting.subtitle, '1 of 2 confirmations');
+      expect(waiting.title, _pendingTitle('Consolidating notes'));
+      expect(waiting.amountText, '120 ZEC');
+      expect(waiting.amountSubtitle, isNull);
+      expect(waiting.statusIsRoutine, isTrue);
+      final noFee = await mapRow(tester, _transaction(txKind: 'consolidation'));
+      expect(noFee.amountText, '120 ZEC');
+      expect(noFee.amountSubtitle, isNull);
+      final uncertain = await mapRow(
+        tester,
+        _transaction(
+          txKind: 'consolidation',
+          fee: BigInt.from(16000),
+          minedHeight: BigInt.zero,
+        ),
+        consolidation: const ConsolidationActivity(unknown: true),
+      );
+      expect(uncertain.title, 'Submission unknown');
+      expect(uncertain.subtitle, 'Check status before retrying');
+      expect(uncertain.amountText, '120 ZEC');
+      expect(uncertain.amountSubtitle, isNull);
+      expect(uncertain.statusIsRoutine, isTrue);
+    },
+  );
+
+  testWidgets(
+    'consolidation keeps the timestamp and masks the amount in text and semantics',
+    (tester) async {
+      final tx = _transaction(
+        txKind: 'consolidation',
+        displayAmount: BigInt.from(105000000),
+        fee: BigInt.from(80000),
+      );
+      for (final hidden in [false, true]) {
+        final row = await mapRow(tester, tx, hidden: hidden);
+        await tester.pumpWidget(
+          AppTheme(
+            data: AppThemeData.light,
+            child: LocalizedTestScope(
+              child: Center(child: ActivityFeedRow(row: row)),
+            ),
+          ),
+        );
+        expect(find.text(row.timestampText), findsOneWidget);
+        expect(find.text('1.05 ZEC'), hidden ? findsNothing : findsOneWidget);
+        expect(
+          find.bySemanticsLabel(RegExp(r'1\.05 ZEC')),
+          hidden ? findsNothing : findsWidgets,
+        );
+        expect(find.text('0.0008 ZEC'), findsNothing);
+        expect(find.text('Network fee'), findsNothing);
+        if (hidden) expect(find.text('••• ZEC'), findsOneWidget);
+      }
+    },
+  );
+
+  for (final (source, subtitle) in [
+    ('orchard', 'Orchard → Ironwood'),
+    ('sapling', 'Sapling → Ironwood'),
+  ]) {
+    testWidgets('confirmed $source migration renders as an Ironwood row', (
+      tester,
+    ) async {
+      final row = await mapRow(
+        tester,
+        _transaction(
+          txKind: 'migration',
+          displayPool: 'ironwood',
+          migrationSourcePool: source,
+        ),
+      );
+
+      expect(row.title, 'Migrated to Ironwood');
+      expect(row.subtitle, subtitle);
+      expect(row.leadingIconName, AppIcons.migrationFast);
+      expect(row.amountText, '120 ZEC');
+    });
+  }
 
   testWidgets('unconfirmed migration renders as an in-flight activity row', (
     tester,
@@ -997,6 +1123,7 @@ rust_sync.TransactionInfo _transaction({
   bool provisional = false,
   bool awaitsPrivateCheck = false,
   String? activityPool,
+  String? migrationSourcePool,
   BigInt? fee,
   bool amountIncludesFee = false,
   int accountBalanceDelta = 0,
@@ -1017,9 +1144,11 @@ rust_sync.TransactionInfo _transaction({
     blockTime: BigInt.from(1750000000),
     isTransparent: displayPool == 'transparent',
     txKind: txKind,
+    consolidationInputCount: txKind == 'consolidation' ? 16 : null,
     displayAmount: displayAmount ?? BigInt.from(12000000000),
     displayPool: displayPool,
     activityPool: activityPool,
+    migrationSourcePool: migrationSourcePool,
     createdTime: BigInt.from(1750000000),
   );
 }

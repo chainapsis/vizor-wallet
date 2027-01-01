@@ -8,7 +8,7 @@ use transparent::address::TransparentAddress;
 use zcash_client_backend::{
     data_api::{
         transparent_ledger::TransparentLedgerRead, wallet::decrypt_and_store_transaction,
-        TransactionDataRequest, WalletWrite,
+        TransactionDataRequest, WalletRead, WalletWrite,
     },
     proto::service::compact_tx_streamer_client::CompactTxStreamerClient,
 };
@@ -40,7 +40,16 @@ impl HistoryPass {
         gate: &TransparentLookupGate,
         should_exit: &impl Fn() -> bool,
     ) -> Result<bool, SyncError> {
-        let mut planned = super::super::super::address_history::plan(requests, network);
+        let requests = match db
+            .chain_height()
+            .map_err(|error| SyncError::db(format!("chain_height: {error}")))?
+        {
+            Some(tip) => {
+                super::super::super::address_history::extend_toward_tip(requests, tip, network)
+            }
+            None => requests.to_vec(),
+        };
+        let mut planned = super::super::super::address_history::plan(&requests, network);
         planned.retain(|group| !self.failed_addresses.contains(&group[0].address()));
         let actionable = !planned.is_empty();
         if !actionable {
@@ -175,8 +184,9 @@ pub(in crate::wallet::sync_engine) fn store_address_transaction(
     raw_height: u64,
 ) -> Result<Transaction, SyncError> {
     let mined_height = mined_height_from_raw_height(raw_height)?;
-    let transaction = Transaction::read(bytes, BranchId::Sapling)
-        .map_err(|error| SyncError::parse(format!("Transaction::read (addr): {error}")))?;
+    let transaction =
+        zcash_client_backend::data_api::read_history_transaction(bytes, BranchId::Sapling)
+            .map_err(|error| SyncError::parse(format!("Transaction::read (addr): {error}")))?;
     with_wallet_db_write_lock("sync_engine.enhance.decrypt_and_store_transaction", || {
         decrypt_and_store_transaction(network, db, &transaction, mined_height)
     })

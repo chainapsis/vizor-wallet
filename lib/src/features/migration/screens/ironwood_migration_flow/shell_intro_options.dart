@@ -42,7 +42,6 @@ class _IronwoodMigrationShell extends ConsumerWidget {
     required this.step,
     required this.data,
     this.previewPrivatePlan,
-    this.previewImmediatePlan,
     this.previewReviewStage = IronwoodMigrationReviewPreviewStage.review,
     this.onOpenReleaseNotesOverride,
   });
@@ -50,14 +49,24 @@ class _IronwoodMigrationShell extends ConsumerWidget {
   final IronwoodMigrationFlowStep step;
   final IronwoodMigrationFlowData data;
   final rust_sync.OrchardMigrationPrivatePlan? previewPrivatePlan;
-  final rust_sync.OrchardMigrationImmediatePlan? previewImmediatePlan;
   final IronwoodMigrationReviewPreviewStage previewReviewStage;
   final VoidCallback? onOpenReleaseNotesOverride;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final ledgerAccount =
-        ref.watch(accountProvider).value?.activeAccount?.isLedger ?? false;
+    final activeAccount = ref.watch(accountProvider).value?.activeAccount;
+    // The capability table decides who is offered Private migration; the
+    // signer only picks which explanation a refused account sees.
+    final privateRefused =
+        activeAccount != null &&
+        ref.watch(
+              signerRefusalProvider((
+                activeAccount.uuid,
+                SignerCapability.ironwoodMigrationPrivate,
+              )),
+            ) !=
+            null;
+    final vaultAccount = activeAccount?.isVaultSigner ?? false;
     final privacyModeEnabled = ref.watch(privacyModeProvider);
     // A stopped run's remainder starts from the options; say so and lead
     // back to its status.
@@ -82,7 +91,8 @@ class _IronwoodMigrationShell extends ConsumerWidget {
         const _IronwoodMigrationWhatToExpectContent(),
       IronwoodMigrationFlowStep.options => _IronwoodMigrationOptionsContent(
         data: data,
-        privateEnabled: !ledgerAccount,
+        privateEnabled: !privateRefused,
+        privateUnavailableForVault: vaultAccount,
         privacyModeEnabled: privacyModeEnabled,
         movingRest: movingRest,
       ),
@@ -97,11 +107,6 @@ class _IronwoodMigrationShell extends ConsumerWidget {
           forceAnalyzing:
               previewReviewStage ==
               IronwoodMigrationReviewPreviewStage.analyzing,
-        ),
-      IronwoodMigrationFlowStep.immediateReview =>
-        _IronwoodMigrationImmediateReviewContent(
-          data: data,
-          previewPlan: previewImmediatePlan,
         ),
     };
 
@@ -144,8 +149,6 @@ Widget _toolbarFor(
               ? context.l10n.migrationFlowTitle
               : context.l10n.migrationBackAbout,
         IronwoodMigrationFlowStep.review => context.l10n.migrationBackOptions,
-        IronwoodMigrationFlowStep.immediateReview =>
-          context.l10n.migrationBackOptions,
       },
       onTap: () {
         switch (step) {
@@ -164,8 +167,6 @@ Widget _toolbarFor(
                   : '/migration/what-to-expect',
             );
           case IronwoodMigrationFlowStep.review:
-            context.go('/migration/options');
-          case IronwoodMigrationFlowStep.immediateReview:
             context.go('/migration/options');
         }
       },
@@ -249,8 +250,9 @@ class _IronwoodMigrationIntroContent extends StatelessWidget {
             width: 420,
             height: 200,
             child: _PoolMigrationHero(
-              data: data,
-              privacyModeEnabled: privacyModeEnabled,
+              source: context.l10n.migrationPoolOrchard,
+              amount: '$amount $kZcashDefaultCurrencyTicker',
+              profilePictureId: data.profilePictureId,
             ),
           ),
           Positioned(
@@ -1044,12 +1046,14 @@ class _IronwoodMigrationOptionsContent extends StatefulWidget {
     required this.data,
     required this.privateEnabled,
     required this.privacyModeEnabled,
+    this.privateUnavailableForVault = false,
     this.movingRest = false,
   });
 
   final IronwoodMigrationFlowData data;
   final bool privateEnabled;
   final bool privacyModeEnabled;
+  final bool privateUnavailableForVault;
   final bool movingRest;
 
   @override
@@ -1138,6 +1142,8 @@ class _IronwoodMigrationOptionsContentState
                       : null,
                   body: widget.privateEnabled
                       ? context.l10n.migrationOptionPrivateBody
+                      : widget.privateUnavailableForVault
+                      ? context.l10n.migrationOptionPrivateVault
                       : context.l10n.migrationOptionPrivateLedger,
                   onTap: widget.privateEnabled
                       ? () => setState(() => _selected = _MigrationMode.private)
@@ -1165,7 +1171,7 @@ class _IronwoodMigrationOptionsContentState
                 context.go(
                   _selected == _MigrationMode.private
                       ? '/migration/private/review'
-                      : '/migration/immediate/review',
+                      : PoolCrossing.orchardToIronwood.reviewRoute,
                 );
               },
               height: 44,
