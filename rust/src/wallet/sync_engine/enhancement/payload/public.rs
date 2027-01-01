@@ -13,12 +13,12 @@ use zcash_client_backend::{
         wallet::decrypt_and_store_transaction, PublicTransactionEnhancementRequest, WalletRead,
         WalletWrite,
     },
-    pq_shielded::hybrid_ironwood::decrypt_saved,
+    pq_shielded::hybrid_ironwood::{apply_public_transaction, EnhancementError, Network},
     proto::service::{compact_tx_streamer_client::CompactTxStreamerClient, RawTransaction},
 };
 use zcash_client_sqlite::error::SqliteClientError;
 use zcash_primitives::transaction::{Transaction, TxId};
-use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters};
+use zcash_protocol::consensus::{BlockHeight, BranchId};
 
 use crate::wallet::{db::with_wallet_db_write_lock, network::WalletNetwork};
 
@@ -56,33 +56,27 @@ impl PublicPayloadExecutor {
         &mut self,
         db: &mut WalletDatabase,
         network: WalletNetwork,
+        domain: Network,
         id: TxId,
         context: &zcash_client_backend::data_api::enhance_pir::EnhancementContext,
         tx: &Transaction,
     ) -> bool {
-        // Only apply the body to the exact compact payment that triggered this request.
-        let Some((height, _)) = context.mined.filter(|(height, _)| {
-            network.is_nu_active(NetworkUpgrade::Nu9, *height)
-                && tx.txid() == id
-                && context.compact.as_ref().is_some_and(|compact| {
-                    crate::wallet::sync_engine::hybrid_validation::is_compact_form(compact, tx)
-                })
-        }) else {
-            self.failed.insert(id);
-            self.retry.push(id);
-            return false;
-        };
         let result = with_wallet_db_write_lock("sync_engine.enhance.ironwood", || {
-            let (decrypted, sends) = decrypt_saved(&network, db, height, tx)?;
-            db.apply_public(context, decrypted, &sends)
+            apply_public_transaction(&network, domain, db, id, context, tx)
         });
         match result {
             Ok(applied) => applied,
-            Err(e) => {
+            Err(EnhancementError::Wallet(e)) => {
                 self.failed.insert(id);
                 self.local_error = Some(SyncError::db(format!("Store Ironwood transaction: {e}")));
                 false
             }
+            Err(EnhancementError::Mismatch(_)) => {
+                self.failed.insert(id);
+                self.retry.push(id);
+                false
+            }
+            Err(EnhancementError::Transport(never)) => match never {},
         }
     }
 
@@ -112,11 +106,9 @@ impl PublicPayloadExecutor {
             // Capture the scanned block before the lookup. A rewind or policy
             // change must leave the request pending, even for a local body.
             let mut context = None;
-            if network == WalletNetwork::Test
-                && network.activation_height(NetworkUpgrade::Nu9).is_some()
-            {
+            if let Some(domain) = network.hybrid_domain() {
                 match db.public_context(txid) {
-                    Ok(Some(c)) if c.compact.is_some() => context = Some(c),
+                    Ok(Some(c)) if c.compact.is_some() => context = Some((domain, c)),
                     Ok(Some(_)) => (),
                     Ok(None) => continue,
                     Err(e) => {
@@ -126,10 +118,10 @@ impl PublicPayloadExecutor {
                     }
                 }
             }
-            if let Some(c) = &context {
+            if let Some((domain, c)) = &context {
                 match db.get_transaction(txid) {
                     Ok(Some(tx)) => {
-                        self.apply_hybrid(db, network, txid, c, &tx);
+                        self.apply_hybrid(db, network, *domain, txid, c, &tx);
                         continue;
                     }
                     Ok(None) => (),
@@ -161,13 +153,13 @@ impl PublicPayloadExecutor {
             match response {
                 Ok(raw) => match decode_enhancement_payload(&raw, txid) {
                     Ok((tx, mined_height)) => {
-                        if let Some(c) = &context {
+                        if let Some((domain, c)) = &context {
                             if c.mined.map(|(h, _)| h) != mined_height {
                                 self.failed.insert(txid);
                                 self.retry.push(txid);
                                 continue;
                             }
-                            if !self.apply_hybrid(db, network, txid, c, &tx) {
+                            if !self.apply_hybrid(db, network, *domain, txid, c, &tx) {
                                 continue;
                             }
                         } else if let Err(e) = with_wallet_db_write_lock(

@@ -62,7 +62,6 @@ mod ephemeral_checks_tests;
 mod error;
 pub(crate) mod gift_card_claim;
 mod historical_recovery;
-pub(crate) mod hybrid_validation;
 pub(crate) mod ledger_discovery;
 mod lwd;
 pub(crate) mod mempool;

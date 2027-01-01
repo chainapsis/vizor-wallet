@@ -99,9 +99,30 @@ pub(crate) fn testnet_nu9_activation_height() -> Option<BlockHeight> {
     (height != 0).then(|| BlockHeight::from_u32(height))
 }
 
+#[cfg(not(test))]
+static REGTEST_NU9_ACTIVATION_HEIGHT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+pub(crate) fn configure_regtest_nu9_activation_height(height: u32) -> Result<(), String> {
+    let nu8 = WalletNetwork::Regtest
+        .activation_height(NetworkUpgrade::Nu8)
+        .ok_or("Configure Regtest NU8 before NU9")?;
+    if height <= u32::from(nu8) {
+        return Err("Regtest NU9 must activate after NU8".into());
+    }
+    #[cfg(not(test))]
+    let configured = *REGTEST_NU9_ACTIVATION_HEIGHT.get_or_init(|| height);
+    #[cfg(test)]
+    let configured = REGTEST_NU9_ACTIVATION_HEIGHT.get().unwrap_or(height);
+    if configured != height {
+        return Err("Regtest NU9 height already configured".into());
+    }
+    #[cfg(test)]
+    REGTEST_NU9_ACTIVATION_HEIGHT.set(Some(height));
+    Ok(())
+}
+
 #[cfg(test)]
 thread_local! {
-    /// The NU9 height of Regtest, which has one only in tests that set it.
     pub(crate) static REGTEST_NU9_ACTIVATION_HEIGHT: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
@@ -235,6 +256,23 @@ pub enum WalletNetwork {
 }
 
 impl WalletNetwork {
+    pub(crate) fn hybrid_domain(
+        self,
+    ) -> Option<zcash_client_backend::pq_shielded::hybrid_ironwood::Network> {
+        use zcash_client_backend::pq_shielded::hybrid_ironwood::Network;
+        self.activation_height(NetworkUpgrade::Nu9)?;
+        match self {
+            Self::Main => None,
+            Self::Test => Some(Network::TESTNET),
+            // Zakura Regtest genesis in block header byte order.
+            Self::Regtest => Some(Network::regtest([
+                0x27, 0xe3, 0x01, 0x34, 0xd6, 0x20, 0xe9, 0xfe, 0x61, 0xf7, 0x19, 0x93, 0x83, 0x20,
+                0xba, 0xb6, 0x3e, 0x7e, 0x72, 0xc9, 0x1b, 0x5e, 0x23, 0x02, 0x56, 0x76, 0xf9, 0x0e,
+                0xd8, 0x11, 0x9f, 0x02,
+            ])),
+        }
+    }
+
     pub fn from_str(network: &str) -> Option<Self> {
         match network {
             "main" => Some(Self::Main),
@@ -313,7 +351,7 @@ impl Parameters for WalletNetwork {
                 #[cfg(test)]
                 NetworkUpgrade::Nu9 => REGTEST_NU9_ACTIVATION_HEIGHT.get().map(Into::into),
                 #[cfg(not(test))]
-                NetworkUpgrade::Nu9 => None,
+                NetworkUpgrade::Nu9 => REGTEST_NU9_ACTIVATION_HEIGHT.get().copied().map(Into::into),
             },
         }
     }

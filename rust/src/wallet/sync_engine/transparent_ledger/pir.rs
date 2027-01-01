@@ -583,6 +583,7 @@ pub(super) fn recovery_config(
     origin: &str,
 ) -> TransparentHistoryRecoveryConfig {
     TransparentHistoryRecoveryConfig {
+        network: zcash_protocol::consensus::NetworkType::Main,
         source: SOURCE.to_vec(),
         account_binding: account.expose_uuid().as_bytes().to_vec(),
         origin: origin.to_owned(),
