@@ -3214,6 +3214,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
                 return;
               }
               log('Sync: stream ended');
+              ref.read(syncEndsProvider.notifier).ended();
               // `_syncSub` stays set until cleanup is done below, so a start
               // requested meanwhile is still queued behind this stream rather
               // than dropped as "already running".
@@ -6522,6 +6523,19 @@ class SyncFollowupNotifier extends Notifier<int> {
 final syncFollowupProvider = NotifierProvider<SyncFollowupNotifier, int>(
   SyncFollowupNotifier.new,
 );
+
+/// Counts syncs that ended together with the checks that follow their
+/// completion event, such as the comparison of PQ payment discovery.
+final syncEndsProvider = NotifierProvider<SyncEnds, int>(SyncEnds.new);
+
+/// See [syncEndsProvider].
+class SyncEnds extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  /// Records that a sync ended.
+  void ended() => state++;
+}
 
 /// [SyncState.hasSettledSpendableBalance] for [accountUuid], from an unscoped
 /// state.

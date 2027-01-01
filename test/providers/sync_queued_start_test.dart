@@ -8,11 +8,14 @@ import 'package:zcash_wallet/src/core/layout/app_process_work_policy.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/chain_upgrade_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
+import 'package:zcash_wallet/src/providers/pq_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/one_time_ivk.dart' as rust_swap;
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
+
+import '../fakes/fake_pq_discovery_notifier.dart';
 
 const _accountUuid = 'account-1';
 
@@ -340,6 +343,56 @@ void main() {
       expect(api.events.where((event) => event == 'compare'), hasLength(1));
     },
   );
+
+  test('a discovery comparison shows once the sync that ran it ends', () async {
+    final sync = _Sync();
+    var failed = false;
+    container = ProviderContainer(
+      overrides: [
+        appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+        accountProvider.overrideWith(_Account.new),
+        rpcEndpointFailoverProvider.overrideWith(() => _Tip(api.events)),
+        chainUpgradeStatusProvider.overrideWith(_Upgrade.new),
+        enhancePirProvider.overrideWith(_NoPrivateQueries.new),
+        syncProvider.overrideWith(() => sync),
+        pqDiscoveryProvider.overrideWith(
+          () => FakePqDiscoveryNotifier(PqDiscoveryMode.both),
+        ),
+        pqDiscoveryStatusReaderProvider.overrideWithValue(
+          () => rust_sync.ApiPqDiscoveryStatus(failed: failed, differences: 0),
+        ),
+      ],
+    );
+    addTearDown(() {
+      sync.stopTipChecksForTesting();
+      container.dispose();
+    });
+    PqDiscoveryNotice? shown;
+    container.listen(
+      pqDiscoveryNoticeProvider,
+      (_, notice) => shown = notice,
+      fireImmediately: true,
+    );
+    await container.read(syncProvider.future);
+
+    Future<void> syncWith({required bool failing}) async {
+      final before = shown;
+      sync.startSync();
+      await pumpEventQueue();
+      api.syncs.last.add(_complete());
+      await pumpEventQueue();
+      failed = failing;
+      await pumpEventQueue();
+      expect(shown, before);
+      await api.finish(api.syncs.length - 1);
+      await pumpEventQueue();
+    }
+
+    await syncWith(failing: true);
+    expect(shown, PqDiscoveryNotice.notCompared);
+    await syncWith(failing: false);
+    expect(shown, isNull);
+  });
 
   test(
     'a pending comparison is applied before the next sync tip preflight',

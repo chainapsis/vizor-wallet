@@ -105,7 +105,8 @@ final pqDiscoveryNoticeProvider = Provider.autoDispose<PqDiscoveryNotice?>((
 ) {
   final mode = ref.watch(pqDiscoveryProvider);
   if (!mode.pirEnabled) return null;
-  // Read again as syncs progress and end.
+  // Read again as syncs progress and end. The comparison runs after a sync reports completion.
+  ref.watch(syncEndsProvider);
   final (_, scannedHeight) = ref.watch(
     syncProvider.select((s) => (s.value?.isSyncing, s.value?.scannedHeight)),
   );
