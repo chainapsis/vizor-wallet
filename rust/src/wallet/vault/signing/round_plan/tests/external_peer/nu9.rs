@@ -341,6 +341,7 @@ fn cancel_retry_self_upgrade_then_pq_shielded_and_hybrid_payments() {
                 &path,
                 TEST,
                 parse_account_uuid(&f.account).unwrap(),
+                false,
             )
             .unwrap()
             .unwrap();
@@ -350,6 +351,10 @@ fn cancel_retry_self_upgrade_then_pq_shielded_and_hybrid_payments() {
             };
             assert!(result.address == mine);
             assert_eq!(result.verdict, 1);
+            assert_eq!(
+                result.orchard_keys,
+                vizor_vault_core::address_check::OrchardKeys::Switched as u32
+            );
             assert_eq!(
                 result.receiver_mask,
                 vizor_vault_core::address_check::PQ_HYBRID_IRONWOOD

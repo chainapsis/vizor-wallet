@@ -22,10 +22,11 @@ class VaultSdkTests(unittest.TestCase):
     def test_checked_in_pins_and_fixtures(self):
         self.assertEqual(verify(), self.revision)
 
-    def test_transitive_hybrid_uses_the_same_source(self):
-        bad = self.lock.replace('name = "vizor-vault-hybrid"', 'name = "other"', 1)
-        with self.assertRaisesRegex(ValueError, "vizor-vault-hybrid needs exactly one"):
-            sdk_revision(self.manifest, bad)
+    def test_separate_hybrid_package_is_rejected_even_at_the_sdk_pin(self):
+        source = f"git+{REPOSITORY}?rev={self.revision}#{self.revision}"
+        stale = lock(("vizor-vault-hybrid", "0.1.0", source)).split("\n", 1)[1]
+        with self.assertRaisesRegex(ValueError, "Unexpected Vault SDK package.*vizor-vault-hybrid"):
+            sdk_revision(self.manifest, self.lock + "\n" + stale)
 
     def test_bad_sources_and_mixed_pins(self):
         old = self.revision

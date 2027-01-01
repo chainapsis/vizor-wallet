@@ -56,6 +56,7 @@ pub(super) struct AddressResult {
     pub detected_network: u32,
     pub receiver_mask: u32,
     orchard_state: u32,
+    pub orchard_keys: u32,
     sapling_state: u32,
     transparent_state: u32,
     unsupported_mask: u32,
@@ -70,6 +71,7 @@ pub(super) fn decode(line: &[u8]) -> Option<Reply> {
                 || r.event != "address_verified"
                 || line.len() > 8192
                 || r.search_limit > 256
+                || r.orchard_keys > 2
                 || r.unsupported_mask & !r.receiver_mask != 0
                 || [r.orchard_state, r.sapling_state, r.transparent_state]
                     .into_iter()
