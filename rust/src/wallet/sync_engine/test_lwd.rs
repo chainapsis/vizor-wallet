@@ -18,7 +18,7 @@ use zcash_client_backend::data_api::transparent_ledger::{
 use zcash_client_backend::proto::compact_formats::{CompactBlock, CompactTx};
 use zcash_client_backend::proto::recovery::{self, block::Selector};
 use zcash_client_backend::proto::service::{
-    compact_tx_streamer_client::CompactTxStreamerClient, BlockId, BlockRange, LightdInfo,
+    compact_tx_streamer_client::CompactTxStreamerClient, BlockId, BlockRange, LightdInfo, PoolType,
     RawTransaction, SendResponse, TreeState, TxFilter,
 };
 use zcash_client_backend::recovery::zakura_recovery_tree::{Leaf, Pool, RecoveryFrontier};
@@ -767,13 +767,28 @@ impl Drop for CapturingLwd {
     }
 }
 
-/// The frames of the `blocks` in `range`.
+/// The frames of the `blocks` in `range`, which carry opaque payloads only if it asks for them.
 fn block_range(blocks: &[CompactBlock], range: BlockRange) -> Bytes {
+    let payloads = range
+        .pool_types()
+        .any(|pool| pool == PoolType::IronwoodOpaquePayloads);
     let heights = range.start.unwrap().height..=range.end.unwrap().height;
     let wanted = blocks
         .iter()
         .filter(|block| heights.contains(&block.height));
-    wanted.flat_map(grpc_frame).collect()
+    let sent = wanted.map(|block| {
+        let mut block = block.clone();
+        block.ironwood_opaque_payloads_included = payloads;
+        if !payloads {
+            let slots = block
+                .vtx
+                .iter_mut()
+                .flat_map(CompactTx::ironwood_payloads_mut);
+            slots.for_each(Vec::clear);
+        }
+        block
+    });
+    sent.flat_map(|block| grpc_frame(&block)).collect()
 }
 
 /// What `GetBlockRangeNullifiers` leaves of `block`.
