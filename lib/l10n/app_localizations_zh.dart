@@ -10414,10 +10414,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirUseCustomServer => '使用自定义服务器';
 
   @override
-  String get settingsPqDiscoveryBoth => '两者都用';
+  String get settingsPqDiscoveryBoth => '对比两种方式';
 
   @override
-  String get settingsPqDiscoveryBothCopy => '同时使用扫描和 PIR 查找。适合高级用户和故障排查。';
+  String get settingsPqDiscoveryBothCopy => '对比 PIR 与完整扫描的结果。余额以扫描结果为准。';
 
   @override
   String get settingsPqDiscoveryCopy => '选择此钱包查找收到的 PQ 付款的方式。';
@@ -10436,18 +10436,23 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPqDiscoveryPir => 'PIR';
 
   @override
-  String get settingsPqDiscoveryPirCopy => '以隐私方式查询发送到支持 PIR 的地址的付款，减少流量。';
+  String get settingsPqDiscoveryPirCopy => '节省流量。不获取收款备注，可能漏掉发往旧地址的付款。';
 
   @override
-  String settingsPqDiscoveryRecommended(String mode) {
-    return '$mode（推荐）';
-  }
+  String get settingsPqDiscoveryPrivateLookup => '隐私查询（PIR）';
 
   @override
-  String get settingsPqDiscoveryScanning => '扫描';
+  String get settingsPqDiscoveryRecommended => '推荐';
 
   @override
-  String get settingsPqDiscoveryScanningCopy => '下载并扫描所有 PQ 付款数据。能最完整地找到付款。';
+  String get settingsPqDiscoveryRestore =>
+      '恢复钱包后，请用完整扫描同步 122 个新区块（约一小时），然后再用 PIR 模式发送。';
+
+  @override
+  String get settingsPqDiscoveryScanning => '完整扫描';
+
+  @override
+  String get settingsPqDiscoveryScanningCopy => '下载并检查每笔 PQ 付款。';
 
   @override
   String get settingsPqDiscoveryTitle => 'PQ 付款查找';
@@ -10457,7 +10462,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsPqDiscoveryWarning =>
-      '仅在了解付款查找方式时更改此设置。PIR 可能会漏掉发送到之前分享的扫描地址的付款。切换回扫描即可找回漏掉的付款。恢复钱包后，请保持扫描，直到同步完成且至少过了一小时，否则使用 PIR 时无法发送。';
+      '从“接收”页面复制并分享新的 PQ 地址。要找回漏掉的付款，请切换到完整扫描。';
 
   @override
   String get settingsPrivacyTitle => '隐私';

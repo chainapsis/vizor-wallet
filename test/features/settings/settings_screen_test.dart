@@ -398,7 +398,10 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(_settingsHarness());
     await tester.pump();
-    expect(find.text('PQ Payment Discovery'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('settings_pq_discovery_row')),
+      findsNothing,
+    );
   });
 
   testWidgets('PQ payment discovery changes in its dialog', (tester) async {
@@ -422,18 +425,35 @@ void main() {
     Finder inRow(String text) =>
         find.descendant(of: row, matching: find.text(text));
     await tester.ensureVisible(row);
-    expect(inRow('Scanning'), findsOneWidget);
+    expect(inRow('Full scan'), findsOneWidget);
     await tester.tap(row);
     await tester.pumpAndSettle();
-    expect(find.text('Scanning (Recommended)'), findsOneWidget);
-    expect(find.textContaining('Return to Scanning'), findsOneWidget);
+    expect(find.text('Recommended'), findsOneWidget);
+    expect(find.textContaining('may miss payments'), findsOneWidget);
+    expect(find.textContaining('Skips incoming memos'), findsOneWidget);
+    expect(find.textContaining('122 new blocks'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('pq_discovery_option_pir')));
-    await tester.pump();
-    await tester.tap(find.text('Update'));
     await tester.pumpAndSettle();
-    expect(find.text('Scanning (Recommended)'), findsNothing);
-    expect(inRow('PIR'), findsOneWidget);
+    expect(find.textContaining('Switch to Full scan'), findsOneWidget);
+    expect(find.textContaining('122 new blocks'), findsOneWidget);
+    expect(inRow('Full scan'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Recommended'), findsNothing);
+    expect(inRow('Private lookup (PIR)'), findsOneWidget);
     expect(find.textContaining('PQ payments may be missing'), findsOneWidget);
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Switch to Full scan'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('pq_discovery_option_scanning')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Switch to Full scan'), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(inRow('Private lookup (PIR)'), findsOneWidget);
   });
 
   testWidgets('busy wallet keeps the rename modal open for retry', (

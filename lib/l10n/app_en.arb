@@ -14541,17 +14541,17 @@
   "@settingsPirUseCustomServer": {
     "description": "Button that saves the custom private query server."
   },
-  "settingsPqDiscoveryBoth": "Both",
+  "settingsPqDiscoveryBoth": "Compare both",
   "@settingsPqDiscoveryBoth": {
-    "description": "Option name in PQ Payment Discovery settings: scan and also use the private server."
+    "description": "Settings option that compares private lookups with full scanning."
   },
-  "settingsPqDiscoveryBothCopy": "Use both scanning and PIR discovery. Intended for advanced users and troubleshooting.",
+  "settingsPqDiscoveryBothCopy": "Compares PIR with a full scan. Your balance comes from the scan.",
   "@settingsPqDiscoveryBothCopy": {
-    "description": "Explains the Both option of PQ Payment Discovery."
+    "description": "Explains which result determines the balance in comparison mode."
   },
   "settingsPqDiscoveryCopy": "Choose how this wallet finds incoming PQ payments.",
   "@settingsPqDiscoveryCopy": {
-    "description": "Introduction in the PQ Payment Discovery dialog. PQ means post-quantum; keep it uppercase."
+    "description": "Prompt when the saved PQ payment discovery setting cannot be read."
   },
   "settingsPqDiscoveryDiffers": "The last PIR check didn't match scanning. Your balance comes from scanning.",
   "@settingsPqDiscoveryDiffers": {
@@ -14567,40 +14567,43 @@
   },
   "settingsPqDiscoveryPir": "PIR",
   "@settingsPqDiscoveryPir": {
-    "description": "Option name in PQ Payment Discovery settings. PIR is private information retrieval; keep the acronym."
+    "description": "Short badge on a payment found by private information retrieval. Keep the acronym."
   },
-  "settingsPqDiscoveryPirCopy": "Reduce bandwidth by privately looking up payments sent to PIR-enabled addresses.",
+  "settingsPqDiscoveryPirCopy": "Uses less data. Skips incoming memos and may miss payments to older addresses.",
   "@settingsPqDiscoveryPirCopy": {
-    "description": "Explains the PIR option of PQ Payment Discovery."
+    "description": "Tradeoff shown on the private lookup option before selection."
   },
-  "settingsPqDiscoveryRecommended": "{mode} (Recommended)",
+  "settingsPqDiscoveryPrivateLookup": "Private lookup (PIR)",
+  "@settingsPqDiscoveryPrivateLookup": {
+    "description": "Settings option for private information retrieval. Keep PIR uppercase."
+  },
+  "settingsPqDiscoveryRecommended": "Recommended",
   "@settingsPqDiscoveryRecommended": {
-    "description": "Name of the recommended option in the PQ Payment Discovery dialog. mode is the option name.",
-    "placeholders": {
-      "mode": {
-        "type": "String"
-      }
-    }
+    "description": "Short badge next to Full scan in the PQ payment discovery picker."
   },
-  "settingsPqDiscoveryScanning": "Scanning",
+  "settingsPqDiscoveryRestore": "After restoring, use Full scan to sync 122 new blocks (about an hour) before sending with PIR.",
+  "@settingsPqDiscoveryRestore": {
+    "description": "Guidance for sending with private lookup after restoring a wallet. The time is an estimate for the blocks since restore."
+  },
+  "settingsPqDiscoveryScanning": "Full scan",
   "@settingsPqDiscoveryScanning": {
-    "description": "Option name in PQ Payment Discovery settings: download and try every payment."
+    "description": "Recommended setting for finding incoming PQ payments."
   },
-  "settingsPqDiscoveryScanningCopy": "Download and scan all PQ payment payloads. Provides the most complete payment discovery.",
+  "settingsPqDiscoveryScanningCopy": "Downloads and checks every PQ payment.",
   "@settingsPqDiscoveryScanningCopy": {
-    "description": "Explains the Scanning option of PQ Payment Discovery."
+    "description": "Explains the coverage of a full scan."
   },
-  "settingsPqDiscoveryTitle": "PQ Payment Discovery",
+  "settingsPqDiscoveryTitle": "PQ payment discovery",
   "@settingsPqDiscoveryTitle": {
-    "description": "Settings row label and dialog title for how incoming post-quantum payments are found. Keep PQ uppercase."
+    "description": "Settings row and dialog title for finding incoming post-quantum payments. Keep PQ uppercase."
   },
   "settingsPqDiscoveryUpdateFailed": "Couldn't update PQ payment discovery.",
   "@settingsPqDiscoveryUpdateFailed": {
     "description": "Error in the PQ Payment Discovery dialog when the choice can't be saved."
   },
-  "settingsPqDiscoveryWarning": "Only change this setting if you understand how payment discovery works. PIR may miss payments sent to previously shared scanning addresses. Return to Scanning to recover missed payments. After you restore a wallet, keep Scanning on until sync has finished and at least an hour has passed. Otherwise it can't send in PIR mode.",
+  "settingsPqDiscoveryWarning": "Share your new PQ address from Receive. Switch to Full scan to find missing payments.",
   "@settingsPqDiscoveryWarning": {
-    "description": "Warning in the PQ Payment Discovery dialog, under the options."
+    "description": "Instructions for receiving and recovering payments when private lookup is selected."
   },
   "settingsPrivacyTitle": "Privacy",
   "@settingsPrivacyTitle": {

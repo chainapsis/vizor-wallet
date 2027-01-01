@@ -24,6 +24,7 @@ import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_shell.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_tab_bar.dart';
 import 'package:zcash_wallet/src/core/profile_pictures.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/near_swap_privacy_info.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/swap_history_check_control.dart';
@@ -441,20 +442,30 @@ void main() {
     await tester.scrollUntilVisible(row, 200);
     await tester.ensureVisible(row);
     await tester.pumpAndSettle();
-    expect(inRow('Scanning'), findsOneWidget);
+    expect(inRow('Full scan'), findsOneWidget);
     await tester.tap(row);
     await tester.pumpAndSettle();
+    final update = find.byKey(const ValueKey('pq_discovery_update'));
+    expect(tester.widget<AppButton>(update).onPressed, isNull);
+    await tester.tap(find.byKey(const ValueKey('pq_discovery_option_pir')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Switch to Full scan'), findsOneWidget);
+    expect(tester.widget<AppButton>(update).onPressed, isNotNull);
     final both = find.byKey(const ValueKey('pq_discovery_option_both'));
     await tester.ensureVisible(both);
     await tester.tap(both);
     await tester.pump();
-    final update = find.byKey(const ValueKey('pq_discovery_update'));
+    expect(find.textContaining('Switch to Full scan'), findsNothing);
+    expect(
+      find.textContaining('Your balance comes from the scan'),
+      findsOneWidget,
+    );
     await tester.ensureVisible(update);
     await tester.pumpAndSettle();
     await tester.tap(update);
     await tester.pumpAndSettle();
     expect(update, findsNothing);
-    expect(inRow('Both'), findsOneWidget);
+    expect(inRow('Compare both'), findsOneWidget);
   });
 
   testWidgets(

@@ -18395,19 +18395,19 @@ abstract class AppLocalizations {
   /// **'Use custom server'**
   String get settingsPirUseCustomServer;
 
-  /// Option name in PQ Payment Discovery settings: scan and also use the private server.
+  /// Settings option that compares private lookups with full scanning.
   ///
   /// In en, this message translates to:
-  /// **'Both'**
+  /// **'Compare both'**
   String get settingsPqDiscoveryBoth;
 
-  /// Explains the Both option of PQ Payment Discovery.
+  /// Explains which result determines the balance in comparison mode.
   ///
   /// In en, this message translates to:
-  /// **'Use both scanning and PIR discovery. Intended for advanced users and troubleshooting.'**
+  /// **'Compares PIR with a full scan. Your balance comes from the scan.'**
   String get settingsPqDiscoveryBothCopy;
 
-  /// Introduction in the PQ Payment Discovery dialog. PQ means post-quantum; keep it uppercase.
+  /// Prompt when the saved PQ payment discovery setting cannot be read.
   ///
   /// In en, this message translates to:
   /// **'Choose how this wallet finds incoming PQ payments.'**
@@ -18431,40 +18431,52 @@ abstract class AppLocalizations {
   /// **'The last PIR check failed. Scanning still finds all payments.'**
   String get settingsPqDiscoveryNotCompared;
 
-  /// Option name in PQ Payment Discovery settings. PIR is private information retrieval; keep the acronym.
+  /// Short badge on a payment found by private information retrieval. Keep the acronym.
   ///
   /// In en, this message translates to:
   /// **'PIR'**
   String get settingsPqDiscoveryPir;
 
-  /// Explains the PIR option of PQ Payment Discovery.
+  /// Tradeoff shown on the private lookup option before selection.
   ///
   /// In en, this message translates to:
-  /// **'Reduce bandwidth by privately looking up payments sent to PIR-enabled addresses.'**
+  /// **'Uses less data. Skips incoming memos and may miss payments to older addresses.'**
   String get settingsPqDiscoveryPirCopy;
 
-  /// Name of the recommended option in the PQ Payment Discovery dialog. mode is the option name.
+  /// Settings option for private information retrieval. Keep PIR uppercase.
   ///
   /// In en, this message translates to:
-  /// **'{mode} (Recommended)'**
-  String settingsPqDiscoveryRecommended(String mode);
+  /// **'Private lookup (PIR)'**
+  String get settingsPqDiscoveryPrivateLookup;
 
-  /// Option name in PQ Payment Discovery settings: download and try every payment.
+  /// Short badge next to Full scan in the PQ payment discovery picker.
   ///
   /// In en, this message translates to:
-  /// **'Scanning'**
+  /// **'Recommended'**
+  String get settingsPqDiscoveryRecommended;
+
+  /// Guidance for sending with private lookup after restoring a wallet. The time is an estimate for the blocks since restore.
+  ///
+  /// In en, this message translates to:
+  /// **'After restoring, use Full scan to sync 122 new blocks (about an hour) before sending with PIR.'**
+  String get settingsPqDiscoveryRestore;
+
+  /// Recommended setting for finding incoming PQ payments.
+  ///
+  /// In en, this message translates to:
+  /// **'Full scan'**
   String get settingsPqDiscoveryScanning;
 
-  /// Explains the Scanning option of PQ Payment Discovery.
+  /// Explains the coverage of a full scan.
   ///
   /// In en, this message translates to:
-  /// **'Download and scan all PQ payment payloads. Provides the most complete payment discovery.'**
+  /// **'Downloads and checks every PQ payment.'**
   String get settingsPqDiscoveryScanningCopy;
 
-  /// Settings row label and dialog title for how incoming post-quantum payments are found. Keep PQ uppercase.
+  /// Settings row and dialog title for finding incoming post-quantum payments. Keep PQ uppercase.
   ///
   /// In en, this message translates to:
-  /// **'PQ Payment Discovery'**
+  /// **'PQ payment discovery'**
   String get settingsPqDiscoveryTitle;
 
   /// Error in the PQ Payment Discovery dialog when the choice can't be saved.
@@ -18473,10 +18485,10 @@ abstract class AppLocalizations {
   /// **'Couldn\'t update PQ payment discovery.'**
   String get settingsPqDiscoveryUpdateFailed;
 
-  /// Warning in the PQ Payment Discovery dialog, under the options.
+  /// Instructions for receiving and recovering payments when private lookup is selected.
   ///
   /// In en, this message translates to:
-  /// **'Only change this setting if you understand how payment discovery works. PIR may miss payments sent to previously shared scanning addresses. Return to Scanning to recover missed payments. After you restore a wallet, keep Scanning on until sync has finished and at least an hour has passed. Otherwise it can\'t send in PIR mode.'**
+  /// **'Share your new PQ address from Receive. Switch to Full scan to find missing payments.'**
   String get settingsPqDiscoveryWarning;
 
   /// Title of the Settings card or section that holds network privacy options such as Tor and private queries.

@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_form_factor.dart';
+import '../../../core/layout/mobile/app_mobile_sheet.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_modal_card.dart';
-import '../../../core/layout/mobile/app_mobile_sheet.dart';
 import '../../../core/widgets/mobile/mobile_radio_card.dart';
 import '../../../providers/pq_discovery_provider.dart';
 import '../../accounts/widgets/account_modal_card.dart';
@@ -13,7 +14,7 @@ import '../../accounts/widgets/account_modal_card.dart';
 String pqDiscoveryModeLabel(AppLocalizations l10n, PqDiscoveryMode mode) =>
     switch (mode) {
       PqDiscoveryMode.scanning => l10n.settingsPqDiscoveryScanning,
-      PqDiscoveryMode.pir => l10n.settingsPqDiscoveryPir,
+      PqDiscoveryMode.pir => l10n.settingsPqDiscoveryPrivateLookup,
       PqDiscoveryMode.both => l10n.settingsPqDiscoveryBoth,
     };
 
@@ -57,35 +58,111 @@ class _Options extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final onSelect = this.onSelect;
-    final style = AppTypography.bodyMedium.copyWith(
-      color: context.colors.text.secondary,
-    );
     const mobile = kAppFormFactor == AppFormFactor.mobile;
+    Widget option(PqDiscoveryMode mode) {
+      final title = pqDiscoveryModeLabel(l10n, mode);
+      final description = _description(l10n, mode);
+      final recommended = mode == PqDiscoveryMode.scanning;
+      return MobileRadioCard(
+        key: ValueKey('pq_discovery_option_${mode.name}'),
+        title: title,
+        titleTrailing: recommended ? const _RecommendedBadge() : null,
+        description: description,
+        semanticsLabel: [
+          title,
+          if (recommended) l10n.settingsPqDiscoveryRecommended,
+          description,
+        ].join('\n'),
+        selected: mode == selected,
+        compact: !mobile,
+        onTap: onSelect == null ? null : () => onSelect(mode),
+      );
+    }
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(l10n.settingsPqDiscoveryCopy, style: style),
-        const SizedBox(height: AppSpacing.s),
-        for (final mode in PqDiscoveryMode.values) ...[
-          MobileRadioCard(
-            key: ValueKey('pq_discovery_option_${mode.name}'),
-            title: mode == PqDiscoveryMode.scanning
-                ? l10n.settingsPqDiscoveryRecommended(
-                    pqDiscoveryModeLabel(l10n, mode),
-                  )
-                : pqDiscoveryModeLabel(l10n, mode),
-            description: _description(l10n, mode),
-            selected: mode == selected,
-            compact: !mobile,
-            onTap: onSelect == null ? null : () => onSelect(mode),
-          ),
-          const SizedBox(height: mobile ? AppSpacing.s : AppSpacing.xs),
-        ],
-        Text(l10n.settingsPqDiscoveryWarning, style: style),
+        Column(
+          spacing: mobile ? AppSpacing.s : AppSpacing.xs,
+          children: PqDiscoveryMode.values.map(option).toList(),
+        ),
+        AnimatedSize(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+          alignment: Alignment.topCenter,
+          child: selected == PqDiscoveryMode.pir
+              ? Column(
+                  children: [
+                    const SizedBox(height: AppSpacing.sm),
+                    _PirTip(
+                      icon: AppIcons.warningCircle,
+                      text: l10n.settingsPqDiscoveryWarning,
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    _PirTip(
+                      icon: AppIcons.time,
+                      text: l10n.settingsPqDiscoveryRestore,
+                    ),
+                  ],
+                )
+              : const SizedBox.shrink(),
+        ),
       ],
     );
   }
+}
+
+class _RecommendedBadge extends StatelessWidget {
+  const _RecommendedBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.colors.text.positiveStrong;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.xs,
+        vertical: 2,
+      ),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadii.full),
+      ),
+      child: Text(
+        context.l10n.settingsPqDiscoveryRecommended,
+        style: AppTypography.labelMedium.copyWith(color: color),
+      ),
+    );
+  }
+}
+
+class _PirTip extends StatelessWidget {
+  const _PirTip({required this.icon, required this.text});
+
+  final String icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: AppIcon(icon, size: 16, color: context.colors.icon.regular),
+      ),
+      const SizedBox(width: AppSpacing.xs),
+      Expanded(
+        child: Text(
+          text,
+          style: AppTypography.bodyMedium.copyWith(
+            color: context.colors.text.secondary,
+          ),
+        ),
+      ),
+    ],
+  );
 }
 
 /// The desktop dialog. [onUpdate] saves the choice and closes it.
@@ -140,7 +217,7 @@ class _PqDiscoveryModalState extends State<PqDiscoveryModal> {
               fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: AppSpacing.xs),
+          const SizedBox(height: AppSpacing.sm),
           Flexible(
             child: SingleChildScrollView(
               child: _Options(
@@ -164,7 +241,7 @@ class _PqDiscoveryModalState extends State<PqDiscoveryModal> {
           ],
           AccountModalActions(
             onCancel: _saving ? null : widget.onCancel,
-            actionLabel: _saving ? l10n.commonUpdating : l10n.commonUpdate,
+            actionLabel: _saving ? l10n.commonSaving : l10n.commonSave,
             onAction: _saving || _selected == widget.current ? null : _submit,
           ),
         ],
@@ -216,8 +293,10 @@ class _PqDiscoverySheetState extends State<_PqDiscoverySheet> {
         AppButton(
           key: const ValueKey('pq_discovery_update'),
           expand: true,
-          onPressed: () => Navigator.of(context).pop(_selected),
-          child: Text(context.l10n.commonUpdate),
+          onPressed: _selected == widget.current
+              ? null
+              : () => Navigator.of(context).pop(_selected),
+          child: Text(context.l10n.commonSave),
         ),
       ],
     ),
@@ -282,6 +361,13 @@ class _PqDiscoveryChoiceScreenState extends State<PqDiscoveryChoiceScreen> {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    l10n.settingsPqDiscoveryCopy,
+                    style: AppTypography.bodyMedium.copyWith(
+                      color: context.colors.text.secondary,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.s),
                   _Options(
                     selected: selected,
                     onSelect: _busy
@@ -301,7 +387,7 @@ class _PqDiscoveryChoiceScreenState extends State<PqDiscoveryChoiceScreen> {
                     onPressed: _busy || selected == null
                         ? null
                         : () => _run(() => widget.onSave(selected)),
-                    child: Text(l10n.commonUpdate),
+                    child: Text(l10n.commonSave),
                   ),
                   AppButton(
                     variant: AppButtonVariant.ghost,

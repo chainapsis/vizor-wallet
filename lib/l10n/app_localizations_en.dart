@@ -11419,11 +11419,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsPirUseCustomServer => 'Use custom server';
 
   @override
-  String get settingsPqDiscoveryBoth => 'Both';
+  String get settingsPqDiscoveryBoth => 'Compare both';
 
   @override
   String get settingsPqDiscoveryBothCopy =>
-      'Use both scanning and PIR discovery. Intended for advanced users and troubleshooting.';
+      'Compares PIR with a full scan. Your balance comes from the scan.';
 
   @override
   String get settingsPqDiscoveryCopy =>
@@ -11446,22 +11446,27 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsPqDiscoveryPirCopy =>
-      'Reduce bandwidth by privately looking up payments sent to PIR-enabled addresses.';
+      'Uses less data. Skips incoming memos and may miss payments to older addresses.';
 
   @override
-  String settingsPqDiscoveryRecommended(String mode) {
-    return '$mode (Recommended)';
-  }
+  String get settingsPqDiscoveryPrivateLookup => 'Private lookup (PIR)';
 
   @override
-  String get settingsPqDiscoveryScanning => 'Scanning';
+  String get settingsPqDiscoveryRecommended => 'Recommended';
+
+  @override
+  String get settingsPqDiscoveryRestore =>
+      'After restoring, use Full scan to sync 122 new blocks (about an hour) before sending with PIR.';
+
+  @override
+  String get settingsPqDiscoveryScanning => 'Full scan';
 
   @override
   String get settingsPqDiscoveryScanningCopy =>
-      'Download and scan all PQ payment payloads. Provides the most complete payment discovery.';
+      'Downloads and checks every PQ payment.';
 
   @override
-  String get settingsPqDiscoveryTitle => 'PQ Payment Discovery';
+  String get settingsPqDiscoveryTitle => 'PQ payment discovery';
 
   @override
   String get settingsPqDiscoveryUpdateFailed =>
@@ -11469,7 +11474,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsPqDiscoveryWarning =>
-      'Only change this setting if you understand how payment discovery works. PIR may miss payments sent to previously shared scanning addresses. Return to Scanning to recover missed payments. After you restore a wallet, keep Scanning on until sync has finished and at least an hour has passed. Otherwise it can\'t send in PIR mode.';
+      'Share your new PQ address from Receive. Switch to Full scan to find missing payments.';
 
   @override
   String get settingsPrivacyTitle => 'Privacy';
