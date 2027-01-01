@@ -2,13 +2,16 @@
 //!
 //! An account keeps its viewing key and gets a second one, whose addresses commit to a
 //! Bonsai public key. A key switch moves the notes at old addresses to it, and can pay someone
-//! at the same time. Payments then spend the notes at new addresses. The wallet library picks the
-//! notes, and builds, proves and stores all of these. This module reserves the notes like any other
-//! proposal, brings the note trees up to date, and broadcasts what was made.
+//! at the same time. Payments then spend the notes at new addresses, and transparent and
+//! Quantum-Safe coins can move to them. The wallet library picks the notes and coins, and builds,
+//! proves and stores all of these. This module reserves the inputs like any other proposal, brings
+//! the note trees up to date, and broadcasts what was made.
 
 mod ironwood;
 mod keystone;
 pub(super) mod sapling;
+#[cfg(feature = "bonsai-regtest")]
+pub(super) mod shield;
 mod transfer;
 
 use orchard::keys::Scope;
@@ -29,6 +32,8 @@ use zcash_protocol::{
 };
 
 pub(crate) use keystone::{connected_keys, keys_missing, store_keys};
+#[cfg(feature = "bonsai-hardware")]
+pub(crate) use transfer::coins_signing_time;
 pub(super) use transfer::{claim, Transfer};
 pub(crate) use transfer::{
     finish, moved_by_payment, prepare_note_recovery, read_reply, set_recovery_prompt, sign_request,
@@ -216,6 +221,14 @@ fn has_old_notes(db_path: &str, account: AccountUuid) -> Result<bool, String> {
             |row| row.get(0),
         )
         .map_err(|e| format!("Read the account's old notes: {e}"))
+}
+
+/// Why the coins of a hardware account can't move to a shielded address from NU9 on.
+pub(super) fn hardware_shielding_refusal() -> WalletFailure {
+    WalletFailure::coded(
+        FailureCode::HardwareShieldingAfterNu9,
+        "From NU9 on this hardware wallet can't sign a move to a shielded address yet",
+    )
 }
 
 /// The hardware wallet that signs for `account`, if one does.

@@ -4256,6 +4256,12 @@ abstract class AppLocalizations {
   /// **'Shield balance failed. Please try again.'**
   String get homeShieldErrorGeneric;
 
+  /// Error when a Ledger or Vizor Vault account tries to move transparent or vault funds to its shielded balance after the NU9 network upgrade. Retrying cannot help. One line in the vault's amount card at the mobile width; keep it short.
+  ///
+  /// In en, this message translates to:
+  /// **'This hardware wallet can\'t shield funds yet.'**
+  String get homeShieldErrorHardware;
+
   /// Error on the mobile Keystone shield screen when the signed transaction could not be extracted.
   ///
   /// In en, this message translates to:
@@ -4945,6 +4951,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'I\'m ready now'**
   String get keystoneImReadyNow;
+
+  /// Error when a Keystone account shields funds after the NU9 network upgrade, but Vizor doesn't have its new keys yet. Home then shows keySwitchScanKeys, which gets them.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor needs the new keys from your Keystone. Scan it from Home first.'**
+  String get keystoneNewKeysNeeded;
 
   /// Heading of the group of steps the user performs in the Vizor app.
   ///

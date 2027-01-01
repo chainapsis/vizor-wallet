@@ -939,9 +939,9 @@ fn resubmit_guard_matches_pinned_backend_schema() {
     let mut conn = rusqlite::Connection::open(path).unwrap();
     // Prepare and execute the full predicate even though preflight would skip an empty DB.
     let mut stmt = conn
-        .prepare(&resubmission_candidate_sql(
-            "v.txid, v.raw, v.expiry_height",
-        ))
+        .prepare(
+            &resubmission_candidate_sql(&conn, "v.txid, v.raw, v.expiry_height").unwrap(),
+        )
         .unwrap();
     assert!(stmt.query([900_000]).unwrap().next().unwrap().is_none());
     drop(stmt);

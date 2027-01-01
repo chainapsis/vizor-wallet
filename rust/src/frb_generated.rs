@@ -6265,7 +6265,7 @@ fn wire__crate__api__sync__get_ledger_shielding_progress_impl(
             let api_account_uuid = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::sync::ApiWalletError>((move || {
                     let output_ok = crate::api::sync::get_ledger_shielding_progress(
                         api_db_path,
                         api_network,
@@ -16326,9 +16326,11 @@ impl SseDecode for crate::api::sync::ApiWalletErrorCode {
             18 => crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchVaultTooLarge,
             19 => crate::api::sync::ApiWalletErrorCode::SaplingDepositAfterNu8,
             20 => crate::api::sync::ApiWalletErrorCode::NewKeysCantPayAddress,
-            21 => crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit,
-            22 => crate::api::sync::ApiWalletErrorCode::PaymentBranchChanged,
-            23 => crate::api::sync::ApiWalletErrorCode::PaymentExpired,
+            21 => crate::api::sync::ApiWalletErrorCode::HardwareShieldingAfterNu9,
+            22 => crate::api::sync::ApiWalletErrorCode::KeystoneNewKeysMissing,
+            23 => crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit,
+            24 => crate::api::sync::ApiWalletErrorCode::PaymentBranchChanged,
+            25 => crate::api::sync::ApiWalletErrorCode::PaymentExpired,
             _ => unreachable!("Invalid variant for ApiWalletErrorCode: {}", inner),
         };
     }
@@ -20707,7 +20709,7 @@ impl SseDecode for crate::api::sync::ShieldTransparentPcztResult {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_proposalId = <u64>::sse_decode(deserializer);
-        let mut var_pcztBytes = <Vec<u8>>::sse_decode(deserializer);
+        let mut var_pcztBytes = <Option<Vec<u8>>>::sse_decode(deserializer);
         let mut var_feeZatoshi = <u64>::sse_decode(deserializer);
         let mut var_shieldedZatoshi = <u64>::sse_decode(deserializer);
         let mut var_needsSaplingParams = <bool>::sse_decode(deserializer);
@@ -23682,9 +23684,11 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::ApiWalletErrorCode {
             Self::PaymentLinkBatchVaultTooLarge => 18.into_dart(),
             Self::SaplingDepositAfterNu8 => 19.into_dart(),
             Self::NewKeysCantPayAddress => 20.into_dart(),
-            Self::QuantumSafeSignerLimit => 21.into_dart(),
-            Self::PaymentBranchChanged => 22.into_dart(),
-            Self::PaymentExpired => 23.into_dart(),
+            Self::HardwareShieldingAfterNu9 => 21.into_dart(),
+            Self::KeystoneNewKeysMissing => 22.into_dart(),
+            Self::QuantumSafeSignerLimit => 23.into_dart(),
+            Self::PaymentBranchChanged => 24.into_dart(),
+            Self::PaymentExpired => 25.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -29597,9 +29601,11 @@ impl SseEncode for crate::api::sync::ApiWalletErrorCode {
                 crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchVaultTooLarge => 18,
                 crate::api::sync::ApiWalletErrorCode::SaplingDepositAfterNu8 => 19,
                 crate::api::sync::ApiWalletErrorCode::NewKeysCantPayAddress => 20,
-                crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit => 21,
-                crate::api::sync::ApiWalletErrorCode::PaymentBranchChanged => 22,
-                crate::api::sync::ApiWalletErrorCode::PaymentExpired => 23,
+                crate::api::sync::ApiWalletErrorCode::HardwareShieldingAfterNu9 => 21,
+                crate::api::sync::ApiWalletErrorCode::KeystoneNewKeysMissing => 22,
+                crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit => 23,
+                crate::api::sync::ApiWalletErrorCode::PaymentBranchChanged => 24,
+                crate::api::sync::ApiWalletErrorCode::PaymentExpired => 25,
                 _ => {
                     unimplemented!("");
                 }
@@ -32922,7 +32928,7 @@ impl SseEncode for crate::api::sync::ShieldTransparentPcztResult {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u64>::sse_encode(self.proposal_id, serializer);
-        <Vec<u8>>::sse_encode(self.pczt_bytes, serializer);
+        <Option<Vec<u8>>>::sse_encode(self.pczt_bytes, serializer);
         <u64>::sse_encode(self.fee_zatoshi, serializer);
         <u64>::sse_encode(self.shielded_zatoshi, serializer);
         <bool>::sse_encode(self.needs_sapling_params, serializer);

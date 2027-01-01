@@ -10,7 +10,7 @@ use zcash_protocol::{
 };
 
 /// Funds the account with `notes` Ironwood notes of 1,000,000 zatoshis each.
-fn ironwood_fixture(notes: usize) -> Fixture {
+pub(super) fn ironwood_fixture(notes: usize) -> Fixture {
     use crate::wallet::network::{
         configure_bonsai, configure_regtest_nu6_3_activation_height,
         configure_regtest_nu7_activation_height,
@@ -68,8 +68,7 @@ fn ironwood_fixture(notes: usize) -> Fixture {
     db.provision_pq_transparent_keys(id, &mut signer, range)
         .unwrap();
     let conn = st.wallet().conn();
-    conn.execute("UPDATE pq_transparent_accounts SET initial_scan_required=0,target_height=?1,target_hash=(SELECT hash FROM blocks WHERE height=?1)",[u32::from(tip)]).unwrap();
-    conn.execute("UPDATE pq_transparent_keys SET scanned_start=2,scanned_height=?1,scanned_hash=(SELECT hash FROM blocks WHERE height=?1)",[u32::from(tip)]).unwrap();
+    index_vault(conn, tip.into());
     let address = match st
         .wallet_mut()
         .db_mut()
@@ -1030,6 +1029,75 @@ async fn vault_withdrawals_with_change_survive_loss_of_local_payment_metadata() 
             .unwrap();
         check();
     }
+}
+
+/// A restored wallet reads the recipient and the fee of a vault payment from the payment itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restored_vault_payment_to_someone_else_shows_its_recipient_and_fee() {
+    let f = Fixture::new();
+    let to = zcash_keys::address::Address::Transparent(TransparentAddress::PublicKeyHash([42; 20]))
+        .to_zcash_address(&WalletNetwork::Regtest)
+        .to_string();
+    let proposal = propose_pq(f.path(), &f.uuid, &to, 200_000, "restore-vault").unwrap();
+    let fee = proposal.fee_zatoshi;
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    let seed = SecretVec::new(f.seed.expose_secret().to_vec());
+    execute(
+        f.path(),
+        &server.url,
+        proposal.proposal_id,
+        "restore-vault",
+        seed,
+    )
+    .await
+    .unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let raw: Vec<u8> = conn
+        .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let tx = Transaction::read(raw.as_slice(), BranchId::Nu8).unwrap();
+    let txid = hex::encode(tx.txid().as_ref());
+    // What a restore finds: the spent coin, and the payment through its vault change.
+    conn.execute_batch(&format!(
+        "DELETE FROM ext_vizor_bonsai_payments;
+        UPDATE pq_transparent_receipts SET spent_by=X'{txid}';
+        INSERT INTO pq_transparent_transactions(txid,mined_height,raw)
+            VALUES(X'{txid}',20,X'{}');
+        INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat)
+            SELECT X'{txid}',0,id,0,0,{} FROM accounts;",
+        hex::encode(&raw),
+        800_000 - fee,
+    ))
+    .unwrap();
+    let row = || {
+        let rows = history::rows(f.path(), &f.uuid).unwrap();
+        rows.into_iter().find(|row| row.txid_hex == txid).unwrap()
+    };
+    let sent = row();
+    assert_eq!(
+        (sent.tx_kind.as_str(), sent.display_pool.as_str()),
+        ("sent", "transparent")
+    );
+    assert_eq!((sent.display_amount, sent.fee), (200_000, fee));
+    assert_eq!(sent.account_balance_delta, -((200_000 + fee) as i64));
+    let detail = history::detail(f.path(), &f.uuid, &txid).unwrap().unwrap();
+    assert_eq!(detail.source_pool.as_deref(), Some("quantum_safe"));
+    assert_eq!(detail.primary_address, Some(to.clone()));
+    assert_eq!(
+        (detail.outputs.len(), detail.outputs[0].amount_zatoshi),
+        (1, 200_000)
+    );
+
+    // The account's own address isn't someone else, even before the wallet has found the coin.
+    conn.execute(
+        "UPDATE addresses SET cached_transparent_receiver_address=?1
+         WHERE id=(SELECT MIN(id) FROM addresses WHERE cached_transparent_receiver_address IS NOT NULL)",
+        [&to],
+    )
+    .unwrap();
+    assert!(row().amount_includes_fee);
 }
 
 #[cfg(feature = "bonsai-hardware")]

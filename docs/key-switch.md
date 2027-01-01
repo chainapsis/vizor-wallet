@@ -86,6 +86,7 @@ it did before.
 | Orchard move | Up to 10 Orchard notes, all at old addresses |
 | Ironwood upgrade | Up to 10 Ironwood notes at old addresses |
 | Send | Notes at new addresses, at most 15, or up to 10 Ironwood notes at old addresses. Before NU9, only the latter |
+| Shield, or a payment from the vault to a shielded address | Transparent or vault coins, see [Shielding coins](sapling-migration.md#shielding-coins-after-nu9) |
 | Sapling move after NU9 | Sapling notes, see [Sapling migration](sapling-migration.md#after-nu9) |
 
 One transaction can't spend notes under both keys, so from NU9 on an account can
@@ -122,6 +123,11 @@ shows what is sent, what moves to the new keys and the fee, and makes the proof
 that approves it. This takes about three and a half minutes with the scan, which
 the reviews of Send and of a migration say. A payment from new keys only needs
 a signature and takes seconds.
+
+The same request covers every payment in the table above, and moves transparent
+and vault coins to a shielded address. It then lists the coins, and the device
+signs for each with the key it derives itself. A vault signature takes about
+four seconds more, and one is enough for all coins at the same address.
 
 - **The reply has the new keys.** The phone rebuilds the transaction with them
   and checks the proof before it trusts them. A swapped key changes the
@@ -173,10 +179,10 @@ server see the requested block ranges for this transaction. **Cancel** stops
 the spend. The next transaction tries PIR again. Failed verification stops
 the spend without offering public recovery.
 
-An Orchard move only needs the Ironwood destination root. Vizor updates the
-Ironwood paths for it too, because the wallet library checks the root against
-the last update. A Sapling withdrawal needs neither, because it pays a
-transparent address.
+An Orchard move and shielding only need the Ironwood destination root. Vizor
+updates the Ironwood paths for them too, because the wallet library checks the
+root against the last update. A Sapling withdrawal needs neither, because it
+pays a transparent address.
 
 On Mainnet, Vizor uses the active **PIR endpoint** in Settings. It can check
 server availability even when **Private queries** is off. Public Testnet has

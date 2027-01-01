@@ -3209,7 +3209,8 @@ fn keystone_transparent_shielding_pczt_targets_ironwood_after_nu6_3() {
         None,
     )
     .unwrap();
-    let pczt = pczt::Pczt::parse(&result.pczt_bytes).unwrap();
+    let pczt_bytes = result.pczt_bytes.unwrap();
+    let pczt = pczt::Pczt::parse(&pczt_bytes).unwrap();
 
     assert_eq!(
         *pczt.global().tx_version(),
@@ -3220,7 +3221,7 @@ fn keystone_transparent_shielding_pczt_targets_ironwood_after_nu6_3() {
     assert!(!result.needs_sapling_params);
     assert!(result.fee_zatoshi > 0);
     assert!(result.shielded_zatoshi > 0);
-    let owner = super::super::proposal_locks::pczt_owner(&result.pczt_bytes)
+    let owner = super::super::proposal_locks::pczt_owner(&pczt_bytes)
         .unwrap()
         .expect("shielding PCZT must bind its reservation");
     let reserved = super::super::stored_proposal_lock(result.proposal_id, "shield-test").unwrap();
@@ -3238,7 +3239,7 @@ fn keystone_transparent_shielding_pczt_targets_ironwood_after_nu6_3() {
         .is_err(),
         "another flow must not select the reserved UTXO"
     );
-    let signer = super::super::redact_pczt_for_signer(&result.pczt_bytes).unwrap();
+    let signer = super::super::redact_pczt_for_signer(&pczt_bytes).unwrap();
     assert!(super::super::proposal_locks::pczt_owner(&signer)
         .unwrap()
         .is_none());
@@ -4612,6 +4613,7 @@ async fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
     assert!(get_ledger_shielding_progress(path, network, &uuid)
         .await
         .unwrap_err()
+        .message
         .contains("incomplete"));
     let progress = ledger_shielding_progress(&mut db, path, network, id).unwrap();
     assert_eq!(progress.input_limit, 32);
