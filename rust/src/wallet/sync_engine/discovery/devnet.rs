@@ -8,6 +8,7 @@ use voting_crypto_deps::rand::rngs::OsRng;
 use zcash_client_backend::{
     data_api::{
         chain::{scan_cached_blocks, ChainState},
+        scanning::ScanPriority,
         wallet::{input_selection::LockFilter, ConfirmationsPolicy},
         Account, AccountBirthday, InputSource, WalletRead, WalletWrite,
     },
@@ -16,7 +17,7 @@ use zcash_client_backend::{
 };
 use zcash_client_sqlite::{util::SystemClock, wallet::init::init_wallet_db, AccountUuid};
 
-use super::{compare, state, Search, State, WalletDatabase, WalletNetwork};
+use super::{compare, state, Mode, Search, State, WalletDatabase, WalletNetwork};
 use crate::wallet::sync_engine::{download_scan_batch, lwd, validate_scan_batch};
 
 const ACTIVATION: u32 = 4_795_153;
@@ -105,6 +106,67 @@ async fn discovery_modes_agree() -> Result<()> {
     Ok(())
 }
 
+/// One wallet follows the chain while its user keeps changing the mode. Whatever it found stays,
+/// and a full scan at the end finds the rest.
+#[tokio::test]
+#[ignore = "also requires a lookup server of this protocol, which VIZOR_DISCOVERY_PIR_URL can name"]
+async fn notes_survive_every_change_of_the_mode() -> Result<()> {
+    let (mut client, tip, seed) = fixture(&std::env::var("NU9_ZTREAMER_PORT")?).await?;
+    let end = u32::try_from(tip.height)?;
+    let dir = tempfile::tempdir()?;
+    let mut scanned = Restored::new(&mut client, &dir, "scanned", &seed, end).await?;
+    scanned.scan(&mut client, end, None).await?;
+    let all = scanned.received()?;
+
+    let mut wallet = Restored::new(&mut client, &dir, "changing", &seed, end).await?;
+    let modes = [
+        Mode::Scanning,
+        Mode::Pir,
+        Mode::Both,
+        Mode::Pir,
+        Mode::Scanning,
+    ];
+    let mut before = BTreeSet::new();
+    for (part, mode) in (1..).zip(modes) {
+        // Each mode gets the next part of the chain, as if it had just been mined.
+        let last = ACTIVATION + (end - ACTIVATION) * part / modes.len() as u32;
+        let search = if mode.scans() {
+            wallet.db.queue_blocks_without_payloads()?;
+            None
+        } else {
+            let search = Search::start(&mut wallet.db, &wallet.path, &|| false).await?;
+            ensure!(search.has_answer(), "No usable answer: {:?}", state());
+            Some(search)
+        };
+        let ranges = wallet.db.suggest_scan_ranges()?;
+        let unread = ranges
+            .iter()
+            .filter(|range| range.priority() > ScanPriority::Scanned);
+        let first = unread.map(|range| range.block_range().start.into()).min();
+        let first = first.context("Nothing is left to read")?;
+        wallet
+            .scan_from(&mut client, first, last, search)
+            .await
+            .with_context(|| format!("{mode:?} to {last}"))?;
+        if mode == Mode::Both {
+            compare(&wallet.db, WalletNetwork::Test, &wallet.path, &|| false).await;
+        }
+        ensure!(
+            !matches!(state(), State::Failed | State::Differs(..)),
+            "{mode:?} ended with {:?}",
+            state()
+        );
+        let now = wallet.received()?;
+        eprintln!("{mode:?} from {first} to {last}: {} notes", now.len());
+        ensure!(before.is_subset(&now), "{mode:?} lost a note");
+        ensure!(now.is_subset(&all), "{mode:?} made up a note");
+        before = now;
+    }
+    ensure!(!all.is_empty() && before == all);
+    ensure!(wallet.notes(end)? == scanned.notes(end)?);
+    Ok(())
+}
+
 struct Restored {
     path: String,
     db: WalletDatabase,
@@ -135,10 +197,20 @@ impl Restored {
         &mut self,
         client: &mut CompactTxStreamerClient<Channel>,
         end: u32,
+        search: Option<Search>,
+    ) -> Result<()> {
+        self.scan_from(client, START, end, search).await
+    }
+
+    async fn scan_from(
+        &mut self,
+        client: &mut CompactTxStreamerClient<Channel>,
+        first: u32,
+        end: u32,
         mut search: Option<Search>,
     ) -> Result<()> {
         let network = WalletNetwork::Test;
-        for start in (START..=end).step_by(250) {
+        for start in (first..=end).step_by(250) {
             let last = end.min(start + 249);
             let count = (last - start + 1) as usize;
             let (source, prior) =
@@ -153,6 +225,17 @@ impl Restored {
             .map_err(|e| anyhow::anyhow!("Scan at {start} failed: {e:?}"))?;
         }
         Ok(())
+    }
+
+    /// The transaction and output of each note, also of those that were spent.
+    fn received(&self) -> Result<BTreeSet<([u8; 32], u16)>> {
+        let conn = super::open_conn(&self.path).map_err(anyhow::Error::msg)?;
+        let mut notes = conn.prepare(
+            "SELECT t.txid, n.action_index FROM ironwood_received_notes n
+             JOIN transactions t ON t.id_tx = n.transaction_id",
+        )?;
+        let notes = notes.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(notes.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The transaction and output of each unspent note.

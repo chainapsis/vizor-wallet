@@ -5,8 +5,10 @@ import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/app.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/core/config/network_config.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/providers/pq_discovery_provider.dart';
+import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' show ApiPqDiscoveryStatus;
 
@@ -97,14 +99,103 @@ void main() {
     }
   });
 
-  test('only PIR stops scanning and asks senders for tags', () {
+  test('only PIR stops scanning, and only Scanning asks for no tags', () {
     expect(
       [
         for (final mode in PqDiscoveryMode.values)
           (mode.scanningEnabled, mode.pirEnabled, mode.requestDiscoveryTags),
       ],
-      [(true, false, false), (false, true, true), (true, true, false)],
+      [(true, false, false), (false, true, true), (true, true, true)],
     );
+  });
+
+  test('only NU9 devnet builds with the flag offer the choice', () {
+    for (final network in ['', 'test']) {
+      expect(
+        supportsPqDiscovery(network, enabled: true, nu9Devnet: true),
+        isTrue,
+      );
+      expect(
+        supportsPqDiscovery(network, enabled: false, nu9Devnet: true),
+        isFalse,
+      );
+      expect(
+        supportsPqDiscovery(network, enabled: true, nu9Devnet: false),
+        isFalse,
+      );
+    }
+    for (final network in ['main', 'regtest']) {
+      expect(
+        supportsPqDiscovery(network, enabled: true, nu9Devnet: true),
+        isFalse,
+      );
+    }
+  });
+
+  // The defines of the test run decide which of the two this is. See
+  // VIZOR_PQ_DISCOVERY in AGENTS.md.
+  test(
+    'this build follows its flag from the saved choice to the sync',
+    () async {
+      const offered =
+          bool.fromEnvironment('VIZOR_PQ_DISCOVERY') && kZcashNu9Devnet;
+      final store = ControlledPrivacyStore();
+      store.values[kPqDiscoveryModeKey] = 'pir';
+      final mode = await readPqDiscoveryMode(
+        store,
+        supported: supportsPqDiscovery('test'),
+      );
+      final applied = <PqDiscoveryMode>[];
+      await buildProductionZcashWalletApp(
+        loadBootstrap: () async => _bootstrap(mode),
+        applyPrivacyPolicy: (_) async {},
+        applyDiscoveryMode: applied.add,
+      );
+      expect(applied, [
+        offered ? PqDiscoveryMode.pir : PqDiscoveryMode.scanning,
+      ]);
+
+      final reads = <bool>[];
+      final container = ProviderContainer(
+        overrides: [
+          // Another build may also hand over the choice itself.
+          appBootstrapProvider.overrideWithValue(
+            _bootstrap(PqDiscoveryMode.pir),
+          ),
+          syncProvider.overrideWith(_Sync.new),
+          hybridReceiveAddressAvailableProvider.overrideWithValue(true),
+          hybridReceiveAddressReaderProvider.overrideWithValue((
+            _, {
+            required requestDiscoveryTags,
+          }) async {
+            reads.add(requestDiscoveryTags);
+            return 'address';
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      expect(container.read(pqDiscoveryAvailableProvider), offered);
+      expect(container.read(pqDiscoveryProvider), applied.single);
+      container.listen(hybridReceiveAddressProvider('wallet'), (_, _) {});
+      await container.read(hybridReceiveAddressProvider('wallet').future);
+      expect(reads, everyElement(offered));
+      expect(reads, isNotEmpty);
+
+      expect(store.values, {kPqDiscoveryModeKey: 'pir'});
+      expect(store.writes, isEmpty);
+    },
+  );
+
+  test('a build that does not offer the choice never reads it', () async {
+    final store = ControlledPrivacyStore();
+    store.values[kPqDiscoveryModeKey] = 'pir';
+    // Not even a broken store then stops the sync to ask for a choice.
+    store.beforeOperation = (_) async => throw StateError('read failed');
+    expect(
+      await readPqDiscoveryMode(store, supported: false),
+      PqDiscoveryMode.scanning,
+    );
+    expect(store.values, {kPqDiscoveryModeKey: 'pir'});
   });
 
   test('only a missing choice defaults to scanning', () {
@@ -118,13 +209,19 @@ void main() {
 
   test('a failed read leaves PIR untouched and a retry restores it', () async {
     final store = ControlledPrivacyStore();
-    expect(await readPqDiscoveryMode(store), PqDiscoveryMode.scanning);
+    expect(
+      await readPqDiscoveryMode(store, supported: true),
+      PqDiscoveryMode.scanning,
+    );
     store.values[kPqDiscoveryModeKey] = 'pir';
     store.beforeOperation = (_) async => throw StateError('read failed');
-    expect(await readPqDiscoveryMode(store), isNull);
+    expect(await readPqDiscoveryMode(store, supported: true), isNull);
     expect(store.writes, isEmpty);
     store.beforeOperation = null;
-    expect(await readPqDiscoveryMode(store), PqDiscoveryMode.pir);
+    expect(
+      await readPqDiscoveryMode(store, supported: true),
+      PqDiscoveryMode.pir,
+    );
   });
 
   test(

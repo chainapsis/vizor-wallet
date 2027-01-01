@@ -338,9 +338,10 @@ Future<AppBootstrapState> loadAppBootstrap({
     );
     final enhancePirEnabled = await readEnhancePirEnabledPreference(storage);
     final nearSwapPrivacyEnabled = await readNearSwapPrivacyPreference();
-    final pqDiscoveryMode = supportsPqDiscovery(network)
-        ? await readPqDiscoveryMode(storage)
-        : PqDiscoveryMode.scanning;
+    final pqDiscoveryMode = await readPqDiscoveryMode(
+      storage,
+      supported: supportsPqDiscovery(network),
+    );
     var isPasswordConfigured = await storage.isPasswordConfigured();
     var isUnlocked = storage.hasSessionPassword;
     final dbPath = await _getDbPath();
@@ -705,7 +706,12 @@ Future<ThemeMode> _readThemeMode(AppSecureStore storage) async {
 }
 
 /// A read failure must not turn a previous PIR choice into a full download.
-Future<PqDiscoveryMode?> readPqDiscoveryMode(AppSecureStore storage) async {
+/// A build that does not offer the choice scans, and leaves a saved one alone.
+Future<PqDiscoveryMode?> readPqDiscoveryMode(
+  AppSecureStore storage, {
+  required bool supported,
+}) async {
+  if (!supported) return PqDiscoveryMode.scanning;
   try {
     return PqDiscoveryMode.decode(await storage.readPlain(kPqDiscoveryModeKey));
   } on SecureStorageUnavailableException {

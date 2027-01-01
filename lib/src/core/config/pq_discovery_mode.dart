@@ -1,7 +1,14 @@
 import 'network_config.dart';
 
-bool supportsPqDiscovery(String network) =>
-    kZcashNu9Devnet && (network.isEmpty || network == 'test');
+/// Lets the user choose how PQ payments are found. Without it the wallet always scans.
+const kPqDiscoveryEnabled = bool.fromEnvironment('VIZOR_PQ_DISCOVERY');
+
+/// Whether this build offers the choice on [network].
+bool supportsPqDiscovery(
+  String network, {
+  bool enabled = kPqDiscoveryEnabled,
+  bool nu9Devnet = kZcashNu9Devnet,
+}) => enabled && nu9Devnet && (network.isEmpty || network == 'test');
 
 /// How the wallet finds the post-quantum (PQ) payments that it receives.
 enum PqDiscoveryMode {
@@ -19,7 +26,7 @@ enum PqDiscoveryMode {
 
   /// Whether a copied address asks senders for a tag that the private server
   /// can look up. Payments to either address reach the same account.
-  bool get requestDiscoveryTags => this == pir;
+  bool get requestDiscoveryTags => pirEnabled;
 
   /// Only a wallet with no saved preference starts in scanning mode.
   /// An unrecognized value needs a fresh choice before sync can run.

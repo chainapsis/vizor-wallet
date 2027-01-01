@@ -342,12 +342,18 @@ The rules in PIR mode:
 - Gift Card and payment link claims always scan in full. They use a wallet of
   their own for a short time, and what they ask for is not specific to it.
 
+The choice needs a build with `--dart-define=VIZOR_PQ_DISCOVERY=true`, which is off
+by default. Without it, a devnet wallet always scans, the setting is hidden, Copy PQ
+Address gives the address that doesn't ask for tags, and no lookup server is
+contacted. A choice saved by another build is ignored but kept. After PIR was in
+use, such a build reads the blocks that were only searched again in full.
+
 The setting is "PQ Payment Discovery" in the settings (`pqDiscoveryProvider`). It
 is stored per wallet and network, apart from the other PIR settings, and a wallet
 reset returns it to Scanning. A change restarts the sync and refreshes the PQ
-address, which asks senders for tags in PIR mode only. The address of each kind is
-fixed and has its own index, 0 without and 1 with the request, so that nobody who
-sees both can link them. The settings row shows when
+address, which asks senders for tags in PIR and Both mode. The address of each kind
+is fixed and has its own index, 0 without and 1 with the request, so that nobody who
+sees both can link them. Scanning finds payments to both. The settings row shows when
 the last search failed, when the server is more than five blocks behind the scan in
 PIR mode, or when the two ways disagree.
 

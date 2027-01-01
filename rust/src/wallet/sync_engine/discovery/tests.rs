@@ -1,15 +1,13 @@
-use std::{
-    cell::{Cell, RefCell},
-    ops::RangeInclusive,
-};
+use std::cell::{Cell, RefCell};
 
 use orchard::bundle::opaque_payloads::OpaquePayload;
 use secrecy::SecretVec;
 use sha2::{Digest as _, Sha256};
 use zcash_client_backend::{
     data_api::{chain::ChainState, scanning::ScanPriority, WalletWrite as _},
-    pq_shielded::hybrid_ironwood::TaggedOutput,
-    proto::compact_formats::{ChainMetadata, CompactBlock},
+    proto::compact_formats::{
+        ChainMetadata, CompactBlock, CompactIronwoodJoinSplit, CompactIronwoodOutput, CompactTx,
+    },
 };
 use zcash_primitives::block::BlockHash;
 
@@ -302,6 +300,210 @@ async fn a_comparison_starts_over_for_other_accounts() {
     let compared = compared.unwrap();
     assert_eq!(compared.accounts.len(), 1);
     assert_eq!(compared.next, (TIP - 1).into());
+}
+
+/// Where a payment to the wallet is, and whether its sender gave it a tag.
+#[derive(Clone, Copy)]
+struct Payment {
+    height: u32,
+    tagged: bool,
+}
+
+const TAGGED: Payment = Payment {
+    height: NU9 + 2,
+    tagged: true,
+};
+/// To the same address by the same sender, who did not heed what the address asks for.
+const UNTAGGED: Payment = Payment {
+    height: NU9 + 4,
+    tagged: false,
+};
+/// A first payment by someone else, so it has the same tag as the other one.
+const TAGGED_LATER: Payment = Payment {
+    height: NU9 + 6,
+    tagged: true,
+};
+
+impl Payment {
+    /// The transaction in a compact block, with a note and a payload that are really encrypted to
+    /// the wallet's first address. Nothing checks proofs of a compact block.
+    fn transaction(self, db: &WalletDatabase) -> CompactTx {
+        use orchard::{
+            note::{NoteVersion, RandomSeed, Rho},
+            value::NoteValue,
+            Note,
+        };
+        use voting_crypto_deps::rand::rngs::OsRng;
+        use zcash_keys::hybrid::delivery;
+
+        let key = db.get_switched_ironwood_keys().unwrap();
+        let key = key.into_values().next().unwrap();
+        let ovk = key.to_ovk(zip32::Scope::External);
+        let address = hybrid_ironwood::ViewingKey::new(key)
+            .receiver_at(0u32, zip32::Scope::External)
+            .with_pir_discovery(self.tagged);
+        let id = (self.height - NU9) as u8;
+        // Each output takes the nullifier at its own position.
+        let nullifiers = [[id; 32], [id + 100; 32]].map(|mut bytes| {
+            bytes[31] = 0;
+            bytes
+        });
+        let rho = Rho::from_bytes(&nullifiers[0]).unwrap();
+        let seed = RandomSeed::from_bytes([id; 32], &rho).unwrap();
+        let value = NoteValue::from_raw(50_000);
+        let note =
+            Note::from_parts(*address.ironwood(), value, rho, seed, NoteVersion::V3).unwrap();
+        // Encryption replaces this with random bytes if the address does not ask for a tag.
+        let tag = tags::first_tag(hybrid_ironwood::Network::TESTNET.genesis(), &address);
+        let (output, payload, _) =
+            delivery::encrypt(&note, &[0; 512], &address, &ovk, tag, &mut OsRng).unwrap();
+        let ours = CompactIronwoodOutput {
+            cmx: output.cmx().to_bytes().to_vec(),
+            ephemeral_key: output.ephemeral_key().0.to_vec(),
+            ciphertext: output.enc_ciphertext()[..52].to_vec(),
+            opaque_payload: payload.as_bytes().to_vec(),
+        };
+        // The change of the sender, which the wallet can't open.
+        let change = CompactIronwoodOutput {
+            ciphertext: vec![id; 52],
+            opaque_payload: vec![id; 1_690],
+            ..ours.clone()
+        };
+        CompactTx {
+            index: 3,
+            txid: vec![id; 32],
+            ironwood_bundle_variant: 1,
+            ironwood_join_splits: vec![CompactIronwoodJoinSplit {
+                nullifiers: nullifiers.map(|nf| nf.to_vec()).to_vec(),
+                outputs: vec![ours, change],
+            }],
+            ..CompactTx::default()
+        }
+    }
+
+    /// What a server that indexed it returns.
+    fn indexed(self, db: &WalletDatabase) -> TaggedOutput {
+        let tx = self.transaction(db);
+        let split = &tx.ironwood_join_splits[0];
+        let output = split.outputs[0].clone();
+        TaggedOutput {
+            height: self.height.into(),
+            tx_index: tx.index,
+            output_index: 0,
+            nullifier: split.nullifiers[0].clone().try_into().unwrap(),
+            cmx: output.cmx.try_into().unwrap(),
+            ephemeral_key: output.ephemeral_key.try_into().unwrap(),
+            prefix: output.ciphertext.try_into().unwrap(),
+            payload: OpaquePayload::from_bytes(output.opaque_payload).unwrap(),
+        }
+    }
+}
+
+/// A wallet that scanned everyone's payloads, on a chain with these payments to it.
+fn paid(payments: &[Payment]) -> Wallet {
+    let mut wallet = wallet(NU9);
+    let mut size = 0;
+    let blocks = (NU9..=TIP).map(|height| {
+        let paid = payments.iter().filter(|paid| paid.height == height);
+        let vtx: Vec<_> = paid.map(|paid| paid.transaction(&wallet.db)).collect();
+        size += 2 * vtx.len() as u32;
+        CompactBlock {
+            height: height.into(),
+            hash: hash(height).0.to_vec(),
+            prev_hash: hash(height - 1).0.to_vec(),
+            chain_metadata: Some(ChainMetadata {
+                ironwood_commitment_tree_size: size,
+                ..ChainMetadata::default()
+            }),
+            ironwood_opaque_payloads_included: true,
+            vtx,
+            ..CompactBlock::default()
+        }
+    });
+    let source = MemoryBlockSource::new(blocks.collect());
+    let from = ChainState::empty((NU9 - 1).into(), hash(NU9 - 1));
+    let count = (TIP - NU9 + 1) as usize;
+    scan_cached_blocks(&NETWORK, &source, &mut wallet.db, NU9.into(), &from, count).unwrap();
+    let conn = open_conn(&wallet.path).unwrap();
+    let sql = "SELECT COUNT(*) FROM ironwood_received_notes";
+    let notes: usize = conn.query_row(sql, [], |row| row.get(0)).unwrap();
+    assert_eq!(notes, payments.len());
+    wallet
+}
+
+/// Compares the wallet with a server that has these payments, as a comparison does after its
+/// lookups.
+fn compared_with(wallet: &Wallet, server: &[Payment], blocks: RangeInclusive<u32>) -> Differences {
+    let blocks = BlockHeight::from(*blocks.start())..=BlockHeight::from(*blocks.end());
+    let network = hybrid_ironwood::Network::TESTNET;
+    let session = DiscoverySession::from_block(&wallet.db, network, *blocks.start());
+    let mut tags = session.unwrap().tags;
+    let found: Vec<_> = server.iter().map(|paid| paid.indexed(&wallet.db)).collect();
+    for output in &found {
+        let lookup = tags::lookup(&tags::tag(&output.payload));
+        assert!(tags.lookups().contains(&lookup) && tags.read(output));
+    }
+    differences(&wallet.db, &wallet.path, &tags.lookups(), blocks, &found).unwrap()
+}
+
+#[test]
+fn a_server_with_the_tagged_payments_of_the_wallet_does_not_differ() {
+    let _turn = shared();
+    let wallet = paid(&[TAGGED, TAGGED_LATER]);
+    assert_eq!(
+        compared_with(&wallet, &[TAGGED, TAGGED_LATER], NU9..=TIP),
+        Differences::default()
+    );
+}
+
+#[test]
+fn payments_that_the_server_lacks_are_counted() {
+    let _turn = shared();
+    let wallet = paid(&[TAGGED, TAGGED_LATER]);
+    let missing = |missing| Differences {
+        missing,
+        unknown: 0,
+    };
+    assert_eq!(compared_with(&wallet, &[TAGGED], NU9..=TIP), missing(1));
+    assert_eq!(compared_with(&wallet, &[], NU9..=TIP), missing(2));
+    // Only the blocks of this comparison count, with the first and the last one.
+    let between = TAGGED.height + 1..=TAGGED_LATER.height - 1;
+    assert_eq!(compared_with(&wallet, &[], between), missing(0));
+    let all = TAGGED.height..=TAGGED_LATER.height;
+    assert_eq!(compared_with(&wallet, &[], all), missing(2));
+}
+
+#[test]
+fn payments_that_the_wallet_lacks_are_counted() {
+    let _turn = shared();
+    let wallet = paid(&[TAGGED]);
+    let unknown = Differences {
+        missing: 0,
+        unknown: 1,
+    };
+    assert_eq!(
+        compared_with(&wallet, &[TAGGED, TAGGED_LATER], NU9..=TIP),
+        unknown
+    );
+    // One that only the server has does not make up for one that only the wallet has.
+    assert_eq!(
+        compared_with(&wallet, &[TAGGED_LATER], NU9..=TIP),
+        Differences {
+            missing: 1,
+            unknown: 1
+        }
+    );
+}
+
+#[test]
+fn a_payment_without_a_tag_is_no_difference() {
+    let _turn = shared();
+    // The wallet has it, as `paid` checks, and the server can't.
+    let wallet = paid(&[TAGGED, UNTAGGED]);
+    assert_eq!(
+        compared_with(&wallet, &[TAGGED], NU9..=TIP),
+        Differences::default()
+    );
 }
 
 fn restored_at(path: &str) -> Option<u32> {

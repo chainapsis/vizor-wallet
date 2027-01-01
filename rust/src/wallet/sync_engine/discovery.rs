@@ -13,6 +13,7 @@
 use std::{
     collections::BTreeSet,
     future::Future,
+    ops::RangeInclusive,
     sync::{
         atomic::{AtomicBool, AtomicU8, Ordering},
         Mutex as SyncMutex, PoisonError,
@@ -30,7 +31,7 @@ use zcash_client_backend::{
         DiscoveryStore, WalletRead, RESTORE_SCAN_MARGIN,
     },
     pq_shielded::hybrid_ironwood::{
-        self, DiscoveryAnswer, DiscoverySession, SupplementalPayloadError,
+        self, DiscoveryAnswer, DiscoverySession, Lookup, SupplementalPayloadError, TaggedOutput,
     },
 };
 use zcash_client_sqlite::{error::SqliteClientError, AccountUuid};
@@ -456,12 +457,46 @@ where
         return Ok(State::Pending);
     }
 
+    let Differences { missing, unknown } =
+        differences(db, wallet, &tags.lookups(), first..=last, &found.outputs)?;
+    if unknown + missing > 0 {
+        log::warn!(
+            "sync: to block {last}, the lookup server lacks {missing} payment(s) that the scan \
+             found, and has {unknown} that the scan did not find"
+        );
+        return Ok(State::Differs(unknown + missing));
+    }
+    *compared = Some(Compared {
+        accounts: ids,
+        next: last + 1,
+    });
+    Ok(State::SearchedTo(last))
+}
+
+/// How many payments only one side knows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Differences {
+    /// Those that the scan found and the server lacks.
+    missing: u32,
+    /// Those that the server has and the scan did not find.
+    unknown: u32,
+}
+
+/// Compares the payments that the wallet has in `blocks` with what the server found there.
+/// `expected` are the tags that the wallet looked up. The server can't know a payment without one.
+fn differences(
+    db: &WalletDatabase,
+    wallet: &str,
+    expected: &BTreeSet<Lookup>,
+    blocks: RangeInclusive<BlockHeight>,
+    found: &[TaggedOutput],
+) -> Result<Differences, String> {
     // The payments that the scan found and the server should have, since they have a tag that the
     // wallet expects. Senders that were not asked for a tag use another one.
-    let expected = tags.lookups();
     let mut scanned = BTreeSet::new();
-    for (height, tx) in db.discovered_transactions(last + 1).map_err(text)? {
-        if height < first {
+    let known = db.discovered_transactions(*blocks.end() + 1);
+    for (height, tx) in known.map_err(|e| e.to_string())? {
+        if !blocks.contains(&height) {
             continue;
         }
         let outputs = tx.ironwood_join_splits.iter().flat_map(|j| &j.outputs);
@@ -481,7 +516,7 @@ where
         )
         .map_err(|e| e.to_string())?;
     let mut unknown = 0;
-    for output in &found.outputs {
+    for output in found {
         let at = (
             u32::from(output.height),
             output.tx_index,
@@ -495,19 +530,10 @@ where
         unknown += u32::from(!known);
         scanned.remove(&at);
     }
-    let missing = scanned.len() as u32;
-    if unknown + missing > 0 {
-        log::warn!(
-            "sync: to block {last}, the lookup server lacks {missing} payment(s) that the scan \
-             found, and has {unknown} that the scan did not find"
-        );
-        return Ok(State::Differs(unknown + missing));
-    }
-    *compared = Some(Compared {
-        accounts: ids,
-        next: last + 1,
-    });
-    Ok(State::SearchedTo(last))
+    Ok(Differences {
+        missing: scanned.len() as u32,
+        unknown,
+    })
 }
 
 /// Notes for each new account whether it was restored, once the wallet learns the tip and before it
