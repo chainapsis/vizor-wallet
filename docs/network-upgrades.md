@@ -342,47 +342,48 @@ A matching report of active NU9 suppresses further preparation polling for
 that server while Home is watching, unless the tip rewinds below activation.
 
 The planner in `rust/src/wallet/sync/consolidation/nu9_preparation.rs` models
-[separate key switches](https://github.com/zakura-core/wallet-libraries/pull/703)
-for Orchard and Ironwood. Each switch takes up to two groups of ten notes
-from one pool. These are planning assumptions for NU9. Today's NU8
-consolidation transactions take up to 15 Orchard or 16 Ironwood inputs.
+[separate key switches](https://github.com/zakura-core/wallet-libraries/blob/528cad4b60afe81fa783f420da7d5c0a5cd66dc3/librustzcash/zcash_client_backend/src/pq_shielded.rs)
+for Orchard and Ironwood. Each switch takes up to ten notes from one pool,
+since more proofs would show that one account holds more notes. These are
+planning assumptions for NU9. Today's NU8 consolidation transactions take up
+to 15 Orchard or 16 Ironwood inputs.
 
 The initial target minimizes the sum of the two pools' switch counts, then
 the number of consolidation transactions, then proof count and input costs.
 It reserves an original note in each affected pool and caps a review at 32
-transactions. With 19 Orchard and 31 Ironwood notes, the initial target is
-19 and 20. Consolidating Orchard would still leave one Orchard switch.
+transactions. With 9 Orchard and 25 Ironwood notes, the initial target is
+9 and 10. Consolidating Orchard would still leave one Orchard switch.
 
 Before offering the plan, `nu9_preparation/estimate.rs` simulates switching
 each pool's old notes largest first, then repeats with the untouched notes
-and actual NU8 outputs after fees. The first Ironwood JoinSplit must cover
-the entire switch fee. An Orchard switch has an Ironwood output JoinSplit
-funded by the Orchard withdrawal. Both Orchard groups may contribute to the
-fee. Neither pool can use the other's balance.
+and actual NU8 outputs after fees. Each group of ten must cover the fee of
+its own switch. An Orchard switch has an Ironwood output JoinSplit funded by
+the Orchard withdrawal. Neither pool can use the other's balance.
 
 The [SDK Regtest weights](https://github.com/zakura-core/common/blob/58530c030c9015c6c52200d1ded110993e3af246/crates/zcash_primitives/src/transaction/v7/pq_shielded/fees.rs#L71-L102)
-use 400 zatoshis per logical action. A conservative model budgets 0.003,
-0.005 or 0.007 ZEC per switch for one, two or three proofs respectively,
-counting the Ironwood output JoinSplit on an Orchard switch. Under both
-fee models, **each pool being consolidated** must independently retain a
-positive switch count, reduce that count and preserve or increase its net
-switched value. Savings in one pool cannot justify spending in the other.
+use 400 zatoshis per logical action. A conservative model budgets 0.003 ZEC
+for an Ironwood switch and 0.005 ZEC for an Orchard one, which has a second
+proof for its Ironwood output JoinSplit. Under both fee models, **each pool
+being consolidated** must independently retain a positive switch count, reduce
+that count and preserve or increase its net switched value. Savings in one
+pool cannot justify spending in the other.
 
 If the initial plan fails, the wallet keeps any valid side and searches
 the other pool in order of increasing input count, reusing full batches.
 It checks actual amounts even for reductions that leave the same number of
-groups. For example, with 26 Ironwood notes of 31,000 zatoshis each, combining
-seven leaves the first group short of the fixed fee. Combining eight leaves
-19 notes and passes both checks. The wallet combines eligible plans if they
-fit the original transaction budget. Otherwise it prefers fewer transactions,
-then fewer inputs and lower fees. It rechecks the resulting plan with the
-actual notes and outputs.
+groups. For example, take 126 Orchard notes of 10,000 zatoshis and 11 of
+600,000. The initial target of 20 notes combines only small ones, so the
+large ones still need two switches. Combining nine of those as well leaves
+11 notes, and only the largest ten can pay for a switch. The wallet combines
+eligible plans if they fit the original transaction budget. Otherwise it
+prefers fewer transactions, then fewer inputs and lower fees. It rechecks the
+resulting plan with the actual notes and outputs.
 
 The wallet may include up to three extra inputs **in total** in the selected
 pools' final batches. It ranks candidates by the sum of independent switch
 counts over every split of one to three future notes between the pools. Ties
-favor fewer extra inputs. In the 19 and 31 example, reducing Ironwood to 17
-leaves room for three more Ironwood notes. Orchard stays untouched.
+favor fewer extra inputs. For example, 15 Ironwood notes become 7 instead of
+10, which leaves room for three more before a second switch.
 
 Both fee checks still apply. Compared with the original plan, each pool
 must avoid adding a switch and may lose at most its own additional NU8

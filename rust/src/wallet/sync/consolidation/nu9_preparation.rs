@@ -13,12 +13,12 @@ const GROUP: u32 = 10;
 const MAX_BATCHES: u32 = 32;
 pub(super) const CHANGED: &str = "NU9 preparation plan changed";
 
-/// Each switch takes up to two input groups from one pool. Every
-/// Orchard switch also pays for one Ironwood output JoinSplit.
+/// The switches and their proofs. Each switch takes one input group from one
+/// pool. An Orchard switch also pays for one Ironwood output JoinSplit.
 fn switch_cost(orchard: u32, ironwood: u32) -> (u32, u32) {
     let o = orchard.div_ceil(GROUP);
     let i = ironwood.div_ceil(GROUP);
-    (o.div_ceil(2) + i.div_ceil(2), o + i + o.div_ceil(2))
+    (o + i, 2 * o + i)
 }
 
 /// Leave as many inputs untouched as fit in the lowest reachable number
@@ -98,7 +98,7 @@ impl Target {
 /// reduce future groups, then minimize today's actions and linked inputs.
 fn recommended_target(orchard: u32, ironwood: u32) -> Option<Target> {
     let (before, _) = switch_cost(orchard, ironwood);
-    if orchard.max(ironwood) <= 2 * GROUP {
+    if orchard.max(ironwood) <= GROUP {
         return None;
     }
     let mut best = None;
@@ -734,34 +734,22 @@ mod tests {
 
     #[test]
     fn only_reduce_pools_that_need_multiple_switches() {
-        for (o, i) in [
-            (0, 0),
-            (0, 20),
-            (20, 0),
-            (20, 10),
-            (10, 20),
-            (11, 10),
-            (11, 11),
-            (11, 20),
-            (20, 20),
-        ] {
+        for (o, i) in [(0, 0), (0, 10), (10, 0), (10, 10)] {
             assert_eq!(recommended_target(o, i), None);
         }
         for (o, i, ot, it, batches) in [
-            (0, 21, 0, 10, 1),
+            (0, 11, 0, 10, 1),
             (0, 25, 0, 10, 1),
-            (0, 26, 0, 20, 1),
-            (0, 35, 0, 20, 1),
-            (0, 36, 0, 10, 2),
+            (0, 26, 0, 10, 2),
             (0, 40, 0, 10, 2),
-            (0, 50, 0, 20, 2),
-            (0, 80, 0, 20, 4),
+            (0, 41, 0, 10, 3),
             (0, 100, 0, 10, 6),
-            (21, 0, 10, 0, 1),
+            (11, 0, 10, 0, 1),
             (24, 0, 10, 0, 1),
-            (25, 0, 20, 0, 1),
-            (19, 31, 19, 20, 1),
-            (31, 19, 20, 19, 1),
+            (25, 0, 10, 0, 2),
+            (9, 31, 9, 10, 2),
+            (31, 9, 10, 9, 2),
+            (11, 11, 10, 10, 2),
             (35, 21, 10, 10, 3),
         ] {
             let target = recommended_target(o, i).unwrap();
@@ -773,17 +761,19 @@ mod tests {
     #[test]
     fn headroom_shares_three_inputs_across_pools_without_extra_batches() {
         let base = recommended_target(21, 26).unwrap();
-        assert_eq!((base.orchard, base.ironwood), (10, 20));
+        assert_eq!((base.orchard, base.ironwood), (10, 10));
+        // Both pools get room for a new note.
         let best = base.buffered_targets(21, 26)[0];
-        assert_eq!((best.orchard, best.ironwood), (10, 17));
-        // All three additional inputs go to the pool at the 20-note boundary.
-        assert!(recommended_target(10, 21)
+        assert_eq!(best.orchard + best.ironwood, 17);
+        assert!(best.orchard < 10 && best.ironwood < 10);
+        // Only a pool that is consolidated anyway gets room.
+        let one = recommended_target(10, 21).unwrap().buffered_targets(10, 21)[0];
+        assert_eq!((one.orchard, one.ironwood), (10, 7));
+        // A full batch has none to give.
+        assert!(recommended_target(0, 25)
             .unwrap()
-            .buffered_targets(10, 21)
+            .buffered_targets(0, 25)
             .is_empty());
-        let both = recommended_target(26, 26).unwrap().buffered_targets(26, 26)[0];
-        assert_eq!(both.orchard + both.ironwood, 37);
-        assert!(both.orchard < 20 && both.ironwood < 20);
         for (o, i) in [(21, 26), (26, 21), (35, 21), (0, 51), (500, 500)] {
             let base = recommended_target(o, i).unwrap();
             let original = shapes(o, i, base);
@@ -856,7 +846,7 @@ mod tests {
         for o in [0, 1, 21, 150, 301, 303, 500, 1024, 50_000] {
             for i in [0, 1, 20, 36, 159, 301, 499, 500, 512, 750, 50_000] {
                 let Some(target) = recommended_target(o, i) else {
-                    assert!(o.max(i) <= 2 * GROUP);
+                    assert!(o.max(i) <= GROUP);
                     continue;
                 };
                 assert!(switch_cost(target.orchard, target.ironwood).0 < switch_cost(o, i).0);

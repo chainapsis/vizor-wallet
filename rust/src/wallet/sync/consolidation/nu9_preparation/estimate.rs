@@ -1,8 +1,8 @@
-//! Local estimate only. Mirrors wallet-libraries #703 (next_key_switch)
-//! and common 58530c03 v7/pq_shielded/fees.rs (Regtest).
+//! Local estimate only. Mirrors `plan_key_switches` of the wallet library,
+//! which makes one proof of up to ten notes per switch, and common 58530c03
+//! v7/pq_shielded/fees.rs (Regtest).
 //! Recheck both against the released NU9 rules before relying on new weights.
 use super::{ConsolidationCandidate, PlannedBatch, ShieldedPool, GROUP};
-use std::cmp::Reverse;
 
 #[derive(Clone, Copy)]
 enum SwitchFees {
@@ -13,20 +13,13 @@ enum SwitchFees {
 impl SwitchFees {
     // Internal estimates only. Orchard spends still need an Ironwood output
     // JoinSplit, but never use Ironwood inputs to pay their fees.
-    fn fee(self, pool: ShieldedPool, groups: usize) -> u64 {
-        let (joins, spends) = match pool {
-            ShieldedPool::Ironwood => (groups, 0),
-            ShieldedPool::Orchard => (1, groups),
-            ShieldedPool::Sapling => unreachable!("not a key switch pool"),
-        };
-        match self {
-            Self::Sdk => 400 * (120 + 180 * joins as u64 + 170 * spends as u64),
-            Self::Fixed => match joins + spends {
-                1 => 300_000,
-                2 => 500_000,
-                3 => 700_000,
-                _ => unreachable!("unsupported key switch shape"),
-            },
+    fn fee(self, pool: ShieldedPool) -> u64 {
+        match (self, pool) {
+            (Self::Sdk, ShieldedPool::Ironwood) => 400 * (120 + 180),
+            (Self::Sdk, ShieldedPool::Orchard) => 400 * (120 + 180 + 170),
+            (Self::Fixed, ShieldedPool::Ironwood) => 300_000,
+            (Self::Fixed, ShieldedPool::Orchard) => 500_000,
+            (_, ShieldedPool::Sapling) => unreachable!("not a key switch pool"),
         }
     }
 }
@@ -37,29 +30,14 @@ struct Projection {
     net: u64,
 }
 
-// The first Ironwood JoinSplit pays the fee. For Orchard it receives the
-// entire withdrawal, so both Orchard groups can fund that JoinSplit.
-fn project_groups(pool: ShieldedPool, mut groups: &[u64], fees: SwitchFees) -> Projection {
-    let mut result = Projection::default();
-    while !groups.is_empty() {
-        let best = (1..=groups.len().min(2))
-            .filter_map(|count| {
-                let fee = fees.fee(pool, count);
-                let total = groups[..count].iter().sum::<u64>();
-                let payer = if pool == ShieldedPool::Orchard {
-                    total
-                } else {
-                    groups[0]
-                };
-                (payer > fee).then(|| (total - fee, Reverse(fee), count))
-            })
-            .max();
-        let Some((net, _, count)) = best else { break };
-        result.switches += 1;
-        result.net += net;
-        groups = &groups[count..];
-    }
-    result
+/// Switches the `groups` one by one, largest first, until one doesn't cover its fee.
+fn project_groups(pool: ShieldedPool, groups: &[u64], fees: SwitchFees) -> Projection {
+    let fee = fees.fee(pool);
+    let paying = groups.iter().take_while(|&&group| group > fee);
+    paying.fold(Projection::default(), |total, group| Projection {
+        switches: total.switches + 1,
+        net: total.net + group - fee,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,41 +141,34 @@ mod tests {
     use ShieldedPool::{Ironwood, Orchard};
 
     #[test]
-    fn both_fee_models_cover_separate_switch_shapes() {
-        for (pool, count, sdk, fixed) in [
-            (Ironwood, 1, 120_000, 300_000),
-            (Ironwood, 11, 192_000, 500_000),
-            (Orchard, 1, 188_000, 500_000),
-            (Orchard, 11, 256_000, 700_000),
-        ] {
-            let estimate = PoolEstimate::new(pool, vec![1_000_000; count].into_iter());
-            assert_eq!(
-                estimate.projections,
-                [sdk, fixed].map(|fee| Projection {
+    fn every_ten_notes_take_a_switch_that_pays_its_own_fee() {
+        for (pool, sdk, fixed) in [(Ironwood, 120_000, 300_000), (Orchard, 188_000, 500_000)] {
+            for (count, switches) in [(1, 1), (10, 1), (11, 2), (21, 3)] {
+                let estimate = PoolEstimate::new(pool, vec![1_000_000; count].into_iter());
+                assert_eq!(
+                    estimate.projections,
+                    [sdk, fixed].map(|fee| Projection {
+                        switches,
+                        net: count as u64 * 1_000_000 - switches as u64 * fee,
+                    })
+                );
+            }
+            for (fees, fee) in [(SwitchFees::Sdk, sdk), (SwitchFees::Fixed, fixed)] {
+                let project = |groups: &[u64]| project_groups(pool, groups, fees);
+                assert_eq!(project(&[fee]), Projection::default());
+                // The first group has plenty, but can't pay for the second one.
+                let one = Projection {
                     switches: 1,
-                    net: count as u64 * 1_000_000 - fee,
-                })
-            );
+                    net: 9 * fee,
+                };
+                assert_eq!(project(&[10 * fee, fee]), one);
+                let two = Projection {
+                    switches: 2,
+                    net: 9 * fee + 1,
+                };
+                assert_eq!(project(&[10 * fee, fee + 1]), two);
+            }
         }
-    }
-
-    #[test]
-    fn only_orchard_can_pool_group_values_to_pay_the_fee() {
-        use SwitchFees::{Fixed, Sdk};
-        assert_eq!(project_groups(Orchard, &[500_000], Fixed).switches, 0);
-        assert_eq!(project_groups(Orchard, &[500_001], Fixed).net, 1);
-        assert_eq!(project_groups(Orchard, &[400_000; 2], Fixed).net, 100_000);
-        assert_eq!(project_groups(Ironwood, &[400_000; 2], Fixed).switches, 2);
-        assert_eq!(project_groups(Ironwood, &[400_000; 2], Sdk).switches, 1);
-        assert_eq!(project_groups(Ironwood, &[120_000], Sdk).switches, 0);
-        assert_eq!(project_groups(Ironwood, &[120_001], Sdk).net, 1);
-        assert_eq!(project_groups(Ironwood, &[100_000; 2], Sdk).switches, 0);
-        assert_eq!(project_groups(Ironwood, &[150_000; 2], Sdk).switches, 2);
-        // A second group exactly covering its incremental cost loses the tie.
-        assert_eq!(
-            project_groups(Ironwood, &[1_000_000, 72_000], Sdk).net,
-            880_000
-        );
     }
 
     #[test]
