@@ -275,9 +275,16 @@ fn a_claim_survives_the_loss_of_another() {
             replaced.vtx.clear();
             replaced.chain_metadata = notes_before;
             replaced.hash[0] ^= 1;
-            f.server.set_blocks(blocks);
+            f.server.set_blocks(blocks.clone());
             assert_eq!(late.check(&f.server).await.unwrap().unspent, 500_000);
             assert_eq!(late.largest().unwrap(), (500_000 - fee, fee));
+            // The other claim's block comes back before this sends, and is replaced again.
+            let claim = late.propose(500_000 - fee).unwrap();
+            f.server.set_blocks(f.blocks());
+            let error = late.send(&f.server, claim.proposal_id).await.err().unwrap();
+            assert_eq!(error.message, "Transaction inputs changed. Review again");
+            f.server.set_blocks(blocks);
+            assert_eq!(late.check(&f.server).await.unwrap().unspent, 500_000);
             let claim = late.propose(500_000 - fee).unwrap();
             late.send(&f.server, claim.proposal_id).await.unwrap();
             assert_eq!(received(9, &f.sent()), [500_000 - fee]);

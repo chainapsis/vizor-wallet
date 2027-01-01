@@ -819,6 +819,7 @@ async fn run_inner(
         rebuild_discovery(&mut db, &c, &mut client, birthday).await?;
         return Ok(CheckResult::RebuildWitnesses);
     };
+    recovery::forget_orphaned_spends(&c)?;
     if anchor != state.anchor_height {
         // The previous boundary and the entire observed chain were validated
         // before this recovery rewind. Keep readiness false until it is saved;
