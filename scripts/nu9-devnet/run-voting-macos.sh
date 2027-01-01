@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 host=${1:?usage: run-voting-macos.sh SSH_HOST}
 [[ "$host" != -* ]] || exit 2
-ssh-reachable "$host"
+ssh-reachable --timeout 30 "$host"
 export NU9_BUNDLE_ID=dev.vizor.nu9.receivers
 export VIZOR_NU9_VOTING=1
 dir=$(mktemp -d)
@@ -23,6 +23,22 @@ ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliv
   -L 127.0.0.1:17487:127.0.0.1:16487 \
   -L 127.0.0.1:17489:127.0.0.1:16489 "$host" &
 tunnel=$!
+# Authentication may take longer than the loopback HTTP retry window.
+# Wait for this SSH process to own the listener before querying the node.
+for ((attempt=0; attempt<45; attempt++)); do
+  if ! kill -0 "$tunnel" 2>/dev/null; then
+    wait "$tunnel"
+    exit 1
+  fi
+  if lsof -nP -a -p "$tunnel" -iTCP:17487 -sTCP:LISTEN >/dev/null; then
+    break
+  fi
+  sleep 1
+done
+if ((attempt == 45)); then
+  echo "The private voting tunnel did not open within 45 seconds." >&2
+  exit 1
+fi
 fetch() {
   curl --noproxy '*' --fail --silent --show-error --max-time 30 \
     --retry 5 --retry-delay 1 --retry-connrefused "$1" -o "$dir/$2"
