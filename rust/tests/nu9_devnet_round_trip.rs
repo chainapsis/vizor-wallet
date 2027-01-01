@@ -61,7 +61,25 @@ fn http(url: &str, body: Option<Value>) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
+/// Prints the wallet's warnings, such as why a lookup failed.
+struct Warnings;
+
+impl log::Log for Warnings {
+    fn enabled(&self, line: &log::Metadata) -> bool {
+        line.level() <= log::Level::Warn && line.target().starts_with("rust_lib_zcash_wallet")
+    }
+    fn log(&self, line: &log::Record) {
+        if self.enabled(line.metadata()) {
+            eprintln!("{}", line.args());
+        }
+    }
+    fn flush(&self) {}
+}
+
 fn start(mode: Mode) {
+    if log::set_logger(&Warnings).is_ok() {
+        log::set_max_level(log::LevelFilter::Warn);
+    }
     simple::configure_testnet_nu9_activation_height(NU9).unwrap();
     sync::set_pq_discovery_mode(mode);
 }
@@ -343,12 +361,11 @@ fn step_4_restore_by_lookup_and_by_scan() {
     start(Mode::Pir);
     state["restored_at"] = tip().into();
     let found = Account::restored(&mut state, "found", "receiver", birthday);
-    found.sync();
-    eprintln!(
-        "restored by lookup to {}: {:?}",
-        searched(),
-        found.ironwood()
-    );
+    // The server can be away for some seconds after a payment. Then the next sync asks again.
+    wait(&found, "restored by lookup", |_| {
+        !sync::pq_discovery_status().failed
+    });
+    eprintln!("searched to {}: {:?}", searched(), found.ironwood());
     assert_eq!(found.ironwood().0, expected);
 
     sync::set_pq_discovery_mode(Mode::Scanning);
@@ -364,7 +381,9 @@ fn step_4_restore_by_lookup_and_by_scan() {
     let payer = Account::open(&state, "payer").address();
     let refused = found.try_pay(None, "round-trip-early", &payer, RETURNED);
     eprintln!("sending at once: {refused:?}");
-    assert!(refused.unwrap_err().contains("must sync"));
+    // A block that arrives while the wallet reads its history stops the payment as well.
+    let refused = refused.unwrap_err();
+    assert!(refused.contains("must sync") || refused.contains("Chain changed during replay"));
 }
 
 #[test]
