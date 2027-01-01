@@ -130,8 +130,10 @@ class GatewayHandler(BaseHTTPRequestHandler):
 
     def _dispatch(self) -> None:
         parsed = urlsplit(self.path)
-        if self.command == "GET" and parsed.path == "/v1/voting/discovery/prod":
-            self._discovery()
+        if self.command == "GET" and parsed.path in {
+            "/v1/voting/discovery/prod", "/v1/voting/discovery/stage"
+        }:
+            self._discovery(parsed.path.rsplit("/", 1)[1])
             return
         if self.command == "POST" and parsed.path == "/publish-discovery" and self.discovery_transition:
             body = json.loads(read_request_body(self.rfile, self.headers) or b"{}")
@@ -279,7 +281,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _discovery(self) -> None:
+    def _discovery(self, scope: str) -> None:
         with self.metrics_lock:
             type(self).discovery_requests += 1
         connection = http.client.HTTPConnection(*self.vote_target, timeout=10)
@@ -297,7 +299,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 )
             with self.metrics_lock:
                 type(self).discovery_successes += 1
-            self._json(200, {"schemaVersion": 1, "scope": "prod", "revision": revision,
+            self._json(200, {"schemaVersion": 1, "scope": scope, "revision": revision,
                              "checkedAt": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")},
                        headers={"Cache-Control": "public, max-age=0, s-maxage=30, must-revalidate"})
         except (OSError, ValueError, KeyError, http.client.HTTPException):
