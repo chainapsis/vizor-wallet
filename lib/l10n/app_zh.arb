@@ -2356,6 +2356,7 @@
   "paymentUriReplaced": "仅保留了最新的收款链接。如需支付之前的请求，请重新打开该链接。",
   "paymentUriUnavailable": "Vizor 无法打开此收款链接。请在钱包加载完成后重新打开。",
   "paymentUriUnsupported": "此收款链接使用了 Vizor 尚不支持的功能。",
+  "pirDiscoveryRequestTooltip": "收款人可以通过隐私信息检索（PIR）找到这笔付款。",
   "pirDiscoveryTooltip": "此钱包通过隐私信息检索（PIR）发现了这笔付款。",
   "poolMigrationBannerTitle": "迁移 {from} 中的 {amount}",
   "poolMigrationBlockedTitle": "{from} 中的 {amount} 暂时无法迁移",

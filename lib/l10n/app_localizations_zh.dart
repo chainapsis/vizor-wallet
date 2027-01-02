@@ -8081,6 +8081,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentUriUnsupported => '此收款链接使用了 Vizor 尚不支持的功能。';
 
   @override
+  String get pirDiscoveryRequestTooltip => '收款人可以通过隐私信息检索（PIR）找到这笔付款。';
+
+  @override
   String get pirDiscoveryTooltip => '此钱包通过隐私信息检索（PIR）发现了这笔付款。';
 
   @override

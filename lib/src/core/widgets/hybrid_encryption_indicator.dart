@@ -11,9 +11,17 @@ bool usesHybridEncryption(String address) =>
     kZcashNu9Devnet && rust_sync.isHybridRecipient(address: address.trim());
 
 class HybridEncryptionIndicator extends StatelessWidget {
-  const HybridEncryptionIndicator({super.key, this.discoveredByPir = false});
+  const HybridEncryptionIndicator({super.key, this.discoveredByPir = false})
+    : _requestsPir = false;
+
+  /// Only used after Rust validates the hybrid recipient. The devnet address
+  /// prefix distinguishes a request for discovery tags from a scan-only address.
+  HybridEncryptionIndicator.forRecipient(String address, {super.key})
+    : discoveredByPir = false,
+      _requestsPir = address.trim().toLowerCase().startsWith('zpirtest1');
 
   final bool discoveredByPir;
+  final bool _requestsPir;
 
   @override
   Widget build(BuildContext context) {
@@ -24,7 +32,7 @@ class HybridEncryptionIndicator extends StatelessWidget {
         runSpacing: AppSpacing.xs,
         children: [
           _indicator(context, pir: false),
-          if (discoveredByPir) _indicator(context, pir: true),
+          if (discoveredByPir || _requestsPir) _indicator(context, pir: true),
         ],
       ),
     );
@@ -33,9 +41,11 @@ class HybridEncryptionIndicator extends StatelessWidget {
   Widget _indicator(BuildContext context, {required bool pir}) {
     final accent = context.colors.text.brandCrimson;
     return AppTooltip(
-      message: pir
-          ? context.l10n.pirDiscoveryTooltip
-          : context.l10n.hybridEncryptionTooltip,
+      message: switch ((pir, _requestsPir)) {
+        (false, _) => context.l10n.hybridEncryptionTooltip,
+        (true, true) => context.l10n.pirDiscoveryRequestTooltip,
+        (true, false) => context.l10n.pirDiscoveryTooltip,
+      },
       tapToShow: true,
       child: DecoratedBox(
         decoration: BoxDecoration(

@@ -4641,7 +4641,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                       ),
                     ),
                   if (usesHybridEncryption(address))
-                    const HybridEncryptionIndicator(),
+                    HybridEncryptionIndicator.forRecipient(address),
                   if (_requestedAmountNotice != null) ...[
                     const SizedBox(height: AppSpacing.xs),
                     Text(

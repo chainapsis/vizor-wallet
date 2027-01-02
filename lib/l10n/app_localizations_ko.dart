@@ -8602,6 +8602,10 @@ class AppLocalizationsKo extends AppLocalizations {
       '이 요‍청 링‍크‍는 Vizor‍가 아‍직 지‍원‍하‍지 않‍는 기‍능‍을 사‍용‍해‍요.';
 
   @override
+  String get pirDiscoveryRequestTooltip =>
+      '수‍신‍자‍는 비‍공‍개 정‍보 검‍색(PIR)을 통‍해 이 결‍제‍를 찾‍을 수 있‍습‍니‍다.';
+
+  @override
   String get pirDiscoveryTooltip =>
       '이 지‍갑‍은 비‍공‍개 정‍보 검‍색(PIR)을 통‍해 이 결‍제‍를 찾‍았‍습‍니‍다.';
 

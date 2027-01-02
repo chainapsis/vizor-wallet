@@ -11180,6 +11180,10 @@
   "@paymentUriUnsupported": {
     "description": "Message shown when a payment request link or QR code asks for a feature Vizor does not support, such as several recipients."
   },
+  "pirDiscoveryRequestTooltip": "The recipient can find this payment using private information retrieval (PIR).",
+  "@pirDiscoveryRequestTooltip": {
+    "description": "Tooltip for the PIR badge on Review send when the address requests private discovery."
+  },
   "pirDiscoveryTooltip": "This wallet found this payment using private information retrieval (PIR).",
   "@pirDiscoveryTooltip": {
     "description": "Tooltip for the PIR badge on a received payment."

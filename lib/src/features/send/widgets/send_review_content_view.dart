@@ -153,7 +153,8 @@ class SendReviewContentView extends StatelessWidget {
           recipientRow: recipientRow,
           onShowFullAddress: onShowFullAddress,
         ),
-        if (hybridEncryption) const HybridEncryptionIndicator(),
+        if (hybridEncryption)
+          HybridEncryptionIndicator.forRecipient(recipient.address),
         ReviewWrapCard(
           children: [
             if (fundingSource != null) ...[
