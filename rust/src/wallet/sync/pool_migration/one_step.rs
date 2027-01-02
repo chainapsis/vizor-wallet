@@ -13,7 +13,8 @@
 //! A [`PoolCrossing`] says which pools. What a source pool changes here is in
 //! its `impl` below; the rest does not look at the pool.
 //!
-//! From NU9 on [`key_switch`] moves Orchard funds instead, along with the old keys.
+//! From NU9 on [`key_switch`] makes these moves instead: Sapling funds go to the
+//! account's vault, and Orchard funds move along with the old keys.
 
 use std::collections::BTreeMap;
 
@@ -161,6 +162,11 @@ pub(crate) fn get_pool_migration_plan(
 ) -> Result<Vec<PoolMigrationBatch>, String> {
     let mut db = open_wallet_db_for_read(db_path, network)?;
     let account_id = parse_account_uuid(account_uuid)?;
+    if crossing == PoolCrossing::SaplingToIronwood {
+        if let Some(plan) = key_switch::sapling::plan(&db, network, account_id)? {
+            return Ok(plan);
+        }
+    }
     let limits = tx_limits_for_account(&db, account_id)?;
     if refusal(
         &db,
@@ -201,6 +207,19 @@ pub(crate) fn propose_pool_migration_batch(
         super::super::proposal_locks::require_active_session()?;
         let mut db = open_wallet_db(db_path, network)?;
         let account_id = parse_account_uuid(account_uuid)?;
+        if crossing == PoolCrossing::SaplingToIronwood
+            && key_switch::target_height(&db, network)?.is_some()
+        {
+            let approved = (approved_input_zatoshi, approved_fee_zatoshi);
+            return key_switch::sapling::propose(
+                &mut db,
+                db_path,
+                network,
+                account_id,
+                send_flow_id,
+                approved,
+            );
+        }
         let limits = tx_limits_for_account(&db, account_id)?;
         if let Some(refusal) = refusal(
             &db,

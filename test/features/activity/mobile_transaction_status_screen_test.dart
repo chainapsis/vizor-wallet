@@ -941,6 +941,13 @@ void main() {
         'Post-quantum vault',
       ),
       (
+        'vault_deposit',
+        'sapling',
+        'Deposited to post-quantum vault',
+        'Sapling balance',
+        'Post-quantum vault',
+      ),
+      (
         'vault_withdrawal',
         'ironwood',
         'Withdrawn from post-quantum vault',
