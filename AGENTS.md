@@ -216,8 +216,8 @@ wallet finds PQ payments: Scanning, PIR or Both. It defaults to false, and
 `supportsPqDiscovery` is its only reader. Without it the wallet always scans,
 the setting is hidden, Copy PQ Address gives the scanning address, and no lookup
 server is contacted. A saved choice is ignored, never deleted. It has no effect
-on other networks. See "Hybrid payment discovery" in
-[docs/sync.md](docs/sync.md).
+on other networks. `scripts/nu9-devnet/run-macos.sh` forwards the define. See
+"Hybrid payment discovery" in [docs/sync.md](docs/sync.md).
 
 For outgoing payments, derive the PIR badge from the validated recipient address
 regardless of the sender's Advanced discovery setting.

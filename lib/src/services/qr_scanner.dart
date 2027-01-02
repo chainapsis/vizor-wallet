@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -9,6 +10,7 @@ import '../core/zcash/wallet_error_code.dart';
 import '../rust/api/keystone.dart' as rust_keystone;
 import '../rust/api/sync.dart' as rust_sync;
 import '../rust/wallet/keystone.dart' show UrDecodeResult;
+import 'qr_bridge.dart';
 
 /// Default camera facing per platform.
 /// Mobile: back camera for QR scanning.
@@ -222,11 +224,19 @@ class _AnimatedUrScannerViewState extends State<AnimatedUrScannerView> {
   late bool _ownsController;
   bool _complete = false;
   final Set<String> _seenParts = {};
+  Timer? _bridge;
 
   @override
   void initState() {
     super.initState();
     _setController();
+    if (qrBridgeEnabled) {
+      _bridge = watchQrBridge((frames) async {
+        for (final frame in frames) {
+          await _onFrame(frame);
+        }
+      });
+    }
     // Ensure Rust's UR decoder starts clean. The previous scan may have
     // left behind a partial multi-part session (cancel / back / mid-stream
     // error), which would otherwise corrupt this fresh scan with stale
@@ -275,13 +285,15 @@ class _AnimatedUrScannerViewState extends State<AnimatedUrScannerView> {
     if (_ownsController) {
       _controller.dispose();
     }
+    _bridge?.cancel();
     super.dispose();
   }
 
-  void _onDetect(BarcodeCapture capture) async {
-    if (_complete) return;
-    final barcode = capture.barcodes.firstOrNull;
-    final value = barcode?.rawValue;
+  void _onDetect(BarcodeCapture capture) =>
+      _onFrame(capture.barcodes.firstOrNull?.rawValue);
+
+  Future<void> _onFrame(String? value) async {
+    if (_complete || !mounted) return;
     if (value == null || value.isEmpty) return;
 
     final normalized = value.toLowerCase();
@@ -327,6 +339,7 @@ class _AnimatedUrScannerViewState extends State<AnimatedUrScannerView> {
 
   @override
   Widget build(BuildContext context) {
+    if (qrBridgeEnabled) return const SizedBox.expand();
     return LayoutBuilder(
       builder: (context, constraints) {
         return MobileScanner(
