@@ -33,8 +33,8 @@ void main() {
   ) async {
     for (final (address, validated, showPir) in [
       ('zutest1example', true, false),
-      ('zpirtest1invalid', false, false),
-      ('zpirtest1example', true, true),
+      ('zdtest1invalid', false, false),
+      ('zdtest1example', true, true),
     ]) {
       await _pump(
         tester,

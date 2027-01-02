@@ -26,9 +26,9 @@ void main() {
   testWidgets('PIR follows the recipient throughout the send', (tester) async {
     for (final phase in SendStatusPhase.values) {
       for (final (address, hybrid, pir) in [
-        ('zpirtest1example', true, true),
+        ('zdtest1example', true, true),
         ('zutest1example', true, false),
-        ('zpirtest1invalid', false, false),
+        ('zdtest1invalid', false, false),
       ]) {
         await _pump(
           tester,

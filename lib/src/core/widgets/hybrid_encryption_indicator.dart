@@ -19,7 +19,7 @@ class HybridEncryptionIndicator extends StatelessWidget {
   HybridEncryptionIndicator.forRecipient(String? address, {super.key})
     : discoveredByPir = false,
       _requestsPir =
-          address?.trim().toLowerCase().startsWith('zpirtest1') ?? false;
+          address?.trim().toLowerCase().startsWith('zdtest1') ?? false;
 
   final bool discoveredByPir;
   final bool _requestsPir;
