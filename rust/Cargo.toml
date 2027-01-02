@@ -342,7 +342,10 @@ opt-level = 0
 debug = "line-tables-only"
 
 [features]
-default = ["bonsai-hardware"]
+default = ["bonsai-hardware", "x86_64-asm"]
+# Startup checks BMI2 and ADX before wallet use. Keep voting and wallet arithmetic in sync.
+x86_64-asm = ["pasta_curves/x86_64-asm", "voting-pasta/x86_64-asm"]
+portable = ["pasta_curves/portable", "voting-pasta/portable"]
 bonsai-hardware = ["bonsai-regtest", "dep:blake2s_simd"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3", "dep:postcard"]
 # Opt-in gate for `#[ignore]`d live-chain regtest integration binaries so normal
@@ -396,6 +399,10 @@ required-features = ["regtest-tests"]
 [[test]]
 name = "sapling_regtest_migration"
 required-features = ["regtest-tests"]
+
+# Voting uses the older Pasta release patched below. Cargo unifies features per version.
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+voting-pasta = { package = "zakura-pasta-curves", version = "=7.0.1-rc.3", default-features = false, optional = true }
 
 [patch.crates-io]
 # Voting still links Common 7.0.1-rc.3, whose Arm assembly symbols have the same names as the

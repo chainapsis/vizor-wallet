@@ -3610,6 +3610,7 @@ dependencies = [
  "zakura-note-encryption 8.0.0-alpha.14",
  "zakura-one-time-ivk 0.3.0-alpha.2",
  "zakura-orchard 8.0.0-alpha.14",
+ "zakura-pasta-curves 7.0.1-rc.3",
  "zakura-pasta-curves 8.0.0-alpha.14",
  "zakura-pczt 0.3.0-alpha.2",
  "zakura-pir-client",
