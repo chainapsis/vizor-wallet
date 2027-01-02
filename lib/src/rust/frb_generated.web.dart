@@ -508,6 +508,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  OldKeysBalance dco_decode_box_autoadd_old_keys_balance(dynamic raw);
+
+  @protected
   OrchardMigrationPrivatePlan
   dco_decode_box_autoadd_orchard_migration_private_plan(dynamic raw);
 
@@ -746,6 +749,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 dco_decode_isize(dynamic raw);
+
+  @protected
+  KeySwitchProgress dco_decode_key_switch_progress(dynamic raw);
 
   @protected
   KeystoneAccountInfo dco_decode_keystone_account_info(dynamic raw);
@@ -1211,6 +1217,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Nu9PreparationQuote dco_decode_nu_9_preparation_quote(dynamic raw);
 
   @protected
+  OldKeysBalance dco_decode_old_keys_balance(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -1321,6 +1330,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Nu9PreparationQuote? dco_decode_opt_box_autoadd_nu_9_preparation_quote(
     dynamic raw,
   );
+
+  @protected
+  OldKeysBalance? dco_decode_opt_box_autoadd_old_keys_balance(dynamic raw);
 
   @protected
   OrchardMigrationPrivatePlan?
@@ -2379,6 +2391,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  OldKeysBalance sse_decode_box_autoadd_old_keys_balance(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   OrchardMigrationPrivatePlan
   sse_decode_box_autoadd_orchard_migration_private_plan(
     SseDeserializer deserializer,
@@ -2687,6 +2704,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 sse_decode_isize(SseDeserializer deserializer);
+
+  @protected
+  KeySwitchProgress sse_decode_key_switch_progress(
+    SseDeserializer deserializer,
+  );
 
   @protected
   KeystoneAccountInfo sse_decode_keystone_account_info(
@@ -3284,6 +3306,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  OldKeysBalance sse_decode_old_keys_balance(SseDeserializer deserializer);
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
@@ -3416,6 +3441,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Nu9PreparationQuote? sse_decode_opt_box_autoadd_nu_9_preparation_quote(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OldKeysBalance? sse_decode_opt_box_autoadd_old_keys_balance(
     SseDeserializer deserializer,
   );
 
@@ -4753,6 +4783,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_old_keys_balance(
+    OldKeysBalance self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_orchard_migration_private_plan(
     OrchardMigrationPrivatePlan self,
     SseSerializer serializer,
@@ -5126,6 +5162,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_isize(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_key_switch_progress(
+    KeySwitchProgress self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_keystone_account_info(
@@ -5866,6 +5908,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_old_keys_balance(
+    OldKeysBalance self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
@@ -6012,6 +6060,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_nu_9_preparation_quote(
     Nu9PreparationQuote? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_old_keys_balance(
+    OldKeysBalance? self,
     SseSerializer serializer,
   );
 

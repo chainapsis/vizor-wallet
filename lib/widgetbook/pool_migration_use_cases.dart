@@ -33,6 +33,7 @@ PoolMigrationPlan _plan(int batches, [PoolCrossing crossing = _sapling]) =>
             inputZatoshi: BigInt.from(zatoshi),
             feeZatoshi: BigInt.from(6000),
             noteCount: 4,
+            publicZatoshi: BigInt.from(zatoshi - 6000),
           ),
       ],
     );

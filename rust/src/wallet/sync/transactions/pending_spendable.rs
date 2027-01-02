@@ -51,8 +51,13 @@ const PQ_SHIELDING_INPUT_EXISTS_SQL: &str = "EXISTS(
 /// The transaction is mined above `floor`, or unmined, unexpired and new
 /// ([`UNMINED_GRACE_BLOCKS`]). A note at or below the marginal fee is
 /// uneconomic, which the summary counts apart from pending value. The key scope is the note's own: change
-/// has no address row to read one from.
-fn waiting_note_sql(pool: &str) -> String {
+/// has no address row to read one from. With `new_keys`, only a note at a new address counts.
+fn waiting_note_sql(pool: &str, new_keys: bool) -> String {
+    let new_keys = if new_keys {
+        "AND rn.switched_recipient IS NOT NULL"
+    } else {
+        ""
+    };
     format!(
         "SELECT rn.id,
                 t.txid,
@@ -85,6 +90,7 @@ fn waiting_note_sql(pool: &str) -> String {
          WHERE rn.id > :after
            AND a.uuid = :account
            AND rn.value > :uneconomic
+           {new_keys}
            AND (t.mined_height > :floor
                 OR (t.mined_height IS NULL
                     AND (t.expiry_height = 0 OR t.expiry_height >= :target)
@@ -139,7 +145,8 @@ pub(super) fn for_balance(
     if shielded_pending == 0 {
         return Ok(Vec::new());
     }
-    let entries = read(ext, account, target_height, exposure)?;
+    let new_keys = balance.old_keys.is_some();
+    let entries = read(ext, account, target_height, exposure, new_keys)?;
     let total: u64 = entries.iter().map(|entry| entry.value).sum();
     if total > shielded_pending {
         log::warn!(
@@ -153,12 +160,14 @@ pub(super) fn for_balance(
 
 /// One entry per pool, transaction and kind (change or received), ordered by
 /// transaction id bytes. None while the wallet still has older blocks to
-/// scan.
+/// scan. With `new_keys`, which is from NU9 on, funds at old addresses are left
+/// out, because the upgrade cards name those.
 pub(super) fn read(
     ext: &ExtensionTransaction<'_>,
     account: AccountUuid,
     target_height: u32,
     exposure: &PendingUntrustedExposure,
+    new_keys: bool,
 ) -> Result<Vec<PendingSpendable>, SqliteClientError> {
     let policy = crate::wallet::confirmations_policy();
     // A note mined at or below this has every confirmation it can need.
@@ -173,7 +182,10 @@ pub(super) fn read(
     }
     let mut entries = BTreeMap::<(Vec<u8>, bool, &str), PendingSpendable>::new();
     for (table, pool) in POOLS {
-        let sql = waiting_note_sql(table);
+        if new_keys && pool == ShieldedPool::Orchard {
+            continue;
+        }
+        let sql = waiting_note_sql(table, new_keys);
         let mut after = 0i64;
         loop {
             let row = ext.query_row(
@@ -412,7 +424,7 @@ mod tests {
                     })
                     .sum();
                 Ok::<_, SqliteClientError>((
-                    read(ext, account, target, &exposure)?,
+                    read(ext, account, target, &exposure, false)?,
                     spendable,
                     pending,
                 ))
@@ -715,7 +727,7 @@ mod tests {
     fn waiting_note_sql_uses_pq_spender_index() {
         let st = wallet();
         let account = st.test_account().unwrap().id();
-        let sql = format!("EXPLAIN QUERY PLAN {}", waiting_note_sql("ironwood"));
+        let sql = format!("EXPLAIN QUERY PLAN {}", waiting_note_sql("ironwood", false));
         let mut stmt = st.wallet().conn().prepare(&sql).unwrap();
         let plan: Vec<String> = stmt
             .query_map(
@@ -801,6 +813,37 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].tx_kind, "received");
         assert_eq!(hex::encode(&pending.entries[0].txid), rows[0].txid_hex);
+    }
+
+    /// From NU9 on a payment to an old address stays unspendable however long it waits.
+    #[test]
+    fn a_payment_to_an_old_address_is_not_timed_from_nu9_on() {
+        let mut st = wallet_with_a_new_receipt();
+        let account = st.test_account().unwrap().id();
+        let target = u32::from(st.wallet().chain_height().unwrap().unwrap()) + 1;
+        let listed = |st: &mut State| {
+            st.wallet_mut()
+                .db_mut()
+                .transactionally_with_extension(|db, ext| {
+                    let exposure = db.pending_untrusted_exposure(
+                        account,
+                        TargetHeight::from(target),
+                        crate::wallet::confirmations_policy(),
+                    )?;
+                    read(ext, account, target, &exposure, true)
+                })
+                .unwrap()
+                .len()
+        };
+        assert_eq!(listed(&mut st), 0);
+        st.wallet()
+            .conn()
+            .execute(
+                "UPDATE ironwood_received_notes SET switched_recipient = zeroblob(43)",
+                [],
+            )
+            .unwrap();
+        assert_eq!(listed(&mut st), 1);
     }
 
     #[test]

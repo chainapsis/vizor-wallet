@@ -1016,13 +1016,17 @@ pub struct WalletBalance {
     pub value_pending_spendability: u64,
     /// Notes at or below the ZIP-317 marginal fee, excluded from normal spendability.
     pub uneconomic_value: u64,
-    /// Sum of the shielded balances an ordinary send can spend. Use this for
-    /// "available to send".
+    /// The shielded balance an ordinary send can spend, which from NU9 on is what the
+    /// account's new keys hold. Use this for "available to send".
     pub spendable: u64,
+    /// The funds that need a key switch, part of `orchard` and `ironwood`. Null
+    /// before NU9.
+    pub old_keys: Option<OldKeysBalance>,
     /// Sum of owner-locked balances. Like `spendable` and `total`, without
     /// Sapling, which only a pool migration spends and shows.
     pub locked: u64,
-    /// Sum of spendable + locked + pending balances, transparent included.
+    /// Sum of the balances of every pool but Sapling, locked and pending
+    /// amounts included.
     pub total: u64,
     /// The pending value that waits only on confirmations, by pool and
     /// transaction, read in the same snapshot as the amounts above. Empty
@@ -1032,6 +1036,15 @@ pub struct WalletBalance {
     /// The wallet's chain tip when the entries were read: their block counts
     /// and confirmations are measured from it.
     pub pending_spendable_tip_height: u32,
+}
+
+/// The Ironwood funds at an account's old addresses once NU9 has replaced their keys. All of its
+/// Orchard funds are at old addresses too.
+pub struct OldKeysBalance {
+    pub spendable: u64,
+    pub pending: u64,
+    /// Whether the account has received funds at its new addresses.
+    pub switched: bool,
 }
 
 /// Funds one transaction gave the account that are short of
@@ -1339,7 +1352,6 @@ pub fn get_balance(
                 TransparentStopReason::OptOutUnfinished
             }
         });
-        let spendable = b.orchard + b.ironwood;
         let locked = b.transparent_locked + b.orchard_locked + b.ironwood_locked;
         let pending = b.transparent_pending + b.orchard_pending + b.ironwood_pending;
         Ok(WalletBalance {
@@ -1389,9 +1401,14 @@ pub fn get_balance(
             change_pending_confirmation: b.change_pending_confirmation,
             value_pending_spendability: b.value_pending_spendability,
             uneconomic_value: b.uneconomic_value,
-            spendable,
+            spendable: b.spendable,
+            old_keys: b.old_keys.map(|old| OldKeysBalance {
+                spendable: old.spendable,
+                pending: old.pending,
+                switched: old.switched,
+            }),
             locked,
-            total: b.transparent + spendable + locked + pending,
+            total: b.transparent + b.orchard + b.ironwood + locked + pending,
             pending_spendable_tip_height: pending_spendable.tip_height,
             pending_spendable: pending_spendable
                 .entries
@@ -4980,7 +4997,8 @@ pub fn estimate_swap_funding_fee(
     })
 }
 
-/// Discover indexed Quantum-Safe receipts. A false result asks the unlocked signer for keys.
+/// Discover indexed Quantum-Safe receipts. A false result asks the unlocked signer for keys,
+/// which include a software account's new Ironwood keys from NU9 on.
 /// Seed material is optional and zeroized on every path.
 pub fn refresh_bonsai_account(
     db_path: String,
@@ -5012,13 +5030,17 @@ pub fn refresh_bonsai_account(
             } else {
                 None
             };
+            if let Some(seed) = &seed {
+                wallet_sync::key_switch::store_seed_keys(&db_path, network, &account_uuid, seed)?;
+            }
             let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-            rt.block_on(wallet_sync::bonsai::refresh_at(
+            let complete = rt.block_on(wallet_sync::bonsai::refresh_at(
                 &db_path,
                 &lightwalletd_url,
                 &account_uuid,
                 seed,
-            ))
+            ))?;
+            Ok(complete && !wallet_sync::key_switch::needs_seed(&db_path, network, &account_uuid)?)
         }
         #[cfg(not(feature = "bonsai-regtest"))]
         {

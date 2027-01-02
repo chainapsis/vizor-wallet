@@ -58,6 +58,7 @@ void runOrchardSettingsTests(
                       inputZatoshi: BigInt.from(amount),
                       feeZatoshi: BigInt.from(3000),
                       noteCount: 1,
+                      publicZatoshi: BigInt.from(amount - 3000),
                     ),
                   ],
                 ),

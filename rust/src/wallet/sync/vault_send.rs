@@ -856,6 +856,29 @@ pub(super) mod tests {
         uuid
     }
 
+    /// The upgrades of `network`, for the library's test chains.
+    pub(in crate::wallet::sync) fn local_network(
+        network: WalletNetwork,
+    ) -> zcash_protocol::local_consensus::LocalNetwork {
+        use zcash_protocol::consensus::{NetworkUpgrade::*, Parameters};
+        let height = |upgrade| network.activation_height(upgrade);
+        zcash_protocol::local_consensus::LocalNetwork {
+            overwinter: height(Overwinter),
+            sapling: height(Sapling),
+            blossom: height(Blossom),
+            heartwood: height(Heartwood),
+            canopy: height(Canopy),
+            nu5: height(Nu5),
+            nu6: height(Nu6),
+            nu6_1: height(Nu6_1),
+            nu6_2: height(Nu6_2),
+            nu6_3: height(Nu6_3),
+            nu7: height(Nu7),
+            nu8: height(Nu8),
+            nu9: height(Nu9),
+        }
+    }
+
     fn scan_funding(
         path: &str,
         pool: Funding,
@@ -870,28 +893,9 @@ pub(super) mod tests {
         };
         use zcash_client_sqlite::testing::{db::TestDbFactory, BlockCache};
         use zcash_primitives::block::BlockHash;
-        use zcash_protocol::{
-            consensus::{NetworkUpgrade::*, Parameters},
-            local_consensus::LocalNetwork,
-            value::Zatoshis,
-        };
+        use zcash_protocol::value::Zatoshis;
         let n = WalletNetwork::Test;
-        let height = |u| n.activation_height(u);
-        let network = LocalNetwork {
-            overwinter: height(Overwinter),
-            sapling: height(Sapling),
-            blossom: height(Blossom),
-            heartwood: height(Heartwood),
-            canopy: height(Canopy),
-            nu5: height(Nu5),
-            nu6: height(Nu6),
-            nu6_1: height(Nu6_1),
-            nu6_2: height(Nu6_2),
-            nu6_3: height(Nu6_3),
-            nu7: height(Nu7),
-            nu8: height(Nu8),
-            nu9: height(Nu9),
-        };
+        let network = local_network(n);
 
         let initial = ChainState::empty(below.into(), BlockHash([0; 32]));
         let mut chain = TestBuilder::new()

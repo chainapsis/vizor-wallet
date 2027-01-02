@@ -124,6 +124,7 @@ mod owned_sapling_padding;
 
 use super::broadcast_notice::BroadcastNotice;
 use super::hardware_authority::{CATCH_UP_POLL, CATCH_UP_WAIT};
+use super::key_switch;
 use super::pool_migration::scheduled;
 use super::pool_migration::wallet_ops::{
     migration_locked_input_policy, select_spendable_orchard_v2_notes,
@@ -241,18 +242,28 @@ pub(super) async fn live_send_context(
     hardware: bool,
 ) -> Result<LiveSendContext, WalletFailure> {
     let min_target_height = BlockHeight::from(proposal.min_target_height());
+    let live = live_context(lightwalletd_url, network, min_target_height).await?;
+    if hardware {
+        live.payment
+            .require_device_support()
+            .map_err(|e| e.to_string())?;
+    }
+    refuse_sapling_deposit_after_nu8(&live.network, proposal)?;
+    Ok(live)
+}
+
+/// The branch and expiry height of a transaction that was proposed for
+/// `min_target_height`, from the live chain tip.
+pub(super) async fn live_context(
+    lightwalletd_url: &str,
+    network: WalletNetwork,
+    min_target_height: BlockHeight,
+) -> Result<LiveSendContext, String> {
     let resolved = sync_engine::resolve_send_network(lightwalletd_url, network, |pending| {
         send_precedes_upgrade(network, min_target_height, pending)
     })
     .await
     .map_err(|e| format!("Read live chain tip before transaction construction: {e}"))?;
-    if hardware {
-        resolved
-            .payment
-            .require_device_support()
-            .map_err(|e| e.to_string())?;
-    }
-    refuse_sapling_deposit_after_nu8(&resolved.network, proposal)?;
     let expiry_height =
         send_expiry_height_for_live_tip(&resolved.network, min_target_height, resolved.tip_height)?;
     let expiry_height = resolved.checked_expiry(min_target_height, expiry_height)?;
@@ -1347,8 +1358,7 @@ fn propose_request(
         _ => None,
     };
     let migration_locks = scheduled::locked_migration_note_refs(db_path, account_uuid)?;
-    let orchard_reserved_for_migration =
-        scheduled::migration_reserves_orchard_inputs(db_path, account_uuid, network)?;
+    let orchard_reserved_for_migration = orchard_is_reserved(db, db_path, account_uuid, network)?;
     let limits = super::tx_limits::tx_limits_for_account(db, account_id)?;
     let spend_policy = request.spend_policy(orchard_reserved_for_migration);
     let propose = |transaction_request: TransactionRequest, tx_version: Option<TxVersion>| {
@@ -1463,8 +1473,7 @@ pub(crate) fn estimate_send_max_for_purpose(
     // librustzcash's max-spend proposal path no longer takes a proposed tx
     // version: the version (and its fee shape) is decided when the PCZT is
     // created, so the quote stays aligned with what `propose_send` can build.
-    let orchard_reserved_for_migration =
-        scheduled::migration_reserves_orchard_inputs(db_path, account_uuid, network)?;
+    let orchard_reserved_for_migration = orchard_is_reserved(&db, db_path, account_uuid, network)?;
     let spend_pools = ordinary_send_spend_pools(orchard_reserved_for_migration);
     let proposal = build_send_max_proposal(
         &mut db,
@@ -2145,6 +2154,11 @@ where
             .execute(lightwalletd_url, load_seed)
             .await
             .map_err(Into::into);
+    }
+    if let Some(transfer) = key_switch::claim(proposal_id, send_flow_id)? {
+        return transfer
+            .execute(db_path, lightwalletd_url, proposal_id, load_seed)
+            .await;
     }
     let stored = consume_stored_proposal(
         proposal_id,
@@ -4704,6 +4718,18 @@ fn select_send_proposal(
     Ok(result)
 }
 
+/// Whether ordinary transactions must leave the account's Orchard notes alone: a migration
+/// has them, or only a key switch can spend them since NU9.
+pub(super) fn orchard_is_reserved(
+    db: &WalletDatabase,
+    db_path: &str,
+    account_uuid: &str,
+    network: WalletNetwork,
+) -> Result<bool, String> {
+    Ok(super::key_switch::target_height(db, network)?.is_some()
+        || scheduled::migration_reserves_orchard_inputs(db_path, account_uuid, network)?)
+}
+
 /// Never Sapling: the pool is closing, so its notes leave only through
 /// [`super::pool_migration`], and no shown balance counts them.
 pub(super) fn ordinary_send_spend_pools(orchard_reserved_for_migration: bool) -> Vec<ShieldedPool> {
@@ -7101,7 +7127,7 @@ pub(super) async fn broadcast_created_transactions(
 fn validate_raw_tx_bytes_for_broadcast(raw_tx: &[u8]) -> Result<(), String> {
     super::tx_limits::validate_serialized_tx_bytes(
         raw_tx.len(),
-        super::tx_limits::TX_SIZE_BYTES_MAX,
+        super::key_switch::relay_limit(raw_tx).unwrap_or(super::tx_limits::TX_SIZE_BYTES_MAX),
     )
     .map_err(|size_error| format!("Broadcast rejected: {size_error}"))
 }
