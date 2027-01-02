@@ -12,6 +12,7 @@ import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_modal_shape.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/enhance_pir_provider.dart';
+import '../../../providers/post_quantum_activation_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/signer_capabilities.dart';
 import '../../../providers/swap_past_swaps_check_provider.dart';
@@ -30,7 +31,10 @@ enum NearSwapPrivacyDescription {
   unknown,
 
   /// The current signer cannot spend one-time swap notes.
-  hardware;
+  hardware,
+
+  /// NU9 is active, which turns the setting off for good.
+  ended;
 
   /// The subtitle in the display language.
   String text(AppLocalizations l10n) => switch (this) {
@@ -38,12 +42,13 @@ enum NearSwapPrivacyDescription {
     NearSwapPrivacyDescription.off => l10n.settingsNearSwapPrivacyOff,
     NearSwapPrivacyDescription.unknown => l10n.settingsNearSwapPrivacyUnknown,
     NearSwapPrivacyDescription.hardware => l10n.settingsNearSwapPrivacyHardware,
+    NearSwapPrivacyDescription.ended => l10n.settingsNearSwapPrivacyEnded,
   };
 }
 
 /// What Settings shows for NEAR swap privacy on desktop and mobile.
-/// [available] is false for an unsupported signer, which shows "Not
-/// available" instead of a switch. [checkingPastSwaps] shows
+/// [available] is false for an unsupported signer and from NU9 on, which shows
+/// "Not available" instead of a switch. [checkingPastSwaps] shows
 /// [NearSwapPrivacyCheckingPastSwaps].
 typedef NearSwapPrivacySetting = ({
   bool enabled,
@@ -65,12 +70,15 @@ final nearSwapPrivacySettingProvider = Provider<NearSwapPrivacySetting?>((ref) {
           account,
           network: ref.watch(rpcEndpointProvider).networkName,
         );
+  final ended = ref.watch(nu9ActiveProvider);
   final available =
-      signer != null && signer.allows(SignerCapability.privateSwap);
+      !ended && signer != null && signer.allows(SignerCapability.privateSwap);
   return (
     enabled: enabled ?? false,
     available: available,
-    description: !available
+    description: ended
+        ? NearSwapPrivacyDescription.ended
+        : !available
         ? NearSwapPrivacyDescription.hardware
         : enabled == null
         ? NearSwapPrivacyDescription.unknown
@@ -403,8 +411,9 @@ class _FadingScrollBodyState extends State<_FadingScrollBody> {
   }
 }
 
-/// The explanation's lead and [nearSwapPrivacyInfoSections], then the
-/// swap history check when [_showsHistoryCheck].
+/// The explanation's lead and [nearSwapPrivacyInfoSections], or from NU9 on
+/// only where past payouts went, then the swap history check when
+/// [_showsHistoryCheck].
 class _Body extends ConsumerWidget {
   const _Body({this.historyCheck = true});
 
@@ -416,15 +425,21 @@ class _Body extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
     final showHistoryCheck = historyCheck && _showsHistoryCheck(ref);
+    final ended = ref.watch(nu9ActiveProvider);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          context.l10n.settingsNearSwapPrivacyInfoLead,
+          ended
+              ? context.l10n.settingsNearSwapPrivacyInfoEnded
+              : context.l10n.settingsNearSwapPrivacyInfoLead,
           style: AppTypography.bodyMedium.copyWith(color: colors.text.accent),
         ),
-        for (final section in nearSwapPrivacyInfoSections(context.l10n)) ...[
+        for (final section
+            in ended
+                ? const <({String title, String body})>[]
+                : nearSwapPrivacyInfoSections(context.l10n)) ...[
           const SizedBox(height: AppSpacing.sm),
           Text(
             section.title,

@@ -35,6 +35,7 @@ import '../../support/test_l10n.dart';
 import '../../fakes/fake_sync_notifier.dart';
 import '../../fixtures/orchard_receive_address.dart';
 import 'hardware_receive_cases.dart';
+import 'pq_discovery_receive_cases.dart';
 import 'receive_qr_bitmap_cases.dart';
 
 /// A price the test can move after the request was created.
@@ -51,6 +52,11 @@ final _priceProvider = NotifierProvider<_PriceNotifier, double?>(
 
 void main() {
   registerReceiveQrBitmapTests();
+  registerPqDiscoveryReceiveTests((tester, overrides) async {
+    await tester.binding.setSurfaceSize(const Size(1120, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(_receiveHarness(extraOverrides: overrides));
+  }, screen: find.byType(ReceiveScreen));
   registerHardwareReceiveTests((tester, ledger, address) async {
     await tester.binding.setSurfaceSize(const Size(1120, 760));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -608,6 +614,56 @@ void main() {
     await tester.pump();
 
     expect(service.transparentReceiveLoads, 2);
+  });
+
+  testWidgets('PQ copy leaves the default shielded address unchanged', (
+    tester,
+  ) async {
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await tester.binding.setSurfaceSize(const Size(1512, 982));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final pq = 'utest1${'p' * 2600}';
+    await tester.pumpWidget(
+      _receiveHarness(
+        extraOverrides: [
+          hybridReceiveAddressProvider.overrideWith((ref, account) async => pq),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    Future<void> tap(String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+
+    await tap('receive_copy_address_button');
+    await tap('receive_options');
+    expect(find.text('Copy PQ Address'), findsOneWidget);
+    await tap('receive_copyPq_button');
+    await tap('receive_copy_address_button');
+    expect(copied, [_shieldedAddress, pq, _shieldedAddress]);
+    await tester.tap(find.text('Transparent'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tap('receive_options');
+    expect(find.text('Copy PQ Address'), findsNothing);
   });
 
   testWidgets('keeps transparent copy enabled while cached address refreshes', (
@@ -1701,7 +1757,7 @@ void main() {
     await tester.pump();
 
     expect(_requestQrData(tester), 'zcash:$_shieldedAddress?amount=0.5');
-    expect(find.text('0.5 ZEC'), findsOneWidget);
+    expect(find.text('0.5 $kZcashDefaultCurrencyTicker'), findsOneWidget);
     expect(find.byKey(const ValueKey('request_amount_field')), findsNothing);
 
     // Back returns to the form with the amount still in it.
@@ -1772,7 +1828,7 @@ void main() {
 
     // $35 at $70/ZEC.
     expect(_requestQrData(tester), 'zcash:$_shieldedAddress?amount=0.5');
-    expect(find.text('0.5 ZEC'), findsOneWidget);
+    expect(find.text('0.5 $kZcashDefaultCurrencyTicker'), findsOneWidget);
 
     // The market moves while the QR is on screen: the artefact the user
     // confirmed must not change under them.
@@ -1784,7 +1840,7 @@ void main() {
     await tester.pump();
 
     expect(_requestQrData(tester), 'zcash:$_shieldedAddress?amount=0.5');
-    expect(find.text('0.5 ZEC'), findsOneWidget);
+    expect(find.text('0.5 $kZcashDefaultCurrencyTicker'), findsOneWidget);
     // Copy hands out the same snapshot the QR shows.
     await tester.tap(find.byKey(const ValueKey('request_copy_link_button')));
     await tester.pump();
@@ -1800,7 +1856,7 @@ void main() {
             find.byKey(const ValueKey('request_amount_conversion_text')),
           )
           .data,
-      '1 ZEC',
+      '1 $kZcashDefaultCurrencyTicker',
     );
     await tester.tap(find.byKey(const ValueKey('request_next_button')));
     await tester.pump();

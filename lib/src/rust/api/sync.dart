@@ -4,12 +4,13 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import '../wallet/keystone.dart';
 import 'keystone.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `active_sync_account`, `api_broadcast_notices`, `api_proposal_result`, `api_send_max_result`, `api_transaction_info`, `catch`, `enhance_pir_enabled`, `fetch_block_time`, `migration_status_from_balance`, `near_swap_privacy_enabled`, `parse_network_and_migrate`, `payment_link_batch_pairs`, `require_bonsai_funding`, `run_full_sync_internal`, `to_wallet_action_sigs`, `to_wallet_migration_schedule`, `to_wallet_signed_messages`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `MempoolObserverState`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Set the desired sync mode. 0=none, 1=foreground, 2=background.
 /// The running sync loop checks this each batch and exits if mismatched.
@@ -1314,6 +1315,9 @@ Future<BigInt> getBlockTime({
   height: height,
 );
 
+bool isHybridRecipient({required String address}) =>
+    RustLib.instance.api.crateApiSyncIsHybridRecipient(address: address);
+
 Future<TransactionDetail> getTransactionDetail({
   required String dbPath,
   required String network,
@@ -1583,6 +1587,14 @@ Future<EnhanceRecoveryStatus> getEnhanceRecoveryStatus({
 void setNearSwapPrivacyEnabled({required bool enabled}) => RustLib.instance.api
     .crateApiSyncSetNearSwapPrivacyEnabled(enabled: enabled);
 
+/// Sets how post-quantum payments are found. A sync that is running finishes as it began.
+void setPqDiscoveryMode({required ApiPqDiscoveryMode mode}) =>
+    RustLib.instance.api.crateApiSyncSetPqDiscoveryMode(mode: mode);
+
+/// In memory only. No wallet read or network request on the UI thread.
+ApiPqDiscoveryStatus pqDiscoveryStatus() =>
+    RustLib.instance.api.crateApiSyncPqDiscoveryStatus();
+
 /// Same software send lifecycle, with an authenticated refund record on change.
 Future<ProposalResult> proposeSwapFunding({
   required String dbPath,
@@ -1618,7 +1630,8 @@ Future<BigInt> estimateSwapFundingFee({
   amountZatoshi: amountZatoshi,
 );
 
-/// Discover indexed Quantum-Safe receipts. A false result asks the unlocked signer for keys.
+/// Discover indexed Quantum-Safe receipts. A false result asks the unlocked signer for keys,
+/// which include a software account's new Ironwood keys from NU9 on.
 /// Seed material is optional and zeroized on every path.
 Future<bool> refreshBonsaiAccount({
   required String dbPath,
@@ -1673,6 +1686,10 @@ Future<void> bonsaiKeystoneProvision({
 /// when the proposal is an ordinary one, as every proposal is without `bonsai-hardware`.
 /// With `signed_pczt`, the payload Keystone signed first, returns instead the second
 /// payload of a payment to a TEX address, or `None` for any other payment.
+///
+/// A key switch or a payment from new keys returns its own payload, built on the newest block
+/// of `lightwalletd_url`.
+///
 /// Checks the selected server's branch and expiry window before releasing the QR payload.
 Future<Uint8List?> bonsaiKeystoneSignRequest({
   required String dbPath,
@@ -1688,9 +1705,72 @@ Future<Uint8List?> bonsaiKeystoneSignRequest({
   signedPczt: signedPczt,
 );
 
-/// How long the Keystone takes to sign a reviewed Quantum-Safe proposal and Vizor to scan
-/// its reply, or `None` when the proposal is an ordinary one or not a Keystone account's,
-/// as every proposal is without `bonsai-hardware`.
+/// Whether the wallet lacks the new keys of a Keystone account, and so can't see what the
+/// account holds at its new addresses.
+Future<bool> keystoneNewKeysMissing({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+}) => RustLib.instance.api.crateApiSyncKeystoneNewKeysMissing(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+);
+
+/// Stores the account's new keys from the `accounts` in its Keystone's connect code. Returns
+/// false if the code has none for this account.
+Future<bool> storeKeystoneNewKeys({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required List<KeystoneAccountInfo> accounts,
+}) => RustLib.instance.api.crateApiSyncStoreKeystoneNewKeys(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  accounts: accounts,
+);
+
+/// Checks a Keystone's scanned `reply` to the payload of a key switch or a payment from new
+/// keys, and keeps it for [`bonsai_keystone_finish`]. After an error the same payload can be
+/// answered again. Other replies are only checked at the end.
+Future<void> bonsaiKeystoneCheckReply({
+  required BigInt proposalId,
+  required String sendFlowId,
+  required List<int> reply,
+}) => RustLib.instance.api.crateApiSyncBonsaiKeystoneCheckReply(
+  proposalId: proposalId,
+  sendFlowId: sendFlowId,
+  reply: reply,
+);
+
+/// The key switch that a payment which isn't reserved yet makes along the way, if any.
+Future<ApiPaymentKeySwitch?> estimatePaymentKeySwitch({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required String toAddress,
+  required BigInt amountZatoshi,
+}) => RustLib.instance.api.crateApiSyncEstimatePaymentKeySwitch(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  toAddress: toAddress,
+  amountZatoshi: amountZatoshi,
+);
+
+/// What a reviewed payment moves to the account's new keys, or `None` if it doesn't switch them.
+Future<BigInt?> paymentMovedToNewKeys({
+  required BigInt proposalId,
+  required String sendFlowId,
+}) => RustLib.instance.api.crateApiSyncPaymentMovedToNewKeys(
+  proposalId: proposalId,
+  sendFlowId: sendFlowId,
+);
+
+/// How long the Keystone takes to approve a reviewed key switch or Quantum-Safe proposal and
+/// Vizor to scan its reply, or `None` for any other proposal, or one that is not a Keystone
+/// account's.
 Future<ApiKeystoneSigningTime?> bonsaiKeystoneSigningTime({
   required String dbPath,
   required BigInt proposalId,
@@ -1704,6 +1784,9 @@ Future<ApiKeystoneSigningTime?> bonsaiKeystoneSigningTime({
 /// Stores and broadcasts a Quantum-Safe payment from the PCZT Keystone signed for
 /// [`bonsai_keystone_sign_request`]. A payment to a TEX address also needs
 /// `payment_pczt`, the PCZT Keystone signed second.
+///
+/// The reply to the payload of a key switch or a payment from new keys goes in
+/// `signed_pczt`.
 Future<ExecuteProposalResult> bonsaiKeystoneFinish({
   required String dbPath,
   required String lightwalletdUrl,
@@ -1919,9 +2002,9 @@ class ApiGiftCardCheckProgress {
           complete == other.complete;
 }
 
-/// How long a Keystone takes over a reviewed Quantum-Safe payment.
+/// How long a Keystone takes over a reviewed Quantum-Safe payment or key switch.
 class ApiKeystoneSigningTime {
-  /// The coins the payment spends.
+  /// The coins a Quantum-Safe payment spends.
   final int coins;
 
   /// About how many seconds the Keystone takes to sign them.
@@ -2004,6 +2087,74 @@ class ApiMempoolTxEvent {
           matched == other.matched &&
           newBlock == other.newBlock &&
           observedTipHeight == other.observedTipHeight;
+}
+
+/// A payment from an account's old keys, which switches them too.
+class ApiPaymentKeySwitch {
+  /// What the payment leaves, which moves to the account's new keys.
+  final BigInt movedZatoshi;
+
+  /// How long it takes if a Keystone approves it.
+  final ApiKeystoneSigningTime keystoneTime;
+
+  const ApiPaymentKeySwitch({
+    required this.movedZatoshi,
+    required this.keystoneTime,
+  });
+
+  @override
+  int get hashCode => movedZatoshi.hashCode ^ keystoneTime.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ApiPaymentKeySwitch &&
+          runtimeType == other.runtimeType &&
+          movedZatoshi == other.movedZatoshi &&
+          keystoneTime == other.keystoneTime;
+}
+
+/// How the wallet finds the post-quantum payments that it receives. Only devnet has them.
+enum ApiPqDiscoveryMode {
+  /// Downloads everyone's payment payloads and tries each.
+  scanning,
+
+  /// Looks the wallet's own payments up on a private server, and never downloads the others.
+  pir,
+
+  /// Scans, and compares the result with the private server.
+  both,
+}
+
+/// What the last private search for post-quantum payments came to.
+class ApiPqDiscoveryStatus {
+  /// The last block that the server answered for, if the last search worked.
+  final int? searchedTo;
+
+  /// Whether the last search failed, so newer payments can be missing in PIR mode.
+  final bool failed;
+
+  /// How many payments the server and the full scan disagree about, if both are used.
+  final int differences;
+
+  const ApiPqDiscoveryStatus({
+    this.searchedTo,
+    required this.failed,
+    required this.differences,
+  });
+
+  @override
+  int get hashCode =>
+      searchedTo.hashCode ^ failed.hashCode ^ differences.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ApiPqDiscoveryStatus &&
+          runtimeType == other.runtimeType &&
+          searchedTo == other.searchedTo &&
+          failed == other.failed &&
+          differences == other.differences;
 }
 
 /// How far a hardware wallet's limit on coins per Quantum-Safe payment falls
@@ -2294,6 +2445,22 @@ enum ApiWalletErrorCode {
   /// A payment into Sapling after NU8, which consensus refuses. Retrying
   /// cannot help; the recipient needs another address.
   saplingDepositAfterNu8,
+
+  /// A payment from an account's new keys to a Sapling or TEX address. The
+  /// recipient needs another address.
+  newKeysCantPayAddress,
+
+  /// A payment from vault or transparent funds to a PQ shielded address. The
+  /// funds have to move to the account's own shielded address first.
+  pqShieldedNeedsShieldedFunds,
+
+  /// A move of vault or transparent funds to a shielded address after NU9
+  /// with a hardware wallet that can't approve it. Retrying cannot help.
+  hardwareShieldingAfterNu9,
+
+  /// The same with a Keystone whose new keys the wallet lacks. The user
+  /// scans them from the device first.
+  keystoneNewKeysMissing,
 
   /// A Quantum-Safe payment needing more coins than the account's hardware
   /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
@@ -3613,6 +3780,34 @@ class Nu9PreparationQuote {
           approvals == other.approvals;
 }
 
+/// The Ironwood funds at an account's old addresses once NU9 has replaced their keys. All of its
+/// Orchard funds are at old addresses too.
+class OldKeysBalance {
+  final BigInt spendable;
+  final BigInt pending;
+
+  /// Whether the account has received funds at its new addresses.
+  final bool switched;
+
+  const OldKeysBalance({
+    required this.spendable,
+    required this.pending,
+    required this.switched,
+  });
+
+  @override
+  int get hashCode => spendable.hashCode ^ pending.hashCode ^ switched.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OldKeysBalance &&
+          runtimeType == other.runtimeType &&
+          spendable == other.spendable &&
+          pending == other.pending &&
+          switched == other.switched;
+}
+
 class OrchardMigrationPrivatePlan {
   final Uint64List targetValuesZatoshi;
   final BigInt totalInputZatoshi;
@@ -3925,14 +4120,17 @@ class SendMaxEstimateResult {
 
 class ShieldTransparentPcztResult {
   final BigInt proposalId;
-  final Uint8List pcztBytes;
+
+  /// The PCZT to sign, or `None` if a Keystone approves the proposal's
+  /// [`bonsai_keystone_sign_request`] instead, as after NU9.
+  final Uint8List? pcztBytes;
   final BigInt feeZatoshi;
   final BigInt shieldedZatoshi;
   final bool needsSaplingParams;
 
   const ShieldTransparentPcztResult({
     required this.proposalId,
-    required this.pcztBytes,
+    this.pcztBytes,
     required this.feeZatoshi,
     required this.shieldedZatoshi,
     required this.needsSaplingParams,
@@ -4002,6 +4200,8 @@ class ShieldTransparentResult {
 }
 
 class ShieldTransparentStatus {
+  /// Whether to offer Shield. A hardware account keeps the offer after NU9,
+  /// so that trying says why it can't.
   final bool canShield;
   final BigInt feeZatoshi;
   final BigInt shieldedZatoshi;
@@ -4207,6 +4407,8 @@ class TexPcztPairResult {
 }
 
 class TransactionDetail {
+  final bool? hybridEncryption;
+  final bool? discoveredByPir;
   final String txidHex;
   final String txKind;
 
@@ -4251,6 +4453,8 @@ class TransactionDetail {
   final List<String> transparentOmissions;
 
   const TransactionDetail({
+    this.hybridEncryption,
+    this.discoveredByPir,
     required this.txidHex,
     required this.txKind,
     this.networkFee,
@@ -4270,6 +4474,8 @@ class TransactionDetail {
 
   @override
   int get hashCode =>
+      hybridEncryption.hashCode ^
+      discoveredByPir.hashCode ^
       txidHex.hashCode ^
       txKind.hashCode ^
       networkFee.hashCode ^
@@ -4291,6 +4497,8 @@ class TransactionDetail {
       identical(this, other) ||
       other is TransactionDetail &&
           runtimeType == other.runtimeType &&
+          hybridEncryption == other.hybridEncryption &&
+          discoveredByPir == other.discoveredByPir &&
           txidHex == other.txidHex &&
           txKind == other.txKind &&
           networkFee == other.networkFee &&
@@ -4359,6 +4567,8 @@ enum TransactionFeeState {
 }
 
 class TransactionInfo {
+  final bool? hybridEncryption;
+  final bool? discoveredByPir;
   final String txidHex;
   final BigInt minedHeight;
   final bool expiredUnmined;
@@ -4418,6 +4628,8 @@ class TransactionInfo {
   final bool amountIncludesFee;
 
   const TransactionInfo({
+    this.hybridEncryption,
+    this.discoveredByPir,
     required this.txidHex,
     required this.minedHeight,
     required this.expiredUnmined,
@@ -4445,6 +4657,8 @@ class TransactionInfo {
 
   @override
   int get hashCode =>
+      hybridEncryption.hashCode ^
+      discoveredByPir.hashCode ^
       txidHex.hashCode ^
       minedHeight.hashCode ^
       expiredUnmined.hashCode ^
@@ -4474,6 +4688,8 @@ class TransactionInfo {
       identical(this, other) ||
       other is TransactionInfo &&
           runtimeType == other.runtimeType &&
+          hybridEncryption == other.hybridEncryption &&
+          discoveredByPir == other.discoveredByPir &&
           txidHex == other.txidHex &&
           minedHeight == other.minedHeight &&
           expiredUnmined == other.expiredUnmined &&
@@ -4753,15 +4969,21 @@ class WalletBalance {
   /// Notes at or below the ZIP-317 marginal fee, excluded from normal spendability.
   final BigInt uneconomicValue;
 
-  /// Sum of the shielded balances an ordinary send can spend. Use this for
+  /// The shielded balance an ordinary send can spend, which from NU9 on is the larger of
+  /// what the account's new keys and its old Ironwood notes can pay. Use this for
   /// "available to send".
   final BigInt spendable;
+
+  /// The funds that need a key switch, part of `orchard` and `ironwood`. Null
+  /// before NU9.
+  final OldKeysBalance? oldKeys;
 
   /// Sum of owner-locked balances. Like `spendable` and `total`, without
   /// Sapling, which only a pool migration spends and shows.
   final BigInt locked;
 
-  /// Sum of spendable + locked + pending balances, transparent included.
+  /// Sum of the balances of every pool but Sapling, locked and pending
+  /// amounts included.
   final BigInt total;
 
   /// The pending value that waits only on confirmations, by pool and
@@ -4801,6 +5023,7 @@ class WalletBalance {
     required this.valuePendingSpendability,
     required this.uneconomicValue,
     required this.spendable,
+    this.oldKeys,
     required this.locked,
     required this.total,
     required this.pendingSpendable,
@@ -4835,6 +5058,7 @@ class WalletBalance {
       valuePendingSpendability.hashCode ^
       uneconomicValue.hashCode ^
       spendable.hashCode ^
+      oldKeys.hashCode ^
       locked.hashCode ^
       total.hashCode ^
       pendingSpendable.hashCode ^
@@ -4871,6 +5095,7 @@ class WalletBalance {
           valuePendingSpendability == other.valuePendingSpendability &&
           uneconomicValue == other.uneconomicValue &&
           spendable == other.spendable &&
+          oldKeys == other.oldKeys &&
           locked == other.locked &&
           total == other.total &&
           pendingSpendable == other.pendingSpendable &&
@@ -4891,17 +5116,22 @@ class WalletFeePolicy {
   final BigInt marginalFeeZatoshi;
   final BigInt minimumFeeZatoshi;
 
+  /// Whether NU9 is active at `target_height`, so new Gift Cards get addresses of new keys.
+  final bool newKeys;
+
   const WalletFeePolicy({
     required this.targetHeight,
     required this.marginalFeeZatoshi,
     required this.minimumFeeZatoshi,
+    required this.newKeys,
   });
 
   @override
   int get hashCode =>
       targetHeight.hashCode ^
       marginalFeeZatoshi.hashCode ^
-      minimumFeeZatoshi.hashCode;
+      minimumFeeZatoshi.hashCode ^
+      newKeys.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -4910,5 +5140,6 @@ class WalletFeePolicy {
           runtimeType == other.runtimeType &&
           targetHeight == other.targetHeight &&
           marginalFeeZatoshi == other.marginalFeeZatoshi &&
-          minimumFeeZatoshi == other.minimumFeeZatoshi;
+          minimumFeeZatoshi == other.minimumFeeZatoshi &&
+          newKeys == other.newKeys;
 }

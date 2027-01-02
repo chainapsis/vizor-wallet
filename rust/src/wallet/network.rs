@@ -71,6 +71,61 @@ fn regtest_nu7_activation_height() -> Option<BlockHeight> {
     (height != DEFAULT_REGTEST_NU7_ACTIVATION_HEIGHT).then(|| BlockHeight::from_u32(height))
 }
 
+/// The NU9 height of a private fork of public Testnet, or 0 on every other chain.
+#[cfg(not(test))]
+static TESTNET_NU9_ACTIVATION_HEIGHT: AtomicU32 = AtomicU32::new(0);
+#[cfg(test)]
+thread_local! { static TESTNET_NU9_ACTIVATION_HEIGHT: Cell<u32> = const { Cell::new(0) }; }
+
+/// Activates NU9 at `height` on a private fork of public Testnet. Call once at startup.
+/// Public Testnet has no NU9 height, so a process that never calls this keeps its schedule.
+pub(crate) fn configure_testnet_nu9_activation_height(height: u32) -> Result<(), String> {
+    if height <= TESTNET_NU8_ACTIVATION_HEIGHT {
+        return Err("Testnet NU9 must activate after NU8".to_string());
+    }
+    #[cfg(not(test))]
+    TESTNET_NU9_ACTIVATION_HEIGHT.store(height, Ordering::SeqCst);
+    #[cfg(test)]
+    TESTNET_NU9_ACTIVATION_HEIGHT.set(height);
+    Ok(())
+}
+
+/// The height given to [`configure_testnet_nu9_activation_height`].
+pub(crate) fn testnet_nu9_activation_height() -> Option<BlockHeight> {
+    #[cfg(not(test))]
+    let height = TESTNET_NU9_ACTIVATION_HEIGHT.load(Ordering::SeqCst);
+    #[cfg(test)]
+    let height = TESTNET_NU9_ACTIVATION_HEIGHT.get();
+    (height != 0).then(|| BlockHeight::from_u32(height))
+}
+
+#[cfg(not(test))]
+static REGTEST_NU9_ACTIVATION_HEIGHT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+pub(crate) fn configure_regtest_nu9_activation_height(height: u32) -> Result<(), String> {
+    let nu8 = WalletNetwork::Regtest
+        .activation_height(NetworkUpgrade::Nu8)
+        .ok_or("Configure Regtest NU8 before NU9")?;
+    if height <= u32::from(nu8) {
+        return Err("Regtest NU9 must activate after NU8".into());
+    }
+    #[cfg(not(test))]
+    let configured = *REGTEST_NU9_ACTIVATION_HEIGHT.get_or_init(|| height);
+    #[cfg(test)]
+    let configured = REGTEST_NU9_ACTIVATION_HEIGHT.get().unwrap_or(height);
+    if configured != height {
+        return Err("Regtest NU9 height already configured".into());
+    }
+    #[cfg(test)]
+    REGTEST_NU9_ACTIVATION_HEIGHT.set(Some(height));
+    Ok(())
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static REGTEST_NU9_ACTIVATION_HEIGHT: Cell<Option<u32>> = const { Cell::new(None) };
+}
+
 /// The one Bonsai chain this process serves. Bonsai code reads its network from here; see
 /// [`bonsai_network`].
 #[cfg(feature = "bonsai-regtest")]
@@ -201,6 +256,23 @@ pub enum WalletNetwork {
 }
 
 impl WalletNetwork {
+    pub(crate) fn hybrid_domain(
+        self,
+    ) -> Option<zcash_client_backend::pq_shielded::hybrid_ironwood::Network> {
+        use zcash_client_backend::pq_shielded::hybrid_ironwood::Network;
+        self.activation_height(NetworkUpgrade::Nu9)?;
+        match self {
+            Self::Main => None,
+            Self::Test => Some(Network::TESTNET),
+            // Zakura Regtest genesis in block header byte order.
+            Self::Regtest => Some(Network::regtest([
+                0x27, 0xe3, 0x01, 0x34, 0xd6, 0x20, 0xe9, 0xfe, 0x61, 0xf7, 0x19, 0x93, 0x83, 0x20,
+                0xba, 0xb6, 0x3e, 0x7e, 0x72, 0xc9, 0x1b, 0x5e, 0x23, 0x02, 0x56, 0x76, 0xf9, 0x0e,
+                0xd8, 0x11, 0x9f, 0x02,
+            ])),
+        }
+    }
+
     pub fn from_str(network: &str) -> Option<Self> {
         match network {
             "main" => Some(Self::Main),
@@ -209,6 +281,35 @@ impl WalletNetwork {
             _ => None,
         }
     }
+
+    /// Whether this network has private lookup servers. Public Testnet and Regtest have none.
+    pub(crate) fn has_private_lookups(self) -> bool {
+        match self {
+            Self::Main => true,
+            Self::Test => testnet_nu9_activation_height().is_some(),
+            Self::Regtest => false,
+        }
+    }
+}
+
+/// The network and genesis hash, in internal byte order, that private lookup servers must commit
+/// to: Testnet's for a build that follows the NU9 devnet, a fork of it, and mainnet's for every
+/// other build.
+pub(crate) fn private_lookup_chain() -> (NetworkType, [u8; 32]) {
+    let (network, display) = match testnet_nu9_activation_height() {
+        Some(_) => (
+            NetworkType::Test,
+            "05a60a92d99d85997cce3b87616c089f6124d7342af37106edc76126334a2c38",
+        ),
+        None => (
+            NetworkType::Main,
+            "00040fe8ec8471911baa1db1266ea15dd06b4a8a5c453883c000b031973dce08",
+        ),
+    };
+    let mut hash = [0; 32];
+    hex::decode_to_slice(display, &mut hash).expect("fixed genesis hash");
+    hash.reverse();
+    (network, hash)
 }
 
 /// Converts a duration measured in 75-second reference blocks to whole blocks
@@ -251,6 +352,7 @@ impl Parameters for WalletNetwork {
                     NetworkUpgrade::Nu8 => {
                         Some(BlockHeight::from_u32(TESTNET_NU8_ACTIVATION_HEIGHT))
                     }
+                    NetworkUpgrade::Nu9 => testnet_nu9_activation_height(),
                     _ => Network::TestNetwork.activation_height(nu),
                 }
             }
@@ -275,6 +377,10 @@ impl Parameters for WalletNetwork {
                 NetworkUpgrade::Nu8 => configured_bonsai(*self).map(|a| a.nu8),
                 #[cfg(not(feature = "bonsai-regtest"))]
                 NetworkUpgrade::Nu8 => None,
+                #[cfg(test)]
+                NetworkUpgrade::Nu9 => REGTEST_NU9_ACTIVATION_HEIGHT.get().map(Into::into),
+                #[cfg(not(test))]
+                NetworkUpgrade::Nu9 => REGTEST_NU9_ACTIVATION_HEIGHT.get().copied().map(Into::into),
             },
         }
     }
@@ -339,6 +445,7 @@ fn preceding_upgrade(nu: NetworkUpgrade) -> Option<NetworkUpgrade> {
         NetworkUpgrade::Nu6_3 => Some(NetworkUpgrade::Nu6_2),
         NetworkUpgrade::Nu7 => Some(NetworkUpgrade::Nu6_3),
         NetworkUpgrade::Nu8 => Some(NetworkUpgrade::Nu7),
+        NetworkUpgrade::Nu9 => Some(NetworkUpgrade::Nu8),
     }
 }
 
@@ -417,6 +524,28 @@ mod regtest_tests {
                 .activation_height(NetworkUpgrade::Nu7)
                 .map(u32::from)
         );
+    }
+
+    #[test]
+    fn testnet_has_nu9_only_when_configured() {
+        let network = WalletNetwork::Test;
+        assert!(!network.has_private_lookups());
+        assert_eq!(private_lookup_chain().0, NetworkType::Main);
+        assert_eq!(network.activation_height(NetworkUpgrade::Nu9), None);
+        assert!(configure_testnet_nu9_activation_height(TESTNET_NU8_ACTIVATION_HEIGHT).is_err());
+
+        configure_testnet_nu9_activation_height(4_795_153).unwrap();
+        assert!(network.has_private_lookups());
+        assert_eq!(private_lookup_chain().0, NetworkType::Test);
+        let before = BranchId::for_height(&network, 4_795_152.into());
+        assert_eq!(before, BranchId::Nu8);
+        assert_eq!(
+            BranchId::for_height(&network, 4_795_153.into()),
+            BranchId::Nu9
+        );
+        for other in [WalletNetwork::Main, WalletNetwork::Regtest] {
+            assert_eq!(other.activation_height(NetworkUpgrade::Nu9), None);
+        }
     }
 
     #[cfg(feature = "bonsai-regtest")]

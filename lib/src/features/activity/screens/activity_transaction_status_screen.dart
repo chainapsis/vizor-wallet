@@ -17,6 +17,7 @@ import '../../../core/privacy/privacy_mask.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_copy_feedback.dart';
 import '../../../core/widgets/app_icon.dart';
+import '../../../core/widgets/hybrid_encryption_indicator.dart';
 import '../../../core/widgets/review_info_row.dart';
 import '../../../core/widgets/receipt_loading_skeleton.dart';
 import '../../../core/widgets/review_list_row.dart';
@@ -38,7 +39,7 @@ import '../../send/widgets/send_verify_address_overlay.dart';
 import '../../swap/models/swap_fiat_value_formatting.dart';
 import '../consolidation_activity.dart';
 import '../activity_row_mapper.dart'
-    show migrationSourceBalance, transactionShowsZeroAmount;
+    show migrationText, transactionShowsZeroAmount;
 import '../gift_card_activity_index.dart';
 import '../transaction_completeness.dart';
 import '../vault_activity.dart';
@@ -323,6 +324,8 @@ class _ActivityTransactionStatusScreenState
 
     return _ReceiptContentColumn(
       child: ReceivedReceiptView(
+        hybridEncryption: detail?.hybridEncryption == true,
+        discoveredByPir: detail?.discoveredByPir == true,
         status: _receivedStatusFor(tx),
         amountText: _amountText(tx, privacyModeEnabled: privacyModeEnabled),
         timestampText: _timestampText(tx),
@@ -386,6 +389,7 @@ class _ActivityTransactionStatusScreenState
     final hasMemo = memo != null && memo.isNotEmpty;
 
     return SendStatusContentView(
+      hybridEncryption: detail?.hybridEncryption == true,
       phase: _sentPhaseFor(tx),
       amountText: _amountText(tx, privacyModeEnabled: privacyModeEnabled),
       recipient: recipient,
@@ -605,6 +609,8 @@ class _ActivityTransactionStatusScreenState
   /// mobile status screen, which renders these states the same unified way.
   Widget _fallbackContent(
     rust_sync.TransactionInfo? tx, {
+    required bool hybridEncryption,
+    required bool discoveredByPir,
     required bool privacyModeEnabled,
   }) {
     final colors = context.colors;
@@ -661,8 +667,8 @@ class _ActivityTransactionStatusScreenState
                 ? tx.expiredUnmined
                       ? context.l10n.activityTitleMigrationFailed
                       : tx.minedHeight == BigInt.zero
-                      ? context.l10n.activityTitleMigratingVerb
-                      : context.l10n.activityTitleMigrated
+                      ? migrationText(context.l10n, tx).pending
+                      : migrationText(context.l10n, tx).done
                 : context.l10n.activityTitleTransaction,
             textAlign: TextAlign.center,
             style: AppTypography.bodyLarge.copyWith(
@@ -698,17 +704,21 @@ class _ActivityTransactionStatusScreenState
             ),
           ),
           const SizedBox(height: AppSpacing.base),
+          if (hybridEncryption) ...[
+            HybridEncryptionIndicator(discoveredByPir: discoveredByPir),
+            const SizedBox(height: AppSpacing.base),
+          ],
           ReviewWrapCard(
             children: [
               if (isMigration) ...[
                 ReviewListRow(
                   label: context.l10n.activityReceiptFrom,
-                  value: migrationSourceBalance(context.l10n, tx),
+                  value: migrationText(context.l10n, tx).from,
                   leadingIconName: AppIcons.migrationSplit,
                 ),
                 ReviewListRow(
                   label: context.l10n.commonTo,
-                  value: context.l10n.activityBalanceIronwood,
+                  value: migrationText(context.l10n, tx).to,
                   leadingIconName: AppIcons.shieldKeyhole,
                 ),
                 const ReviewWrapDivider(),
@@ -845,7 +855,12 @@ class _ActivityTransactionStatusScreenState
 
     Widget receiptContent =
         redesignedContent ??
-        _fallbackContent(tx, privacyModeEnabled: privacyModeEnabled);
+        _fallbackContent(
+          tx,
+          hybridEncryption: detail?.hybridEncryption == true,
+          discoveredByPir: detail?.discoveredByPir == true,
+          privacyModeEnabled: privacyModeEnabled,
+        );
     if (tx != null &&
         giftCard == null &&
         (offersPublicDetailsLookup(detail) ||

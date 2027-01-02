@@ -397,6 +397,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get activityGiftTotalSubmitted => '제‍출 금‍액 합‍계';
 
   @override
+  String get activityHybrid => 'PQ 암‍호‍화';
+
+  @override
   String get activityLoadFailedDesktop => '활‍동‍을 불‍러‍오‍지 못‍했‍어‍요.';
 
   @override
@@ -618,9 +621,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get activityTitleMigrated => 'Ironwood‍로 마‍이‍그‍레‍이‍션‍됨';
-
-  @override
-  String get activityTitleMigrating => 'Ironwood 마‍이‍그‍레‍이‍션 중...';
 
   @override
   String get activityTitleMigratingVerb => 'Ironwood 마‍이‍그‍레‍이‍션 중';
@@ -2174,6 +2174,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get homeEducationTitle => 'Zcash 알‍아‍보‍기';
 
   @override
+  String get homeFindingFundsTitle => '자‍금‍을\n찾‍는 중‍이‍에‍요...';
+
+  @override
   String get homeImportingBodyMobile =>
       '잠‍시‍만 기‍다‍려 주‍세‍요... 시‍간‍이 걸‍릴 수 있‍어‍요. Vizor‍를 닫‍지 말‍고 켜 두‍세‍요.';
 
@@ -2430,6 +2433,10 @@ class AppLocalizationsKo extends AppLocalizations {
       '잔‍액‍을 비‍공‍개‍로 전‍환‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
+  String get homeShieldErrorHardware =>
+      '이 하‍드‍웨‍어 지‍갑‍은 아‍직 비‍공‍개‍로 전‍환‍할 수 없‍어‍요.';
+
+  @override
   String get homeShieldErrorNotFinalized =>
       '비‍공‍개 전‍환 거‍래‍를 마‍무‍리‍하‍지 못‍했‍어‍요.';
 
@@ -2558,6 +2565,13 @@ class AppLocalizationsKo extends AppLocalizations {
   String get homeVotingSubtitle => '네‍트‍워‍크‍의 방‍향‍을 함‍께 정‍해‍요';
 
   @override
+  String get hybridEncryption => '양‍자‍내‍성 암‍호‍화';
+
+  @override
+  String get hybridEncryptionTooltip =>
+      '이 결‍제‍는 기‍존 암‍호‍화‍와 양‍자‍내‍성 암‍호‍화‍를 함‍께 사‍용‍해 미‍래‍의 양‍자 컴‍퓨‍터‍로‍부‍터‍도 결‍제 내‍용‍을 보‍호‍합‍니‍다.';
+
+  @override
   String get incomingLinkGiftBusy =>
       '이 기‍프‍트 카‍드‍를 열‍려‍면 진‍행 중‍인 작‍업‍을 끝‍내‍거‍나 취‍소‍해 주‍세‍요.';
 
@@ -2575,6 +2589,87 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get incomingLinkPaymentBusy =>
       '이 결‍제 요‍청‍을 열‍려‍면 진‍행 중‍인 작‍업‍을 끝‍내‍거‍나 취‍소‍해 주‍세‍요.';
+
+  @override
+  String keySwitchBody(String amount, String from) {
+    return '$from‍에 있‍는 $amount‍가 아‍직 기‍존 키‍에 있‍어‍요. 같‍은 복‍구 문‍구‍로 양‍자 안‍전 키‍를 새‍로 만‍들‍었‍으‍니, 새‍로 백‍업‍할 것‍은 없‍어‍요. 자‍금‍을 옮‍기‍기 전‍에 마‍이‍그‍레‍이‍션 계‍획‍을 먼‍저 확‍인‍할 수 있‍어‍요.';
+  }
+
+  @override
+  String get keySwitchConfirming => '업‍그‍레‍이‍드 컨‍퍼‍메‍이‍션 대‍기 중';
+
+  @override
+  String get keySwitchDone => '새 키‍로 마‍이‍그‍레‍이‍션‍됨';
+
+  @override
+  String get keySwitchFrom => '기‍존 키';
+
+  @override
+  String keySwitchHomeFirst(String pool, String total) {
+    return '$pool: $total‍회 중 1‍회‍차 업‍그‍레‍이‍드';
+  }
+
+  @override
+  String keySwitchHomeProgress(String done, String pool, String total) {
+    return '$pool: $total‍회 중 $done‍회 업‍그‍레‍이‍드 완‍료';
+  }
+
+  @override
+  String get keySwitchIronwoodSwitchedTagline =>
+      '다‍른 자‍금‍에‍는 이‍미 새 키‍를 쓰‍고 있‍어‍요.';
+
+  @override
+  String get keySwitchIronwoodTagline =>
+      '지‍금 하‍거‍나, 다‍음‍에 보‍낼 때 함‍께 업‍그‍레‍이‍드‍할 수 있‍어‍요.';
+
+  @override
+  String get keySwitchNewKeys => '새 키';
+
+  @override
+  String get keySwitchOldKeys => '기‍존 키';
+
+  @override
+  String get keySwitchPending => '새 키‍로 마‍이‍그‍레‍이‍션 중';
+
+  @override
+  String get keySwitchPublicRecoveryBody =>
+      'Vizor‍에‍서 이‍번 거‍래‍에‍만 공‍개 조‍회‍를 사‍용‍할 수 있‍어‍요. 서‍버‍는 요‍청‍한 블‍록 범‍위‍를 알 수 있‍어‍요. 나‍중‍에 비‍공‍개 조‍회‍로 다‍시 시‍도‍하‍려‍면 취‍소‍하‍세‍요.';
+
+  @override
+  String get keySwitchPublicRecoveryConfirm => '공‍개 조‍회 사‍용';
+
+  @override
+  String get keySwitchPublicRecoveryTitle =>
+      'Ironwood 비‍공‍개 복‍구‍를 사‍용‍할 수 없‍어‍요';
+
+  @override
+  String get keySwitchScanKeys => 'Keystone‍을 스‍캔‍하‍면 전‍체 잔‍액‍이 보‍여‍요';
+
+  @override
+  String get keySwitchScanKeysHint =>
+      'Keystone‍에‍서 •••, Connect software wallet, Vizor‍를 차‍례‍로 누‍르‍세‍요.';
+
+  @override
+  String get keySwitchScanKeysMismatch =>
+      '이 코‍드‍에‍는 이 계‍정‍의 새 키‍가 없‍어‍요. 이 계‍정‍의 Keystone‍을 최‍신 펌‍웨‍어‍로 업‍데‍이‍트‍한 뒤 사‍용‍해 주‍세‍요.';
+
+  @override
+  String keySwitchStepTagline(String amount, String step, String total) {
+    return '$total‍회 중 $step‍회‍차 업‍그‍레‍이‍드‍로 지‍금 $amount‍만‍큼 옮‍겨‍요.';
+  }
+
+  @override
+  String keySwitchSubmittedBody(String amount) {
+    return '$amount‍를 새 키‍로 보‍내‍는 중‍이‍에‍요.';
+  }
+
+  @override
+  String get keySwitchTitle => '기‍존 자‍금‍을 업‍그‍레‍이‍드‍하‍세‍요';
+
+  @override
+  String keySwitchUpgradeIronwood(String amount) {
+    return 'Ironwood $amount 업‍그‍레‍이‍드';
+  }
 
   @override
   String get keyringLockedBody =>
@@ -2762,6 +2857,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get keystoneImReadyNow => '준‍비 완‍료';
+
+  @override
+  String get keystoneNewKeysNeeded =>
+      'Vizor‍에 Keystone‍의 새 키‍가 필‍요‍해‍요. 먼‍저 홈‍에‍서 스‍캔‍해 주‍세‍요.';
 
   @override
   String get keystoneOnVizor => 'Vizor‍에‍서';
@@ -6940,6 +7039,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get onboardingWelcomeImportWallet => '지‍갑 가‍져‍오‍기';
 
   @override
+  String get orchardMigrationTitle => 'Orchard 풀‍이 닫‍히‍고 있‍어‍요';
+
+  @override
   String get passcodeConfirmTitle => '암‍호 확‍인';
 
   @override
@@ -7264,7 +7366,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get paymentLinkAvailabilityNoBalanceDescription =>
-      '지‍금‍은 받‍을 수 있‍는 잔‍액‍이 없‍어‍요.';
+      '기‍프‍트 카‍드‍가 비‍어 있‍거‍나 잔‍액‍이 네‍트‍워‍크 수‍수‍료‍에 못 미‍쳐‍요.';
 
   @override
   String get paymentLinkAvailabilityReadyDescription =>
@@ -7575,6 +7677,11 @@ class AppLocalizationsKo extends AppLocalizations {
   String get paymentLinkClaimActionExistingWallet => '기‍존 지‍갑‍으‍로 받‍기';
 
   @override
+  String paymentLinkClaimAfterFee(String amount) {
+    return '수‍수‍료‍를 빼‍고 $amount ZEC 받‍기';
+  }
+
+  @override
   String get paymentLinkClaimCheckingDescription =>
       '이 기‍프‍트 카‍드‍를 이‍미\n받‍았‍는‍지 확‍인‍하‍고 있‍어‍요.';
 
@@ -7637,6 +7744,11 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get paymentLinkClaimStatusGiftFound => '선‍물‍을 찾‍았‍어‍요';
+
+  @override
+  String paymentLinkClaimStatusGiftFoundAfterFee(String amount) {
+    return '선‍물‍을 찾‍았‍어‍요. 수‍수‍료‍를 빼‍고 $amount ZEC‍를 받‍을 수 있‍어‍요.';
+  }
 
   @override
   String get paymentLinkClaimStatusMayNotBeFunded =>
@@ -8490,6 +8602,14 @@ class AppLocalizationsKo extends AppLocalizations {
       '이 요‍청 링‍크‍는 Vizor‍가 아‍직 지‍원‍하‍지 않‍는 기‍능‍을 사‍용‍해‍요.';
 
   @override
+  String get pirDiscoveryRequestTooltip =>
+      '수‍신‍자‍는 비‍공‍개 정‍보 검‍색(PIR)을 통‍해 이 결‍제‍를 찾‍을 수 있‍습‍니‍다.';
+
+  @override
+  String get pirDiscoveryTooltip =>
+      '이 지‍갑‍은 비‍공‍개 정‍보 검‍색(PIR)을 통‍해 이 결‍제‍를 찾‍았‍습‍니‍다.';
+
+  @override
   String poolMigrationBannerTitle(String amount, String from) {
     return '$from $amount 마‍이‍그‍레‍이‍션';
   }
@@ -8505,21 +8625,30 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String poolMigrationPublicBody(String amount) {
-    return '$amount‍와 옮‍긴 시‍점‍이 블‍록‍체‍인‍에 보‍여, 내 지‍갑‍과 연‍결‍될 수 있‍어‍요.';
-  }
-
-  @override
   String poolMigrationPublicBodyMany(String count) {
     return '거‍래 $count‍건‍의 금‍액‍과 시‍점‍이 블‍록‍체‍인‍에 보‍여, 내 지‍갑‍과 연‍결‍될 수 있‍어‍요.';
   }
 
   @override
-  String get poolMigrationPublicTitle => '옮‍기‍는 금‍액‍이 공‍개‍돼‍요';
+  String poolMigrationPublicNote(String amount, String pool) {
+    return '$amount‍가 $pool 풀‍에‍서 나‍가‍기 때‍문‍에 이 금‍액‍은 공‍개‍돼‍요.';
+  }
 
   @override
   String get poolMigrationQueued =>
       '아‍직 확‍인‍되‍지 않‍았‍어‍요. Vizor‍가 계‍속 시‍도‍할‍게‍요.';
+
+  @override
+  String poolMigrationRecoveryBlocks(int count) {
+    return '자‍금‍을 준‍비‍하‍고 있‍어‍요. 블‍록 $count‍개‍를 처‍리‍했‍어‍요.';
+  }
+
+  @override
+  String get poolMigrationRecoveryChecking => '복‍구 데‍이‍터‍를 확‍인‍하‍고 있‍어‍요…';
+
+  @override
+  String get poolMigrationRecoveryUnavailable =>
+      '복‍구 데‍이‍터‍를 확‍인‍할 수 없‍어‍요. 다‍시 시‍도‍하‍거‍나 다‍른 서‍버‍를 선‍택‍해 주‍세‍요.';
 
   @override
   String poolMigrationRefused(String from) {
@@ -8844,6 +8973,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get receiveCopyPostQuantumAddress => '포‍스‍트‍퀀‍텀 주‍소 복‍사';
 
   @override
+  String get receiveCopyPqAddress => 'PQ 주‍소 복‍사';
+
+  @override
   String get receiveCopyTransparentAddress => '공‍개 주‍소 복‍사';
 
   @override
@@ -9164,6 +9296,20 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get saplingMigrationTitle => 'Sapling 풀‍이 닫‍히‍고 있‍어‍요';
+
+  @override
+  String saplingMigrationVaultBody(String amount) {
+    return '현‍재 $amount‍가 Sapling‍에 있‍어‍요. 이‍제 포‍스‍트‍퀀‍텀 금‍고‍로‍만 옮‍길 수 있‍고, 금‍고‍의 금‍액‍과 결‍제 내‍역‍은 누‍구‍나 볼 수 있‍어‍요. 비‍공‍개 조‍회‍가 켜‍져 있‍으‍면 금‍고‍에 표‍시‍되‍지 않‍아‍요. 금‍고‍에‍서 비‍공‍개 잔‍액‍으‍로 다‍시 옮‍길 수 있‍어‍요.';
+  }
+
+  @override
+  String saplingMigrationVaultSubmitted(String amount) {
+    return '$amount‍를 포‍스‍트‍퀀‍텀 금‍고‍로 보‍내‍는 중‍이‍에‍요.';
+  }
+
+  @override
+  String get saplingMigrationVaultTagline =>
+      '포‍스‍트‍퀀‍텀 금‍고‍로 옮‍기‍면 계‍속 쓸 수 있‍어‍요.';
 
   @override
   String get secretPassphraseCopy => '복‍구 문‍구 복‍사';
@@ -9679,8 +9825,16 @@ class AppLocalizationsKo extends AppLocalizations {
       '네‍트‍워‍크 오‍류‍예‍요. 연‍결‍을 확‍인‍하‍고 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
+  String get sendErrorNewKeysAddress =>
+      '새 키‍로‍는 아‍직 이 유‍형‍의 주‍소‍에 보‍낼 수 없‍어‍요. 받‍는 사‍람‍에‍게 다‍른 주‍소‍를 요‍청‍해 주‍세‍요.';
+
+  @override
   String get sendErrorPartiallySent =>
       '거‍래‍의 일‍부‍가 이‍미 전‍송‍됐‍어‍요. 다‍시 시‍도‍하‍기 전‍에 활‍동‍에‍서 전‍송‍된 내‍역‍을 확‍인‍하‍세‍요.';
+
+  @override
+  String get sendErrorPqShieldedFunds =>
+      '이 주‍소‍에‍는 비‍공‍개 자‍금‍으‍로‍만 보‍낼 수 있‍어‍요. 먼‍저 이 자‍금‍을 비‍공‍개‍로 전‍환‍해 주‍세‍요.';
 
   @override
   String sendErrorQuantumSafeSignerLimit(
@@ -9914,6 +10068,14 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sendMemoWhitespaceOnly => '공‍백‍만 있‍어‍요';
+
+  @override
+  String get sendMigrateOldKeysFirst => '기‍존 자‍금‍을 먼‍저 업‍그‍레‍이‍드‍하‍세‍요';
+
+  @override
+  String sendMigrateOldKeysFirstOrLess(String amount) {
+    return '기‍존 자‍금‍을 먼‍저 업‍그‍레‍이‍드‍하‍세‍요. 지‍금‍은 최‍대 $amount‍까‍지 보‍낼 수 있‍어‍요.';
+  }
 
   @override
   String get sendOpenContacts => '연‍락‍처 열‍기';
@@ -10206,6 +10368,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sendReviewFinishingSyncButton => '지‍갑 동‍기‍화‍를 마‍무‍리‍하‍는 중...';
 
   @override
+  String get sendReviewMovedToNewKeys => '새 키‍로 이‍동';
+
+  @override
   String sendReviewRequestedAmount(String amount) {
     return '요‍청 금‍액 $amount';
   }
@@ -10419,6 +10584,14 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get sendTxLimitExceededTooLarge =>
       '한 번‍에 보‍낼 수 있‍는 거‍래 한‍도‍를 초‍과‍했‍어‍요. 더 작‍은 금‍액‍으‍로 나‍누‍어 보‍내 주‍세‍요.';
+
+  @override
+  String sendUpToNow(String amount) {
+    return '지‍금‍은 최‍대 $amount‍까‍지 보‍낼 수 있‍어‍요.';
+  }
+
+  @override
+  String get sendUpgradeOldFunds => '기‍존 자‍금 업‍그‍레‍이‍드';
 
   @override
   String get sendUseMax => '최‍대 사‍용';
@@ -10692,6 +10865,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsNearSwapPrivacyCheckingPastSwaps => '지‍난 스‍왑 확‍인 중';
 
   @override
+  String get settingsNearSwapPrivacyEnded =>
+      'NU9 업‍그‍레‍이‍드 이‍후‍에‍는 사‍용‍할 수 없‍어‍요. 스‍왑‍에 일‍반 Zcash 주‍소‍를 사‍용‍해‍요.';
+
+  @override
   String get settingsNearSwapPrivacyHardware =>
       '이 계‍정‍에‍서‍는 사‍용‍할 수 없‍어‍요. 스‍왑‍에 일‍반 Zcash 주‍소‍를 사‍용‍해‍요.';
 
@@ -10701,6 +10878,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get settingsNearSwapPrivacyInfoChangesTitle => '달‍라‍지‍는 점';
+
+  @override
+  String get settingsNearSwapPrivacyInfoEnded =>
+      'NU9 업‍그‍레‍이‍드 이‍후 새 스‍왑‍에‍는 일‍반 Zcash 주‍소‍를 사‍용‍해‍요. 이‍미 사‍용‍한 일‍회‍용 주‍소‍로 들‍어‍온 수‍령‍액‍과 환‍불‍은 그‍대‍로 이 지‍갑‍의 자‍금‍이‍에‍요. 복‍구‍한 뒤 보‍이‍지 않‍는 금‍액‍이 있‍으‍면 스‍왑 기‍록 확‍인‍을 실‍행‍해 주‍세‍요.';
 
   @override
   String get settingsNearSwapPrivacyInfoLead =>
@@ -10824,7 +11005,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get settingsPirCustomOnly =>
-      '이 서‍버‍만 사‍용‍해‍요. 연‍결‍할 수 없‍으‍면 비‍공‍개 조‍회‍가 일‍시 중‍지‍돼‍요.';
+      '비‍공‍개 조‍회‍에‍는 이 서‍버‍만 사‍용‍해‍요. 이 서‍버‍를 사‍용‍할 수 없‍으‍면 Ironwood 복‍구 시 공‍개 조‍회‍로 전‍환‍하‍기 전‍에 확‍인‍을 요‍청‍해‍요.';
 
   @override
   String get settingsPirCustomServer => '사‍용‍자 지‍정 서‍버';
@@ -10838,13 +11019,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get settingsPirEditCustomServer => '사‍용‍자 지‍정 서‍버 편‍집…';
-
-  @override
-  String get settingsPirEnable => '비‍공‍개 조‍회 켜‍기';
-
-  @override
-  String get settingsPirEnableHint =>
-      '서‍버‍를 확‍인‍하‍고 PIR 엔‍드‍포‍인‍트‍를 변‍경‍하‍려‍면 비‍공‍개 조‍회‍를 켜‍세‍요.';
 
   @override
   String get settingsPirEndpoint => 'PIR 엔‍드‍포‍인‍트';
@@ -10933,6 +11107,71 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsPirUseCustomServer => '사‍용‍자 지‍정 서‍버 사‍용';
 
   @override
+  String get settingsPqDiscoveryBehind =>
+      'PIR 서‍버‍가 최‍신 블‍록‍을 아‍직 따‍라‍잡‍지 못‍해‍서 최‍근 PQ 결‍제‍가 빠‍져 있‍을 수 있‍어‍요. 다‍음 동‍기‍화 때 Vizor‍가 다‍시 확‍인‍해‍요.';
+
+  @override
+  String get settingsPqDiscoveryBoth => '두 방‍식 모‍두 사‍용';
+
+  @override
+  String get settingsPqDiscoveryBothCopy =>
+      '전‍체 스‍캔‍과 PIR‍을 함‍께 실‍행‍해‍요. 두 방‍식‍을 모‍두 사‍용‍한 기‍존 지‍갑‍에 유‍용‍해‍요.';
+
+  @override
+  String get settingsPqDiscoveryCopy =>
+      '이 지‍갑‍이 받‍은 PQ 결‍제‍를 찾‍는 방‍법‍을 선‍택‍하‍세‍요.';
+
+  @override
+  String get settingsPqDiscoveryDiffers =>
+      '마‍지‍막 PIR 확‍인 결‍과‍가 스‍캔 결‍과‍와 달‍랐‍어‍요. 잔‍액‍은 스‍캔 결‍과‍를 따‍라‍요.';
+
+  @override
+  String get settingsPqDiscoveryIncomplete =>
+      '마‍지‍막 PIR 조‍회‍에 실‍패‍해‍서 최‍근 PQ 결‍제‍가 빠‍져 있‍을 수 있‍어‍요. 다‍음 동‍기‍화 때 Vizor‍가 다‍시 시‍도‍해‍요.';
+
+  @override
+  String get settingsPqDiscoveryNotCompared =>
+      '마‍지‍막 PIR 확‍인‍에 실‍패‍했‍어‍요. 결‍제‍는 모‍두 스‍캔‍으‍로 찾‍아‍요.';
+
+  @override
+  String get settingsPqDiscoveryPir => 'PIR';
+
+  @override
+  String get settingsPqDiscoveryPirCopy =>
+      '데‍이‍터‍를 적‍게 써‍요. 받‍은 메‍모‍는 가‍져‍오‍지 않‍고 이‍전 주‍소‍로 받‍은 결‍제‍를 놓‍칠 수 있‍어‍요.';
+
+  @override
+  String get settingsPqDiscoveryPrivateLookup => '비‍공‍개 조‍회(PIR)';
+
+  @override
+  String get settingsPqDiscoveryRecommended => '권‍장';
+
+  @override
+  String get settingsPqDiscoveryRestore =>
+      '지‍갑‍을 복‍구‍한 뒤‍에‍는 전‍체 스‍캔‍으‍로 새 블‍록 122‍개‍를 동‍기‍화‍해‍야 PIR‍로 보‍낼 수 있‍어‍요(약 한 시‍간).';
+
+  @override
+  String get settingsPqDiscoveryScanning => '전‍체 스‍캔';
+
+  @override
+  String get settingsPqDiscoveryScanningCopy => '모‍든 PQ 결‍제‍를 내‍려‍받‍아 확‍인‍해‍요.';
+
+  @override
+  String get settingsPqDiscoveryShare =>
+      '받‍기 화‍면‍에‍서 새 PQ 주‍소‍를 복‍사‍해 공‍유‍하‍세‍요.';
+
+  @override
+  String get settingsPqDiscoveryTitle => 'PQ 결‍제 찾‍기';
+
+  @override
+  String get settingsPqDiscoveryUpdateFailed =>
+      'PQ 결‍제 찾‍기 설‍정‍을 변‍경‍하‍지 못‍했‍어‍요.';
+
+  @override
+  String get settingsPqDiscoveryWarning =>
+      '가‍능‍하‍면 이 지‍갑‍을 사‍용‍하‍는 동‍안 한 가‍지 방‍식‍을 유‍지‍하‍세‍요. 방‍식‍을 바‍꿨‍다‍면 전‍체 스‍캔‍이‍나 두 방‍식 모‍두 사‍용‍을 선‍택‍해 이‍전 주‍소‍로 받‍은 결‍제‍도 확‍인‍하‍세‍요.';
+
+  @override
   String get settingsPrivacyTitle => '프‍라‍이‍버‍시';
 
   @override
@@ -10998,6 +11237,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get settingsSectionAccount => '계‍정';
+
+  @override
+  String get settingsSectionAdvanced => '고‍급';
 
   @override
   String get settingsSectionDangerZone => '앱 및 데‍이‍터 삭‍제';

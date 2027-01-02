@@ -182,10 +182,15 @@ Future<AccountCreationResult> addAccount({
 /// Generate a 12-word BIP-39 mnemonic and shielded address for Gift Card funding
 /// without touching the wallet DB. Regular wallets and Gift Card recipients
 /// continue using the 24-word [`keys::generate_mnemonic`] generator.
+///
+/// `new_keys` is that of the fee policy that the card is funded under, and picks which of its keys
+/// the address belongs to.
 Future<GeneratedSoftwareAccount> generateSoftwareAccount({
   required String network,
+  required bool newKeys,
 }) => RustLib.instance.api.crateApiWalletGenerateSoftwareAccount(
   network: network,
+  newKeys: newKeys,
 );
 
 /// Validate and recover original English BIP-39 entropy without deriving keys or doing I/O.
@@ -223,13 +228,25 @@ Future<void> validateGiftAddress({
   address: address,
 );
 
-/// Derive accepted Gift Card addresses once for matching retained receipts.
+/// Derive the addresses under a Gift Card's old keys once, for matching retained receipts. The
+/// first one names a card that is received from now on.
 Future<List<String>> getGiftAddressVariants({
   required String mnemonic,
   required String network,
 }) => RustLib.instance.api.crateApiWalletGetGiftAddressVariants(
   mnemonic: mnemonic,
   network: network,
+);
+
+/// Whether a Gift Card's claim wallet has to be made again to see funds at the card's new address.
+Future<bool> giftCardWalletNeedsReimport({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+}) => RustLib.instance.api.crateApiWalletGiftCardWalletNeedsReimport(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
 );
 
 /// Discover higher ZIP32 software accounts with transparent history that are
@@ -348,7 +365,8 @@ Future<bool> isSoftwareWalletLinkAccountImported({
   zip32AccountIndex: zip32AccountIndex,
 );
 
-/// Import a hardware wallet account using a UFVK (no mnemonic/seed needed).
+/// Import a hardware wallet account using a UFVK (no mnemonic/seed needed). A Keystone's
+/// connect code can also have the account's `keystone_new_keys`.
 Future<AccountCreationResult> importHardwareAccount({
   required String dbPath,
   required String network,
@@ -359,6 +377,7 @@ Future<AccountCreationResult> importHardwareAccount({
   BigInt? birthdayHeight,
   required String hardwareSignerKind,
   String? hardwareReceiveKey,
+  Uint8List? keystoneNewKeys,
 }) => RustLib.instance.api.crateApiWalletImportHardwareAccount(
   dbPath: dbPath,
   network: network,
@@ -369,6 +388,7 @@ Future<AccountCreationResult> importHardwareAccount({
   birthdayHeight: birthdayHeight,
   hardwareSignerKind: hardwareSignerKind,
   hardwareReceiveKey: hardwareReceiveKey,
+  keystoneNewKeys: keystoneNewKeys,
 );
 
 /// Backfill stored hardware accounts that predate authoritative Rust signer
@@ -416,6 +436,20 @@ Future<void> deleteAccount({
 /// Drop process-local wallet summary data after the wallet DB is deleted.
 Future<void> evictWalletSummaryCache({required String dbPath}) =>
     RustLib.instance.api.crateApiWalletEvictWalletSummaryCache(dbPath: dbPath);
+
+/// Optional shielded hybrid address for a specific NU9 devnet account.
+/// `request_discovery_tags` makes it ask senders for a tag that the wallet can look up over PIR.
+Future<String?> getHybridReceiveAddress({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required bool requestDiscoveryTags,
+}) => RustLib.instance.api.crateApiWalletGetHybridReceiveAddress(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  requestDiscoveryTags: requestDiscoveryTags,
+);
 
 /// Current and legacy receive representations owned by a local account.
 Future<List<String>> getReceiveAddressAliases({

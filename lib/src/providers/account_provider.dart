@@ -47,6 +47,7 @@ import 'app_security_provider.dart';
 import 'hide_balance_on_unlock_provider.dart';
 import 'home_announcement_provider.dart';
 import 'enhance_pir_provider.dart';
+import 'pq_discovery_provider.dart';
 import 'public_details_loads_provider.dart';
 import 'network_privacy_provider.dart';
 import 'rpc_endpoint_failover_provider.dart';
@@ -2439,6 +2440,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     }
     try {
       await ref.read(enhancePirProvider.notifier).restoreAfterWalletReset();
+      ref.read(pqDiscoveryProvider.notifier).clearAfterWalletReset();
     } catch (e, st) {
       // The database is gone, but onboarding must wait until the old wallet's
       // runtime policy is replaced by the saved choice. A retry can finish it.
@@ -2850,18 +2852,48 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     log('AccountNotifier: active address updated for $accountUuid');
   }
 
+  /// Reads the active account's receive address again. It changes on its own
+  /// once the account's new keys take over from its old ones.
+  Future<void> refreshActiveAddress() async {
+    final accountUuid = state.value?.activeAccountUuid;
+    if (accountUuid == null) return;
+    final sessionGeneration = _storage.sessionGeneration;
+    final String address;
+    try {
+      address = await rust_wallet.getUnifiedAddress(
+        dbPath: await _getDbPath(),
+        network: await _getNetwork(),
+        accountUuid: accountUuid,
+      );
+    } catch (e) {
+      log('refreshActiveAddress: failed to get address: $e');
+      return;
+    }
+    if (!ref.mounted ||
+        ref.read(appSecurityProvider).requiresUnlock ||
+        !_storage.isSessionGenerationCurrent(sessionGeneration) ||
+        state.value?.activeAddress == address) {
+      return;
+    }
+    updateActiveAddressForAccount(accountUuid, address);
+  }
+
   /// Import a hardware wallet account using UFVK from Keystone.
   ///
   /// Keystone accounts may be the first account in the wallet. If no `Derived`
   /// account exists yet, this can create a wallet DB containing only `Imported`
   /// accounts. That future seed-requiring migration risk is a product tradeoff
   /// we accept for Keystone-first onboarding.
+  ///
+  /// [newKeys] are the account's keys from NU9 on, when its connect code has
+  /// them.
   Future<void> importKeystoneAccount({
     required String name,
     required String ufvk,
     required List<int> seedFingerprint,
     required int zip32Index,
     required int birthdayHeight,
+    Uint8List? newKeys,
     String profilePictureId = kDefaultProfilePictureId,
   }) => ref
       .read(linuxKeyringCoordinatorProvider)
@@ -2872,6 +2904,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
           seedFingerprint: seedFingerprint,
           zip32Index: zip32Index,
           birthdayHeight: birthdayHeight,
+          newKeys: newKeys,
           profilePictureId: profilePictureId,
         ),
       );
@@ -2882,6 +2915,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     required List<int> seedFingerprint,
     required int zip32Index,
     required int birthdayHeight,
+    Uint8List? newKeys,
     String profilePictureId = kDefaultProfilePictureId,
   }) async {
     String? firstWalletDbPath;
@@ -2926,6 +2960,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         zip32Index: zip32Index,
         birthdayHeight: BigInt.from(birthdayHeight),
         hardwareSignerKind: HardwareSignerKind.keystone.name,
+        keystoneNewKeys: newKeys,
       );
       final accountUuid = result.accountUuid;
       final address = result.unifiedAddress;

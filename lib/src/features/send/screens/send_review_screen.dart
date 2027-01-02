@@ -12,6 +12,7 @@ import '../../quantum_safe/quantum_safe_navigation.dart';
 import '../../quantum_safe/quantum_vault_proposal_cleanup.dart';
 import '../../ledger/services/ledger_failure_guidance.dart';
 import '../../../../main.dart' show log;
+import '../../../core/widgets/hybrid_encryption_indicator.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_desktop_shell.dart';
@@ -39,6 +40,7 @@ import '../../address_book/models/address_book_contact.dart';
 import '../../address_book/providers/address_book_provider.dart';
 import '../../keystone/services/keystone_batch_signing.dart';
 import '../../keystone/services/keystone_qr_config.dart';
+import '../../migration/widgets/pool_migration_text.dart';
 import '../../donation/widgets/donation_views.dart';
 import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
 import '../../ledger/ledger_bonsai.dart';
@@ -163,6 +165,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
   List<KeystoneBatchSigningRequest?> _keystoneBatchRequestsByRound = const [];
   bool _keystoneQuantumSafe = false;
   rust_sync.ApiKeystoneSigningTime? _keystoneSigningTime;
+
+  /// What the reviewed payment moves to the account's new keys.
+  BigInt _movedZatoshi = BigInt.zero;
   bool get _keystoneRequestReady =>
       _keystoneQuantumSafe || _keystonePcztsWithProofs.isNotEmpty;
   List<List<int>> _keystonePcztsWithProofs = const [];
@@ -205,6 +210,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       _externalActionLease ??= _externalActionGuard.acquire();
       ref.read(appLayoutProvider.notifier).setMode(AppLayoutMode.large);
       unawaited(_loadKeystoneSigningTime());
+      unawaited(_loadMovedToNewKeys());
       if (widget.hostReview != null) {
         ref
                 .read(accountProvider.notifier)
@@ -237,6 +243,21 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       setState(() => _keystoneSigningTime = time);
     } catch (error) {
       log('SendReview: Keystone signing time unavailable: $error');
+    }
+  }
+
+  /// Reads what a payment from old keys leaves for the new ones.
+  Future<void> _loadMovedToNewKeys() async {
+    final args = _reviewArgs;
+    try {
+      final moved = await rust_sync.paymentMovedToNewKeys(
+        proposalId: args.proposalId,
+        sendFlowId: args.sendFlowId,
+      );
+      if (!mounted || !identical(args, _reviewArgs)) return;
+      setState(() => _movedZatoshi = moved ?? BigInt.zero);
+    } catch (error) {
+      log('SendReview: amount moved to new keys unavailable: $error');
     }
   }
 
@@ -1091,11 +1112,13 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       // for a Keystone.
       final quantumSafe =
           !args.usesTexFlow && ref.read(bonsaiHardwareEnabledProvider)
-          ? await rust_sync.bonsaiKeystoneSignRequest(
-              dbPath: dbPath,
-              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+          ? await prepareKeystoneSignRequest(
+              ref,
               proposalId: args.proposalId,
               sendFlowId: args.sendFlowId,
+              accountUuid: args.proposalAccountUuid,
+              dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
             )
           : null;
       if (!isCurrent()) return;
@@ -1194,6 +1217,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       setState(() {
         _keystonePcztsWithProofs = proofs;
       });
+    } on PublicRecoveryCancelled {
+      if (isCurrent()) await _cancelSigningAndRefreshReview();
     } catch (e, st) {
       log('SendReview._prepareKeystonePczt: ERROR: $e\n$st');
       if (!isCurrent()) return;
@@ -1329,12 +1354,14 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       setState(() {
         _reviewArgs = refreshed;
         _keystoneSigningTime = null;
+        _movedZatoshi = BigInt.zero;
         _discardFuture = null;
         _proposalConsumption = null;
         _proposalAbandoned = false;
         _cancelling = false;
       });
       unawaited(_loadKeystoneSigningTime());
+      unawaited(_loadMovedToNewKeys());
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -1419,6 +1446,13 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                       : null,
                   suppressSidebarSelection:
                       _reviewArgs.flowKind == SendFlowKind.donation,
+                  check: _keystoneQuantumSafe
+                      ? (reply) => rust_sync.bonsaiKeystoneCheckReply(
+                          proposalId: _reviewArgs.proposalId,
+                          sendFlowId: _reviewArgs.sendFlowId,
+                          reply: reply,
+                        )
+                      : null,
                 )
               : KeystoneSendScanArgs.batch(
                   suppressSidebarSelection:
@@ -1801,12 +1835,18 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                           _reviewArgs.amountZatoshi,
                           zecUsdUnitPrice: zecUsdUnitPrice,
                         ),
+                        hybridEncryption: usesHybridEncryption(
+                          _reviewArgs.address,
+                        ),
                         recipient: recipient,
                         feeText: _formatFee(_reviewArgs.feeZatoshi),
                         isShieldedRecipient: _reviewArgs.isShielded,
                         recipientAddressType: _reviewArgs.addressType,
                         memoText: hasMemo ? memo : null,
                         memoExpanded: _messageExpanded,
+                        movedText: _movedZatoshi > BigInt.zero
+                            ? poolMigrationAmountText(ref, _movedZatoshi)
+                            : null,
                         signingTimeText: isLedger
                             ? ledgerSigningTimeText(context.l10n, ledgerCoins)
                             : _keystoneSigningTime == null

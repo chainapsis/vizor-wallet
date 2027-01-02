@@ -76,7 +76,7 @@ use zcash_client_backend::{
         DustOutputPolicy, SplitPolicy, TransactionBalance,
     },
     proposal::{Proposal, ProposalError, ShieldedInputs},
-    wallet::{Note, OutputRef, OvkPolicy, ReceivedNote, WalletTransparentOutput},
+    wallet::{Note, NoteId, OutputRef, OvkPolicy, ReceivedNote, WalletTransparentOutput},
     zip321::{Payment, TransactionRequest},
 };
 use zcash_client_sqlite::{
@@ -120,10 +120,14 @@ use crate::wallet::sync_engine::enhancement::private_queries_active;
 use crate::wallet::{confirmations_policy, payment_link_claim_confirmations_policy};
 
 mod gift_card_input;
+pub(super) use gift_card_input::CardInput;
 mod owned_sapling_padding;
 
 use super::broadcast_notice::BroadcastNotice;
 use super::hardware_authority::{CATCH_UP_POLL, CATCH_UP_WAIT};
+#[cfg(feature = "bonsai-regtest")]
+use super::key_switch::shield;
+use super::key_switch::{self, NotePayment};
 use super::pool_migration::scheduled;
 use super::pool_migration::wallet_ops::{
     migration_locked_input_policy, select_spendable_orchard_v2_notes,
@@ -241,18 +245,28 @@ pub(super) async fn live_send_context(
     hardware: bool,
 ) -> Result<LiveSendContext, WalletFailure> {
     let min_target_height = BlockHeight::from(proposal.min_target_height());
+    let live = live_context(lightwalletd_url, network, min_target_height).await?;
+    if hardware {
+        live.payment
+            .require_device_support()
+            .map_err(|e| e.to_string())?;
+    }
+    refuse_sapling_deposit_after_nu8(&live.network, proposal)?;
+    Ok(live)
+}
+
+/// The branch and expiry height of a transaction that was proposed for
+/// `min_target_height`, from the live chain tip.
+pub(super) async fn live_context(
+    lightwalletd_url: &str,
+    network: WalletNetwork,
+    min_target_height: BlockHeight,
+) -> Result<LiveSendContext, String> {
     let resolved = sync_engine::resolve_send_network(lightwalletd_url, network, |pending| {
         send_precedes_upgrade(network, min_target_height, pending)
     })
     .await
     .map_err(|e| format!("Read live chain tip before transaction construction: {e}"))?;
-    if hardware {
-        resolved
-            .payment
-            .require_device_support()
-            .map_err(|e| e.to_string())?;
-    }
-    refuse_sapling_deposit_after_nu8(&resolved.network, proposal)?;
     let expiry_height =
         send_expiry_height_for_live_tip(&resolved.network, min_target_height, resolved.tip_height)?;
     let expiry_height = resolved.checked_expiry(min_target_height, expiry_height)?;
@@ -662,7 +676,8 @@ pub(crate) struct ShieldTransparentStatus {
 
 pub(crate) struct ShieldTransparentPcztResult {
     pub proposal_id: u64,
-    pub pczt_bytes: Vec<u8>,
+    /// `None` if a Keystone approves the reserved proposal through `key_switch` instead.
+    pub pczt_bytes: Option<Vec<u8>>,
     pub fee_zatoshi: u64,
     pub shielded_zatoshi: u64,
     pub needs_sapling_params: bool,
@@ -810,7 +825,7 @@ impl FeeRule for ConservativeZip317FeeRule {
         sapling_input_count: usize,
         sapling_output_count: usize,
         orchard_action_count: usize,
-        ironwood_action_count: usize,
+        ironwood: zcash_primitives::transaction::fees::IronwoodFeeInputs,
     ) -> Result<Zatoshis, Self::Error> {
         let transparent_input_sizes = transparent_input_sizes.into_iter().map(|size| match size {
             TransparentInputSize::Known(size) => {
@@ -827,7 +842,7 @@ impl FeeRule for ConservativeZip317FeeRule {
             sapling_input_count,
             sapling_output_count,
             orchard_action_count,
-            ironwood_action_count,
+            ironwood,
         )
     }
 }
@@ -1062,6 +1077,13 @@ fn propose_send_with_request(
     if send_flow_id.is_empty() {
         return Err("Send flow id is required".to_string().into());
     }
+    if let Some((account, payment)) = request.from_new_keys(db_path, network, account_uuid)? {
+        let propose = match purpose {
+            SendPurpose::Ordinary => key_switch::propose_payment,
+            SendPurpose::PaymentLinkClaim => key_switch::propose_card_claim,
+        };
+        return propose(db_path, network, account, send_flow_id, payment);
+    }
 
     with_wallet_db_write_lock("send.propose_send", || {
         super::proposal_locks::require_active_session()?;
@@ -1226,6 +1248,9 @@ fn estimate_fee_with_request(
     account_uuid: &str,
     request: SendRequest<'_>,
 ) -> Result<u64, WalletFailure> {
+    if let Some((account, payment)) = request.from_new_keys(db_path, network, account_uuid)? {
+        return key_switch::estimate_payment_fee(db_path, network, account, payment);
+    }
     let db = open_wallet_db_for_read(db_path, network)?;
     let account_id = parse_account_uuid(account_uuid)?;
     let (proposal, _) = propose_request(
@@ -1261,6 +1286,61 @@ enum SendRequest<'a> {
 }
 
 impl SendRequest<'_> {
+    /// The payment to make from the account's new keys, or `None` before NU9.
+    fn from_new_keys(
+        self,
+        db_path: &str,
+        network: WalletNetwork,
+        account_uuid: &str,
+    ) -> Result<Option<(AccountUuid, NotePayment)>, WalletFailure> {
+        let account = parse_account_uuid(account_uuid)?;
+        if !key_switch::pays_from_new_keys(db_path, network)? {
+            return Ok(None);
+        }
+        if matches!(self, Self::PaymentLinkBatch(cards) if cards.len() > key_switch::MOST_PAYMENTS)
+        {
+            return Err(payment_link_batch_not_one_transaction());
+        }
+        let change_memo = self.change_memo(&open_wallet_db_for_read(db_path, network)?, account)?;
+        let payment = NotePayment {
+            payments: self.build()?.payments().values().cloned().collect(),
+            change_memo,
+        };
+        Ok(Some((account, payment)))
+    }
+
+    /// The recovery memo that the change of a swap deposit carries, if the account can fund it.
+    fn change_memo(
+        self,
+        db: &WalletDatabase,
+        account: AccountUuid,
+    ) -> Result<Option<MemoBytes>, WalletFailure> {
+        use crate::wallet::one_time_ivk::{swap_access, SwapAccess, PRIVATE_SWAP_UNAVAILABLE};
+        let Self::SwapFunding {
+            to_address,
+            refund_index,
+            ..
+        } = self
+        else {
+            return Ok(None);
+        };
+        // Only a saved deposit can resume. refund_funding_memo below verifies
+        // the recorded refund index and deposit address before funding it.
+        match swap_access(db, account)? {
+            SwapAccess::Issue => {}
+            SwapAccess::RecoveryOnly if refund_index.is_some() => {}
+            _ => return Err(PRIVATE_SWAP_UNAVAILABLE.to_string().into()),
+        }
+        let memo = match refund_index {
+            None => MemoBytes::from_bytes(&zakura_one_time_ivk::swap::RefundMemo::new(0).encode())
+                .map_err(|e| e.to_string())?,
+            Some(refund_index) => db
+                .refund_funding_memo(account, refund_index, to_address)
+                .map_err(|e| e.to_string())?,
+        };
+        Ok(Some(memo))
+    }
+
     fn build(self) -> Result<TransactionRequest, String> {
         match self {
             Self::SwapFunding {
@@ -1318,37 +1398,10 @@ fn propose_request(
         }
     }
     let proposed_tx_version = proposed_tx_version_for_wallet_db(db, network, context)?;
-    if let SendRequest::SwapFunding { refund_index, .. } = request {
-        use crate::wallet::one_time_ivk::{swap_access, SwapAccess, PRIVATE_SWAP_UNAVAILABLE};
-        // Only a saved deposit can resume. refund_funding_memo below verifies
-        // the recorded refund index and deposit address before funding it.
-        match swap_access(db, account_id)? {
-            SwapAccess::Issue => {}
-            SwapAccess::RecoveryOnly if refund_index.is_some() => {}
-            _ => return Err(PRIVATE_SWAP_UNAVAILABLE.to_string().into()),
-        }
-    }
+    let change_memo = request.change_memo(db, account_id)?;
     let transaction_request = request.build()?;
-    let change_memo = match request {
-        SendRequest::SwapFunding {
-            refund_index: None, ..
-        } => Some(
-            MemoBytes::from_bytes(&zakura_one_time_ivk::swap::RefundMemo::new(0).encode())
-                .map_err(|e| e.to_string())?,
-        ),
-        SendRequest::SwapFunding {
-            to_address,
-            refund_index: Some(refund_index),
-            ..
-        } => Some(
-            db.refund_funding_memo(account_id, refund_index, to_address)
-                .map_err(|e| e.to_string())?,
-        ),
-        _ => None,
-    };
     let migration_locks = scheduled::locked_migration_note_refs(db_path, account_uuid)?;
-    let orchard_reserved_for_migration =
-        scheduled::migration_reserves_orchard_inputs(db_path, account_uuid, network)?;
+    let orchard_reserved_for_migration = orchard_is_reserved(db, db_path, account_uuid, network)?;
     let limits = super::tx_limits::tx_limits_for_account(db, account_id)?;
     let spend_policy = request.spend_policy(orchard_reserved_for_migration);
     let propose = |transaction_request: TransactionRequest, tx_version: Option<TxVersion>| {
@@ -1442,7 +1495,6 @@ pub(crate) fn estimate_send_max(
         memo_str,
         SendPurpose::Ordinary,
     )
-    .map_err(Into::into)
 }
 
 pub(crate) fn estimate_send_max_for_purpose(
@@ -1452,19 +1504,25 @@ pub(crate) fn estimate_send_max_for_purpose(
     to_address: &str,
     memo_str: Option<&str>,
     purpose: SendPurpose,
-) -> Result<SendMaxEstimateResult, String> {
-    let mut db = open_wallet_db_for_read(db_path, network)?;
+) -> Result<SendMaxEstimateResult, WalletFailure> {
     let account_id = parse_account_uuid(account_uuid)?;
+    if key_switch::pays_from_new_keys(db_path, network)? {
+        let estimate = match purpose {
+            SendPurpose::Ordinary => key_switch::estimate_largest_payment,
+            SendPurpose::PaymentLinkClaim => key_switch::estimate_card_claim,
+        };
+        return estimate(db_path, network, account_id, to_address);
+    }
+    let mut db = open_wallet_db_for_read(db_path, network)?;
     if purpose == SendPurpose::PaymentLinkClaim {
         if let Some(source) = gift_card_input::CardInput::load(&db, db_path, account_id)? {
-            return source.estimate_max(network, to_address, memo_str);
+            return Ok(source.estimate_max(network, to_address, memo_str)?);
         }
     }
     // librustzcash's max-spend proposal path no longer takes a proposed tx
     // version: the version (and its fee shape) is decided when the PCZT is
     // created, so the quote stays aligned with what `propose_send` can build.
-    let orchard_reserved_for_migration =
-        scheduled::migration_reserves_orchard_inputs(db_path, account_uuid, network)?;
+    let orchard_reserved_for_migration = orchard_is_reserved(&db, db_path, account_uuid, network)?;
     let spend_pools = ordinary_send_spend_pools(orchard_reserved_for_migration);
     let proposal = build_send_max_proposal(
         &mut db,
@@ -1505,6 +1563,7 @@ pub(crate) fn estimate_send_max_for_purpose(
         }
         send_max_attempt(proposed)
     })
+    .map_err(Into::into)
 }
 
 /// The selector's answer to a send-max amount: the estimate of the proposal,
@@ -1576,22 +1635,45 @@ pub(crate) fn get_shield_transparent_status(
         });
     }
 
-    match build_shielding_proposal(&mut db, db_path, network, account_id, shielding_threshold) {
-        Ok((proposal, _)) => Ok(ShieldTransparentStatus {
+    match quote_shielding(&mut db, db_path, network, account_id, shielding_threshold) {
+        Ok((shielded_zatoshi, fee_zatoshi)) => Ok(ShieldTransparentStatus {
             can_shield: true,
-            fee_zatoshi: proposal_fee_zatoshi(&proposal),
-            shielded_zatoshi: proposal_shielded_zatoshi(&proposal),
+            fee_zatoshi,
+            shielded_zatoshi,
             reason: String::new(),
             catching_up: false,
         }),
         Err(reason) => Ok(ShieldTransparentStatus {
-            can_shield: false,
+            can_shield: reason.code == Some(FailureCode::HardwareShieldingAfterNu9),
             fee_zatoshi: 0,
             shielded_zatoshi: 0,
             catching_up: reason.message == SHIELD_COINS_UNCHECKED,
             reason: reason.message,
         }),
     }
+}
+
+/// What shielding the account's transparent funds moves now, and its fee.
+fn quote_shielding(
+    db: &mut WalletDatabase,
+    db_path: &str,
+    network: WalletNetwork,
+    account: AccountUuid,
+    threshold: Zatoshis,
+) -> Result<(u64, u64), WalletFailure> {
+    #[cfg(feature = "bonsai-regtest")]
+    {
+        let _pq_network = crate::wallet::network::enter_pq_network(network);
+        let quote = shield::quote_transparent(db, db_path, network, account)?;
+        if let Some(quote) = quote {
+            return Ok(quote);
+        }
+    }
+    let (proposal, _) = build_shielding_proposal(db, db_path, network, account, threshold)?;
+    Ok((
+        proposal_shielded_zatoshi(&proposal),
+        proposal_fee_zatoshi(&proposal),
+    ))
 }
 
 /// Local-only progress for a Ledger shielding session. Errors remain errors:
@@ -1609,7 +1691,7 @@ pub(crate) async fn get_ledger_shielding_progress(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-) -> Result<LedgerShieldingProgress, String> {
+) -> Result<LedgerShieldingProgress, WalletFailure> {
     await_shieldable_coins(db_path, network, account_uuid).await;
     let mut db = open_wallet_db_for_read(db_path, network)?;
     let id = parse_account_uuid(account_uuid)?;
@@ -1628,7 +1710,7 @@ fn ledger_shielding_progress(
     db_path: &str,
     network: WalletNetwork,
     id: AccountUuid,
-) -> Result<LedgerShieldingProgress, String> {
+) -> Result<LedgerShieldingProgress, WalletFailure> {
     let account = db
         .get_account(id)
         .map_err(|e| e.to_string())?
@@ -1655,7 +1737,7 @@ fn ledger_shielding_progress(
         return Ok(progress);
     }
     let (addresses, _) = select_shielding_sources(balances, Zatoshis::ZERO)?;
-    let outputs = ledger_shielding_outputs(db, &addresses)?;
+    let outputs = shielding_outputs(db, &addresses)?;
     progress.input_count =
         u32::try_from(outputs.len()).map_err(|_| "Too many transparent inputs")?;
     if outputs.is_empty() {
@@ -1868,7 +1950,8 @@ pub(crate) async fn propose_vault_shield(
     })
 }
 
-/// Create a height-appropriate transparent-shielding PCZT for hardware accounts.
+/// Create a height-appropriate transparent-shielding PCZT for hardware accounts. After NU9 this
+/// only reserves what a Keystone shields, and `key_switch` makes the request for it.
 pub(crate) async fn create_shield_transparent_pczt(
     db_path: &str,
     lightwalletd_url: &str,
@@ -1877,6 +1960,19 @@ pub(crate) async fn create_shield_transparent_pczt(
     send_flow_id: &str,
 ) -> Result<ShieldTransparentPcztResult, WalletFailure> {
     await_shieldable_coins(db_path, network, account_uuid).await;
+    #[cfg(feature = "bonsai-regtest")]
+    {
+        let reserved = shield::propose_transparent(db_path, network, account_uuid, send_flow_id)?;
+        if let Some((proposal, shielded_zatoshi)) = reserved {
+            return Ok(ShieldTransparentPcztResult {
+                proposal_id: proposal.proposal_id,
+                pczt_bytes: None,
+                fee_zatoshi: proposal.fee_zatoshi,
+                shielded_zatoshi,
+                needs_sapling_params: false,
+            });
+        }
+    }
     let resolved = resolve_internal_transfer_network(db_path, lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before shielding PCZT: {e}"))?;
@@ -2015,7 +2111,7 @@ fn create_shield_transparent_pczt_for_live_context(
 
         Ok(ShieldTransparentPcztResult {
             proposal_id,
-            pczt_bytes,
+            pczt_bytes: Some(pczt_bytes),
             fee_zatoshi,
             shielded_zatoshi,
             needs_sapling_params: false,
@@ -2046,6 +2142,26 @@ where
 {
     let shielding_threshold = shielding_threshold()?;
     await_shieldable_coins(db_path, network, account_uuid).await;
+    #[cfg(feature = "bonsai-regtest")]
+    {
+        let flow = uuid::Uuid::new_v4().to_string();
+        let reserved = shield::propose_transparent(db_path, network, account_uuid, &flow)?;
+        if let Some((proposal, shielded_zatoshi)) = reserved {
+            let id = proposal.proposal_id;
+            let transfer = key_switch::claim(id, &flow)?.ok_or("Proposal not found")?;
+            let sent = transfer.execute(db_path, lightwalletd_url, id, |_, _| load_seed());
+            let sent = sent.await?;
+            return Ok(ShieldTransparentResult {
+                txids: sent.txids,
+                status: sent.status,
+                broadcasted_count: sent.broadcasted_count,
+                total_count: sent.total_count,
+                message: sent.message,
+                fee_zatoshi: proposal.fee_zatoshi,
+                shielded_zatoshi,
+            });
+        }
+    }
     let resolved = resolve_internal_transfer_network(db_path, lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before shielding: {e}"))?;
@@ -2145,6 +2261,11 @@ where
             .execute(lightwalletd_url, load_seed)
             .await
             .map_err(Into::into);
+    }
+    if let Some(transfer) = key_switch::claim(proposal_id, send_flow_id)? {
+        return transfer
+            .execute(db_path, lightwalletd_url, proposal_id, load_seed)
+            .await;
     }
     let stored = consume_stored_proposal(
         proposal_id,
@@ -3794,8 +3915,19 @@ fn build_shielding_proposal(
     account_id: AccountUuid,
     shielding_threshold: Zatoshis,
 ) -> Result<(Proposal<WalletFeeRule, Infallible>, Zatoshis), WalletFailure> {
-    let result =
-        shielding_proposal_from_admitted(db, db_path, network, account_id, shielding_threshold);
+    with_checked_coins(db, db_path, network, |db| {
+        shielding_proposal_from_admitted(db, db_path, network, account_id, shielding_threshold)
+    })
+}
+
+/// Runs `build`, reporting [`SHIELD_COINS_UNCHECKED`] when stale coins are all that fails it.
+pub(super) fn with_checked_coins<T>(
+    db: &mut WalletDatabase,
+    db_path: &str,
+    network: WalletNetwork,
+    build: impl Fn(&mut WalletDatabase) -> Result<T, WalletFailure>,
+) -> Result<T, WalletFailure> {
+    let result = build(db);
     // Only a public handle reads freshness, so there a build without it
     // succeeds only when stale coins were the whole reason.
     if result.is_err()
@@ -3803,15 +3935,38 @@ fn build_shielding_proposal(
             == TransparentLedgerMode::Public
     {
         db.set_public_input_freshness(false);
-        let coins_unchecked =
-            shielding_proposal_from_admitted(db, db_path, network, account_id, shielding_threshold)
-                .is_ok();
+        let coins_unchecked = build(db).is_ok();
         db.set_public_input_freshness(true);
         if coins_unchecked {
             return Err(SHIELD_COINS_UNCHECKED.into());
         }
     }
     result
+}
+
+/// The coins that the Shield action takes in a transaction at `target` after NU9: the same as
+/// before, see [`select_shielding_sources`].
+#[cfg(feature = "bonsai-regtest")]
+pub(super) fn transparent_coins_to_shield(
+    db: &WalletDatabase,
+    db_path: &str,
+    network: WalletNetwork,
+    account: AccountUuid,
+    target: BlockHeight,
+) -> Result<super::bonsai::Inputs, WalletFailure> {
+    let balances = transparent_shielding_balances(db, db_path, network, account, target.into())?;
+    let (addresses, _) = select_shielding_sources(balances, shielding_threshold()?)?;
+    let mut receivers = HashMap::new();
+    for address in &addresses {
+        let known = db.get_transparent_address_metadata(account, address);
+        if let Some(known) = known.map_err(|e| e.to_string())? {
+            receivers.insert(*address, known);
+        }
+    }
+    let outputs = shielding_outputs(db, &addresses)?;
+    let mut coins = super::bonsai::Inputs::default();
+    super::bonsai::add_transparent(&mut coins, db, account, outputs, &receivers, true)?;
+    Ok(coins)
 }
 
 /// Proposes shielding the coins `db`'s transparent authority admits.
@@ -3839,6 +3994,10 @@ fn shielding_proposal_from_admitted(
         .get_account(account_id)
         .map_err(|e| e.to_string())?
         .ok_or("Account not found")?;
+    let nu9 = network.is_nu_active(consensus::NetworkUpgrade::Nu9, chain_height + 1);
+    if nu9 && crate::wallet::keys::hardware_signer_kind(account.source()).is_some() {
+        return Err(key_switch::hardware_shielding_refusal());
+    }
     // A hardware signer approves a bounded number of transparent inputs. Each
     // Shield action takes one round of the largest UTXOs; the rest stay
     // spendable for the next one.
@@ -3902,8 +4061,8 @@ fn shielding_proposal_from_admitted(
     Ok((proposal, selected_value))
 }
 
-/// Shared selection policy for progress and transaction creation.
-fn ledger_shielding_outputs(
+/// The spendable outputs at `addresses`, largest first.
+fn shielding_outputs(
     db: &WalletDatabase,
     addresses: &[TransparentAddress],
 ) -> Result<Vec<WalletTransparentOutput<AccountUuid>>, String> {
@@ -3953,7 +4112,7 @@ fn build_bounded_shielding_round(
         .get_target_and_anchor_heights(confirmations.trusted())
         .map_err(|e| e.to_string())?
         .ok_or("Wallet must sync before shielding")?;
-    let mut outputs = ledger_shielding_outputs(db, addresses)?;
+    let mut outputs = shielding_outputs(db, addresses)?;
     outputs.truncate(max_inputs);
     let selected = outputs
         .iter()
@@ -4035,6 +4194,14 @@ fn payment_link_batch_rejection(
     )
 }
 
+/// Why the notes that can pay for a group don't do so in one transaction.
+pub(super) fn payment_link_batch_not_one_transaction() -> WalletFailure {
+    payment_link_batch_rejection(
+        FailureCode::PaymentLinkBatchNotOneTransaction,
+        "can’t be funded in one transaction.",
+    )
+}
+
 /// The most cards one Gift Card group funds, with every signer: one
 /// transaction, and for Vizor Vault one signing request. Dart's
 /// `kPaymentLinkBatchMaxCount` matches it.
@@ -4086,10 +4253,7 @@ fn validate_payment_link_batch_proposal<NoteRef>(
     use orchard::ValuePool;
 
     if proposal.steps().len() != 1 {
-        return Err(payment_link_batch_rejection(
-            FailureCode::PaymentLinkBatchNotOneTransaction,
-            format_args!("can’t be funded in one transaction."),
-        ));
+        return Err(payment_link_batch_not_one_transaction());
     }
     crate::wallet::signer_capability::require(
         signer,
@@ -4704,6 +4868,18 @@ fn select_send_proposal(
     Ok(result)
 }
 
+/// Whether ordinary transactions must leave the account's Orchard notes alone: a migration
+/// has them, or only a key switch can spend them since NU9.
+pub(super) fn orchard_is_reserved(
+    db: &WalletDatabase,
+    db_path: &str,
+    account_uuid: &str,
+    network: WalletNetwork,
+) -> Result<bool, String> {
+    Ok(super::key_switch::target_height(db, network)?.is_some()
+        || scheduled::migration_reserves_orchard_inputs(db_path, account_uuid, network)?)
+}
+
 /// Never Sapling: the pool is closing, so its notes leave only through
 /// [`super::pool_migration`], and no shown balance counts them.
 pub(super) fn ordinary_send_spend_pools(orchard_reserved_for_migration: bool) -> Vec<ShieldedPool> {
@@ -5296,7 +5472,9 @@ fn build_transparent_recipient_send_max_proposal_from_notes<NoteRef>(
             sapling_input_count,
             sapling_output_count,
             orchard_action_count,
-            ironwood_action_count,
+            zcash_primitives::transaction::fees::IronwoodFeeInputs::without_payloads(
+                ironwood_action_count,
+            ),
         )
         .map_err(|e| format!("Max fee calculation failed: {e}"))?;
 
@@ -7099,7 +7277,7 @@ pub(super) async fn broadcast_created_transactions(
 fn validate_raw_tx_bytes_for_broadcast(raw_tx: &[u8]) -> Result<(), String> {
     super::tx_limits::validate_serialized_tx_bytes(
         raw_tx.len(),
-        super::tx_limits::TX_SIZE_BYTES_MAX,
+        super::key_switch::relay_limit(raw_tx).unwrap_or(super::tx_limits::TX_SIZE_BYTES_MAX),
     )
     .map_err(|size_error| format!("Broadcast rejected: {size_error}"))
 }

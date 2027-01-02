@@ -7,6 +7,8 @@
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashSet;
+
 use rusqlite::OptionalExtension;
 use zcash_client_backend::data_api::{Account, WalletRead, WalletWrite};
 use zcash_client_sqlite::AccountUuid;
@@ -23,6 +25,7 @@ use super::{
     },
     keys::parse_account_uuid,
     network::WalletNetwork,
+    sync::key_switch,
 };
 
 /// The receiver set for every new receive or reserved address.
@@ -52,21 +55,24 @@ pub fn get_next_available_address(
                 .map_err(|e| e.to_string())?
                 .ok_or("Account not found")?;
             let ufvk = account.ufvk().ok_or("Account does not have a UFVK")?;
-            Some(current_receive_address(
+            Some(issued_receive_address(
                 &db, db_path, network, account_id, ufvk,
             )?)
         } else {
             None
         };
-        db.transactionally_with_extension(|db, ext| {
-            let (ua, _) = db
-                .get_next_available_address(account_id, receive_address_request())?
-                .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-            let address = ua.encode(&network);
-            record_current_receive(ext, account_id, previous.as_deref().unwrap_or(&address))?;
-            Ok::<_, zcash_client_sqlite::error::SqliteClientError>(address)
-        })
-        .map_err(|e| format!("Failed to issue receive address: {e}"))
+        let issued = db
+            .transactionally_with_extension(|db, ext| {
+                let (ua, _) = db
+                    .get_next_available_address(account_id, receive_address_request())?
+                    .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+                let address = ua.encode(&network);
+                record_current_receive(ext, account_id, previous.as_deref().unwrap_or(&address))?;
+                Ok::<_, zcash_client_sqlite::error::SqliteClientError>(address)
+            })
+            .map_err(|e| format!("Failed to issue receive address: {e}"))?;
+        key_switch::receive_address(&db, db_path, network, account_id, &issued)
+            .map(|address| address.unwrap_or(issued))
     })
 }
 
@@ -112,8 +118,23 @@ pub(crate) fn default_receive_address(
     orchard_projection(&address, network)
 }
 
-/// Read the latest receive address without promoting software swap reservations.
+/// The receive address to show: the latest one, under the account's new keys once it uses
+/// those.
 pub(crate) fn current_receive_address(
+    db: &WalletDatabase,
+    db_path: &str,
+    network: WalletNetwork,
+    account_id: AccountUuid,
+    ufvk: &UnifiedFullViewingKey,
+) -> Result<String, String> {
+    let issued = issued_receive_address(db, db_path, network, account_id, ufvk)?;
+    let switched = key_switch::receive_address(db, db_path, network, account_id, &issued)?;
+    Ok(switched.unwrap_or(issued))
+}
+
+/// Read the latest receive address without promoting software swap reservations. Every
+/// address is issued and stored under the account's own viewing key.
+fn issued_receive_address(
     db: &WalletDatabase,
     db_path: &str,
     network: WalletNetwork,
@@ -149,6 +170,7 @@ pub(crate) fn receive_address_aliases(
     let legacy = legacy_receive_address(db, account_id, ufvk)?;
     let mut aliases = vec![
         current,
+        issued_receive_address(db, db_path, network, account_id, ufvk)?,
         legacy.encode(&network),
         orchard_projection(&legacy, network)?,
     ];
@@ -241,7 +263,7 @@ pub(crate) fn legacy_default_address(
         .map_err(|e| format!("Failed to derive historical address: {e}"))
 }
 
-/// The default-address representations accepted for Gift Card identity.
+/// The default-address representations accepted for Gift Card identity, the current one first.
 pub(crate) fn gift_address_variants(
     ufvk: &UnifiedFullViewingKey,
     network: WalletNetwork,
@@ -252,8 +274,8 @@ pub(crate) fn gift_address_variants(
         legacy.encode(&network),
         orchard_projection(&legacy, network)?,
     ];
-    addresses.sort();
-    addresses.dedup();
+    let mut seen = HashSet::new();
+    addresses.retain(|address| seen.insert(address.clone()));
     Ok(addresses)
 }
 

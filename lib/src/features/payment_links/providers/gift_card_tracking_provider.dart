@@ -9,6 +9,7 @@ import '../../../core/storage/wallet_paths.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../rust/api/gift_card_tracking.dart' as rust;
+import '../../../rust/api/wallet.dart' as rust_wallet;
 import '../models/gift_card_usage.dart';
 import '../services/gift_card_tracking_service.dart';
 import '../services/payment_link_lifecycle_revision.dart';
@@ -159,6 +160,14 @@ class RustGiftCardTrackingBackend implements GiftCardTrackingBackend {
   @override
   Future<List<String>> accounts(String network) async =>
       rust.listGiftCardObservers(dbPath: await _path(network));
+
+  @override
+  Future<bool> lacksNewKeys(String network, String accountUuid) async =>
+      rust_wallet.giftCardWalletNeedsReimport(
+        dbPath: await _path(network),
+        network: network,
+        accountUuid: accountUuid,
+      );
 
   @override
   Future<void> sync(String network) async {

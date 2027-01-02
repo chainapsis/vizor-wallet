@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../quantum_safe/quantum_safe_navigation.dart';
+import '../../../../core/widgets/hybrid_encryption_indicator.dart';
 import '../../../../core/l10n/l10n.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/navigation/mobile_sidebar_exit.dart';
@@ -495,6 +496,9 @@ class _MobileSendStatusScreenState
               badgeCenterFraction: _isVaultMove ? _vaultBadgeCenter : null,
               title: title,
               body: body,
+              bodyFooter: usesHybridEncryption(widget.args.address)
+                  ? HybridEncryptionIndicator.forRecipient(widget.args.address)
+                  : null,
               bodyMaxWidth: _phase == _MobileSendStatusPhase.pendingBroadcast
                   ? null
                   : _isDonation && _phase == _MobileSendStatusPhase.succeeded

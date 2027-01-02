@@ -172,6 +172,13 @@ mod tests {
             next_activation_after(&network, BlockHeight::from_u32(activation)),
             None
         );
+        // The app reads NU9's height as the upgrade after NU8.
+        let nu9 = activation + 100;
+        crate::wallet::network::configure_testnet_nu9_activation_height(nu9).unwrap();
+        assert_eq!(
+            next_activation_after(&network, BlockHeight::from_u32(activation)),
+            Some(BlockHeight::from_u32(nu9))
+        );
         assert_eq!(
             cap_expiry_at_branch_end(
                 &network,

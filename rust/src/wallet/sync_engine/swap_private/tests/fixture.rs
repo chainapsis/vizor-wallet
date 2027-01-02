@@ -8,6 +8,7 @@ use std::{
     sync::{mpsc, Arc, LazyLock, Mutex, OnceLock},
 };
 use zakura_one_time_ivk::{KeyId, Purpose};
+use zakura_pir_client::receiver::MAINNET_GENESIS;
 use zakura_pir_client::receiver::{
     blocks::{BlockId, HeightSet, Range},
     initial_salt,
@@ -71,6 +72,7 @@ fn local_network() -> LocalNetwork {
         nu6_3: Some(activation().into()),
         nu7: None,
         nu8: None,
+        nu9: None,
     }
 }
 

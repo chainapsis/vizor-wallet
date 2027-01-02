@@ -22,6 +22,32 @@ const _shieldedReceivingAddress =
     '73d57f73c6dc05121591a83861cd190592';
 
 void main() {
+  testWidgets('labels PIR discovery separately from hybrid encryption', (
+    tester,
+  ) async {
+    for (final (enabled, pir) in [
+      (true, true),
+      (true, false),
+      (false, false),
+    ]) {
+      await _pump(
+        tester,
+        ReceivedReceiptView(
+          amountText: '0.10 TAZ',
+          hybridEncryption: enabled,
+          discoveredByPir: pir,
+          timestampText: '30 Dec',
+          txIdText: '1234',
+        ),
+      );
+      expect(
+        find.text('Post-quantum encryption'),
+        enabled ? findsOneWidget : findsNothing,
+      );
+      expect(find.text('PIR'), pir ? findsOneWidget : findsNothing);
+    }
+  });
+
   testWidgets('renders the full received receipt', (tester) async {
     await _pump(
       tester,

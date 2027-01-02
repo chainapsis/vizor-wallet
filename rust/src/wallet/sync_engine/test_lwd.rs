@@ -8,16 +8,22 @@ use std::sync::{
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::service::service_fn;
+use incrementalmerkletree::frontier::CommitmentTree;
+use orchard::{note::ExtractedNoteCommitment, tree::MerkleHashOrchard};
 use prost::Message;
 use tonic::transport::Channel;
 use zcash_client_backend::data_api::transparent_ledger::{
     TransparentLedgerMode, TransparentLedgerWrite,
 };
-use zcash_client_backend::proto::compact_formats::CompactBlock;
+use zcash_client_backend::proto::compact_formats::{CompactBlock, CompactTx};
+use zcash_client_backend::proto::recovery::{self, block::Selector};
 use zcash_client_backend::proto::service::{
-    compact_tx_streamer_client::CompactTxStreamerClient, BlockId, LightdInfo, RawTransaction,
-    SendResponse, TxFilter,
+    compact_tx_streamer_client::CompactTxStreamerClient, BlockId, BlockRange, LightdInfo, PoolType,
+    RawTransaction, SendResponse, TreeState, TxFilter,
 };
+use zcash_client_backend::recovery::zakura_recovery_tree::{Leaf, Pool, RecoveryFrontier};
+
+use zcash_primitives::merkle_tree::{write_commitment_tree, HashSer};
 
 use crate::wallet::{db::open_wallet_db_with_timeout, network::WalletNetwork};
 
@@ -43,6 +49,7 @@ pub(crate) struct CapturingLwd {
     /// The raw transaction of every `SendTransaction`, in arrival order.
     sent: Arc<Mutex<Vec<Vec<u8>>>>,
     utxos: Arc<Mutex<zcash_client_backend::proto::service::GetAddressUtxosReplyList>>,
+    blocks: Arc<Mutex<Vec<CompactBlock>>>,
     response_gates: Arc<Mutex<std::collections::HashMap<&'static str, Arc<tokio::sync::Notify>>>>,
     server: tokio::task::JoinHandle<()>,
 }
@@ -212,6 +219,24 @@ impl CapturingLwd {
         .await
     }
 
+    /// Serves the chain and note trees given to [`Self::set_blocks`]. The reply to the first
+    /// `SendTransaction` gets lost.
+    pub(crate) async fn start_for_key_switch() -> Self {
+        let lost = AtomicBool::new(false);
+        Self::start_inner_config(
+            WalletNetwork::Regtest,
+            Vec::new(),
+            0,
+            |_| {},
+            move || lost.swap(true, Ordering::Relaxed),
+            None,
+            Served::default(),
+            vec![0; 32],
+            false,
+        )
+        .await
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn start_inner(
         network: WalletNetwork,
@@ -376,6 +401,8 @@ impl CapturingLwd {
             zcash_client_backend::proto::service::GetAddressUtxosReplyList::default(),
         ));
         let served_utxos = utxos.clone();
+        let blocks = Arc::new(Mutex::new(Vec::<CompactBlock>::new()));
+        let served_blocks = blocks.clone();
         let response_gates = Arc::new(Mutex::new(std::collections::HashMap::<
             &'static str,
             Arc<tokio::sync::Notify>,
@@ -395,6 +422,7 @@ impl CapturingLwd {
                 let sent = server_sent.clone();
                 let accept_broadcast = accept_broadcast.clone();
                 let utxos = served_utxos.clone();
+                let blocks = served_blocks.clone();
                 let response_gates = server_gates.clone();
                 let on_request = on_request.clone();
                 let history_tx = history_tx.clone();
@@ -416,9 +444,13 @@ impl CapturingLwd {
                                 .map(|(_, gate)| gate.clone());
                             let history_tx = history_tx.clone();
                             let utxos = utxos.clone();
+                            let blocks = blocks.lock().unwrap().clone();
                             let send_gate = send_gate.clone();
                             let served = served.clone();
-                            let tip_hash = tip_hash.clone();
+                            let (tip_height, tip_hash) = blocks.last().map_or_else(
+                                || (tip_height, tip_hash.clone()),
+                                |tip| (tip.height, tip.hash.clone()),
+                            );
                             let sent = sent.clone();
                             async move {
                                 if let Some(gate) = response_gate {
@@ -447,6 +479,51 @@ impl CapturingLwd {
                                             .body(Full::new(Bytes::new())),
                                     };
                                     return Ok::<_, std::convert::Infallible>(response.unwrap());
+                                }
+                                let chain_rpc = path.rsplit('/').next().filter(|rpc| {
+                                    [
+                                        "GetBlock",
+                                        "GetBlockRange",
+                                        "GetBlockRangeNullifiers",
+                                        "GetTreeState",
+                                        "GetRecoveryTreeState",
+                                    ]
+                                    .contains(rpc)
+                                });
+                                if let Some(rpc) = chain_rpc.filter(|_| !blocks.is_empty()) {
+                                    let body = request.into_body().collect().await.unwrap();
+                                    let body = body.to_bytes().slice(5..);
+                                    let reply = match rpc {
+                                        "GetBlockRange" => {
+                                            block_range(&blocks, BlockRange::decode(body).unwrap())
+                                        }
+                                        "GetBlockRangeNullifiers" => block_range(
+                                            &blocks.iter().map(nullifiers).collect::<Vec<_>>(),
+                                            BlockRange {
+                                                pool_types: vec![],
+                                                ..BlockRange::decode(body).unwrap()
+                                            },
+                                        ),
+                                        "GetBlock" => {
+                                            let height = BlockId::decode(body).unwrap().height;
+                                            let block = blocks.iter().find(|b| b.height == height);
+                                            grpc_frame(block.unwrap())
+                                        }
+                                        "GetTreeState" => grpc_frame(&chain_state(
+                                            &blocks,
+                                            BlockId::decode(body).unwrap(),
+                                        )),
+                                        _ => {
+                                            let block = recovery::Block::decode(body).unwrap();
+                                            let block = block.selector.unwrap();
+                                            grpc_frame(&tree_state(&blocks, block))
+                                        }
+                                    };
+                                    return Ok(hyper::Response::builder()
+                                        .header("content-type", "application/grpc")
+                                        .header("grpc-status", "0")
+                                        .body(Full::new(reply))
+                                        .unwrap());
                                 }
                                 // The SDK checks the genesis parent of Testnet block one
                                 // before accepting a PQ index advertised as "test".
@@ -533,6 +610,7 @@ impl CapturingLwd {
                                                 consensus_branch_id
                                             },
                                             pq_transparent_support: pq,
+                                            pq_shielded_support: true,
                                             ..Default::default()
                                         },
                                     )))
@@ -611,6 +689,7 @@ impl CapturingLwd {
             requests,
             sent,
             utxos,
+            blocks,
             response_gates,
             server,
         }
@@ -621,6 +700,11 @@ impl CapturingLwd {
         replies: Vec<zcash_client_backend::proto::service::GetAddressUtxosReply>,
     ) {
         self.utxos.lock().unwrap().address_utxos = replies;
+    }
+
+    /// Serves a chain of `blocks`, from the first height on, and its note trees.
+    pub(crate) fn set_blocks(&self, blocks: Vec<CompactBlock>) {
+        *self.blocks.lock().unwrap() = blocks;
     }
 
     /// The raw transactions `SendTransaction` received, in arrival order.
@@ -683,6 +767,167 @@ pub(crate) async fn apply_fenced(
 impl Drop for CapturingLwd {
     fn drop(&mut self) {
         self.server.abort();
+    }
+}
+
+/// The frames of the `blocks` in `range`, which carry opaque payloads only if it asks for them.
+fn block_range(blocks: &[CompactBlock], range: BlockRange) -> Bytes {
+    let payloads = range
+        .pool_types()
+        .any(|pool| pool == PoolType::IronwoodOpaquePayloads);
+    let heights = range.start.unwrap().height..=range.end.unwrap().height;
+    let wanted = blocks
+        .iter()
+        .filter(|block| heights.contains(&block.height));
+    let sent = wanted.map(|block| {
+        let mut block = block.clone();
+        block.ironwood_opaque_payloads_included = payloads;
+        if !payloads {
+            let slots = block
+                .vtx
+                .iter_mut()
+                .flat_map(CompactTx::ironwood_payloads_mut);
+            slots.for_each(Vec::clear);
+        }
+        block
+    });
+    sent.flat_map(|block| grpc_frame(&block)).collect()
+}
+
+/// What `GetBlockRangeNullifiers` leaves of `block`.
+fn nullifiers(block: &CompactBlock) -> CompactBlock {
+    let mut block = block.clone();
+    block.ironwood_opaque_payloads_included = false;
+    for tx in &mut block.vtx {
+        for split in &mut tx.ironwood_join_splits {
+            split.outputs.clear();
+        }
+        tx.outputs.clear();
+        for action in tx.actions.iter_mut().chain(&mut tx.ironwood_actions) {
+            action.cmx.clear();
+            action.ephemeral_key.clear();
+            action.ciphertext.clear();
+        }
+    }
+    block
+}
+
+/// `tree` as lightwalletd sends it.
+fn tree_hex<N: HashSer>(tree: &CommitmentTree<N, 32>) -> String {
+    let mut bytes = vec![];
+    write_commitment_tree(tree, &mut bytes).unwrap();
+    hex::encode(bytes)
+}
+
+pub(crate) fn ironwood_outputs(
+    tx: &CompactTx,
+) -> impl Iterator<Item = zcash_client_backend::proto::ironwood::IronwoodOutput<'_>> {
+    use zcash_client_backend::proto::ironwood::IronwoodProjection;
+    tx.validated_ironwood(IronwoodProjection::Supplemental)
+        .expect("valid fixture outputs")
+        .outputs()
+}
+
+/// The note commitment trees after the one of `blocks` with this `id`, or before the first.
+fn chain_state(blocks: &[CompactBlock], id: BlockId) -> TreeState {
+    let display = |hash: &[u8]| hash.iter().rev().copied().collect::<Vec<_>>();
+    let last = blocks
+        .iter()
+        .position(|block| block.height == id.height || display(&block.hash) == id.hash);
+    let blocks_before = &blocks[..last.map_or(0, |last| last + 1)];
+    let tree = |ironwood: bool| {
+        let mut tree = CommitmentTree::<MerkleHashOrchard, 32>::empty();
+        for tx in blocks_before.iter().flat_map(|block| &block.vtx) {
+            let mut append = |bytes: &[u8]| {
+                let cmx = ExtractedNoteCommitment::from_bytes(bytes.try_into().unwrap());
+                tree.append(MerkleHashOrchard::from_cmx(&cmx.unwrap()))
+                    .unwrap();
+            };
+            if ironwood {
+                for output in ironwood_outputs(tx) {
+                    append(output.cmx);
+                }
+            } else {
+                for action in &tx.actions {
+                    append(&action.cmx);
+                }
+            }
+        }
+        tree_hex(&tree)
+    };
+    let mut sapling = CommitmentTree::<sapling_crypto::Node, 32>::empty();
+    for output in (blocks_before.iter().flat_map(|block| &block.vtx)).flat_map(|tx| &tx.outputs) {
+        let cmu = sapling_crypto::note::ExtractedNoteCommitment::from_bytes(
+            output.cmu[..].try_into().unwrap(),
+        )
+        .unwrap();
+        sapling
+            .append(sapling_crypto::Node::from_cmu(&cmu))
+            .unwrap();
+    }
+    let (height, hash) = blocks_before.last().map_or_else(
+        || (blocks[0].height - 1, &blocks[0].prev_hash),
+        |last| (last.height, &last.hash),
+    );
+    TreeState {
+        network: "regtest".into(),
+        height,
+        hash: hex::encode(display(hash)),
+        sapling_tree: tree_hex(&sapling),
+        orchard_tree: tree(false),
+        ironwood_tree: tree(true),
+        ..Default::default()
+    }
+}
+
+/// The note trees after the selected one of `blocks`.
+fn tree_state(blocks: &[CompactBlock], selector: Selector) -> recovery::TreeState {
+    let last = blocks.iter().position(|block| match &selector {
+        Selector::Height(height) => block.height == u64::from(*height),
+        Selector::Hash(hash) => block.hash == *hash,
+    });
+    let blocks = &blocks[..=last.unwrap()];
+    let transactions = || blocks.iter().flat_map(|block| &block.vtx);
+    let state = |pool, leaves: Vec<Leaf>| {
+        let mut tree = RecoveryFrontier::new(pool);
+        for leaf in &leaves {
+            tree.append(leaf).unwrap();
+        }
+        Some(recovery::PoolState {
+            notes: tree.notes(),
+            root: tree.root().map(|root| root.to_vec()),
+            frontier: tree.to_bytes(),
+        })
+    };
+    let sapling = transactions().flat_map(|tx| &tx.outputs).map(|output| {
+        Leaf::sapling(
+            output.cmu[..].try_into().unwrap(),
+            output.ephemeral_key[..].try_into().unwrap(),
+            output.ciphertext[..].try_into().unwrap(),
+        )
+    });
+    let orchard = transactions().flat_map(|tx| &tx.actions).map(|action| {
+        Leaf::orchard(
+            action.cmx[..].try_into().unwrap(),
+            action.nullifier[..].try_into().unwrap(),
+            action.ephemeral_key[..].try_into().unwrap(),
+            action.ciphertext[..].try_into().unwrap(),
+        )
+    });
+    let ironwood = (transactions().flat_map(ironwood_outputs)).map(|action| {
+        Leaf::ironwood(
+            action.cmx[..].try_into().unwrap(),
+            action.nullifier[..].try_into().unwrap(),
+        )
+    });
+    let tip = blocks.last().unwrap();
+    recovery::TreeState {
+        network: "Regtest".into(),
+        height: tip.height as u32,
+        hash: tip.hash.clone(),
+        sapling: state(Pool::Sapling, sapling.collect()),
+        orchard: state(Pool::Orchard, orchard.collect()),
+        ironwood: state(Pool::Ironwood, ironwood.collect()),
     }
 }
 
@@ -753,4 +998,51 @@ pub(crate) fn transition_on_every_dispatch(
     super::lwd::transparent_lookup::test_hooks::on_dispatch(move || {
         toggle_private_round_trip(&db_path, network);
     })
+}
+
+/// Compare the wallet's two views of a mined JoinSplit with what it signed.
+pub(crate) async fn assert_joinsplit_views(
+    server: &CapturingLwd,
+    block: &CompactBlock,
+    tx: &zcash_primitives::transaction::Transaction,
+) {
+    use zcash_primitives::transaction::v7::pq_shielded::Operation;
+    let bundle = match tx.pq_shielded().unwrap() {
+        Operation::KeySwitch { ironwood, .. } | Operation::Payment { ironwood, .. } => ironwood,
+        _ => panic!("expected an Ironwood key switch or payment"),
+    };
+    let height = u32::from(block.height());
+    let projected =
+        super::lwd::download_nullifiers(&mut server.client.clone(), height, height, true)
+            .await
+            .unwrap();
+    let [probe] = projected.as_slice() else {
+        panic!("expected a single nullifier block");
+    };
+    assert_eq!(probe.hash, block.hash);
+    let matches = |item: &&CompactTx| item.txid == tx.txid().as_ref();
+    let full = block.vtx.iter().find(matches).unwrap();
+    let spends = probe.vtx.iter().find(matches).unwrap();
+    assert_eq!(full.ironwood_join_splits.len(), bundle.joinsplits().len());
+    assert_eq!(spends.ironwood_join_splits.len(), bundle.joinsplits().len());
+    for (i, signed) in bundle.joinsplits().iter().enumerate() {
+        let compact = &full.ironwood_join_splits[i];
+        let projected = &spends.ironwood_join_splits[i];
+        assert!(projected.outputs.is_empty());
+        assert_eq!(projected.nullifiers, compact.nullifiers);
+        assert!(compact
+            .nullifiers
+            .iter()
+            .map(Vec::as_slice)
+            .eq(signed.nullifiers.iter().map(|nf| nf.to_bytes())));
+        assert_eq!(compact.outputs.len(), signed.outputs.len());
+        for (output, expected) in compact.outputs.iter().zip(&signed.outputs) {
+            assert_eq!(output.cmx, expected.cmx().to_bytes());
+            assert_eq!(output.ephemeral_key, expected.ephemeral_key().0);
+            assert_eq!(output.ciphertext, expected.enc_ciphertext()[..52]);
+        }
+    }
+    assert!(ironwood_outputs(full)
+        .map(|o| o.opaque_payload)
+        .eq(bundle.payloads().iter().map(|p| p.as_bytes())));
 }

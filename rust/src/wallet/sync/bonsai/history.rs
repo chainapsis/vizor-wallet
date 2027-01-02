@@ -47,7 +47,7 @@ impl PaymentSummary {
     // the kind identifies the PQ side, so activity_pool names the other side.
     fn activity(&self) -> (&'static str, &str) {
         match (self.owned, self.source.as_str(), self.destination.as_str()) {
-            (true, source @ ("ironwood" | "transparent"), "quantum_safe") => {
+            (true, source @ ("ironwood" | "transparent" | "sapling"), "quantum_safe") => {
                 ("vault_deposit", source)
             }
             (true, "quantum_safe", dest @ ("ironwood" | "transparent")) => {
@@ -168,7 +168,7 @@ pub(crate) fn rows_on(
         local.entry(withdrawal.txid).or_insert(PaymentSummary {
             amount: withdrawal.amount,
             fee: withdrawal.fee,
-            owned: true,
+            owned: withdrawal.recipient.is_none(),
             source: "quantum_safe".into(),
             expiry: withdrawal.expiry,
             destination: withdrawal.destination.into(),
@@ -226,6 +226,8 @@ pub(crate) fn rows_on(
                 PaymentSummary::activity,
             );
             Ok(TransactionInfo {
+                hybrid_encryption: None,
+                discovered_by_pir: None,
                 txid_hex: txid,
                 mined_height: height,
                 expired_unmined: height == 0
@@ -248,7 +250,10 @@ pub(crate) fn rows_on(
                     .map_or("quantum_safe", |p| p.destination.as_str())
                     .into(),
                 activity_pool: Some(activity_pool.into()),
-                migration_source_pool: None,
+                // The move out of Sapling is a vault deposit too.
+                migration_source_pool: known
+                    .map(|payment| payment.source.clone())
+                    .filter(|source| source == "sapling"),
                 funding_parent_txid: None,
                 funding_parent_mined_height: None,
                 funding_parent_expired: None,
@@ -275,6 +280,7 @@ pub(crate) fn combine(
         if let Some(index) = ordinary.iter().position(|r| r.txid_hex == pq.txid_hex) {
             let old = ordinary.remove(index);
             ordinary.retain(|r| r.txid_hex != pq.txid_hex);
+            pq.created_time = pq.created_time.max(old.created_time);
             if pq.fee_state != TransactionFeeState::Known {
                 let inbound = pq.tx_kind == "received"
                     && matches!(old.tx_kind.as_str(), "received" | "receiving")
@@ -359,6 +365,7 @@ fn shielded_receipt_outputs(
     expected: u64,
 ) -> Result<Vec<TransactionDetailOutput>, String> {
     use orchard::keys::{Diversifier, Scope};
+    use zcash_keys::address::UnifiedAddress;
     let db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
         path,
         bonsai_network(),
@@ -367,7 +374,7 @@ fn shielded_receipt_outputs(
     let fvk = shielded::fvk(&db, id)?;
     let mut stmt = conn
         .prepare(
-            "SELECT n.diversifier,n.value,n.recipient_key_scope,n.one_time_key_id
+            "SELECT n.diversifier,n.value,n.recipient_key_scope,n.one_time_key_id,n.switched_recipient
         FROM ironwood_received_notes n JOIN transactions t ON t.id_tx=n.transaction_id
         JOIN accounts a ON a.id=n.account_id WHERE a.uuid=?1 AND t.txid=?2 AND n.value>0
         ORDER BY n.action_index",
@@ -391,16 +398,17 @@ fn shielded_receipt_outputs(
             _ => None,
         };
         let ordinary_key = row.get::<_, Option<i64>>(3).map_err(error)?.is_none();
-        let address = scope
-            .filter(|_| ordinary_key)
-            .and_then(|scope| {
-                zcash_keys::address::UnifiedAddress::from_receivers(
-                    Some(fvk.address(Diversifier::from_bytes(diversifier), scope)),
-                    None,
-                    None,
-                    None,
-                    None,
-                )
+        let switched = row.get::<_, Option<[u8; 43]>>(4).map_err(error)?;
+        let receiver = match switched {
+            Some(bytes) => orchard::Address::from_raw_address_bytes(&bytes).into_option(),
+            None => scope
+                .filter(|_| ordinary_key)
+                .map(|scope| fvk.address(Diversifier::from_bytes(diversifier), scope)),
+        };
+        let address = receiver
+            .and_then(|receiver| {
+                let receiver = Some(receiver);
+                UnifiedAddress::from_receivers(receiver, None, None, None, None)
             })
             .map(|a| {
                 a.to_zcash_address(bonsai_network().network_type())
@@ -508,6 +516,18 @@ pub(crate) fn detail(
     {
         source_pool = Some(recovered.source);
         outputs = recovered.outputs;
+    } else if let Some(paid) = recovered::withdrawals(&conn, id)?
+        .into_iter()
+        .find(|paid| paid.txid == txid && paid.recipient.is_some())
+    {
+        source_pool = Some("quantum_safe".into());
+        outputs.push(TransactionDetailOutput {
+            address: paid.recipient,
+            amount_zatoshi: paid.amount,
+            pool: paid.destination.into(),
+            activity_pool: Some(paid.destination.into()),
+            uses_orchard_receiver: false,
+        });
     } else if info.tx_kind == "received" || ordinary.is_some() {
         let bytes = hex::decode(txid).map_err(error)?;
         let mut stmt=conn.prepare("SELECT k.commitment,r.value_zat FROM pq_transparent_receipts r JOIN pq_transparent_keys k USING(account_id,key_index) JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1 AND r.txid=?2").map_err(error)?;
@@ -534,13 +554,19 @@ pub(crate) fn detail(
         }
     }
     if source_pool.is_none() {
-        if let Some(old) = ordinary {
+        if let Some(old) = &ordinary {
             if old.account_balance_delta < 0 && !outputs.is_empty() {
                 source_pool = spent_source_pool(&conn, id, txid)?;
             }
         }
     }
     Ok(Some(TransactionDetail {
+        hybrid_encryption: ordinary
+            .as_ref()
+            .and_then(|detail| detail.hybrid_encryption),
+        discovered_by_pir: ordinary
+            .as_ref()
+            .and_then(|detail| detail.discovered_by_pir),
         txid_hex: txid.into(),
         tx_kind: info.tx_kind,
         // An unverified net movement may contain only our own PQ change.
@@ -615,5 +641,87 @@ mod source_tests {
         conn.execute_batch("INSERT INTO v_received_output_spends VALUES(99,1,1)")
             .unwrap();
         assert_eq!(spent_source_pool(&conn, id, &txid).unwrap(), None);
+    }
+
+    /// Sapling notes that only pay a Quantum-Safe address of the account are a vault deposit,
+    /// even before its first PQ scan. A payment to anyone else isn't.
+    #[test]
+    fn sapling_notes_paid_to_the_own_vault_are_a_deposit() {
+        use zcash_primitives::transaction::v7::{sapling_withdrawal::Effects, Header, PqTxOut};
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE accounts(id INTEGER,uuid BLOB);
+            CREATE TABLE transactions(id_tx INTEGER,txid BLOB,raw BLOB,mined_height INTEGER);
+            CREATE TABLE sapling_received_notes(id INTEGER,account_id INTEGER,value INTEGER);
+            CREATE TABLE sapling_received_note_spends(
+                sapling_received_note_id INTEGER,transaction_id INTEGER);
+            CREATE TABLE pq_transparent_accounts(account_id INTEGER,initial_scan_required INTEGER);
+            CREATE TABLE pq_transparent_keys(
+                account_id INTEGER,scope INTEGER,key_index INTEGER,commitment BLOB);
+            CREATE TABLE pq_transparent_transactions(txid BLOB,raw BLOB);
+            INSERT INTO sapling_received_notes VALUES(1,1,31000000),(2,1,32000000);
+            INSERT INTO sapling_received_note_spends VALUES(1,1),(2,1);",
+        )
+        .unwrap();
+        let id = keys::parse_account_uuid(&Uuid::new_v4().to_string()).unwrap();
+        conn.execute("INSERT INTO accounts VALUES(1,?1)", [id.expose_uuid()])
+            .unwrap();
+        let tx = Effects::new(
+            Header {
+                consensus_branch_id: zcash_protocol::consensus::BranchId::Nu9.into(),
+                expiry_height: 0,
+            },
+            orchard::ClosedPoolStatement {
+                root: [1; 32],
+                nullifiers: [[2; 32], [3; 32]],
+                balance: 63_000_000,
+            },
+            PqTxOut::new(
+                Zatoshis::const_from_u64(62_944_000),
+                transparent::pq::ParameterSet::Bonsai,
+                [5; 32],
+            ),
+            Zatoshis::const_from_u64(56_000),
+        )
+        .unwrap()
+        .authorize(vec![1])
+        .unwrap();
+        let mut raw = Vec::new();
+        tx.write(&mut raw).unwrap();
+        conn.execute(
+            "INSERT INTO transactions VALUES(1,?1,?2,NULL)",
+            params![tx.txid().as_ref(), raw],
+        )
+        .unwrap();
+        assert!(recovered::payments(&conn, id).unwrap().is_empty());
+
+        conn.execute(
+            "INSERT INTO pq_transparent_keys VALUES(1,0,0,?1)",
+            [[5u8; 32]],
+        )
+        .unwrap();
+        let [payment] = recovered::payments(&conn, id)
+            .unwrap()
+            .try_into()
+            .ok()
+            .unwrap();
+        assert_eq!((payment.amount, payment.fee), (62_944_000, 56_000));
+        let summary = PaymentSummary {
+            amount: payment.amount,
+            fee: payment.fee,
+            owned: payment.owned,
+            source: payment.source,
+            expiry: payment.expiry,
+            destination: "quantum_safe".into(),
+        };
+        assert_eq!(summary.activity(), ("vault_deposit", "sapling"));
+
+        // A restored wallet stores the transaction only with its Quantum-Safe address.
+        conn.execute_batch(
+            "INSERT INTO pq_transparent_transactions SELECT txid,raw FROM transactions;
+            UPDATE transactions SET raw=NULL;",
+        )
+        .unwrap();
+        assert_eq!(recovered::payments(&conn, id).unwrap().len(), 1);
     }
 }

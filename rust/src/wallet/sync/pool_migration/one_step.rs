@@ -12,6 +12,9 @@
 //!
 //! A [`PoolCrossing`] says which pools. What a source pool changes here is in
 //! its `impl` below; the rest does not look at the pool.
+//!
+//! From NU9 on [`key_switch`] makes these moves instead: Sapling funds go to the
+//! account's vault, and Orchard funds move along with the old keys.
 
 use std::collections::BTreeMap;
 
@@ -29,7 +32,7 @@ use zcash_client_backend::{
     zip321::TransactionRequest,
 };
 use zcash_client_sqlite::{AccountUuid, ReceivedNoteId};
-use zcash_primitives::transaction::fees::{transparent::InputSize, FeeRule};
+use zcash_primitives::transaction::fees::{transparent::InputSize, FeeRule, IronwoodFeeInputs};
 use zcash_protocol::{
     consensus::{BlockHeight, NetworkUpgrade, Parameters},
     value::Zatoshis,
@@ -45,7 +48,7 @@ use crate::wallet::{
 };
 
 use super::super::{
-    open_wallet_db, open_wallet_db_for_read,
+    key_switch, open_wallet_db, open_wallet_db_for_read,
     send::{
         lock_and_store_proposal, proposed_tx_version_for_send, ConservativeZip317FeeRule,
         RetainAllNotes, WalletFeeRule,
@@ -62,6 +65,8 @@ pub(crate) const PLAN_CHANGED: &str =
     "POOL_MIGRATION_PLAN_CHANGED: The balance changed since this move was reviewed.";
 
 const SCHEDULED_RUN_ACTIVE: &str = "A scheduled migration from this pool is already in progress";
+
+const ORCHARD_NEEDS_KEY_SWITCH: &str = "From NU9 on Orchard funds move with a key switch";
 
 impl PoolCrossing {
     /// The most notes to prove in one transaction, where that is fewer than
@@ -105,7 +110,7 @@ impl PoolCrossing {
                 sapling_outputs,
                 orchard_actions,
                 // One real output.
-                MIN_ACTIONS,
+                IronwoodFeeInputs::without_payloads(MIN_ACTIONS),
             )
             .map(u64::from)
             .map_err(|e| format!("Calculate pool migration fee: {e}"))
@@ -121,6 +126,9 @@ pub(crate) struct PoolMigrationBatch {
     pub input_zatoshi: u64,
     pub fee_zatoshi: u64,
     pub note_count: u32,
+    /// What the pools' value balances give away.
+    pub public_zatoshi: u64,
+    pub needs_note_recovery: bool,
 }
 
 impl PoolMigrationBatch {
@@ -154,6 +162,11 @@ pub(crate) fn get_pool_migration_plan(
 ) -> Result<Vec<PoolMigrationBatch>, String> {
     let mut db = open_wallet_db_for_read(db_path, network)?;
     let account_id = parse_account_uuid(account_uuid)?;
+    if crossing == PoolCrossing::SaplingToIronwood {
+        if let Some(plan) = key_switch::sapling::plan(&db, network, account_id)? {
+            return Ok(plan);
+        }
+    }
     let limits = tx_limits_for_account(&db, account_id)?;
     if refusal(
         &db,
@@ -194,6 +207,19 @@ pub(crate) fn propose_pool_migration_batch(
         super::super::proposal_locks::require_active_session()?;
         let mut db = open_wallet_db(db_path, network)?;
         let account_id = parse_account_uuid(account_uuid)?;
+        if crossing == PoolCrossing::SaplingToIronwood
+            && key_switch::target_height(&db, network)?.is_some()
+        {
+            let approved = (approved_input_zatoshi, approved_fee_zatoshi);
+            return key_switch::sapling::propose(
+                &mut db,
+                db_path,
+                network,
+                account_id,
+                send_flow_id,
+                approved,
+            );
+        }
         let limits = tx_limits_for_account(&db, account_id)?;
         if let Some(refusal) = refusal(
             &db,
@@ -262,6 +288,9 @@ fn refusal(
         return Ok(Some("View-only accounts cannot sign this move".to_string()));
     }
     if crossing == PoolCrossing::OrchardToIronwood {
+        if key_switch::target_height(db, network)?.is_some() {
+            return Ok(Some(ORCHARD_NEEDS_KEY_SWITCH.to_string()));
+        }
         if let Err(reason) = require(
             limits.hardware_signer,
             SignerCapability::IronwoodMigrationImmediate,
@@ -345,13 +374,17 @@ fn batch_of(
     target: BlockHeight,
     values: &[u64],
 ) -> Result<PoolMigrationBatch, String> {
+    let input_zatoshi = values
+        .iter()
+        .try_fold(0u64, |total, value| total.checked_add(*value))
+        .ok_or("Pool migration amount overflow")?;
+    let fee_zatoshi = crossing.batch_fee(network, target, values.len())?;
     Ok(PoolMigrationBatch {
-        input_zatoshi: values
-            .iter()
-            .try_fold(0u64, |total, value| total.checked_add(*value))
-            .ok_or("Pool migration amount overflow")?,
-        fee_zatoshi: crossing.batch_fee(network, target, values.len())?,
+        input_zatoshi,
+        fee_zatoshi,
         note_count: values.len() as u32,
+        public_zatoshi: input_zatoshi,
+        needs_note_recovery: false,
     })
 }
 

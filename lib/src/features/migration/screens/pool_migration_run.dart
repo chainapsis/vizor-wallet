@@ -11,18 +11,22 @@ import '../../../providers/account_provider.dart';
 import '../../../providers/block_spacing_provider.dart';
 import '../../../providers/signer_capabilities.dart';
 import '../../../providers/sync_provider.dart';
+import '../../send/screens/keystone_send_scan_screen.dart'
+    show keystoneSigningTimeText;
 import '../../send/services/sapling_params.dart';
 import '../../send/services/send_flow.dart';
+import '../../send/widgets/keystone_approval_dialog.dart';
 import '../../send/widgets/vault_sign_dialog.dart';
 import '../models/ironwood_migration_presentation.dart';
 import '../models/pool_crossing.dart';
+import '../providers/note_recovery_provider.dart';
 import '../providers/optional_orchard_migration_provider.dart';
 import '../providers/pool_migration_provider.dart';
 import '../services/pool_migration_service.dart';
 import '../widgets/optional_orchard_migration.dart';
 import '../widgets/pool_migration_text.dart';
 
-/// Sends one proposed transaction; `runSendBroadcast` outside tests.
+/// Sends one proposed transaction; [runSendBroadcast] outside tests.
 typedef PoolMigrationBroadcast =
     Future<SendBroadcastOutcome> Function({
       required WidgetRef ref,
@@ -43,8 +47,16 @@ enum PoolMigrationPrivateWay {
   unsupported,
 }
 
+/// Leaves the pages of a move that is out for the page that opened them, Home
+/// or a payment that waited for it.
+void closePoolMigration(BuildContext context) {
+  // The review, and then its introduction.
+  if (context.canPop()) context.pop();
+  context.canPop() ? context.pop() : context.go('/home');
+}
+
 enum PoolMigrationPhase {
-  /// Nothing was sent yet.
+  /// Nothing was sent yet, or the user cancelled on the device's screen.
   review,
   moving,
 
@@ -70,6 +82,7 @@ class PoolMigrationReview {
     required this.amount,
     required this.fee,
     required this.completion,
+    required this.signingTime,
     required this.tradeoffTitle,
     required this.tradeoff,
     required this.privateWay,
@@ -84,9 +97,13 @@ class PoolMigrationReview {
   final String fee;
   final String completion;
 
-  /// What the move gives away.
-  final String tradeoffTitle;
-  final String tradeoff;
+  /// How long approving it takes, or null when that takes no while.
+  final String? signingTime;
+
+  /// What the move makes public, or null when it is no amount. A crossing with
+  /// a private way puts a title over it.
+  final String? tradeoffTitle;
+  final String? tradeoff;
   final PoolMigrationPrivateWay privateWay;
 
   /// The Orchard remainder is too small to start another Private run.
@@ -113,7 +130,8 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   Future<bool> confirmSaplingParamsDownload();
 
   /// Has the account's device sign [args]. Returns the [KeystoneBroadcastArgs]
-  /// or [LedgerBroadcastArgs] to send, or null when the user cancelled.
+  /// or [LedgerBroadcastArgs] to send, or null when the user cancelled. A key
+  /// switch goes through [approveWithKeystone] instead.
   Future<Object?> signOnDevice(HardwareSignerKind signer, SendReviewArgs args);
 
   /// Called once, when the run stops while the screen is still open, unless
@@ -135,6 +153,9 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// Call from build.
   PoolMigrationReview watchReview(AppLocalizations l10n) {
     final provider = poolMigrationReviewPlanProvider(crossing);
+    final blocks = ref.watch(
+      noteRecoveryProvider.select((jobs) => jobs[crossing]),
+    );
     final origin = crossing.hasPrivateWay
         ? OrchardSettingsEntry.reviewAccount(context)
         : null;
@@ -151,6 +172,7 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     };
     final empty =
         plan?.batches.isEmpty ?? (!planAsync.isLoading && !planAsync.hasError);
+    final funds = watchPoolCrossingFunds(ref, crossing);
     final unreadable =
         plan == null && !planAsync.isLoading && planAsync.hasError;
     final placeholder = empty || unreadable
@@ -160,6 +182,12 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       syncProvider.select((sync) => sync.value?.chainTipHeight ?? 0),
     );
     final total = plan?.batches.length ?? 0;
+    final signingTime = plan?.batches.firstOrNull?.keystoneSigningTime;
+    final signer = ref.watch(
+      accountProvider.select(
+        (accounts) => accounts.value?.activeAccount?.hardwareSignerKind,
+      ),
+    );
     final action = stuck || empty
         ? PoolMigrationAction.leave
         : unreadable
@@ -195,17 +223,25 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         l10n,
         ref.watch(blockSpacingProvider).fromTip(tip),
       ),
+      signingTime: signingTime == null || signer != HardwareSignerKind.keystone
+          ? null
+          : keystoneSigningTimeText(l10n, signingTime, approvals: total),
       tradeoffTitle: hasPrivateWay
           ? l10n.migrationImmediateTradeoffTitle
-          : l10n.poolMigrationPublicTitle,
-      tradeoff: total > 1
-          ? l10n.poolMigrationPublicBodyMany('$total')
-          : hasPrivateWay
-          ? l10n.migrationImmediateTradeoffBody(
-              amount,
-              l10n.migrationImmediateTradeoffHighlight,
-            )
-          : l10n.poolMigrationPublicBody(amount),
+          : null,
+      tradeoff: hasPrivateWay
+          ? total > 1
+                ? l10n.poolMigrationPublicBodyMany('$total')
+                : l10n.migrationImmediateTradeoffBody(
+                    amount,
+                    l10n.migrationImmediateTradeoffHighlight,
+                  )
+          : plan == null || plan.publicZatoshi == BigInt.zero
+          ? null
+          : l10n.poolMigrationPublicNote(
+              poolMigrationAmountText(ref, plan.publicZatoshi),
+              funds.from(l10n),
+            ),
       immediateOnly: immediateOnly,
       privateWay: !hasPrivateWay || immediateOnly
           ? PoolMigrationPrivateWay.none
@@ -216,9 +252,17 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           : PoolMigrationPrivateWay.none,
       message: switch (phase) {
         PoolMigrationPhase.queued => l10n.poolMigrationQueued,
-        PoolMigrationPhase.paused => l10n.poolMigrationRefused(crossing.from),
+        PoolMigrationPhase.paused => l10n.poolMigrationRefused(
+          funds.from(l10n),
+        ),
         PoolMigrationPhase.failed when _reason != null => _reason,
-        _ when empty => l10n.poolMigrationNothing(crossing.from),
+        _ when empty => l10n.poolMigrationNothing(funds.from(l10n)),
+        _ when unreadable && planAsync.error is NoteRecoveryUnavailable =>
+          l10n.poolMigrationRecoveryUnavailable,
+        _ when planAsync.isLoading && blocks != null && plan == null =>
+          blocks == 0
+              ? l10n.poolMigrationRecoveryChecking
+              : l10n.poolMigrationRecoveryBlocks(blocks),
         _ when unreadable => poolMigrationErrorText(l10n, planAsync.error!),
         PoolMigrationPhase.failed => l10n.migrationErrorStart,
         _ => null,
@@ -289,11 +333,9 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       }
       final account = ref.read(accountProvider).value?.activeAccount;
       final signer = account?.hardwareSignerKind;
-      if (account == null ||
-          signer == HardwareSignerKind.unavailable ||
-          (account.isHardware &&
-              !account.isVaultSigner &&
-              crossing == PoolCrossing.saplingToIronwood)) {
+      final state = (ref.read(syncProvider).value ?? SyncState())
+          .scopedToAccount(account?.uuid);
+      if (account == null || !crossing.movableBy(signer, state)) {
         await release();
         _end(PoolMigrationPhase.failed);
         return;
@@ -331,9 +373,20 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           return;
         }
       } else if (signer != null) {
-        deviceResult = await signOnDevice(signer, args);
-        if (!mounted) return;
-        if (deviceResult == null) {
+        final switchesKeys = crossing.switchesKeys;
+        try {
+          deviceResult = switchesKeys
+              ? await approveWithKeystone(ref, args)
+              : await signOnDevice(signer, args);
+        } catch (error) {
+          log('PoolMigration: the device could not be asked: $error');
+          await release();
+          _end(PoolMigrationPhase.failed, poolMigrationErrorText(l10n, error));
+          return;
+        }
+        // The signer of another move releases the notes when it closes.
+        if (!mounted && !switchesKeys) return;
+        if (deviceResult == null || !mounted) {
           final released = await release();
           _end(
             released && current()
@@ -343,15 +396,26 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           return;
         }
       }
-      final outcome = await broadcast(
-        ref: ref,
-        l10n: l10n,
-        args: signed ?? args,
-        keystone: deviceResult is KeystoneBroadcastArgs ? deviceResult : null,
-        ledger: deviceResult is LedgerBroadcastArgs ? deviceResult : null,
-        confirmSaplingParamsDownload: confirmSaplingParamsDownload,
-        shouldAbort: () async => !current(),
-      );
+      var keystone = deviceResult is KeystoneBroadcastArgs
+          ? deviceResult
+          : null;
+      SendBroadcastOutcome outcome;
+      for (var attempts = 5; ; attempts--) {
+        outcome = await broadcast(
+          ref: ref,
+          l10n: l10n,
+          args: signed ?? args,
+          keystone: keystone,
+          ledger: deviceResult is LedgerBroadcastArgs ? deviceResult : null,
+          confirmSaplingParamsDownload: confirmSaplingParamsDownload,
+          shouldAbort: () async => !current(),
+        );
+        if (!outcome.canRetryBroadcast || attempts == 1) break;
+        // What the Keystone took minutes to approve is finished, but the wallet
+        // has to scan the newest blocks before it can save and send it.
+        sync.startSync();
+        keystone = keystone?.forRecoveryRetry();
+      }
       if (!outcome.proposalConsumed) await release();
       if (!mounted) return;
       switch (outcome.phase) {
@@ -374,7 +438,10 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           _end(PoolMigrationPhase.failed, outcome.error);
           return;
         case SendBroadcastPhase.aborted:
-          _end(PoolMigrationPhase.failed);
+          // The user kept a needed lookup private, or left the account.
+          _end(
+            current() ? PoolMigrationPhase.review : PoolMigrationPhase.failed,
+          );
           return;
       }
     }

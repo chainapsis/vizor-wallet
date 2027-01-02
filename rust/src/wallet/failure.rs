@@ -72,6 +72,18 @@ pub enum FailureCode {
     /// From NU8 a transaction cannot add value to the Sapling pool, so this
     /// payment can never be sent. The recipient needs another address.
     SaplingDepositAfterNu8,
+    /// A payment from an account's new keys to a Sapling or TEX address, which NU9's Bonsai
+    /// payments can't make. The recipient needs another address.
+    NewKeysCantPayAddress,
+    /// A payment from vault or transparent funds to a PQ shielded address. Only shielded funds
+    /// can pay one, so the funds have to move to the account's own shielded address first.
+    PqShieldedNeedsShieldedFunds,
+    /// A move of a hardware account's vault or transparent funds to a shielded address, which a
+    /// device other than a Keystone can't approve from NU9 on.
+    HardwareShieldingAfterNu9,
+    /// A move of a Keystone account's vault or transparent funds to a shielded address before the
+    /// wallet has its new keys. The user scans them from the device first.
+    KeystoneNewKeysMissing,
     /// A Quantum-Safe payment that spends more coins than the account's
     /// hardware wallet signs in one payment.
     QuantumSafeSignerLimit(SignerLimit),

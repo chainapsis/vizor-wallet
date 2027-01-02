@@ -29,7 +29,6 @@ use zcash_client_backend::data_api::enhance_pir::{
 };
 use zcash_primitives::transaction::TxId;
 use zcash_protocol::consensus::BlockHeight;
-use zcash_protocol::zip318::BlockSpacing;
 /// PreparedWork yields unique positions in ascending order. Keep a row
 /// together so a batch boundary cannot repeat a private query or count
 /// one unreadable row twice. Drain this snapshot once, even when some
@@ -193,7 +192,7 @@ impl RoutedPayloadEnhancement {
         Self {
             network,
             db_path: db_path.into(),
-            endpoint: (enabled && network == WalletNetwork::Main).then(enhance_endpoint),
+            endpoint: (enabled && network.has_private_lookups()).then(enhance_endpoint),
             pending_routing: None,
             accepted_routing: None,
             private_failed_for_sync: false,

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../core/widgets/hybrid_encryption_indicator.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/primitives.dart';
 import '../../../core/widgets/app_icon.dart';
@@ -32,6 +33,7 @@ class SendStatusContentView extends StatelessWidget {
     required this.timestampText,
     required this.txIdText,
     required this.feeText,
+    this.hybridEncryption = false,
     this.isShieldedRecipient = true,
     this.recipientAddressType,
     this.fiatText,
@@ -57,6 +59,8 @@ class SendStatusContentView extends StatelessWidget {
   final String amountText;
 
   final SendReviewRecipient? recipient;
+
+  final bool hybridEncryption;
 
   /// Pool badge for raw-address recipients.
   final bool isShieldedRecipient;
@@ -131,6 +135,8 @@ class SendStatusContentView extends StatelessWidget {
           recipientRow: recipientRow,
           onShowFullAddress: onShowFullAddress,
         ),
+        if (hybridEncryption)
+          HybridEncryptionIndicator.forRecipient(recipient?.address),
         _statusCard(),
         if (noticeText != null)
           Builder(

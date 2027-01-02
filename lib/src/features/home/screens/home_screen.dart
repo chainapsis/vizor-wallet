@@ -60,6 +60,7 @@ import '../../activity/activity_eta_provider.dart';
 import '../../activity/consolidation_activity.dart';
 import '../../activity/activity_row_mapper.dart';
 import '../../activity/models/activity_row_data.dart';
+import '../../activity/widgets/hybrid_activity_tag.dart';
 import '../../activity/screens/activity_transaction_status_screen.dart';
 import '../../activity/swap_activity_row_items_provider.dart';
 import '../../activity/swap_activity_row_mapper.dart';
@@ -1313,9 +1314,7 @@ class _HomeDesktopPane extends StatelessWidget {
                               stopped: cta.warns,
                               background: cta.background,
                               animateIndicator: animateMigrationCta,
-                              onTap: cta.route == null
-                                  ? null
-                                  : () => context.go(cta.route!),
+                              onTap: cta.onTap(context, context.go),
                             ),
                           ),
                         ],
@@ -1394,6 +1393,9 @@ class _HomeDesktopPane extends StatelessWidget {
                       builder: (context, ref, _) => _HomeImportingContent(
                         progress: ref.watch(syncDisplayPercentageProvider),
                         accountName: importingAccountName,
+                        findingFunds: ref
+                            .watch(homeInitializationPresentationProvider)
+                            .findingFunds,
                         height: hasSetupReminders ? 520 : 624,
                       ),
                     ),
@@ -1439,11 +1441,13 @@ class _HomeImportingContent extends StatelessWidget {
   const _HomeImportingContent({
     required this.progress,
     this.accountName,
+    this.findingFunds = false,
     this.height = 624,
   });
 
   final double progress;
   final String? accountName;
+  final bool findingFunds;
   final double height;
 
   @override
@@ -1452,7 +1456,9 @@ class _HomeImportingContent extends StatelessWidget {
     final pct = (progress.clamp(0.0, 0.99) * 100).round();
     final normalizedAccountName = accountName?.trim();
     final detailText =
-        normalizedAccountName != null && normalizedAccountName.isNotEmpty
+        !findingFunds &&
+            normalizedAccountName != null &&
+            normalizedAccountName.isNotEmpty
         ? context.l10n.homeImportingDetailNamed(normalizedAccountName)
         : context.l10n.homeImportingDetail;
     return SizedBox(
@@ -1495,7 +1501,9 @@ class _HomeImportingContent extends StatelessWidget {
                   width: 246,
                   height: 60,
                   child: Text(
-                    context.l10n.homeImportingTitle,
+                    findingFunds
+                        ? context.l10n.homeFindingFundsTitle
+                        : context.l10n.homeImportingTitle,
                     textAlign: TextAlign.center,
                     style: AppTypography.headlineMedium.copyWith(
                       color: colors.text.accent,
@@ -2941,6 +2949,16 @@ class _HomeDesktopActivityRowContent extends StatelessWidget {
                               ),
                             ),
                           ),
+                          if (row.hybridEncryption)
+                            Flexible(
+                              flex: 2,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: HybridActivityTag(
+                                  discoveredByPir: row.discoveredByPir,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ],

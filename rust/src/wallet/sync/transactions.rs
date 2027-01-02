@@ -28,6 +28,7 @@ use transparent::address::TransparentAddress;
 #[cfg(test)]
 use zcash_client_backend::data_api::transparent_ledger::{AggregatePayment, WholeTransactionFee};
 use zcash_client_backend::data_api::{
+    read_history_transaction,
     transparent_ledger::{
         AccountActivity, Attribution, DetailCompleteness, FeeState, HistoryClassification,
         OutputRef, ReceiptAttribution, RecoveryBlocker, SourcePool, TransactionHistoryDetails,
@@ -39,10 +40,8 @@ use zcash_client_backend::data_api::{
 };
 use zcash_client_sqlite::{wallet::history::TransactionSummary, AccountUuid};
 use zcash_primitives::transaction::TxId;
-#[cfg(test)]
-use zcash_protocol::consensus::BranchId;
 use zcash_protocol::{
-    consensus::BlockHeight,
+    consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters},
     memo::{Memo, MemoBytes},
     PoolType,
 };
@@ -142,9 +141,25 @@ pub(crate) struct WalletBalance {
     pub sapling_pending: u64,
     pub orchard_pending: u64,
     pub ironwood_pending: u64,
+    /// What an ordinary send can spend. From NU9 on that is the larger of the funds at new
+    /// addresses and the Ironwood funds at old ones, which one transaction can't combine.
+    pub spendable: u64,
+    /// The funds at old addresses that a key switch moves, from NU9 on. Part of `orchard`
+    /// and `ironwood`.
+    pub old_keys: Option<OldKeysBalance>,
     pub change_pending_confirmation: u64,
     pub value_pending_spendability: u64,
     pub uneconomic_value: u64,
+}
+
+/// The Ironwood funds at the account's old addresses from NU9 on, which a key switch can move
+/// now, or once they are confirmed. All of its Orchard funds are at old addresses too.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct OldKeysBalance {
+    pub spendable: u64,
+    pub pending: u64,
+    /// Whether the account has received funds at its new addresses.
+    pub switched: bool,
 }
 
 impl WalletBalance {
@@ -190,6 +205,8 @@ impl WalletBalance {
             sapling_pending: sapling.change + sapling.pending,
             orchard_pending: orchard.change + orchard.pending,
             ironwood_pending: ironwood.change + ironwood.pending,
+            spendable: orchard.spendable + ironwood.spendable,
+            old_keys: None,
             change_pending_confirmation: pools.iter().map(|p| p.change).sum(),
             value_pending_spendability: pools.iter().map(|p| p.pending).sum(),
             uneconomic_value: pools.iter().map(|p| p.uneconomic).sum(),
@@ -228,13 +245,17 @@ impl PoolBalance {
     }
 
     fn of_transparent(balance: &TransparentLedgerBalance) -> Self {
-        let (regular, coinbase) = (Self::of(&balance.regular), Self::of(&balance.coinbase));
+        Self::of(&balance.regular).plus(Self::of(&balance.coinbase))
+    }
+
+    /// The sum of two balances, by category.
+    fn plus(self, other: Self) -> Self {
         Self {
-            spendable: regular.spendable + coinbase.spendable,
-            locked: regular.locked + coinbase.locked,
-            change: regular.change + coinbase.change,
-            pending: regular.pending + coinbase.pending,
-            uneconomic: regular.uneconomic + coinbase.uneconomic,
+            spendable: self.spendable + other.spendable,
+            locked: self.locked + other.locked,
+            change: self.change + other.change,
+            pending: self.pending + other.pending,
+            uneconomic: self.uneconomic + other.uneconomic,
         }
     }
 }
@@ -446,11 +467,10 @@ fn read_wallet_balances_with_pending(
                         PendingSpendableRead::default(),
                     ));
                 };
-                let shielded = [
-                    PoolBalance::of(b.sapling_balance()),
-                    PoolBalance::of(b.orchard_balance()),
-                    PoolBalance::of(b.ironwood_balance()),
-                ];
+                let sapling = PoolBalance::of(b.sapling_balance());
+                let orchard = PoolBalance::of(b.orchard_balance());
+                let old_ironwood = PoolBalance::of(b.ironwood_balance());
+                let new_ironwood = PoolBalance::of(b.switched_ironwood_balance());
                 let snapshot = db.transparent_ledger_snapshot(
                     *target_id,
                     crate::wallet::confirmations_policy(),
@@ -464,12 +484,30 @@ fn read_wallet_balances_with_pending(
                         status.stop = Some(reason);
                     }
                 }
-                let balance = WalletBalance::from_pools(
+                let mut balance = WalletBalance::from_pools(
                     WalletBalanceAvailability::Available,
                     status,
                     transparent,
-                    shielded,
+                    [sapling, orchard, old_ironwood.plus(new_ironwood)],
                 );
+                if network.is_nu_active(NetworkUpgrade::Nu9, (tip_height + 1).into()) {
+                    let switched = ext.query_row(
+                        super::key_switch::HAS_SWITCHED,
+                        [target_id.expose_uuid()],
+                        |row| row.get(0),
+                    )?;
+                    // A key switch can pay someone from old Ironwood notes.
+                    let account = db.get_account(*target_id)?;
+                    let pays_from_old =
+                        account.is_some_and(|a| super::key_switch::approves_key_switches(&a));
+                    let old_spendable = pays_from_old.then_some(old_ironwood.spendable);
+                    balance.spendable = new_ironwood.spendable.max(old_spendable.unwrap_or(0));
+                    balance.old_keys = Some(OldKeysBalance {
+                        spendable: old_ironwood.spendable,
+                        pending: old_ironwood.change + old_ironwood.pending,
+                        switched,
+                    });
+                }
                 let entries = if with_pending {
                     let exposure = db.pending_untrusted_exposure(
                         *target_id,
@@ -754,6 +792,8 @@ pub fn set_transaction_status(
 #[cfg_attr(test, derive(Debug))]
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct TransactionInfo {
+    pub hybrid_encryption: Option<bool>,
+    pub discovered_by_pir: Option<bool>,
     pub txid_hex: String,
     pub mined_height: u64,
     pub expired_unmined: bool,
@@ -811,6 +851,8 @@ pub(crate) enum TransactionFeeState {
 }
 
 pub(crate) struct TransactionDetail {
+    pub hybrid_encryption: Option<bool>,
+    pub discovered_by_pir: Option<bool>,
     pub txid_hex: String,
     pub tx_kind: String,
     pub primary_address: Option<String>,
@@ -915,6 +957,12 @@ struct TxBase {
     /// Whether the account spent a Sapling note in it. Neither read below
     /// says, so [`mark_sapling_spends`] fills it in.
     spent_sapling_note: bool,
+    /// Whether it moved funds from the account's old keys to its new ones, which
+    /// [`mark_key_switches`] fills in.
+    is_key_switch: bool,
+    /// Whether it is a payment since NU9 that shields the account's transparent coins, which
+    /// [`mark_shielded_coins`] fills in.
+    shields_coins: bool,
     spent_note_count: u32,
     /// The funding transaction of the ZIP 320 pair this transaction belongs
     /// to, when the pair is known only by its spend (see
@@ -1151,6 +1199,7 @@ impl HistoryCompleteness {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct TxOutput {
+    hybrid_received: Option<super::hybrid_delivery::Receipt>,
     txid: Vec<u8>,
     output_pool: i64,
     output_index: i64,
@@ -1167,6 +1216,34 @@ struct TxOutput {
 }
 
 impl TxOutput {
+    fn delivery(&self, kind: &str) -> Option<bool> {
+        match kind {
+            "sent" if self.output_pool == IRONWOOD_POOL => self
+                .detail_address(kind)
+                .as_deref()
+                .map(super::hybrid_delivery::recipient),
+            "received" | "receiving" => self.hybrid_received.map(|_| true),
+            _ => None,
+        }
+    }
+
+    fn discovered_by_pir(&self, kind: &str) -> Option<bool> {
+        if !matches!(kind, "received" | "receiving") {
+            return None;
+        }
+        self.hybrid_received.map(|receipt| receipt.by_pir)
+    }
+
+    fn check_received(&mut self, conn: &rusqlite::Connection, account: &[u8]) {
+        if self.output_pool == IRONWOOD_POOL
+            && self.to_account_uuid.as_deref() == Some(account)
+            && self.to_key_scope != Some(1)
+        {
+            self.hybrid_received =
+                super::hybrid_delivery::received(conn, account, &self.txid, self.output_index);
+        }
+    }
+
     fn detail_address(&self, tx_kind: &str) -> Option<String> {
         if matches!(tx_kind, "migration" | "consolidation") {
             // An internal receiver is not a counterparty address.
@@ -1549,6 +1626,16 @@ fn assemble_history(
         };
 
         let mut rows = classify_history_tx(base, &summary, extra_sent_fee);
+        if let Some(outputs) = outputs_by_txid.get(&base.txid) {
+            for row in &mut rows {
+                if let [key] = row.outputs.as_slice() {
+                    if let Some(output) = outputs.iter().find(|output| output.key() == *key) {
+                        row.info.hybrid_encryption = output.delivery(&row.info.tx_kind);
+                        row.info.discovered_by_pir = output.discovered_by_pir(&row.info.tx_kind);
+                    }
+                }
+            }
+        }
         // A payment linked by its spend may have no visible sent output to
         // carry the hidden funding step's fee, so its row takes it here.
         if base.funding_link.is_some() {
@@ -1791,6 +1878,7 @@ pub(super) fn get_ordinary_transaction_detail(
         .unchecked_transaction()
         .map_err(|e| format!("SQL error: {e}"))?;
     read_transaction_detail(&read_tx, account, txid_hex, tx_kind, |base| {
+        mark_shielded_coins(&read_tx, network, account, std::slice::from_mut(base))?;
         read_receipt(&read_tx, db_path, network, account, base)
     })
 }
@@ -1933,9 +2021,15 @@ fn read_transaction_detail(
         return Err("Transaction not found".to_string());
     };
     mark_sapling_spends(read_tx, account, std::slice::from_mut(&mut base))?;
+    mark_key_switches(read_tx, account, std::slice::from_mut(&mut base))?;
     let (display, attribution) = receipt(&mut base)?.unzip();
     let display = display.flatten();
     let mut outputs = read_outputs_for_tx(read_tx, &uuid_bytes, &txid)?;
+    if matches!(tx_kind, "received" | "receiving") {
+        for output in &mut outputs {
+            output.check_received(read_tx, &uuid_bytes);
+        }
+    }
     outputs.sort_by(|a, b| {
         a.output_index
             .cmp(&b.output_index)
@@ -1967,6 +2061,10 @@ fn read_transaction_detail(
     } else {
         None
     };
+    let (hybrid_encryption, discovered_by_pir) = match visible_outputs.as_slice() {
+        [output] => (output.delivery(tx_kind), output.discovered_by_pir(tx_kind)),
+        _ => (None, None),
+    };
     let outputs = visible_outputs
         .into_iter()
         .map(|output| TransactionDetailOutput {
@@ -1979,6 +2077,8 @@ fn read_transaction_detail(
         .collect();
 
     let mut detail = TransactionDetail {
+        hybrid_encryption,
+        discovered_by_pir,
         txid_hex: hex::encode(&base.txid),
         tx_kind: tx_kind.to_string(),
         primary_address,
@@ -2097,6 +2197,8 @@ fn read_history_base_by_txid(
                     created_time: row.get::<_, i64>(13)?.unsigned_abs(),
                     spent_orchard_note: row.get(14)?,
                     spent_sapling_note: false,
+                    is_key_switch: false,
+                    shields_coins: false,
                     spent_note_count: row.get(15)?,
                     funding_link: None,
                     history: HistoryCompleteness::unread(fee),
@@ -2125,6 +2227,8 @@ fn read_history_bases(
         .map_err(|e| format!("Failed to read history summaries: {e}"))?;
     link_funding_steps(conn, account, &mut bases)?;
     mark_sapling_spends(conn, account, &mut bases)?;
+    mark_key_switches(conn, account, &mut bases)?;
+    mark_shielded_coins(conn, network, account, &mut bases)?;
     unsettled_expiry::hold_unsettled_expiry(conn, db_path, network, &mut bases)?;
     Ok(bases)
 }
@@ -2150,6 +2254,103 @@ fn mark_sapling_spends(
         .map_err(|e| format!("Read Sapling spends for history: {e}"))?;
     for base in bases {
         base.spent_sapling_note = spenders.contains(&base.transaction_id);
+    }
+    Ok(())
+}
+
+/// Marks the transactions that spent notes at the account's old addresses and paid its
+/// new ones.
+fn mark_key_switches(
+    conn: &rusqlite::Connection,
+    account: AccountUuid,
+    bases: &mut [TxBase],
+) -> Result<(), String> {
+    let switches = conn
+        .prepare_cached(
+            "SELECT DISTINCT made.transaction_id
+             FROM ironwood_received_notes made
+             JOIN accounts acc ON acc.id = made.account_id
+             WHERE acc.uuid = ?1 AND made.switched_recipient IS NOT NULL AND (
+                 EXISTS (
+                     SELECT 1 FROM ironwood_received_note_spends spent
+                     JOIN ironwood_received_notes note ON note.id = spent.ironwood_received_note_id
+                     WHERE spent.transaction_id = made.transaction_id
+                         AND note.account_id = made.account_id AND note.switched_recipient IS NULL)
+                 OR EXISTS (
+                     SELECT 1 FROM orchard_received_note_spends spent
+                     JOIN orchard_received_notes note ON note.id = spent.orchard_received_note_id
+                     WHERE spent.transaction_id = made.transaction_id
+                         AND note.account_id = made.account_id))",
+        )
+        .and_then(|mut stmt| {
+            stmt.query_map([account.expose_uuid()], |row| row.get(0))?
+                .collect::<Result<HashSet<i64>, _>>()
+        })
+        .map_err(|e| format!("Read key switches for history: {e}"))?;
+    for base in bases {
+        base.is_key_switch = switches.contains(&base.transaction_id);
+    }
+    Ok(())
+}
+
+/// Marks the payments since NU9 that shield the account's transparent coins as shielding. The
+/// wallet library stores them as payments to an address. This wallet makes them only to the
+/// account's own keys. For another wallet's, the account must have received all of it.
+fn mark_shielded_coins(
+    conn: &rusqlite::Connection,
+    network: WalletNetwork,
+    account: AccountUuid,
+    bases: &mut [TxBase],
+) -> Result<(), String> {
+    let Some(nu9) = network.activation_height(NetworkUpgrade::Nu9) else {
+        return Ok(());
+    };
+    let failed = |e: rusqlite::Error| format!("Read shielded coins for history: {e}");
+    let mut stmt = conn
+        .prepare_cached(
+            "SELECT DISTINCT tx.id_tx, (
+                 SELECT COALESCE(SUM(note.value), 0) FROM ironwood_received_notes note
+                 WHERE note.transaction_id = tx.id_tx AND note.account_id = acc.id)
+             FROM accounts acc
+             JOIN transparent_received_outputs coin ON coin.account_id = acc.id
+             JOIN transparent_received_output_spends spent
+                 ON spent.transparent_received_output_id = coin.id
+             JOIN transactions tx ON tx.id_tx = spent.transaction_id
+             WHERE acc.uuid = ?1 AND COALESCE(tx.mined_height, tx.expiry_height) >= ?2
+                 AND NOT EXISTS (
+                     SELECT 1 FROM ironwood_received_note_spends spent
+                     JOIN ironwood_received_notes note ON note.id = spent.ironwood_received_note_id
+                     WHERE spent.transaction_id = tx.id_tx AND note.account_id = acc.id)",
+        )
+        .map_err(failed)?;
+    let candidates = stmt
+        .query_map(
+            rusqlite::params![account.expose_uuid(), u32::from(nu9)],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .and_then(|rows| rows.collect::<Result<HashMap<i64, i64>, _>>())
+        .map_err(failed)?;
+    for base in bases {
+        let Some(received) = candidates.get(&base.transaction_id) else {
+            continue;
+        };
+        let raw: Option<Vec<u8>> = conn
+            .query_row(
+                "SELECT raw FROM transactions WHERE id_tx = ?1",
+                [base.transaction_id],
+                |row| row.get(0),
+            )
+            .map_err(failed)?;
+        let Ok(tx) = read_history_transaction(&raw.unwrap_or_default(), BranchId::Nu8) else {
+            continue;
+        };
+        let spends_vault_coins = tx.pq_parts().is_some_and(|pq| !pq.inputs().is_empty());
+        let pays_coins = (tx.transparent_bundle()).is_some_and(|coins| !coins.vout.is_empty());
+        let all_received = !pays_coins && i64::from(tx.ironwood_value_balance()) == -received;
+        base.shields_coins = tx.ironwood_joinsplits().is_some()
+            && !spends_vault_coins
+            && (base.created.is_some() || all_received);
+        base.is_shielding |= base.shields_coins;
     }
     Ok(())
 }
@@ -2240,6 +2441,8 @@ impl From<TransactionSummary> for TxBase {
             created_time: summary.created_time.map(i64::unsigned_abs).unwrap_or(0),
             spent_orchard_note: summary.has_orchard_spend,
             spent_sapling_note: false,
+            is_key_switch: false,
+            shields_coins: false,
             spent_note_count: summary.spent_note_count,
             funding_link: None,
             history: HistoryCompleteness::unread(summary.fee),
@@ -2313,6 +2516,7 @@ fn read_history_outputs<'a>(
     let rows = stmt
         .query_map(rusqlite::params![account_uuid, txid_array], |row| {
             Ok(TxOutput {
+                hybrid_received: None,
                 txid: row.get(0)?,
                 output_pool: row.get(1)?,
                 output_index: row.get(2)?,
@@ -2332,7 +2536,8 @@ fn read_history_outputs<'a>(
 
     let mut outputs = HashMap::<Vec<u8>, Vec<TxOutput>>::new();
     for row in rows {
-        let output = row.map_err(|e| format!("Row error: {e}"))?;
+        let mut output = row.map_err(|e| format!("Row error: {e}"))?;
+        output.check_received(conn, account_uuid);
         outputs.entry(output.txid.clone()).or_default().push(output);
     }
     Ok(outputs)
@@ -2401,6 +2606,7 @@ fn read_outputs_for_tx(
     let rows = stmt
         .query_map(rusqlite::params![account_uuid, txid], |row| {
             Ok(TxOutput {
+                hybrid_received: None,
                 txid: row.get(0)?,
                 output_pool: row.get(1)?,
                 output_index: row.get(2)?,
@@ -2432,6 +2638,7 @@ fn summarize_activity_outputs(
     // change, self-payments, mixed pools or an incomplete reconstructed debit.
     if let [output] = outputs {
         if !base.is_shielding
+            && !base.is_key_switch
             && base.spent_note_count >= 2
             && base.history.details_complete
             && !base.history.provisional
@@ -2468,13 +2675,15 @@ fn summarize_activity_outputs(
             && (base.history.inferred_outgoing.is_some() || recovered_self_transfer);
 
         if base.is_shielding {
-            if to_own && is_shielded_pool(output.output_pool) {
+            // Until it is mined, one that `mark_shielded_coins` marked only has the sent side.
+            if (from_own || to_own) && is_shielded_pool(output.output_pool) {
                 summary.shielded.add_output(output);
             }
             continue;
         }
 
-        if from_own
+        // Nobody else can have made an output of a key switch.
+        if (from_own || (base.is_key_switch && output.from_account_uuid.is_none()))
             && to_own
             && base.migration_source_pool().is_some()
             && is_ironwood_output(output)
@@ -2822,7 +3031,12 @@ fn classify_history_tx(
     if summary.consolidation.amount > 0 {
         let batch = &summary.consolidation;
         let mut row = build_classified_tx(
-            base, "consolidation", batch.amount, batch.display_pool(), false, 1,
+            base,
+            "consolidation",
+            batch.amount,
+            batch.display_pool(),
+            false,
+            1,
         );
         row.info.activity_pool = Some(batch.activity_pool().to_string());
         row.outputs = batch.outputs.clone();
@@ -3041,6 +3255,8 @@ fn build_classified_tx_with_fee(
     ClassifiedTx {
         outputs: Vec::new(),
         info: TransactionInfo {
+            hybrid_encryption: None,
+            discovered_by_pir: None,
             txid_hex: hex::encode(&base.txid),
             mined_height: base.mined_height.unwrap_or(0) as u64,
             expired_unmined: base.expired_unmined,
@@ -3050,7 +3266,8 @@ fn build_classified_tx_with_fee(
             block_time: base.block_time,
             is_transparent,
             tx_kind: tx_kind.to_string(),
-            consolidation_input_count: (tx_kind == "consolidation").then_some(base.spent_note_count),
+            consolidation_input_count: (tx_kind == "consolidation")
+                .then_some(base.spent_note_count),
             display_amount,
             display_pool: display_pool.to_string(),
             activity_pool: None,
@@ -3076,10 +3293,12 @@ impl TxBase {
     }
 
     /// The pool the account's funds left if this turns out to be a move into
-    /// Ironwood.
+    /// Ironwood, or `old_keys` for a move within Ironwood to the account's new keys.
     fn migration_source_pool(&self) -> Option<&'static str> {
         if self.spent_orchard_note {
             Some("orchard")
+        } else if self.is_key_switch {
+            Some("old_keys")
         } else if self.spent_sapling_note {
             Some("sapling")
         } else {
@@ -3097,10 +3316,11 @@ impl TxBase {
         }
     }
 
-    /// Records the history read's view of this transaction. A shielding is
-    /// inferred only where the payment details justify it.
+    /// Records the history read's view of this transaction. Unless
+    /// [`mark_shielded_coins`] found it, a shielding is inferred only where the
+    /// payment details justify it.
     fn attach_history(&mut self, history: HistoryCompleteness) {
-        self.is_shielding &= history.justifies_shielding();
+        self.is_shielding &= self.shields_coins || history.justifies_shielding();
         self.history = history;
     }
 
@@ -3154,18 +3374,40 @@ const MINED_TRANSACTION_EVIDENCE: &str = "(
                WHERE n.transaction_id = t.id_tx AND n.commitment_tree_position IS NOT NULL)
 )";
 
-fn resubmission_candidate_sql(columns: &str) -> String {
-    format!(
-        "SELECT DISTINCT {columns} FROM v_transactions v
-         WHERE v.mined_height IS NULL
+/// `v_transactions` doesn't show a transaction that spends nothing but the wallet's
+/// Quantum-Safe coins until it is mined, so a second query adds those in a wallet that can
+/// have some.
+fn resubmission_candidate_sql(
+    conn: &rusqlite::Connection,
+    columns: &str,
+) -> Result<String, String> {
+    let unmined = format!(
+        "v.mined_height IS NULL
            AND (v.expiry_height = 0 OR v.expiry_height > ?1)
-           AND v.account_balance_delta < 0 AND v.raw IS NOT NULL
+           AND v.raw IS NOT NULL
            AND NOT EXISTS (
                SELECT 1 FROM transactions t
                JOIN tx_retrieval_queue q ON q.txid = t.txid AND q.query_type = 0
                WHERE t.txid = v.txid AND {MINED_TRANSACTION_EVIDENCE}
            )"
-    )
+    );
+    let shown = format!(
+        "SELECT DISTINCT {columns} FROM v_transactions v
+         WHERE v.account_balance_delta < 0 AND {unmined}"
+    );
+    let has_vault = conn.table_exists(None, "pq_transparent_receipts");
+    if !has_vault.map_err(|e| format!("Find the vault's table: {e}"))? {
+        return Ok(shown);
+    }
+    Ok(format!(
+        "{shown}
+         UNION SELECT {columns} FROM transactions v
+         WHERE v.created IS NOT NULL AND {unmined} AND EXISTS (
+             SELECT 1 FROM transparent_spend_map spent
+             JOIN pq_transparent_receipts coin ON coin.txid = spent.prevout_txid
+                 AND coin.output_index = spent.prevout_output_index
+             WHERE spent.spending_transaction_id = v.id_tx)"
+    ))
 }
 
 /// Whether a status request protects an outbound transaction with prior mined evidence.
@@ -3309,8 +3551,9 @@ pub(crate) fn get_resubmittable_txs(
 
     let mut stmt = conn
         .prepare(&resubmission_candidate_sql(
+            &conn,
             "v.txid, v.raw, v.expiry_height",
-        ))
+        )?)
         .map_err(|e| format!("SQL error: {e}"))?;
 
     let rows = stmt
@@ -3355,7 +3598,10 @@ pub(crate) fn get_resubmittable_txs_excluding(
     }
     let candidate_metadata = {
         let mut stmt = conn
-            .prepare(&resubmission_candidate_sql("v.txid, v.expiry_height"))
+            .prepare(&resubmission_candidate_sql(
+                &conn,
+                "v.txid, v.expiry_height",
+            )?)
             .map_err(|e| format!("SQL error: {e}"))?;
         let rows = stmt
             .query_map([current_height], |row| {
@@ -3701,6 +3947,8 @@ mod tests {
             created_time: 0,
             spent_orchard_note: true,
             spent_sapling_note: false,
+            is_key_switch: false,
+            shields_coins: false,
             spent_note_count: 1,
             funding_link: None,
             history: HistoryCompleteness {
@@ -3729,6 +3977,7 @@ mod tests {
         base.total_received = base.total_spent - 20_000;
         base.history.internal_pool = Some(ORCHARD_POOL);
         let mut change = TxOutput {
+            hybrid_received: None,
             txid: base.txid.clone(),
             output_pool: ORCHARD_POOL,
             output_index: 0,
@@ -4304,6 +4553,7 @@ mod tests {
         let ua = "u1qexampleunifiedaddressexampleunifiedaddress".to_string();
 
         let transparent_received = TxOutput {
+            hybrid_received: None,
             txid: vec![0u8; 32],
             output_pool: 0,
             output_index: 0,
@@ -4329,6 +4579,7 @@ mod tests {
 
         // Shielded receives (pool 2) still surface their stored address.
         let shielded_received = TxOutput {
+            hybrid_received: None,
             txid: vec![0u8; 32],
             output_pool: 2,
             output_index: 0,
@@ -4401,9 +4652,20 @@ mod tests {
              );
              CREATE TABLE orchard_received_notes (
                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 account_id INTEGER,
                  transaction_id INTEGER NOT NULL,
                  action_index INTEGER NOT NULL,
                  note_version INTEGER NOT NULL
+             );
+             CREATE TABLE ironwood_received_notes (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 account_id INTEGER NOT NULL,
+                 transaction_id INTEGER NOT NULL,
+                 switched_recipient BLOB
+             );
+             CREATE TABLE ironwood_received_note_spends (
+                 ironwood_received_note_id INTEGER NOT NULL,
+                 transaction_id INTEGER NOT NULL
              );
              CREATE TABLE orchard_received_note_spends (
                  orchard_received_note_id INTEGER NOT NULL,
@@ -5352,6 +5614,8 @@ mod tests {
                         created_time: row.get::<_, i64>(13)?.unsigned_abs(),
                         spent_orchard_note: row.get(14)?,
                         spent_sapling_note: false,
+                        is_key_switch: false,
+                        shields_coins: false,
                         spent_note_count: row.get(15)?,
                         funding_link: None,
                         history: HistoryCompleteness::unread(fee),
@@ -5615,6 +5879,7 @@ mod tests {
         let rows = stmt
             .query_map(rusqlite::params![account_uuid], |row| {
                 Ok(TxOutput {
+                    hybrid_received: None,
                     txid: row.get(0)?,
                     output_pool: row.get(1)?,
                     output_index: row.get(2)?,

@@ -8,6 +8,10 @@ abstract interface class GiftCardTrackingBackend {
   Future<String> register(PaymentLinkRecoveryRecord card);
   Future<void> sync(String network);
   Future<List<String>> accounts(String network);
+
+  /// Whether an older version registered this account without the card's new
+  /// keys. Registering the card again adds them.
+  Future<bool> lacksNewKeys(String network, String accountUuid);
   Future<GiftCardUsage> inspect(PaymentLinkRecoveryRecord card);
   Future<void> remove(String network, String accountUuid);
   void cancel();
@@ -162,9 +166,13 @@ class GiftCardTrackingService {
                 );
                 continue;
               }
-              if (knownAccounts.contains(card.usage.accountUuid)) continue;
+              final known = card.usage.accountUuid;
               late final String uuid;
               try {
+                if (knownAccounts.contains(known) &&
+                    !await backend.lacksNewKeys(currentNetwork, known!)) {
+                  continue;
+                }
                 uuid = await backend.register(card);
               } catch (_) {
                 failedAddresses.add(card.link.address);

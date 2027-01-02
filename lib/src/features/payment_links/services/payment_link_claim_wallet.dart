@@ -196,7 +196,9 @@ class PaymentLinkClaimWallet {
   }
 
   /// Verifies the cached wallet and advertised address against the recovery
-  /// phrase, accepting current and legacy default-address representations.
+  /// phrase, accepting current and legacy default-address representations. Not
+  /// for a wallet that an older version made and that can't see the card's funds
+  /// at its new address.
   Future<bool> matchesLink({
     required VizorPaymentLink link,
     required List<rust_wallet.AccountInfo> accounts,
@@ -221,7 +223,11 @@ class PaymentLinkClaimWallet {
           address: advertisedAddress,
         );
       }
-      return true;
+      return !await rust_wallet.giftCardWalletNeedsReimport(
+        dbPath: dbPath,
+        network: link.network,
+        accountUuid: accounts.single.uuid,
+      );
     } catch (_) {
       return false;
     }

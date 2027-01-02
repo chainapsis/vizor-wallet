@@ -28,6 +28,61 @@ const _texAddress = 'tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte';
 const _memo = 'Zcash is a privacy-focused ...';
 
 void main() {
+  testWidgets('only validated recipients requesting discovery show PIR', (
+    tester,
+  ) async {
+    for (final (address, validated, showPir) in [
+      ('zutest1example', true, false),
+      ('zdtest1invalid', false, false),
+      ('zdtest1example', true, true),
+    ]) {
+      await _pump(
+        tester,
+        SendReviewContentView(
+          amountText: '0.01 TAZ',
+          hybridEncryption: validated,
+          recipient: SendReviewAddressRecipient(address: address),
+          feeText: '0.00064 TAZ',
+        ),
+      );
+      expect(find.text('PIR'), showPir ? findsOneWidget : findsNothing);
+      if (showPir) {
+        expect(find.text(testL10n.hybridEncryption), findsOneWidget);
+        await tester.tap(find.text('PIR'));
+        await tester.pumpAndSettle();
+        expect(find.text(testL10n.pirDiscoveryRequestTooltip), findsOneWidget);
+        expect(find.text(testL10n.pirDiscoveryTooltip), findsNothing);
+        await tester.pump(const Duration(seconds: 9));
+        await tester.pumpAndSettle();
+      }
+    }
+  });
+
+  testWidgets('labels only payments with hybrid encryption', (tester) async {
+    for (final enabled in [true, false]) {
+      await _pump(
+        tester,
+        SendReviewContentView(
+          amountText: '0.10 TAZ',
+          hybridEncryption: enabled,
+          recipient: const SendReviewAddressRecipient(address: _address),
+          feeText: '0.00064 TAZ',
+        ),
+      );
+      expect(
+        find.text('Post-quantum encryption'),
+        enabled ? findsOneWidget : findsNothing,
+      );
+      if (enabled) {
+        await tester.tap(find.text('Post-quantum encryption'));
+        await tester.pumpAndSettle();
+        expect(find.text(testL10n.hybridEncryptionTooltip), findsOneWidget);
+        await tester.pump(const Duration(seconds: 9));
+        await tester.pumpAndSettle();
+      }
+    }
+  });
+
   testWidgets('address variant renders the full review layout', (tester) async {
     var confirms = 0;
     var cancels = 0;
@@ -291,6 +346,25 @@ void main() {
 
     expect(find.text('Signing time'), findsOneWidget);
     expect(find.text('About 39 s'), findsOneWidget);
+  });
+
+  testWidgets('shows what a payment also moves to new keys', (tester) async {
+    await _pump(
+      tester,
+      SendReviewContentView(
+        amountText: '2.5 ZEC',
+        recipient: const SendReviewAddressRecipient(address: _address),
+        feeText: '0.0012 ZEC',
+        movedText: '9.9988 ZEC',
+        signingTimeText: 'About 4 min',
+        onConfirm: () {},
+        onCancel: () {},
+      ),
+    );
+
+    expect(find.text(testL10n.sendReviewMovedToNewKeys), findsOneWidget);
+    expect(find.text('9.9988 ZEC'), findsOneWidget);
+    expect(find.text('About 4 min'), findsOneWidget);
   });
 
   testWidgets('memo expand affordance fires its callback', (tester) async {

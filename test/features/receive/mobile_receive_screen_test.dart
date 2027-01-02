@@ -40,6 +40,7 @@ import '../../support/test_l10n.dart';
 import '../../fakes/fake_sync_notifier.dart';
 import '../../fixtures/orchard_receive_address.dart';
 import 'hardware_receive_cases.dart';
+import 'pq_discovery_receive_cases.dart';
 import 'receive_qr_bitmap_cases.dart';
 
 const _shielded = 'u1tvg2412a23kshieldedaddressk64123hhq6d';
@@ -273,6 +274,14 @@ final _priceProvider = NotifierProvider<_PriceNotifier, double?>(
 
 void main() {
   registerReceiveQrBitmapTests();
+  registerPqDiscoveryReceiveTests(
+    (tester, overrides) => _pumpReceive(
+      tester,
+      _FakeReceiveAddressService(),
+      extraOverrides: overrides,
+    ),
+    screen: find.byType(MobileReceiveScreen),
+  );
   registerHardwareReceiveTests((tester, ledger, address) async {
     await _pumpReceive(
       tester,
@@ -862,7 +871,7 @@ void main() {
     tester,
   ) async {
     await _pumpReceive(tester, _FakeReceiveAddressService());
-    expect(find.text('Receive ZEC'), findsOneWidget);
+    expect(find.text('Receive $kZcashDefaultCurrencyTicker'), findsOneWidget);
     expect(find.text('Account Name'), findsOneWidget);
     expect(find.bySemanticsLabel('Copy shielded address'), findsOneWidget);
     expect(
@@ -872,7 +881,10 @@ void main() {
     expect(find.byKey(const ValueKey('receive_options')), findsOneWidget);
     await _openAddressOptions(tester);
     expect(find.text('Share shielded address'), findsOneWidget);
-    expect(find.text('Request Shielded ZEC'), findsOneWidget);
+    expect(
+      find.text('Request Shielded $kZcashDefaultCurrencyTicker'),
+      findsOneWidget,
+    );
     expect(find.text('About Shielded address'), findsOneWidget);
   });
 

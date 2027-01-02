@@ -9,13 +9,15 @@ import '../../../rust/api/vault_send.dart';
 import '../../../rust/wallet/vault/qr_transport.dart';
 import '../../ledger/services/ledger_operation_lifecycle.dart';
 import '../../ledger/services/ledger_signed_operation_service.dart';
-import '../../send/services/send_flow.dart' show discardSendProposal;
+import '../../send/services/send_flow.dart'
+    show discardSendProposal, prepareKeystoneSignRequest;
 
 /// Owns only the process-scoped reservation. Signed checkpoints and submitted
 /// transactions keep Rust's durable ownership even after this surface closes.
 ///
 /// Keystone and Ledger prepare a shielding PCZT; Vault opens a stored shield
-/// as one Vault payment ([openVault], [broadcastVault]). Either way every
+/// as one Vault payment ([openVault], [broadcastVault]). After NU9 a Keystone
+/// approves [keystoneRequest] and there is no PCZT. Either way every
 /// wallet mutation runs under the same [LedgerOperationLifecycle] lease, so
 /// wallet deletion waits for it, and [close] releases what was prepared.
 class HardwareShieldingSession {
@@ -76,6 +78,42 @@ class HardwareShieldingSession {
     });
   }
 
+  /// What the Keystone signs for what [prepare] reserved.
+  Future<Uint8List> keystoneRequest(
+    WidgetRef ref, {
+    required String lightwalletdUrl,
+  }) async {
+    final prepared = _prepared;
+    final dbPath = _dbPath;
+    if (_closed || prepared == null || dbPath == null) {
+      throw StateError('Shielding reservation is unavailable.');
+    }
+    if (prepared.pcztBytes case final pczt?) {
+      return rust.redactPcztForSigner(pcztBytes: pczt);
+    }
+    final request = await prepareKeystoneSignRequest(
+      ref,
+      proposalId: prepared.proposalId,
+      sendFlowId: flowId,
+      accountUuid: accountUuid,
+      dbPath: dbPath,
+      lightwalletdUrl: lightwalletdUrl,
+    );
+    return request ?? (throw StateError('Nothing for the Keystone to approve'));
+  }
+
+  /// Throws if the Keystone's scanned [reply] doesn't answer
+  /// [keystoneRequest]. A signed PCZT is only checked by [broadcast].
+  Future<void> checkKeystoneReply(Uint8List reply) async {
+    final prepared = _prepared;
+    if (prepared == null || prepared.pcztBytes != null) return;
+    await rust.bonsaiKeystoneCheckReply(
+      proposalId: prepared.proposalId,
+      sendFlowId: flowId,
+      reply: reply,
+    );
+  }
+
   /// Stores Vault's shield proposal and opens it as one Vault payment, for
   /// `signWithVault`'s opener.
   Future<VaultPayment> openVault({
@@ -134,6 +172,8 @@ class HardwareShieldingSession {
     });
   }
 
+  /// Sends what the device signed. Without a PCZT, [signatures] is the
+  /// Keystone's reply and [proofs] is ignored.
   Future<rust.ExtractAndBroadcastPcztResult> broadcast({
     required String dbPath,
     required String lightwalletdUrl,
@@ -151,6 +191,21 @@ class HardwareShieldingSession {
       return Future.error(StateError('Shielding reservation is unavailable.'));
     }
     final broadcast = lifecycle.run(() async {
+      if (prepared.pcztBytes == null) {
+        final sent = await rust.bonsaiKeystoneFinish(
+          dbPath: dbPath,
+          lightwalletdUrl: lightwalletdUrl,
+          proposalId: prepared.proposalId,
+          sendFlowId: flowId,
+          signedPczt: signatures,
+        );
+        return rust.ExtractAndBroadcastPcztResult(
+          txid: sent.txids,
+          status: sent.status,
+          message: sent.message,
+          notices: sent.notices,
+        );
+      }
       final result = await rust.storeAndBroadcastSignedPcztsForProposal(
         dbPath: dbPath,
         lightwalletdUrl: lightwalletdUrl,

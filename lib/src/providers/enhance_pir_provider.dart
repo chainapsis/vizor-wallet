@@ -13,11 +13,13 @@ import '../core/storage/wallet_paths.dart';
 import '../features/migration/services/ironwood_migration_background_credential_store.dart';
 import '../rust/api/sync.dart' as rust_sync;
 import 'account_provider.dart';
+import 'post_quantum_activation_provider.dart';
 import 'sync_provider.dart';
 
 /// Whether the configured chain has a matching private enhancement service.
 bool isEnhancePirAvailableForNetwork(String network) =>
-    zcashNetworkFromName(network) == ZcashNetwork.mainnet;
+    zcashNetworkFromName(network) == ZcashNetwork.mainnet ||
+    (kZcashNu9Devnet && network == 'test');
 
 /// Exposes private enhancement availability to both settings form factors.
 final enhancePirAvailableProvider = Provider<bool>((ref) {
@@ -420,9 +422,15 @@ final nearSwapPrivacyPreferenceStoreProvider =
 /// which blocks quotes that would choose between a one-time and an ordinary
 /// address until the user chooses again, so an unreadable opt-in never turns
 /// into a quiet opt-out.
+///
+/// From NU9 on it is always off: a proof there has room for one key besides the
+/// account's own, so a note at a one-time address can't be spent together with
+/// change or with another such note. Rust keeps the saved choice, which still
+/// has it look for payments to addresses already handed out.
 class NearSwapPrivacyNotifier extends Notifier<bool?> {
   @override
-  bool? build() => ref.watch(enhancePirAvailableProvider)
+  bool? build() =>
+      ref.watch(enhancePirAvailableProvider) && !ref.watch(nu9ActiveProvider)
       ? ref.watch(appBootstrapProvider).nearSwapPrivacyEnabled
       : false;
 
@@ -434,7 +442,9 @@ class NearSwapPrivacyNotifier extends Notifier<bool?> {
   Future<void> set(bool enabled) async {
     final feedback = ref.read(nearSwapPrivacyTransitionProvider.notifier);
     if (enabled == state ||
-        (enabled && !ref.read(enhancePirAvailableProvider)) ||
+        (enabled &&
+            (!ref.read(enhancePirAvailableProvider) ||
+                ref.read(nu9ActiveProvider))) ||
         ref.read(nearSwapPrivacyTransitionProvider) ==
             EnhancePirTransition.changing) {
       return;

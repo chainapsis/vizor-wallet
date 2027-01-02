@@ -384,6 +384,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityGiftTotalSubmitted => '已提交总额';
 
   @override
+  String get activityHybrid => 'PQ 加密';
+
+  @override
   String get activityLoadFailedDesktop => '无法加载活动记录。';
 
   @override
@@ -598,9 +601,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get activityTitleMigrated => '已迁移到 Ironwood';
-
-  @override
-  String get activityTitleMigrating => '正在迁移到 Ironwood...';
 
   @override
   String get activityTitleMigratingVerb => '正在迁移到 Ironwood';
@@ -2114,6 +2114,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeEducationTitle => '了解 Zcash';
 
   @override
+  String get homeFindingFundsTitle => '正在查找\n你的资金...';
+
+  @override
   String get homeImportingBodyMobile => '请稍候...这可能需要一些时间。请保持 Vizor 打开并运行。';
 
   @override
@@ -2347,6 +2350,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeShieldErrorGeneric => '无法将余额转为隐私余额。请重试。';
 
   @override
+  String get homeShieldErrorHardware => '这款硬件钱包目前还不能转为隐私余额。';
+
+  @override
   String get homeShieldErrorNotFinalized => '无法完成隐私转换交易。';
 
   @override
@@ -2465,6 +2471,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeVotingSubtitle => '参与塑造网络未来';
 
   @override
+  String get hybridEncryption => '后量子加密';
+
+  @override
+  String get hybridEncryptionTooltip =>
+      '这笔付款结合了传统加密和后量子加密技术，帮助保护付款内容的隐私，即使面对未来的量子计算机也能提供保护。';
+
+  @override
   String get incomingLinkGiftBusy => '请先完成或取消当前操作，再打开此礼品卡。';
 
   @override
@@ -2478,6 +2491,84 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get incomingLinkPaymentBusy => '请先完成或取消当前操作，再打开此收款请求。';
+
+  @override
+  String keySwitchBody(String amount, String from) {
+    return '你在 $from 中的 $amount 仍由旧密钥持有。新的抗量子密钥来自同一助记词，无需重新备份。资金转移前，你会先查看迁移计划。';
+  }
+
+  @override
+  String get keySwitchConfirming => '正在等待升级的区块确认';
+
+  @override
+  String get keySwitchDone => '已迁移到新密钥';
+
+  @override
+  String get keySwitchFrom => '旧密钥';
+
+  @override
+  String keySwitchHomeFirst(String pool, String total) {
+    return '$pool：第 1/$total 次升级';
+  }
+
+  @override
+  String keySwitchHomeProgress(String done, String pool, String total) {
+    return '$pool：已完成 $done/$total 次升级';
+  }
+
+  @override
+  String get keySwitchIronwoodSwitchedTagline => '你的其他资金已在使用新密钥。';
+
+  @override
+  String get keySwitchIronwoodTagline => '可以现在升级，也可以在下次付款时一并完成。';
+
+  @override
+  String get keySwitchNewKeys => '新密钥';
+
+  @override
+  String get keySwitchOldKeys => '旧密钥';
+
+  @override
+  String get keySwitchPending => '正在迁移到新密钥';
+
+  @override
+  String get keySwitchPublicRecoveryBody =>
+      'Vizor 可以仅为本次交易改用公开查询。服务器将能看到你请求的区块范围。你可以取消，稍后再使用隐私查询重试。';
+
+  @override
+  String get keySwitchPublicRecoveryConfirm => '使用公开查询';
+
+  @override
+  String get keySwitchPublicRecoveryTitle => 'Ironwood 隐私恢复暂不可用';
+
+  @override
+  String get keySwitchScanKeys => '扫描 Keystone 以查看全部余额';
+
+  @override
+  String get keySwitchScanKeysHint =>
+      '在 Keystone 上依次点按 •••、Connect software wallet 和 Vizor。';
+
+  @override
+  String get keySwitchScanKeysMismatch =>
+      '此二维码中没有该账户的新密钥。请使用该账户的 Keystone，并更新到最新固件。';
+
+  @override
+  String keySwitchStepTagline(String amount, String step, String total) {
+    return '第 $step 次升级（共 $total 次）现在转移 $amount。';
+  }
+
+  @override
+  String keySwitchSubmittedBody(String amount) {
+    return '$amount 正在转移到你的新密钥。';
+  }
+
+  @override
+  String get keySwitchTitle => '升级你的旧资金';
+
+  @override
+  String keySwitchUpgradeIronwood(String amount) {
+    return '升级 Ironwood 中的 $amount';
+  }
 
   @override
   String get keyringLockedBody =>
@@ -2652,6 +2743,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get keystoneImReadyNow => '我已准备好';
+
+  @override
+  String get keystoneNewKeysNeeded => 'Vizor 需要你的 Keystone 的新密钥。请先在首页扫描。';
 
   @override
   String get keystoneOnVizor => '在 Vizor 中';
@@ -6534,6 +6628,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingWelcomeImportWallet => '导入钱包';
 
   @override
+  String get orchardMigrationTitle => 'Orchard 资金池正在关闭';
+
+  @override
   String get passcodeConfirmTitle => '确认数字密码';
 
   @override
@@ -6845,7 +6942,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentLinkAvailabilityNoBalance => '无余额';
 
   @override
-  String get paymentLinkAvailabilityNoBalanceDescription => '目前没有可领取的余额。';
+  String get paymentLinkAvailabilityNoBalanceDescription =>
+      '礼品卡为空，或余额不足以支付网络手续费。';
 
   @override
   String get paymentLinkAvailabilityReadyDescription => '此礼品卡可以领取。';
@@ -7138,6 +7236,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentLinkClaimActionExistingWallet => '使用已有钱包领取';
 
   @override
+  String paymentLinkClaimAfterFee(String amount) {
+    return '领取 $amount ZEC（已扣手续费）';
+  }
+
+  @override
   String get paymentLinkClaimCheckingDescription => '正在检查这张礼品卡\n是否已被领取。';
 
   @override
@@ -7190,6 +7293,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get paymentLinkClaimStatusGiftFound => '找到礼物';
+
+  @override
+  String paymentLinkClaimStatusGiftFoundAfterFee(String amount) {
+    return '找到礼物：扣除手续费后可领取 $amount ZEC';
+  }
 
   @override
   String get paymentLinkClaimStatusMayNotBeFunded => '发送者可能尚未充值。';
@@ -7973,6 +8081,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentUriUnsupported => '此收款链接使用了 Vizor 尚不支持的功能。';
 
   @override
+  String get pirDiscoveryRequestTooltip => '收款人可以通过隐私信息检索（PIR）找到这笔付款。';
+
+  @override
+  String get pirDiscoveryTooltip => '此钱包通过隐私信息检索（PIR）发现了这笔付款。';
+
+  @override
   String poolMigrationBannerTitle(String amount, String from) {
     return '迁移 $from 中的 $amount';
   }
@@ -7988,20 +8102,28 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String poolMigrationPublicBody(String amount) {
-    return '$amount 和迁移时间会显示在区块链上，可能与你的钱包关联。';
-  }
-
-  @override
   String poolMigrationPublicBodyMany(String count) {
     return '$count 笔交易的金额和时间会显示在区块链上，可能与你的钱包关联。';
   }
 
   @override
-  String get poolMigrationPublicTitle => '迁移金额会公开';
+  String poolMigrationPublicNote(String amount, String pool) {
+    return '$amount 会离开 $pool 资金池，因此这笔金额会公开。';
+  }
 
   @override
   String get poolMigrationQueued => '尚未确认，Vizor 会继续尝试。';
+
+  @override
+  String poolMigrationRecoveryBlocks(int count) {
+    return '正在准备资金，已处理 $count 个区块。';
+  }
+
+  @override
+  String get poolMigrationRecoveryChecking => '正在检查恢复数据…';
+
+  @override
+  String get poolMigrationRecoveryUnavailable => '无法验证恢复数据。请重试或选择其他服务器。';
 
   @override
   String poolMigrationRefused(String from) {
@@ -8309,6 +8431,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveCopyPostQuantumAddress => '复制后量子地址';
 
   @override
+  String get receiveCopyPqAddress => '复制 PQ 地址';
+
+  @override
   String get receiveCopyTransparentAddress => '复制公开地址';
 
   @override
@@ -8606,6 +8731,19 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get saplingMigrationTitle => 'Sapling 资金池正在关闭';
+
+  @override
+  String saplingMigrationVaultBody(String amount) {
+    return '你的 $amount 目前在 Sapling 中，现在只能转入你的后量子金库，而金库中的金额和付款对任何人可见。开启隐私查询时，金库不会显示这笔资金。之后你可以从金库将其转入隐私余额。';
+  }
+
+  @override
+  String saplingMigrationVaultSubmitted(String amount) {
+    return '$amount 正在迁移到你的后量子金库。';
+  }
+
+  @override
+  String get saplingMigrationVaultTagline => '迁移到后量子金库即可继续使用。';
 
   @override
   String get secretPassphraseCopy => '复制助记词';
@@ -9090,7 +9228,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendErrorNetwork => '网络错误。请检查网络连接后重试。';
 
   @override
+  String get sendErrorNewKeysAddress => '新密钥目前还不能向这类地址付款。请向收款方索取其他地址。';
+
+  @override
   String get sendErrorPartiallySent => '此交易的部分内容已发送。重试前，请在“活动记录”中查看已完成的部分。';
+
+  @override
+  String get sendErrorPqShieldedFunds => '只有隐私资金可以向此地址付款。请先将这笔资金转为隐私余额。';
 
   @override
   String sendErrorQuantumSafeSignerLimit(
@@ -9305,6 +9449,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendMemoWhitespaceOnly => '仅含空白字符';
+
+  @override
+  String get sendMigrateOldKeysFirst => '请先升级旧资金';
+
+  @override
+  String sendMigrateOldKeysFirstOrLess(String amount) {
+    return '请先升级旧资金。现在最多可以发送 $amount。';
+  }
 
   @override
   String get sendOpenContacts => '打开联系人';
@@ -9571,6 +9723,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendReviewFinishingSyncButton => '正在完成钱包同步...';
 
   @override
+  String get sendReviewMovedToNewKeys => '转入新密钥';
+
+  @override
   String sendReviewRequestedAmount(String amount) {
     return '请求金额 $amount';
   }
@@ -9769,6 +9924,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendTxLimitExceededTooLarge => '此笔付款超出单笔交易限制。请分几次发送，每次发送较小的金额。';
+
+  @override
+  String sendUpToNow(String amount) {
+    return '现在最多可以发送 $amount。';
+  }
+
+  @override
+  String get sendUpgradeOldFunds => '升级旧资金';
 
   @override
   String get sendUseMax => '最大';
@@ -10031,6 +10194,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsNearSwapPrivacyCheckingPastSwaps => '正在检查过往兑换';
 
   @override
+  String get settingsNearSwapPrivacyEnded => 'NU9 升级后不再提供此功能。兑换时使用普通 Zcash 地址。';
+
+  @override
   String get settingsNearSwapPrivacyHardware => '此账户不支持此功能。兑换时使用普通 Zcash 地址。';
 
   @override
@@ -10039,6 +10205,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsNearSwapPrivacyInfoChangesTitle => '有何变化';
+
+  @override
+  String get settingsNearSwapPrivacyInfoEnded =>
+      'NU9 升级后，新的兑换使用普通 Zcash 地址。发送到你已使用过的一次性地址的收款和退款仍属于此钱包。如果恢复后有款项未显示，请运行“检查兑换历史”。';
 
   @override
   String get settingsNearSwapPrivacyInfoLead =>
@@ -10153,7 +10323,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirCustomInvalid => '已保存的自定义服务器无效。请编辑它或选择其他服务器。';
 
   @override
-  String get settingsPirCustomOnly => '仅使用此服务器。如果无法连接，隐私查询将等待。';
+  String get settingsPirCustomOnly =>
+      '隐私查询仅使用此服务器。如果服务器不可用，Ironwood 恢复会在改用公开查询前征求你的同意。';
 
   @override
   String get settingsPirCustomServer => '自定义服务器';
@@ -10166,12 +10337,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsPirEditCustomServer => '编辑自定义服务器…';
-
-  @override
-  String get settingsPirEnable => '开启隐私查询';
-
-  @override
-  String get settingsPirEnableHint => '开启隐私查询后即可检查服务器并更改 PIR 节点。';
 
   @override
   String get settingsPirEndpoint => 'PIR 节点';
@@ -10252,6 +10417,64 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirUseCustomServer => '使用自定义服务器';
 
   @override
+  String get settingsPqDiscoveryBehind =>
+      'PIR 服务器尚未跟上最新区块，可能缺少最近的 PQ 付款。Vizor 会在下次同步时再次查询。';
+
+  @override
+  String get settingsPqDiscoveryBoth => '两种方式都用';
+
+  @override
+  String get settingsPqDiscoveryBothCopy => '同时使用完整扫描和 PIR，适合用过这两种方式的旧钱包。';
+
+  @override
+  String get settingsPqDiscoveryCopy => '选择此钱包查找收到的 PQ 付款的方式。';
+
+  @override
+  String get settingsPqDiscoveryDiffers => '上次 PIR 检查的结果与扫描不一致。余额以扫描结果为准。';
+
+  @override
+  String get settingsPqDiscoveryIncomplete =>
+      '上次 PIR 查询失败，可能缺少最近的 PQ 付款。Vizor 会在下次同步时重试。';
+
+  @override
+  String get settingsPqDiscoveryNotCompared => '上次 PIR 检查失败。扫描仍会找到所有付款。';
+
+  @override
+  String get settingsPqDiscoveryPir => 'PIR';
+
+  @override
+  String get settingsPqDiscoveryPirCopy => '节省流量。不获取收款备注，可能漏掉发往旧地址的付款。';
+
+  @override
+  String get settingsPqDiscoveryPrivateLookup => '隐私查询（PIR）';
+
+  @override
+  String get settingsPqDiscoveryRecommended => '推荐';
+
+  @override
+  String get settingsPqDiscoveryRestore =>
+      '恢复钱包后，请用完整扫描同步 122 个新区块（约一小时），然后再用 PIR 模式发送。';
+
+  @override
+  String get settingsPqDiscoveryScanning => '完整扫描';
+
+  @override
+  String get settingsPqDiscoveryScanningCopy => '下载并检查每笔 PQ 付款。';
+
+  @override
+  String get settingsPqDiscoveryShare => '从“接收”页面复制并分享新的 PQ 地址。';
+
+  @override
+  String get settingsPqDiscoveryTitle => 'PQ 付款查找';
+
+  @override
+  String get settingsPqDiscoveryUpdateFailed => '无法更新 PQ 付款查找设置。';
+
+  @override
+  String get settingsPqDiscoveryWarning =>
+      '建议这个钱包一直使用同一种方式。如果切换过方式，请选择“完整扫描”或“两种方式都用”，以检查发往旧地址的付款。';
+
+  @override
   String get settingsPrivacyTitle => '隐私';
 
   @override
@@ -10316,6 +10539,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsSectionAccount => '账户';
+
+  @override
+  String get settingsSectionAdvanced => '高级';
 
   @override
   String get settingsSectionDangerZone => '应用与数据删除';

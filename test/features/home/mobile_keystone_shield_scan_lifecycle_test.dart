@@ -35,6 +35,7 @@ import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/services/qr_scanner.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import '../../fakes/fake_sync_notifier.dart';
+import '../../support/new_keys_shield_api.dart';
 
 void main() {
   final api = _Api();
@@ -52,6 +53,9 @@ void main() {
     api.pendingBroadcast = null;
     api.failDiscard = false;
     api.discards.clear();
+    api.newKeys = false;
+    api.checkedReplies.clear();
+    api.finishedReplies.clear();
     FlutterSecureStorage.setMockInitialValues({});
     directory = await Directory.systemTemp.createTemp('keystone-morph-scan-');
     originalPaths = PathProviderPlatform.instance;
@@ -234,6 +238,34 @@ void main() {
     await _flush(tester);
     expect(api.decodes, 2);
     expect(api.broadcasts, 1);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MobileKeystoneShieldScreen)),
+    );
+    container.read(pendingActivityEvidenceProvider.notifier).clear();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+  testWidgets('after NU9 a wrong reply keeps the request waiting', (
+    tester,
+  ) async {
+    api.newKeys = true;
+    await _startScanner(tester);
+    AnimatedUrScannerView scanner() => tester.widget<AnimatedUrScannerView>(
+      find.byType(AnimatedUrScannerView),
+    );
+    scanner().onComplete(const ScanResult(urType: 'zcash-pczt', data: [4]));
+    await _flush(tester);
+    expect(api.checkedReplies, [
+      [4],
+    ]);
+    expect(api.finishedReplies, isEmpty);
+
+    api.pendingDecode = Completer<Uint8List>()
+      ..complete(Uint8List.fromList(NewKeysShieldApi.reply));
+    scanner().onComplete(const ScanResult(urType: 'zcash-pczt', data: [4]));
+    await _flush(tester);
+    expect(api.finishedReplies, [NewKeysShieldApi.reply]);
+    expect(api.broadcasts, 0);
     final container = ProviderScope.containerOf(
       tester.element(find.byType(MobileKeystoneShieldScreen)),
     );
@@ -710,7 +742,7 @@ Future<GoRouter> _startScanner(
   return router;
 }
 
-class _Api extends RustLibApi {
+class _Api extends RustLibApi with NewKeysShieldApi {
   @override
   Future<void> crateApiSyncDiscardProposal({
     required BigInt proposalId,
@@ -727,6 +759,7 @@ class _Api extends RustLibApi {
   Completer<Uint8List>? pendingProofs;
   Completer<StoreAndBroadcastPcztsResult>? pendingBroadcast;
   bool failDiscard = false;
+  bool newKeys = false;
   int decodes = 0, broadcasts = 0;
   Completer<Uint8List>? pendingDecode;
   @override
@@ -738,7 +771,8 @@ class _Api extends RustLibApi {
     required String network,
     required String accountUuid,
     required String sendFlowId,
-  }) async => pendingCreation?.future ?? _preparedShield();
+  }) async =>
+      pendingCreation?.future ?? (newKeys ? newKeysShield : _preparedShield());
 
   @override
   Future<Uint8List> crateApiSyncAddProofsToPczt({

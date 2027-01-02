@@ -36,7 +36,6 @@ class _MobileImmediateReviewLayout extends StatelessWidget {
     required this.amount,
     required this.fee,
     required this.completion,
-    required this.tradeoffTitle,
     required this.tradeoff,
     required this.message,
     required this.backLabel,
@@ -46,6 +45,8 @@ class _MobileImmediateReviewLayout extends StatelessWidget {
     required this.busy,
     required this.onConfirm,
     this.warns = true,
+    this.signingTime,
+    this.tradeoffTitle,
     this.tradeoffNote,
   });
 
@@ -53,9 +54,12 @@ class _MobileImmediateReviewLayout extends StatelessWidget {
   final String fee;
   final String completion;
 
-  /// What the move gives away. The highlighted words stand out in it.
-  final String tradeoffTitle;
-  final String tradeoff;
+  /// How long the hardware wallet takes, when that is worth a row.
+  final String? signingTime;
+
+  /// What the move gives away, if anything. The highlighted words stand out in it.
+  final String? tradeoffTitle;
+  final String? tradeoff;
 
   /// Follows [tradeoff].
   final String? tradeoffNote;
@@ -80,7 +84,10 @@ class _MobileImmediateReviewLayout extends StatelessWidget {
     final colors = context.colors;
     final message = this.message;
     final backLabel = this.backLabel;
+    final tradeoffTitle = this.tradeoffTitle;
+    final tradeoff = this.tradeoff;
     final tradeoffNote = this.tradeoffNote;
+    final signingTime = this.signingTime;
     return _MobileMigrationReviewScaffold(
       onBack: onBack,
       bottom: Column(
@@ -152,91 +159,107 @@ class _MobileImmediateReviewLayout extends StatelessWidget {
                     value: completion,
                     height: 32,
                   ),
+                  if (signingTime != null) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    _ReviewRow(
+                      label: l10n.sendReviewSigningTime,
+                      value: signingTime,
+                      height: 32,
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
-          const SizedBox(height: AppSpacing.sm),
-          ConstrainedBox(
-            key: const ValueKey('mobile_ironwood_fast_privacy_card'),
-            constraints: BoxConstraints(
-              minHeight: tradeoffNote == null ? 0 : 189,
-            ),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: colors.background.inverse,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: colors.border.inverseOpacity,
-                  width: 1.5,
-                ),
+          if (tradeoff != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            ConstrainedBox(
+              key: const ValueKey('mobile_ironwood_fast_privacy_card'),
+              constraints: BoxConstraints(
+                minHeight: tradeoffNote == null ? 0 : 189,
               ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: AppSpacing.base,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.background.inverse,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: colors.border.inverseOpacity,
+                    width: 1.5,
+                  ),
                 ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AppIcon(
-                      AppIcons.transparentBalance,
-                      key: const ValueKey('mobile_ironwood_fast_privacy_icon'),
-                      size: 20,
-                      color: colors.text.inverse,
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            tradeoffTitle,
-                            style: AppTypography.bodyMedium.copyWith(
-                              color: colors.text.inverse,
-                              fontWeight: FontWeight.w600,
-                              height: 16 / 14,
-                              letterSpacing: -0.06,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Text.rich(
-                            TextSpan(
-                              children: [
-                                ...emphasisSpans(
-                                  tradeoff,
-                                  [l10n.migrationImmediateTradeoffHighlight],
-                                  TextStyle(
-                                    color: migrationTradeoffHighlight(context),
-                                  ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: AppSpacing.base,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AppIcon(
+                        AppIcons.transparentBalance,
+                        key: const ValueKey(
+                          'mobile_ironwood_fast_privacy_icon',
+                        ),
+                        size: 20,
+                        color: colors.text.inverse,
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (tradeoffTitle != null) ...[
+                              Text(
+                                tradeoffTitle,
+                                style: AppTypography.bodyMedium.copyWith(
+                                  color: colors.text.inverse,
+                                  fontWeight: FontWeight.w600,
+                                  height: 16 / 14,
+                                  letterSpacing: -0.06,
                                 ),
-                                if (tradeoffNote != null) ...[
-                                  const TextSpan(text: ' '),
-                                  TextSpan(
-                                    text: tradeoffNote,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w500,
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                            ],
+                            Text.rich(
+                              TextSpan(
+                                children: [
+                                  ...emphasisSpans(
+                                    tradeoff,
+                                    [l10n.migrationImmediateTradeoffHighlight],
+                                    TextStyle(
+                                      color: migrationTradeoffHighlight(
+                                        context,
+                                      ),
                                     ),
                                   ),
+                                  if (tradeoffNote != null) ...[
+                                    const TextSpan(text: ' '),
+                                    TextSpan(
+                                      text: tradeoffNote,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
                                 ],
-                              ],
+                              ),
+                              // On the span it would drop the language's font.
+                              style: AppTypography.bodyMedium.copyWith(
+                                color: colors.text.inverse,
+                                fontSize: 15.5,
+                                height: 21 / 14,
+                                letterSpacing: -0.21,
+                              ),
                             ),
-                            // On the span it would drop the language's font.
-                            style: AppTypography.bodyMedium.copyWith(
-                              color: colors.text.inverse,
-                              fontSize: 15.5,
-                              height: 21 / 14,
-                              letterSpacing: -0.21,
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     );

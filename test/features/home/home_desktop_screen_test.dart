@@ -1693,6 +1693,8 @@ void main() {
             for (var i = 0; i < 5; i++)
               _receivedZecTx(
                 txidHex: 'confirmed-$i',
+                hybridEncryption: i == 3,
+                discoveredByPir: i == 3,
                 amountZatoshi: (i + 1) * 10_000_000,
                 blockTime: 1_700_000_000 + i,
               ),
@@ -1705,6 +1707,8 @@ void main() {
 
     expect(find.text('Receiving ...'), findsOneWidget);
     expect(find.text('Received'), findsNWidgets(4));
+    expect(find.text('PQ encrypted'), findsOneWidget);
+    expect(find.text('PIR'), findsOneWidget);
   });
 
   group('the private check notice speaks only for the rows Home shows', () {
@@ -2647,12 +2651,16 @@ rust_sync.TransactionInfo _sentZecTx({required String txidHex}) {
 }
 
 rust_sync.TransactionInfo _receivedZecTx({
+  bool? hybridEncryption,
+  bool? discoveredByPir,
   required String txidHex,
   required int amountZatoshi,
   required int blockTime,
   bool provisional = false,
 }) {
   return rust_sync.TransactionInfo(
+    hybridEncryption: hybridEncryption,
+    discoveredByPir: discoveredByPir,
     txidHex: txidHex,
     minedHeight: BigInt.from(2000000),
     expiredUnmined: false,

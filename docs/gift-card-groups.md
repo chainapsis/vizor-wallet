@@ -35,7 +35,7 @@ Desktop Gift Cards keeps the centred one-card entry and list. A compact **For a 
 
 For `N` cards of recipient amount `A` zatoshi:
 
-- Generate `N` independent Gift Card mnemonics and shielded unified addresses. Save them with a batch manifest as an unsubmitted draft in the existing secure recovery storage, then quote the complete payment request against those addresses. Each output receives `A + 10,000` zatoshi, keeping the existing per-card claim fee reserve.
+- Generate `N` independent Gift Card mnemonics and shielded unified addresses. Save them with a batch manifest as an unsubmitted draft in the existing secure recovery storage, then quote the complete payment request against those addresses. Each output receives `A` plus the per-card claim fee reserve, 10,000 zatoshi before NU7. See [Gift Cards](key-switch.md#gift-cards) for the reserve from NU9 on.
 - The request has exactly `N` shielded payments and must produce one transaction. A proposal needing more than one transaction is rejected before broadcast; a subset is never sent. Fee and spendable funds are confirmed again immediately before submission.
 - Editing the amount or count, or leaving before submission, removes only a provably unsubmitted batch. Before the broadcast boundary, the submission marker is recorded for every member atomically. A successful response records the shared txid and promotes every member together.
 - A lost response or interrupted metadata write leaves a durable batch that recovery settles by txid, or by the cards' own wallets, on the next launch. An ambiguous batch is never sent again. A batch with fewer than `N` funded members is **Some cards aren’t ready**, never ready or exportable.

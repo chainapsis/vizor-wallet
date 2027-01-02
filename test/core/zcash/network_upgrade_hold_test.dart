@@ -48,6 +48,23 @@ void main() {
     expect(saplingRecipientClosedMessage(testL10n, message), isNull);
   });
 
+  test('explains why a hardware wallet cannot shield, and offers no wait', () {
+    for (final (code, copy) in [
+      (
+        ApiWalletErrorCode.hardwareShieldingAfterNu9,
+        testL10n.homeShieldErrorHardware,
+      ),
+      (
+        ApiWalletErrorCode.keystoneNewKeysMissing,
+        testL10n.keystoneNewKeysNeeded,
+      ),
+    ]) {
+      final refusal = ApiWalletError(code: code, message: 'NU9');
+      expect(networkUpgradeHoldMessage(testL10n, refusal), copy);
+      expect(networkUpgradeHoldKind(refusal), isNull);
+    }
+  });
+
   test('leaves other errors to the caller', () {
     expect(
       networkUpgradeHoldMessage(testL10n, StateError('proposal not found')),

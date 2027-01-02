@@ -72,6 +72,7 @@ pub(in crate::wallet::sync) fn regtest() -> LocalNetwork {
         nu6_3: Some(BlockHeight::from_u32(NU6_3)),
         nu7: None,
         nu8: None,
+        nu9: None,
     }
 }
 

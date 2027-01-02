@@ -17,6 +17,7 @@ import 'package:zcash_wallet/src/features/payment_links/services/payment_link_se
 import 'package:zcash_wallet/src/features/payment_links/screens/payment_links_screen.dart';
 import 'package:zcash_wallet/src/features/payment_links/widgets/mobile/payment_link_mobile_views.dart';
 import 'package:zcash_wallet/src/services/incoming_uri_service.dart';
+import '../../support/no_wallet_pir_config.dart';
 import '../../support/payment_links_screen_support.dart';
 
 class _LifecycleOperations extends FakePaymentLinkOperations {
@@ -166,6 +167,7 @@ void main() {
     var recoveries = 0;
     final container = ProviderContainer(
       overrides: [
+        noWalletPirConfig,
         appSecurityProvider.overrideWith(_TestSecurity.new),
         paymentLinkClaimRecoveryRunnerProvider.overrideWithValue(() async {
           recoveries++;

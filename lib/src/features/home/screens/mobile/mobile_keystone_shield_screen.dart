@@ -30,6 +30,7 @@ import '../../../address_scan/widgets/mobile_address_scan_view.dart'
 import '../../../send/screens/mobile/mobile_send_screen.dart'
     show MobileSaplingParamsSheet;
 import '../../../send/services/sapling_params.dart';
+import '../../../send/services/send_flow.dart' show PublicRecoveryCancelled;
 import '../../services/transparent_shielding_service.dart';
 import '../../services/hardware_shielding_session.dart';
 import '../../../../providers/privacy_mode_provider.dart';
@@ -176,12 +177,13 @@ class _MobileKeystoneShieldScreenState
       }
 
       if (!mounted || _closed || _cancellationStarted) return;
-      final redactedPczt = await rust_sync.redactPcztForSigner(
-        pcztBytes: shieldPczt.pcztBytes,
+      final request = await _session.keystoneRequest(
+        ref,
+        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
       );
       if (!mounted || _closed || _cancellationStarted) return;
       final urParts = await rust_keystone.encodePcztUrParts(
-        pcztBytes: redactedPczt,
+        pcztBytes: request,
         maxFragmentLen: BigInt.from(keystoneQrFragmentLength),
       );
 
@@ -194,17 +196,22 @@ class _MobileKeystoneShieldScreenState
         _urParts = urParts;
       });
 
-      final pcztWithProofs = await rust_sync.addProofsToPczt(
-        pcztBytes: shieldPczt.pcztBytes,
-        spendParamsPath: shieldPczt.needsSaplingParams
-            ? saplingParams.spendPath
-            : null,
-        outputParamsPath: shieldPczt.needsSaplingParams
-            ? saplingParams.outputPath
-            : null,
-      );
+      final pczt = shieldPczt.pcztBytes;
+      final pcztWithProofs = pczt == null
+          ? Uint8List(0)
+          : await rust_sync.addProofsToPczt(
+              pcztBytes: pczt,
+              spendParamsPath: shieldPczt.needsSaplingParams
+                  ? saplingParams.spendPath
+                  : null,
+              outputParamsPath: shieldPczt.needsSaplingParams
+                  ? saplingParams.outputPath
+                  : null,
+            );
       if (!mounted || _closed || _cancellationStarted) return;
       setState(() => _pcztWithProofs = pcztWithProofs);
+    } on PublicRecoveryCancelled {
+      if (mounted) await _cancel();
     } catch (e, st) {
       if (!mounted || _closed || _cancellationStarted) return;
       log('MobileKeystoneShield._preparePczt: ERROR: $e\n$st');
@@ -329,6 +336,7 @@ class _MobileKeystoneShieldScreenState
     final Uint8List signedPczt;
     try {
       signedPczt = await rust_keystone.decodePcztFromCbor(cbor: result.data);
+      await _session.checkKeystoneReply(signedPczt);
     } catch (e, st) {
       if (!_isActiveScan(generation)) return;
       log('MobileKeystoneShield: signed PCZT decode error: $e\n$st');

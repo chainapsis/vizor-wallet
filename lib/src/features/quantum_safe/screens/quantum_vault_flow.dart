@@ -21,6 +21,7 @@ import '../../../core/l10n/l10n.dart';
 import '../../../core/privacy/privacy_mask.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../core/widgets/app_toast.dart';
+import '../../../core/zcash/network_upgrade_hold.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../../providers/receive_address_provider.dart';
@@ -34,6 +35,7 @@ import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../send/services/send_flow.dart';
 import '../../send/widgets/vault_sign_dialog.dart';
 import '../../ledger/ledger_bonsai.dart';
+import '../../migration/models/pool_crossing.dart';
 import '../../send/screens/send_review_screen.dart';
 import '../quantum_safe_hardware.dart';
 import '../../send/widgets/spendable_wait_breakdown.dart';
@@ -349,6 +351,8 @@ VaultAmountNotice? _amountNotice(
   final message = error.toString().toLowerCase();
   // Explained in a dialog instead (_explainPrivateQueries).
   if (isPrivateRetrievalRequired(error)) return null;
+  final upgradeHold = networkUpgradeHoldMessage(l, error);
+  if (upgradeHold != null) return VaultAmountNotice(upgradeHold);
   // A cached receiver can precede the PQ index. Continue runs the
   // authoritative discovery needed to bring it up to date.
   if (retry != null &&
@@ -357,7 +361,19 @@ VaultAmountNotice? _amountNotice(
     return null;
   }
   if (isSendShortfall(message)) {
-    return VaultAmountNotice(l.postQuantumFeeShortfall);
+    // Old keys can't pay the vault from NU9 on.
+    final upgradeFirst =
+        pool == SendFunding.ironwood.pool &&
+        ref.watch(
+          syncProvider.select(
+            (sync) => PoolCrossing.ironwoodToNewKeys.holdsFundsIn(
+              sync.value ?? SyncState(),
+            ),
+          ),
+        );
+    return VaultAmountNotice(
+      upgradeFirst ? l.sendMigrateOldKeysFirst : l.postQuantumFeeShortfall,
+    );
   }
   if (limit != null ||
       message.contains('toolarge') ||

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/config/network_config.dart';
 import '../core/storage/app_secure_store.dart';
 import '../rust/api/pir_config.dart' as rust;
 import '../services/wallet_pir/wallet_pir_config.dart';
@@ -22,7 +23,7 @@ export '../services/wallet_pir/wallet_pir_storage.dart';
 
 const kWalletPirConfigRefreshInterval = Duration(minutes: 5);
 
-/// Makes `baseUrl` (or no server) the one all four private products use.
+/// Makes `baseUrl` (or no server) the one the private products use.
 typedef WalletPirServerApplier =
     Future<void> Function(
       String? baseUrl, {
@@ -149,12 +150,24 @@ final walletPirNetworkProvider = Provider<String>(
   (ref) => walletPirConfigNetworkName(),
 );
 
+/// Public Testnet has no signed list or Mainnet metadata to probe. Only
+/// Ironwood recovery uses its custom server, verified at spend time.
+final walletPirCustomOnlyProvider = Provider<bool>(
+  (ref) =>
+      !kZcashNu9Devnet &&
+      ref.watch(walletPirNetworkProvider) == 'testnet' &&
+      ref.watch(walletPirConfigSourceProvider) == null,
+);
+
 /// Null while the route is changing or the wallet is locked.
 final walletPirRouteProvider = Provider<bool?>((ref) {
   if (ref.watch(appSecurityProvider.select((s) => s.requiresUnlock))) {
     return null;
   }
-  if (!ref.watch(privateQueriesControlEnabledProvider) &&
+  // Ironwood recovery needs the selected Mainnet server even when private
+  // history lookups and swap recovery are both off.
+  if (ref.watch(walletPirConfigSourceProvider) == null &&
+      !ref.watch(privateQueriesControlEnabledProvider) &&
       ref.watch(swapRecoveryUsesServerProvider).value != true) {
     return null;
   }
@@ -282,7 +295,11 @@ final walletPirServerApplierProvider = Provider<WalletPirServerApplier>((ref) {
         sync!.resumeAfterWalletMutation(pause, forceRestart: true);
       }
     }
-    if (baseUrl == null || sync == null) return;
+    if (baseUrl == null ||
+        sync == null ||
+        ref.read(walletPirCustomOnlyProvider)) {
+      return;
+    }
     ref.read(swapRecoveryNeedsServerProvider.notifier).set(false);
     sync.requestSwapRecovery();
   };
@@ -380,12 +397,14 @@ class WalletPirServerNotifier extends AsyncNotifier<WalletPirServerState> {
     var initial = WalletPirServerState(source: source);
     await _commit(() async {
       if (generation != _lifecycleGeneration) return;
-      if (source != null) {
-        final store = _store;
-        final network = _network;
+      final network = _network;
+      final store = _store;
+      if (source != null || ref.read(walletPirCustomOnlyProvider)) {
         final preference = await store.loadPreference(network, _resolver);
         if (generation != _lifecycleGeneration) return;
         initial = initial.copyWith(preference: preference);
+      }
+      if (source != null) {
         _cached = const WalletPirCachedConfig();
         try {
           _cached = await store.readCached(network, source);
@@ -495,8 +514,24 @@ class WalletPirServerNotifier extends AsyncNotifier<WalletPirServerState> {
     final source = next.source;
     final before = state.value;
     if (source == null) {
-      await _applier(null);
-      return next;
+      if (!ref.read(walletPirCustomOnlyProvider)) {
+        const base = kZcashNu9Devnet ? kZcashNu9DevnetPirServer : null;
+        await _applier(base);
+        return next.copyWith(activeBaseUrl: base, samples: const {});
+      }
+      final active = next.customServer?.isValid == true
+          ? next.customServer!.baseUrl
+          : null;
+      final generation = _lifecycleGeneration;
+      await _applier(
+        active,
+        cancelled: () => generation != _lifecycleGeneration,
+        commitCustom: explicit
+            ? () => _store.writePreference(_network, next.preference)
+            : null,
+        allowFallback: false,
+      );
+      return next.copyWith(activeBaseUrl: active, samples: const {});
     }
     final route = ref.read(walletPirRouteProvider);
     if (_paused || route == null) {
@@ -740,7 +775,9 @@ class WalletPirServerNotifier extends AsyncNotifier<WalletPirServerState> {
       if (generation != _lifecycleGeneration) return;
       final current = state.value;
       final source = current?.source;
-      if (current == null || source == null) {
+      if (current == null ||
+          (source == null &&
+              (!ref.read(walletPirCustomOnlyProvider) || preset != null))) {
         throw const WalletPirConfigException(
           'Private queries are unavailable on this network.',
         );
@@ -752,7 +789,7 @@ class WalletPirServerNotifier extends AsyncNotifier<WalletPirServerState> {
         );
       } else if (preset != null) {
         final view = current.config;
-        if (view == null) {
+        if (view == null || source == null) {
           throw const WalletPirConfigException('Missing server list.');
         }
         // Use the same canonical base for Rust's membership check and the

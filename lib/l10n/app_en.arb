@@ -527,6 +527,10 @@
   "@activityGiftTotalSubmitted": {
     "description": "Label of the total cost of a gift card batch that is pending."
   },
+  "activityHybrid": "PQ encrypted",
+  "@activityHybrid": {
+    "description": "Short tag beside Shielded on Home and Activity rows for payments using hybrid encryption."
+  },
   "activityLoadFailedDesktop": "Activity could not be loaded.",
   "@activityLoadFailedDesktop": {
     "description": "Error shown on the desktop activity screen when loading failed."
@@ -847,13 +851,9 @@
   "@activityTitleMigrated": {
     "description": "Title of an activity row or receipt for funds moved from Orchard to Ironwood."
   },
-  "activityTitleMigrating": "Migrating to Ironwood...",
-  "@activityTitleMigrating": {
-    "description": "Title of the mobile receipt of a pending Ironwood migration."
-  },
   "activityTitleMigratingVerb": "Migrating to Ironwood",
   "@activityTitleMigratingVerb": {
-    "description": "Title of a pending Ironwood migration activity row; the app appends an ellipsis."
+    "description": "Title of a pending Ironwood migration activity row or receipt; the app appends an ellipsis."
   },
   "activityTitleMigrationFailed": "Migration failed",
   "@activityTitleMigrationFailed": {
@@ -2585,7 +2585,7 @@
   },
   "commonSyncing": "Syncing",
   "@commonSyncing": {
-    "description": "Value of the estimated completion row while the migration progress is syncing. Shared by: migration, settings."
+    "description": "Value of the estimated completion row while the migration progress is syncing, and the sidebar's Home item while homeFindingFundsTitle shows. Shared by: home, migration, settings."
   },
   "commonThisQRCodeCouldNotBe": "This QR code could not be decoded as a Keystone signature.",
   "@commonThisQRCodeCouldNotBe": {
@@ -2928,13 +2928,17 @@
   "@homeEducationTitle": {
     "description": "Title of the mobile Home card that opens the Zcash introduction."
   },
+  "homeFindingFundsTitle": "We're finding\nyour funds...",
+  "@homeFindingFundsTitle": {
+    "description": "Two-line title on Home in place of homeImportingTitle after keySwitchScanKeys: the wallet scans the chain for funds at the account's new keys."
+  },
   "homeImportingBodyMobile": "Hang tight ... It might take some time. Keep Vizor open & running.",
   "@homeImportingBodyMobile": {
     "description": "Body of the mobile Home import-progress screen asking the user to keep the app open."
   },
   "homeImportingDetail": "It might take some time.\nKeep Vizor open & running.",
   "@homeImportingDetail": {
-    "description": "Two-line detail on desktop Home while an imported wallet scans and the account has no name."
+    "description": "Two-line detail on desktop Home while an imported wallet scans and the account has no name, or under homeFindingFundsTitle."
   },
   "homeImportingDetailNamed": "Importing {name}\nKeep Vizor open & running.",
   "@homeImportingDetailNamed": {
@@ -3256,6 +3260,10 @@
   "@homeShieldErrorGeneric": {
     "description": "Generic error on the desktop Keystone shield dialog."
   },
+  "homeShieldErrorHardware": "This hardware wallet can't shield funds yet.",
+  "@homeShieldErrorHardware": {
+    "description": "Error when a Ledger or Vizor Vault account tries to move transparent or vault funds to its shielded balance after the NU9 network upgrade. Retrying cannot help. One line in the vault's amount card at the mobile width; keep it short."
+  },
   "homeShieldErrorNotFinalized": "Shield transaction could not be finalized.",
   "@homeShieldErrorNotFinalized": {
     "description": "Error on the mobile Keystone shield screen when the signed transaction could not be extracted."
@@ -3420,6 +3428,14 @@
   "@homeVotingSubtitle": {
     "description": "Subtitle of the Home coinholder voting card."
   },
+  "hybridEncryption": "Post-quantum encryption",
+  "@hybridEncryption": {
+    "description": "Label for a payment using hybrid note encryption on review, confirmation and receipts."
+  },
+  "hybridEncryptionTooltip": "This payment combines traditional and post-quantum encryption to help keep its contents private, even against future quantum computers.",
+  "@hybridEncryptionTooltip": {
+    "description": "Explains how the two encryption methods protect the contents of a shielded payment."
+  },
   "incomingLinkGiftBusy": "Finish or cancel your current task to open this gift card.",
   "@incomingLinkGiftBusy": {
     "description": "Toast shown when a gift card link is opened while the user is in the middle of a task."
@@ -3439,6 +3455,138 @@
   "incomingLinkPaymentBusy": "Finish or cancel your current task to open this payment request.",
   "@incomingLinkPaymentBusy": {
     "description": "Toast shown when a payment request link is opened while the user is in the middle of a task."
+  },
+  "keySwitchBody": "Your {amount} in {from} is still held by your old keys. Your new quantum-safe keys come from the same secret passphrase, so there's nothing new to back up. You'll review the migration plan before any funds move.",
+  "@keySwitchBody": {
+    "description": "[security] Key switch introduction, under the picture: where the funds are and why no new backup is needed. {amount} is a ZEC amount with its ticker. {from} is Orchard or Ironwood.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "from": {
+        "type": "String"
+      }
+    }
+  },
+  "keySwitchConfirming": "Confirming your upgrade",
+  "@keySwitchConfirming": {
+    "description": "Home banner that can't be tapped, in place of keySwitchHomeProgress until the last key switch is mined, about a minute. Also on Send, for a payment that needs the next one."
+  },
+  "keySwitchDone": "Migrated to new keys",
+  "@keySwitchDone": {
+    "description": "Title of an activity row or receipt for funds moved from the account's old keys to its new ones."
+  },
+  "keySwitchFrom": "old keys",
+  "@keySwitchFrom": {
+    "description": "Fills {from} in the poolMigration messages for a key switch of Ironwood funds, such as \"Retry 3 ZEC from old keys\"."
+  },
+  "keySwitchHomeFirst": "{pool}: upgrade 1 of {total}",
+  "@keySwitchHomeFirst": {
+    "description": "Home banner in place of keySwitchUpgradeIronwood when the funds take several transactions, which the user starts one at a time. Tapping it starts the first. On one line. {pool} is Orchard or Ironwood.",
+    "placeholders": {
+      "pool": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "keySwitchHomeProgress": "{pool}: {done} of {total} upgraded",
+  "@keySwitchHomeProgress": {
+    "description": "Home banner after keySwitchHomeFirst: {done} of {total} transactions are confirmed. Tapping it starts the next. On one line. {pool} is Orchard or Ironwood.",
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "pool": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "keySwitchIronwoodSwitchedTagline": "You already use new keys for other funds.",
+  "@keySwitchIronwoodSwitchedTagline": {
+    "description": "Line under keySwitchTitle, in place of keySwitchIronwoodTagline, for an account that already has funds at its new keys. Those came from its Orchard funds, for example."
+  },
+  "keySwitchIronwoodTagline": "Do it now, or with your next payment.",
+  "@keySwitchIronwoodTagline": {
+    "description": "Line under keySwitchTitle. Sending the funds does the upgrade in the same transaction."
+  },
+  "keySwitchNewKeys": "New keys",
+  "@keySwitchNewKeys": {
+    "description": "Where a key switch moves funds: a name under its picture, in its history row and in its receipt."
+  },
+  "keySwitchOldKeys": "Old keys",
+  "@keySwitchOldKeys": {
+    "description": "Where a key switch takes funds from: a name under its picture, in its history row and in its receipt."
+  },
+  "keySwitchPending": "Migrating to new keys",
+  "@keySwitchPending": {
+    "description": "Title of an activity row or receipt while a move to the account's new keys is pending; the app appends an ellipsis."
+  },
+  "keySwitchPublicRecoveryBody": "Vizor can switch to public queries for this transaction. The server can see which block ranges you request. Cancel to retry privately later.",
+  "@keySwitchPublicRecoveryBody": {
+    "description": "[security] Warn before switching from private Ironwood recovery to a public compact scan for a single spend."
+  },
+  "keySwitchPublicRecoveryConfirm": "Use public queries",
+  "@keySwitchPublicRecoveryConfirm": {
+    "description": "[security] Confirm public Ironwood recovery for this transaction only."
+  },
+  "keySwitchPublicRecoveryTitle": "Private Ironwood recovery is unavailable",
+  "@keySwitchPublicRecoveryTitle": {
+    "description": "[security] Title of the warning when the wallet cannot reach a private recovery server."
+  },
+  "keySwitchScanKeys": "Scan Keystone to see full balance",
+  "@keySwitchScanKeys": {
+    "description": "Home banner for a Keystone account whose new keys Vizor doesn't have yet. Tapping it opens the camera. Until then Vizor can't see funds at the new keys, so the balance above can be 0. One line on a phone."
+  },
+  "keySwitchScanKeysHint": "On your Keystone, tap •••, then Connect software wallet and Vizor.",
+  "@keySwitchScanKeysHint": {
+    "description": "Camera page opened from keySwitchScanKeys: which QR code to show. The names are those on the Keystone, as in keystoneStepOpenSoftwareWallet. Two short lines at most on a phone."
+  },
+  "keySwitchScanKeysMismatch": "This code has no new keys for this account. Use this account's Keystone with its latest firmware.",
+  "@keySwitchScanKeysMismatch": {
+    "description": "Camera page opened from keySwitchScanKeys, after it read a code from another wallet or from a Keystone with older firmware. The user can scan again."
+  },
+  "keySwitchStepTagline": "Upgrade {step} of {total} moves {amount} now.",
+  "@keySwitchStepTagline": {
+    "description": "Line under keySwitchTitle or orchardMigrationTitle when the funds take several transactions. The user starts each one. {amount} is what this one moves, with its ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "step": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "keySwitchSubmittedBody": "{amount} is on its way to your new keys.",
+  "@keySwitchSubmittedBody": {
+    "description": "Mobile page shown once a key switch was sent. {amount} is a ZEC amount with its ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "keySwitchTitle": "Upgrade your old funds",
+  "@keySwitchTitle": {
+    "description": "Title of the key switch introduction. Home opens it, and so does Send after sendMigrateOldKeysFirst, so use the same words for the funds."
+  },
+  "keySwitchUpgradeIronwood": "Upgrade {amount} in Ironwood",
+  "@keySwitchUpgradeIronwood": {
+    "description": "Home banner for Ironwood funds still held by the account's old keys. Tapping it starts the key switch. {amount} is a ZEC amount with its ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
   },
   "keyringLockedBody": "Vizor cannot access your system keyring. Unlock the keyring, then choose Retry. A system prompt may ask for your keyring password.",
   "@keyringLockedBody": {
@@ -3673,6 +3821,10 @@
   "@keystoneImReadyNow": {
     "description": "Primary button on the Keystone how-to-connect screen; continues to the QR scan step once the user has followed the instructions."
   },
+  "keystoneNewKeysNeeded": "Vizor needs the new keys from your Keystone. Scan it from Home first.",
+  "@keystoneNewKeysNeeded": {
+    "description": "Error when a Keystone account shields funds after the NU9 network upgrade, but Vizor doesn't have its new keys yet. Home then shows keySwitchScanKeys, which gets them."
+  },
   "keystoneOnVizor": "On Vizor",
   "@keystoneOnVizor": {
     "description": "Heading of the group of steps the user performs in the Vizor app."
@@ -3727,7 +3879,7 @@
   },
   "keystoneScanProgress": "Scanning... {progress}%",
   "@keystoneScanProgress": {
-    "description": "Caption on the mobile Keystone scanner while an animated QR code is partially read. {progress} is a whole percentage from 1 to 99.",
+    "description": "Caption on the Keystone scanner while an animated QR code is partially read. {progress} is a whole percentage from 1 to 99.",
     "placeholders": {
       "progress": {
         "type": "int",
@@ -9012,6 +9164,10 @@
   "@onboardingWelcomeImportWallet": {
     "description": "Button on the welcome screen that starts importing an existing wallet."
   },
+  "orchardMigrationTitle": "The Orchard pool is closing",
+  "@orchardMigrationTitle": {
+    "description": "Heading of the introduction to moving funds out of the Orchard pool, from the NU9 network upgrade on. The line under it is saplingMigrationTagline."
+  },
   "passcodeConfirmTitle": "Confirm Passcode",
   "@passcodeConfirmTitle": {
     "description": "[security] Title of the step that repeats a new 6-digit passcode."
@@ -9452,9 +9608,9 @@
   "@paymentLinkAvailabilityNoBalance": {
     "description": "Status label of a received Gift Card that currently holds no balance."
   },
-  "paymentLinkAvailabilityNoBalanceDescription": "There is currently no balance available to claim.",
+  "paymentLinkAvailabilityNoBalanceDescription": "This gift card is empty, or its balance doesn’t cover the network fee.",
   "@paymentLinkAvailabilityNoBalanceDescription": {
-    "description": "Explanation shown for a received Gift Card that holds no balance."
+    "description": "Explanation shown for a received Gift Card that pays nothing, because it holds no balance or no more than the fee to claim it."
   },
   "paymentLinkAvailabilityReadyDescription": "This gift card is ready to claim.",
   "@paymentLinkAvailabilityReadyDescription": {
@@ -9864,6 +10020,15 @@
   "@paymentLinkClaimActionExistingWallet": {
     "description": "Button that claims a received Gift Card with a wallet the user already has."
   },
+  "paymentLinkClaimAfterFee": "Claim {amount} ZEC after the fee",
+  "@paymentLinkClaimAfterFee": {
+    "description": "Button that claims a received Gift Card when the network fee takes part of its amount; {amount} is what the user gets in ZEC. Replaces Claim the gift card.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "paymentLinkClaimCheckingDescription": "Checking whether this gift card\nhas already been claimed.",
   "@paymentLinkClaimCheckingDescription": {
     "description": "Two-line description shown while the app checks whether a received Gift Card was already claimed; the line break is intentional."
@@ -9935,6 +10100,15 @@
   "paymentLinkClaimStatusGiftFound": "Gift found",
   "@paymentLinkClaimStatusGiftFound": {
     "description": "Status title shown when a received Gift Card holds a balance that can be claimed."
+  },
+  "paymentLinkClaimStatusGiftFoundAfterFee": "Gift found: {amount} ZEC after the fee",
+  "@paymentLinkClaimStatusGiftFoundAfterFee": {
+    "description": "Status title shown instead of Gift found when the network fee takes part of the Gift Card amount; {amount} is what the user gets in ZEC.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
   },
   "paymentLinkClaimStatusMayNotBeFunded": "The sender may not have funded it yet.",
   "@paymentLinkClaimStatusMayNotBeFunded": {
@@ -11006,6 +11180,14 @@
   "@paymentUriUnsupported": {
     "description": "Message shown when a payment request link or QR code asks for a feature Vizor does not support, such as several recipients."
   },
+  "pirDiscoveryRequestTooltip": "The recipient can find this payment using private information retrieval (PIR).",
+  "@pirDiscoveryRequestTooltip": {
+    "description": "Tooltip for the PIR badge on Review send when the address requests private discovery."
+  },
+  "pirDiscoveryTooltip": "This wallet found this payment using private information retrieval (PIR).",
+  "@pirDiscoveryTooltip": {
+    "description": "Tooltip for the PIR badge on a received payment."
+  },
   "poolMigrationBannerTitle": "Migrate {amount} from {from}",
   "@poolMigrationBannerTitle": {
     "description": "Home banner that opens the migration out of an older pool, on one line. {amount} is a ZEC amount with its ticker; {from} is the pool name, such as Sapling.",
@@ -11039,15 +11221,6 @@
       }
     }
   },
-  "poolMigrationPublicBody": "{amount} and the time of the move are visible on the blockchain and may be linked to your wallet.",
-  "@poolMigrationPublicBody": {
-    "description": "[security] Privacy note on the migration review, for one transaction. {amount} includes the ticker.",
-    "placeholders": {
-      "amount": {
-        "type": "String"
-      }
-    }
-  },
   "poolMigrationPublicBodyMany": "The amounts and times of {count} transactions are visible on the blockchain and may be linked to your wallet.",
   "@poolMigrationPublicBodyMany": {
     "description": "[security] Privacy note on the migration review when the move takes several transactions. {count} is the number of transactions.",
@@ -11057,13 +11230,38 @@
       }
     }
   },
-  "poolMigrationPublicTitle": "The amount you move is public",
-  "@poolMigrationPublicTitle": {
-    "description": "[security] Heading of the privacy note on the migration review."
+  "poolMigrationPublicNote": "{amount} leaves the {pool} pool, so that amount is public.",
+  "@poolMigrationPublicNote": {
+    "description": "[security] Note on the migration review, only when funds leave an older pool. {amount} is what leaves it and includes the ticker. {pool} is the pool's name, Orchard or Sapling.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "pool": {
+        "type": "String"
+      }
+    }
   },
   "poolMigrationQueued": "Not confirmed yet. Vizor will keep trying.",
   "@poolMigrationQueued": {
     "description": "[security] Message on the migration review when a transaction was made but it is unknown whether the network has it. The wallet sends it again by itself."
+  },
+  "poolMigrationRecoveryBlocks": "Preparing funds. Processed {count} blocks.",
+  "@poolMigrationRecoveryBlocks": {
+    "description": "Migration review status while rebuilding note paths. The count is the number of compact blocks processed in this attempt.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "poolMigrationRecoveryChecking": "Checking recovery data…",
+  "@poolMigrationRecoveryChecking": {
+    "description": "Migration review status before the recovery server has returned any blocks."
+  },
+  "poolMigrationRecoveryUnavailable": "Couldn’t verify recovery data. Try again or choose another server.",
+  "@poolMigrationRecoveryUnavailable": {
+    "description": "Migration review error when the recovery server or the wallet could not provide verified paths."
   },
   "poolMigrationRefused": "{from} withdrawals look paused.",
   "@poolMigrationRefused": {
@@ -11328,7 +11526,7 @@
   },
   "quantumSafeStorageTitle": "Post-quantum vault",
   "@quantumSafeStorageTitle": {
-    "description": "Settings row, desktop sidebar item and page title of Quantum-Safe storage (Bonsai Regtest software accounts only)."
+    "description": "Settings row, desktop sidebar item and page title of Quantum-Safe storage (Bonsai Regtest software accounts only). Also the destination in the picture of a move out of Sapling after NU9."
   },
   "quantumSafeStorageUnavailable": "The post-quantum vault isn't available for this account.",
   "@quantumSafeStorageUnavailable": {
@@ -11471,6 +11669,10 @@
   "receiveCopyPostQuantumAddress": "Copy post-quantum address",
   "@receiveCopyPostQuantumAddress": {
     "description": "Receive: accessibility label of Copy address when Post-quantum is selected."
+  },
+  "receiveCopyPqAddress": "Copy PQ Address",
+  "@receiveCopyPqAddress": {
+    "description": "NU9 devnet shielded receive menu action to copy the hybrid post-quantum address. Keep PQ uppercase."
   },
   "receiveCopyTransparentAddress": "Copy transparent address",
   "@receiveCopyTransparentAddress": {
@@ -11901,11 +12103,33 @@
   },
   "saplingMigrationTagline": "Move to Ironwood to keep using your funds.",
   "@saplingMigrationTagline": {
-    "description": "Line under saplingMigrationTitle."
+    "description": "Line under saplingMigrationTitle and orchardMigrationTitle."
   },
   "saplingMigrationTitle": "The Sapling pool is closing",
   "@saplingMigrationTitle": {
     "description": "Heading of the introduction to moving funds out of the Sapling pool."
+  },
+  "saplingMigrationVaultBody": "Your {amount} is currently in Sapling. It can now move only to your post-quantum vault, where amounts and payments are visible to anyone. It won't show there while Private queries is on. From the vault, you can move it to your shielded balance.",
+  "@saplingMigrationVaultBody": {
+    "description": "[security] Replaces saplingMigrationBody from the NU9 network upgrade on, when Sapling funds can leave only to the account's post-quantum vault. The vault is public, unlike the pool. Private queries is a Vizor setting, and the vault can't find new funds while it is on. {amount} includes the ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "saplingMigrationVaultSubmitted": "{amount} is on its way to your post-quantum vault.",
+  "@saplingMigrationVaultSubmitted": {
+    "description": "Under the heading of the mobile page that says a move out of Sapling was sent, from the NU9 network upgrade on. {amount} includes the ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "saplingMigrationVaultTagline": "Move your funds to your post-quantum vault.",
+  "@saplingMigrationVaultTagline": {
+    "description": "Line under saplingMigrationTitle from the NU9 network upgrade on. Replaces saplingMigrationTagline. Keep it on one line."
   },
   "secretPassphraseCopy": "Copy secret passphrase",
   "@secretPassphraseCopy": {
@@ -12644,9 +12868,17 @@
   "@sendErrorNetwork": {
     "description": "Error shown when the wallet could not reach the network while sending."
   },
+  "sendErrorNewKeysAddress": "Your new keys can't pay this type of address yet. Ask the recipient for a different one.",
+  "@sendErrorNewKeysAddress": {
+    "description": "Error when an account that switched to its new keys pays a Sapling or TEX address. Retrying cannot help."
+  },
   "sendErrorPartiallySent": "Some parts of this transaction were sent. Open Activity to see what went through before you try again.",
   "@sendErrorPartiallySent": {
     "description": "[security] Error when part of a multi-transaction send was already broadcast; the user must check Activity before retrying to avoid paying twice."
+  },
+  "sendErrorPqShieldedFunds": "Only shielded funds can pay this address. Shield these funds first.",
+  "@sendErrorPqShieldedFunds": {
+    "description": "Error when vault or transparent funds pay a post-quantum shielded address after the NU9 network upgrade."
   },
   "sendErrorQuantumSafeSignerLimit": "Your {device} can sign up to {coins} coins in one payment. This one needs {needed}. You can send up to {amount} now.",
   "@sendErrorQuantumSafeSignerLimit": {
@@ -12956,6 +13188,20 @@
   "sendMemoWhitespaceOnly": "Whitespace only",
   "@sendMemoWhitespaceOnly": {
     "description": "Muted value shown in place of a message that consists only of spaces or blank lines."
+  },
+  "sendMigrateOldKeysFirst": "Upgrade your old funds first",
+  "@sendMigrateOldKeysFirst": {
+    "description": "Shown on Send in place of a shortfall after the NU9 network upgrade, when the payment would fit if the funds at the account's old keys were moved first. Home has the migration. On mobile this is a button label, so keep it short."
+  },
+  "sendMigrateOldKeysFirstOrLess": "Upgrade your old funds first. You can send up to {amount} now.",
+  "@sendMigrateOldKeysFirstOrLess": {
+    "description": "Send amount error, sendMigrateOldKeysFirst with what the account can send without the upgrade. The user either lowers the amount or upgrades. {amount} is that most, after the fee, with its ticker. Match the wording of sendErrorQuantumSafeSignerLimit.",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "7.9988 ZEC"
+      }
+    }
   },
   "sendOpenContacts": "Open contacts",
   "@sendOpenContacts": {
@@ -13320,6 +13566,10 @@
   "@sendReviewFinishingSyncButton": {
     "description": "Label of the disabled review button while the wallet finishes syncing."
   },
+  "sendReviewMovedToNewKeys": "Moved to new keys",
+  "@sendReviewMovedToNewKeys": {
+    "description": "Send review row label for the part of the user's own funds that a payment moves to the account's new keys along the way; the amount sits next to it. The Keystone shows a row with the same words."
+  },
   "sendReviewRequestedAmount": "Requested {amount}",
   "@sendReviewRequestedAmount": {
     "description": "Line under the amount on the payment-request review screen showing the amount the requester asked for; {amount} is a formatted amount with currency.",
@@ -13335,11 +13585,11 @@
   },
   "sendReviewSigningTime": "Signing time",
   "@sendReviewSigningTime": {
-    "description": "Desktop send review card. Row label for how long the hardware wallet takes to sign this Quantum-Safe payment, including scanning its signed QR."
+    "description": "Row label for how long the hardware wallet takes to sign the transactions under review, including scanning its signed QR. Shared by: the desktop and mobile send reviews, migration review."
   },
   "sendReviewSigningTimeMinutes": "{minutes, plural, =1{About 1 min} other{About {minutes} min}}",
   "@sendReviewSigningTimeMinutes": {
-    "description": "Desktop send review card. Signing time row value in whole minutes.",
+    "description": "Signing time row value in whole minutes, next to sendReviewSigningTime.",
     "placeholders": {
       "minutes": {
         "type": "int"
@@ -13609,6 +13859,20 @@
   "sendTxLimitExceededTooLarge": "This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.",
   "@sendTxLimitExceededTooLarge": {
     "description": "Error message shown when a transaction exceeds shielded action or size limits and cannot be resolved by consolidating notes."
+  },
+  "sendUpToNow": "You can send up to {amount} now.",
+  "@sendUpToNow": {
+    "description": "Line above the mobile Send button that says sendMigrateOldKeysFirst: what the account can send without the upgrade. {amount} is that most, after the fee, with its ticker. Match the wording of sendErrorQuantumSafeSignerLimit.",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "7.9988 ZEC"
+      }
+    }
+  },
+  "sendUpgradeOldFunds": "Upgrade old funds",
+  "@sendUpgradeOldFunds": {
+    "description": "Button in place of Review on the desktop send form when sendMigrateOldKeysFirst shows. It opens the upgrade, and the payment is still filled in afterwards. Keep it short, the button is narrow."
   },
   "sendUseMax": "Use Max",
   "@sendUseMax": {
@@ -13997,6 +14261,10 @@
   "@settingsNearSwapPrivacyCheckingPastSwaps": {
     "description": "Progress line with a loader under the Enhance swap privacy setting while the wallet looks for past one-time swap payments."
   },
+  "settingsNearSwapPrivacyEnded": "Not available since the NU9 upgrade. Swaps use regular Zcash addresses.",
+  "@settingsNearSwapPrivacyEnded": {
+    "description": "Subtitle under Enhance swap privacy once the NU9 network upgrade is active, which turns it off for everyone."
+  },
   "settingsNearSwapPrivacyHardware": "Not available for this account. Its swaps use regular Zcash addresses.",
   "@settingsNearSwapPrivacyHardware": {
     "description": "Subtitle under Enhance swap privacy when the active account cannot spend one-time notes."
@@ -14008,6 +14276,10 @@
   "settingsNearSwapPrivacyInfoChangesTitle": "What changes",
   "@settingsNearSwapPrivacyInfoChangesTitle": {
     "description": "Section heading in the Enhance swap privacy explanation."
+  },
+  "settingsNearSwapPrivacyInfoEnded": "Since the NU9 upgrade, new swaps use regular Zcash addresses. Payouts and refunds to one-time addresses you already used still belong to this wallet. If one is missing after a restore, run Check swap history.",
+  "@settingsNearSwapPrivacyInfoEnded": {
+    "description": "[security] The whole Enhance swap privacy explanation once the NU9 network upgrade is active. \"Check swap history\" is the button name."
   },
   "settingsNearSwapPrivacyInfoLead": "Each swap gives NEAR Intents a one-time Zcash address for its ZEC side, the payout when you receive ZEC or the refund when you send it. Even a future quantum computer can't tie it to this wallet.",
   "@settingsNearSwapPrivacyInfoLead": {
@@ -14149,9 +14421,9 @@
   "@settingsPirCustomInvalid": {
     "description": "Status shown when the saved custom server URL is invalid."
   },
-  "settingsPirCustomOnly": "Only this server will be used. If it’s unavailable, private queries will wait.",
+  "settingsPirCustomOnly": "Private queries use only this server. If it’s unavailable, Ironwood recovery asks before switching to public queries.",
   "@settingsPirCustomOnly": {
-    "description": "[security] PIR endpoint screen. Explains that a custom server has no fallback."
+    "description": "[security] A custom endpoint never switches to another PIR server. Public recovery requires confirmation."
   },
   "settingsPirCustomServer": "Custom server",
   "@settingsPirCustomServer": {
@@ -14168,14 +14440,6 @@
   "settingsPirEditCustomServer": "Edit custom server…",
   "@settingsPirEditCustomServer": {
     "description": "Button that edits the saved custom private query server."
-  },
-  "settingsPirEnable": "Turn on private queries",
-  "@settingsPirEnable": {
-    "description": "PIR endpoint screen button to enable private queries."
-  },
-  "settingsPirEnableHint": "Turn on private queries to check servers and change the PIR endpoint.",
-  "@settingsPirEnableHint": {
-    "description": "PIR endpoint screen when the wallet is not using PIR."
   },
   "settingsPirEndpoint": "PIR endpoint",
   "@settingsPirEndpoint": {
@@ -14281,6 +14545,78 @@
   "@settingsPirUseCustomServer": {
     "description": "Button that saves the custom private query server."
   },
+  "settingsPqDiscoveryBehind": "The PIR server is behind, so recent PQ payments may be missing. Vizor checks again on the next sync.",
+  "@settingsPqDiscoveryBehind": {
+    "description": "Notice under the PQ Payment Discovery setting when PIR is chosen and its server answered but lacks the latest blocks."
+  },
+  "settingsPqDiscoveryBoth": "Run both",
+  "@settingsPqDiscoveryBoth": {
+    "description": "Settings option that compares private lookups with full scanning."
+  },
+  "settingsPqDiscoveryBothCopy": "Runs full scan and PIR together. Helpful for legacy wallets who used both modes.",
+  "@settingsPqDiscoveryBothCopy": {
+    "description": "Explains why someone who used both discovery modes might run them together."
+  },
+  "settingsPqDiscoveryCopy": "Choose how this wallet finds incoming PQ payments.",
+  "@settingsPqDiscoveryCopy": {
+    "description": "Prompt when the saved PQ payment discovery setting cannot be read."
+  },
+  "settingsPqDiscoveryDiffers": "The last PIR check didn't match scanning. Your balance comes from scanning.",
+  "@settingsPqDiscoveryDiffers": {
+    "description": "Notice under the PQ Payment Discovery setting when Both is chosen and the two results differ."
+  },
+  "settingsPqDiscoveryIncomplete": "The last PIR lookup failed, so recent PQ payments may be missing. Vizor tries again on the next sync.",
+  "@settingsPqDiscoveryIncomplete": {
+    "description": "Notice under the PQ Payment Discovery setting when PIR is chosen and its server did not answer."
+  },
+  "settingsPqDiscoveryNotCompared": "The last PIR check failed. Scanning still finds all payments.",
+  "@settingsPqDiscoveryNotCompared": {
+    "description": "Notice under the PQ Payment Discovery setting when Both is chosen and the PIR server did not answer."
+  },
+  "settingsPqDiscoveryPir": "PIR",
+  "@settingsPqDiscoveryPir": {
+    "description": "Short badge on a payment found by private information retrieval. Keep the acronym."
+  },
+  "settingsPqDiscoveryPirCopy": "Uses less data. Skips incoming memos and may miss payments to older addresses.",
+  "@settingsPqDiscoveryPirCopy": {
+    "description": "Tradeoff shown on the private lookup option before selection."
+  },
+  "settingsPqDiscoveryPrivateLookup": "Private lookup (PIR)",
+  "@settingsPqDiscoveryPrivateLookup": {
+    "description": "Settings option for private information retrieval. Keep PIR uppercase."
+  },
+  "settingsPqDiscoveryRecommended": "Recommended",
+  "@settingsPqDiscoveryRecommended": {
+    "description": "Short badge next to Full scan in the PQ payment discovery picker."
+  },
+  "settingsPqDiscoveryRestore": "After restoring, use Full scan to sync 122 new blocks (about an hour) before sending with PIR.",
+  "@settingsPqDiscoveryRestore": {
+    "description": "Guidance for sending with private lookup after restoring a wallet. The time is an estimate for the blocks since restore."
+  },
+  "settingsPqDiscoveryScanning": "Full scan",
+  "@settingsPqDiscoveryScanning": {
+    "description": "Recommended setting for finding incoming PQ payments."
+  },
+  "settingsPqDiscoveryScanningCopy": "Downloads and checks every PQ payment.",
+  "@settingsPqDiscoveryScanningCopy": {
+    "description": "Explains the coverage of a full scan."
+  },
+  "settingsPqDiscoveryShare": "Share your new PQ address from Receive.",
+  "@settingsPqDiscoveryShare": {
+    "description": "Reminder to share the new PQ address when private lookup is selected."
+  },
+  "settingsPqDiscoveryTitle": "PQ payment discovery",
+  "@settingsPqDiscoveryTitle": {
+    "description": "Settings row and dialog title for finding incoming post-quantum payments. Keep PQ uppercase."
+  },
+  "settingsPqDiscoveryUpdateFailed": "Couldn't update PQ payment discovery.",
+  "@settingsPqDiscoveryUpdateFailed": {
+    "description": "Error in the PQ Payment Discovery dialog when the choice can't be saved."
+  },
+  "settingsPqDiscoveryWarning": "Try to use one mode for the life of this wallet. If you switch, use Full scan or Run both to check older addresses.",
+  "@settingsPqDiscoveryWarning": {
+    "description": "Warning below the discovery choices. Full scan and Run both each cover payments sent to older addresses."
+  },
   "settingsPrivacyTitle": "Privacy",
   "@settingsPrivacyTitle": {
     "description": "Title of the Settings card or section that holds network privacy options such as Tor and private queries."
@@ -14364,6 +14700,10 @@
   "settingsSectionAccount": "Account",
   "@settingsSectionAccount": {
     "description": "Heading of the Settings group with account items such as secret passphrase and password."
+  },
+  "settingsSectionAdvanced": "Advanced",
+  "@settingsSectionAdvanced": {
+    "description": "Heading of the Settings group with options for advanced users."
   },
   "settingsSectionDangerZone": "Danger zone",
   "@settingsSectionDangerZone": {

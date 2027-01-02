@@ -107,6 +107,29 @@ void main() {
       );
     });
 
+    test('says what can pay an address after NU9', () {
+      for (final (code, copy) in [
+        (
+          rust_sync.ApiWalletErrorCode.newKeysCantPayAddress,
+          testL10n.sendErrorNewKeysAddress,
+        ),
+        (
+          rust_sync.ApiWalletErrorCode.pqShieldedNeedsShieldedFunds,
+          testL10n.sendErrorPqShieldedFunds,
+        ),
+        (
+          rust_sync.ApiWalletErrorCode.hardwareShieldingAfterNu9,
+          testL10n.homeShieldErrorHardware,
+        ),
+      ]) {
+        final error = rust_sync.ApiWalletError(code: code, message: 'NU9');
+        expect(
+          friendlyProposeSendError(testL10n, error, privacyModeEnabled: false),
+          copy,
+        );
+      }
+    });
+
     test("maps Rust's own no-tip wording onto the sync message", () {
       expect(
         friendlyProposeSendError(

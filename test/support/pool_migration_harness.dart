@@ -23,17 +23,24 @@ import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
+import 'package:zcash_wallet/src/rust/api/sync.dart'
+    show ApiKeystoneSigningTime, OldKeysBalance;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
+
+import 'package:zcash_wallet/src/features/migration/providers/note_recovery_provider.dart';
+
+import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
 
 import '../fakes/fake_sync_notifier.dart';
 import 'wallet_path_read_blocker.dart';
 
 const poolMigrationTestCrossing = PoolCrossing.saplingToIronwood;
 
-/// Batches of [zatoshi], each for a fee of 4,000.
+/// Batches of [zatoshi], each for a fee of 4,000 and, on a Keystone, after [signingTime].
 PoolMigrationPlan poolMigrationTestPlan(
   List<int> zatoshi, {
   PoolCrossing crossing = poolMigrationTestCrossing,
+  ApiKeystoneSigningTime? signingTime,
 }) => PoolMigrationPlan(
   crossing: crossing,
   accountUuid: 'account',
@@ -43,8 +50,31 @@ PoolMigrationPlan poolMigrationTestPlan(
         inputZatoshi: BigInt.from(value),
         feeZatoshi: BigInt.from(4000),
         noteCount: 1,
+        needsNoteRecovery: false,
+        publicZatoshi: BigInt.from(value),
+        keystoneSigningTime: signingTime,
       ),
   ],
+);
+
+/// An offer that waits for the account's last key switch.
+PoolMigrationOffer confirmingKeySwitchTestOffer() => PoolMigrationOffer.of(
+  PoolMigrationPlan.nextKeySwitch(
+    crossing: PoolCrossing.ironwoodToNewKeys,
+    accountUuid: 'account',
+    all: poolMigrationTestPlan([900000000]).batches,
+    done: 0,
+    confirming: true,
+  ),
+);
+
+/// The wait of an account with 9 ZEC at old keys while an upgrade brings 10 ZEC
+/// to its new ones.
+SpendableWait upgradeWaitingTestWait() => SpendableWait(
+  availableNow: BigInt.from(900000000),
+  changeWaiting: BigInt.from(1000000000),
+  receivedWaiting: BigInt.zero,
+  changeWait: const AvailableIn.minutes(1, 3),
 );
 
 /// A page with what Home says, and the migration screens behind it, with no
@@ -63,8 +93,9 @@ class PoolMigrationHarness {
   late PoolMigrationPlan plan = poolMigrationTestPlan([
     300004000,
   ], crossing: crossing);
+  NoteRecovery? recovery;
 
-  /// The device that signs for the account.
+  /// The device that signs for the account. [vaultSigner] implies its own.
   HardwareSignerKind? signer;
 
   /// What the phone's signing page answers, in order. One past the end stays.
@@ -75,6 +106,9 @@ class PoolMigrationHarness {
   BigInt? unmovable;
   bool privacyMode = false;
   AppThemeData theme = AppThemeData.light;
+
+  /// Whether NU9 is active, so that the move ends in the post-quantum vault.
+  bool nu9 = false;
 
   /// The banner's pulse keeps a test from settling, so motion is off.
   bool reduceMotion = true;
@@ -88,6 +122,9 @@ class PoolMigrationHarness {
 
   /// Holds back the next proposal until completed.
   Completer<void>? proposeGate;
+
+  HardwareSignerKind? get _accountSigner =>
+      vaultSigner != null ? HardwareSignerKind.vault : signer;
 
   final proposed = <rust_pool.PoolMigrationBatch>[];
   final reportedPauses = <PoolPause>[];
@@ -108,6 +145,13 @@ class PoolMigrationHarness {
       isSyncComplete: true,
       scannedHeight: 4000000,
       chainTipHeight: 4000000,
+      oldKeys: nu9
+          ? OldKeysBalance(
+              spendable: BigInt.zero,
+              pending: BigInt.zero,
+              switched: false,
+            )
+          : null,
     ),
   );
   late final GoRouter router;
@@ -120,7 +164,10 @@ class PoolMigrationHarness {
   }) => SendBroadcastOutcome(
     phase: phase,
     txid: txid,
-    proposalConsumed: phase != SendBroadcastPhase.failed,
+    proposalConsumed: switch (phase) {
+      SendBroadcastPhase.failed || SendBroadcastPhase.aborted => false,
+      _ => true,
+    },
     frozenPool: frozenPool,
     statusMessage: phase == SendBroadcastPhase.pendingBroadcast
         ? message
@@ -210,14 +257,13 @@ class PoolMigrationHarness {
                         ? MobileMigrationBannerMark.warning
                         : MobileMigrationBannerMark.pulse,
                     background: cta.background,
-                    onTap: cta.route == null
-                        ? null
-                        : () => context.push(cta.route!),
+                    onTap: cta.onTap(context, context.push),
                   ),
               ],
             ),
           ),
         ),
+        GoRoute(path: '/send', builder: (_, _) => const Text('payment')),
         GoRoute(path: crossing.introRoute, builder: (_, _) => intro),
         if (crossing.hasPrivateWay)
           GoRoute(
@@ -239,15 +285,12 @@ class PoolMigrationHarness {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          appBootstrapProvider.overrideWithValue(
-            _bootstrap(
-              privacyMode,
-              vaultSigner == null ? signer : HardwareSignerKind.vault,
-            ),
-          ),
+          appBootstrapProvider.overrideWithValue(_bootstrap(this)),
           if (vaultSigner != null)
             vaultSignerProvider.overrideWithValue(vaultSigner!),
           syncProvider.overrideWith(() => sync),
+          if (recovery != null)
+            noteRecoveryProvider.overrideWith(() => recovery!),
           ironwoodHomeMigrationPresentationProvider.overrideWithValue(
             const IronwoodHomeMigrationCtaState.hidden(),
           ),
@@ -261,7 +304,7 @@ class PoolMigrationHarness {
             ),
           ),
           poolMigrationServiceProvider.overrideWithValue(_Service(this)),
-          poolMigrationOfferProvider(poolMigrationTestCrossing).overrideWith(
+          poolMigrationOfferProvider(crossing).overrideWith(
             (_) => offered ? PoolMigrationOffer.of(plan, paused: paused) : null,
           ),
           unmovablePoolBalanceProvider(
@@ -285,6 +328,14 @@ class PoolMigrationHarness {
     );
     await tester.pump();
     await tester.pump();
+  }
+
+  /// Opens the move from a payment that needs it first.
+  Future<void> openFromPayment(WidgetTester tester) async {
+    unawaited(router.push('/send'));
+    await tester.pumpAndSettle();
+    unawaited(router.push(poolMigrationTestCrossing.introRoute));
+    await tester.pumpAndSettle();
   }
 
   String get location => router.state.uri.path;
@@ -385,32 +436,31 @@ class PoolMigrationRustApi extends Fake implements RustLibApi {
   }) async => harness.discarded.add(proposalId);
 }
 
-AppBootstrapState _bootstrap(bool privacyMode, HardwareSignerKind? signer) =>
-    AppBootstrapState(
-      initialLocation: '/home',
-      initialAccountState: AccountState(
-        accounts: [
-          AccountInfo(
-            uuid: 'account',
-            name: 'Account',
-            order: 0,
-            isHardware: signer != null,
-            hardwareSignerKind: signer,
-            zip32AccountIndex: 0,
-          ),
-        ],
-        activeAccountUuid: 'account',
+AppBootstrapState _bootstrap(PoolMigrationHarness it) => AppBootstrapState(
+  initialLocation: '/home',
+  initialAccountState: AccountState(
+    accounts: [
+      AccountInfo(
+        uuid: 'account',
+        name: 'Account',
+        order: 0,
+        isHardware: it._accountSigner != null,
+        hardwareSignerKind: it._accountSigner,
+        zip32AccountIndex: 0,
       ),
-      initialSyncSnapshot: AppSyncSnapshot.empty,
-      network: 'main',
-      rpcEndpointConfig: const RpcEndpointConfig(
-        networkName: 'main',
-        lightwalletdUrl: 'https://zec.example:443',
-        presetId: kCustomRpcEndpointPresetId,
-      ),
-      themeMode: ThemeMode.light,
-      privacyModeEnabled: privacyMode,
-      isPasswordConfigured: true,
-      isUnlocked: true,
-      passwordRotationRecoveryFailed: false,
-    );
+    ],
+    activeAccountUuid: 'account',
+  ),
+  initialSyncSnapshot: AppSyncSnapshot.empty,
+  network: 'main',
+  rpcEndpointConfig: const RpcEndpointConfig(
+    networkName: 'main',
+    lightwalletdUrl: 'https://zec.example:443',
+    presetId: kCustomRpcEndpointPresetId,
+  ),
+  themeMode: ThemeMode.light,
+  privacyModeEnabled: it.privacyMode,
+  isPasswordConfigured: true,
+  isUnlocked: true,
+  passwordRotationRecoveryFailed: false,
+);

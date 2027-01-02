@@ -14,10 +14,21 @@ const kPaymentLinkKeystoneBatchMaxCount = 30;
 /// `paymentLinkBatchVaultTooLarge`, as Keystone's can be.
 const kPaymentLinkVaultBatchMaxCount = kPaymentLinkBatchMaxCount;
 
-int paymentLinkBatchMaxCount(HardwareSignerKind? signer) => switch (signer) {
+/// The most cards that one transaction from an account's new keys funds
+/// (`MOST_PAYMENTS` in `rust/src/wallet/sync/key_switch.rs`).
+const kPaymentLinkNewKeysBatchMaxCount = 4;
+
+/// The largest group that an account with this [signer], null for software,
+/// funds in one transaction. From NU9 on ([newKeys]) every account pays from
+/// its new keys.
+int paymentLinkBatchMaxCount(
+  HardwareSignerKind? signer, {
+  required bool newKeys,
+}) => switch (signer) {
+  HardwareSignerKind.unavailable => 0,
+  _ when newKeys => kPaymentLinkNewKeysBatchMaxCount,
   HardwareSignerKind.keystone => kPaymentLinkKeystoneBatchMaxCount,
   HardwareSignerKind.ledger => kLedgerMaxExternalShieldedOutputs,
   HardwareSignerKind.vault => kPaymentLinkVaultBatchMaxCount,
   null => kPaymentLinkBatchMaxCount,
-  HardwareSignerKind.unavailable => 0,
 };

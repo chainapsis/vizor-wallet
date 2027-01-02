@@ -48,13 +48,16 @@ import '../../quantum_safe/post_quantum_native.dart' as rust_sync;
 import '../../address_book/models/address_book_contact.dart';
 import '../../address_book/providers/address_book_provider.dart';
 import '../../address_book/widgets/address_book_contact_picker_modal.dart';
+import '../../migration/models/pool_crossing.dart';
 import '../../migration/providers/ironwood_migration_announcement_provider.dart';
+import '../../migration/providers/pool_migration_provider.dart';
 import '../models/send_prefill_args.dart';
 import '../models/send_scan_result.dart';
 import '../services/note_consolidation_service.dart';
 import '../services/send_amount_conversion.dart';
 import '../services/send_flow.dart';
 import '../services/send_proving_key_warmup.dart';
+import '../services/sendable_now.dart';
 import '../widgets/consolidate_notes_dialog.dart';
 import '../widgets/send_recipient_input_formatter.dart';
 import '../widgets/send_recipient_resolver.dart';
@@ -133,6 +136,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
           ? (sync.displayIronwoodBalance, sync.displayQuantumSafeBalance)
           : null,
       hasDisplayBalance: sync.hasDisplayBalance,
+      spendableAfterKeySwitch: PoolCrossing.spendableAfterKeySwitch(sync),
       isUsingCompletedSpendableSnapshot: isUsingCompletedSpendableSnapshot,
       prefill: prefill,
     );
@@ -148,6 +152,7 @@ class _SendComposeBody extends ConsumerStatefulWidget {
     required this.displaySpendableBalance,
     required this.poolBalances,
     required this.hasDisplayBalance,
+    required this.spendableAfterKeySwitch,
     required this.isUsingCompletedSpendableSnapshot,
     this.prefill,
   });
@@ -160,6 +165,9 @@ class _SendComposeBody extends ConsumerStatefulWidget {
 
   /// Whether a balance has been read; an unread one is not shown as zero.
   final bool hasDisplayBalance;
+
+  /// See [PoolCrossing.spendableAfterKeySwitch].
+  final BigInt spendableAfterKeySwitch;
   final bool isUsingCompletedSpendableSnapshot;
   final SendPrefillArgs? prefill;
 
@@ -855,40 +863,112 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     SendFunding.vault => widget.poolBalances?.$2 ?? BigInt.zero,
   };
 
+  /// Whether a payment that is too large now fits after a key switch.
+  bool get _needsKeySwitch =>
+      _needsKeySwitchAfterWait ||
+      _funding != SendFunding.vault &&
+          (parseZecAmount(_amountText.trim()) ?? BigInt.zero) <
+              widget.spendableAfterKeySwitch;
+
+  /// See [PoolCrossing.needsKeySwitchAfterWait].
+  bool get _needsKeySwitchAfterWait =>
+      _funding != SendFunding.vault &&
+      PoolCrossing.needsKeySwitchAfterWait(
+        parseZecAmount(_amountText.trim()) ?? BigInt.zero,
+        (ref.read(syncProvider).value ?? SyncState()).scopedToAccount(
+          widget.activeAccountUuid,
+        ),
+      );
+
+  /// See [PoolCrossing.tooManyOldNotes].
+  bool get _tooManyOldNotes =>
+      _funding != SendFunding.vault &&
+      PoolCrossing.tooManyOldNotes(
+        parseZecAmount(_amountText.trim()) ?? BigInt.zero,
+        (ref.read(syncProvider).value ?? SyncState()).scopedToAccount(
+          widget.activeAccountUuid,
+        ),
+      );
+
+  /// The move that the amount error asks for, or null when it asks for none.
+  /// Call from build.
+  ({PoolCrossing? move, bool confirming})? _watchUpgradeFirst() =>
+      _amountError == context.l10n.sendMigrateOldKeysFirst
+      ? ref.watch(
+          keySwitchBeforePaymentProvider(
+            parseZecAmount(_amountText.trim()) ?? BigInt.zero,
+          ),
+        )
+      : null;
+
   String get _insufficientBalanceText =>
       _fromVault && widget.poolBalances?.$2 == null
       ? context.l10n.sendFinishingSync
       : _fromVault
       ? context.l10n.sendQuantumSafeInsufficient
+      : _needsKeySwitch
+      ? context.l10n.sendMigrateOldKeysFirst
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceTex
       : context.l10n.sendInsufficientBalanceShielded;
   String get _insufficientBalanceToCoverFeeText => _fromVault
       ? context.l10n.sendQuantumSafeInsufficient
+      : _needsKeySwitch
+      ? context.l10n.sendMigrateOldKeysFirst
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceToCoverFeeTex
       : context.l10n.sendInsufficientBalanceToCoverFeeShielded;
   String get _insufficientBalanceIncludingFeeText => _fromVault
       ? context.l10n.sendQuantumSafeInsufficient
+      : _needsKeySwitch
+      ? context.l10n.sendMigrateOldKeysFirst
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceIncludingFeeTex
       : context.l10n.sendInsufficientBalanceIncludingFeeShielded;
   String _insufficientBalanceWithFeeText(String feeText) => _fromVault
       ? context.l10n.sendQuantumSafeInsufficient
+      : _needsKeySwitch
+      ? context.l10n.sendMigrateOldKeysFirst
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceWithFeeTex(feeText)
       : context.l10n.sendInsufficientBalanceWithFeeShielded(feeText);
   String get _insufficientBalanceSentenceText => _fromVault
       ? context.l10n.sendQuantumSafeInsufficient
+      : _needsKeySwitch
+      ? context.l10n.sendMigrateOldKeysFirst
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceSentenceTex
       : context.l10n.sendInsufficientBalanceSentenceShielded;
+
+  /// The amount error that asks for an upgrade, with what the account can send
+  /// without one, or that the last upgrade is confirming. Null for any other
+  /// error, and while the amount isn't known. Call from build.
+  String? get _upgradeOrLessText {
+    final account = widget.activeAccountUuid;
+    if (_amountError != context.l10n.sendMigrateOldKeysFirst ||
+        account == null ||
+        !_hasValidAddress) {
+      return null;
+    }
+    if (_watchUpgradeFirst()!.confirming) {
+      return context.l10n.keySwitchConfirming;
+    }
+    final amount = watchSendableNowText(ref, (
+      account: account,
+      address: _transactionAddress,
+      fundingPool: _fundingPool,
+      memo: _effectiveMemo,
+    ));
+    return amount == null
+        ? null
+        : context.l10n.sendMigrateOldKeysFirstOrLess(amount);
+  }
 
   /// The amount error as the field shows it. A hardware wallet limit's message
   /// is built here, so the amount it offers follows privacy mode.
   String? _amountErrorText(bool privacyModeEnabled) {
     final limit = _amountSignerLimit;
-    if (limit == null) return _amountError;
+    if (limit == null) return _upgradeOrLessText ?? _amountError;
     return quantumSafeSignerLimitMessage(
       context.l10n,
       limit,
@@ -947,14 +1027,15 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       ref.read(waitForFunding(widget.activeAccountUuid, _funding));
 
   /// Marks [needed] as more than the account can spend: a silent wait when
-  /// funds still confirming will cover it, otherwise [error].
+  /// funds still confirming will cover it on their own, otherwise [error].
   void _setAmountShortfall(
     BigInt needed,
     String error, {
     bool includesFee = true,
   }) {
     final target = includesFee ? needed : needed + kSpendableWaitFeeReserve;
-    final waits = _spendableWait?.waitFor(target) != null;
+    final waits =
+        !_needsKeySwitchAfterWait && _spendableWait?.waitFor(target) != null;
     _amountWaitTarget = waits ? target : null;
     _amountError = waits ? '' : error;
   }
@@ -1313,7 +1394,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         return;
       }
       final txLimit = parseTxLimitExceededError(e);
-      if (txLimit != null) {
+      if (txLimit != null && !_tooManyOldNotes) {
         setState(() {
           _amountError = null;
           _txLimitExceeded = txLimit;
@@ -1328,9 +1409,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       final msg = e.toString().toLowerCase();
       if (msg.contains('too large for one vizor vault request')) {
         setState(() => _amountError = context.l10n.vaultPaymentRequestTooLarge);
-      } else if (isSendShortfall(msg)) {
-        // The amount fits but its fee does not. How much more it needs is
-        // unknown, so no wait is promised for it.
+      } else if (txLimit != null || isSendShortfall(msg)) {
+        // The amount fits but its fee does not, or it takes too many old
+        // notes. How much more it needs is unknown, so no wait is promised for
+        // it.
         setState(() => _amountError = _insufficientBalanceIncludingFeeText);
       } else {
         log('Send: fee estimation failed (non-blocking): $e');
@@ -1627,6 +1709,13 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         return;
       }
       final txLimit = parseTxLimitExceededError(e);
+      if (txLimit != null && _tooManyOldNotes) {
+        setState(() {
+          _amountError = _insufficientBalanceIncludingFeeText;
+          _isSending = false;
+        });
+        return;
+      }
       if (txLimit != null) {
         setState(() {
           _txLimitExceeded = txLimit;
@@ -1819,6 +1908,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     final hideMemoControls =
         _isTransparentLikeAddress ||
         (_funding != SendFunding.shielded && _memoController.text.isEmpty);
+    final upgradeFirst = _watchUpgradeFirst()?.move;
     final showMemoPrompt =
         !hideMemoControls && !_messageExpanded && _memoController.text.isEmpty;
     final VoidCallback? memoPromptOnTap = _isShieldedAddress
@@ -1879,6 +1969,12 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                     )
                                   : _canReview
                                   ? _openReview
+                                  // The payment waits below and is still
+                                  // filled in when the move is out.
+                                  : upgradeFirst != null
+                                  ? () => unawaited(
+                                      context.push(upgradeFirst.introRoute),
+                                    )
                                   : null,
                               variant: AppButtonVariant.primary,
                               minWidth: _SendComposeLayout.reviewButtonWidth,
@@ -1898,6 +1994,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                   : Text(
                                       _canConsolidateCurrentLimit
                                           ? context.l10n.sendConsolidateAction
+                                          : upgradeFirst != null
+                                          ? context.l10n.sendUpgradeOldFunds
                                           : _reviewButtonLabel,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,

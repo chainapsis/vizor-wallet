@@ -12,8 +12,10 @@ use zcash_client_backend::data_api::{
     chain::ChainState, Account as _, AccountBirthday, AccountPurpose, AccountSource, WalletRead,
     WalletWrite, Zip32Derivation,
 };
+use zcash_client_backend::pq_shielded::SpendingKeys;
 use zcash_client_sqlite::{error::SqliteClientError, wallet::init::init_wallet_db, AccountUuid};
 use zcash_keys::{
+    address::UnifiedAddress,
     encoding::encode_transparent_address,
     keys::{UnifiedFullViewingKey, UnifiedSpendingKey},
 };
@@ -33,6 +35,7 @@ use crate::wallet::{
     },
     network::WalletNetwork,
     signer_capability::{self, SignerCapability},
+    sync::key_switch,
 };
 
 #[cfg(feature = "bonsai-regtest")]
@@ -385,7 +388,7 @@ fn zip32_account_id(account_index: u32) -> Result<zip32::AccountId, String> {
         .map_err(|_| format!("Invalid ZIP32 account index: {account_index}"))
 }
 
-fn unified_spending_key_for_account(
+pub(crate) fn unified_spending_key_for_account(
     network: WalletNetwork,
     seed: &SecretVec<u8>,
     account_index: u32,
@@ -420,6 +423,30 @@ pub fn derive_gift_address(
     Ok(ua.encode(&network))
 }
 
+/// The address under the new keys of a Gift Card made from NU9 on. A wallet doesn't look for funds
+/// at it in earlier blocks.
+pub(crate) fn derive_new_gift_address(
+    network: WalletNetwork,
+    seed: &SecretVec<u8>,
+) -> Result<String, String> {
+    let address = new_viewing_key(network, seed)?.address_at(0u32, zip32::Scope::External);
+    UnifiedAddress::from_receivers(Some(address), None, None, None, None)
+        .map(|address| address.encode(&network))
+        .ok_or_else(|| "Failed to encode the Gift Card address".into())
+}
+
+/// The viewing key of the new keys of a Gift Card's `seed`.
+fn new_viewing_key(
+    network: WalletNetwork,
+    seed: &SecretVec<u8>,
+) -> Result<orchard::keys::FullViewingKey, String> {
+    SpendingKeys::from_seed(&network, seed.expose_secret(), zip32::AccountId::ZERO)
+        .and_then(|keys| keys.payment_viewing_key())
+        .ok_or_else(|| "Failed to derive the Gift Card's new keys".into())
+}
+
+/// The addresses under the old keys of a Gift Card's `seed`, its default one first. That one
+/// names a received card, whichever keys its funds are at.
 pub(crate) fn gift_address_variants(
     network: WalletNetwork,
     seed: &SecretVec<u8>,
@@ -428,14 +455,22 @@ pub(crate) fn gift_address_variants(
     addresses::gift_address_variants(&ufvk, network)
 }
 
-/// Validate a Gift Card identity against its current or historical default address.
+/// Validate a Gift Card identity against its current or historical default address, or the one
+/// under its new keys, which takes longer to derive.
 pub(crate) fn validate_gift_address(
     network: WalletNetwork,
     seed: &SecretVec<u8>,
     address: &str,
 ) -> Result<(), String> {
     let ufvk = software_account_ufvk(network, seed, 0)?;
-    addresses::validate_gift_address(&ufvk, network, address)
+    let old = addresses::validate_gift_address(&ufvk, network, address);
+    if old.is_err()
+        && network.activation_height(NetworkUpgrade::Nu9).is_some()
+        && derive_new_gift_address(network, seed)? == address
+    {
+        return Ok(());
+    }
+    old
 }
 
 #[cfg(test)]
@@ -547,7 +582,8 @@ fn import_ufvk_account(
     let seed_fp = SeedFingerprint::from_seed(seed.expose_secret())
         .ok_or("Invalid seed length for fingerprint")?;
     let account_id = zip32_account_id(account_index)?;
-    let ufvk = software_account_ufvk(network, seed, account_index)?;
+    let usk = unified_spending_key_for_account(network, seed, account_index)?;
+    let ufvk = usk.to_unified_full_viewing_key();
     let derivation = Zip32Derivation::new(seed_fp, account_id);
     let purpose = AccountPurpose::Spending {
         derivation: Some(derivation),
@@ -560,6 +596,8 @@ fn import_ufvk_account(
         let mut db = open_wallet_db_for_mutation(db_path, network)?;
         db.transactionally_with_extension(|db, ext| {
             let account = db.import_account_ufvk(name, &ufvk, &birthday, purpose, None)?;
+            // Restoring a wallet finds what it had moved to its new keys.
+            db.store_switched_key_of_seed(account.id(), seed)?;
             addresses::record_current_receive(ext, account.id(), &address)?;
             Ok::<_, SqliteClientError>(account.id())
         })
@@ -590,26 +628,38 @@ pub(crate) fn register_gift_card_observer(
     }
     let seed = mnemonic_bytes_to_seed(mnemonic)?;
     let ufvk = software_account_ufvk(network, &seed, 0)?;
-    addresses::validate_gift_address(&ufvk, network, expected_address)?;
+    validate_gift_address(network, &seed, expected_address)?;
+    // A claim from NU9 on leaves a rest at the new keys, whichever keys the card was made with.
+    let new_key = network
+        .activation_height(NetworkUpgrade::Nu9)
+        .map(|_| new_viewing_key(network, &seed))
+        .transpose()?;
     drop(seed);
     ensure_db_migrated_once(db_path, network)?;
     let mut db = open_wallet_db_for_mutation(db_path, network)?;
-    if let Some(account) = db.get_account_for_ufvk(&ufvk).map_err(|e| e.to_string())? {
-        if !matches!(account.purpose(), AccountPurpose::ViewOnly) {
-            return Err("Gift Card observer must be view-only".into());
-        }
-        return Ok(account.id().expose_uuid().to_string());
+    let account =
+        if let Some(account) = db.get_account_for_ufvk(&ufvk).map_err(|e| e.to_string())? {
+            if !matches!(account.purpose(), AccountPurpose::ViewOnly) {
+                return Err("Gift Card observer must be view-only".into());
+            }
+            account.id()
+        } else {
+            db.import_account_ufvk(
+                "Gift Card observer",
+                &ufvk,
+                &make_birthday(network, Some(birthday_height))?,
+                AccountPurpose::ViewOnly,
+                None,
+            )
+            .map_err(|e| e.to_string())?
+            .id()
+        };
+    // A retry stores it if this fails.
+    if let Some(key) = new_key {
+        db.set_switched_ironwood_key(account, &key)
+            .map_err(|e| format!("Store the Gift Card's new viewing key: {e}"))?;
     }
-    let account = db
-        .import_account_ufvk(
-            "Gift Card observer",
-            &ufvk,
-            &make_birthday(network, Some(birthday_height))?,
-            AccountPurpose::ViewOnly,
-            None,
-        )
-        .map_err(|e| e.to_string())?;
-    Ok(account.id().expose_uuid().to_string())
+    Ok(account.expose_uuid().to_string())
 }
 
 /// Add an additional account (from a different seed) to the wallet database.
@@ -763,6 +813,7 @@ pub fn import_hardware_account(
         birthday_height,
         hardware_signer_kind,
         None,
+        None,
     )
 }
 
@@ -776,6 +827,7 @@ pub(crate) fn import_hardware_account_with_key(
     birthday_height: Option<u64>,
     hardware_signer_kind: HardwareSignerKind,
     hardware_receive_key: Option<&HardwareReceiveKey>,
+    new_keys: Option<&[u8]>,
 ) -> Result<(String, String), String> {
     let key_source = hardware_signer_kind.legacy_key_source()?;
     import_external_account(
@@ -796,6 +848,7 @@ pub(crate) fn import_hardware_account_with_key(
         },
         None,
         hardware_receive_key,
+        new_keys,
     )
 }
 
@@ -832,6 +885,7 @@ pub fn import_vault_account(
         DUPLICATE_VAULT_ACCOUNT_MESSAGE,
         vault_quantum_safe_keys(account, network).map(|keys| (account.commitment(), keys)),
         None,
+        None,
     )
 }
 
@@ -866,6 +920,7 @@ fn import_external_account(
     duplicate_message: &str,
     vault_pq_keys: Option<(&[u8; 32], &[[u8; 40]])>,
     hardware_receive_key: Option<&HardwareReceiveKey>,
+    new_keys: Option<&[u8]>,
 ) -> Result<(String, String), String> {
     #[cfg(not(feature = "bonsai-hardware"))]
     if hardware_receive_key.is_some() {
@@ -878,6 +933,9 @@ fn import_external_account(
     // Parse UFVK from string
     let ufvk = zcash_keys::keys::UnifiedFullViewingKey::decode(&network, ufvk_string)
         .map_err(|e| format!("Failed to parse UFVK: {e}"))?;
+
+    let new_keys = new_keys.map(|shared| key_switch::connected_keys(network, &ufvk, shared));
+    let new_keys = new_keys.transpose()?.flatten();
 
     // Build seed fingerprint from bytes
     let fp_bytes: [u8; 32] = seed_fingerprint_bytes
@@ -943,6 +1001,9 @@ fn import_external_account(
                     )?;
                 }
             }
+            if let Some(keys) = &new_keys {
+                db.set_switched_viewing_keys(account.id(), keys)?;
+            }
             #[cfg(feature = "bonsai-hardware")]
             if let Some((key, receiver)) = &prepared {
                 key.store(ext, account.id())?;
@@ -972,6 +1033,7 @@ pub fn init_db_and_create_account(
     name: &str,
 ) -> Result<(String, String), String> {
     let birthday = make_birthday(network, birthday_height)?;
+    let usk = unified_spending_key_for_account(network, seed, 0)?;
 
     ensure_db_initialized_with_seed(db_path, network, seed)?;
 
@@ -979,7 +1041,8 @@ pub fn init_db_and_create_account(
         addresses::ensure_receive_table(db_path)?;
         let mut db = open_wallet_db_for_mutation(db_path, network)?;
         db.transactionally_with_extension(|db, ext| {
-            let (id, usk) = db.create_account(name, seed, &birthday, None)?;
+            let (id, _) = db.create_account(name, seed, &birthday, None)?;
+            db.store_switched_key_of_seed(id, seed)?;
             let (ua, _) = usk
                 .to_unified_full_viewing_key()
                 .default_address(addresses::receive_address_request())
@@ -1009,14 +1072,15 @@ pub fn import_derived_account_at_index(
     let birthday = make_birthday(network, birthday_height)?;
     let account_id = zip32_account_id(account_index)?;
 
-    let ufvk = software_account_ufvk(network, seed, account_index)?;
-    let address = addresses::default_receive_address(&ufvk, network)?;
+    let usk = unified_spending_key_for_account(network, seed, account_index)?;
+    let address = addresses::default_receive_address(&usk.to_unified_full_viewing_key(), network)?;
 
     let account = with_wallet_db_write_lock("keys.import_derived_account_at_index", || {
         addresses::ensure_receive_table(db_path)?;
         let mut db = open_wallet_db_for_mutation(db_path, network)?;
         db.transactionally_with_extension(|db, ext| {
             let (account, _) = db.import_account_hd(name, seed, account_id, &birthday, None)?;
+            db.store_switched_key_of_seed(account.id(), seed)?;
             addresses::record_current_receive(ext, account.id(), &address)?;
             Ok::<_, SqliteClientError>(account)
         })
@@ -4365,6 +4429,8 @@ mod tests {
 
     #[test]
     fn voting_and_vizor_read_the_same_funded_wallet() {
+        // Voting reads the wallet with its own release of the wallet libraries.
+        use zcash_voting::backend::zcash_client_backend::data_api::WalletRead as _;
         use zcash_voting::{SqliteWalletDbOpener, WalletDbOpener};
 
         let dir = tempfile::tempdir().unwrap();
@@ -4390,16 +4456,24 @@ mod tests {
         let mut txid = [0u8; 32];
         txid[0] = 0xab;
         txid[31] = 1;
-        let txid = zcash_primitives::transaction::TxId::from_bytes(txid);
+        let accounts = voting.get_account_ids().unwrap();
         assert_eq!(
-            voting.get_account_ids().unwrap(),
-            vec![parse_account_uuid(&uuid).unwrap()]
+            accounts
+                .iter()
+                .map(|id| id.expose_uuid())
+                .collect::<Vec<_>>(),
+            vec![parse_account_uuid(&uuid).unwrap().expose_uuid()]
         );
-        assert_eq!(wallet.get_tx_height(txid).unwrap(), Some(11.into()));
-        assert_eq!(
-            voting.get_tx_height(txid).unwrap(),
-            wallet.get_tx_height(txid).unwrap()
-        );
+        let height = wallet
+            .get_tx_height(zcash_primitives::transaction::TxId::from_bytes(txid))
+            .unwrap();
+        assert_eq!(height, Some(11.into()));
+        let voting_height = voting
+            .get_tx_height(
+                zcash_voting::backend::zcash_primitives::transaction::TxId::from_bytes(txid),
+            )
+            .unwrap();
+        assert_eq!(voting_height.map(u32::from), height.map(u32::from));
     }
 
     #[test]

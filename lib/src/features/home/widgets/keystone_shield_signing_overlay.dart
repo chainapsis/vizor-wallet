@@ -19,7 +19,10 @@ import '../../../rust/api/keystone.dart' as rust_keystone;
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../keystone/services/keystone_qr_config.dart';
 import '../../airgapped_signing/widgets/airgapped_signing_modal.dart';
+import '../../send/screens/keystone_send_scan_screen.dart'
+    show KeystoneSendScanArgs;
 import '../../send/services/sapling_params.dart';
+import '../../send/services/send_flow.dart' show PublicRecoveryCancelled;
 import '../../send/widgets/sapling_params_prompt.dart';
 import '../services/hardware_shielding_session.dart';
 import '../services/transparent_shielding_service.dart'
@@ -172,20 +175,25 @@ class _KeystoneShieldSigningOverlayState
         saplingParams = await loadSaplingParamsStatus();
       }
 
-      final pcztWithProofs = await rust_sync.addProofsToPczt(
-        pcztBytes: shieldPczt.pcztBytes,
-        spendParamsPath: shieldPczt.needsSaplingParams
-            ? saplingParams.spendPath
-            : null,
-        outputParamsPath: shieldPczt.needsSaplingParams
-            ? saplingParams.outputPath
-            : null,
-      );
-      final redactedPczt = await rust_sync.redactPcztForSigner(
-        pcztBytes: shieldPczt.pcztBytes,
+      final pczt = shieldPczt.pcztBytes;
+      final pcztWithProofs = pczt == null
+          ? const <int>[]
+          : await rust_sync.addProofsToPczt(
+              pcztBytes: pczt,
+              spendParamsPath: shieldPczt.needsSaplingParams
+                  ? saplingParams.spendPath
+                  : null,
+              outputParamsPath: shieldPczt.needsSaplingParams
+                  ? saplingParams.outputPath
+                  : null,
+            );
+      if (!mounted || _closed) return;
+      final request = await session.keystoneRequest(
+        ref,
+        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
       );
       final urParts = await rust_keystone.encodePcztUrParts(
-        pcztBytes: redactedPczt,
+        pcztBytes: request,
         maxFragmentLen: BigInt.from(keystoneQrFragmentLength),
       );
 
@@ -197,6 +205,8 @@ class _KeystoneShieldSigningOverlayState
         _needsSaplingParams = shieldPczt.needsSaplingParams;
         _urParts = urParts;
       });
+    } on PublicRecoveryCancelled {
+      await _cancelToHome();
     } catch (e, st) {
       log('KeystoneShieldConfirm._preparePczt: ERROR: $e\n$st');
       await _session?.close();
@@ -224,7 +234,10 @@ class _KeystoneShieldSigningOverlayState
       return;
     }
 
-    final signatures = await context.push<List<int>>('/send/keystone/scan');
+    final signatures = await context.push<List<int>>(
+      '/send/keystone/scan',
+      extra: KeystoneSendScanArgs(check: _session?.checkKeystoneReply),
+    );
     if (signatures == null || !mounted || _closed) return;
     await _broadcast(pcztWithProofs, signatures, saplingParams);
   }

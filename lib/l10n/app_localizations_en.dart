@@ -414,6 +414,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityGiftTotalSubmitted => 'Submitted total';
 
   @override
+  String get activityHybrid => 'PQ encrypted';
+
+  @override
   String get activityLoadFailedDesktop => 'Activity could not be loaded.';
 
   @override
@@ -637,9 +640,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get activityTitleMigrated => 'Migrated to Ironwood';
-
-  @override
-  String get activityTitleMigrating => 'Migrating to Ironwood...';
 
   @override
   String get activityTitleMigratingVerb => 'Migrating to Ironwood';
@@ -2199,6 +2199,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeEducationTitle => 'Learn about Zcash';
 
   @override
+  String get homeFindingFundsTitle => 'We\'re finding\nyour funds...';
+
+  @override
   String get homeImportingBodyMobile =>
       'Hang tight ... It might take some time. Keep Vizor open & running.';
 
@@ -2458,6 +2461,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Shield balance failed. Please try again.';
 
   @override
+  String get homeShieldErrorHardware =>
+      'This hardware wallet can\'t shield funds yet.';
+
+  @override
   String get homeShieldErrorNotFinalized =>
       'Shield transaction could not be finalized.';
 
@@ -2587,6 +2594,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeVotingSubtitle => 'Help to shape the network';
 
   @override
+  String get hybridEncryption => 'Post-quantum encryption';
+
+  @override
+  String get hybridEncryptionTooltip =>
+      'This payment combines traditional and post-quantum encryption to help keep its contents private, even against future quantum computers.';
+
+  @override
   String get incomingLinkGiftBusy =>
       'Finish or cancel your current task to open this gift card.';
 
@@ -2605,6 +2619,87 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get incomingLinkPaymentBusy =>
       'Finish or cancel your current task to open this payment request.';
+
+  @override
+  String keySwitchBody(String amount, String from) {
+    return 'Your $amount in $from is still held by your old keys. Your new quantum-safe keys come from the same secret passphrase, so there\'s nothing new to back up. You\'ll review the migration plan before any funds move.';
+  }
+
+  @override
+  String get keySwitchConfirming => 'Confirming your upgrade';
+
+  @override
+  String get keySwitchDone => 'Migrated to new keys';
+
+  @override
+  String get keySwitchFrom => 'old keys';
+
+  @override
+  String keySwitchHomeFirst(String pool, String total) {
+    return '$pool: upgrade 1 of $total';
+  }
+
+  @override
+  String keySwitchHomeProgress(String done, String pool, String total) {
+    return '$pool: $done of $total upgraded';
+  }
+
+  @override
+  String get keySwitchIronwoodSwitchedTagline =>
+      'You already use new keys for other funds.';
+
+  @override
+  String get keySwitchIronwoodTagline =>
+      'Do it now, or with your next payment.';
+
+  @override
+  String get keySwitchNewKeys => 'New keys';
+
+  @override
+  String get keySwitchOldKeys => 'Old keys';
+
+  @override
+  String get keySwitchPending => 'Migrating to new keys';
+
+  @override
+  String get keySwitchPublicRecoveryBody =>
+      'Vizor can switch to public queries for this transaction. The server can see which block ranges you request. Cancel to retry privately later.';
+
+  @override
+  String get keySwitchPublicRecoveryConfirm => 'Use public queries';
+
+  @override
+  String get keySwitchPublicRecoveryTitle =>
+      'Private Ironwood recovery is unavailable';
+
+  @override
+  String get keySwitchScanKeys => 'Scan Keystone to see full balance';
+
+  @override
+  String get keySwitchScanKeysHint =>
+      'On your Keystone, tap •••, then Connect software wallet and Vizor.';
+
+  @override
+  String get keySwitchScanKeysMismatch =>
+      'This code has no new keys for this account. Use this account\'s Keystone with its latest firmware.';
+
+  @override
+  String keySwitchStepTagline(String amount, String step, String total) {
+    return 'Upgrade $step of $total moves $amount now.';
+  }
+
+  @override
+  String keySwitchSubmittedBody(String amount) {
+    return '$amount is on its way to your new keys.';
+  }
+
+  @override
+  String get keySwitchTitle => 'Upgrade your old funds';
+
+  @override
+  String keySwitchUpgradeIronwood(String amount) {
+    return 'Upgrade $amount in Ironwood';
+  }
 
   @override
   String get keyringLockedBody =>
@@ -2800,6 +2895,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get keystoneImReadyNow => 'I\'m ready now';
+
+  @override
+  String get keystoneNewKeysNeeded =>
+      'Vizor needs the new keys from your Keystone. Scan it from Home first.';
 
   @override
   String get keystoneOnVizor => 'On Vizor';
@@ -7036,6 +7135,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingWelcomeImportWallet => 'Import wallet';
 
   @override
+  String get orchardMigrationTitle => 'The Orchard pool is closing';
+
+  @override
   String get passcodeConfirmTitle => 'Confirm Passcode';
 
   @override
@@ -7363,7 +7465,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get paymentLinkAvailabilityNoBalanceDescription =>
-      'There is currently no balance available to claim.';
+      'This gift card is empty, or its balance doesn’t cover the network fee.';
 
   @override
   String get paymentLinkAvailabilityReadyDescription =>
@@ -7676,6 +7778,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Claim with an existing wallet';
 
   @override
+  String paymentLinkClaimAfterFee(String amount) {
+    return 'Claim $amount ZEC after the fee';
+  }
+
+  @override
   String get paymentLinkClaimCheckingDescription =>
       'Checking whether this gift card\nhas already been claimed.';
 
@@ -7740,6 +7847,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get paymentLinkClaimStatusGiftFound => 'Gift found';
+
+  @override
+  String paymentLinkClaimStatusGiftFoundAfterFee(String amount) {
+    return 'Gift found: $amount ZEC after the fee';
+  }
 
   @override
   String get paymentLinkClaimStatusMayNotBeFunded =>
@@ -8614,6 +8726,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'This request link uses a feature Vizor doesn\'t support yet.';
 
   @override
+  String get pirDiscoveryRequestTooltip =>
+      'The recipient can find this payment using private information retrieval (PIR).';
+
+  @override
+  String get pirDiscoveryTooltip =>
+      'This wallet found this payment using private information retrieval (PIR).';
+
+  @override
   String poolMigrationBannerTitle(String amount, String from) {
     return 'Migrate $amount from $from';
   }
@@ -8629,21 +8749,30 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String poolMigrationPublicBody(String amount) {
-    return '$amount and the time of the move are visible on the blockchain and may be linked to your wallet.';
-  }
-
-  @override
   String poolMigrationPublicBodyMany(String count) {
     return 'The amounts and times of $count transactions are visible on the blockchain and may be linked to your wallet.';
   }
 
   @override
-  String get poolMigrationPublicTitle => 'The amount you move is public';
+  String poolMigrationPublicNote(String amount, String pool) {
+    return '$amount leaves the $pool pool, so that amount is public.';
+  }
 
   @override
   String get poolMigrationQueued =>
       'Not confirmed yet. Vizor will keep trying.';
+
+  @override
+  String poolMigrationRecoveryBlocks(int count) {
+    return 'Preparing funds. Processed $count blocks.';
+  }
+
+  @override
+  String get poolMigrationRecoveryChecking => 'Checking recovery data…';
+
+  @override
+  String get poolMigrationRecoveryUnavailable =>
+      'Couldn’t verify recovery data. Try again or choose another server.';
 
   @override
   String poolMigrationRefused(String from) {
@@ -8970,6 +9099,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get receiveCopyPostQuantumAddress => 'Copy post-quantum address';
 
   @override
+  String get receiveCopyPqAddress => 'Copy PQ Address';
+
+  @override
   String get receiveCopyTransparentAddress => 'Copy transparent address';
 
   @override
@@ -9291,6 +9423,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get saplingMigrationTitle => 'The Sapling pool is closing';
+
+  @override
+  String saplingMigrationVaultBody(String amount) {
+    return 'Your $amount is currently in Sapling. It can now move only to your post-quantum vault, where amounts and payments are visible to anyone. It won\'t show there while Private queries is on. From the vault, you can move it to your shielded balance.';
+  }
+
+  @override
+  String saplingMigrationVaultSubmitted(String amount) {
+    return '$amount is on its way to your post-quantum vault.';
+  }
+
+  @override
+  String get saplingMigrationVaultTagline =>
+      'Move your funds to your post-quantum vault.';
 
   @override
   String get secretPassphraseCopy => 'Copy secret passphrase';
@@ -9952,8 +10098,16 @@ class AppLocalizationsEn extends AppLocalizations {
       'Network error. Check your connection and try again.';
 
   @override
+  String get sendErrorNewKeysAddress =>
+      'Your new keys can\'t pay this type of address yet. Ask the recipient for a different one.';
+
+  @override
   String get sendErrorPartiallySent =>
       'Some parts of this transaction were sent. Open Activity to see what went through before you try again.';
+
+  @override
+  String get sendErrorPqShieldedFunds =>
+      'Only shielded funds can pay this address. Shield these funds first.';
 
   @override
   String sendErrorQuantumSafeSignerLimit(
@@ -10199,6 +10353,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendMemoWhitespaceOnly => 'Whitespace only';
+
+  @override
+  String get sendMigrateOldKeysFirst => 'Upgrade your old funds first';
+
+  @override
+  String sendMigrateOldKeysFirstOrLess(String amount) {
+    return 'Upgrade your old funds first. You can send up to $amount now.';
+  }
 
   @override
   String get sendOpenContacts => 'Open contacts';
@@ -10502,6 +10664,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendReviewFinishingSyncButton => 'Finishing wallet sync...';
 
   @override
+  String get sendReviewMovedToNewKeys => 'Moved to new keys';
+
+  @override
   String sendReviewRequestedAmount(String amount) {
     return 'Requested $amount';
   }
@@ -10724,6 +10889,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sendTxLimitExceededTooLarge =>
       'This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.';
+
+  @override
+  String sendUpToNow(String amount) {
+    return 'You can send up to $amount now.';
+  }
+
+  @override
+  String get sendUpgradeOldFunds => 'Upgrade old funds';
 
   @override
   String get sendUseMax => 'Use Max';
@@ -11000,6 +11173,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsNearSwapPrivacyCheckingPastSwaps => 'Checking past swaps';
 
   @override
+  String get settingsNearSwapPrivacyEnded =>
+      'Not available since the NU9 upgrade. Swaps use regular Zcash addresses.';
+
+  @override
   String get settingsNearSwapPrivacyHardware =>
       'Not available for this account. Its swaps use regular Zcash addresses.';
 
@@ -11009,6 +11186,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsNearSwapPrivacyInfoChangesTitle => 'What changes';
+
+  @override
+  String get settingsNearSwapPrivacyInfoEnded =>
+      'Since the NU9 upgrade, new swaps use regular Zcash addresses. Payouts and refunds to one-time addresses you already used still belong to this wallet. If one is missing after a restore, run Check swap history.';
 
   @override
   String get settingsNearSwapPrivacyInfoLead =>
@@ -11136,7 +11317,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsPirCustomOnly =>
-      'Only this server will be used. If it’s unavailable, private queries will wait.';
+      'Private queries use only this server. If it’s unavailable, Ironwood recovery asks before switching to public queries.';
 
   @override
   String get settingsPirCustomServer => 'Custom server';
@@ -11150,13 +11331,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsPirEditCustomServer => 'Edit custom server…';
-
-  @override
-  String get settingsPirEnable => 'Turn on private queries';
-
-  @override
-  String get settingsPirEnableHint =>
-      'Turn on private queries to check servers and change the PIR endpoint.';
 
   @override
   String get settingsPirEndpoint => 'PIR endpoint';
@@ -11249,6 +11423,72 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsPirUseCustomServer => 'Use custom server';
 
   @override
+  String get settingsPqDiscoveryBehind =>
+      'The PIR server is behind, so recent PQ payments may be missing. Vizor checks again on the next sync.';
+
+  @override
+  String get settingsPqDiscoveryBoth => 'Run both';
+
+  @override
+  String get settingsPqDiscoveryBothCopy =>
+      'Runs full scan and PIR together. Helpful for legacy wallets who used both modes.';
+
+  @override
+  String get settingsPqDiscoveryCopy =>
+      'Choose how this wallet finds incoming PQ payments.';
+
+  @override
+  String get settingsPqDiscoveryDiffers =>
+      'The last PIR check didn\'t match scanning. Your balance comes from scanning.';
+
+  @override
+  String get settingsPqDiscoveryIncomplete =>
+      'The last PIR lookup failed, so recent PQ payments may be missing. Vizor tries again on the next sync.';
+
+  @override
+  String get settingsPqDiscoveryNotCompared =>
+      'The last PIR check failed. Scanning still finds all payments.';
+
+  @override
+  String get settingsPqDiscoveryPir => 'PIR';
+
+  @override
+  String get settingsPqDiscoveryPirCopy =>
+      'Uses less data. Skips incoming memos and may miss payments to older addresses.';
+
+  @override
+  String get settingsPqDiscoveryPrivateLookup => 'Private lookup (PIR)';
+
+  @override
+  String get settingsPqDiscoveryRecommended => 'Recommended';
+
+  @override
+  String get settingsPqDiscoveryRestore =>
+      'After restoring, use Full scan to sync 122 new blocks (about an hour) before sending with PIR.';
+
+  @override
+  String get settingsPqDiscoveryScanning => 'Full scan';
+
+  @override
+  String get settingsPqDiscoveryScanningCopy =>
+      'Downloads and checks every PQ payment.';
+
+  @override
+  String get settingsPqDiscoveryShare =>
+      'Share your new PQ address from Receive.';
+
+  @override
+  String get settingsPqDiscoveryTitle => 'PQ payment discovery';
+
+  @override
+  String get settingsPqDiscoveryUpdateFailed =>
+      'Couldn\'t update PQ payment discovery.';
+
+  @override
+  String get settingsPqDiscoveryWarning =>
+      'Try to use one mode for the life of this wallet. If you switch, use Full scan or Run both to check older addresses.';
+
+  @override
   String get settingsPrivacyTitle => 'Privacy';
 
   @override
@@ -11314,6 +11554,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSectionAccount => 'Account';
+
+  @override
+  String get settingsSectionAdvanced => 'Advanced';
 
   @override
   String get settingsSectionDangerZone => 'Danger zone';

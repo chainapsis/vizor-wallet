@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../core/l10n/l10n.dart';
+import '../../../core/layout/app_pane_scroll_scaffold.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
@@ -83,7 +84,20 @@ class VerifyAddressModal extends StatelessWidget {
         children: [
           _header(context),
           const SizedBox(height: AppSpacing.sm),
-          FullAddressText(address: address),
+          // Keep both actions visible even for multi-kilobyte hybrid addresses.
+          Flexible(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 320),
+              child: AppPaneScrollbar(
+                crossAxisMargin: 0,
+                builder: (context, controller) => SingleChildScrollView(
+                  controller: controller,
+                  padding: const EdgeInsets.only(right: AppSpacing.xs),
+                  child: FullAddressText(address: address),
+                ),
+              ),
+            ),
+          ),
           const SizedBox(height: AppSpacing.md),
           Row(
             children: [

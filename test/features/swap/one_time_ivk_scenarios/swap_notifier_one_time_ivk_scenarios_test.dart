@@ -24,6 +24,7 @@ import 'package:zcash_wallet/src/features/swap/providers/swap_zec_staging_addres
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
@@ -201,6 +202,23 @@ void main() {
       (account: _first, incoming: false, tip: BigInt.from(3000007)),
     ]);
     expect(h.provider.quoted, ['u1$_first-1', 'u1$_first-2']);
+  });
+
+  /// The wallet here hasn't seen NU9 yet, so the setting still reads on.
+  test('quotes use ordinary addresses once the live tip reaches NU9', () async {
+    final h = await _Harness.create(nu9: 3000001);
+    h.liveTip = BigInt.from(2999999);
+    await h.review('25');
+    expect(h.state.reviewAddressPlan?.oneTimeZecAddress, isTrue);
+    expect(h.ordinary, isEmpty);
+
+    h.liveTip = BigInt.from(3000000);
+    for (final sell in [false, true]) {
+      await h.review('26', sell: sell);
+      expect(h.state.reviewVisible, isTrue);
+      expect(h.state.reviewAddressPlan?.oneTimeZecAddress, isFalse);
+    }
+    expect(h.reservations, 1, reason: 'none since NU9');
   });
 
   /// Without a live tip there is nothing to check a swap address against, so
@@ -456,11 +474,12 @@ class _Harness {
   /// Builds the notifier, with `intents` saved for the first account, and
   /// waits for its asset catalog. `reserve` defaults to a new reservation per
   /// call, numbered across accounts, and gets the live tip it was asked with.
-  /// Status requests answer `providerStatus`.
+  /// Status requests answer `providerStatus`. NU9 activates at `nu9`, if given.
   static Future<_Harness> create({
     List<SwapIntent> intents = const [],
     Future<SwapZecStagingAddress> Function(String account, BigInt tip)? reserve,
     SwapIntentStatus providerStatus = SwapIntentStatus.processing,
+    int? nu9,
   }) async {
     final sync = _Sync();
     final provider = _Provider()..status = providerStatus;
@@ -471,6 +490,7 @@ class _Harness {
         appBootstrapProvider.overrideWithValue(_bootstrap),
         accountProvider.overrideWith(_Accounts.new),
         nearSwapPrivacyProvider.overrideWith(_Privacy.new),
+        nu9ScheduleProvider.overrideWithValue(nu9),
         networkPrivacyProvider.overrideWith(_DirectRoute.new),
         syncProvider.overrideWith(() => sync),
         swapIntentProvider.overrideWithValue(provider),

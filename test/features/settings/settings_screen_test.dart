@@ -24,6 +24,7 @@ import 'package:zcash_wallet/src/features/settings/settings_platform.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/enhance_pir_privacy_control.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/near_swap_privacy_info.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/swap_history_check_control.dart';
+import 'package:zcash_wallet/src/providers/pq_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/swap_history_check_provider.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/network_privacy_control.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/private_queries_turn_off.dart';
@@ -34,10 +35,12 @@ import 'package:zcash_wallet/src/features/updates/release_notes_dialog.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/providers/hide_balance_on_unlock_provider.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
+import '../../fakes/fake_pq_discovery_notifier.dart';
 import '../../fakes/fake_hide_balance_on_unlock_notifier.dart';
 import 'package:zcash_wallet/src/providers/app_language_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/one_time_ivk.dart'
     show ReceiveError, ReceiveErrorKind, SwapRecoveryStatus;
@@ -50,6 +53,9 @@ import 'package:zcash_wallet/l10n/app_localizations.dart';
 import '../../support/test_l10n.dart';
 import 'orchard_settings_flow.dart';
 import 'pir_endpoint_flow.dart';
+
+// Regtest has no private lookups in any build. Testnet has them on the NU9 devnet.
+const _unsupportedNetwork = kZcashNu9Devnet ? 'regtest' : 'test';
 
 final _en = lookupAppLocalizations(const Locale('en'));
 
@@ -383,6 +389,75 @@ void main() {
 
     expect(find.text('System (Auto)'), findsOneWidget);
     expect(find.textContaining('payment links route'), findsNothing);
+  });
+
+  testWidgets('PQ payment discovery is offered only where PQ payments exist', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1512, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(_settingsHarness());
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('settings_pq_discovery_row')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('PQ payment discovery changes in its dialog', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1080, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _settingsHarness(
+        extraOverrides: [
+          pqDiscoveryAvailableProvider.overrideWithValue(true),
+          pqDiscoveryProvider.overrideWith(FakePqDiscoveryNotifier.new),
+          pqDiscoveryNoticeProvider.overrideWith(
+            (ref) => ref.watch(pqDiscoveryProvider) == PqDiscoveryMode.pir
+                ? PqDiscoveryNotice.incomplete
+                : null,
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    final row = find.byKey(const ValueKey('settings_pq_discovery_row'));
+    Finder inRow(String text) =>
+        find.descendant(of: row, matching: find.text(text));
+    await tester.ensureVisible(row);
+    expect(inRow('Full scan'), findsOneWidget);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.text('Recommended'), findsOneWidget);
+    expect(find.textContaining('may miss payments'), findsOneWidget);
+    expect(find.textContaining('Skips incoming memos'), findsOneWidget);
+    expect(find.text('Run both'), findsOneWidget);
+    expect(find.textContaining('Try to use one mode'), findsOneWidget);
+    expect(find.textContaining('122 new blocks'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('pq_discovery_option_pir')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Share your new PQ address'), findsOneWidget);
+    expect(find.textContaining('Full scan or Run both'), findsOneWidget);
+    expect(find.textContaining('122 new blocks'), findsOneWidget);
+    expect(inRow('Full scan'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Recommended'), findsNothing);
+    expect(inRow('Private lookup (PIR)'), findsOneWidget);
+    expect(find.textContaining('PQ payments may be missing'), findsOneWidget);
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Share your new PQ address'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('pq_discovery_option_scanning')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Share your new PQ address'), findsNothing);
+    expect(find.textContaining('Try to use one mode'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(inRow('Private lookup (PIR)'), findsOneWidget);
   });
 
   testWidgets('busy wallet keeps the rename modal open for retry', (
@@ -867,6 +942,33 @@ void main() {
     });
   });
 
+  testWidgets('NEAR swap privacy ends with NU9 but keeps the history check', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _settingsHarness(
+        nearSwapPrivacyEnabled: true,
+        extraOverrides: [nu9ActiveProvider.overrideWithValue(true)],
+      ),
+    );
+    await tester.pump();
+    expect(find.text(testL10n.settingsNearSwapPrivacyEnded), findsOneWidget);
+    expect(
+      find.text(testL10n.settingsNearSwapPrivacyUnavailable),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('settings_near_swap_privacy_toggle')),
+      findsNothing,
+    );
+    await _openNearSwapPrivacyInfo(tester);
+    expect(
+      find.text(testL10n.settingsNearSwapPrivacyInfoEnded),
+      findsOneWidget,
+    );
+    expect(find.text(testL10n.settingsNearSwapPrivacyInfoLead), findsNothing);
+    expect(_historyCheck, findsOneWidget);
+  });
   testWidgets('NEAR swap privacy off describes regular addresses', (
     tester,
   ) async {
@@ -1508,7 +1610,7 @@ void main() {
 
   testWidgets('private queries are hidden off mainnet', (tester) async {
     await tester.pumpWidget(
-      _settingsHarness(network: 'test', enhancePirEnabled: true),
+      _settingsHarness(network: _unsupportedNetwork, enhancePirEnabled: true),
     );
     await tester.pump();
 
@@ -1523,7 +1625,7 @@ void main() {
     testWidgets('a public wallet shows no private queries control', (
       tester,
     ) async {
-      await tester.pumpWidget(_settingsHarness(network: 'test'));
+      await tester.pumpWidget(_settingsHarness(network: _unsupportedNetwork));
       await tester.pump();
       expect(
         find.byKey(const ValueKey('settings_enhance_pir_toggle')),

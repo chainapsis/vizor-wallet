@@ -65,7 +65,7 @@ use crate::wallet::db::{
     open_wallet_db_readonly_with_timeout, with_wallet_db_write_lock, writers_waiting,
     WalletDatabase, READ_DB_BUSY_TIMEOUT,
 };
-use crate::wallet::network::WalletNetwork;
+use crate::wallet::network::{private_lookup_chain, WalletNetwork};
 use crate::wallet::pir_config::{client_origin, PirProduct};
 use crate::wallet::sync_engine::enhancement::RoutedExchange;
 
@@ -551,11 +551,11 @@ impl Pass {
     }
 }
 
-/// The origin a source on `network` recovers from: `selected`, on mainnet
-/// only. `None` makes every pass fail as unavailable; there is no default
+/// The origin a source on `network` recovers from: `selected`, if that network
+/// has private lookups. `None` makes every pass fail as unavailable; there is no default
 /// service to fall back to.
 pub(crate) fn origin_for(network: WalletNetwork, selected: Option<String>) -> Option<String> {
-    selected.filter(|_| network == WalletNetwork::Main)
+    selected.filter(|_| network.has_private_lookups())
 }
 
 /// The selected server's origin for transparent PIR; `None` with no server
@@ -583,6 +583,7 @@ pub(super) fn recovery_config(
     origin: &str,
 ) -> TransparentHistoryRecoveryConfig {
     TransparentHistoryRecoveryConfig {
+        network: private_lookup_chain().0,
         source: SOURCE.to_vec(),
         account_binding: account.expose_uuid().as_bytes().to_vec(),
         origin: origin.to_owned(),

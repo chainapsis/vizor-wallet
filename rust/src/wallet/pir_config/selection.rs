@@ -34,6 +34,8 @@ fn debug_override_env(product: PirProduct) -> &'static str {
         PirProduct::Status => "VIZOR_STATUS_PIR_URL",
         PirProduct::Transparent => "VIZOR_TRANSPARENT_PIR_URL",
         PirProduct::Receiver => "VIZOR_RECEIVER_PIR_URL",
+        PirProduct::RecoveryWitness => "VIZOR_RECOVERY_WITNESS_PIR_URL",
+        PirProduct::Discovery => "VIZOR_DISCOVERY_PIR_URL",
     }
 }
 

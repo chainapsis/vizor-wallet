@@ -606,7 +606,10 @@ final ironwoodMigrationInputsProvider = Provider<IronwoodMigrationInputs>((
         isBackgroundMode: scoped.isBackgroundMode,
         isSyncComplete: scoped.isSyncComplete,
         hasSyncFailure: scoped.failure != null || scoped.error != null,
-        orchardBalance: scoped.orchardBalance,
+        // From NU9 the key switch moves these.
+        orchardBalance: scoped.oldKeys == null
+            ? scoped.orchardBalance
+            : BigInt.zero,
         orchardPendingBalance: scoped.orchardPendingBalance,
         ironwoodBalance: scoped.ironwoodBalance,
         ironwoodPendingBalance: scoped.ironwoodPendingBalance,
@@ -767,10 +770,19 @@ final _ironwoodHomeBalancePresentationCacheProvider =
 /// Once migration is running, waiting for Ironwood spendability, or complete,
 /// Home presents only the Ironwood pool. Preserve that selection through
 /// transient sync/status gaps so the amount and its pool label do not flicker
-/// back to the combined shielded balance.
+/// back to the combined shielded balance. From NU9 a key switch moves what is
+/// left in Orchard, and the card counts it.
 final ironwoodHomeBalancePresentationProvider =
     Provider<IronwoodHomeBalancePresentationMode>((ref) {
       final inputs = ref.watch(ironwoodMigrationInputsProvider);
+      if (ref.watch(
+        syncProvider.select(
+          (state) =>
+              state.value?.scopedToAccount(inputs.accountUuid).oldKeys != null,
+        ),
+      )) {
+        return IronwoodHomeBalancePresentationMode.allShielded;
+      }
       final postMigrationState = ref
           .watch(ironwoodPostMigrationStateProvider)
           .value;

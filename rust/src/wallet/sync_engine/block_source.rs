@@ -86,7 +86,7 @@ impl MemoryBlockSource {
     /// below read without decoding.
     pub(super) fn push(&mut self, block: CompactBlock) {
         for tx in &block.vtx {
-            self.has_ironwood_actions |= !tx.ironwood_actions.is_empty();
+            self.has_ironwood_actions |= tx.ironwood_output_count() != 0;
             self.txids.push(tx.txid.clone());
         }
         self.blocks.push(EncodedBlock {
@@ -138,7 +138,7 @@ impl MemoryBlockSource {
             let sapling_commitments: usize = block.vtx.iter().map(|tx| tx.outputs.len()).sum();
             let orchard_commitments: usize = block.vtx.iter().map(|tx| tx.actions.len()).sum();
             let ironwood_commitments: usize =
-                block.vtx.iter().map(|tx| tx.ironwood_actions.len()).sum();
+                block.vtx.iter().map(|tx| tx.ironwood_output_count()).sum();
             let from_hash = from_state.block_hash().0;
             let predecessor_matches =
                 from_hash == [0u8; 32] || block.prev_hash.as_slice() == from_hash;

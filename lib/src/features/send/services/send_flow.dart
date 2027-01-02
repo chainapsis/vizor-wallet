@@ -31,6 +31,8 @@ import '../../../core/storage/linux_secret_operation_guard.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../core/zcash/broadcast_notice_text.dart';
 import '../models/send_funding.dart';
+import '../widgets/ironwood_recovery_prompt.dart';
+import '../../../rust/api/pool_migration.dart' as rust_pool;
 import '../../../rust/api/vault_send.dart';
 import '../../../core/zcash/transparent_ledger_errors.dart';
 import '../../../core/zcash/wallet_error_code.dart';
@@ -1006,6 +1008,13 @@ bool sendNeedsWalletSync(String raw) {
       lower.contains('wallet must sync');
 }
 
+/// User copy for Rust's refusal to pay a kind of address from an account's new
+/// keys, or null for other errors.
+String? newKeysRecipientMessage(AppLocalizations l10n, Object error) =>
+    walletErrorCode(error) == rust_sync.ApiWalletErrorCode.newKeysCantPayAddress
+    ? l10n.sendErrorNewKeysAddress
+    : null;
+
 bool isSendShortfall(String lower) =>
     lower.contains('insufficient') || lower.contains('not enough');
 
@@ -1065,6 +1074,12 @@ String _otherProposalError(
   required SendFlowKind flowKind,
   required bool fromVault,
 }) {
+  final newKeysRecipient = newKeysRecipientMessage(l10n, error);
+  if (newKeysRecipient != null) return newKeysRecipient;
+  if (walletErrorCode(error) ==
+      rust_sync.ApiWalletErrorCode.pqShieldedNeedsShieldedFunds) {
+    return l10n.sendErrorPqShieldedFunds;
+  }
   final raw = error.toString();
   final txLimit = parseTxLimitExceededError(raw);
   if (txLimit != null) {
@@ -1082,7 +1097,7 @@ String _otherProposalError(
     final refusal = SignerCapabilityException(comingToVault: comingToVault);
     if (raw.contains(refusal.toString())) return refusal.text(l10n);
   }
-  final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
+  final upgradeHold = networkUpgradeHoldMessage(l10n, error);
   if (upgradeHold != null) return upgradeHold;
   if (isTransparentLedgerNeedsNewerBuildError(raw)) {
     return transparentLedgerNeedsNewerBuildMessage(l10n);
@@ -1460,6 +1475,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
   var ledgerStarted = false;
   var ledgerReviewing = false;
   var ledgerBonsai = false;
+  var recoveryDeclined = false;
   final ledgerOperations = ledger == null
       ? null
       : ref.read(ledgerSignedOperationServiceProvider);
@@ -1979,6 +1995,14 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                 inlinePicker: true,
               );
         }
+        await _registerRecoveryPrompt(
+          ref,
+          proposalId: args.proposalId,
+          sendFlowId: args.sendFlowId,
+          accountUuid: args.proposalAccountUuid,
+          onDeclined: () => recoveryDeclined = true,
+        );
+        if (await abortRequested()) throw const _SendAborted();
         if (Platform.isMacOS && !guard.enabled) {
           final password = ref
               .read(appSecurityProvider.notifier)
@@ -2184,7 +2208,9 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
             reviewing: ledgerReviewing,
           )
         : null;
-    if (reviewReturn == null) log('SendBroadcast: ERROR: $e');
+    if (reviewReturn == null && !recoveryDeclined) {
+      log('SendBroadcast: ERROR: $e');
+    }
     // Only Rust can confirm, with its retry code, that a failed native call
     // retained the signed proposal.
     final canRetryBroadcast =
@@ -2263,6 +2289,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       );
       proposalReleased = true;
     }
+    if (recoveryDeclined && proposalConsumed) return aborted();
     if (reviewReturn != null && proposalConsumed) {
       return SendBroadcastOutcome(
         phase: SendBroadcastPhase.aborted,
@@ -2312,6 +2339,77 @@ Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
       );
   if (ref.context.mounted) {
     await ref.read(syncProvider.notifier).refreshAfterSend();
+  }
+}
+
+class PublicRecoveryCancelled implements Exception {
+  const PublicRecoveryCancelled();
+}
+
+/// Only Rust knows whether this proposal needs the Ironwood tree. It retains the
+/// callback only then and invokes it only when PIR is unavailable.
+Future<void> _registerRecoveryPrompt(
+  WidgetRef ref, {
+  required BigInt proposalId,
+  required String sendFlowId,
+  required String accountUuid,
+  required void Function() onDeclined,
+}) async {
+  final owner = ref.context;
+  final route = ModalRoute.of(owner);
+  bool current() =>
+      owner.mounted &&
+      (route == null || route.isCurrent) &&
+      !ref.read(appSecurityProvider).requiresUnlock &&
+      ref.read(accountProvider).value?.activeAccountUuid == accountUuid;
+  await rust_pool.setIronwoodRecoveryPrompt(
+    proposalId: proposalId,
+    sendFlowId: sendFlowId,
+    confirmPublic: () async {
+      try {
+        if (current() &&
+            await confirmPublicIronwoodRecovery(owner) &&
+            current()) {
+          return true;
+        }
+      } catch (_) {
+        // Losing the signing screen cannot grant public access.
+      }
+      onDeclined();
+      return false;
+    },
+  );
+}
+
+/// What the account's Keystone signs for a reserved proposal, or null if that
+/// is a PCZT. Throws [PublicRecoveryCancelled] if the user declines to read
+/// the note tree without PIR.
+Future<Uint8List?> prepareKeystoneSignRequest(
+  WidgetRef ref, {
+  required BigInt proposalId,
+  required String sendFlowId,
+  required String accountUuid,
+  required String dbPath,
+  required String lightwalletdUrl,
+}) async {
+  var declined = false;
+  await _registerRecoveryPrompt(
+    ref,
+    proposalId: proposalId,
+    sendFlowId: sendFlowId,
+    accountUuid: accountUuid,
+    onDeclined: () => declined = true,
+  );
+  try {
+    return await rust_sync.bonsaiKeystoneSignRequest(
+      dbPath: dbPath,
+      lightwalletdUrl: lightwalletdUrl,
+      proposalId: proposalId,
+      sendFlowId: sendFlowId,
+    );
+  } catch (_) {
+    if (declined) throw const PublicRecoveryCancelled();
+    rethrow;
   }
 }
 

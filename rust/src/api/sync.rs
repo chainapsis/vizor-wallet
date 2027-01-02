@@ -139,6 +139,18 @@ pub enum ApiWalletErrorCode {
     /// A payment into Sapling after NU8, which consensus refuses. Retrying
     /// cannot help; the recipient needs another address.
     SaplingDepositAfterNu8,
+    /// A payment from an account's new keys to a Sapling or TEX address. The
+    /// recipient needs another address.
+    NewKeysCantPayAddress,
+    /// A payment from vault or transparent funds to a PQ shielded address. The
+    /// funds have to move to the account's own shielded address first.
+    PqShieldedNeedsShieldedFunds,
+    /// A move of vault or transparent funds to a shielded address after NU9
+    /// with a hardware wallet that can't approve it. Retrying cannot help.
+    HardwareShieldingAfterNu9,
+    /// The same with a Keystone whose new keys the wallet lacks. The user
+    /// scans them from the device first.
+    KeystoneNewKeysMissing,
     /// A Quantum-Safe payment needing more coins than the account's hardware
     /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
     /// many fit and how much the account can send now.
@@ -229,6 +241,18 @@ impl From<WalletFailure> for ApiWalletError {
                 }
                 Some(FailureCode::SaplingDepositAfterNu8) => {
                     ApiWalletErrorCode::SaplingDepositAfterNu8
+                }
+                Some(FailureCode::NewKeysCantPayAddress) => {
+                    ApiWalletErrorCode::NewKeysCantPayAddress
+                }
+                Some(FailureCode::PqShieldedNeedsShieldedFunds) => {
+                    ApiWalletErrorCode::PqShieldedNeedsShieldedFunds
+                }
+                Some(FailureCode::HardwareShieldingAfterNu9) => {
+                    ApiWalletErrorCode::HardwareShieldingAfterNu9
+                }
+                Some(FailureCode::KeystoneNewKeysMissing) => {
+                    ApiWalletErrorCode::KeystoneNewKeysMissing
                 }
             },
             message: failure.message,
@@ -1016,13 +1040,18 @@ pub struct WalletBalance {
     pub value_pending_spendability: u64,
     /// Notes at or below the ZIP-317 marginal fee, excluded from normal spendability.
     pub uneconomic_value: u64,
-    /// Sum of the shielded balances an ordinary send can spend. Use this for
+    /// The shielded balance an ordinary send can spend, which from NU9 on is the larger of
+    /// what the account's new keys and its old Ironwood notes can pay. Use this for
     /// "available to send".
     pub spendable: u64,
+    /// The funds that need a key switch, part of `orchard` and `ironwood`. Null
+    /// before NU9.
+    pub old_keys: Option<OldKeysBalance>,
     /// Sum of owner-locked balances. Like `spendable` and `total`, without
     /// Sapling, which only a pool migration spends and shows.
     pub locked: u64,
-    /// Sum of spendable + locked + pending balances, transparent included.
+    /// Sum of the balances of every pool but Sapling, locked and pending
+    /// amounts included.
     pub total: u64,
     /// The pending value that waits only on confirmations, by pool and
     /// transaction, read in the same snapshot as the amounts above. Empty
@@ -1032,6 +1061,15 @@ pub struct WalletBalance {
     /// The wallet's chain tip when the entries were read: their block counts
     /// and confirmations are measured from it.
     pub pending_spendable_tip_height: u32,
+}
+
+/// The Ironwood funds at an account's old addresses once NU9 has replaced their keys. All of its
+/// Orchard funds are at old addresses too.
+pub struct OldKeysBalance {
+    pub spendable: u64,
+    pub pending: u64,
+    /// Whether the account has received funds at its new addresses.
+    pub switched: bool,
 }
 
 /// Funds one transaction gave the account that are short of
@@ -1339,7 +1377,6 @@ pub fn get_balance(
                 TransparentStopReason::OptOutUnfinished
             }
         });
-        let spendable = b.orchard + b.ironwood;
         let locked = b.transparent_locked + b.orchard_locked + b.ironwood_locked;
         let pending = b.transparent_pending + b.orchard_pending + b.ironwood_pending;
         Ok(WalletBalance {
@@ -1389,9 +1426,14 @@ pub fn get_balance(
             change_pending_confirmation: b.change_pending_confirmation,
             value_pending_spendability: b.value_pending_spendability,
             uneconomic_value: b.uneconomic_value,
-            spendable,
+            spendable: b.spendable,
+            old_keys: b.old_keys.map(|old| OldKeysBalance {
+                spendable: old.spendable,
+                pending: old.pending,
+                switched: old.switched,
+            }),
             locked,
-            total: b.transparent + spendable + locked + pending,
+            total: b.transparent + b.orchard + b.ironwood + locked + pending,
             pending_spendable_tip_height: pending_spendable.tip_height,
             pending_spendable: pending_spendable
                 .entries
@@ -1485,6 +1527,21 @@ pub struct ExecuteProposalResult {
     /// The pool the server's node refused the transaction for touching
     /// because it is frozen: "sapling", "orchard" or "ironwood".
     pub frozen_pool: Option<String>,
+}
+
+impl From<wallet_sync::ExecuteProposalResult> for ExecuteProposalResult {
+    fn from(r: wallet_sync::ExecuteProposalResult) -> Self {
+        Self {
+            txids: r.txids,
+            status: r.status,
+            broadcasted_count: r.broadcasted_count,
+            total_count: r.total_count,
+            message: r.message,
+            notices: api_broadcast_notices(r.notices),
+            broadcast_failure_kind: r.broadcast_failure_kind,
+            frozen_pool: r.frozen_pool,
+        }
+    }
 }
 
 /// One sentence of a broadcast result's English `message`. The result's
@@ -1831,6 +1888,8 @@ pub struct ShieldTransparentResult {
 }
 
 pub struct ShieldTransparentStatus {
+    /// Whether to offer Shield. A hardware account keeps the offer after NU9,
+    /// so that trying says why it can't.
     pub can_shield: bool,
     pub fee_zatoshi: u64,
     pub shielded_zatoshi: u64,
@@ -1842,7 +1901,9 @@ pub struct ShieldTransparentStatus {
 
 pub struct ShieldTransparentPcztResult {
     pub proposal_id: u64,
-    pub pczt_bytes: Vec<u8>,
+    /// The PCZT to sign, or `None` if a Keystone approves the proposal's
+    /// [`bonsai_keystone_sign_request`] instead, as after NU9.
+    pub pczt_bytes: Option<Vec<u8>>,
     pub fee_zatoshi: u64,
     pub shielded_zatoshi: u64,
     pub needs_sapling_params: bool,
@@ -2180,6 +2241,8 @@ pub struct WalletFeePolicy {
     pub target_height: u32,
     pub marginal_fee_zatoshi: u64,
     pub minimum_fee_zatoshi: u64,
+    /// Whether NU9 is active at `target_height`, so new Gift Cards get addresses of new keys.
+    pub new_keys: bool,
 }
 
 pub fn get_wallet_fee_policy(db_path: String, network: String) -> Result<WalletFeePolicy, String> {
@@ -2190,10 +2253,23 @@ pub fn get_wallet_fee_policy(db_path: String, network: String) -> Result<WalletF
             &network,
             zcash_protocol::consensus::BlockHeight::from_u32(target_height),
         );
+        // One height decides both, so a new Gift Card can't get the reserve of other keys.
+        let new_keys = zcash_protocol::consensus::Parameters::is_nu_active(
+            &network,
+            zcash_protocol::consensus::NetworkUpgrade::Nu9,
+            target_height.into(),
+        );
+        // The app sets this aside on a new Gift Card, for the fee to redeem it.
+        let minimum_fee_zatoshi = if new_keys {
+            wallet_sync::key_switch::CARD_CLAIM_FEE
+        } else {
+            2 * marginal_fee
+        };
         Ok(WalletFeePolicy {
             target_height,
             marginal_fee_zatoshi: marginal_fee,
-            minimum_fee_zatoshi: 2 * marginal_fee,
+            minimum_fee_zatoshi,
+            new_keys,
         })
     })
 }
@@ -2484,16 +2560,7 @@ pub fn execute_proposal(
             spend_params_path.as_deref(),
             output_params_path.as_deref(),
         ))?;
-        Ok(ExecuteProposalResult {
-            txids: r.txids,
-            status: r.status,
-            broadcasted_count: r.broadcasted_count,
-            total_count: r.total_count,
-            message: r.message,
-            notices: api_broadcast_notices(r.notices),
-            broadcast_failure_kind: r.broadcast_failure_kind,
-            frozen_pool: r.frozen_pool,
-        })
+        Ok(r.into())
     })
 }
 
@@ -2527,16 +2594,7 @@ pub fn execute_proposal_with_macos_stored_mnemonic(
             spend_params_path.as_deref(),
             output_params_path.as_deref(),
         ))?;
-        Ok(ExecuteProposalResult {
-            txids: r.txids,
-            status: r.status,
-            broadcasted_count: r.broadcasted_count,
-            total_count: r.total_count,
-            message: r.message,
-            notices: api_broadcast_notices(r.notices),
-            broadcast_failure_kind: r.broadcast_failure_kind,
-            frozen_pool: r.frozen_pool,
-        })
+        Ok(r.into())
     })
 }
 
@@ -3799,7 +3857,7 @@ pub fn get_ledger_shielding_progress(
     db_path: String,
     network: String,
     account_uuid: String,
-) -> Result<LedgerShieldingProgress, String> {
+) -> Result<LedgerShieldingProgress, ApiWalletError> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
         let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
@@ -4009,6 +4067,8 @@ pub fn set_transaction_status(
 // Lets the fields carry `#[frb(...)]` attributes.
 #[frb]
 pub struct TransactionInfo {
+    pub hybrid_encryption: Option<bool>,
+    pub discovered_by_pir: Option<bool>,
     pub txid_hex: String,
     pub mined_height: u64,
     pub expired_unmined: bool,
@@ -4071,6 +4131,8 @@ pub enum TransactionFeeState {
 }
 
 pub struct TransactionDetail {
+    pub hybrid_encryption: Option<bool>,
+    pub discovered_by_pir: Option<bool>,
     pub txid_hex: String,
     pub tx_kind: String,
     /// Exact whole-transaction network fee. Display only; does not identify the payer
@@ -4286,6 +4348,8 @@ pub fn get_transaction_rows_for_txids(
 
 fn api_transaction_info(t: wallet_sync::TransactionInfo) -> TransactionInfo {
     TransactionInfo {
+        hybrid_encryption: t.hybrid_encryption,
+        discovered_by_pir: t.discovered_by_pir,
         txid_hex: t.txid_hex,
         mined_height: t.mined_height,
         expired_unmined: t.expired_unmined,
@@ -4389,6 +4453,11 @@ fn fetch_block_time(lightwalletd_url: &str, block_height: u64) -> Result<u64, St
     })
 }
 
+#[frb(sync)]
+pub fn is_hybrid_recipient(address: String) -> bool {
+    wallet_sync::hybrid_delivery::recipient(&address)
+}
+
 pub fn get_transaction_detail(
     db_path: String,
     network: String,
@@ -4406,6 +4475,8 @@ pub fn get_transaction_detail(
             &tx_kind,
         )?;
         Ok(TransactionDetail {
+            hybrid_encryption: detail.hybrid_encryption,
+            discovered_by_pir: detail.discovered_by_pir,
             txid_hex: detail.txid_hex,
             tx_kind: detail.tx_kind,
             network_fee: detail.network_fee,
@@ -4925,6 +4996,54 @@ pub fn set_near_swap_privacy_enabled(enabled: bool) {
     NEAR_SWAP_PRIVACY.store(enabled, Ordering::SeqCst);
 }
 
+/// How the wallet finds the post-quantum payments that it receives. Only devnet has them.
+pub enum ApiPqDiscoveryMode {
+    /// Downloads everyone's payment payloads and tries each.
+    Scanning,
+    /// Looks the wallet's own payments up on a private server, and never downloads the others.
+    Pir,
+    /// Scans, and compares the result with the private server.
+    Both,
+}
+
+/// Sets how post-quantum payments are found. A sync that is running finishes as it began.
+#[frb(sync)]
+pub fn set_pq_discovery_mode(mode: ApiPqDiscoveryMode) {
+    use sync_engine::discovery::{set_mode, Mode};
+    set_mode(match mode {
+        ApiPqDiscoveryMode::Scanning => Mode::Scanning,
+        ApiPqDiscoveryMode::Pir => Mode::Pir,
+        ApiPqDiscoveryMode::Both => Mode::Both,
+    });
+}
+
+/// What the last private search for post-quantum payments came to.
+pub struct ApiPqDiscoveryStatus {
+    /// The last block that the server answered for, if the last search worked.
+    pub searched_to: Option<u32>,
+    /// Whether the last search failed, so newer payments can be missing in PIR mode.
+    pub failed: bool,
+    /// How many payments the server and the full scan disagree about, if both are used.
+    pub differences: u32,
+}
+
+/// In memory only. No wallet read or network request on the UI thread.
+#[frb(sync)]
+pub fn pq_discovery_status() -> ApiPqDiscoveryStatus {
+    use sync_engine::discovery::State;
+    let (searched_to, failed, differences) = match sync_engine::discovery::state() {
+        State::Pending => (None, false, 0),
+        State::SearchedTo(height) => (Some(height.into()), false, 0),
+        State::Failed => (None, true, 0),
+        State::Differs(count) => (None, false, count),
+    };
+    ApiPqDiscoveryStatus {
+        searched_to,
+        failed,
+        differences,
+    }
+}
+
 /// Whether new private swap addresses are allowed (see [`set_near_swap_privacy_enabled`]).
 pub(crate) fn near_swap_privacy_enabled() -> bool {
     NEAR_SWAP_PRIVACY.load(Ordering::SeqCst)
@@ -4980,7 +5099,8 @@ pub fn estimate_swap_funding_fee(
     })
 }
 
-/// Discover indexed Quantum-Safe receipts. A false result asks the unlocked signer for keys.
+/// Discover indexed Quantum-Safe receipts. A false result asks the unlocked signer for keys,
+/// which include a software account's new Ironwood keys from NU9 on.
 /// Seed material is optional and zeroized on every path.
 pub fn refresh_bonsai_account(
     db_path: String,
@@ -5012,13 +5132,17 @@ pub fn refresh_bonsai_account(
             } else {
                 None
             };
+            if let Some(seed) = &seed {
+                wallet_sync::key_switch::store_seed_keys(&db_path, network, &account_uuid, seed)?;
+            }
             let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-            rt.block_on(wallet_sync::bonsai::refresh_at(
+            let complete = rt.block_on(wallet_sync::bonsai::refresh_at(
                 &db_path,
                 &lightwalletd_url,
                 &account_uuid,
                 seed,
-            ))
+            ))?;
+            Ok(complete && !wallet_sync::key_switch::needs_seed(&db_path, network, &account_uuid)?)
         }
         #[cfg(not(feature = "bonsai-regtest"))]
         {
@@ -5108,6 +5232,10 @@ pub fn bonsai_keystone_provision(
 /// when the proposal is an ordinary one, as every proposal is without `bonsai-hardware`.
 /// With `signed_pczt`, the payload Keystone signed first, returns instead the second
 /// payload of a payment to a TEX address, or `None` for any other payment.
+///
+/// A key switch or a payment from new keys returns its own payload, built on the newest block
+/// of `lightwalletd_url`.
+///
 /// Checks the selected server's branch and expiry window before releasing the QR payload.
 pub fn bonsai_keystone_sign_request(
     db_path: String,
@@ -5117,6 +5245,18 @@ pub fn bonsai_keystone_sign_request(
     signed_pczt: Option<Vec<u8>>,
 ) -> Result<Option<Vec<u8>>, ApiWalletError> {
     catch(|| {
+        if signed_pczt.is_none() {
+            let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+            let request = wallet_sync::key_switch::sign_request(
+                &db_path,
+                &lightwalletd_url,
+                proposal_id,
+                &send_flow_id,
+            );
+            if let Some(request) = rt.block_on(request)? {
+                return Ok(Some(request));
+            }
+        }
         #[cfg(feature = "bonsai-hardware")]
         {
             let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
@@ -5143,9 +5283,50 @@ pub fn bonsai_keystone_sign_request(
     })
 }
 
-/// How long a Keystone takes over a reviewed Quantum-Safe payment.
+/// Whether the wallet lacks the new keys of a Keystone account, and so can't see what the
+/// account holds at its new addresses.
+pub fn keystone_new_keys_missing(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+) -> Result<bool, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        wallet_sync::key_switch::keys_missing(&db_path, network, &account_uuid)
+    })
+}
+
+/// Stores the account's new keys from the `accounts` in its Keystone's connect code. Returns
+/// false if the code has none for this account.
+pub fn store_keystone_new_keys(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    accounts: Vec<crate::wallet::keystone::KeystoneAccountInfo>,
+) -> Result<bool, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        wallet_sync::key_switch::store_keys(&db_path, network, &account_uuid, &accounts)
+    })
+}
+
+/// Checks a Keystone's scanned `reply` to the payload of a key switch or a payment from new
+/// keys, and keeps it for [`bonsai_keystone_finish`]. After an error the same payload can be
+/// answered again. Other replies are only checked at the end.
+pub fn bonsai_keystone_check_reply(
+    proposal_id: u64,
+    send_flow_id: String,
+    reply: Vec<u8>,
+) -> Result<(), String> {
+    catch(|| {
+        wallet_sync::key_switch::read_reply(proposal_id, &send_flow_id, &reply)?;
+        Ok(())
+    })
+}
+
+/// How long a Keystone takes over a reviewed Quantum-Safe payment or key switch.
 pub struct ApiKeystoneSigningTime {
-    /// The coins the payment spends.
+    /// The coins a Quantum-Safe payment spends.
     pub coins: u32,
     /// About how many seconds the Keystone takes to sign them.
     pub sign_seconds: u32,
@@ -5153,26 +5334,78 @@ pub struct ApiKeystoneSigningTime {
     pub scan_seconds: u32,
 }
 
-/// How long the Keystone takes to sign a reviewed Quantum-Safe proposal and Vizor to scan
-/// its reply, or `None` when the proposal is an ordinary one or not a Keystone account's,
-/// as every proposal is without `bonsai-hardware`.
+/// About how long a Keystone takes over a key switch, whatever the transaction spends.
+pub(super) const KEY_SWITCH_TIME: ApiKeystoneSigningTime = ApiKeystoneSigningTime {
+    coins: 0,
+    sign_seconds: 105,
+    scan_seconds: 60,
+};
+
+/// A payment from an account's old keys, which switches them too.
+pub struct ApiPaymentKeySwitch {
+    /// What the payment leaves, which moves to the account's new keys.
+    pub moved_zatoshi: u64,
+    /// How long it takes if a Keystone approves it.
+    pub keystone_time: ApiKeystoneSigningTime,
+}
+
+/// The key switch that a payment which isn't reserved yet makes along the way, if any.
+pub fn estimate_payment_key_switch(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    to_address: String,
+    amount_zatoshi: u64,
+) -> Result<Option<ApiPaymentKeySwitch>, ApiWalletError> {
+    catch(|| {
+        let network = crate::wallet::keys::parse_network(&network)?;
+        let moved = wallet_sync::key_switch::estimate_moved_by_payment(
+            &db_path,
+            network,
+            &account_uuid,
+            &to_address,
+            amount_zatoshi,
+        )?;
+        Ok(moved.map(|moved_zatoshi| ApiPaymentKeySwitch {
+            moved_zatoshi,
+            keystone_time: KEY_SWITCH_TIME,
+        }))
+    })
+}
+
+/// What a reviewed payment moves to the account's new keys, or `None` if it doesn't switch them.
+pub fn payment_moved_to_new_keys(
+    proposal_id: u64,
+    send_flow_id: String,
+) -> Result<Option<u64>, String> {
+    catch(|| wallet_sync::key_switch::moved_by_payment(proposal_id, &send_flow_id))
+}
+
+/// How long the Keystone takes to approve a reviewed key switch or Quantum-Safe proposal and
+/// Vizor to scan its reply, or `None` for any other proposal, or one that is not a Keystone
+/// account's.
 pub fn bonsai_keystone_signing_time(
     db_path: String,
     proposal_id: u64,
     send_flow_id: String,
 ) -> Result<Option<ApiKeystoneSigningTime>, String> {
     catch(|| {
+        if wallet_sync::key_switch::switches_keys(proposal_id, &send_flow_id)? {
+            return Ok(Some(KEY_SWITCH_TIME));
+        }
         #[cfg(feature = "bonsai-hardware")]
         {
+            use wallet_sync::{bonsai::keystone, key_switch};
             let to_u32 = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-            Ok(
-                wallet_sync::bonsai::keystone::signing_time(&db_path, proposal_id, &send_flow_id)?
-                    .map(|t| ApiKeystoneSigningTime {
-                        coins: to_u32(t.coins),
-                        sign_seconds: to_u32(t.sign_seconds),
-                        scan_seconds: to_u32(t.scan_seconds),
-                    }),
-            )
+            let time = match key_switch::coins_signing_time(proposal_id, &send_flow_id)? {
+                None => keystone::signing_time(&db_path, proposal_id, &send_flow_id)?,
+                time => time,
+            };
+            Ok(time.map(|t| ApiKeystoneSigningTime {
+                coins: to_u32(t.coins),
+                sign_seconds: to_u32(t.sign_seconds),
+                scan_seconds: to_u32(t.scan_seconds),
+            }))
         }
         #[cfg(not(feature = "bonsai-hardware"))]
         {
@@ -5185,6 +5418,9 @@ pub fn bonsai_keystone_signing_time(
 /// Stores and broadcasts a Quantum-Safe payment from the PCZT Keystone signed for
 /// [`bonsai_keystone_sign_request`]. A payment to a TEX address also needs
 /// `payment_pczt`, the PCZT Keystone signed second.
+///
+/// The reply to the payload of a key switch or a payment from new keys goes in
+/// `signed_pczt`.
 pub fn bonsai_keystone_finish(
     db_path: String,
     lightwalletd_url: String,
@@ -5194,9 +5430,19 @@ pub fn bonsai_keystone_finish(
     payment_pczt: Option<Vec<u8>>,
 ) -> Result<ExecuteProposalResult, ApiWalletError> {
     catch(|| {
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        let transfer = rt.block_on(wallet_sync::key_switch::finish(
+            &db_path,
+            &lightwalletd_url,
+            proposal_id,
+            &send_flow_id,
+            &signed_pczt,
+        ))?;
+        if let Some(sent) = transfer {
+            return Ok(sent.into());
+        }
         #[cfg(feature = "bonsai-hardware")]
         {
-            let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
             let r = rt.block_on(wallet_sync::bonsai::keystone::finish(
                 &db_path,
                 &lightwalletd_url,
@@ -5205,27 +5451,11 @@ pub fn bonsai_keystone_finish(
                 signed_pczt,
                 payment_pczt,
             ))?;
-            Ok(ExecuteProposalResult {
-                txids: r.txids,
-                status: r.status,
-                broadcasted_count: r.broadcasted_count,
-                total_count: r.total_count,
-                message: r.message,
-                notices: api_broadcast_notices(r.notices),
-                broadcast_failure_kind: r.broadcast_failure_kind,
-                frozen_pool: r.frozen_pool,
-            })
+            Ok(r.into())
         }
         #[cfg(not(feature = "bonsai-hardware"))]
         {
-            let _ = (
-                db_path,
-                lightwalletd_url,
-                proposal_id,
-                send_flow_id,
-                signed_pczt,
-                payment_pczt,
-            );
+            let _ = payment_pczt;
             Err(BONSAI_HARDWARE_UNAVAILABLE.to_owned().into())
         }
     })

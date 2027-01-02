@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/l10n/app_localizations.dart';
+import 'package:zcash_wallet/src/core/config/network_config.dart';
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/optional_orchard_migration_provider.dart';
@@ -57,6 +58,8 @@ void runOrchardSettingsTests(
                       inputZatoshi: BigInt.from(amount),
                       feeZatoshi: BigInt.from(3000),
                       noteCount: 1,
+                      needsNoteRecovery: false,
+                      publicZatoshi: BigInt.from(amount - 3000),
                     ),
                   ],
                 ),
@@ -68,12 +71,18 @@ void runOrchardSettingsTests(
           await tester.ensureVisible(row);
           await tester.pumpAndSettle();
           expect(
-            find.text(tag == 'en' ? '0.005 ZEC' : '0.00500001 ZEC'),
+            find.text(
+              '${tag == 'en' ? '0.005' : '0.00500001'} '
+              '$kZcashDefaultCurrencyTicker',
+            ),
             hidden ? findsNothing : findsOneWidget,
           );
           if (hidden) {
             expect(
-              find.descendant(of: row, matching: find.text('•••••• ZEC')),
+              find.descendant(
+                of: row,
+                matching: find.text('•••••• $kZcashDefaultCurrencyTicker'),
+              ),
               findsOneWidget,
             );
           }

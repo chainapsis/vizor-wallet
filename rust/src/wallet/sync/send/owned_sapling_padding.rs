@@ -29,7 +29,7 @@ use zcash_client_backend::{
         DummyOutputCounts, EphemeralBalance, MetaSource, TransactionBalance,
     },
 };
-use zcash_primitives::transaction::fees::{transparent, FeeRule};
+use zcash_primitives::transaction::fees::{transparent, FeeRule, IronwoodFeeInputs};
 use zcash_protocol::{
     consensus::{self, BlockHeight},
     value::{BalanceError, Zatoshis},
@@ -188,7 +188,7 @@ fn extra_ironwood_action_fee<F: FeeRule, P: consensus::Parameters>(
             sapling_spends,
             actions(PoolType::SAPLING, sapling, dummies.sapling()),
             actions(PoolType::ORCHARD, orchard, dummies.orchard()),
-            ironwood_actions,
+            IronwoodFeeInputs::without_payloads(ironwood_actions),
         )
     };
     let ironwood = actions(PoolType::IRONWOOD, ironwood, dummies.ironwood());
@@ -629,7 +629,7 @@ mod tests {
                     12,
                     2,
                     2,
-                    2
+                    IronwoodFeeInputs::without_payloads(2)
                 )
                 .unwrap(),
                 after.fee_required()

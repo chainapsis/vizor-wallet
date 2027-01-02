@@ -1,6 +1,6 @@
 //! Private status observation. A selected private lookup never issues a txid RPC.
 use super::super::{super::WalletDatabase, transport::StatusPirTransport};
-use crate::wallet::network::WalletNetwork;
+use crate::wallet::network::{private_lookup_chain, WalletNetwork};
 use crate::wallet::pir_config::{
     client_origin,
     health::{Outcome, Scope},
@@ -19,8 +19,6 @@ use zcash_client_backend::data_api::WalletRead;
 use zcash_primitives::transaction::TxId;
 use zcash_protocol::consensus::BlockHeight;
 
-const MAINNET_GENESIS_DISPLAY: &str =
-    "00040fe8ec8471911baa1db1266ea15dd06b4a8a5c453883c000b031973dce08";
 /// The Status PIR endpoint: the selected wallet PIR server. Empty when none
 /// is selected, which fails before any request (see `enhance_endpoint`).
 fn status_endpoint() -> String {
@@ -41,15 +39,6 @@ fn session_now_ms() -> u64 {
 }
 
 type SessionClient = StatusPirClient<fn() -> u64>;
-
-fn mainnet_genesis() -> [u8; 32] {
-    let mut bytes: [u8; 32] = hex::decode(MAINNET_GENESIS_DISPLAY)
-        .expect("fixed mainnet genesis hash")
-        .try_into()
-        .expect("32-byte mainnet genesis hash");
-    bytes.reverse();
-    bytes
-}
 
 fn classify(error: Error) -> LookupError {
     match error {
@@ -191,7 +180,7 @@ fn accepted_anchor(
     db: &WalletDatabase,
     manifest: &zakura_pir_client::status::Manifest,
 ) -> Result<AcceptedAnchor, LookupError> {
-    if manifest.network != mainnet_genesis() {
+    if manifest.network != private_lookup_chain().1 {
         return Err(LookupError::Unavailable);
     }
     let anchor_height = BlockHeight::from_u32(manifest.anchor_height);
@@ -210,7 +199,7 @@ fn accepted_anchor(
         return Err(LookupError::Unavailable);
     }
     Ok(AcceptedAnchor {
-        network: mainnet_genesis(),
+        network: private_lookup_chain().1,
         height: manifest.anchor_height,
         hash: local_hash.0,
     })
@@ -398,7 +387,7 @@ mod tests {
         let hash = db.get_block_hash(height).unwrap().unwrap().0;
         let mut manifest = zakura_pir_client::status::Manifest {
             protocol: zakura_pir_client::status::PROTOCOL.into(),
-            network: mainnet_genesis(),
+            network: private_lookup_chain().1,
             salt: [1; 32],
             generation: 1,
             recovery_epoch: 0,
@@ -416,7 +405,7 @@ mod tests {
             accepted_anchor(&db, &manifest),
             Err(LookupError::Unavailable)
         ));
-        manifest.network = mainnet_genesis();
+        manifest.network = private_lookup_chain().1;
         manifest.anchor_hash[0] ^= 1;
         assert!(matches!(
             accepted_anchor(&db, &manifest),
@@ -438,13 +427,6 @@ mod tests {
         ] {
             assert_eq!(status_outcome::<()>(&Err(error)), None);
         }
-    }
-
-    #[test]
-    fn mainnet_identity_uses_protocol_byte_order() {
-        let mut display = mainnet_genesis();
-        display.reverse();
-        assert_eq!(hex::encode(display), MAINNET_GENESIS_DISPLAY);
     }
 
     #[test]

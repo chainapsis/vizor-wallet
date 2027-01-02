@@ -63,3 +63,41 @@ final postQuantumActiveProvider = Provider<bool>((ref) {
   );
   return ref.watch(postQuantumActiveAtHeightProvider)(tip);
 });
+
+/// The height at which NU9 activates: the upgrade after NU8 in Rust's consensus
+/// table. Null when none is scheduled. [postQuantumActiveProvider] is NU8's and
+/// says nothing about NU9.
+final nu9ScheduleProvider = Provider<int?>((ref) {
+  final nu8 = ref.watch(postQuantumScheduleProvider);
+  if (nu8 == null) return null;
+  final network = ref.watch(
+    rpcEndpointFailoverProvider.select((s) => s.current.networkName),
+  );
+  try {
+    return rust_wallet
+        .getNetworkUpgradeWindow(network: network, tipHeight: BigInt.from(nu8))
+        ?.nextActivationHeight
+        .toInt();
+  } catch (_) {
+    return null;
+  }
+});
+
+/// Whether the block after a given chain tip is under NU9's rules, as Rust
+/// decides for a new transaction.
+final nu9ActiveAfterTipProvider = Provider<bool Function(int)>((ref) {
+  final activation = ref.watch(nu9ScheduleProvider);
+  return (tip) => activation != null && tip + 1 >= activation;
+});
+
+/// [nu9ActiveAfterTipProvider] at the wallet's own chain tip.
+final nu9ActiveProvider = Provider<bool>((ref) {
+  if (ref.watch(nu9ScheduleProvider) == null) return false;
+  final tip = ref.watch(
+    syncProvider.select(
+      (s) =>
+          math.max(s.value?.chainTipHeight ?? 0, s.value?.scannedHeight ?? 0),
+    ),
+  );
+  return ref.watch(nu9ActiveAfterTipProvider)(tip);
+});

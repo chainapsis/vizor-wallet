@@ -72,6 +72,27 @@ void main() {
     return row;
   }
 
+  testWidgets('only confirmed hybrid payments get a tag next to Shielded', (
+    tester,
+  ) async {
+    for (final kind in ['sent', 'received']) {
+      for (final hybrid in [true, false, null]) {
+        final row = await mapRow(
+          tester,
+          _transaction(
+            txKind: kind,
+            displayPool: 'ironwood',
+            hybridEncryption: hybrid,
+            discoveredByPir: true,
+          ),
+        );
+        expect(row.subtitle, 'Shielded');
+        expect(row.hybridEncryption, hybrid == true);
+        expect(row.discoveredByPir, hybrid == true && kind == 'received');
+      }
+    }
+  });
+
   testWidgets(
     'estimates and long waits use an hourglass; fallback copy has no icon',
     (tester) async {
@@ -516,6 +537,12 @@ void main() {
       'Transparent → Post-quantum',
     ),
     (
+      'vault_deposit',
+      'sapling',
+      'Deposited to vault',
+      'Sapling → Post-quantum',
+    ),
+    (
       'vault_withdrawal',
       'ironwood',
       'Withdrawn from vault',
@@ -689,11 +716,12 @@ void main() {
     },
   );
 
-  for (final (source, subtitle) in [
-    ('orchard', 'Orchard → Ironwood'),
-    ('sapling', 'Sapling → Ironwood'),
+  for (final (source, title, subtitle) in [
+    ('orchard', 'Migrated to Ironwood', 'Orchard → Ironwood'),
+    ('sapling', 'Migrated to Ironwood', 'Sapling → Ironwood'),
+    ('old_keys', 'Migrated to new keys', 'Old keys → New keys'),
   ]) {
-    testWidgets('confirmed $source migration renders as an Ironwood row', (
+    testWidgets('a confirmed $source migration names where funds went', (
       tester,
     ) async {
       final row = await mapRow(
@@ -705,7 +733,7 @@ void main() {
         ),
       );
 
-      expect(row.title, 'Migrated to Ironwood');
+      expect(row.title, title);
       expect(row.subtitle, subtitle);
       expect(row.leadingIconName, AppIcons.migrationFast);
       expect(row.amountText, '120 ZEC');
@@ -1114,6 +1142,8 @@ void main() {
 }
 
 rust_sync.TransactionInfo _transaction({
+  bool? hybridEncryption,
+  bool? discoveredByPir,
   required String txKind,
   BigInt? minedHeight,
   bool expiredUnmined = false,
@@ -1129,6 +1159,8 @@ rust_sync.TransactionInfo _transaction({
   int accountBalanceDelta = 0,
 }) {
   return rust_sync.TransactionInfo(
+    hybridEncryption: hybridEncryption,
+    discoveredByPir: discoveredByPir,
     txidHex: 'ab12cd34',
     minedHeight: minedHeight ?? BigInt.from(2500000),
     expiredUnmined: expiredUnmined,

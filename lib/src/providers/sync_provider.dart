@@ -14,6 +14,7 @@ import '../core/config/bonsai_regtest.dart';
 import '../core/zcash/quantum_safe_tip_retry.dart';
 import 'quantum_safe_discovery_provider.dart';
 import 'post_quantum_activation_provider.dart';
+import '../features/migration/providers/note_recovery_provider.dart';
 import '../features/migration/services/ironwood_migration_background_credential_store.dart';
 import '../core/config/rpc_endpoint_config.dart';
 import '../core/layout/app_process_work_policy.dart';
@@ -336,6 +337,9 @@ class SyncState {
       checkingPayments && (!deferSwitchBalanceLabel || !isSyncedToTip);
 
   final BigInt saplingPendingBalance;
+
+  /// The part of the balance that a key switch moves, or null before NU9.
+  final rust_sync.OldKeysBalance? oldKeys;
   final BigInt orchardPendingBalance;
   final BigInt ironwoodPendingBalance;
 
@@ -672,6 +676,7 @@ class SyncState {
       transparentStop: balance?.transparentStop,
       transparentPrivate: balance?.transparentPrivate,
       saplingPendingBalance: balance?.saplingPending,
+      oldKeys: balance?.oldKeys,
       orchardPendingBalance: balance?.orchardPending,
       ironwoodPendingBalance: balance?.ironwoodPending,
       pendingSpendable: balance == null ? null : PendingSpendable.of(balance),
@@ -769,6 +774,7 @@ class SyncState {
     this.deferSwitchBalanceLabel = false,
     bool? transparentPrivate,
     BigInt? saplingPendingBalance,
+    this.oldKeys,
     BigInt? orchardPendingBalance,
     BigInt? ironwoodPendingBalance,
     PendingSpendable? pendingSpendable,
@@ -907,6 +913,7 @@ class SyncState {
     rust_sync.TransparentStopReason? transparentStop,
     bool? transparentPrivate,
     BigInt? saplingPendingBalance,
+    rust_sync.OldKeysBalance? oldKeys,
     BigInt? orchardPendingBalance,
     BigInt? ironwoodPendingBalance,
     PendingSpendable? pendingSpendable,
@@ -1024,6 +1031,7 @@ class SyncState {
               (homeRead == null || preservePaymentChecks)),
       saplingPendingBalance:
           saplingPendingBalance ?? this.saplingPendingBalance,
+      oldKeys: oldKeys ?? this.oldKeys,
       orchardPendingBalance:
           orchardPendingBalance ?? this.orchardPendingBalance,
       ironwoodPendingBalance:
@@ -2423,6 +2431,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   @override
   Future<SyncState> build() async {
     final bootstrap = ref.watch(appBootstrapProvider);
+    // Recovery replaces the provider scope after reading a valid preference.
+    // Until then do not install sync listeners, timers or background tasks.
+    if (!bootstrap.canStartDiscovery) return SyncState();
     // Publish whether the active account's transparent balance reads
     // privately, so Settings can offer to lower a durably private wallet
     // without depending on this notifier.
@@ -2443,6 +2454,32 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             },
           ),
     );
+    // Also cover an already synced wallet at launch or unlock, even if the
+    // next tip check finds no new blocks.
+    listenSelf((before, next) {
+      if (next.value?.isSyncedToTip == true &&
+          before?.value?.isSyncedToTip != true) {
+        scheduleMicrotask(() {
+          if (ref.mounted && state.value?.isSyncedToTip == true) {
+            _prepareNotes(completed: true);
+          }
+        });
+      }
+    });
+    // Which keys the account receives at follows what its old ones hold.
+    listenSelf((previous, next) {
+      final sync = next.value;
+      final before = previous?.value;
+      if (sync?.oldKeys == null ||
+          (sync!.accountUuid == before?.accountUuid &&
+              sync.oldKeys == before?.oldKeys)) {
+        return;
+      }
+      scheduleMicrotask(() {
+        if (!ref.mounted) return;
+        unawaited(ref.read(accountProvider.notifier).refreshActiveAddress());
+      });
+    });
     final shutdown = ref.read(appShutdownSignalProvider);
     shutdown.addListener(_stopForAppExit);
     ref.onDispose(() => shutdown.removeListener(_stopForAppExit));
@@ -2828,6 +2865,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// Quiesce scan/poll work without waiting on network I/O or cancelling durable
   /// sends. Generation changes also reject preflight completions already queued.
   void _stopForAppExit() {
+    unawaited(ref.read(noteRecoveryProvider.notifier).stop());
     ref.read(rpcEndpointFailoverProvider.notifier).cancelAutomaticSelection();
     _resumeTipCheckPending = false;
     _newBlockCheckPending = false;
@@ -2851,7 +2889,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// Fire-and-forget: sets up FRB stream and returns immediately.
   /// Stream events update state via _onSyncProgress. Completion handled by _onSyncDone.
   void startSync({int? latestTipHeight}) {
-    if (_isShuttingDown) return;
+    if (_isShuttingDown || !ref.read(appBootstrapProvider).canStartDiscovery) {
+      return;
+    }
     if (_privateStatusCoverageNeedsSettings()) {
       _stopPolling();
       log(
@@ -2992,6 +3032,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         transparentCheck: scopedPrev?.transparentCheck,
         swapCheck: scopedPrev?.swapCheck,
         saplingPendingBalance: scopedPrev?.saplingPendingBalance,
+        oldKeys: scopedPrev?.oldKeys,
         orchardPendingBalance: scopedPrev?.orchardPendingBalance,
         ironwoodPendingBalance: scopedPrev?.ironwoodPendingBalance,
         pendingSpendable: scopedPrev?.pendingSpendable,
@@ -3173,6 +3214,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
                 return;
               }
               log('Sync: stream ended');
+              ref.read(syncEndsProvider.notifier).ended();
               // `_syncSub` stays set until cleanup is done below, so a start
               // requested meanwhile is still queued behind this stream rather
               // than dropped as "already running".
@@ -3447,6 +3489,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         transparentCheck: scopedPrev?.transparentCheck,
         swapCheck: scopedPrev?.swapCheck,
         saplingPendingBalance: scopedPrev?.saplingPendingBalance,
+        oldKeys: scopedPrev?.oldKeys,
         orchardPendingBalance: scopedPrev?.orchardPendingBalance,
         ironwoodPendingBalance: scopedPrev?.ironwoodPendingBalance,
         pendingSpendable: scopedPrev?.pendingSpendable,
@@ -3623,6 +3666,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         transparentCheck: scopedPrev?.transparentCheck,
         swapCheck: scopedPrev?.swapCheck,
         saplingPendingBalance: scopedPrev?.saplingPendingBalance,
+        oldKeys: scopedPrev?.oldKeys,
         orchardPendingBalance: scopedPrev?.orchardPendingBalance,
         ironwoodPendingBalance: scopedPrev?.ironwoodPendingBalance,
         pendingSpendable: scopedPrev?.pendingSpendable,
@@ -3903,6 +3947,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     final pause = _walletMutationSyncPauseSnapshot();
 
     try {
+      await ref.read(noteRecoveryProvider.notifier).stop();
       await _stopSwapRecovery();
       if (pause.hadWorkToPause) {
         // The pause records whether to restart; a start queued behind the
@@ -4027,6 +4072,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     rust_sync.setSyncMode(mode: 0);
     rust_sync.cancelFullSync();
 
+    await ref.read(noteRecoveryProvider.notifier).stop();
     await _stopSwapRecovery();
     await cacheDrained;
     cacheStore.resume();
@@ -4072,6 +4118,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   }) async {
     _swapRecoveryTransitions++;
     try {
+      await ref.read(noteRecoveryProvider.notifier).stop();
       await _stopSwapRecovery();
       await _restartSyncWithTransport(
         updateTransport,
@@ -4168,6 +4215,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   void _handleAppResume() {
     if (_isShuttingDown) return;
     _isInForeground = true;
+    if (state.value?.isSyncedToTip == true) _prepareNotes(completed: true);
     ref.read(pendingActivityEvidenceProvider.notifier).setForeground(true);
     // A resume is public: the recovery restart schedule starts over. A swap
     // recovery round is owed, which the tip check below starts at the tip or
@@ -4199,6 +4247,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     ref.read(pendingActivityEvidenceProvider.notifier).setForeground(false);
     ++_foregroundEpoch;
     if (!canRunAppProcessWork(isInForeground: _isInForeground)) {
+      unawaited(ref.read(noteRecoveryProvider.notifier).stop());
       _cancelSwapRecoveryRound();
       ref.read(rpcEndpointFailoverProvider.notifier).cancelAutomaticSelection();
       _stopPolling();
@@ -4757,6 +4806,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     rust_sync.TransparentStopReason? transparentStop;
     bool? transparentPrivate;
     BigInt? saplingPending;
+    rust_sync.OldKeysBalance? oldKeys;
     BigInt? orchardPending;
     BigInt? ironwoodPending;
     PendingSpendable? pendingSpendable;
@@ -4836,6 +4886,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
           transparentStop = balance.transparentStop;
           transparentPrivate = balance.transparentPrivate;
           saplingPending = balance.saplingPending;
+          oldKeys = balance.oldKeys;
           orchardPending = balance.orchardPending;
           ironwoodPending = balance.ironwoodPending;
           pendingSpendable = PendingSpendable.of(balance);
@@ -5152,6 +5203,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         saplingPendingBalance: useFetchedBalance
             ? saplingPending
             : carriedPrev?.saplingPendingBalance,
+        oldKeys: useFetchedBalance ? oldKeys : carriedPrev?.oldKeys,
         orchardPendingBalance: useFetchedBalance
             ? orchardPending
             : carriedPrev?.orchardPendingBalance,
@@ -5242,6 +5294,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       ),
     );
 
+    if (!completed && !recovering && event.hasNewTx) {
+      _prepareNotes(completed: false, hasNewTx: true);
+    }
     if (completed && balanceReadIsCurrent && historyReadIsCurrent) {
       initialization.reportReads(
         accountUuid,
@@ -6351,6 +6406,25 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   @visibleForTesting
   Future<void> startInitialSyncForTesting() => _startInitialSync();
 
+  bool get canPrepareNotes =>
+      !_isShuttingDown &&
+      !_requiresUnlock &&
+      _walletMutationPauseCount == 0 &&
+      _swapRecoveryTransitions == 0 &&
+      canRunAppProcessWork(isInForeground: _isInForeground);
+
+  void _prepareNotes({required bool completed, bool hasNewTx = false}) {
+    if (canPrepareNotes &&
+        shouldPrepareNotes(
+          completed: completed,
+          startedFromCompletedSync:
+              state.value?.startedFromCompletedSync ?? false,
+          hasNewTx: hasNewTx,
+        )) {
+      ref.read(noteRecoveryProvider.notifier).afterScan();
+    }
+  }
+
   bool get _requiresUnlock {
     return ref.read(appSecurityProvider).requiresUnlock;
   }
@@ -6365,33 +6439,24 @@ final syncProvider = AsyncNotifierProvider<SyncNotifier, SyncState>(
 
 /// Counts finished swap recovery rounds, so state the wallet keeps, such as a
 /// saved history check, can be read again after each one.
-final swapRecoveryRoundsProvider = NotifierProvider<SwapRecoveryRounds, int>(
-  SwapRecoveryRounds.new,
+final swapRecoveryRoundsProvider = NotifierProvider<EndCounter, int>(
+  EndCounter.new,
 );
 
-/// See [swapRecoveryRoundsProvider].
-class SwapRecoveryRounds extends Notifier<int> {
+/// Counts how often something ended, so that what it changed is read again.
+class EndCounter extends Notifier<int> {
   @override
   int build() => 0;
 
-  /// Records that a round finished.
+  /// Records one more end.
   void ended() => state++;
 }
 
 /// Counts finished swap filter steps that weren't cancelled. Filters catching
 /// up can make a one-time payout address usable without a recovery round.
-final swapFilterStepsProvider = NotifierProvider<SwapFilterSteps, int>(
-  SwapFilterSteps.new,
+final swapFilterStepsProvider = NotifierProvider<EndCounter, int>(
+  EndCounter.new,
 );
-
-/// See [swapFilterStepsProvider].
-class SwapFilterSteps extends Notifier<int> {
-  @override
-  int build() => 0;
-
-  /// Records that a step finished.
-  void ended() => state++;
-}
 
 /// Whether the last automatic swap recovery round failed, such as when the
 /// receiver service can't be reached. The next round that succeeds clears it.
@@ -6449,6 +6514,10 @@ class SyncFollowupNotifier extends Notifier<int> {
 final syncFollowupProvider = NotifierProvider<SyncFollowupNotifier, int>(
   SyncFollowupNotifier.new,
 );
+
+/// Counts syncs that ended together with the checks that follow their
+/// completion event, such as the comparison of PQ payment discovery.
+final syncEndsProvider = NotifierProvider<EndCounter, int>(EndCounter.new);
 
 /// [SyncState.hasSettledSpendableBalance] for [accountUuid], from an unscoped
 /// state.

@@ -16,6 +16,7 @@ import 'activity_skeleton_row.dart';
 import '../transaction_completeness.dart';
 import 'private_check_notice.dart';
 import '../models/activity_row_data.dart';
+import 'hybrid_activity_tag.dart';
 import '../activity_scroll_anchor.dart';
 
 const _activityFeedActivationShortcuts = <ShortcutActivator, Intent>{
@@ -1272,6 +1273,8 @@ class _ActivityRowTitle extends StatelessWidget {
           if (kAppFormFactor == AppFormFactor.mobile)
             const SizedBox(height: _activityRowInnerLineGap),
           _ActivityRowSubtitle(
+            hybridEncryption: row.hybridEncryption,
+            discoveredByPir: row.discoveredByPir,
             text: row.subtitle!,
             maxLines: row.labelMaxLines,
             iconName: row.subtitleIconName,
@@ -1285,7 +1288,12 @@ class _ActivityRowTitle extends StatelessWidget {
 }
 
 class _ActivityRowSubtitle extends StatelessWidget {
+  final bool hybridEncryption;
+  final bool discoveredByPir;
+
   const _ActivityRowSubtitle({
+    required this.hybridEncryption,
+    required this.discoveredByPir,
     required this.text,
     required this.maxLines,
     this.iconName,
@@ -1335,6 +1343,14 @@ class _ActivityRowSubtitle extends StatelessWidget {
                     ),
           ),
         ),
+        if (hybridEncryption)
+          Flexible(
+            flex: 2,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: HybridActivityTag(discoveredByPir: discoveredByPir),
+            ),
+          ),
       ],
     );
   }

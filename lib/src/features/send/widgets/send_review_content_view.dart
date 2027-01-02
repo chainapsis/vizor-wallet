@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../core/widgets/hybrid_encryption_indicator.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/review_buttons_stack.dart';
@@ -24,12 +25,14 @@ class SendReviewContentView extends StatelessWidget {
     required this.amountText,
     required this.recipient,
     required this.feeText,
+    this.hybridEncryption = false,
     this.isShieldedRecipient = true,
     this.recipientAddressType,
     this.fiatText,
     this.fundingSource,
     this.memoText,
     this.memoExpanded = false,
+    this.movedText,
     this.signingTimeText,
     this.requestedAmountText,
     this.isPaymentRequest = false,
@@ -49,6 +52,8 @@ class SendReviewContentView extends StatelessWidget {
   final String amountText;
 
   final SendReviewRecipient recipient;
+
+  final bool hybridEncryption;
 
   /// Pool badge for raw-address recipients.
   final bool isShieldedRecipient;
@@ -70,6 +75,11 @@ class SendReviewContentView extends StatelessWidget {
 
   /// Whether the Message row shows the full memo (see [ReviewMemoRows]).
   final bool memoExpanded;
+
+  /// Formatted amount that the payment moves to the account's new keys, or null
+  /// when it moves none. It is the rest of the user's funds, so privacy mode
+  /// masks it.
+  final String? movedText;
 
   /// How long the hardware wallet takes to sign this Quantum-Safe payment, or
   /// null when no device signs it.
@@ -104,7 +114,26 @@ class SendReviewContentView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
+    final fee = ReviewListRow(
+      label: context.l10n.txFeeInfoTitle,
+      value: feeText,
+      trailingIconName: AppIcons.help,
+      trailingIconColor: context.colors.text.secondary,
+      trailingIconTooltip: context.l10n.txFeeHelpTooltip,
+      onPressed: onFeeHelp,
+    );
+    final moved = movedText == null
+        ? null
+        : ReviewListRow(
+            label: context.l10n.sendReviewMovedToNewKeys,
+            value: movedText!,
+          );
+    final signingTime = signingTimeText == null
+        ? null
+        : ReviewListRow(
+            label: context.l10n.sendReviewSigningTime,
+            value: signingTimeText!,
+          );
 
     return SendReviewContentColumn(
       title:
@@ -124,6 +153,8 @@ class SendReviewContentView extends StatelessWidget {
           recipientRow: recipientRow,
           onShowFullAddress: onShowFullAddress,
         ),
+        if (hybridEncryption)
+          HybridEncryptionIndicator.forRecipient(recipient.address),
         ReviewWrapCard(
           children: [
             if (fundingSource != null) ...[
@@ -141,21 +172,19 @@ class SendReviewContentView extends StatelessWidget {
               ),
               const ReviewWrapDivider(),
             ],
-            ReviewListRow(
-              label: context.l10n.txFeeInfoTitle,
-              value: feeText,
-              trailingIconName: AppIcons.help,
-              trailingIconColor: colors.text.secondary,
-              trailingIconTooltip: context.l10n.txFeeHelpTooltip,
-              onPressed: onFeeHelp,
-            ),
-            if (signingTimeText != null) ...[
-              const ReviewWrapDivider(),
-              ReviewListRow(
-                label: context.l10n.sendReviewSigningTime,
-                value: signingTimeText!,
+            if (moved == null) ...[
+              fee,
+              if (signingTime != null) ...[
+                const ReviewWrapDivider(),
+                signingTime,
+              ],
+            ] else
+              // Close together, so that the smallest window still shows both
+              // buttons below the card.
+              Column(
+                spacing: signingTime == null ? AppSpacing.sm : AppSpacing.xxs,
+                children: [fee, moved, ?signingTime],
               ),
-            ],
           ],
         ),
         ReviewButtonsStack(

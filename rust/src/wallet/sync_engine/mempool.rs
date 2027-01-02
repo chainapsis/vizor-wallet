@@ -1122,12 +1122,16 @@ fn trial_decrypt_account_uuids(
     let ufvks = db
         .get_unified_full_viewing_keys()
         .map_err(|e| format!("get UFVKs: {e}"))?;
-    let decrypted = zcash_client_backend::decrypt_transaction(
+    let switched = db
+        .get_switched_ironwood_keys()
+        .map_err(|e| format!("get switched keys: {e}"))?;
+    let decrypted = zcash_client_backend::decrypt_transaction_with_switched_keys(
         &network,
         None,
         Some(chain_tip_height),
         tx,
         &ufvks,
+        &switched,
     );
 
     let mut accounts = BTreeSet::new();
@@ -1938,6 +1942,7 @@ mod tests {
             None,
             Some(bundle),
         )
+        .unwrap()
         .freeze()
         .unwrap();
         let mut data = Vec::new();

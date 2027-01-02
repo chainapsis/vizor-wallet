@@ -10,10 +10,13 @@ import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_transaction_progress_screen.dart';
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
+import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_screen.dart'
     show MobileSaplingParamsSheet;
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart'
+    show ApiKeystoneSigningTime;
 import 'package:zcash_wallet/src/rust/api/vault_send.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
@@ -106,6 +109,80 @@ void main() {
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     expect(harness.location, '/home');
+  });
+
+  testWidgets('names the post-quantum vault from NU9 on', (tester) async {
+    harness
+      ..nu9 = true
+      ..outcomes = [PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded)];
+    await pump(tester, location: _crossing.introRoute);
+    expect(find.text('Post-quantum vault'), findsOneWidget);
+    expect(find.textContaining('visible to anyone'), findsOneWidget);
+    expect(find.textContaining('Private queries'), findsOneWidget);
+    expect(find.textContaining('Ironwood'), findsNothing);
+
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('3.00 ZEC is on its way to your post-quantum vault.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('moves one group of old notes and leaves the rest', (
+    tester,
+  ) async {
+    const keys = PoolCrossing.ironwoodToNewKeys;
+    rust.harness = harness = PoolMigrationHarness(
+      crossing: keys,
+      intro: const MobilePoolMigrationIntroScreen(crossing: keys),
+      review: (broadcast) =>
+          MobilePoolMigrationReviewScreen(crossing: keys, broadcast: broadcast),
+    );
+    final all = poolMigrationTestPlan([200004000, 50004000]).batches;
+    harness
+      ..plan = PoolMigrationPlan.nextKeySwitch(
+        crossing: keys,
+        accountUuid: 'account',
+        all: all,
+        done: 1,
+        confirming: false,
+      )
+      ..outcomes = [PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded)];
+    await pump(tester);
+    await tester.tap(find.text('Ironwood: 1 of 3 upgraded'));
+    await tester.pumpAndSettle();
+    expect(find.text('Upgrade 2 of 3 moves 2.00004 ZEC now.'), findsOneWidget);
+    expect(find.textContaining('Your 2.50008 ZEC in Ironwood'), findsOneWidget);
+
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('2.00 ZEC'), findsOneWidget);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(harness.proposed, [all.first]);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(harness.location, '/home');
+  });
+
+  testWidgets('returns to the payment that waited for the move', (
+    tester,
+  ) async {
+    harness.outcomes = [
+      PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+    ];
+    await pump(tester);
+    await harness.openFromPayment(tester);
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('payment'), findsOneWidget);
   });
 
   testWidgets('Back steps through the pages', (tester) async {
@@ -292,6 +369,21 @@ void main() {
     expect(find.text('Migration submitted'), findsOneWidget);
   });
 
+  testWidgets('says how long a Keystone takes over all of it', (tester) async {
+    const time = ApiKeystoneSigningTime(
+      coins: 0,
+      signSeconds: 150,
+      scanSeconds: 60,
+    );
+    harness
+      ..signer = HardwareSignerKind.keystone
+      ..plan = poolMigrationTestPlan([300004000, 200004000], signingTime: time);
+    await pump(tester, location: _crossing.reviewRoute);
+    await tester.pumpAndSettle();
+    expect(find.text('Signing time'), findsOneWidget);
+    expect(find.text('About 7 min'), findsOneWidget);
+  });
+
   testWidgets('grows with large text instead of clipping', (tester) async {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -302,6 +394,48 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: route);
     }
+  });
+
+  testWidgets('a Keystone signs a key switch', (tester) async {
+    const keys = PoolCrossing.ironwoodToNewKeys;
+    rust.harness = harness = PoolMigrationHarness(
+      crossing: keys,
+      intro: const SizedBox(),
+      review: (broadcast) =>
+          MobilePoolMigrationReviewScreen(crossing: keys, broadcast: broadcast),
+    );
+    final signed = KeystoneBroadcastArgs(
+      reviewArgs: SendReviewArgs(
+        proposalId: BigInt.one,
+        sendFlowId: 'flow',
+        proposalAccountUuid: 'account',
+        address: '',
+        addressType: 'unified',
+        amountZatoshi: BigInt.one,
+        feeZatoshi: BigInt.one,
+        needsSaplingParams: false,
+      ),
+      quantumSafe: true,
+      pcztWithProofs: const [],
+      pcztWithSignatures: const [],
+    );
+    harness
+      ..signer = HardwareSignerKind.keystone
+      ..signatures = [null, signed]
+      ..outcomes = [PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded)];
+    await pump(tester, location: keys.reviewRoute);
+
+    // Cancelled on the first page.
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(harness.discarded, [BigInt.one]);
+    expect(harness.payloads, isEmpty);
+    expect(tester.widget<AppButton>(confirm).onPressed, isNotNull);
+
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(harness.payloads, [signed]);
+    expect(find.textContaining('to your new keys'), findsOneWidget);
   });
 
   group('a move out of Orchard', () {

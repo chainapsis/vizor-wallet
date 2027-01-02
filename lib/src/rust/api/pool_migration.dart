@@ -5,20 +5,65 @@
 
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'sync.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
+int noteRecoveryGeneration() =>
+    RustLib.instance.api.crateApiPoolMigrationNoteRecoveryGeneration();
+
+void cancelNoteRecovery() =>
+    RustLib.instance.api.crateApiPoolMigrationCancelNoteRecovery();
+
+/// Stream compact block counts. Keep long downloads off the bridge's worker pool.
+Stream<int> prepareNoteRecovery({
+  required String dbPath,
+  required String network,
+  required String lightwalletdUrl,
+  required String crossing,
+  required int generation,
+}) => RustLib.instance.api.crateApiPoolMigrationPrepareNoteRecovery(
+  dbPath: dbPath,
+  network: network,
+  lightwalletdUrl: lightwalletdUrl,
+  crossing: crossing,
+  generation: generation,
+);
+
+/// Ask for permission to use public recovery only if this spend cannot use PIR.
+Future<void> setIronwoodRecoveryPrompt({
+  required BigInt proposalId,
+  required String sendFlowId,
+  required FutureOr<bool> Function() confirmPublic,
+}) => RustLib.instance.api.crateApiPoolMigrationSetIronwoodRecoveryPrompt(
+  proposalId: proposalId,
+  sendFlowId: sendFlowId,
+  confirmPublic: confirmPublic,
+);
 
 /// The transactions that move the account's spendable balance now, in the
 /// order they are sent. Empty when nothing it holds in the source pool can be
 /// moved now: also while a scheduled run holds the pool, and on a hardware
 /// account whose device cannot sign the spend. `crossing` is
-/// "orchard_to_ironwood" or "sapling_to_ironwood".
+/// "orchard_to_ironwood", "sapling_to_ironwood", "orchard_to_new_keys" or
+/// "ironwood_to_new_keys". The last two are key switches.
 Future<List<PoolMigrationBatch>> getPoolMigrationPlan({
   required String dbPath,
   required String network,
   required String accountUuid,
   required String crossing,
 }) => RustLib.instance.api.crateApiPoolMigrationGetPoolMigrationPlan(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  crossing: crossing,
+);
+
+/// The progress with `crossing`, which must be a key switch.
+Future<KeySwitchProgress> getKeySwitchProgress({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required String crossing,
+}) => RustLib.instance.api.crateApiPoolMigrationGetKeySwitchProgress(
   dbPath: dbPath,
   network: network,
   accountUuid: accountUuid,
@@ -46,6 +91,28 @@ Future<PoolMigrationBatchProposal> proposePoolMigrationBatch({
   approvedFeeZatoshi: approvedFeeZatoshi,
 );
 
+/// How far an account is with moving a pool's funds to its new keys.
+class KeySwitchProgress {
+  /// Transactions that did so and are mined, payments among them.
+  final int mined;
+
+  /// Whether a key switch of either pool can still be mined.
+  final bool confirming;
+
+  const KeySwitchProgress({required this.mined, required this.confirming});
+
+  @override
+  int get hashCode => mined.hashCode ^ confirming.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is KeySwitchProgress &&
+          runtimeType == other.runtimeType &&
+          mined == other.mined &&
+          confirming == other.confirming;
+}
+
 /// One transaction of a move. The account receives `input_zatoshi` less
 /// `fee_zatoshi`.
 class PoolMigrationBatch {
@@ -53,15 +120,32 @@ class PoolMigrationBatch {
   final BigInt feeZatoshi;
   final int noteCount;
 
+  /// The amount that anyone can read off the blockchain, or zero.
+  final BigInt publicZatoshi;
+
+  /// Only Orchard spends and post-NU9 Sapling withdrawals require these paths.
+  final bool needsNoteRecovery;
+
+  /// How long a Keystone account takes to approve it, or `None` if no Keystone can.
+  final ApiKeystoneSigningTime? keystoneSigningTime;
+
   const PoolMigrationBatch({
     required this.inputZatoshi,
     required this.feeZatoshi,
     required this.noteCount,
+    required this.publicZatoshi,
+    required this.needsNoteRecovery,
+    this.keystoneSigningTime,
   });
 
   @override
   int get hashCode =>
-      inputZatoshi.hashCode ^ feeZatoshi.hashCode ^ noteCount.hashCode;
+      inputZatoshi.hashCode ^
+      feeZatoshi.hashCode ^
+      noteCount.hashCode ^
+      publicZatoshi.hashCode ^
+      needsNoteRecovery.hashCode ^
+      keystoneSigningTime.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -70,7 +154,10 @@ class PoolMigrationBatch {
           runtimeType == other.runtimeType &&
           inputZatoshi == other.inputZatoshi &&
           feeZatoshi == other.feeZatoshi &&
-          noteCount == other.noteCount;
+          noteCount == other.noteCount &&
+          publicZatoshi == other.publicZatoshi &&
+          needsNoteRecovery == other.needsNoteRecovery &&
+          keystoneSigningTime == other.keystoneSigningTime;
 }
 
 class PoolMigrationBatchProposal {

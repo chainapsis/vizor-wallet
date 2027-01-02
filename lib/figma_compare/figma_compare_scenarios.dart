@@ -17,6 +17,7 @@ import 'desktop_backup_capture.dart';
 import 'desktop_onboarding_selection_capture.dart';
 import 'mobile_welcome_capture.dart';
 import 'mobile_swap_address_capture.dart';
+import 'pq_discovery_capture.dart';
 import 'scaled_mobile_rows_capture.dart';
 import '../src/features/payment_links/widgets/payment_link_gift_card.dart';
 import 'ledger_pairing_capture.dart';
@@ -422,6 +423,19 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     description: 'Desktop settings language entry and interactive picker',
     builder: buildSettingsMainUseCase,
     allowPointer: true,
+  ),
+  FigmaCompareScenario(
+    id: 'desktop-pq-discovery',
+    description: 'Desktop PQ payment discovery dialog',
+    builder: buildDesktopPqDiscoveryCapture,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-pq-discovery',
+    description: 'Mobile PQ payment discovery sheet',
+    builder: buildMobilePqDiscoveryCapture,
+    desktop: false,
+    mobile: true,
+    outsideScaffold: true,
   ),
   FigmaCompareScenario(
     id: 'mobile-language-welcome',
@@ -4746,6 +4760,86 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     id: 'pool-migration-failed',
     description: 'Migration that could not be made',
     builder: buildPoolMigrationFailedUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'sapling-vault-intro',
+    description: 'Move out of Sapling after NU9: introduction',
+    builder: buildSaplingVaultIntroUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'sapling-vault-sent',
+    description: 'Move out of Sapling after NU9: sent',
+    builder: buildSaplingVaultSentUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-home',
+    description: 'Home with Ironwood funds at old keys, after NU9',
+    builder: buildKeySwitchHomeUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-home-progress',
+    description: 'Home after one of several key switches',
+    builder: buildKeySwitchHomeProgressUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-home-confirming',
+    description: 'Home until the last key switch is mined',
+    builder: buildKeySwitchHomeConfirmingUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-home-orchard',
+    description: 'Home with Orchard and Ironwood funds at old keys, after NU9',
+    builder: buildOrchardKeySwitchHomeUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-intro',
+    description: 'Why funds move to new keys, and what moves',
+    builder: buildKeySwitchIntroUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-intro-many',
+    description: 'The first of several key switches',
+    builder: buildKeySwitchIntroManyUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-intro-orchard',
+    description: 'Why funds leave Orchard after NU9',
+    builder: buildOrchardKeySwitchIntroUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-review',
+    description: 'Key switch that makes no amount public',
+    builder: buildKeySwitchReviewUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-review-orchard',
+    description: 'Key switch that makes the amount from Orchard public',
+    builder: buildOrchardKeySwitchReviewUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-review-keystone',
+    description: 'Key switch on a Keystone, with its signing time',
+    builder: buildKeystoneKeySwitchReviewUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'key-switch-sent',
+    description: 'Key switch submitted; desktop returns Home instead',
+    builder: buildKeySwitchSentUseCase,
+    desktop: false,
     mobile: true,
   ),
   FigmaCompareScenario(

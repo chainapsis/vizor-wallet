@@ -33,6 +33,7 @@ class MemoryStorage implements PaymentLinkRecoveryStorage {
 class Backend implements GiftCardTrackingBackend {
   final events = <String>[];
   final ids = <String>{};
+  final withoutNewKeys = <String>{};
   Completer<void>? scan;
   bool used = false;
   GiftCardUsageReason? reason;
@@ -61,6 +62,9 @@ class Backend implements GiftCardTrackingBackend {
 
   @override
   Future<List<String>> accounts(String network) async => ids.toList();
+  @override
+  Future<bool> lacksNewKeys(String network, String accountUuid) async =>
+      withoutNewKeys.remove(accountUuid);
   @override
   Future<void> sync(String network) async {
     events.add('sync');
@@ -377,6 +381,14 @@ void main() {
       expect(backend.events, ['sync']);
     },
   );
+  test('a card that an older version follows gets its new keys', () async {
+    await seed(store);
+    await service.refresh();
+    backend.events.clear();
+    backend.withoutNewKeys.addAll(backend.ids);
+    await service.refresh(force: true);
+    expect(backend.events, ['register', 'sync']);
+  });
   test(
     'registration failure preserves the card and allows later cards to sync',
     () async {

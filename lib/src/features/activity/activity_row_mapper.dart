@@ -109,9 +109,11 @@ ActivityRowData buildTransactionActivityRow({
       : vault != null
       ? vault.direction(l10n)
       : isMigration
-      ? transaction.migrationSourcePool == 'sapling'
-            ? 'Sapling → Ironwood' // l10n-ignore: product names only
-            : 'Orchard → Ironwood' // l10n-ignore: product names only
+      ? switch (transaction.migrationSourcePool) {
+          'sapling' => 'Sapling → Ironwood', // l10n-ignore: product names only
+          'old_keys' => '${l10n.keySwitchOldKeys} → ${l10n.keySwitchNewKeys}',
+          _ => 'Orchard → Ironwood', // l10n-ignore: product names only
+        }
       : isNetChange
       ? null
       : isInbound || isSent
@@ -129,6 +131,12 @@ ActivityRowData buildTransactionActivityRow({
       isPending &&
       (isInbound || isSent || isMigration || isShielded || vault != null);
 
+  final showHybrid =
+      transaction.hybridEncryption == true &&
+      isPayment &&
+      giftCardKind == null &&
+      !replacesPool &&
+      !isNetChange;
   return ActivityRowData(
     stableId: giftCardStableId ?? activityStableTransactionId(transaction),
     title: giftCardKind != null
@@ -148,7 +156,7 @@ ActivityRowData buildTransactionActivityRow({
         : isInFlight
         ? _pendingTxTitle(
             isMigration
-                ? l10n.activityTitleMigratingVerb
+                ? migrationText(l10n, transaction).pending
                 : isSent
                 ? l10n.activityTitleSendingVerb
                 : isShielded
@@ -157,6 +165,8 @@ ActivityRowData buildTransactionActivityRow({
           )
         : isNetChange
         ? l10n.activityReceiptNetChange
+        : isMigration
+        ? migrationText(l10n, transaction).done
         : _txTitle(l10n, kind),
     leadingIconName: giftCardKind != null && !isInFlight
         ? AppIcons.giftCard
@@ -165,6 +175,9 @@ ActivityRowData buildTransactionActivityRow({
     leadingIconColor: colors.icon.regular,
     labelMaxLines: vault == null ? 1 : 2,
     subtitle: subtitle,
+    hybridEncryption: showHybrid,
+    discoveredByPir:
+        showHybrid && isInbound && transaction.discoveredByPir == true,
     subtitleIconName: replacesPool
         ? (pendingEta != null ? AppIcons.time : null)
         : isNetChange || vault != null
@@ -348,13 +361,27 @@ String transactionActivityPool(rust_sync.TransactionInfo transaction) {
   return normalizeActivityPool(pool);
 }
 
-/// The balance a migration moved funds out of, on its receipt.
-String migrationSourceBalance(
+/// Where a migration moved funds from and to, and its title while it is
+/// pending, without the ellipsis, and once it is done.
+({String from, String to, String pending, String done}) migrationText(
   AppLocalizations l10n,
   rust_sync.TransactionInfo? transaction,
-) => transaction?.migrationSourcePool == 'sapling'
-    ? l10n.activityBalanceSapling
-    : l10n.activityBalanceOrchard;
+) => switch (transaction?.migrationSourcePool) {
+  'old_keys' => (
+    from: l10n.keySwitchOldKeys,
+    to: l10n.keySwitchNewKeys,
+    pending: l10n.keySwitchPending,
+    done: l10n.keySwitchDone,
+  ),
+  final source => (
+    from: source == 'sapling'
+        ? l10n.activityBalanceSapling
+        : l10n.activityBalanceOrchard,
+    to: l10n.activityBalanceIronwood,
+    pending: l10n.activityTitleMigratingVerb,
+    done: l10n.activityTitleMigrated,
+  ),
+};
 
 String normalizeActivityPool(String pool) =>
     pool == 'ironwood' ? 'shielded' : pool;
@@ -428,7 +455,6 @@ String _txTitle(AppLocalizations l10n, String kind) {
     'received' => l10n.commonReceived,
     'sent' => l10n.activityTitleSent,
     'shielded' => l10n.activityTitleShielded,
-    'migration' => l10n.activityTitleMigrated,
     _ => l10n.activityTitleTransaction,
   };
 }

@@ -123,6 +123,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FutureOr<bool> Function()
+  dco_decode_DartFn_Inputs__Output_bool_AnyhowException(dynamic raw);
+
+  @protected
   FutureOr<Uint8List> Function(LedgerApduCommand)
   dco_decode_DartFn_Inputs_ledger_apdu_command_Output_list_prim_u_8_strict_AnyhowException(
     dynamic raw,
@@ -198,6 +202,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_StreamSink_ledger_signing_event_Sse(dynamic raw);
 
   @protected
+  RustStreamSink<int> dco_decode_StreamSink_u_32_Sse(dynamic raw);
+
+  @protected
   String dco_decode_String(dynamic raw);
 
   @protected
@@ -268,6 +275,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiMempoolTxEvent dco_decode_api_mempool_tx_event(dynamic raw);
 
   @protected
+  ApiPaymentKeySwitch dco_decode_api_payment_key_switch(dynamic raw);
+
+  @protected
   ApiPendingShareRound dco_decode_api_pending_share_round(dynamic raw);
 
   @protected
@@ -287,6 +297,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiPirSnapshotResolution dco_decode_api_pir_snapshot_resolution(dynamic raw);
+
+  @protected
+  ApiPqDiscoveryMode dco_decode_api_pq_discovery_mode(dynamic raw);
+
+  @protected
+  ApiPqDiscoveryStatus dco_decode_api_pq_discovery_status(dynamic raw);
 
   @protected
   ApiProposalIdRange dco_decode_api_proposal_id_range(dynamic raw);
@@ -402,6 +418,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ApiPaymentKeySwitch dco_decode_box_autoadd_api_payment_key_switch(
+    dynamic raw,
+  );
+
+  @protected
   ApiRoundDrivePolicy dco_decode_box_autoadd_api_round_drive_policy(
     dynamic raw,
   );
@@ -504,6 +525,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Nu9PreparationQuote dco_decode_box_autoadd_nu_9_preparation_quote(
     dynamic raw,
   );
+
+  @protected
+  OldKeysBalance dco_decode_box_autoadd_old_keys_balance(dynamic raw);
 
   @protected
   OrchardMigrationPrivatePlan
@@ -744,6 +768,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 dco_decode_isize(dynamic raw);
+
+  @protected
+  KeySwitchProgress dco_decode_key_switch_progress(dynamic raw);
 
   @protected
   KeystoneAccountInfo dco_decode_keystone_account_info(dynamic raw);
@@ -1209,6 +1236,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Nu9PreparationQuote dco_decode_nu_9_preparation_quote(dynamic raw);
 
   @protected
+  OldKeysBalance dco_decode_old_keys_balance(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -1221,6 +1251,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiKeystoneSigningTime? dco_decode_opt_box_autoadd_api_keystone_signing_time(
+    dynamic raw,
+  );
+
+  @protected
+  ApiPaymentKeySwitch? dco_decode_opt_box_autoadd_api_payment_key_switch(
     dynamic raw,
   );
 
@@ -1319,6 +1354,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Nu9PreparationQuote? dco_decode_opt_box_autoadd_nu_9_preparation_quote(
     dynamic raw,
   );
+
+  @protected
+  OldKeysBalance? dco_decode_opt_box_autoadd_old_keys_balance(dynamic raw);
 
   @protected
   OrchardMigrationPrivatePlan?
@@ -1969,6 +2007,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   sse_decode_StreamSink_ledger_signing_event_Sse(SseDeserializer deserializer);
 
   @protected
+  RustStreamSink<int> sse_decode_StreamSink_u_32_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
@@ -2065,6 +2108,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ApiPaymentKeySwitch sse_decode_api_payment_key_switch(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ApiPendingShareRound sse_decode_api_pending_share_round(
     SseDeserializer deserializer,
   );
@@ -2090,6 +2138,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiPirSnapshotResolution sse_decode_api_pir_snapshot_resolution(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ApiPqDiscoveryMode sse_decode_api_pq_discovery_mode(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ApiPqDiscoveryStatus sse_decode_api_pq_discovery_status(
     SseDeserializer deserializer,
   );
 
@@ -2249,6 +2307,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ApiPaymentKeySwitch sse_decode_box_autoadd_api_payment_key_switch(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ApiRoundDrivePolicy sse_decode_box_autoadd_api_round_drive_policy(
     SseDeserializer deserializer,
   );
@@ -2373,6 +2436,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Nu9PreparationQuote sse_decode_box_autoadd_nu_9_preparation_quote(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OldKeysBalance sse_decode_box_autoadd_old_keys_balance(
     SseDeserializer deserializer,
   );
 
@@ -2685,6 +2753,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 sse_decode_isize(SseDeserializer deserializer);
+
+  @protected
+  KeySwitchProgress sse_decode_key_switch_progress(
+    SseDeserializer deserializer,
+  );
 
   @protected
   KeystoneAccountInfo sse_decode_keystone_account_info(
@@ -3282,6 +3355,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  OldKeysBalance sse_decode_old_keys_balance(SseDeserializer deserializer);
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
@@ -3298,6 +3374,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiKeystoneSigningTime? sse_decode_opt_box_autoadd_api_keystone_signing_time(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ApiPaymentKeySwitch? sse_decode_opt_box_autoadd_api_payment_key_switch(
     SseDeserializer deserializer,
   );
 
@@ -3414,6 +3495,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Nu9PreparationQuote? sse_decode_opt_box_autoadd_nu_9_preparation_quote(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OldKeysBalance? sse_decode_opt_box_autoadd_old_keys_balance(
     SseDeserializer deserializer,
   );
 
@@ -4157,6 +4243,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_DartFn_Inputs__Output_bool_AnyhowException(
+    FutureOr<bool> Function() self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void
   sse_encode_DartFn_Inputs_ledger_apdu_command_Output_list_prim_u_8_strict_AnyhowException(
     FutureOr<Uint8List> Function(LedgerApduCommand) self,
@@ -4252,6 +4344,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_StreamSink_ledger_signing_event_Sse(
     RustStreamSink<LedgerSigningEvent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_u_32_Sse(
+    RustStreamSink<int> self,
     SseSerializer serializer,
   );
 
@@ -4376,6 +4474,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_api_payment_key_switch(
+    ApiPaymentKeySwitch self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_api_pending_share_round(
     ApiPendingShareRound self,
     SseSerializer serializer,
@@ -4408,6 +4512,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_api_pir_snapshot_resolution(
     ApiPirSnapshotResolution self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_api_pq_discovery_mode(
+    ApiPqDiscoveryMode self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_api_pq_discovery_status(
+    ApiPqDiscoveryStatus self,
     SseSerializer serializer,
   );
 
@@ -4604,6 +4720,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_api_payment_key_switch(
+    ApiPaymentKeySwitch self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_api_round_drive_policy(
     ApiRoundDrivePolicy self,
     SseSerializer serializer,
@@ -4747,6 +4869,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_nu_9_preparation_quote(
     Nu9PreparationQuote self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_old_keys_balance(
+    OldKeysBalance self,
     SseSerializer serializer,
   );
 
@@ -5124,6 +5252,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_isize(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_key_switch_progress(
+    KeySwitchProgress self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_keystone_account_info(
@@ -5864,6 +5998,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_old_keys_balance(
+    OldKeysBalance self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
@@ -5881,6 +6021,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_api_keystone_signing_time(
     ApiKeystoneSigningTime? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_api_payment_key_switch(
+    ApiPaymentKeySwitch? self,
     SseSerializer serializer,
   );
 
@@ -6010,6 +6156,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_nu_9_preparation_quote(
     Nu9PreparationQuote? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_old_keys_balance(
+    OldKeysBalance? self,
     SseSerializer serializer,
   );
 

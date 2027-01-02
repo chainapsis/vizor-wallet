@@ -83,7 +83,7 @@ class RustSwapMaxAmountEstimator implements SwapMaxAmountEstimator {
                   }
                   return true;
                 } catch (e) {
-                  if (isSwapMaxProbeInsufficientFundsError(e)) return false;
+                  if (isSwapMaxProbeTooLargeError(e)) return false;
                   rethrow;
                 }
               },
@@ -115,9 +115,12 @@ Future<BigInt> findMaxZecAmountByFeeProbe({
   return low;
 }
 
+/// Whether [error] means that a smaller amount could be sent. Over a transaction
+/// limit that is so unless combining notes would help, which the user is told.
 @visibleForTesting
-bool isSwapMaxProbeInsufficientFundsError(Object error) {
-  if (parseTxLimitExceededError(error) != null) return false;
+bool isSwapMaxProbeTooLargeError(Object error) {
+  final txLimit = parseTxLimitExceededError(error);
+  if (txLimit != null) return !txLimit.consolidatable;
   final msg = error.toString().toLowerCase();
   return msg.contains('insufficient balance') ||
       msg.contains('insufficient funds');

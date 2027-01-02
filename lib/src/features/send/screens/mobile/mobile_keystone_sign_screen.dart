@@ -251,12 +251,19 @@ class _MobileKeystoneSignScreenState
       throw const MobileKeystonePcztSigningAborted();
     }
     if (!widget.args.usesTexFlow && ref.read(bonsaiHardwareEnabledProvider)) {
-      final request = await rust_sync.bonsaiKeystoneSignRequest(
-        dbPath: dbPath,
-        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-        proposalId: widget.args.proposalId,
-        sendFlowId: widget.args.sendFlowId,
-      );
+      final Uint8List? request;
+      try {
+        request = await prepareKeystoneSignRequest(
+          ref,
+          proposalId: widget.args.proposalId,
+          sendFlowId: widget.args.sendFlowId,
+          accountUuid: widget.args.proposalAccountUuid,
+          dbPath: dbPath,
+          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+        );
+      } on PublicRecoveryCancelled {
+        throw const MobileKeystonePcztSigningAborted();
+      }
       if (!mounted || _cancelRequested || _proposalOwnershipTransferred) {
         throw const MobileKeystonePcztSigningAborted();
       }
@@ -355,9 +362,21 @@ class _MobileKeystoneSignScreenState
   Future<Uint8List> _decodeKeystoneResponse(List<int> cbor) async {
     final batchRequest = _batchRequests?[_rounds.index];
     if (batchRequest == null) {
-      return Uint8List.fromList(
+      final reply = Uint8List.fromList(
         await rust_keystone.decodePcztFromCbor(cbor: cbor),
       );
+      if (_rounds.quantumSafe) {
+        try {
+          await rust_sync.bonsaiKeystoneCheckReply(
+            proposalId: widget.args.proposalId,
+            sendFlowId: widget.args.sendFlowId,
+            reply: reply,
+          );
+        } catch (error) {
+          throw KeystoneReplyMismatch(error);
+        }
+      }
+      return reply;
     }
     final signatureBlobs = await batchRequest.decodeResponse(cbor);
     if (signatureBlobs.length != 1) {

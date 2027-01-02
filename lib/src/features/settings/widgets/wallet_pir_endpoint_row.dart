@@ -29,10 +29,15 @@ class WalletPirEndpointRow extends ConsumerWidget {
     final l = context.l10n;
     final async = ref.watch(walletPirServerProvider);
     final state = async.value;
+    final customOnly = ref.watch(walletPirCustomOnlyProvider);
     final summary = state == null
         ? (async.hasError ? l.settingsPirSettingsReadFailed : l.commonChecking)
+        : customOnly
+        ? (state.customServer == null
+              ? l.settingsPirChooseServer
+              : l.settingsPirCustomServer)
         : state.source == null
-        ? l.settingsPirUnavailable
+        ? state.activeBaseUrl ?? l.settingsPirUnavailable
         : state.automatic
         ? l.endpointAutomatic
         : state.customServer != null
@@ -53,10 +58,16 @@ class WalletPirEndpointRow extends ConsumerWidget {
         fontWeight: mobile ? FontWeight.w400 : FontWeight.w500,
       ),
     );
-    return SettingsSubOption(
-      indent: 20 + gap,
-      lineX: mobile ? 10 : AppSpacing.xxs + 10,
-      rowCenter: height / 2,
+    // On Testnet there is no Private queries toggle to nest this row under.
+    Widget option({required Widget child}) => customOnly
+        ? child
+        : SettingsSubOption(
+            indent: 20 + gap,
+            lineX: mobile ? 10 : AppSpacing.xxs + 10,
+            rowCenter: height / 2,
+            child: child,
+          );
+    return option(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

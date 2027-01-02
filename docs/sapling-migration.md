@@ -6,7 +6,7 @@ for January 12, 2027. The date and the block height are not settled. Funds still
 in the pool then cannot be spent until the network opens a way out again.
 
 Vizor therefore keeps Sapling funds apart from the rest of the wallet and helps
-the user move them to Ironwood.
+the user move them to Ironwood, or from NU9 on to the post-quantum vault.
 
 ## The rules
 
@@ -92,6 +92,63 @@ In the activity list, each transaction is one row with the kind `migration` and
 the source pool `sapling`. This also works for a move made in another wallet,
 because the wallet database is asked whether the transaction spent Sapling
 notes.
+
+## After NU9
+
+From NU9 on, Sapling funds leave with another kind of transaction, a
+withdrawal. Its proof shows that the notes come from the wallet's seed, which a
+quantum computer cannot forge. The banner and the steps stay the same. What
+differs:
+
+- It can only pay a transparent address, so it pays the account's own
+  Quantum-Safe address, and the move ends in the post-quantum vault. Few wallets
+  still hold Sapling funds, so Vizor offers no second step to Ironwood.
+- Moved funds can go on to another vault, a transparent address or the account's
+  own shielded balance. See
+  [Shielding coins after NU9](#shielding-coins-after-nu9).
+- The introduction and the sent page name the vault instead of Ironwood
+  (`PoolCrossing.endsInVault`). The introduction also says that the vault is
+  public and that funds can move on to the shielded balance.
+- Vault funds are not found while Private queries is on, so moved funds only
+  show once it is off. The introduction says so.
+- The activity list shows it as a vault deposit from Sapling, with the source
+  pool `sapling`.
+- It takes one or two notes and costs 0.00056 ZEC. The two oldest go first, or
+  the two largest if the oldest two don't cover the fee. Ten notes take five
+  transactions.
+- It needs no Sapling parameters, so nothing is downloaded.
+- It is built on the wallet's newest block, and the wallet must be synced to it.
+  If a block arrives first, Vizor starts again. Proving holds the wallet write
+  lock. On a Mac Studio the whole move took under 2 seconds.
+- It expires after 20 blocks.
+- Only a software account can make it, because the proof needs the seed. A Vizor
+  Vault account can't move Sapling funds from then on, and Home names the amount
+  without an action.
+
+The code is `sapling.rs` in `rust/src/wallet/sync/key_switch`, and the wallet
+library picks the notes and makes the proof. NU9 runs on test networks only.
+
+### Shielding coins after NU9
+
+From NU9 on, nodes take coins into Ironwood only as part of a Bonsai payment, a
+JoinSplit. Both a withdrawal from the vault and Shield become one. The user sees
+the same steps, and before NU9 nothing changes.
+
+- What the account shields for itself goes to its new keys. The vault can also
+  pay someone else's shielded address, but not a post-quantum one
+  (`FailureCode::PqShieldedNeedsShieldedFunds`).
+- It costs about 0.0007 ZEC, more if it spends many coins.
+- A withdrawal leaves its change in the vault. Shield takes every transparent
+  coin and leaves no change. Change too small for nodes to relay is shielded
+  too, so the shielded amount can be a few zatoshi above the typed one.
+- A software account and a Keystone can make it. A Keystone signs for at most
+  seven vault coins at different addresses at once, or 40 coins in all, and the
+  wallet needs the account's new keys first
+  (`FailureCode::KeystoneNewKeysMissing`). A Ledger or a Vizor Vault can't
+  approve one yet and is refused before anything is signed
+  (`FailureCode::HardwareShieldingAfterNu9`).
+
+The code is `shield.rs` in the same folder.
 
 ## When the pool is frozen
 

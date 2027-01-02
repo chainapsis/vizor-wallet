@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../core/widgets/hybrid_encryption_indicator.dart';
 import '../../../core/formatting/address_display.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
@@ -37,6 +38,8 @@ class ReceivedReceiptView extends StatelessWidget {
     required this.amountText,
     required this.timestampText,
     required this.txIdText,
+    this.hybridEncryption = false,
+    this.discoveredByPir = false,
     this.status = ReceivedReceiptStatus.completed,
     this.fromRecipient,
     this.fromAccount,
@@ -62,6 +65,9 @@ class ReceivedReceiptView extends StatelessWidget {
 
   /// Display form of the transaction id (the row truncates when long).
   final String txIdText;
+
+  final bool hybridEncryption;
+  final bool discoveredByPir;
 
   /// Drives the title and the Status row (loader / check circle / cancel).
   final ReceivedReceiptStatus status;
@@ -231,6 +237,10 @@ class ReceivedReceiptView extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.base),
+        if (hybridEncryption) ...[
+          HybridEncryptionIndicator(discoveredByPir: discoveredByPir),
+          const SizedBox(height: AppSpacing.base),
+        ],
         ReviewWrapCard(
           children: [
             ReviewListRow(

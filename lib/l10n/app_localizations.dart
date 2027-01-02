@@ -789,6 +789,12 @@ abstract class AppLocalizations {
   /// **'Submitted total'**
   String get activityGiftTotalSubmitted;
 
+  /// Short tag beside Shielded on Home and Activity rows for payments using hybrid encryption.
+  ///
+  /// In en, this message translates to:
+  /// **'PQ encrypted'**
+  String get activityHybrid;
+
   /// Error shown on the desktop activity screen when loading failed.
   ///
   /// In en, this message translates to:
@@ -1161,13 +1167,7 @@ abstract class AppLocalizations {
   /// **'Migrated to Ironwood'**
   String get activityTitleMigrated;
 
-  /// Title of the mobile receipt of a pending Ironwood migration.
-  ///
-  /// In en, this message translates to:
-  /// **'Migrating to Ironwood...'**
-  String get activityTitleMigrating;
-
-  /// Title of a pending Ironwood migration activity row; the app appends an ellipsis.
+  /// Title of a pending Ironwood migration activity row or receipt; the app appends an ellipsis.
   ///
   /// In en, this message translates to:
   /// **'Migrating to Ironwood'**
@@ -3347,7 +3347,7 @@ abstract class AppLocalizations {
   /// **'{symbol} refund address'**
   String commonSymbolRefundAddress(String symbol);
 
-  /// Value of the estimated completion row while the migration progress is syncing. Shared by: migration, settings.
+  /// Value of the estimated completion row while the migration progress is syncing, and the sidebar's Home item while homeFindingFundsTitle shows. Shared by: home, migration, settings.
   ///
   /// In en, this message translates to:
   /// **'Syncing'**
@@ -3818,13 +3818,19 @@ abstract class AppLocalizations {
   /// **'Learn about Zcash'**
   String get homeEducationTitle;
 
+  /// Two-line title on Home in place of homeImportingTitle after keySwitchScanKeys: the wallet scans the chain for funds at the account's new keys.
+  ///
+  /// In en, this message translates to:
+  /// **'We\'re finding\nyour funds...'**
+  String get homeFindingFundsTitle;
+
   /// Body of the mobile Home import-progress screen asking the user to keep the app open.
   ///
   /// In en, this message translates to:
   /// **'Hang tight ... It might take some time. Keep Vizor open & running.'**
   String get homeImportingBodyMobile;
 
-  /// Two-line detail on desktop Home while an imported wallet scans and the account has no name.
+  /// Two-line detail on desktop Home while an imported wallet scans and the account has no name, or under homeFindingFundsTitle.
   ///
   /// In en, this message translates to:
   /// **'It might take some time.\nKeep Vizor open & running.'**
@@ -4256,6 +4262,12 @@ abstract class AppLocalizations {
   /// **'Shield balance failed. Please try again.'**
   String get homeShieldErrorGeneric;
 
+  /// Error when a Ledger or Vizor Vault account tries to move transparent or vault funds to its shielded balance after the NU9 network upgrade. Retrying cannot help. One line in the vault's amount card at the mobile width; keep it short.
+  ///
+  /// In en, this message translates to:
+  /// **'This hardware wallet can\'t shield funds yet.'**
+  String get homeShieldErrorHardware;
+
   /// Error on the mobile Keystone shield screen when the signed transaction could not be extracted.
   ///
   /// In en, this message translates to:
@@ -4466,6 +4478,18 @@ abstract class AppLocalizations {
   /// **'Help to shape the network'**
   String get homeVotingSubtitle;
 
+  /// Label for a payment using hybrid note encryption on review, confirmation and receipts.
+  ///
+  /// In en, this message translates to:
+  /// **'Post-quantum encryption'**
+  String get hybridEncryption;
+
+  /// Explains how the two encryption methods protect the contents of a shielded payment.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment combines traditional and post-quantum encryption to help keep its contents private, even against future quantum computers.'**
+  String get hybridEncryptionTooltip;
+
   /// Toast shown when a gift card link is opened while the user is in the middle of a task.
   ///
   /// In en, this message translates to:
@@ -4495,6 +4519,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Finish or cancel your current task to open this payment request.'**
   String get incomingLinkPaymentBusy;
+
+  /// [security] Key switch introduction, under the picture: where the funds are and why no new backup is needed. {amount} is a ZEC amount with its ticker. {from} is Orchard or Ironwood.
+  ///
+  /// In en, this message translates to:
+  /// **'Your {amount} in {from} is still held by your old keys. Your new quantum-safe keys come from the same secret passphrase, so there\'s nothing new to back up. You\'ll review the migration plan before any funds move.'**
+  String keySwitchBody(String amount, String from);
+
+  /// Home banner that can't be tapped, in place of keySwitchHomeProgress until the last key switch is mined, about a minute. Also on Send, for a payment that needs the next one.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirming your upgrade'**
+  String get keySwitchConfirming;
+
+  /// Title of an activity row or receipt for funds moved from the account's old keys to its new ones.
+  ///
+  /// In en, this message translates to:
+  /// **'Migrated to new keys'**
+  String get keySwitchDone;
+
+  /// Fills {from} in the poolMigration messages for a key switch of Ironwood funds, such as "Retry 3 ZEC from old keys".
+  ///
+  /// In en, this message translates to:
+  /// **'old keys'**
+  String get keySwitchFrom;
+
+  /// Home banner in place of keySwitchUpgradeIronwood when the funds take several transactions, which the user starts one at a time. Tapping it starts the first. On one line. {pool} is Orchard or Ironwood.
+  ///
+  /// In en, this message translates to:
+  /// **'{pool}: upgrade 1 of {total}'**
+  String keySwitchHomeFirst(String pool, String total);
+
+  /// Home banner after keySwitchHomeFirst: {done} of {total} transactions are confirmed. Tapping it starts the next. On one line. {pool} is Orchard or Ironwood.
+  ///
+  /// In en, this message translates to:
+  /// **'{pool}: {done} of {total} upgraded'**
+  String keySwitchHomeProgress(String done, String pool, String total);
+
+  /// Line under keySwitchTitle, in place of keySwitchIronwoodTagline, for an account that already has funds at its new keys. Those came from its Orchard funds, for example.
+  ///
+  /// In en, this message translates to:
+  /// **'You already use new keys for other funds.'**
+  String get keySwitchIronwoodSwitchedTagline;
+
+  /// Line under keySwitchTitle. Sending the funds does the upgrade in the same transaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Do it now, or with your next payment.'**
+  String get keySwitchIronwoodTagline;
+
+  /// Where a key switch moves funds: a name under its picture, in its history row and in its receipt.
+  ///
+  /// In en, this message translates to:
+  /// **'New keys'**
+  String get keySwitchNewKeys;
+
+  /// Where a key switch takes funds from: a name under its picture, in its history row and in its receipt.
+  ///
+  /// In en, this message translates to:
+  /// **'Old keys'**
+  String get keySwitchOldKeys;
+
+  /// Title of an activity row or receipt while a move to the account's new keys is pending; the app appends an ellipsis.
+  ///
+  /// In en, this message translates to:
+  /// **'Migrating to new keys'**
+  String get keySwitchPending;
+
+  /// [security] Warn before switching from private Ironwood recovery to a public compact scan for a single spend.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor can switch to public queries for this transaction. The server can see which block ranges you request. Cancel to retry privately later.'**
+  String get keySwitchPublicRecoveryBody;
+
+  /// [security] Confirm public Ironwood recovery for this transaction only.
+  ///
+  /// In en, this message translates to:
+  /// **'Use public queries'**
+  String get keySwitchPublicRecoveryConfirm;
+
+  /// [security] Title of the warning when the wallet cannot reach a private recovery server.
+  ///
+  /// In en, this message translates to:
+  /// **'Private Ironwood recovery is unavailable'**
+  String get keySwitchPublicRecoveryTitle;
+
+  /// Home banner for a Keystone account whose new keys Vizor doesn't have yet. Tapping it opens the camera. Until then Vizor can't see funds at the new keys, so the balance above can be 0. One line on a phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan Keystone to see full balance'**
+  String get keySwitchScanKeys;
+
+  /// Camera page opened from keySwitchScanKeys: which QR code to show. The names are those on the Keystone, as in keystoneStepOpenSoftwareWallet. Two short lines at most on a phone.
+  ///
+  /// In en, this message translates to:
+  /// **'On your Keystone, tap •••, then Connect software wallet and Vizor.'**
+  String get keySwitchScanKeysHint;
+
+  /// Camera page opened from keySwitchScanKeys, after it read a code from another wallet or from a Keystone with older firmware. The user can scan again.
+  ///
+  /// In en, this message translates to:
+  /// **'This code has no new keys for this account. Use this account\'s Keystone with its latest firmware.'**
+  String get keySwitchScanKeysMismatch;
+
+  /// Line under keySwitchTitle or orchardMigrationTitle when the funds take several transactions. The user starts each one. {amount} is what this one moves, with its ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade {step} of {total} moves {amount} now.'**
+  String keySwitchStepTagline(String amount, String step, String total);
+
+  /// Mobile page shown once a key switch was sent. {amount} is a ZEC amount with its ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} is on its way to your new keys.'**
+  String keySwitchSubmittedBody(String amount);
+
+  /// Title of the key switch introduction. Home opens it, and so does Send after sendMigrateOldKeysFirst, so use the same words for the funds.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade your old funds'**
+  String get keySwitchTitle;
+
+  /// Home banner for Ironwood funds still held by the account's old keys. Tapping it starts the key switch. {amount} is a ZEC amount with its ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade {amount} in Ironwood'**
+  String keySwitchUpgradeIronwood(String amount);
 
   /// [security] Body of the Linux keyring screen when the system keyring is locked; mentions the keyring password prompt.
   ///
@@ -4820,6 +4970,12 @@ abstract class AppLocalizations {
   /// **'I\'m ready now'**
   String get keystoneImReadyNow;
 
+  /// Error when a Keystone account shields funds after the NU9 network upgrade, but Vizor doesn't have its new keys yet. Home then shows keySwitchScanKeys, which gets them.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor needs the new keys from your Keystone. Scan it from Home first.'**
+  String get keystoneNewKeysNeeded;
+
   /// Heading of the group of steps the user performs in the Vizor app.
   ///
   /// In en, this message translates to:
@@ -4898,7 +5054,7 @@ abstract class AppLocalizations {
   /// **'Open the Zcash account QR on Keystone, then scan again.'**
   String get keystoneScanOpenAccountQr;
 
-  /// Caption on the mobile Keystone scanner while an animated QR code is partially read. {progress} is a whole percentage from 1 to 99.
+  /// Caption on the Keystone scanner while an animated QR code is partially read. {progress} is a whole percentage from 1 to 99.
   ///
   /// In en, this message translates to:
   /// **'Scanning... {progress}%'**
@@ -11588,6 +11744,12 @@ abstract class AppLocalizations {
   /// **'Import wallet'**
   String get onboardingWelcomeImportWallet;
 
+  /// Heading of the introduction to moving funds out of the Orchard pool, from the NU9 network upgrade on. The line under it is saplingMigrationTagline.
+  ///
+  /// In en, this message translates to:
+  /// **'The Orchard pool is closing'**
+  String get orchardMigrationTitle;
+
   /// [security] Title of the step that repeats a new 6-digit passcode.
   ///
   /// In en, this message translates to:
@@ -12161,10 +12323,10 @@ abstract class AppLocalizations {
   /// **'No balance'**
   String get paymentLinkAvailabilityNoBalance;
 
-  /// Explanation shown for a received Gift Card that holds no balance.
+  /// Explanation shown for a received Gift Card that pays nothing, because it holds no balance or no more than the fee to claim it.
   ///
   /// In en, this message translates to:
-  /// **'There is currently no balance available to claim.'**
+  /// **'This gift card is empty, or its balance doesn’t cover the network fee.'**
   String get paymentLinkAvailabilityNoBalanceDescription;
 
   /// Explanation shown for a received Gift Card that is ready to be claimed.
@@ -12633,6 +12795,12 @@ abstract class AppLocalizations {
   /// **'Claim with an existing wallet'**
   String get paymentLinkClaimActionExistingWallet;
 
+  /// Button that claims a received Gift Card when the network fee takes part of its amount; {amount} is what the user gets in ZEC. Replaces Claim the gift card.
+  ///
+  /// In en, this message translates to:
+  /// **'Claim {amount} ZEC after the fee'**
+  String paymentLinkClaimAfterFee(String amount);
+
   /// Two-line description shown while the app checks whether a received Gift Card was already claimed; the line break is intentional.
   ///
   /// In en, this message translates to:
@@ -12740,6 +12908,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Gift found'**
   String get paymentLinkClaimStatusGiftFound;
+
+  /// Status title shown instead of Gift found when the network fee takes part of the Gift Card amount; {amount} is what the user gets in ZEC.
+  ///
+  /// In en, this message translates to:
+  /// **'Gift found: {amount} ZEC after the fee'**
+  String paymentLinkClaimStatusGiftFoundAfterFee(String amount);
 
   /// Detail under the no-balance status of a received Gift Card.
   ///
@@ -14132,6 +14306,18 @@ abstract class AppLocalizations {
   /// **'This request link uses a feature Vizor doesn\'t support yet.'**
   String get paymentUriUnsupported;
 
+  /// Tooltip for the PIR badge on Review send when the address requests private discovery.
+  ///
+  /// In en, this message translates to:
+  /// **'The recipient can find this payment using private information retrieval (PIR).'**
+  String get pirDiscoveryRequestTooltip;
+
+  /// Tooltip for the PIR badge on a received payment.
+  ///
+  /// In en, this message translates to:
+  /// **'This wallet found this payment using private information retrieval (PIR).'**
+  String get pirDiscoveryTooltip;
+
   /// Home banner that opens the migration out of an older pool, on one line. {amount} is a ZEC amount with its ticker; {from} is the pool name, such as Sapling.
   ///
   /// In en, this message translates to:
@@ -14150,29 +14336,41 @@ abstract class AppLocalizations {
   /// **'There\'s nothing to migrate from {from} right now.'**
   String poolMigrationNothing(String from);
 
-  /// [security] Privacy note on the migration review, for one transaction. {amount} includes the ticker.
-  ///
-  /// In en, this message translates to:
-  /// **'{amount} and the time of the move are visible on the blockchain and may be linked to your wallet.'**
-  String poolMigrationPublicBody(String amount);
-
   /// [security] Privacy note on the migration review when the move takes several transactions. {count} is the number of transactions.
   ///
   /// In en, this message translates to:
   /// **'The amounts and times of {count} transactions are visible on the blockchain and may be linked to your wallet.'**
   String poolMigrationPublicBodyMany(String count);
 
-  /// [security] Heading of the privacy note on the migration review.
+  /// [security] Note on the migration review, only when funds leave an older pool. {amount} is what leaves it and includes the ticker. {pool} is the pool's name, Orchard or Sapling.
   ///
   /// In en, this message translates to:
-  /// **'The amount you move is public'**
-  String get poolMigrationPublicTitle;
+  /// **'{amount} leaves the {pool} pool, so that amount is public.'**
+  String poolMigrationPublicNote(String amount, String pool);
 
   /// [security] Message on the migration review when a transaction was made but it is unknown whether the network has it. The wallet sends it again by itself.
   ///
   /// In en, this message translates to:
   /// **'Not confirmed yet. Vizor will keep trying.'**
   String get poolMigrationQueued;
+
+  /// Migration review status while rebuilding note paths. The count is the number of compact blocks processed in this attempt.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing funds. Processed {count} blocks.'**
+  String poolMigrationRecoveryBlocks(int count);
+
+  /// Migration review status before the recovery server has returned any blocks.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking recovery data…'**
+  String get poolMigrationRecoveryChecking;
+
+  /// Migration review error when the recovery server or the wallet could not provide verified paths.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t verify recovery data. Try again or choose another server.'**
+  String get poolMigrationRecoveryUnavailable;
 
   /// [security] Message on the migration review after a server refused the transaction because the pool is paused. It is likely, not certain. {from} is the pool name.
   ///
@@ -14516,7 +14714,7 @@ abstract class AppLocalizations {
   /// **'Withdraw'**
   String get quantumSafeStorageMoveOut;
 
-  /// Settings row, desktop sidebar item and page title of Quantum-Safe storage (Bonsai Regtest software accounts only).
+  /// Settings row, desktop sidebar item and page title of Quantum-Safe storage (Bonsai Regtest software accounts only). Also the destination in the picture of a move out of Sapling after NU9.
   ///
   /// In en, this message translates to:
   /// **'Post-quantum vault'**
@@ -14707,6 +14905,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Copy post-quantum address'**
   String get receiveCopyPostQuantumAddress;
+
+  /// NU9 devnet shielded receive menu action to copy the hybrid post-quantum address. Keep PQ uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy PQ Address'**
+  String get receiveCopyPqAddress;
 
   /// Button label and accessibility label that copies the transparent address.
   ///
@@ -15218,7 +15422,7 @@ abstract class AppLocalizations {
   /// **'Your {amount} is currently in Sapling. The pool no longer takes new funds, and withdrawals may be paused soon, so your balance leaves it out. You\'ll review the migration plan before any funds move.'**
   String saplingMigrationBody(String amount);
 
-  /// Line under saplingMigrationTitle.
+  /// Line under saplingMigrationTitle and orchardMigrationTitle.
   ///
   /// In en, this message translates to:
   /// **'Move to Ironwood to keep using your funds.'**
@@ -15229,6 +15433,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The Sapling pool is closing'**
   String get saplingMigrationTitle;
+
+  /// [security] Replaces saplingMigrationBody from the NU9 network upgrade on, when Sapling funds can leave only to the account's post-quantum vault. The vault is public, unlike the pool. Private queries is a Vizor setting, and the vault can't find new funds while it is on. {amount} includes the ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Your {amount} is currently in Sapling. It can now move only to your post-quantum vault, where amounts and payments are visible to anyone. It won\'t show there while Private queries is on. From the vault, you can move it to your shielded balance.'**
+  String saplingMigrationVaultBody(String amount);
+
+  /// Under the heading of the mobile page that says a move out of Sapling was sent, from the NU9 network upgrade on. {amount} includes the ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} is on its way to your post-quantum vault.'**
+  String saplingMigrationVaultSubmitted(String amount);
+
+  /// Line under saplingMigrationTitle from the NU9 network upgrade on. Replaces saplingMigrationTagline. Keep it on one line.
+  ///
+  /// In en, this message translates to:
+  /// **'Move your funds to your post-quantum vault.'**
+  String get saplingMigrationVaultTagline;
 
   /// [security] Button that copies the seed phrase to the clipboard.
   ///
@@ -16038,11 +16260,23 @@ abstract class AppLocalizations {
   /// **'Network error. Check your connection and try again.'**
   String get sendErrorNetwork;
 
+  /// Error when an account that switched to its new keys pays a Sapling or TEX address. Retrying cannot help.
+  ///
+  /// In en, this message translates to:
+  /// **'Your new keys can\'t pay this type of address yet. Ask the recipient for a different one.'**
+  String get sendErrorNewKeysAddress;
+
   /// [security] Error when part of a multi-transaction send was already broadcast; the user must check Activity before retrying to avoid paying twice.
   ///
   /// In en, this message translates to:
   /// **'Some parts of this transaction were sent. Open Activity to see what went through before you try again.'**
   String get sendErrorPartiallySent;
+
+  /// Error when vault or transparent funds pay a post-quantum shielded address after the NU9 network upgrade.
+  ///
+  /// In en, this message translates to:
+  /// **'Only shielded funds can pay this address. Shield these funds first.'**
+  String get sendErrorPqShieldedFunds;
 
   /// Send amount error when a Quantum-Safe payment spends more coins (notes) than the account's hardware wallet signs in one payment. {device} is the device name, {coins} how many coins it signs, {needed} how many this amount needs, and {amount} the most the account can send now, with its ticker.
   ///
@@ -16426,6 +16660,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Whitespace only'**
   String get sendMemoWhitespaceOnly;
+
+  /// Shown on Send in place of a shortfall after the NU9 network upgrade, when the payment would fit if the funds at the account's old keys were moved first. Home has the migration. On mobile this is a button label, so keep it short.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade your old funds first'**
+  String get sendMigrateOldKeysFirst;
+
+  /// Send amount error, sendMigrateOldKeysFirst with what the account can send without the upgrade. The user either lowers the amount or upgrades. {amount} is that most, after the fee, with its ticker. Match the wording of sendErrorQuantumSafeSignerLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade your old funds first. You can send up to {amount} now.'**
+  String sendMigrateOldKeysFirstOrLess(String amount);
 
   /// Accessibility label of the control that opens the contact picker.
   ///
@@ -16919,6 +17165,12 @@ abstract class AppLocalizations {
   /// **'Finishing wallet sync...'**
   String get sendReviewFinishingSyncButton;
 
+  /// Send review row label for the part of the user's own funds that a payment moves to the account's new keys along the way; the amount sits next to it. The Keystone shows a row with the same words.
+  ///
+  /// In en, this message translates to:
+  /// **'Moved to new keys'**
+  String get sendReviewMovedToNewKeys;
+
   /// Line under the amount on the payment-request review screen showing the amount the requester asked for; {amount} is a formatted amount with currency.
   ///
   /// In en, this message translates to:
@@ -16931,13 +17183,13 @@ abstract class AppLocalizations {
   /// **'Requested by'**
   String get sendReviewRequestedBy;
 
-  /// Desktop send review card. Row label for how long the hardware wallet takes to sign this Quantum-Safe payment, including scanning its signed QR.
+  /// Row label for how long the hardware wallet takes to sign the transactions under review, including scanning its signed QR. Shared by: the desktop and mobile send reviews, migration review.
   ///
   /// In en, this message translates to:
   /// **'Signing time'**
   String get sendReviewSigningTime;
 
-  /// Desktop send review card. Signing time row value in whole minutes.
+  /// Signing time row value in whole minutes, next to sendReviewSigningTime.
   ///
   /// In en, this message translates to:
   /// **'{minutes, plural, =1{About 1 min} other{About {minutes} min}}'**
@@ -17278,6 +17530,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.'**
   String get sendTxLimitExceededTooLarge;
+
+  /// Line above the mobile Send button that says sendMigrateOldKeysFirst: what the account can send without the upgrade. {amount} is that most, after the fee, with its ticker. Match the wording of sendErrorQuantumSafeSignerLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'You can send up to {amount} now.'**
+  String sendUpToNow(String amount);
+
+  /// Button in place of Review on the desktop send form when sendMigrateOldKeysFirst shows. It opens the upgrade, and the payment is still filled in afterwards. Keep it short, the button is narrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade old funds'**
+  String get sendUpgradeOldFunds;
 
   /// Button label that fills the amount field with the maximum spendable balance.
   ///
@@ -17711,6 +17975,12 @@ abstract class AppLocalizations {
   /// **'Checking past swaps'**
   String get settingsNearSwapPrivacyCheckingPastSwaps;
 
+  /// Subtitle under Enhance swap privacy once the NU9 network upgrade is active, which turns it off for everyone.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available since the NU9 upgrade. Swaps use regular Zcash addresses.'**
+  String get settingsNearSwapPrivacyEnded;
+
   /// Subtitle under Enhance swap privacy when the active account cannot spend one-time notes.
   ///
   /// In en, this message translates to:
@@ -17728,6 +17998,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'What changes'**
   String get settingsNearSwapPrivacyInfoChangesTitle;
+
+  /// [security] The whole Enhance swap privacy explanation once the NU9 network upgrade is active. "Check swap history" is the button name.
+  ///
+  /// In en, this message translates to:
+  /// **'Since the NU9 upgrade, new swaps use regular Zcash addresses. Payouts and refunds to one-time addresses you already used still belong to this wallet. If one is missing after a restore, run Check swap history.'**
+  String get settingsNearSwapPrivacyInfoEnded;
 
   /// [security] First paragraph of the Enhance swap privacy explanation, opened from Learn more in Settings. NEAR Intents is a brand name.
   ///
@@ -17939,10 +18215,10 @@ abstract class AppLocalizations {
   /// **'The saved custom server is invalid. Edit it or choose another server.'**
   String get settingsPirCustomInvalid;
 
-  /// [security] PIR endpoint screen. Explains that a custom server has no fallback.
+  /// [security] A custom endpoint never switches to another PIR server. Public recovery requires confirmation.
   ///
   /// In en, this message translates to:
-  /// **'Only this server will be used. If it’s unavailable, private queries will wait.'**
+  /// **'Private queries use only this server. If it’s unavailable, Ironwood recovery asks before switching to public queries.'**
   String get settingsPirCustomOnly;
 
   /// Label of the custom private query server field and list entry.
@@ -17968,18 +18244,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Edit custom server…'**
   String get settingsPirEditCustomServer;
-
-  /// PIR endpoint screen button to enable private queries.
-  ///
-  /// In en, this message translates to:
-  /// **'Turn on private queries'**
-  String get settingsPirEnable;
-
-  /// PIR endpoint screen when the wallet is not using PIR.
-  ///
-  /// In en, this message translates to:
-  /// **'Turn on private queries to check servers and change the PIR endpoint.'**
-  String get settingsPirEnableHint;
 
   /// Privacy settings sub-option and the title of the private query server screen.
   ///
@@ -18137,6 +18401,114 @@ abstract class AppLocalizations {
   /// **'Use custom server'**
   String get settingsPirUseCustomServer;
 
+  /// Notice under the PQ Payment Discovery setting when PIR is chosen and its server answered but lacks the latest blocks.
+  ///
+  /// In en, this message translates to:
+  /// **'The PIR server is behind, so recent PQ payments may be missing. Vizor checks again on the next sync.'**
+  String get settingsPqDiscoveryBehind;
+
+  /// Settings option that compares private lookups with full scanning.
+  ///
+  /// In en, this message translates to:
+  /// **'Run both'**
+  String get settingsPqDiscoveryBoth;
+
+  /// Explains why someone who used both discovery modes might run them together.
+  ///
+  /// In en, this message translates to:
+  /// **'Runs full scan and PIR together. Helpful for legacy wallets who used both modes.'**
+  String get settingsPqDiscoveryBothCopy;
+
+  /// Prompt when the saved PQ payment discovery setting cannot be read.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose how this wallet finds incoming PQ payments.'**
+  String get settingsPqDiscoveryCopy;
+
+  /// Notice under the PQ Payment Discovery setting when Both is chosen and the two results differ.
+  ///
+  /// In en, this message translates to:
+  /// **'The last PIR check didn\'t match scanning. Your balance comes from scanning.'**
+  String get settingsPqDiscoveryDiffers;
+
+  /// Notice under the PQ Payment Discovery setting when PIR is chosen and its server did not answer.
+  ///
+  /// In en, this message translates to:
+  /// **'The last PIR lookup failed, so recent PQ payments may be missing. Vizor tries again on the next sync.'**
+  String get settingsPqDiscoveryIncomplete;
+
+  /// Notice under the PQ Payment Discovery setting when Both is chosen and the PIR server did not answer.
+  ///
+  /// In en, this message translates to:
+  /// **'The last PIR check failed. Scanning still finds all payments.'**
+  String get settingsPqDiscoveryNotCompared;
+
+  /// Short badge on a payment found by private information retrieval. Keep the acronym.
+  ///
+  /// In en, this message translates to:
+  /// **'PIR'**
+  String get settingsPqDiscoveryPir;
+
+  /// Tradeoff shown on the private lookup option before selection.
+  ///
+  /// In en, this message translates to:
+  /// **'Uses less data. Skips incoming memos and may miss payments to older addresses.'**
+  String get settingsPqDiscoveryPirCopy;
+
+  /// Settings option for private information retrieval. Keep PIR uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'Private lookup (PIR)'**
+  String get settingsPqDiscoveryPrivateLookup;
+
+  /// Short badge next to Full scan in the PQ payment discovery picker.
+  ///
+  /// In en, this message translates to:
+  /// **'Recommended'**
+  String get settingsPqDiscoveryRecommended;
+
+  /// Guidance for sending with private lookup after restoring a wallet. The time is an estimate for the blocks since restore.
+  ///
+  /// In en, this message translates to:
+  /// **'After restoring, use Full scan to sync 122 new blocks (about an hour) before sending with PIR.'**
+  String get settingsPqDiscoveryRestore;
+
+  /// Recommended setting for finding incoming PQ payments.
+  ///
+  /// In en, this message translates to:
+  /// **'Full scan'**
+  String get settingsPqDiscoveryScanning;
+
+  /// Explains the coverage of a full scan.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads and checks every PQ payment.'**
+  String get settingsPqDiscoveryScanningCopy;
+
+  /// Reminder to share the new PQ address when private lookup is selected.
+  ///
+  /// In en, this message translates to:
+  /// **'Share your new PQ address from Receive.'**
+  String get settingsPqDiscoveryShare;
+
+  /// Settings row and dialog title for finding incoming post-quantum payments. Keep PQ uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'PQ payment discovery'**
+  String get settingsPqDiscoveryTitle;
+
+  /// Error in the PQ Payment Discovery dialog when the choice can't be saved.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t update PQ payment discovery.'**
+  String get settingsPqDiscoveryUpdateFailed;
+
+  /// Warning below the discovery choices. Full scan and Run both each cover payments sent to older addresses.
+  ///
+  /// In en, this message translates to:
+  /// **'Try to use one mode for the life of this wallet. If you switch, use Full scan or Run both to check older addresses.'**
+  String get settingsPqDiscoveryWarning;
+
   /// Title of the Settings card or section that holds network privacy options such as Tor and private queries.
   ///
   /// In en, this message translates to:
@@ -18262,6 +18634,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Account'**
   String get settingsSectionAccount;
+
+  /// Heading of the Settings group with options for advanced users.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced'**
+  String get settingsSectionAdvanced;
 
   /// Heading of the Settings group that holds destructive actions such as uninstalling.
   ///

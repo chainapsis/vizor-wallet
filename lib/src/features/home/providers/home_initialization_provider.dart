@@ -11,10 +11,14 @@ import '../../activity/swap_activity_row_items_provider.dart';
 class HomeInitializationPresentation {
   const HomeInitializationPresentation({
     this.showImporting = false,
+    this.findingFunds = false,
     this.activityUnavailable = false,
   });
 
   final bool showImporting;
+
+  /// Whether the import is only for the account's new keys, which needs other words.
+  final bool findingFunds;
   final bool activityUnavailable;
 }
 
@@ -82,7 +86,9 @@ class HomeInitializationPresentationNotifier
       showImporting:
           (!accountReadsReady || localReadsPending) &&
           (initialization.kind == AccountInitializationKind.restored ||
+              initialization.kind == AccountInitializationKind.newKeys ||
               initialization.scanStarted),
+      findingFunds: initialization.kind == AccountInitializationKind.newKeys,
       activityUnavailable: accountReadsReady && localReadFailed,
     );
   }

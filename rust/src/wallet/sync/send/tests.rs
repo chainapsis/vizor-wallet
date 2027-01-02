@@ -319,7 +319,8 @@ impl Parameters for ExpiryTestNetwork {
     ) -> Option<BlockHeight> {
         match nu {
             zcash_protocol::consensus::NetworkUpgrade::Nu7 => self.nu7.map(BlockHeight::from_u32),
-            zcash_protocol::consensus::NetworkUpgrade::Nu8 => None,
+            zcash_protocol::consensus::NetworkUpgrade::Nu8
+            | zcash_protocol::consensus::NetworkUpgrade::Nu9 => None,
             _ => Some(BlockHeight::from_u32(1)),
         }
     }
@@ -1401,7 +1402,10 @@ fn active_migration_restricts_ordinary_sends_to_ironwood() {
     assert!(!policy.permits_shielded(ShieldedPool::Sapling));
     assert!(!policy.permits_shielded(ShieldedPool::Orchard));
     assert!(policy.permits_shielded(ShieldedPool::Ironwood));
-    assert_eq!(policy.note_selection(), NoteSelection::ProactiveConsolidation(ConsolidationOptions::proactive_default()));
+    assert_eq!(
+        policy.note_selection(),
+        NoteSelection::ProactiveConsolidation(ConsolidationOptions::proactive_default())
+    );
     assert_eq!(
         ordinary_send_spend_pools(true),
         vec![ShieldedPool::Ironwood]
@@ -1415,7 +1419,10 @@ fn ordinary_send_policy_spends_orchard_and_ironwood_without_migration() {
     assert!(!policy.permits_shielded(ShieldedPool::Sapling));
     assert!(policy.permits_shielded(ShieldedPool::Orchard));
     assert!(policy.permits_shielded(ShieldedPool::Ironwood));
-    assert_eq!(policy.note_selection(), NoteSelection::ProactiveConsolidation(ConsolidationOptions::proactive_default()));
+    assert_eq!(
+        policy.note_selection(),
+        NoteSelection::ProactiveConsolidation(ConsolidationOptions::proactive_default())
+    );
 }
 
 /// Swap funding never selects Sapling or Orchard notes, whether or not a migration
@@ -1679,8 +1686,11 @@ fn reserved_input_source_preserves_consolidation_selection_and_exclusions() {
         consolidation_excludes: RefCell::new(vec![]),
     };
     let reserved = BTreeSet::from([6]);
-    let migration_locks =
-        BTreeSet::from([OutputRef::new(TxId::from_bytes([7; 32]), PoolType::ORCHARD, 0)]);
+    let migration_locks = BTreeSet::from([OutputRef::new(
+        TxId::from_bytes([7; 32]),
+        PoolType::ORCHARD,
+        0,
+    )]);
     let source = ReservedInputSource {
         transparent_allowlist: None,
         inner: &inner,
@@ -1732,8 +1742,11 @@ fn reserved_input_source_does_not_apply_orchard_migration_locks_to_sapling() {
         consolidation_excludes: RefCell::new(vec![]),
     };
     let reserved = BTreeSet::new();
-    let migration_locks =
-        BTreeSet::from([OutputRef::new(TxId::from_bytes([7; 32]), PoolType::ORCHARD, 0)]);
+    let migration_locks = BTreeSet::from([OutputRef::new(
+        TxId::from_bytes([7; 32]),
+        PoolType::ORCHARD,
+        0,
+    )]);
     let source = ReservedInputSource {
         transparent_allowlist: None,
         inner: &inner,
@@ -3196,7 +3209,8 @@ fn keystone_transparent_shielding_pczt_targets_ironwood_after_nu6_3() {
         None,
     )
     .unwrap();
-    let pczt = pczt::Pczt::parse(&result.pczt_bytes).unwrap();
+    let pczt_bytes = result.pczt_bytes.unwrap();
+    let pczt = pczt::Pczt::parse(&pczt_bytes).unwrap();
 
     assert_eq!(
         *pczt.global().tx_version(),
@@ -3207,7 +3221,7 @@ fn keystone_transparent_shielding_pczt_targets_ironwood_after_nu6_3() {
     assert!(!result.needs_sapling_params);
     assert!(result.fee_zatoshi > 0);
     assert!(result.shielded_zatoshi > 0);
-    let owner = super::super::proposal_locks::pczt_owner(&result.pczt_bytes)
+    let owner = super::super::proposal_locks::pczt_owner(&pczt_bytes)
         .unwrap()
         .expect("shielding PCZT must bind its reservation");
     let reserved = super::super::stored_proposal_lock(result.proposal_id, "shield-test").unwrap();
@@ -3225,7 +3239,7 @@ fn keystone_transparent_shielding_pczt_targets_ironwood_after_nu6_3() {
         .is_err(),
         "another flow must not select the reserved UTXO"
     );
-    let signer = super::super::redact_pczt_for_signer(&result.pczt_bytes).unwrap();
+    let signer = super::super::redact_pczt_for_signer(&pczt_bytes).unwrap();
     assert!(super::super::proposal_locks::pczt_owner(&signer)
         .unwrap()
         .is_none());
@@ -3717,7 +3731,7 @@ fn migration_child_bundle_shape_and_fee_are_two_plus_one() {
         0,
         0,
         orchard_actions,
-        ironwood_actions,
+        zcash_primitives::transaction::fees::IronwoodFeeInputs::without_payloads(ironwood_actions),
     )
     .unwrap();
     assert_eq!(u64::from(fee), 15_000);
@@ -3757,7 +3771,7 @@ fn wallet_fee_switches_at_each_network_nu7_target_height() {
                         0,
                         0,
                         actions,
-                        0,
+                        zcash_primitives::transaction::fees::IronwoodFeeInputs::default(),
                     )
                     .unwrap();
                 assert_eq!(u64::from(fee), rate * actions.max(2) as u64);
@@ -3803,7 +3817,7 @@ fn conservative_zip317_fee_rule_clamps_known_transparent_inputs_to_p2pkh_size() 
         0,
         0,
         0,
-        0,
+        zcash_primitives::transaction::fees::IronwoodFeeInputs::default(),
     )
     .unwrap();
     let standard_p2pkh_fee = ConservativeZip317FeeRule::for_target(&network, height)
@@ -3816,7 +3830,7 @@ fn conservative_zip317_fee_rule_clamps_known_transparent_inputs_to_p2pkh_size() 
             0,
             0,
             0,
-            0,
+            zcash_primitives::transaction::fees::IronwoodFeeInputs::default(),
         )
         .unwrap();
     let standard_undersized_fee = ConservativeZip317FeeRule::for_target(&network, height)
@@ -3829,7 +3843,7 @@ fn conservative_zip317_fee_rule_clamps_known_transparent_inputs_to_p2pkh_size() 
             0,
             0,
             0,
-            0,
+            zcash_primitives::transaction::fees::IronwoodFeeInputs::default(),
         )
         .unwrap();
 
@@ -4599,6 +4613,7 @@ async fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
     assert!(get_ledger_shielding_progress(path, network, &uuid)
         .await
         .unwrap_err()
+        .message
         .contains("incomplete"));
     let progress = ledger_shielding_progress(&mut db, path, network, id).unwrap();
     assert_eq!(progress.input_limit, 32);
@@ -5358,7 +5373,7 @@ fn nu7_padded_split_pczt_uses_reduced_fees_on_both_networks() {
                 0,
                 0,
                 0,
-                0,
+                zcash_primitives::transaction::fees::IronwoodFeeInputs::default(),
             )
             .unwrap();
         assert_eq!(u64::from(fee), 3_000);

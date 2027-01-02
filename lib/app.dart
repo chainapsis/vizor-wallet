@@ -170,6 +170,10 @@ import 'src/core/l10n/native_language.dart';
 import 'src/providers/app_security_provider.dart';
 import 'src/providers/sync_keep_awake_provider.dart';
 import 'src/providers/enhance_pir_provider.dart';
+import 'src/providers/pq_discovery_provider.dart';
+import 'src/features/settings/widgets/pq_discovery_setting.dart';
+import 'src/core/storage/app_secure_store.dart'
+    show AppSecureStore, kPqDiscoveryModeKey;
 import 'src/core/storage/enhance_pir_preference_store.dart';
 import 'src/providers/linux_update_provider.dart';
 import 'src/providers/network_privacy_provider.dart';
@@ -246,6 +250,11 @@ Future<void> initializeZcashWalletRuntime() async {
   await rust_simple.configureFastTestnetMigration(
     enabled: kZcashFastTestnetMigration,
   );
+  if (kZcashNu9Devnet) {
+    await rust_simple.configureTestnetNu9ActivationHeight(
+      height: kZcashTestnetNu9ActivationHeight,
+    );
+  }
   if (kZcashDefaultNetworkName == ZcashNetwork.regtest.name &&
       kZcashRegtestIronwoodActivationHeight > 1) {
     await rust_simple.configureRegtestIronwoodActivationHeight(
@@ -256,6 +265,17 @@ Future<void> initializeZcashWalletRuntime() async {
         height: kZcashRegtestNu7ActivationHeight,
       );
     }
+  }
+
+  if (kZcashDefaultNetworkName == ZcashNetwork.regtest.name &&
+      kZcashRegtestNu9ActivationHeight > 0) {
+    await rust_simple.configureBonsaiRegtest(
+      nu71Height: kZcashRegtestNu8ActivationHeight,
+      pqHeight: kZcashRegtestNu8ActivationHeight,
+    );
+    await rust_simple.configureRegtestNu9ActivationHeight(
+      height: kZcashRegtestNu9ActivationHeight,
+    );
   }
 
   // Order matters: window_manager creates and shows the NSWindow inside
@@ -274,11 +294,19 @@ Future<void> initializeZcashWalletRuntime() async {
   }
 }
 
+void _applyDiscoveryChoice(
+  AppBootstrapState bootstrap,
+  void Function(PqDiscoveryMode) apply,
+) {
+  if (bootstrap.canStartDiscovery) apply(bootstrap.pqDiscoveryMode!);
+}
+
 Future<Widget> buildBootstrappedZcashWalletApp({
   List<Override> overrides = const [],
 }) async {
   final bootstrap = await loadAppBootstrap();
   await applyEnhancePirPolicy(bootstrap);
+  _applyDiscoveryChoice(bootstrap, applyPqDiscoveryMode);
   return BootstrappedZcashWalletApp(
     initialBootstrap: bootstrap,
     overrides: overrides,
@@ -466,9 +494,11 @@ Future<BootstrappedZcashWalletApp> buildProductionZcashWalletApp({
   Future<AppBootstrapState> Function() loadBootstrap = loadAppBootstrap,
   Future<void> Function(AppBootstrapState) applyPrivacyPolicy =
       applyEnhancePirPolicy,
+  void Function(PqDiscoveryMode) applyDiscoveryMode = applyPqDiscoveryMode,
 }) async {
   final bootstrap = await loadBootstrap();
   await applyPrivacyPolicy(bootstrap);
+  _applyDiscoveryChoice(bootstrap, applyDiscoveryMode);
   return BootstrappedZcashWalletApp(
     initialBootstrap: bootstrap,
     overrides: [
@@ -532,6 +562,7 @@ class _BootstrappedZcashWalletAppState
   Future<void> _reloadBootstrap() async {
     final bootstrap = await loadAppBootstrap();
     await applyEnhancePirPolicy(bootstrap);
+    _applyDiscoveryChoice(bootstrap, applyPqDiscoveryMode);
     if (!mounted) return;
     setState(() {
       _bootstrap = bootstrap;
@@ -791,6 +822,14 @@ String? appRedirect({
     'requiresUnlock=$requiresUnlock, isOnboarding=$isOnboarding',
   );
 
+  // Keep recovery behind the wallet lock. A successful save reloads bootstrap.
+  const choice = '/pq-discovery-choice';
+  if (bootstrap.pqDiscoveryMode == null && !requiresUnlock) {
+    return state.matchedLocation == choice ? null : choice;
+  }
+  if (state.matchedLocation == choice) {
+    return requiresUnlock ? '/unlock' : (hasWallet ? '/home' : '/welcome');
+  }
   if (isStorageUnavailable) {
     if (!hasWallet) return '/welcome';
     return requiresUnlock ? '/unlock' : '/home';
@@ -865,6 +904,19 @@ List<RouteBase> appAuthRoutes(
       if (!isUnlocked) return '/unlock';
       return '/home';
     },
+  ),
+  GoRoute(
+    path: '/pq-discovery-choice',
+    builder: (_, _) => PqDiscoveryChoiceScreen(
+      onRetry: ref.read(appBootstrapRetryProvider),
+      onSave: (mode) async {
+        await AppSecureStore.instance.writePlain(
+          kPqDiscoveryModeKey,
+          mode.name,
+        );
+        if (ref.mounted) await ref.read(appBootstrapRetryProvider)();
+      },
+    ),
   ),
   GoRoute(
     path: '/storage-unavailable',
