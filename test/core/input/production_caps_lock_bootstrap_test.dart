@@ -41,6 +41,7 @@ void main() {
                 policyCalls++;
                 await policyApplied.future;
               },
+              applyDiscoveryMode: (_) {},
             );
             // Exercise the actual production overrides without starting wallet,
             // storage, or Rust providers belonging to the full application shell.

@@ -35,6 +35,7 @@ import '../../support/test_l10n.dart';
 import '../../fakes/fake_sync_notifier.dart';
 import '../../fixtures/orchard_receive_address.dart';
 import 'hardware_receive_cases.dart';
+import 'pq_discovery_receive_cases.dart';
 import 'receive_qr_bitmap_cases.dart';
 
 /// A price the test can move after the request was created.
@@ -51,6 +52,11 @@ final _priceProvider = NotifierProvider<_PriceNotifier, double?>(
 
 void main() {
   registerReceiveQrBitmapTests();
+  registerPqDiscoveryReceiveTests((tester, overrides) async {
+    await tester.binding.setSurfaceSize(const Size(1120, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(_receiveHarness(extraOverrides: overrides));
+  }, screen: find.byType(ReceiveScreen));
   registerHardwareReceiveTests((tester, ledger, address) async {
     await tester.binding.setSurfaceSize(const Size(1120, 760));
     addTearDown(() => tester.binding.setSurfaceSize(null));

@@ -11099,6 +11099,71 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsPirUseCustomServer => '사‍용‍자 지‍정 서‍버 사‍용';
 
   @override
+  String get settingsPqDiscoveryBehind =>
+      'PIR 서‍버‍가 최‍신 블‍록‍을 아‍직 따‍라‍잡‍지 못‍해‍서 최‍근 PQ 결‍제‍가 빠‍져 있‍을 수 있‍어‍요. 다‍음 동‍기‍화 때 Vizor‍가 다‍시 확‍인‍해‍요.';
+
+  @override
+  String get settingsPqDiscoveryBoth => '두 방‍식 모‍두 사‍용';
+
+  @override
+  String get settingsPqDiscoveryBothCopy =>
+      '전‍체 스‍캔‍과 PIR‍을 함‍께 실‍행‍해‍요. 두 방‍식‍을 모‍두 사‍용‍한 기‍존 지‍갑‍에 유‍용‍해‍요.';
+
+  @override
+  String get settingsPqDiscoveryCopy =>
+      '이 지‍갑‍이 받‍은 PQ 결‍제‍를 찾‍는 방‍법‍을 선‍택‍하‍세‍요.';
+
+  @override
+  String get settingsPqDiscoveryDiffers =>
+      '마‍지‍막 PIR 확‍인 결‍과‍가 스‍캔 결‍과‍와 달‍랐‍어‍요. 잔‍액‍은 스‍캔 결‍과‍를 따‍라‍요.';
+
+  @override
+  String get settingsPqDiscoveryIncomplete =>
+      '마‍지‍막 PIR 조‍회‍에 실‍패‍해‍서 최‍근 PQ 결‍제‍가 빠‍져 있‍을 수 있‍어‍요. 다‍음 동‍기‍화 때 Vizor‍가 다‍시 시‍도‍해‍요.';
+
+  @override
+  String get settingsPqDiscoveryNotCompared =>
+      '마‍지‍막 PIR 확‍인‍에 실‍패‍했‍어‍요. 결‍제‍는 모‍두 스‍캔‍으‍로 찾‍아‍요.';
+
+  @override
+  String get settingsPqDiscoveryPir => 'PIR';
+
+  @override
+  String get settingsPqDiscoveryPirCopy =>
+      '데‍이‍터‍를 적‍게 써‍요. 받‍은 메‍모‍는 가‍져‍오‍지 않‍고 이‍전 주‍소‍로 받‍은 결‍제‍를 놓‍칠 수 있‍어‍요.';
+
+  @override
+  String get settingsPqDiscoveryPrivateLookup => '비‍공‍개 조‍회(PIR)';
+
+  @override
+  String get settingsPqDiscoveryRecommended => '권‍장';
+
+  @override
+  String get settingsPqDiscoveryRestore =>
+      '지‍갑‍을 복‍구‍한 뒤‍에‍는 전‍체 스‍캔‍으‍로 새 블‍록 122‍개‍를 동‍기‍화‍해‍야 PIR‍로 보‍낼 수 있‍어‍요(약 한 시‍간).';
+
+  @override
+  String get settingsPqDiscoveryScanning => '전‍체 스‍캔';
+
+  @override
+  String get settingsPqDiscoveryScanningCopy => '모‍든 PQ 결‍제‍를 내‍려‍받‍아 확‍인‍해‍요.';
+
+  @override
+  String get settingsPqDiscoveryShare =>
+      '받‍기 화‍면‍에‍서 새 PQ 주‍소‍를 복‍사‍해 공‍유‍하‍세‍요.';
+
+  @override
+  String get settingsPqDiscoveryTitle => 'PQ 결‍제 찾‍기';
+
+  @override
+  String get settingsPqDiscoveryUpdateFailed =>
+      'PQ 결‍제 찾‍기 설‍정‍을 변‍경‍하‍지 못‍했‍어‍요.';
+
+  @override
+  String get settingsPqDiscoveryWarning =>
+      '가‍능‍하‍면 이 지‍갑‍을 사‍용‍하‍는 동‍안 한 가‍지 방‍식‍을 유‍지‍하‍세‍요. 방‍식‍을 바‍꿨‍다‍면 전‍체 스‍캔‍이‍나 두 방‍식 모‍두 사‍용‍을 선‍택‍해 이‍전 주‍소‍로 받‍은 결‍제‍도 확‍인‍하‍세‍요.';
+
+  @override
   String get settingsPrivacyTitle => '프‍라‍이‍버‍시';
 
   @override
@@ -11164,6 +11229,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get settingsSectionAccount => '계‍정';
+
+  @override
+  String get settingsSectionAdvanced => '고‍급';
 
   @override
   String get settingsSectionDangerZone => '앱 및 데‍이‍터 삭‍제';

@@ -116,6 +116,11 @@ const kZcashNu9Devnet =
 const kZcashNu9DevnetPirServer =
     'https://recovery-pir-devnet.valargroup.dev'; // l10n-ignore: test network server URL
 
+/// Whether a wallet on [network] is on that fork, which has PQ payments. An
+/// empty name stands for the build's own network.
+bool isNu9Devnet(String network, {bool nu9Devnet = kZcashNu9Devnet}) =>
+    nu9Devnet && (network.isEmpty || network == 'test');
+
 const kZcashFastTestnetMigrationEnvKey = 'ZCASH_FAST_TESTNET_MIGRATION';
 const kZcashFastTestnetMigration = bool.fromEnvironment(
   kZcashFastTestnetMigrationEnvKey,

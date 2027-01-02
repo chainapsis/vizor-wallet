@@ -24,6 +24,7 @@ import 'package:zcash_wallet/src/features/settings/settings_platform.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/enhance_pir_privacy_control.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/near_swap_privacy_info.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/swap_history_check_control.dart';
+import 'package:zcash_wallet/src/providers/pq_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/swap_history_check_provider.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/network_privacy_control.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/private_queries_turn_off.dart';
@@ -34,6 +35,7 @@ import 'package:zcash_wallet/src/features/updates/release_notes_dialog.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/providers/hide_balance_on_unlock_provider.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
+import '../../fakes/fake_pq_discovery_notifier.dart';
 import '../../fakes/fake_hide_balance_on_unlock_notifier.dart';
 import 'package:zcash_wallet/src/providers/app_language_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
@@ -387,6 +389,75 @@ void main() {
 
     expect(find.text('System (Auto)'), findsOneWidget);
     expect(find.textContaining('payment links route'), findsNothing);
+  });
+
+  testWidgets('PQ payment discovery is offered only where PQ payments exist', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1512, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(_settingsHarness());
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('settings_pq_discovery_row')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('PQ payment discovery changes in its dialog', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1080, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _settingsHarness(
+        extraOverrides: [
+          pqDiscoveryAvailableProvider.overrideWithValue(true),
+          pqDiscoveryProvider.overrideWith(FakePqDiscoveryNotifier.new),
+          pqDiscoveryNoticeProvider.overrideWith(
+            (ref) => ref.watch(pqDiscoveryProvider) == PqDiscoveryMode.pir
+                ? PqDiscoveryNotice.incomplete
+                : null,
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    final row = find.byKey(const ValueKey('settings_pq_discovery_row'));
+    Finder inRow(String text) =>
+        find.descendant(of: row, matching: find.text(text));
+    await tester.ensureVisible(row);
+    expect(inRow('Full scan'), findsOneWidget);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.text('Recommended'), findsOneWidget);
+    expect(find.textContaining('may miss payments'), findsOneWidget);
+    expect(find.textContaining('Skips incoming memos'), findsOneWidget);
+    expect(find.text('Run both'), findsOneWidget);
+    expect(find.textContaining('Try to use one mode'), findsOneWidget);
+    expect(find.textContaining('122 new blocks'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('pq_discovery_option_pir')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Share your new PQ address'), findsOneWidget);
+    expect(find.textContaining('Full scan or Run both'), findsOneWidget);
+    expect(find.textContaining('122 new blocks'), findsOneWidget);
+    expect(inRow('Full scan'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Recommended'), findsNothing);
+    expect(inRow('Private lookup (PIR)'), findsOneWidget);
+    expect(find.textContaining('PQ payments may be missing'), findsOneWidget);
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Share your new PQ address'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('pq_discovery_option_scanning')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Share your new PQ address'), findsNothing);
+    expect(find.textContaining('Try to use one mode'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(inRow('Private lookup (PIR)'), findsOneWidget);
   });
 
   testWidgets('busy wallet keeps the rename modal open for retry', (

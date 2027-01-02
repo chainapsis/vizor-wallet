@@ -14537,6 +14537,78 @@
   "@settingsPirUseCustomServer": {
     "description": "Button that saves the custom private query server."
   },
+  "settingsPqDiscoveryBehind": "The PIR server is behind, so recent PQ payments may be missing. Vizor checks again on the next sync.",
+  "@settingsPqDiscoveryBehind": {
+    "description": "Notice under the PQ Payment Discovery setting when PIR is chosen and its server answered but lacks the latest blocks."
+  },
+  "settingsPqDiscoveryBoth": "Run both",
+  "@settingsPqDiscoveryBoth": {
+    "description": "Settings option that compares private lookups with full scanning."
+  },
+  "settingsPqDiscoveryBothCopy": "Runs full scan and PIR together. Helpful for legacy wallets who used both modes.",
+  "@settingsPqDiscoveryBothCopy": {
+    "description": "Explains why someone who used both discovery modes might run them together."
+  },
+  "settingsPqDiscoveryCopy": "Choose how this wallet finds incoming PQ payments.",
+  "@settingsPqDiscoveryCopy": {
+    "description": "Prompt when the saved PQ payment discovery setting cannot be read."
+  },
+  "settingsPqDiscoveryDiffers": "The last PIR check didn't match scanning. Your balance comes from scanning.",
+  "@settingsPqDiscoveryDiffers": {
+    "description": "Notice under the PQ Payment Discovery setting when Both is chosen and the two results differ."
+  },
+  "settingsPqDiscoveryIncomplete": "The last PIR lookup failed, so recent PQ payments may be missing. Vizor tries again on the next sync.",
+  "@settingsPqDiscoveryIncomplete": {
+    "description": "Notice under the PQ Payment Discovery setting when PIR is chosen and its server did not answer."
+  },
+  "settingsPqDiscoveryNotCompared": "The last PIR check failed. Scanning still finds all payments.",
+  "@settingsPqDiscoveryNotCompared": {
+    "description": "Notice under the PQ Payment Discovery setting when Both is chosen and the PIR server did not answer."
+  },
+  "settingsPqDiscoveryPir": "PIR",
+  "@settingsPqDiscoveryPir": {
+    "description": "Short badge on a payment found by private information retrieval. Keep the acronym."
+  },
+  "settingsPqDiscoveryPirCopy": "Uses less data. Skips incoming memos and may miss payments to older addresses.",
+  "@settingsPqDiscoveryPirCopy": {
+    "description": "Tradeoff shown on the private lookup option before selection."
+  },
+  "settingsPqDiscoveryPrivateLookup": "Private lookup (PIR)",
+  "@settingsPqDiscoveryPrivateLookup": {
+    "description": "Settings option for private information retrieval. Keep PIR uppercase."
+  },
+  "settingsPqDiscoveryRecommended": "Recommended",
+  "@settingsPqDiscoveryRecommended": {
+    "description": "Short badge next to Full scan in the PQ payment discovery picker."
+  },
+  "settingsPqDiscoveryRestore": "After restoring, use Full scan to sync 122 new blocks (about an hour) before sending with PIR.",
+  "@settingsPqDiscoveryRestore": {
+    "description": "Guidance for sending with private lookup after restoring a wallet. The time is an estimate for the blocks since restore."
+  },
+  "settingsPqDiscoveryScanning": "Full scan",
+  "@settingsPqDiscoveryScanning": {
+    "description": "Recommended setting for finding incoming PQ payments."
+  },
+  "settingsPqDiscoveryScanningCopy": "Downloads and checks every PQ payment.",
+  "@settingsPqDiscoveryScanningCopy": {
+    "description": "Explains the coverage of a full scan."
+  },
+  "settingsPqDiscoveryShare": "Share your new PQ address from Receive.",
+  "@settingsPqDiscoveryShare": {
+    "description": "Reminder to share the new PQ address when private lookup is selected."
+  },
+  "settingsPqDiscoveryTitle": "PQ payment discovery",
+  "@settingsPqDiscoveryTitle": {
+    "description": "Settings row and dialog title for finding incoming post-quantum payments. Keep PQ uppercase."
+  },
+  "settingsPqDiscoveryUpdateFailed": "Couldn't update PQ payment discovery.",
+  "@settingsPqDiscoveryUpdateFailed": {
+    "description": "Error in the PQ Payment Discovery dialog when the choice can't be saved."
+  },
+  "settingsPqDiscoveryWarning": "Try to use one mode for the life of this wallet. If you switch, use Full scan or Run both to check older addresses.",
+  "@settingsPqDiscoveryWarning": {
+    "description": "Warning below the discovery choices. Full scan and Run both each cover payments sent to older addresses."
+  },
   "settingsPrivacyTitle": "Privacy",
   "@settingsPrivacyTitle": {
     "description": "Title of the Settings card or section that holds network privacy options such as Tor and private queries."
@@ -14620,6 +14692,10 @@
   "settingsSectionAccount": "Account",
   "@settingsSectionAccount": {
     "description": "Heading of the Settings group with account items such as secret passphrase and password."
+  },
+  "settingsSectionAdvanced": "Advanced",
+  "@settingsSectionAdvanced": {
+    "description": "Heading of the Settings group with options for advanced users."
   },
   "settingsSectionDangerZone": "Danger zone",
   "@settingsSectionDangerZone": {

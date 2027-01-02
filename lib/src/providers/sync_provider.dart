@@ -2431,6 +2431,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   @override
   Future<SyncState> build() async {
     final bootstrap = ref.watch(appBootstrapProvider);
+    // Recovery replaces the provider scope after reading a valid preference.
+    // Until then do not install sync listeners, timers or background tasks.
+    if (!bootstrap.canStartDiscovery) return SyncState();
     // Publish whether the active account's transparent balance reads
     // privately, so Settings can offer to lower a durably private wallet
     // without depending on this notifier.
@@ -2886,7 +2889,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// Fire-and-forget: sets up FRB stream and returns immediately.
   /// Stream events update state via _onSyncProgress. Completion handled by _onSyncDone.
   void startSync({int? latestTipHeight}) {
-    if (_isShuttingDown) return;
+    if (_isShuttingDown || !ref.read(appBootstrapProvider).canStartDiscovery) {
+      return;
+    }
     if (_privateStatusCoverageNeedsSettings()) {
       _stopPolling();
       log(
@@ -3209,6 +3214,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
                 return;
               }
               log('Sync: stream ended');
+              ref.read(syncEndsProvider.notifier).ended();
               // `_syncSub` stays set until cleanup is done below, so a start
               // requested meanwhile is still queued behind this stream rather
               // than dropped as "already running".
@@ -6433,33 +6439,24 @@ final syncProvider = AsyncNotifierProvider<SyncNotifier, SyncState>(
 
 /// Counts finished swap recovery rounds, so state the wallet keeps, such as a
 /// saved history check, can be read again after each one.
-final swapRecoveryRoundsProvider = NotifierProvider<SwapRecoveryRounds, int>(
-  SwapRecoveryRounds.new,
+final swapRecoveryRoundsProvider = NotifierProvider<EndCounter, int>(
+  EndCounter.new,
 );
 
-/// See [swapRecoveryRoundsProvider].
-class SwapRecoveryRounds extends Notifier<int> {
+/// Counts how often something ended, so that what it changed is read again.
+class EndCounter extends Notifier<int> {
   @override
   int build() => 0;
 
-  /// Records that a round finished.
+  /// Records one more end.
   void ended() => state++;
 }
 
 /// Counts finished swap filter steps that weren't cancelled. Filters catching
 /// up can make a one-time payout address usable without a recovery round.
-final swapFilterStepsProvider = NotifierProvider<SwapFilterSteps, int>(
-  SwapFilterSteps.new,
+final swapFilterStepsProvider = NotifierProvider<EndCounter, int>(
+  EndCounter.new,
 );
-
-/// See [swapFilterStepsProvider].
-class SwapFilterSteps extends Notifier<int> {
-  @override
-  int build() => 0;
-
-  /// Records that a step finished.
-  void ended() => state++;
-}
 
 /// Whether the last automatic swap recovery round failed, such as when the
 /// receiver service can't be reached. The next round that succeeds clears it.
@@ -6517,6 +6514,10 @@ class SyncFollowupNotifier extends Notifier<int> {
 final syncFollowupProvider = NotifierProvider<SyncFollowupNotifier, int>(
   SyncFollowupNotifier.new,
 );
+
+/// Counts syncs that ended together with the checks that follow their
+/// completion event, such as the comparison of PQ payment discovery.
+final syncEndsProvider = NotifierProvider<EndCounter, int>(EndCounter.new);
 
 /// [SyncState.hasSettledSpendableBalance] for [accountUuid], from an unscoped
 /// state.
