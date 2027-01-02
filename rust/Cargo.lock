@@ -6020,8 +6020,7 @@ dependencies = [
 [[package]]
 name = "zakura-pasta-curves"
 version = "8.0.0-alpha.14"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "78fba9f6d5d98d04d6681c08035e21c9c4904a4403f13fa4eff487fc1dd49529"
+source = "git+https://github.com/zakura-core/common.git?rev=85a9cc55175a36aef8788b6897404f8124ef2510#85a9cc55175a36aef8788b6897404f8124ef2510"
 dependencies = [
  "blake2b_simd",
  "cc",

@@ -342,7 +342,10 @@ opt-level = 0
 debug = "line-tables-only"
 
 [features]
-default = ["bonsai-hardware"]
+default = ["bonsai-hardware", "x86_64-runtime"]
+# Generic x86-64 builds fall back to Rust when BMI2 or ADX is missing.
+x86_64-runtime = ["pasta_curves/x86_64-runtime"]
+portable = ["pasta_curves/portable"]
 bonsai-hardware = ["bonsai-regtest", "dep:blake2s_simd"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3", "dep:postcard"]
 # Opt-in gate for `#[ignore]`d live-chain regtest integration binaries so normal
@@ -401,3 +404,5 @@ required-features = ["regtest-tests"]
 # Voting still links Common 7.0.1-rc.3, whose Arm assembly symbols have the same names as the
 # newer Common's. This is that release with the three symbols renamed.
 zakura-pasta-curves-7 = { git = "https://github.com/zakura-core/common.git", rev = "f7fd8904dee54fc3276ef31b9323b5417994f895", package = "zakura-pasta-curves" }
+# Common #1532 enables runtime selection for the wallet's Pasta 8 dependency.
+zakura-pasta-curves-8 = { git = "https://github.com/zakura-core/common.git", rev = "85a9cc55175a36aef8788b6897404f8124ef2510", package = "zakura-pasta-curves" }
