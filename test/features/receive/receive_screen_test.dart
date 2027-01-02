@@ -57,6 +57,9 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(_receiveHarness(extraOverrides: overrides));
   }, screen: find.byType(ReceiveScreen));
+  registerVaultHybridQrTest(
+    (overrides) => _receiveHarness(extraOverrides: overrides),
+  );
   registerHardwareReceiveTests((tester, ledger, address) async {
     await tester.binding.setSurfaceSize(const Size(1120, 760));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -656,6 +659,7 @@ void main() {
     await tap('receive_copy_address_button');
     await tap('receive_options');
     expect(find.text('Copy PQ Address'), findsOneWidget);
+    expect(find.byKey(const ValueKey('receive_verifyPq_button')), findsNothing);
     await tap('receive_copyPq_button');
     await tap('receive_copy_address_button');
     expect(copied, [_shieldedAddress, pq, _shieldedAddress]);
@@ -2158,6 +2162,7 @@ Widget _receiveHarness({
       ...extraOverrides,
     ],
     child: MaterialApp.router(
+      debugShowCheckedModeBanner: false,
       localizationsDelegates: appLocalizationsDelegates,
       routerConfig: router,
       builder: (_, child) => AppTheme(data: themeData, child: child!),

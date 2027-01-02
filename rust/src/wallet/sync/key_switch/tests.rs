@@ -462,14 +462,17 @@ impl Fixture {
     }
 
     /// Mirror the server's coverage marker on empty NU9 blocks as well as payments.
-    fn scan_with_payloads(&mut self, prior: &ChainState) {
+    pub(in crate::wallet) fn scan_with_payloads(&mut self, prior: &ChainState) {
         use zcash_client_backend::data_api::testing::TestCache;
         let mut blocks = BlockCache::new();
         self.chain
             .cache()
             .with_blocks::<_, ()>(None, None, |block| {
                 let mut block = block.clone();
-                if NETWORK.is_nu_active(NetworkUpgrade::Nu9, block.height()) {
+                if self
+                    .network
+                    .is_nu_active(NetworkUpgrade::Nu9, block.height())
+                {
                     block.ironwood_opaque_payloads_included = true;
                     zcash_client_backend::sync::validate_ironwood_payloads(&block).unwrap();
                 }
@@ -479,12 +482,12 @@ impl Fixture {
             .unwrap();
         let mut db = open_wallet_db(&self.path(), self.network).unwrap();
         scan_cached_blocks(
-            &NETWORK,
+            &self.network,
             blocks.block_source(),
             &mut db,
             prior.block_height() + 1,
             prior,
-            100,
+            (self.tip() - u32::from(prior.block_height())) as usize,
         )
         .unwrap();
         self.scanned = self

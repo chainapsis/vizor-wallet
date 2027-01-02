@@ -535,6 +535,15 @@ fn check_recipient(
         let Address::Unified(ua) = &address else {
             return Err("Vault requires a shielded recipient".into());
         };
+        // Vault can review standalone scanning addresses, but not PIR discovery tags.
+        if network == WalletNetwork::Test
+            && ua.pq_hybrid_ironwood().is_some()
+            && ua.receiver_types().len() == 1
+            && hybrid_ironwood::Address::parse(network.network_type(), &ua.encode(&network))
+                .is_some_and(|address| !address.pir_discovery())
+        {
+            return Ok(hybrid_network(network, ua)?);
+        }
         if !ua.has_orchard()
             || ua.receiver_types().iter().any(|receiver| {
                 !matches!(
@@ -578,11 +587,16 @@ fn payment_inputs(
         .map_err(|e| e.to_string())?
         .ok_or("Account not found")?;
     let vault = signer(&owner) == Some(HardwareSignerKind::Vault);
+    let mut hybrid = false;
     for (i, address) in addresses.into_iter().enumerate() {
         if vault && i > 0 {
             return Err(payment_link_batch_not_one_transaction());
         }
-        check_recipient(network, &address, vault)?;
+        hybrid |= check_recipient(network, &address, vault)?.is_some();
+    }
+    // KeySwitch cannot deliver a hybrid output, even for a checked set of old notes.
+    if vault && hybrid {
+        return Ok(None);
     }
     if !approves_key_switches(db, network, Some(&owner)).map_err(|e| e.to_string())? {
         return Ok(None);

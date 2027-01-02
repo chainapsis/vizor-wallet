@@ -138,6 +138,26 @@ fn sign(
         }
         ReviewedRequest::PqShielded(r) => {
             assert!(mode.is_none());
+            let child = request.children()[0].request();
+            assert_eq!(
+                child.format(),
+                vizor_vault_protocol::RequestFormat::HwksPqShielded
+            );
+            assert_eq!(&child.body()[..6], b"HWKS\x10\x03");
+            if r.summary().hybrid_encrypted {
+                assert_eq!(r.summary().recipient, hybrid_recipient().1);
+                let source =
+                    |network| AccountExport::decode(&synthetic_account_qr(network, false)).unwrap();
+                assert!(hwks::request(&source(NetworkId::Mainnet), child.body().to_vec()).is_err());
+                // Rewrap a modified body with a fresh valid envelope. The device
+                // must reject changes to the bound sighash and the output.
+                for offset in [23, child.body().len() - 1] {
+                    let mut bad = child.body().to_vec();
+                    bad[offset] ^= 1;
+                    let forged = hwks::request(&source(NetworkId::Testnet), bad).unwrap();
+                    assert!(identity.prepare_hwks_request(forged).is_err());
+                }
+            }
             assert_eq!(r.summary().amount, 200_000);
             assert_eq!(r.summary().memo.as_deref(), Some("Lunch"));
             r.summary().sighash
@@ -583,6 +603,150 @@ fn vault_rejects_signed_upgrade_at_expiry_height() {
             assert!(f.server.sent_transactions().is_empty());
             owner.cancel().unwrap();
         });
+}
+
+fn hybrid_recipient() -> (hybrid_ironwood::ViewingKey, String) {
+    let key = SpendingKeys::from_seed(&TEST, &[9; 64], zip32::AccountId::ZERO)
+        .unwrap()
+        .payment_viewing_key()
+        .unwrap();
+    let viewing = hybrid_ironwood::ViewingKey::new(key);
+    let address = viewing
+        .receiver_at(0u32, Scope::External)
+        .encode(TEST.network_type());
+    (viewing, address)
+}
+
+#[test]
+fn vault_hybrid_recipient_requires_testnet() {
+    use crate::wallet::sync::{validate_address, AddressValidation};
+    activate_testnet();
+    let (key, address) = hybrid_recipient();
+    assert!(address.starts_with("zutest1"));
+    assert_eq!(address.len(), 2625);
+    assert!(check_recipient(TEST, &address, true).unwrap().is_some());
+    assert!(matches!(
+        validate_address(&address, TEST),
+        Ok(AddressValidation::Valid {
+            // The separate transparent PQ funding pool cannot fund a hybrid payment.
+            vault_unsupported: true,
+            ..
+        })
+    ));
+    let main = key
+        .receiver_at(0u32, Scope::External)
+        .encode(WalletNetwork::Main.network_type());
+    assert!(main.starts_with("zu1"));
+    assert_eq!(main.len(), 2621);
+    assert!(validate_address(&main, WalletNetwork::Main).is_err());
+    assert!(check_recipient(WalletNetwork::Main, &main, true).is_err());
+    assert!(check_recipient(WalletNetwork::Main, &address, true).is_err());
+}
+
+async fn hybrid_funded() -> Fixture {
+    let mut f = funded().await;
+    approve(
+        &f,
+        reserve_upgrade(&f),
+        Some(KeySwitchMode::SelfUpgrade),
+        VaultRequestQrProfile::Mobile,
+    )
+    .await;
+    f.mine(Some(&f.sent()), 12);
+    f.scan_with_payloads(&ChainState::empty((HEIGHT - 4).into(), BlockHash([0; 32])));
+    f
+}
+
+#[test]
+fn vault_hybrid_missing_payloads_hold_the_approval_until_rescanned() {
+    run_upgrade(async {
+        let mut f = hybrid_funded().await;
+        let payment = f.vault_pay(&hybrid_recipient().1).unwrap();
+        let id = payment.proposal_id;
+        let owner = signed_payment(&f, id, None, VaultRequestQrProfile::Desktop).await;
+        let prior = f.scanned.clone();
+        f.mine(None, 1);
+        f.scan();
+        let error = owner
+            .broadcast(f.server.url.clone(), None, None)
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.message, MUST_SYNC);
+        assert!(matches!(error.code, ApiWalletErrorCode::RetryAfterRecovery));
+        assert!(stored_proposal_lock(id, FLOW).is_ok());
+        assert_eq!(f.server.sent_transactions().len(), 1);
+        f.scan_with_payloads(&prior);
+        let sent = owner
+            .broadcast(f.server.url.clone(), None, None)
+            .await
+            .unwrap();
+        assert_eq!(sent.status, "broadcasted");
+        assert!(stored_proposal_lock(id, FLOW).is_err());
+        assert_eq!(f.server.sent_transactions().len(), 2);
+    });
+}
+
+#[test]
+fn vault_hybrid_payment_round_trip_and_offline_receive_verification() {
+    use vizor_vault_core::address_check::{verify_hybrid_address, AddressVerdict};
+    run_upgrade(async {
+        let f = hybrid_funded().await;
+        let account = parse_account_uuid(&f.account).unwrap();
+        let path = f.path();
+        let mine = hybrid_receive_address(&path, TEST, account, false)
+            .unwrap()
+            .unwrap();
+        let (key, to) = hybrid_recipient();
+        let signer = synthetic_signer();
+        let identity = signer.process_viewing_identity().unwrap();
+        let context = identity.signing_account().account_context();
+        let check = verify_hybrid_address(context, &mine, |_| true).unwrap();
+        assert_eq!(check.verdict(), AddressVerdict::OwnedReceive);
+        assert_eq!(check.original_address(), mine);
+        assert_eq!(
+            verify_hybrid_address(context, &to, |_| true)
+                .unwrap()
+                .verdict(),
+            AddressVerdict::Foreign
+        );
+        assert!(verify_hybrid_address(context, &mine[1..], |_| true).is_err());
+        let fee =
+            estimate_payment_fee(&path, TEST, account, with_memo(&to, 200_000, "Lunch")).unwrap();
+        assert!(
+            estimate_largest_payment(&path, TEST, account, &to)
+                .unwrap()
+                .amount_zatoshi
+                >= 200_000
+        );
+        let payment = crate::api::sync::propose_send(
+            path,
+            "test".into(),
+            f.account.clone(),
+            FLOW.into(),
+            to,
+            200_000,
+            Some("Lunch".into()),
+            Some("shielded_only".into()),
+        )
+        .unwrap();
+        assert_eq!(payment.fee_zatoshi, fee);
+        let owner =
+            signed_payment(&f, payment.proposal_id, None, VaultRequestQrProfile::Mobile).await;
+        let sent = owner
+            .broadcast(f.server.url.clone(), None, None)
+            .await
+            .unwrap();
+        assert_eq!(sent.status, "broadcasted");
+        assert!(stored_proposal_lock(payment.proposal_id, FLOW).is_err());
+        let mut recipient =
+            hybrid_ironwood::AccountTracker::new(hybrid_ironwood::Network::TESTNET, key);
+        let found = recipient.read(&f.sent());
+        assert_eq!(found.received.len(), 1);
+        assert_eq!(found.received[0].note.value().inner(), 200_000);
+        assert!(found.received[0].memo.starts_with(b"Lunch"));
+        assert_eq!(f.server.sent_transactions().len(), 2);
+    });
 }
 
 #[test]

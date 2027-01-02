@@ -137,6 +137,11 @@ def sdk_revision(manifest, lock):
         revisions.add(rev)
     if len(revisions) != 1:
         raise ValueError("Vault SDK crates pin different revisions")
+    # Hybrid now lives in core. Reject stale or unverified SDK packages.
+    for package in packages:
+        name = package["name"]
+        if name.startswith("vizor-vault-") and name not in CRATES:
+            raise ValueError(f"Unexpected Vault SDK package in Cargo.lock: {name}")
     return revisions.pop()
 
 
@@ -168,7 +173,7 @@ def verify(root=ROOT, source_repo=None, revision=None):
 
 
 def check_locks(vault_lock, wallet_lock, revision):
-    # sdk_revision validates all three sources first. Cargo records these
+    # sdk_revision validates the SDK sources first. Cargo records these
     # exact Git packages as local workspace members in Vault's own lock.
     source = f"git+{REPOSITORY}?rev={revision}#{revision}"
     return check_lock_drift(vault_lock, wallet_lock, sdk_sources=dict.fromkeys(CRATES, source))

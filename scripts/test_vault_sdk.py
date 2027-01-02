@@ -22,6 +22,12 @@ class VaultSdkTests(unittest.TestCase):
     def test_checked_in_pins_and_fixtures(self):
         self.assertEqual(verify(), self.revision)
 
+    def test_separate_hybrid_package_is_rejected_even_at_the_sdk_pin(self):
+        source = f"git+{REPOSITORY}?rev={self.revision}#{self.revision}"
+        stale = lock(("vizor-vault-hybrid", "0.1.0", source)).split("\n", 1)[1]
+        with self.assertRaisesRegex(ValueError, "Unexpected Vault SDK package.*vizor-vault-hybrid"):
+            sdk_revision(self.manifest, self.lock + "\n" + stale)
+
     def test_bad_sources_and_mixed_pins(self):
         old = self.revision
         for manifest, lock, error in (

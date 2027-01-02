@@ -2456,6 +2456,7 @@
   "receiveAddressLoadFailed": "无法加载你的地址。请稍后重试。",
   "receiveBonsaiTransparent": "Post-quantum",
   "receiveCopyPostQuantumAddress": "复制后量子地址",
+  "receiveVerifyPqAddress": "验证 PQ 地址",
   "receiveCopyPqAddress": "复制 PQ 地址",
   "receiveCopyTransparentAddress": "复制公开地址",
   "receiveGenerateNewShieldedAddress": "生成新的隐私地址",
