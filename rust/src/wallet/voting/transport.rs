@@ -17,7 +17,9 @@
 
 use std::time::Duration;
 
-use zcash_client_backend::proto::service::TreeState;
+use zcash_voting::backend::zcash_client_backend::proto::service::{
+    compact_tx_streamer_client::CompactTxStreamerClient, TreeState,
+};
 
 use crate::wallet::sync_engine;
 
@@ -57,9 +59,11 @@ pub(crate) async fn fetch_snapshot_tree_state(
 
     let mut last_error = None;
     for attempt in 1..=LWD_DIAL_ATTEMPTS {
-        match sync_engine::open_lwd_channel_with_cancel(lightwalletd_url, route_wait_expired).await
+        match sync_engine::open_lwd_transport_with_cancel(lightwalletd_url, route_wait_expired)
+            .await
         {
-            Ok(mut client) => {
+            Ok(transport) => {
+                let mut client = CompactTxStreamerClient::new(transport);
                 return zcash_voting::lwd::anchor_tree_state_with_retry_on(
                     &mut client,
                     snapshot_height,

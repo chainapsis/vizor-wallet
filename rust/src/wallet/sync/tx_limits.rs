@@ -1105,7 +1105,7 @@ mod tests {
                 .apply_signatures(voting_crypto_deps::rand::rngs::OsRng, [0x33u8; 32], &[]).unwrap();
             let tx = zcash_primitives::transaction::TransactionData::from_parts_v6(
                 BranchId::Nu6_3, 0, BlockHeight::from_u32(160), None, None, None, Some(auth),
-            ).freeze().unwrap();
+            ).unwrap().freeze().unwrap();
 
             let raw_len = zcash_client_backend::data_api::wallet::validate_extracted_transaction_limits(
                 &tx,

@@ -810,7 +810,7 @@ impl FeeRule for ConservativeZip317FeeRule {
         sapling_input_count: usize,
         sapling_output_count: usize,
         orchard_action_count: usize,
-        ironwood_action_count: usize,
+        ironwood: zcash_primitives::transaction::fees::IronwoodFeeInputs,
     ) -> Result<Zatoshis, Self::Error> {
         let transparent_input_sizes = transparent_input_sizes.into_iter().map(|size| match size {
             TransparentInputSize::Known(size) => {
@@ -827,7 +827,7 @@ impl FeeRule for ConservativeZip317FeeRule {
             sapling_input_count,
             sapling_output_count,
             orchard_action_count,
-            ironwood_action_count,
+            ironwood,
         )
     }
 }
@@ -5296,7 +5296,9 @@ fn build_transparent_recipient_send_max_proposal_from_notes<NoteRef>(
             sapling_input_count,
             sapling_output_count,
             orchard_action_count,
-            ironwood_action_count,
+            zcash_primitives::transaction::fees::IronwoodFeeInputs::without_payloads(
+                ironwood_action_count,
+            ),
         )
         .map_err(|e| format!("Max fee calculation failed: {e}"))?;
 

@@ -11,7 +11,9 @@ pub(super) fn canonical_migration_fee_zatoshi(
             0,
             0,
             MIGRATION_ORCHARD_ACTION_COUNT,
-            MIGRATION_IRONWOOD_ACTION_COUNT,
+            zcash_primitives::transaction::fees::IronwoodFeeInputs::without_payloads(
+                MIGRATION_IRONWOOD_ACTION_COUNT,
+            ),
         )
         .map(u64::from)
         .map_err(|e| format!("Calculate canonical migration fee: {e}"))

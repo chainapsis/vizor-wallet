@@ -218,6 +218,7 @@ fn fund_notes(w: &Wallet, pool: Pool, values: &[u64], below: u32) -> u32 {
         nu6_3: height(Nu6_3),
         nu7: height(Nu7),
         nu8: height(Nu8),
+        nu9: height(Nu9),
     };
     let initial = ChainState::empty(below.into(), BlockHash([0; 32]));
     let mut chain = TestBuilder::new()

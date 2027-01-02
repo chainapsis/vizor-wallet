@@ -4365,6 +4365,8 @@ mod tests {
 
     #[test]
     fn voting_and_vizor_read_the_same_funded_wallet() {
+        // Voting reads the wallet with its own release of the wallet libraries.
+        use zcash_voting::backend::zcash_client_backend::data_api::WalletRead as _;
         use zcash_voting::{SqliteWalletDbOpener, WalletDbOpener};
 
         let dir = tempfile::tempdir().unwrap();
@@ -4390,16 +4392,24 @@ mod tests {
         let mut txid = [0u8; 32];
         txid[0] = 0xab;
         txid[31] = 1;
-        let txid = zcash_primitives::transaction::TxId::from_bytes(txid);
+        let accounts = voting.get_account_ids().unwrap();
         assert_eq!(
-            voting.get_account_ids().unwrap(),
-            vec![parse_account_uuid(&uuid).unwrap()]
+            accounts
+                .iter()
+                .map(|id| id.expose_uuid())
+                .collect::<Vec<_>>(),
+            vec![parse_account_uuid(&uuid).unwrap().expose_uuid()]
         );
-        assert_eq!(wallet.get_tx_height(txid).unwrap(), Some(11.into()));
-        assert_eq!(
-            voting.get_tx_height(txid).unwrap(),
-            wallet.get_tx_height(txid).unwrap()
-        );
+        let height = wallet
+            .get_tx_height(zcash_primitives::transaction::TxId::from_bytes(txid))
+            .unwrap();
+        assert_eq!(height, Some(11.into()));
+        let voting_height = voting
+            .get_tx_height(
+                zcash_voting::backend::zcash_primitives::transaction::TxId::from_bytes(txid),
+            )
+            .unwrap();
+        assert_eq!(voting_height.map(u32::from), height.map(u32::from));
     }
 
     #[test]

@@ -171,6 +171,7 @@ impl PrivateAccountDiscovery {
                         // The caller chose the candidates; the script limit is
                         // theirs.
                         let limits = DiscoveryLimits {
+                            network: zcash_protocol::consensus::NetworkType::Main,
                             scripts: addresses.len(),
                             shards: MAX_SHARDS,
                             queries: MAX_QUERIES,
@@ -178,6 +179,7 @@ impl PrivateAccountDiscovery {
                         };
                         discover_active_addresses(
                             &addresses,
+                            floor,
                             floor,
                             &limits,
                             &mut filters,
@@ -222,7 +224,9 @@ pub(crate) fn interpret(
     outage: bool,
 ) -> Result<BTreeSet<usize>, PrivateDiscoveryFailed> {
     match result {
-        Ok(Discovery { active, progress }) => match progress.outcome {
+        Ok(Discovery {
+            active, progress, ..
+        }) => match progress.outcome {
             Outcome::Complete => Ok(active.into_iter().collect()),
             Outcome::More => {
                 log::warn!("private account discovery: budget reached with nothing new confirmed");
@@ -258,6 +262,7 @@ mod tests {
                 covered_through: 3_500_000,
                 outcome,
             },
+            anchor: Default::default(),
         })
     }
 

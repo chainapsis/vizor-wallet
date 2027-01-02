@@ -78,6 +78,7 @@ mod local {
             nu6_3: Some(103.into()),
             nu7: Some(103.into()),
             nu8: Some(103.into()),
+            nu9: None,
         };
         let receiver = Destination::from_payment_address(&network, target, &args[1])
             .unwrap()
