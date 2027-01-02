@@ -1,0 +1,36 @@
+[package]
+name = "vizor-nu9-e2e"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+bip0039 = "0.12"
+tempfile = "3"
+anyhow = "1"
+hex = "0.4"
+rand = { version = "0.10", features = ["thread_rng"] }
+secrecy = "0.8"
+sha2 = "0.10"
+rusqlite = "0.37"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+tonic = { version = "0.14", default-features = false, features = ["channel", "tls-ring", "tls-webpki-roots"] }
+zip32 = "0.2"
+orchard = { package = "zakura-orchard", version = "=8.0.0-alpha.11", features = ["zip32-addresses"] }
+sapling = { package = "zakura-sapling-crypto", version = "=8.0.0-alpha.11", features = ["wallet"] }
+zcash_primitives = { package = "zakura-primitives", version = "=8.0.0-alpha.11" }
+transparent = { package = "zakura-transparent", version = "=8.0.0-alpha.11" }
+zcash_keys = { package = "zakura-keys", version = "=8.0.0-alpha.11" }
+zcash_protocol = { package = "zakura-protocol", version = "=8.0.0-alpha.11", features = ["local-consensus"] }
+zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97" }
+zcash_client_backend = { package = "zakura-client-backend", git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97", features = ["orchard", "test-dependencies", "pq-shielded-transactions", "hybrid-kem", "sync"] }
+zcash_client_sqlite = { package = "zakura-client-sqlite", git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97", features = ["orchard", "test-dependencies", "transparent-inputs", "unstable", "recovery-trees"] }
+zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97", default-features = false, features = ["recovery-witness-wallet", "sqlite", "lightwalletd"] }
+zakura-recovery-tree = { git = "https://github.com/zakura-core/wallet-libraries", rev = "a1c3c7dd69bfddacdc929576ac197b2e1cdb0d97" }
+
+[workspace]
+
+[profile.release]
+debug = false
