@@ -3610,7 +3610,6 @@ dependencies = [
  "zakura-note-encryption 8.0.0-alpha.14",
  "zakura-one-time-ivk 0.3.0-alpha.2",
  "zakura-orchard 8.0.0-alpha.14",
- "zakura-pasta-curves 7.0.1-rc.3",
  "zakura-pasta-curves 8.0.0-alpha.14",
  "zakura-pczt 0.3.0-alpha.2",
  "zakura-pir-client",
@@ -6005,7 +6004,7 @@ dependencies = [
 [[package]]
 name = "zakura-pasta-curves"
 version = "7.0.1-rc.3"
-source = "git+https://github.com/zakura-core/common.git?rev=b6c03db466fa96f32d79cae19c2e091370bfa300#b6c03db466fa96f32d79cae19c2e091370bfa300"
+source = "git+https://github.com/zakura-core/common.git?rev=f7fd8904dee54fc3276ef31b9323b5417994f895#f7fd8904dee54fc3276ef31b9323b5417994f895"
 dependencies = [
  "blake2b_simd",
  "cc",
