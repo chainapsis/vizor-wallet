@@ -55,6 +55,7 @@ use {
 mod address_history;
 mod block_source;
 mod claim_roots;
+pub(crate) mod discovery;
 pub(crate) mod enhancement;
 mod ephemeral_checks;
 #[cfg(test)]
@@ -3110,6 +3111,7 @@ async fn download_scan_batch(
     start: BlockHeight,
     end: BlockHeight,
     network: WalletNetwork,
+    payloads: bool,
 ) -> Result<ScanBatch, SyncError> {
     let mut tree_state_client = client.clone();
     let local_state = local_batch_start_state(network, start)?;
@@ -3125,8 +3127,8 @@ async fn download_scan_batch(
         }
     };
 
-    let (block_source, from_state) =
-        join_scan_batch_inputs(download_blocks(client, start, end, network), tree_state).await?;
+    let blocks = download_blocks(client, start, end, network, payloads);
+    let (block_source, from_state) = join_scan_batch_inputs(blocks, tree_state).await?;
     if block_source.starts_after(&from_state) {
         return Ok((block_source, from_state));
     }
@@ -4028,7 +4030,7 @@ async fn run_payment_link_claim_sync_once(
         let batch_blocks = u32::from(end).saturating_sub(u32::from(start)) as u64;
 
         let (block_source, from_state) =
-            download_scan_batch(&mut client, start, end - 1, network).await?;
+            download_scan_batch(&mut client, start, end - 1, network, true).await?;
         validate_scan_batch(&block_source, &from_state, start, end)?;
         if should_exit() {
             return Ok(());
@@ -4355,12 +4357,26 @@ async fn run_sync_impl(
     if should_exit() {
         return Ok(());
     }
-    // Older builds could finish scanning NU9 blocks without fetching hybrid payments.
+    // The user can change this during the sync, which goes on downloading as it began.
+    let discovery_mode = discovery::Mode::current(network);
+    let mut search = None;
+    let mut restore_windows = discovery::RestoreWindows::default();
+    discovery::note_restore(network, db_data_path, tip_height)?;
     if lwd::hybrid_sync_enabled(network, tip_height) {
-        with_wallet_db_write_lock("sync_engine.queue_blocks_without_payloads", || {
-            db.queue_blocks_without_payloads()
-                .map_err(|e| SyncError::db(format!("Queue missing Ironwood payloads: {e}")))
-        })?;
+        if discovery_mode.scans() {
+            // An older build scanned these without payloads, or a search by tag did.
+            with_wallet_db_write_lock("sync_engine.queue_blocks_without_payloads", || {
+                db.queue_blocks_without_payloads()
+                    .map_err(|e| SyncError::db(format!("Queue missing Ironwood payloads: {e}")))
+            })?;
+        } else {
+            restore_windows = discovery::RestoreWindows::prepare(network, db_data_path, &mut db)?;
+            let started = discovery::Search::start(&mut db, db_data_path, &should_exit);
+            search = Some(Box::pin(started).await?);
+            if should_exit() {
+                return Ok(());
+            }
+        }
     }
     let (stored_progress_job, main_scan_complete) = if expanded {
         checking_cycle = 0;
@@ -5342,7 +5358,8 @@ async fn run_sync_impl(
         }
 
         let start = range.block_range().start;
-        let range_end = range.block_range().end;
+        let (restoring, range_end) = restore_windows.batch(start, range.block_range().end);
+        let payloads = discovery_mode.scans() || restoring;
         let frontier_height = u32::from(start)
             .checked_sub(1)
             .ok_or_else(|| SyncError::other("scan range starts before a usable frontier"))?;
@@ -5375,7 +5392,9 @@ async fn run_sync_impl(
             );
             break;
         };
-        let (batch_size, end) = match queued_batch_extension(&prefetch, start, end, &ranges) {
+        let (batch_size, end) = match queued_batch_extension(&prefetch, start, end, &ranges)
+            .filter(|queued_end| *queued_end <= range_end)
+        {
             Some(queued_end) => (u32::from(queued_end) - u32::from(start), queued_end),
             None => (batch_size, end),
         };
@@ -5511,7 +5530,14 @@ async fn run_sync_impl(
                             BlockRoute::Tor => client.clone(),
                         };
                         async move {
-                            download_scan_batch(&mut route_client, start, end - 1, network).await
+                            download_scan_batch(
+                                &mut route_client,
+                                start,
+                                end - 1,
+                                network,
+                                payloads,
+                            )
+                            .await
                         }
                     })
                     .await;
@@ -5589,6 +5615,7 @@ async fn run_sync_impl(
                                 prefetch_start,
                                 prefetch_end - 1,
                                 network,
+                                payloads,
                             )
                             .await
                         }
@@ -5697,6 +5724,16 @@ async fn run_sync_impl(
             // The next batch's decryption starts inside the same call, so it
             // runs at this batch's scan power too.
             scan_power::install(power, || {
+                if let Some(search) = search.as_mut().filter(|search| !payloads && search.has_answer()) {
+                    return search.scan(
+                        &network,
+                        &block_source,
+                        &mut db,
+                        start,
+                        &from_state,
+                        batch_blocks as usize,
+                    );
+                }
                 // The decryption started while the previous batch was written, if
                 // it is this batch's.
                 match next_decryption.take_if(|next| next.start == start && next.end == end) {
@@ -6680,6 +6717,13 @@ async fn run_sync_impl(
                 sync_job_id: job.id().to_string(),
             });
         }
+    }
+
+    if discovery_mode == discovery::Mode::Both
+        && lwd::hybrid_sync_enabled(network, tip_height)
+        && !should_exit()
+    {
+        Box::pin(discovery::compare(&db, network, db_data_path, &should_exit)).await;
     }
 
     // A late raw detail lookup can introduce older shielded ownership. Withdraw

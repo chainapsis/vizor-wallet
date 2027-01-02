@@ -138,7 +138,12 @@ pub(super) fn hybrid_sync_enabled(network: WalletNetwork, height: BlockHeight) -
     network.hybrid_domain().is_some() && network.is_nu_active(NetworkUpgrade::Nu9, height)
 }
 
-fn compact_block_pool_types(network: WalletNetwork, end_height: BlockHeight) -> Vec<i32> {
+/// `payloads` is whether to ask for everyone's post-quantum payloads.
+fn compact_block_pool_types(
+    network: WalletNetwork,
+    end_height: BlockHeight,
+    payloads: bool,
+) -> Vec<i32> {
     if !ironwood_sync_enabled(network, end_height) {
         return Vec::new();
     }
@@ -147,7 +152,7 @@ fn compact_block_pool_types(network: WalletNetwork, end_height: BlockHeight) -> 
         service::PoolType::Orchard as i32,
         service::PoolType::Ironwood as i32,
     ];
-    if hybrid_sync_enabled(network, end_height) {
+    if payloads && hybrid_sync_enabled(network, end_height) {
         pools.push(service::PoolType::IronwoodOpaquePayloads as i32);
     }
     pools
@@ -164,12 +169,13 @@ async fn require_nu9_support(
 fn validate_scan_block(
     network: WalletNetwork,
     end: BlockHeight,
+    payloads: bool,
     block: &CompactBlock,
 ) -> Result<(), SyncError> {
     if network.is_nu_active(NetworkUpgrade::Nu9, end) {
         zcash_client_backend::sync::validate_ironwood_projection(
             block,
-            if hybrid_sync_enabled(network, end) {
+            if payloads && hybrid_sync_enabled(network, end) {
                 IronwoodProjection::CompactWithPayloads
             } else {
                 IronwoodProjection::Compact
@@ -1328,11 +1334,14 @@ pub(crate) async fn start_mempool_stream(
 /// batch lives in RAM for exactly one scan call and is dropped
 /// immediately after. Incomplete, oversized, or out-of-order responses are
 /// rejected before the scanner can mistake them for progress.
+///
+/// Without `payloads`, the blocks leave out everyone's post-quantum payloads.
 pub(super) async fn download_blocks(
     client: &mut CompactTxStreamerClient<Channel>,
     start: BlockHeight,
     end: BlockHeight,
     network: WalletNetwork,
+    payloads: bool,
 ) -> Result<MemoryBlockSource, SyncError> {
     let start_height = u64::from(u32::from(start));
     let end_height = u64::from(u32::from(end));
@@ -1351,7 +1360,7 @@ pub(super) async fn download_blocks(
                 height: end_height,
                 hash: vec![],
             }),
-            pool_types: compact_block_pool_types(network, end),
+            pool_types: compact_block_pool_types(network, end, payloads),
         })),
     )
     .await
@@ -1369,7 +1378,7 @@ pub(super) async fn download_blocks(
         None,
         Some(DownloadBudget::FOREGROUND),
         |block| {
-            validate_scan_block(network, end, &block)?;
+            validate_scan_block(network, end, payloads, &block)?;
             source.push(block);
             Ok(())
         },
@@ -1755,20 +1764,25 @@ mod tests {
         let height = 4_795_153u32;
         crate::wallet::network::configure_testnet_nu9_activation_height(height).unwrap();
         let selector = service::PoolType::IronwoodOpaquePayloads as i32;
-        assert!(!compact_block_pool_types(network, (height - 1).into()).contains(&selector));
-        assert!(compact_block_pool_types(network, height.into()).contains(&selector));
-        assert!(!compact_block_pool_types(WalletNetwork::Main, height.into()).contains(&selector));
+        assert!(!compact_block_pool_types(network, (height - 1).into(), true).contains(&selector));
+        assert!(compact_block_pool_types(network, height.into(), true).contains(&selector));
+        assert!(!compact_block_pool_types(network, height.into(), false).contains(&selector));
+        let main = compact_block_pool_types(WalletNetwork::Main, height.into(), true);
+        assert!(!main.contains(&selector));
         let mut block = CompactBlock {
             height: u64::from(height - 1),
             hash: vec![1; 32],
             prev_hash: vec![2; 32],
             ..Default::default()
         };
-        validate_scan_block(network, block.height(), &block).unwrap();
+        validate_scan_block(network, block.height(), true, &block).unwrap();
         block.height += 1;
-        assert!(validate_scan_block(network, block.height(), &block).is_err());
+        assert!(validate_scan_block(network, block.height(), true, &block).is_err());
+        validate_scan_block(network, block.height(), false, &block).unwrap();
         block.ironwood_opaque_payloads_included = true;
-        validate_scan_block(network, block.height(), &block).unwrap();
+        validate_scan_block(network, block.height(), true, &block).unwrap();
+        // A server that sends everyone's payloads unasked is refused.
+        assert!(validate_scan_block(network, block.height(), false, &block).is_err());
     }
 
     #[cfg(feature = "bonsai-regtest")]
@@ -1781,7 +1795,7 @@ mod tests {
         configure_bonsai(114, 114).unwrap();
         let selector = service::PoolType::IronwoodOpaquePayloads as i32;
         let requests_payloads =
-            |h: u32| compact_block_pool_types(network, h.into()).contains(&selector);
+            |h: u32| compact_block_pool_types(network, h.into(), true).contains(&selector);
         assert!(!requests_payloads(120));
         assert!(configure_regtest_nu9_activation_height(114).is_err());
         configure_regtest_nu9_activation_height(120).unwrap();
@@ -1794,9 +1808,9 @@ mod tests {
             prev_hash: vec![2; 32],
             ..Default::default()
         };
-        assert!(validate_scan_block(network, block.height(), &block).is_err());
+        assert!(validate_scan_block(network, block.height(), true, &block).is_err());
         block.ironwood_opaque_payloads_included = true;
-        validate_scan_block(network, block.height(), &block).unwrap();
+        validate_scan_block(network, block.height(), true, &block).unwrap();
     }
 
     #[test]
@@ -1812,9 +1826,9 @@ mod tests {
                 .activation_height(NetworkUpgrade::Nu6_3)
                 .expect("NU6.3 activation height");
 
-            assert!(compact_block_pool_types(network, activation - 1).is_empty());
+            assert!(compact_block_pool_types(network, activation - 1, true).is_empty());
             assert_eq!(
-                compact_block_pool_types(network, activation),
+                compact_block_pool_types(network, activation, true),
                 all_shielded_pools,
             );
         }

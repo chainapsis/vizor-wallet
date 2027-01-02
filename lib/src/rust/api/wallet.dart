@@ -438,14 +438,17 @@ Future<void> evictWalletSummaryCache({required String dbPath}) =>
     RustLib.instance.api.crateApiWalletEvictWalletSummaryCache(dbPath: dbPath);
 
 /// Optional shielded hybrid address for a specific NU9 devnet account.
+/// `request_discovery_tags` makes it ask senders for a tag that the wallet can look up over PIR.
 Future<String?> getHybridReceiveAddress({
   required String dbPath,
   required String network,
   required String accountUuid,
+  required bool requestDiscoveryTags,
 }) => RustLib.instance.api.crateApiWalletGetHybridReceiveAddress(
   dbPath: dbPath,
   network: network,
   accountUuid: accountUuid,
+  requestDiscoveryTags: requestDiscoveryTags,
 );
 
 /// Current and legacy receive representations owned by a local account.

@@ -232,12 +232,18 @@ pub(crate) fn receive_address(
     Ok(address.map(|address| address.encode(&network)))
 }
 
-/// Fixed external index zero stays within the restored scanner's discovery window.
-/// The normal address and its rotation are independent of this opt-in receiver.
+/// The account's fixed PQ address of one kind. The normal address and its rotation are independent
+/// of it.
+///
+/// With `request_discovery_tags`, the address asks senders for a tag that a wallet can look up over
+/// PIR. Scanning finds payments to both kinds. They have different indexes, because anyone who saw
+/// both kinds at one index could tell that they belong to one wallet. Both indexes are within what a
+/// wallet restored from its seed looks for.
 pub(crate) fn hybrid_receive_address(
     db_path: &str,
     network: WalletNetwork,
     account: AccountUuid,
+    request_discovery_tags: bool,
 ) -> Result<Option<String>, String> {
     use zcash_client_backend::data_api::HybridAddressStore;
     if network.hybrid_domain().is_none() {
@@ -257,11 +263,13 @@ pub(crate) fn hybrid_receive_address(
         else {
             return Ok(None);
         };
-        db.retain_hybrid_addresses(account, 1)
+        let index = u32::from(request_discovery_tags);
+        db.retain_hybrid_addresses(account, 2)
             .map_err(|e| e.to_string())?;
         Ok(Some(
             hybrid_ironwood::ViewingKey::new(key)
-                .receiver_at(0u32, Scope::External)
+                .receiver_at(index, Scope::External)
+                .with_pir_discovery(request_discovery_tags)
                 .encode(network.network_type()),
         ))
     })

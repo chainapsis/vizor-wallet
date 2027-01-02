@@ -4992,6 +4992,54 @@ pub fn set_near_swap_privacy_enabled(enabled: bool) {
     NEAR_SWAP_PRIVACY.store(enabled, Ordering::SeqCst);
 }
 
+/// How the wallet finds the post-quantum payments that it receives. Only devnet has them.
+pub enum ApiPqDiscoveryMode {
+    /// Downloads everyone's payment payloads and tries each.
+    Scanning,
+    /// Looks the wallet's own payments up on a private server, and never downloads the others.
+    Pir,
+    /// Scans, and compares the result with the private server.
+    Both,
+}
+
+/// Sets how post-quantum payments are found. A sync that is running finishes as it began.
+#[frb(sync)]
+pub fn set_pq_discovery_mode(mode: ApiPqDiscoveryMode) {
+    use sync_engine::discovery::{set_mode, Mode};
+    set_mode(match mode {
+        ApiPqDiscoveryMode::Scanning => Mode::Scanning,
+        ApiPqDiscoveryMode::Pir => Mode::Pir,
+        ApiPqDiscoveryMode::Both => Mode::Both,
+    });
+}
+
+/// What the last private search for post-quantum payments came to.
+pub struct ApiPqDiscoveryStatus {
+    /// The last block that the server answered for, if the last search worked.
+    pub searched_to: Option<u32>,
+    /// Whether the last search failed, so newer payments can be missing in PIR mode.
+    pub failed: bool,
+    /// How many payments the server and the full scan disagree about, if both are used.
+    pub differences: u32,
+}
+
+/// In memory only. No wallet read or network request on the UI thread.
+#[frb(sync)]
+pub fn pq_discovery_status() -> ApiPqDiscoveryStatus {
+    use sync_engine::discovery::State;
+    let (searched_to, failed, differences) = match sync_engine::discovery::state() {
+        State::Pending => (None, false, 0),
+        State::SearchedTo(height) => (Some(height.into()), false, 0),
+        State::Failed => (None, true, 0),
+        State::Differs(count) => (None, false, count),
+    };
+    ApiPqDiscoveryStatus {
+        searched_to,
+        failed,
+        differences,
+    }
+}
+
 /// Whether new private swap addresses are allowed (see [`set_near_swap_privacy_enabled`]).
 pub(crate) fn near_swap_privacy_enabled() -> bool {
     NEAR_SWAP_PRIVACY.load(Ordering::SeqCst)
