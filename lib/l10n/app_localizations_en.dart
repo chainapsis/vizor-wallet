@@ -11102,6 +11102,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsNearSwapPrivacyCheckingPastSwaps => 'Checking past swaps';
 
   @override
+  String get settingsNearSwapPrivacyEnded =>
+      'Not available since the NU9 upgrade. Swaps use regular Zcash addresses.';
+
+  @override
   String get settingsNearSwapPrivacyHardware =>
       'Not available for this account. Its swaps use regular Zcash addresses.';
 
@@ -11111,6 +11115,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsNearSwapPrivacyInfoChangesTitle => 'What changes';
+
+  @override
+  String get settingsNearSwapPrivacyInfoEnded =>
+      'Since the NU9 upgrade, new swaps use regular Zcash addresses. Payouts and refunds to one-time addresses you already used still belong to this wallet. If one is missing after a restore, run Check swap history.';
 
   @override
   String get settingsNearSwapPrivacyInfoLead =>
