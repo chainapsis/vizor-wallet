@@ -162,6 +162,18 @@ pub(crate) struct SigningTime {
     pub(crate) scan_seconds: usize,
 }
 
+impl SigningTime {
+    /// For a payment that spends this many `coins` with `signatures` Quantum-Safe signatures, in
+    /// a signed reply of `reply` bytes.
+    pub(in super::super) fn new(coins: usize, signatures: usize, reply: usize) -> Self {
+        Self {
+            coins,
+            sign_seconds: signatures * SIGN_SECONDS_PER_PQ_COIN,
+            scan_seconds: reply.div_ceil(SCAN_BYTES_PER_SECOND),
+        }
+    }
+}
+
 /// How long the Keystone takes over a reviewed payment, or `None` when `handle` is not a
 /// Bonsai payment of a Keystone account.
 pub(crate) fn signing_time(
@@ -184,11 +196,7 @@ pub(crate) fn signing_time(
         .map_err(|e| format!("Invalid proposal: {e:?}"))?;
     let pq = pczt.pq_transparent().inputs().len();
     let size = signing_sizes(&pczt).ok_or("Invalid Keystone proposal")?;
-    Ok(Some(SigningTime {
-        coins: size.coins,
-        sign_seconds: pq * SIGN_SECONDS_PER_PQ_COIN,
-        scan_seconds: size.reply.div_ceil(SCAN_BYTES_PER_SECOND),
-    }))
+    Ok(Some(SigningTime::new(size.coins, pq, size.reply)))
 }
 
 /// Returns whether the account's keys live on a Keystone.

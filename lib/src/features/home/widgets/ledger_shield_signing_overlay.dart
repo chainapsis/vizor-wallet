@@ -257,8 +257,10 @@ class _LedgerShieldSigningOverlayState
         saplingParams = await loadSaplingParamsStatus();
       }
 
+      // Only a Keystone shields without a PCZT.
+      final pcztBytes = shieldPczt.pcztBytes!;
       final pcztWithProofs = await rust_sync.addProofsToPczt(
-        pcztBytes: shieldPczt.pcztBytes,
+        pcztBytes: pcztBytes,
         spendParamsPath: shieldPczt.needsSaplingParams
             ? saplingParams.spendPath
             : null,
@@ -271,7 +273,7 @@ class _LedgerShieldSigningOverlayState
       setState(() {
         _phase = LedgerSigningModalPhase.awaitingDevice;
         _canRetry = true;
-        _pcztBytes = shieldPczt.pcztBytes;
+        _pcztBytes = pcztBytes;
         _pcztWithProofs = pcztWithProofs;
         _saplingParams = saplingParams;
         _needsSaplingParams = shieldPczt.needsSaplingParams;
@@ -280,10 +282,7 @@ class _LedgerShieldSigningOverlayState
       final signedPczt =
           _signedPczt ??
           await _connectionScope.run<List<int>>(
-            () => ref.read(ledgerPcztSignerProvider)(
-              accountUuid,
-              shieldPczt.pcztBytes,
-            ),
+            () => ref.read(ledgerPcztSignerProvider)(accountUuid, pcztBytes),
           );
       if (!mounted || _cancelled) return;
       _requireOriginalContext();

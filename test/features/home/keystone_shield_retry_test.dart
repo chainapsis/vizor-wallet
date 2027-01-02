@@ -17,6 +17,7 @@ import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/zcash/network_upgrade_hold.dart';
 import 'package:zcash_wallet/src/features/home/services/transparent_shielding_service.dart';
 import 'package:zcash_wallet/src/features/home/widgets/keystone_shield_signing_overlay.dart';
+import 'package:zcash_wallet/src/features/send/screens/keystone_send_scan_screen.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
@@ -25,6 +26,7 @@ import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
+import '../../support/new_keys_shield_api.dart';
 import '../../support/test_l10n.dart';
 
 /// A Keystone shield refused only because private recovery has not yet
@@ -105,6 +107,22 @@ void main() {
     );
   });
 
+  testWidgets('after NU9 the Keystone approves a request without a PCZT', (
+    tester,
+  ) async {
+    api.newKeys = true;
+    var completed = 0;
+    await tester.pumpWidget(_app(onComplete: () => completed++));
+    await _getSignature(tester);
+
+    expect(api.encoded, [5]);
+    // The scanner checks the reply before it closes.
+    expect(api.checkedReplies, [NewKeysShieldApi.reply]);
+    expect(api.finishedReplies, [NewKeysShieldApi.reply]);
+    expect(api.broadcasts, isEmpty);
+    expect(completed, 1);
+  });
+
   testWidgets(
     'a saved shield with no reply directs the user to Activity without asking for another signature',
     (tester) async {
@@ -182,7 +200,7 @@ const _retryable = ApiWalletError(
   code: ApiWalletErrorCode.retryAfterRecovery,
   message: _refusal,
 );
-final _signature = [9, 8, 7];
+const _signature = NewKeysShieldApi.reply;
 
 Future<void> _settle(WidgetTester tester) async {
   // The signing QR animates, so the tree never settles. Real file and
@@ -218,7 +236,8 @@ Widget _app({required VoidCallback onComplete}) {
       ),
       GoRoute(
         path: '/send/keystone/scan',
-        builder: (context, _) => const _SignedScan(),
+        builder: (_, state) =>
+            _SignedScan(check: (state.extra! as KeystoneSendScanArgs).check),
       ),
     ],
   );
@@ -239,7 +258,9 @@ Widget _app({required VoidCallback onComplete}) {
 
 /// Stands in for the scanner: returns the device's signature at once.
 class _SignedScan extends StatefulWidget {
-  const _SignedScan();
+  const _SignedScan({required this.check});
+
+  final Future<void> Function(Uint8List)? check;
 
   @override
   State<_SignedScan> createState() => _SignedScanState();
@@ -250,7 +271,8 @@ class _SignedScanState extends State<_SignedScan> {
   void initState() {
     super.initState();
     _ShieldApi.current?.scans++;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await widget.check?.call(Uint8List.fromList(_signature));
       if (mounted) context.pop(_signature);
     });
   }
@@ -259,7 +281,7 @@ class _SignedScanState extends State<_SignedScan> {
   Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
-class _ShieldApi extends RustLibApi {
+class _ShieldApi extends RustLibApi with NewKeysShieldApi {
   @override
   Future<void> crateApiSyncDiscardProposal({
     required BigInt proposalId,
@@ -276,6 +298,8 @@ class _ShieldApi extends RustLibApi {
   List<ApiWalletError> refusals = [];
   StoreAndBroadcastPcztsResult? broadcastResult;
   Object? createError;
+  bool newKeys = false;
+  List<int>? encoded;
   int scans = 0;
 
   void reset() {
@@ -283,6 +307,10 @@ class _ShieldApi extends RustLibApi {
     broadcastResult = null;
     refusals = [];
     createError = null;
+    newKeys = false;
+    encoded = null;
+    checkedReplies.clear();
+    finishedReplies.clear();
     scans = 0;
   }
 
@@ -295,6 +323,7 @@ class _ShieldApi extends RustLibApi {
     required String sendFlowId,
   }) async {
     if (createError case final error?) throw error;
+    if (newKeys) return newKeysShield;
     return ShieldTransparentPcztResult(
       proposalId: BigInt.from(77),
       pcztBytes: Uint8List.fromList([1]),
@@ -320,9 +349,12 @@ class _ShieldApi extends RustLibApi {
   Future<List<String>> crateApiKeystoneEncodePcztUrParts({
     required List<int> pcztBytes,
     required BigInt maxFragmentLen,
-  }) async => [
-    'ur:zcash-pczt/oyadhdcxlkahssqzwfvslofzoxwkrewngotktbmwjkwdcmnefsaaehrlolkskncnktlbaypkvoonhknt',
-  ];
+  }) async {
+    encoded = List.of(pcztBytes);
+    return [
+      'ur:zcash-pczt/oyadhdcxlkahssqzwfvslofzoxwkrewngotktbmwjkwdcmnefsaaehrlolkskncnktlbaypkvoonhknt',
+    ];
+  }
 
   @override
   Future<StoreAndBroadcastPcztsResult>
