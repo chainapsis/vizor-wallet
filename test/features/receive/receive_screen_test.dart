@@ -610,6 +610,56 @@ void main() {
     expect(service.transparentReceiveLoads, 2);
   });
 
+  testWidgets('PQ copy leaves the default shielded address unchanged', (
+    tester,
+  ) async {
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await tester.binding.setSurfaceSize(const Size(1512, 982));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final pq = 'utest1${'p' * 2600}';
+    await tester.pumpWidget(
+      _receiveHarness(
+        extraOverrides: [
+          hybridReceiveAddressProvider.overrideWith((ref, account) async => pq),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    Future<void> tap(String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+
+    await tap('receive_copy_address_button');
+    await tap('receive_options');
+    expect(find.text('Copy PQ Address'), findsOneWidget);
+    await tap('receive_copyPq_button');
+    await tap('receive_copy_address_button');
+    expect(copied, [_shieldedAddress, pq, _shieldedAddress]);
+    await tester.tap(find.text('Transparent'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tap('receive_options');
+    expect(find.text('Copy PQ Address'), findsNothing);
+  });
+
   testWidgets('keeps transparent copy enabled while cached address refreshes', (
     tester,
   ) async {

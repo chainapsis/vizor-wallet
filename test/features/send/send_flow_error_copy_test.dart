@@ -114,6 +114,10 @@ void main() {
           testL10n.sendErrorNewKeysAddress,
         ),
         (
+          rust_sync.ApiWalletErrorCode.pqShieldedNeedsShieldedFunds,
+          testL10n.sendErrorPqShieldedFunds,
+        ),
+        (
           rust_sync.ApiWalletErrorCode.hardwareShieldingAfterNu9,
           testL10n.homeShieldErrorHardware,
         ),

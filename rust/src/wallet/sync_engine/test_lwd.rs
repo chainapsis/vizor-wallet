@@ -476,17 +476,33 @@ impl CapturingLwd {
                                     };
                                     return Ok::<_, std::convert::Infallible>(response.unwrap());
                                 }
-                                if !blocks.is_empty()
-                                    && (path.ends_with("/GetBlockRange")
-                                        || path.ends_with("/GetRecoveryTreeState"))
-                                {
+                                let chain_rpc = path.rsplit('/').next().filter(|rpc| {
+                                    [
+                                        "GetBlockRange",
+                                        "GetBlockRangeNullifiers",
+                                        "GetRecoveryTreeState",
+                                    ]
+                                    .contains(rpc)
+                                });
+                                if let Some(rpc) = chain_rpc.filter(|_| !blocks.is_empty()) {
                                     let body = request.into_body().collect().await.unwrap();
                                     let body = body.to_bytes().slice(5..);
-                                    let reply = if path.ends_with("/GetBlockRange") {
-                                        block_range(&blocks, BlockRange::decode(body).unwrap())
-                                    } else {
-                                        let block = recovery::Block::decode(body).unwrap();
-                                        grpc_frame(&tree_state(&blocks, block.selector.unwrap()))
+                                    let reply = match rpc {
+                                        "GetBlockRange" => {
+                                            block_range(&blocks, BlockRange::decode(body).unwrap())
+                                        }
+                                        "GetBlockRangeNullifiers" => block_range(
+                                            &blocks.iter().map(nullifiers).collect::<Vec<_>>(),
+                                            BlockRange {
+                                                pool_types: vec![],
+                                                ..BlockRange::decode(body).unwrap()
+                                            },
+                                        ),
+                                        _ => {
+                                            let block = recovery::Block::decode(body).unwrap();
+                                            let block = block.selector.unwrap();
+                                            grpc_frame(&tree_state(&blocks, block))
+                                        }
                                     };
                                     return Ok(hyper::Response::builder()
                                         .header("content-type", "application/grpc")
@@ -763,6 +779,24 @@ fn block_range(blocks: &[CompactBlock], range: BlockRange) -> Bytes {
     sent.flat_map(|block| grpc_frame(&block)).collect()
 }
 
+/// What `GetBlockRangeNullifiers` leaves of `block`.
+fn nullifiers(block: &CompactBlock) -> CompactBlock {
+    let mut block = block.clone();
+    block.ironwood_opaque_payloads_included = false;
+    for tx in &mut block.vtx {
+        for split in &mut tx.ironwood_join_splits {
+            split.outputs.clear();
+        }
+        tx.outputs.clear();
+        for action in tx.actions.iter_mut().chain(&mut tx.ironwood_actions) {
+            action.cmx.clear();
+            action.ephemeral_key.clear();
+            action.ciphertext.clear();
+        }
+    }
+    block
+}
+
 pub(crate) fn ironwood_outputs(
     tx: &CompactTx,
 ) -> impl Iterator<Item = zcash_client_backend::proto::ironwood::IronwoodOutput<'_>> {
@@ -890,4 +924,51 @@ pub(crate) fn transition_on_every_dispatch(
     super::lwd::transparent_lookup::test_hooks::on_dispatch(move || {
         toggle_private_round_trip(&db_path, network);
     })
+}
+
+/// Compare the wallet's two views of a mined JoinSplit with what it signed.
+pub(crate) async fn assert_joinsplit_views(
+    server: &CapturingLwd,
+    block: &CompactBlock,
+    tx: &zcash_primitives::transaction::Transaction,
+) {
+    use zcash_primitives::transaction::v7::pq_shielded::Operation;
+    let bundle = match tx.pq_shielded().unwrap() {
+        Operation::KeySwitch { ironwood, .. } | Operation::Payment { ironwood, .. } => ironwood,
+        _ => panic!("expected an Ironwood key switch or payment"),
+    };
+    let height = u32::from(block.height());
+    let projected =
+        super::lwd::download_nullifiers(&mut server.client.clone(), height, height, true)
+            .await
+            .unwrap();
+    let [probe] = projected.as_slice() else {
+        panic!("expected a single nullifier block");
+    };
+    assert_eq!(probe.hash, block.hash);
+    let matches = |item: &&CompactTx| item.txid == tx.txid().as_ref();
+    let full = block.vtx.iter().find(matches).unwrap();
+    let spends = probe.vtx.iter().find(matches).unwrap();
+    assert_eq!(full.ironwood_join_splits.len(), bundle.joinsplits().len());
+    assert_eq!(spends.ironwood_join_splits.len(), bundle.joinsplits().len());
+    for (i, signed) in bundle.joinsplits().iter().enumerate() {
+        let compact = &full.ironwood_join_splits[i];
+        let projected = &spends.ironwood_join_splits[i];
+        assert!(projected.outputs.is_empty());
+        assert_eq!(projected.nullifiers, compact.nullifiers);
+        assert!(compact
+            .nullifiers
+            .iter()
+            .map(Vec::as_slice)
+            .eq(signed.nullifiers.iter().map(|nf| nf.to_bytes())));
+        assert_eq!(compact.outputs.len(), signed.outputs.len());
+        for (output, expected) in compact.outputs.iter().zip(&signed.outputs) {
+            assert_eq!(output.cmx, expected.cmx().to_bytes());
+            assert_eq!(output.ephemeral_key, expected.ephemeral_key().0);
+            assert_eq!(output.ciphertext, expected.enc_ciphertext()[..52]);
+        }
+    }
+    assert!(ironwood_outputs(full)
+        .map(|o| o.opaque_payload)
+        .eq(bundle.payloads().iter().map(|p| p.as_bytes())));
 }

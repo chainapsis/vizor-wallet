@@ -161,6 +161,7 @@ features = [
     "sync",
     "pczt",
     "pq-shielded-transactions",
+    "hybrid-kem",
     "recovery-trees",
 ]
 

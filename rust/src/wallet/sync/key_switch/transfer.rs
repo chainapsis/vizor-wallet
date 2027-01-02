@@ -22,8 +22,8 @@ use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, SeedPqSigner};
 use zcash_client_backend::{
     data_api::{Account as _, OutputLockStore, WalletRead},
     pq_shielded::{
-        draft, sign_coins, Approval, Draft, Error, IronwoodPayment, OldPool, Proposal, Proven,
-        Request, SaplingWithdrawal, SpendingKeys, Unsigned, ViewingKeys,
+        draft, hybrid_ironwood, sign_coins, Approval, Draft, Error, IronwoodPayment, OldPool,
+        Proposal, Proven, Request, SaplingWithdrawal, SpendingKeys, Unsigned, ViewingKeys,
     },
     pq_transparent::{export_pq_receivers, PqTransparentReceiver},
     recovery::{zakura_recovery_tree::Pool, RecoveryTreeRead},
@@ -709,6 +709,7 @@ impl Transfer {
         keys: Option<ViewingKeys>,
     ) -> Result<Draft<AccountUuid>, String> {
         let network = self.network;
+        let hybrid = self.hybrid_network(proposal)?;
         let channel = self
             .reserve_and_connect(db_path, lightwalletd_url, id)
             .await?;
@@ -723,13 +724,52 @@ impl Transfer {
             let frozen = frozen.map(|(pool, _)| trees.newest(&mut db, pool, None));
             let frozen = frozen.transpose()?;
             let keys = keys.as_ref();
-            once_scanned(|| {
-                draft(&db, &network, keys, &proposal, &ironwood, frozen.as_ref()).map_err(message)
+            once_scanned(|| match hybrid {
+                None => draft(&db, &network, keys, &proposal, &ironwood, frozen.as_ref())
+                    .map_err(message),
+                Some(domain) => {
+                    let keys = keys.ok_or("Scan the new keys of this account first")?;
+                    let history = transfer.history(&db, domain)?;
+                    hybrid_ironwood::draft(&db, &network, keys, &proposal, &ironwood, &history)
+                        .map_err(message)
+                }
             })
         });
         drafted
             .await
             .map_err(|e| format!("Build the transaction: {e}"))?
+    }
+
+    /// The network of the hybrid address that `proposal` pays, or `None` if it pays none.
+    fn hybrid_network(
+        &self,
+        proposal: &Proposal<AccountUuid>,
+    ) -> Result<Option<hybrid_ironwood::Network>, String> {
+        let Request::IronwoodPayment(payments) = proposal.terms().request() else {
+            return Ok(None);
+        };
+        // The library pays a hybrid address alone.
+        let Some(payment) = payments.first() else {
+            return Ok(None);
+        };
+        super::check_recipient(self.network, &payment.recipient_address().to_string())
+            .map_err(|e| e.message)
+    }
+
+    /// What the wallet knows of the account's hybrid payments, once that is complete.
+    fn history(
+        &self,
+        db: &WalletDatabase,
+        network: hybrid_ironwood::Network,
+    ) -> Result<hybrid_ironwood::WalletHistory<AccountUuid>, String> {
+        let birthday = db.get_wallet_birthday().map_err(|e| e.to_string())?;
+        let birthday = birthday.ok_or(MUST_SYNC)?;
+        let history = hybrid_ironwood::WalletHistory::restore(db, network, birthday);
+        let history = history.map_err(message)?;
+        if !history.sender_ready(self.account) {
+            return Err(MUST_SYNC.into());
+        }
+        Ok(history)
     }
 
     /// Signs for the `coins` that the transaction with these `effects` spends, with the wallet's
@@ -764,11 +804,12 @@ impl Transfer {
             let What::Library(proposal) = &transfer.what else {
                 return Err("A withdrawal from Sapling is stored when it is made".into());
             };
+            let hybrid = transfer.hybrid_network(proposal)?;
             let txid = once_scanned(|| {
                 with_wallet_db_write_lock("key_switch.store", || {
                     // Fails if the user cancelled.
                     stored_proposal_lock(id, &transfer.send_flow_id)?;
-                    transfer.store_now(&db_path, proposal, &made)
+                    transfer.store_now(&db_path, proposal, hybrid, &made)
                 })
             })?;
             #[cfg(feature = "bonsai-regtest")]
@@ -793,10 +834,16 @@ impl Transfer {
         &self,
         db_path: &str,
         proposal: &Proposal<AccountUuid>,
+        hybrid: Option<hybrid_ironwood::Network>,
         made: &Made,
     ) -> Result<TxId, String> {
         let network = self.network;
         let mut db = open_wallet_db(db_path, network)?;
+        if let Some(domain) = hybrid {
+            // Only an account whose new keys the wallet has can pay such an address.
+            let history = self.history(&db, domain)?;
+            return hybrid_ironwood::store(&mut db, &made.transaction, &history).map_err(message);
+        }
         #[cfg(feature = "bonsai-regtest")]
         super::shield::check_coins(
             &db,

@@ -1076,6 +1076,10 @@ String _otherProposalError(
 }) {
   final newKeysRecipient = newKeysRecipientMessage(l10n, error);
   if (newKeysRecipient != null) return newKeysRecipient;
+  if (walletErrorCode(error) ==
+      rust_sync.ApiWalletErrorCode.pqShieldedNeedsShieldedFunds) {
+    return l10n.sendErrorPqShieldedFunds;
+  }
   final raw = error.toString();
   final txLimit = parseTxLimitExceededError(raw);
   if (txLimit != null) {

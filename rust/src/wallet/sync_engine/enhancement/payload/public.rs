@@ -9,9 +9,11 @@ use std::time::{Duration, Instant};
 use tonic::{transport::Channel, Code, Status};
 use zcash_client_backend::{
     data_api::{
-        transparent_ledger::TransparentLedgerRead, wallet::decrypt_and_store_transaction,
-        PublicTransactionEnhancementRequest, WalletWrite,
+        enhance_pir::EnhancementStore, transparent_ledger::TransparentLedgerRead,
+        wallet::decrypt_and_store_transaction, PublicTransactionEnhancementRequest, WalletRead,
+        WalletWrite,
     },
+    pq_shielded::hybrid_ironwood::{apply_public_transaction, EnhancementError, Network},
     proto::service::{compact_tx_streamer_client::CompactTxStreamerClient, RawTransaction},
 };
 use zcash_client_sqlite::error::SqliteClientError;
@@ -50,6 +52,34 @@ impl PublicPayloadExecutor {
         }
     }
 
+    fn apply_hybrid(
+        &mut self,
+        db: &mut WalletDatabase,
+        network: WalletNetwork,
+        domain: Network,
+        id: TxId,
+        context: &zcash_client_backend::data_api::enhance_pir::EnhancementContext,
+        tx: &Transaction,
+    ) -> bool {
+        let result = with_wallet_db_write_lock("sync_engine.enhance.ironwood", || {
+            apply_public_transaction(&network, domain, db, id, context, tx)
+        });
+        match result {
+            Ok(applied) => applied,
+            Err(EnhancementError::Wallet(e)) => {
+                self.failed.insert(id);
+                self.local_error = Some(SyncError::db(format!("Store Ironwood transaction: {e}")));
+                false
+            }
+            Err(EnhancementError::Mismatch(_)) => {
+                self.failed.insert(id);
+                self.retry.push(id);
+                false
+            }
+            Err(EnhancementError::Transport(never)) => match never {},
+        }
+    }
+
     /// Dispatches each request not already failed in this pass, stopping
     /// before the next dispatch once `should_exit` is set or `gate` withholds
     /// a request. Withheld requests stay queued for a later pass.
@@ -73,6 +103,35 @@ impl PublicPayloadExecutor {
             }
             let txid_str = format!("{txid}");
 
+            // Capture the scanned block before the lookup. A rewind or policy
+            // change must leave the request pending, even for a local body.
+            let mut context = None;
+            if let Some(domain) = network.hybrid_domain() {
+                match db.public_context(txid) {
+                    Ok(Some(c)) if c.compact.is_some() => context = Some((domain, c)),
+                    Ok(Some(_)) => (),
+                    Ok(None) => continue,
+                    Err(e) => {
+                        self.local_error =
+                            Some(SyncError::db(format!("Public transaction context: {e}")));
+                        return;
+                    }
+                }
+            }
+            if let Some((domain, c)) = &context {
+                match db.get_transaction(txid) {
+                    Ok(Some(tx)) => {
+                        self.apply_hybrid(db, network, *domain, txid, c, &tx);
+                        continue;
+                    }
+                    Ok(None) => (),
+                    Err(e) => {
+                        self.local_error = Some(SyncError::db(format!("Local transaction: {e}")));
+                        return;
+                    }
+                }
+            }
+
             // GetTransaction discloses the txid, so the gate authorizes each
             // request. A policy read failure withholds too; the work stays
             // durable either way.
@@ -94,7 +153,16 @@ impl PublicPayloadExecutor {
             match response {
                 Ok(raw) => match decode_enhancement_payload(&raw, txid) {
                     Ok((tx, mined_height)) => {
-                        if let Err(e) = with_wallet_db_write_lock(
+                        if let Some((domain, c)) = &context {
+                            if c.mined.map(|(h, _)| h) != mined_height {
+                                self.failed.insert(txid);
+                                self.retry.push(txid);
+                                continue;
+                            }
+                            if !self.apply_hybrid(db, network, *domain, txid, c, &tx) {
+                                continue;
+                            }
+                        } else if let Err(e) = with_wallet_db_write_lock(
                             "sync_engine.enhance.decrypt_and_store_transaction",
                             || decrypt_and_store_transaction(&network, db, &tx, mined_height),
                         ) {
@@ -119,6 +187,11 @@ impl PublicPayloadExecutor {
                     }
                 },
                 Err(e) => match classify_get_transaction_error(&e) {
+                    GetTransactionErrorAction::CompleteEnhancementNotFound if context.is_some() => {
+                        // The wallet already saw this transaction in a block.
+                        self.failed.insert(txid);
+                        self.retry.push(txid);
+                    }
                     GetTransactionErrorAction::CompleteEnhancementNotFound => {
                         log::warn!("sync: get_transaction did not recognize {txid_str}: {e}");
                         self.failed.insert(txid);

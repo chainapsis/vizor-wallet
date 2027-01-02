@@ -19,8 +19,9 @@ use secrecy::SecretVec;
 use zcash_client_backend::{
     data_api::{Account as _, WalletRead},
     pq_shielded::{
-        self, plan_key_switches, propose_max_payment, propose_payment as choose_notes, Error,
-        OldPool, Payment, Proposal, Request, ReviewedTerms, PAYMENT_RECIPIENTS,
+        self, hybrid_ironwood, plan_key_switches, propose_max_payment,
+        propose_payment as choose_notes, Error, OldPool, Payment, Proposal, Request, ReviewedTerms,
+        PAYMENT_RECIPIENTS,
     },
 };
 use zcash_client_sqlite::AccountUuid;
@@ -90,7 +91,9 @@ pub(super) fn relay_limit(raw: &[u8]) -> Option<u32> {
 /// What to show for an `error` of the wallet library.
 fn message<E: std::fmt::Debug>(error: Error<E>) -> String {
     match error {
-        Error::NotScanned => MUST_SYNC.into(),
+        Error::NotScanned | Error::SenderHistoryPending => MUST_SYNC.into(),
+        // A block was scanned while the payment history was read, so reading it again helps.
+        Error::Invalid("Chain changed during replay") => MUST_SYNC.into(),
         Error::InsufficientFunds => INSUFFICIENT.into(),
         error => error.to_string(),
     }
@@ -199,6 +202,41 @@ pub(crate) fn receive_address(
     let receiver = new.address_at(index, Scope::External);
     let address = UnifiedAddress::from_receivers(Some(receiver), None, None, None, None);
     Ok(address.map(|address| address.encode(&network)))
+}
+
+/// Fixed external index zero stays within the restored scanner's discovery window.
+/// The normal address and its rotation are independent of this opt-in receiver.
+pub(crate) fn hybrid_receive_address(
+    db_path: &str,
+    network: WalletNetwork,
+    account: AccountUuid,
+) -> Result<Option<String>, String> {
+    use zcash_client_backend::data_api::HybridAddressStore;
+    if network.hybrid_domain().is_none() {
+        return Ok(None);
+    }
+    with_wallet_db_write_lock("key_switch.hybrid_receive_address", || {
+        let mut db = open_wallet_db(db_path, network)?;
+        if target_height(&db, network)?.is_none()
+            || (!has_switched(db_path, network, account)? && has_old_notes(db_path, account)?)
+        {
+            return Ok(None);
+        }
+        let Some(key) = db
+            .get_switched_ironwood_keys()
+            .map_err(|e| e.to_string())?
+            .remove(&account)
+        else {
+            return Ok(None);
+        };
+        db.retain_hybrid_addresses(account, 1)
+            .map_err(|e| e.to_string())?;
+        Ok(Some(
+            hybrid_ironwood::ViewingKey::new(key)
+                .receiver_at(0u32, Scope::External)
+                .encode(network.network_type()),
+        ))
+    })
 }
 
 /// Whether the account has unspent notes at old addresses.
@@ -399,19 +437,47 @@ pub(crate) fn propose(
     })
 }
 
-/// Refuses an `address` that new keys can't pay: one without an Ironwood receiver, a transparent
-/// or a Quantum-Safe one.
-fn check_recipient(network: WalletNetwork, address: &str) -> Result<(), WalletFailure> {
+/// A hybrid receiver fixes the delivery method, including for fee estimates.
+/// Unknown schemes and mixed recipients must never fall back to plain ECDH.
+pub(super) fn hybrid_network(
+    network: WalletNetwork,
+    ua: &UnifiedAddress,
+) -> Result<Option<hybrid_ironwood::Network>, String> {
+    if ua
+        .unknown()
+        .iter()
+        .any(|(code, _)| *code == zcash_address::unified::hybrid::TYPECODE)
+    {
+        return Err("Unsupported PQ address format".into());
+    }
+    if ua.pq_hybrid_ironwood().is_none() {
+        return Ok(None);
+    }
+    let domain = network
+        .hybrid_domain()
+        .ok_or("PQ shielded addresses require an NU9 test network")?;
+    hybrid_ironwood::Address::parse(network.network_type(), &ua.encode(&network))
+        .ok_or("Invalid PQ shielded address")?;
+    Ok(Some(domain))
+}
+
+/// The network of a hybrid `address`, or `None` for another one that new keys can pay: one with
+/// an Ironwood receiver, a transparent or a Quantum-Safe one. They can't pay the others.
+fn check_recipient(
+    network: WalletNetwork,
+    address: &str,
+) -> Result<Option<hybrid_ironwood::Network>, WalletFailure> {
     match Address::decode(&network, address).ok_or("Bad address")? {
         Address::Unified(ua) => {
+            let hybrid = hybrid_network(network, &ua)?;
             // Funds for an address with a shielded receiver never go to its transparent one.
             let coins = ua.has_transparent() || ua.pq_transparent().is_some();
             let coins = coins && !ua.has_sapling();
-            if ua.has_orchard() || coins {
-                return Ok(());
+            if hybrid.is_some() || ua.has_orchard() || coins {
+                return Ok(hybrid);
             }
         }
-        Address::Transparent(_) => return Ok(()),
+        Address::Transparent(_) => return Ok(None),
         Address::Sapling(_) | Address::Tex(_) => {}
     }
     Err(WalletFailure::coded(

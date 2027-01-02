@@ -134,16 +134,23 @@ pub(super) fn ironwood_sync_enabled(network: WalletNetwork, height: BlockHeight)
     network.is_nu_active(NetworkUpgrade::Nu6_3, height)
 }
 
+pub(super) fn hybrid_sync_enabled(network: WalletNetwork, height: BlockHeight) -> bool {
+    network.hybrid_domain().is_some() && network.is_nu_active(NetworkUpgrade::Nu9, height)
+}
+
 fn compact_block_pool_types(network: WalletNetwork, end_height: BlockHeight) -> Vec<i32> {
-    if ironwood_sync_enabled(network, end_height) {
-        vec![
-            service::PoolType::Sapling as i32,
-            service::PoolType::Orchard as i32,
-            service::PoolType::Ironwood as i32,
-        ]
-    } else {
-        Vec::new()
+    if !ironwood_sync_enabled(network, end_height) {
+        return Vec::new();
     }
+    let mut pools = vec![
+        service::PoolType::Sapling as i32,
+        service::PoolType::Orchard as i32,
+        service::PoolType::Ironwood as i32,
+    ];
+    if hybrid_sync_enabled(network, end_height) {
+        pools.push(service::PoolType::IronwoodOpaquePayloads as i32);
+    }
+    pools
 }
 
 async fn require_nu9_support(
@@ -162,7 +169,11 @@ fn validate_scan_block(
     if network.is_nu_active(NetworkUpgrade::Nu9, end) {
         zcash_client_backend::sync::validate_ironwood_projection(
             block,
-            IronwoodProjection::Compact,
+            if hybrid_sync_enabled(network, end) {
+                IronwoodProjection::CompactWithPayloads
+            } else {
+                IronwoodProjection::Compact
+            },
         )
         .map_err(|e| SyncError::parse(format!("NU9 compact block {}: {e}", block.height)))?;
     }
@@ -1736,6 +1747,56 @@ mod tests {
             .await
             .expect("accept task")
             .expect("accepted connection");
+    }
+
+    #[test]
+    fn devnet_requires_payload_coverage_only_from_the_activation_block() {
+        let network = WalletNetwork::Test;
+        let height = 4_795_153u32;
+        crate::wallet::network::configure_testnet_nu9_activation_height(height).unwrap();
+        let selector = service::PoolType::IronwoodOpaquePayloads as i32;
+        assert!(!compact_block_pool_types(network, (height - 1).into()).contains(&selector));
+        assert!(compact_block_pool_types(network, height.into()).contains(&selector));
+        assert!(!compact_block_pool_types(WalletNetwork::Main, height.into()).contains(&selector));
+        let mut block = CompactBlock {
+            height: u64::from(height - 1),
+            hash: vec![1; 32],
+            prev_hash: vec![2; 32],
+            ..Default::default()
+        };
+        validate_scan_block(network, block.height(), &block).unwrap();
+        block.height += 1;
+        assert!(validate_scan_block(network, block.height(), &block).is_err());
+        block.ironwood_opaque_payloads_included = true;
+        validate_scan_block(network, block.height(), &block).unwrap();
+    }
+
+    #[cfg(feature = "bonsai-regtest")]
+    #[test]
+    fn regtest_requests_and_requires_hybrid_payloads_from_nu9() {
+        use crate::wallet::network::*;
+        let network = WalletNetwork::Regtest;
+        configure_regtest_nu6_3_activation_height(110).unwrap();
+        configure_regtest_nu7_activation_height(112).unwrap();
+        configure_bonsai(114, 114).unwrap();
+        let selector = service::PoolType::IronwoodOpaquePayloads as i32;
+        let requests_payloads =
+            |h: u32| compact_block_pool_types(network, h.into()).contains(&selector);
+        assert!(!requests_payloads(120));
+        assert!(configure_regtest_nu9_activation_height(114).is_err());
+        configure_regtest_nu9_activation_height(120).unwrap();
+        assert!(!requests_payloads(119));
+        assert!(requests_payloads(120));
+        assert!(configure_regtest_nu9_activation_height(121).is_err());
+        let mut block = CompactBlock {
+            height: 120,
+            hash: vec![1; 32],
+            prev_hash: vec![2; 32],
+            ..Default::default()
+        };
+        assert!(validate_scan_block(network, block.height(), &block).is_err());
+        block.ironwood_opaque_payloads_included = true;
+        validate_scan_block(network, block.height(), &block).unwrap();
     }
 
     #[test]

@@ -414,6 +414,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityGiftTotalSubmitted => 'Submitted total';
 
   @override
+  String get activityHybrid => 'PQ encrypted';
+
+  @override
   String get activityLoadFailedDesktop => 'Activity could not be loaded.';
 
   @override
@@ -2589,6 +2592,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeVotingSubtitle => 'Help to shape the network';
+
+  @override
+  String get hybridEncryption => 'Post-quantum encryption';
+
+  @override
+  String get hybridEncryptionTooltip =>
+      'This payment combines traditional and post-quantum encryption to help keep its contents private, even against future quantum computers.';
 
   @override
   String get incomingLinkGiftBusy =>
@@ -9071,6 +9081,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get receiveCopyPostQuantumAddress => 'Copy post-quantum address';
 
   @override
+  String get receiveCopyPqAddress => 'Copy PQ Address';
+
+  @override
   String get receiveCopyTransparentAddress => 'Copy transparent address';
 
   @override
@@ -10073,6 +10086,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sendErrorPartiallySent =>
       'Some parts of this transaction were sent. Open Activity to see what went through before you try again.';
+
+  @override
+  String get sendErrorPqShieldedFunds =>
+      'Only shielded funds can pay this address. Shield these funds first.';
 
   @override
   String sendErrorQuantumSafeSignerLimit(

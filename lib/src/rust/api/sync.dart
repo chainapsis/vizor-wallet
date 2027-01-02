@@ -1315,6 +1315,9 @@ Future<BigInt> getBlockTime({
   height: height,
 );
 
+bool isHybridRecipient({required String address}) =>
+    RustLib.instance.api.crateApiSyncIsHybridRecipient(address: address);
+
 Future<TransactionDetail> getTransactionDetail({
   required String dbPath,
   required String network,
@@ -2395,6 +2398,10 @@ enum ApiWalletErrorCode {
   /// A payment from an account's new keys to a Sapling or TEX address. The
   /// recipient needs another address.
   newKeysCantPayAddress,
+
+  /// A payment from vault or transparent funds to a PQ shielded address. The
+  /// funds have to move to the account's own shielded address first.
+  pqShieldedNeedsShieldedFunds,
 
   /// A move of vault or transparent funds to a shielded address after NU9
   /// with a hardware wallet that can't approve it. Retrying cannot help.
@@ -4349,6 +4356,7 @@ class TexPcztPairResult {
 }
 
 class TransactionDetail {
+  final bool? hybridEncryption;
   final String txidHex;
   final String txKind;
 
@@ -4393,6 +4401,7 @@ class TransactionDetail {
   final List<String> transparentOmissions;
 
   const TransactionDetail({
+    this.hybridEncryption,
     required this.txidHex,
     required this.txKind,
     this.networkFee,
@@ -4412,6 +4421,7 @@ class TransactionDetail {
 
   @override
   int get hashCode =>
+      hybridEncryption.hashCode ^
       txidHex.hashCode ^
       txKind.hashCode ^
       networkFee.hashCode ^
@@ -4433,6 +4443,7 @@ class TransactionDetail {
       identical(this, other) ||
       other is TransactionDetail &&
           runtimeType == other.runtimeType &&
+          hybridEncryption == other.hybridEncryption &&
           txidHex == other.txidHex &&
           txKind == other.txKind &&
           networkFee == other.networkFee &&
@@ -4501,6 +4512,7 @@ enum TransactionFeeState {
 }
 
 class TransactionInfo {
+  final bool? hybridEncryption;
   final String txidHex;
   final BigInt minedHeight;
   final bool expiredUnmined;
@@ -4560,6 +4572,7 @@ class TransactionInfo {
   final bool amountIncludesFee;
 
   const TransactionInfo({
+    this.hybridEncryption,
     required this.txidHex,
     required this.minedHeight,
     required this.expiredUnmined,
@@ -4587,6 +4600,7 @@ class TransactionInfo {
 
   @override
   int get hashCode =>
+      hybridEncryption.hashCode ^
       txidHex.hashCode ^
       minedHeight.hashCode ^
       expiredUnmined.hashCode ^
@@ -4616,6 +4630,7 @@ class TransactionInfo {
       identical(this, other) ||
       other is TransactionInfo &&
           runtimeType == other.runtimeType &&
+          hybridEncryption == other.hybridEncryption &&
           txidHex == other.txidHex &&
           minedHeight == other.minedHeight &&
           expiredUnmined == other.expiredUnmined &&

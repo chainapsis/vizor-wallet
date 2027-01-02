@@ -141,6 +141,12 @@ fn plan(
     let Some(Address::Unified(address)) = Address::decode(&network, to) else {
         return Ok(None);
     };
+    if hybrid_network(network, &address)?.is_some() {
+        return Err(WalletFailure::coded(
+            FailureCode::PqShieldedNeedsShieldedFunds,
+            "These funds can't pay a PQ shielded address, only funds that are shielded already",
+        ));
+    }
     let Some(receiver) = address.orchard() else {
         return Ok(None);
     };

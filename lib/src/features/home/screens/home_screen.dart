@@ -60,6 +60,7 @@ import '../../activity/activity_eta_provider.dart';
 import '../../activity/consolidation_activity.dart';
 import '../../activity/activity_row_mapper.dart';
 import '../../activity/models/activity_row_data.dart';
+import '../../activity/widgets/hybrid_activity_tag.dart';
 import '../../activity/screens/activity_transaction_status_screen.dart';
 import '../../activity/swap_activity_row_items_provider.dart';
 import '../../activity/swap_activity_row_mapper.dart';
@@ -2948,6 +2949,7 @@ class _HomeDesktopActivityRowContent extends StatelessWidget {
                               ),
                             ),
                           ),
+                          if (row.hybridEncryption) const HybridActivityTag(),
                         ],
                       ),
                     ],
