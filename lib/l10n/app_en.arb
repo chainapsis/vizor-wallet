@@ -3440,6 +3440,18 @@
   "@incomingLinkPaymentBusy": {
     "description": "Toast shown when a payment request link is opened while the user is in the middle of a task."
   },
+  "keySwitchPublicRecoveryBody": "Vizor can switch to public queries for this transaction. The server can see which block ranges you request. Cancel to retry privately later.",
+  "@keySwitchPublicRecoveryBody": {
+    "description": "[security] Warn before switching from private Ironwood recovery to a public compact scan for a single spend."
+  },
+  "keySwitchPublicRecoveryConfirm": "Use public queries",
+  "@keySwitchPublicRecoveryConfirm": {
+    "description": "[security] Confirm public Ironwood recovery for this transaction only."
+  },
+  "keySwitchPublicRecoveryTitle": "Private Ironwood recovery is unavailable",
+  "@keySwitchPublicRecoveryTitle": {
+    "description": "[security] Title of the warning when the wallet cannot reach a private recovery server."
+  },
   "keyringLockedBody": "Vizor cannot access your system keyring. Unlock the keyring, then choose Retry. A system prompt may ask for your keyring password.",
   "@keyringLockedBody": {
     "description": "[security] Body of the Linux keyring screen when the system keyring is locked; mentions the keyring password prompt."
@@ -11065,6 +11077,23 @@
   "@poolMigrationQueued": {
     "description": "[security] Message on the migration review when a transaction was made but it is unknown whether the network has it. The wallet sends it again by itself."
   },
+  "poolMigrationRecoveryBlocks": "Preparing funds. Processed {count} blocks.",
+  "@poolMigrationRecoveryBlocks": {
+    "description": "Migration review status while rebuilding note paths. The count is the number of compact blocks processed in this attempt.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "poolMigrationRecoveryChecking": "Checking recovery data…",
+  "@poolMigrationRecoveryChecking": {
+    "description": "Migration review status before the recovery server has returned any blocks."
+  },
+  "poolMigrationRecoveryUnavailable": "Couldn’t verify recovery data. Try again or choose another server.",
+  "@poolMigrationRecoveryUnavailable": {
+    "description": "Migration review error when the recovery server or the wallet could not provide verified paths."
+  },
   "poolMigrationRefused": "{from} withdrawals look paused.",
   "@poolMigrationRefused": {
     "description": "[security] Message on the migration review after a server refused the transaction because the pool is paused. It is likely, not certain. {from} is the pool name.",
@@ -14149,9 +14178,9 @@
   "@settingsPirCustomInvalid": {
     "description": "Status shown when the saved custom server URL is invalid."
   },
-  "settingsPirCustomOnly": "Only this server will be used. If it’s unavailable, private queries will wait.",
+  "settingsPirCustomOnly": "Private queries use only this server. If it’s unavailable, Ironwood recovery asks before switching to public queries.",
   "@settingsPirCustomOnly": {
-    "description": "[security] PIR endpoint screen. Explains that a custom server has no fallback."
+    "description": "[security] A custom endpoint never switches to another PIR server. Public recovery requires confirmation."
   },
   "settingsPirCustomServer": "Custom server",
   "@settingsPirCustomServer": {
@@ -14168,14 +14197,6 @@
   "settingsPirEditCustomServer": "Edit custom server…",
   "@settingsPirEditCustomServer": {
     "description": "Button that edits the saved custom private query server."
-  },
-  "settingsPirEnable": "Turn on private queries",
-  "@settingsPirEnable": {
-    "description": "PIR endpoint screen button to enable private queries."
-  },
-  "settingsPirEnableHint": "Turn on private queries to check servers and change the PIR endpoint.",
-  "@settingsPirEnableHint": {
-    "description": "PIR endpoint screen when the wallet is not using PIR."
   },
   "settingsPirEndpoint": "PIR endpoint",
   "@settingsPirEndpoint": {

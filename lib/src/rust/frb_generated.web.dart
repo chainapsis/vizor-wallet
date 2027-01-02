@@ -125,6 +125,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FutureOr<bool> Function()
+  dco_decode_DartFn_Inputs__Output_bool_AnyhowException(dynamic raw);
+
+  @protected
   FutureOr<Uint8List> Function(LedgerApduCommand)
   dco_decode_DartFn_Inputs_ledger_apdu_command_Output_list_prim_u_8_strict_AnyhowException(
     dynamic raw,
@@ -198,6 +202,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   RustStreamSink<LedgerSigningEvent>
   dco_decode_StreamSink_ledger_signing_event_Sse(dynamic raw);
+
+  @protected
+  RustStreamSink<int> dco_decode_StreamSink_u_32_Sse(dynamic raw);
 
   @protected
   String dco_decode_String(dynamic raw);
@@ -1981,6 +1988,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   RustStreamSink<LedgerSigningEvent>
   sse_decode_StreamSink_ledger_signing_event_Sse(SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<int> sse_decode_StreamSink_u_32_Sse(
+    SseDeserializer deserializer,
+  );
 
   @protected
   String sse_decode_String(SseDeserializer deserializer);
@@ -4189,6 +4201,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_DartFn_Inputs__Output_bool_AnyhowException(
+    FutureOr<bool> Function() self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void
   sse_encode_DartFn_Inputs_ledger_apdu_command_Output_list_prim_u_8_strict_AnyhowException(
     FutureOr<Uint8List> Function(LedgerApduCommand) self,
@@ -4284,6 +4302,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_StreamSink_ledger_signing_event_Sse(
     RustStreamSink<LedgerSigningEvent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_u_32_Sse(
+    RustStreamSink<int> self,
     SseSerializer serializer,
   );
 

@@ -16,6 +16,7 @@ import '../../send/services/send_flow.dart';
 import '../../send/widgets/vault_sign_dialog.dart';
 import '../models/ironwood_migration_presentation.dart';
 import '../models/pool_crossing.dart';
+import '../providers/note_recovery_provider.dart';
 import '../providers/optional_orchard_migration_provider.dart';
 import '../providers/pool_migration_provider.dart';
 import '../services/pool_migration_service.dart';
@@ -135,6 +136,9 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// Call from build.
   PoolMigrationReview watchReview(AppLocalizations l10n) {
     final provider = poolMigrationReviewPlanProvider(crossing);
+    final blocks = ref.watch(
+      noteRecoveryProvider.select((jobs) => jobs[crossing]),
+    );
     final origin = crossing.hasPrivateWay
         ? OrchardSettingsEntry.reviewAccount(context)
         : null;
@@ -219,6 +223,12 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         PoolMigrationPhase.paused => l10n.poolMigrationRefused(crossing.from),
         PoolMigrationPhase.failed when _reason != null => _reason,
         _ when empty => l10n.poolMigrationNothing(crossing.from),
+        _ when unreadable && planAsync.error is NoteRecoveryUnavailable =>
+          l10n.poolMigrationRecoveryUnavailable,
+        _ when planAsync.isLoading && blocks != null && plan == null =>
+          blocks == 0
+              ? l10n.poolMigrationRecoveryChecking
+              : l10n.poolMigrationRecoveryBlocks(blocks),
         _ when unreadable => poolMigrationErrorText(l10n, planAsync.error!),
         PoolMigrationPhase.failed => l10n.migrationErrorStart,
         _ => null,
@@ -374,7 +384,10 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           _end(PoolMigrationPhase.failed, outcome.error);
           return;
         case SendBroadcastPhase.aborted:
-          _end(PoolMigrationPhase.failed);
+          // The user kept a needed lookup private, or left the account.
+          _end(
+            current() ? PoolMigrationPhase.review : PoolMigrationPhase.failed,
+          );
           return;
       }
     }

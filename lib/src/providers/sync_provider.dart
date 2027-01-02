@@ -14,6 +14,7 @@ import '../core/config/bonsai_regtest.dart';
 import '../core/zcash/quantum_safe_tip_retry.dart';
 import 'quantum_safe_discovery_provider.dart';
 import 'post_quantum_activation_provider.dart';
+import '../features/migration/providers/note_recovery_provider.dart';
 import '../features/migration/services/ironwood_migration_background_credential_store.dart';
 import '../core/config/rpc_endpoint_config.dart';
 import '../core/layout/app_process_work_policy.dart';
@@ -2443,6 +2444,18 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             },
           ),
     );
+    // Also cover an already synced wallet at launch or unlock, even if the
+    // next tip check finds no new blocks.
+    listenSelf((before, next) {
+      if (next.value?.isSyncedToTip == true &&
+          before?.value?.isSyncedToTip != true) {
+        scheduleMicrotask(() {
+          if (ref.mounted && state.value?.isSyncedToTip == true) {
+            _prepareNotes(completed: true);
+          }
+        });
+      }
+    });
     final shutdown = ref.read(appShutdownSignalProvider);
     shutdown.addListener(_stopForAppExit);
     ref.onDispose(() => shutdown.removeListener(_stopForAppExit));
@@ -2828,6 +2841,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// Quiesce scan/poll work without waiting on network I/O or cancelling durable
   /// sends. Generation changes also reject preflight completions already queued.
   void _stopForAppExit() {
+    unawaited(ref.read(noteRecoveryProvider.notifier).stop());
     ref.read(rpcEndpointFailoverProvider.notifier).cancelAutomaticSelection();
     _resumeTipCheckPending = false;
     _newBlockCheckPending = false;
@@ -3903,6 +3917,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     final pause = _walletMutationSyncPauseSnapshot();
 
     try {
+      await ref.read(noteRecoveryProvider.notifier).stop();
       await _stopSwapRecovery();
       if (pause.hadWorkToPause) {
         // The pause records whether to restart; a start queued behind the
@@ -4027,6 +4042,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     rust_sync.setSyncMode(mode: 0);
     rust_sync.cancelFullSync();
 
+    await ref.read(noteRecoveryProvider.notifier).stop();
     await _stopSwapRecovery();
     await cacheDrained;
     cacheStore.resume();
@@ -4072,6 +4088,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   }) async {
     _swapRecoveryTransitions++;
     try {
+      await ref.read(noteRecoveryProvider.notifier).stop();
       await _stopSwapRecovery();
       await _restartSyncWithTransport(
         updateTransport,
@@ -4168,6 +4185,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   void _handleAppResume() {
     if (_isShuttingDown) return;
     _isInForeground = true;
+    if (state.value?.isSyncedToTip == true) _prepareNotes(completed: true);
     ref.read(pendingActivityEvidenceProvider.notifier).setForeground(true);
     // A resume is public: the recovery restart schedule starts over. A swap
     // recovery round is owed, which the tip check below starts at the tip or
@@ -4199,6 +4217,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     ref.read(pendingActivityEvidenceProvider.notifier).setForeground(false);
     ++_foregroundEpoch;
     if (!canRunAppProcessWork(isInForeground: _isInForeground)) {
+      unawaited(ref.read(noteRecoveryProvider.notifier).stop());
       _cancelSwapRecoveryRound();
       ref.read(rpcEndpointFailoverProvider.notifier).cancelAutomaticSelection();
       _stopPolling();
@@ -5242,6 +5261,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       ),
     );
 
+    if (!completed && !recovering && event.hasNewTx) {
+      _prepareNotes(completed: false, hasNewTx: true);
+    }
     if (completed && balanceReadIsCurrent && historyReadIsCurrent) {
       initialization.reportReads(
         accountUuid,
@@ -6350,6 +6372,25 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
 
   @visibleForTesting
   Future<void> startInitialSyncForTesting() => _startInitialSync();
+
+  bool get canPrepareNotes =>
+      !_isShuttingDown &&
+      !_requiresUnlock &&
+      _walletMutationPauseCount == 0 &&
+      _swapRecoveryTransitions == 0 &&
+      canRunAppProcessWork(isInForeground: _isInForeground);
+
+  void _prepareNotes({required bool completed, bool hasNewTx = false}) {
+    if (canPrepareNotes &&
+        shouldPrepareNotes(
+          completed: completed,
+          startedFromCompletedSync:
+              state.value?.startedFromCompletedSync ?? false,
+          hasNewTx: hasNewTx,
+        )) {
+      ref.read(noteRecoveryProvider.notifier).afterScan();
+    }
+  }
 
   bool get _requiresUnlock {
     return ref.read(appSecurityProvider).requiresUnlock;

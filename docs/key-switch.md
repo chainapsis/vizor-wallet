@@ -66,10 +66,33 @@ network's own blocks.
 ### How Vizor recovers spend paths
 
 Vizor still scans compact blocks to discover notes in all three pools. When
-spending, it reconstructs their paths from compact data, for Sapling and
-Orchard only up to the last block before NU9. The server sees the requested
-block ranges.
+spending, it reconstructs Sapling and Orchard paths from compact data up to
+the last block before NU9. On Mainnet and public Testnet, Vizor tries private
+information retrieval (PIR) first for Ironwood, even with **Private queries** off.
+It checks the publisher's head against the scanned block and Ztreamer's
+Ironwood root before making encrypted queries. Notes in the same group can
+share a query. Cached paths and notes in the unfinished group may need no
+query. The service publishes a block some seconds after the chain has it, so
+Vizor waits up to 30 seconds for it to catch up. If no server is selected or
+the service stays unreachable, Vizor asks before downloading compact recovery
+data. **Use public queries** lets the
+server see the requested block ranges for this transaction. **Cancel** stops
+the spend. The next transaction tries PIR again. Failed verification stops
+the spend without offering public recovery.
 
 An Orchard move only needs the Ironwood destination root. Vizor updates the
 Ironwood paths for it too, because the wallet library checks the root against
 the last update.
+
+On Mainnet, Vizor uses the active **PIR endpoint** in Settings. It can check
+server availability even when **Private queries** is off. Public Testnet has
+no published server list. Set a custom HTTPS base URL under **PIR endpoint**
+to use it for Ironwood. Without one, Vizor asks before using public queries.
+Vizor appends `/recovery-witness/v1` to the base.
+These settings do not activate NU9 or enable other PIR services on Testnet.
+
+The NU9 devnet with activation at 4,795,153 uses its own publisher.
+For a debug build with a local publisher following this fork, set
+`VIZOR_RECOVERY_WITNESS_PIR_URL=http://127.0.0.1:29874` at launch.
+The default is the shared devnet's HTTPS service. The loopback override
+requires direct mode. Regtest keeps compact recovery.

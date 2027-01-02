@@ -5,6 +5,7 @@
 //! picks the notes, and builds, proves and stores the transaction. This module reserves the notes
 //! like any other proposal, brings the note trees up to date, and broadcasts what was made.
 
+mod ironwood;
 mod transfer;
 
 use orchard::keys::Scope;
@@ -18,6 +19,7 @@ use zcash_keys::address::{Address, UnifiedAddress};
 use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters};
 
 pub(super) use transfer::{claim, Transfer};
+pub(crate) use transfer::{prepare_note_recovery, set_recovery_prompt};
 
 use super::{
     open_readonly_conn, open_wallet_db, open_wallet_db_for_read,
@@ -225,6 +227,7 @@ impl From<&ReviewedTerms> for PoolMigrationBatch {
             fee_zatoshi: terms.fee(),
             note_count: terms.inputs().len() as u32,
             public_zatoshi: terms.released().map_or(0, |(_, value)| value),
+            needs_note_recovery: terms.released().is_some(),
         }
     }
 }

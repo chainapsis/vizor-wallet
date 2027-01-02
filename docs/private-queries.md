@@ -26,9 +26,14 @@ confirmation cannot turn private queries back on.
 
 ## Wallet PIR server selection
 
-Private wallet queries and swap recovery share a single server base. This
+Private wallet queries, swap recovery and Ironwood recovery share a server base. This
 setting is independent of lightwalletd and voting. Candidate URLs come from
 the pinned mainnet configuration or from the user's explicit Custom input.
+
+On Mainnet and public Testnet, [Ironwood spending](key-switch.md#how-vizor-recovers-spend-paths)
+tries PIR independently of the toggle. Mainnet can still check server metadata
+with the toggle off. Testnet uses a custom URL only. If the server is missing
+or unreachable, each spend needs confirmation before a public scan.
 
 - **Automatic** is the default for a new selection. An optional last working
   URL, the last comparison time and the Direct/Tor choice survive restart.
