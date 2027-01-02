@@ -293,6 +293,25 @@ void main() {
     expect(find.text('About 39 s'), findsOneWidget);
   });
 
+  testWidgets('shows what a payment also moves to new keys', (tester) async {
+    await _pump(
+      tester,
+      SendReviewContentView(
+        amountText: '2.5 ZEC',
+        recipient: const SendReviewAddressRecipient(address: _address),
+        feeText: '0.0012 ZEC',
+        movedText: '9.9988 ZEC',
+        signingTimeText: 'About 4 min',
+        onConfirm: () {},
+        onCancel: () {},
+      ),
+    );
+
+    expect(find.text(testL10n.sendReviewMovedToNewKeys), findsOneWidget);
+    expect(find.text('9.9988 ZEC'), findsOneWidget);
+    expect(find.text('About 4 min'), findsOneWidget);
+  });
+
   testWidgets('memo expand affordance fires its callback', (tester) async {
     var expands = 0;
     await _pump(

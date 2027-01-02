@@ -21,23 +21,31 @@ This is a draft. NU9 runs on test networks only, and its formats still change.
 3. **Activity** shows one row for it, and the balance drops by the fee.
 4. **Receive** shows a new address after the first switch, or once nothing is
    left at the old ones. The old address keeps working.
-5. **A late payment to an old address** raises the balance and brings the
+5. **Send** pays from the new keys when they hold enough. Otherwise it pays
+   from old Ironwood funds, and that transaction is a key switch too: the
+   change goes to the new keys, and the review shows that amount. An amount
+   that fits neither, but would fit after an upgrade, asks for the upgrade
+   first. The button opens it, and the payment is still filled in afterwards.
+6. **A late payment to an old address** raises the balance and brings the
    banner back.
 
 ## One switch at a time
 
 A switch moves at most ten notes, so an account with 25 needs three. The user
 starts each one, and can stop after any of them. The others wait at the old
-keys until the user continues.
+keys until the user continues, or a payment spends them.
 
 Vizor offers the next one once the last is mined, about a minute later. Two
 switches made within seconds could have the same expiry height and refer to the
 same recent block, which would suggest that they belong to one account. So both
-pools wait for a switch of either. Until then Home says "Confirming your
-upgrade".
+pools wait for a switch of either, and for a payment that is one. Until then
+Home says "Confirming your upgrade", and so does Send for a payment that needs
+the next one. A payment that the notes left at the old keys can make by
+themselves doesn't wait.
 
-The count comes from the wallet's own transactions, so it survives a restore. A
-late payment to an old address raises the total.
+The count comes from the wallet's own transactions, so it survives a restore.
+Payments from old notes count, and a late payment to an old address raises the
+total.
 
 ## One account, two viewing keys
 
@@ -70,12 +78,30 @@ it did before.
 | --- | --- |
 | Orchard move | Up to 10 Orchard notes, all at old addresses |
 | Ironwood upgrade | Up to 10 Ironwood notes at old addresses |
+| Send | Notes at new addresses, at most 15, or up to 10 Ironwood notes at old addresses. Before NU9, only the latter |
+
+One transaction can't spend notes under both keys, so from NU9 on an account can
+send the larger of what its new keys and its ten largest old Ironwood notes
+hold. A send never takes Orchard notes, because their total is public.
+
+From NU9 on, what a send can pay depends on the notes it spends:
+
+| Recipient | From new addresses | From old addresses |
+| --- | --- | --- |
+| An Ironwood receiver | Yes | Yes |
+| A transparent or vault address | Yes, the change stays shielded | No, the upgrade comes first |
+| A Sapling or TEX address | No | No |
+
+So shielded funds can go to the vault and fund a swap. The change of a swap
+deposit has the memo that lets a restored wallet find the refund address, also
+when nothing is left over.
 
 A key switch takes up to ten notes from one pool, in one proof. The number of
 proofs is public, so a second one would show that the account held more. An
 account with more notes makes several key switches, and so does one with notes
 at one-time addresses, one for each address. The total that leaves the Orchard
-pool is public.
+pool is public. A payment takes up to 15 notes, which stays under the 320,000
+bytes that nodes relay. The largest seen on the test network was 257,018 bytes.
 
 ## Hardware wallets
 
@@ -86,7 +112,7 @@ NU9 at all, so it refuses every transaction from then on.
 
 | Part | Place |
 | --- | --- |
-| Choosing notes, and building, proving and storing key switches | The wallet library's `pq_shielded` module |
+| Choosing notes, and building, proving and storing key switches and payments | The wallet library's `pq_shielded` module |
 | Reserving, broadcasting and sending them again | `key_switch` in `rust/src/wallet/sync` |
 | Merkle paths in the rehashed note trees | The wallet library's `recovery` module, updated from the server |
 | Banner, screens and progress | `PoolCrossing.orchardToNewKeys` and `PoolCrossing.ironwoodToNewKeys` in `lib/src/features/migration`, with the words for each in `PoolCrossingFunds` |

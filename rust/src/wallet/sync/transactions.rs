@@ -142,7 +142,8 @@ pub(crate) struct WalletBalance {
     pub sapling_pending: u64,
     pub orchard_pending: u64,
     pub ironwood_pending: u64,
-    /// What an ordinary send can spend. From NU9 on that is only the funds at new addresses.
+    /// What an ordinary send can spend. From NU9 on that is the larger of the funds at new
+    /// addresses and the Ironwood funds at old ones, which one transaction can't combine.
     pub spendable: u64,
     /// The funds at old addresses that a key switch moves, from NU9 on. Part of `orchard`
     /// and `ironwood`.
@@ -496,7 +497,12 @@ fn read_wallet_balances_with_pending(
                         [target_id.expose_uuid()],
                         |row| row.get(0),
                     )?;
-                    balance.spendable = new_ironwood.spendable;
+                    // A key switch can pay someone from old Ironwood notes.
+                    let account = db.get_account(*target_id)?;
+                    let pays_from_old =
+                        account.is_some_and(|a| super::key_switch::approves_key_switches(&a));
+                    let old_spendable = pays_from_old.then_some(old_ironwood.spendable);
+                    balance.spendable = new_ironwood.spendable.max(old_spendable.unwrap_or(0));
                     balance.old_keys = Some(OldKeysBalance {
                         spendable: old_ironwood.spendable,
                         pending: old_ironwood.change + old_ironwood.pending,

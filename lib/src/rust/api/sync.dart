@@ -1689,6 +1689,30 @@ Future<Uint8List?> bonsaiKeystoneSignRequest({
   signedPczt: signedPczt,
 );
 
+/// The key switch that a payment which isn't reserved yet makes along the way, if any.
+Future<ApiPaymentKeySwitch?> estimatePaymentKeySwitch({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required String toAddress,
+  required BigInt amountZatoshi,
+}) => RustLib.instance.api.crateApiSyncEstimatePaymentKeySwitch(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  toAddress: toAddress,
+  amountZatoshi: amountZatoshi,
+);
+
+/// What a reviewed payment moves to the account's new keys, or `None` if it doesn't switch them.
+Future<BigInt?> paymentMovedToNewKeys({
+  required BigInt proposalId,
+  required String sendFlowId,
+}) => RustLib.instance.api.crateApiSyncPaymentMovedToNewKeys(
+  proposalId: proposalId,
+  sendFlowId: sendFlowId,
+);
+
 /// How long the Keystone takes to sign a reviewed Quantum-Safe proposal and Vizor to scan
 /// its reply, or `None` when the proposal is an ordinary one or not a Keystone account's,
 /// as every proposal is without `bonsai-hardware`.
@@ -2007,6 +2031,24 @@ class ApiMempoolTxEvent {
           observedTipHeight == other.observedTipHeight;
 }
 
+/// A payment from an account's old keys, which switches them too.
+class ApiPaymentKeySwitch {
+  /// What the payment leaves, which moves to the account's new keys.
+  final BigInt movedZatoshi;
+
+  const ApiPaymentKeySwitch({required this.movedZatoshi});
+
+  @override
+  int get hashCode => movedZatoshi.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ApiPaymentKeySwitch &&
+          runtimeType == other.runtimeType &&
+          movedZatoshi == other.movedZatoshi;
+}
+
 /// How far a hardware wallet's limit on coins per Quantum-Safe payment falls
 /// short. It comes with [`ApiWalletErrorCode::QuantumSafeSignerLimit`].
 class ApiSignerLimit {
@@ -2295,6 +2337,10 @@ enum ApiWalletErrorCode {
   /// A payment into Sapling after NU8, which consensus refuses. Retrying
   /// cannot help; the recipient needs another address.
   saplingDepositAfterNu8,
+
+  /// A payment from an account's new keys to a Sapling or TEX address. The
+  /// recipient needs another address.
+  newKeysCantPayAddress,
 
   /// A Quantum-Safe payment needing more coins than the account's hardware
   /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
@@ -4782,8 +4828,9 @@ class WalletBalance {
   /// Notes at or below the ZIP-317 marginal fee, excluded from normal spendability.
   final BigInt uneconomicValue;
 
-  /// The shielded balance an ordinary send can spend, which from NU9 on is what the
-  /// account's new keys hold. Use this for "available to send".
+  /// The shielded balance an ordinary send can spend, which from NU9 on is the larger of
+  /// what the account's new keys and its old Ironwood notes can pay. Use this for
+  /// "available to send".
   final BigInt spendable;
 
   /// The funds that need a key switch, part of `orchard` and `ironwood`. Null

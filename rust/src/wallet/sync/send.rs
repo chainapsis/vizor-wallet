@@ -124,7 +124,7 @@ mod owned_sapling_padding;
 
 use super::broadcast_notice::BroadcastNotice;
 use super::hardware_authority::{CATCH_UP_POLL, CATCH_UP_WAIT};
-use super::key_switch;
+use super::key_switch::{self, NotePayment};
 use super::pool_migration::scheduled;
 use super::pool_migration::wallet_ops::{
     migration_locked_input_policy, select_spendable_orchard_v2_notes,
@@ -1073,6 +1073,9 @@ fn propose_send_with_request(
     if send_flow_id.is_empty() {
         return Err("Send flow id is required".to_string().into());
     }
+    if let Some((account, payment)) = request.from_new_keys(db_path, network, account_uuid)? {
+        return key_switch::propose_payment(db_path, network, account, send_flow_id, payment);
+    }
 
     with_wallet_db_write_lock("send.propose_send", || {
         super::proposal_locks::require_active_session()?;
@@ -1237,6 +1240,9 @@ fn estimate_fee_with_request(
     account_uuid: &str,
     request: SendRequest<'_>,
 ) -> Result<u64, WalletFailure> {
+    if let Some((account, payment)) = request.from_new_keys(db_path, network, account_uuid)? {
+        return key_switch::estimate_payment_fee(db_path, network, account, payment);
+    }
     let db = open_wallet_db_for_read(db_path, network)?;
     let account_id = parse_account_uuid(account_uuid)?;
     let (proposal, _) = propose_request(
@@ -1272,6 +1278,61 @@ enum SendRequest<'a> {
 }
 
 impl SendRequest<'_> {
+    /// The payment to make from the account's new keys, or `None` before NU9.
+    fn from_new_keys(
+        self,
+        db_path: &str,
+        network: WalletNetwork,
+        account_uuid: &str,
+    ) -> Result<Option<(AccountUuid, NotePayment)>, WalletFailure> {
+        let account = parse_account_uuid(account_uuid)?;
+        if !key_switch::pays_from_new_keys(db_path, network)? {
+            return Ok(None);
+        }
+        if matches!(self, Self::PaymentLinkBatch(cards) if cards.len() > key_switch::MOST_PAYMENTS)
+        {
+            return Err(payment_link_batch_not_one_transaction());
+        }
+        let change_memo = self.change_memo(&open_wallet_db_for_read(db_path, network)?, account)?;
+        let payment = NotePayment {
+            payments: self.build()?.payments().values().cloned().collect(),
+            change_memo,
+        };
+        Ok(Some((account, payment)))
+    }
+
+    /// The recovery memo that the change of a swap deposit carries, if the account can fund it.
+    fn change_memo(
+        self,
+        db: &WalletDatabase,
+        account: AccountUuid,
+    ) -> Result<Option<MemoBytes>, WalletFailure> {
+        use crate::wallet::one_time_ivk::{swap_access, SwapAccess, PRIVATE_SWAP_UNAVAILABLE};
+        let Self::SwapFunding {
+            to_address,
+            refund_index,
+            ..
+        } = self
+        else {
+            return Ok(None);
+        };
+        // Only a saved deposit can resume. refund_funding_memo below verifies
+        // the recorded refund index and deposit address before funding it.
+        match swap_access(db, account)? {
+            SwapAccess::Issue => {}
+            SwapAccess::RecoveryOnly if refund_index.is_some() => {}
+            _ => return Err(PRIVATE_SWAP_UNAVAILABLE.to_string().into()),
+        }
+        let memo = match refund_index {
+            None => MemoBytes::from_bytes(&zakura_one_time_ivk::swap::RefundMemo::new(0).encode())
+                .map_err(|e| e.to_string())?,
+            Some(refund_index) => db
+                .refund_funding_memo(account, refund_index, to_address)
+                .map_err(|e| e.to_string())?,
+        };
+        Ok(Some(memo))
+    }
+
     fn build(self) -> Result<TransactionRequest, String> {
         match self {
             Self::SwapFunding {
@@ -1329,34 +1390,8 @@ fn propose_request(
         }
     }
     let proposed_tx_version = proposed_tx_version_for_wallet_db(db, network, context)?;
-    if let SendRequest::SwapFunding { refund_index, .. } = request {
-        use crate::wallet::one_time_ivk::{swap_access, SwapAccess, PRIVATE_SWAP_UNAVAILABLE};
-        // Only a saved deposit can resume. refund_funding_memo below verifies
-        // the recorded refund index and deposit address before funding it.
-        match swap_access(db, account_id)? {
-            SwapAccess::Issue => {}
-            SwapAccess::RecoveryOnly if refund_index.is_some() => {}
-            _ => return Err(PRIVATE_SWAP_UNAVAILABLE.to_string().into()),
-        }
-    }
+    let change_memo = request.change_memo(db, account_id)?;
     let transaction_request = request.build()?;
-    let change_memo = match request {
-        SendRequest::SwapFunding {
-            refund_index: None, ..
-        } => Some(
-            MemoBytes::from_bytes(&zakura_one_time_ivk::swap::RefundMemo::new(0).encode())
-                .map_err(|e| e.to_string())?,
-        ),
-        SendRequest::SwapFunding {
-            to_address,
-            refund_index: Some(refund_index),
-            ..
-        } => Some(
-            db.refund_funding_memo(account_id, refund_index, to_address)
-                .map_err(|e| e.to_string())?,
-        ),
-        _ => None,
-    };
     let migration_locks = scheduled::locked_migration_note_refs(db_path, account_uuid)?;
     let orchard_reserved_for_migration = orchard_is_reserved(db, db_path, account_uuid, network)?;
     let limits = super::tx_limits::tx_limits_for_account(db, account_id)?;
@@ -1452,7 +1487,6 @@ pub(crate) fn estimate_send_max(
         memo_str,
         SendPurpose::Ordinary,
     )
-    .map_err(Into::into)
 }
 
 pub(crate) fn estimate_send_max_for_purpose(
@@ -1462,12 +1496,15 @@ pub(crate) fn estimate_send_max_for_purpose(
     to_address: &str,
     memo_str: Option<&str>,
     purpose: SendPurpose,
-) -> Result<SendMaxEstimateResult, String> {
-    let mut db = open_wallet_db_for_read(db_path, network)?;
+) -> Result<SendMaxEstimateResult, WalletFailure> {
     let account_id = parse_account_uuid(account_uuid)?;
+    if key_switch::pays_from_new_keys(db_path, network)? {
+        return key_switch::estimate_largest_payment(db_path, network, account_id, to_address);
+    }
+    let mut db = open_wallet_db_for_read(db_path, network)?;
     if purpose == SendPurpose::PaymentLinkClaim {
         if let Some(source) = gift_card_input::CardInput::load(&db, db_path, account_id)? {
-            return source.estimate_max(network, to_address, memo_str);
+            return Ok(source.estimate_max(network, to_address, memo_str)?);
         }
     }
     // librustzcash's max-spend proposal path no longer takes a proposed tx
@@ -1514,6 +1551,7 @@ pub(crate) fn estimate_send_max_for_purpose(
         }
         send_max_attempt(proposed)
     })
+    .map_err(Into::into)
 }
 
 /// The selector's answer to a send-max amount: the estimate of the proposal,
@@ -4049,6 +4087,14 @@ fn payment_link_batch_rejection(
     )
 }
 
+/// Why the notes that can pay for a group don't do so in one transaction.
+pub(super) fn payment_link_batch_not_one_transaction() -> WalletFailure {
+    payment_link_batch_rejection(
+        FailureCode::PaymentLinkBatchNotOneTransaction,
+        "can’t be funded in one transaction.",
+    )
+}
+
 /// The most cards one Gift Card group funds, with every signer: one
 /// transaction, and for Vizor Vault one signing request. Dart's
 /// `kPaymentLinkBatchMaxCount` matches it.
@@ -4100,10 +4146,7 @@ fn validate_payment_link_batch_proposal<NoteRef>(
     use orchard::ValuePool;
 
     if proposal.steps().len() != 1 {
-        return Err(payment_link_batch_rejection(
-            FailureCode::PaymentLinkBatchNotOneTransaction,
-            format_args!("can’t be funded in one transaction."),
-        ));
+        return Err(payment_link_batch_not_one_transaction());
     }
     crate::wallet::signer_capability::require(
         signer,

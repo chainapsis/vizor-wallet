@@ -1,4 +1,4 @@
-use std::{collections::HashSet, future::Future};
+use std::{collections::HashSet, future::Future, time::Duration};
 
 use zakura_one_time_ivk::{KeyId, Purpose};
 use zakura_pir_publisher::receiver::witness::payloads;
@@ -23,11 +23,11 @@ use zcash_client_sqlite::testing::{
 };
 use zcash_keys::keys::UnifiedSpendingKey;
 use zcash_primitives::{block::BlockHash, transaction::Transaction};
-use zcash_protocol::{local_consensus::LocalNetwork, value::Zatoshis};
+use zcash_protocol::local_consensus::LocalNetwork;
 
 use super::*;
 use crate::wallet::{
-    failure::WalletFailure,
+    addresses::receive_address_request,
     keys,
     network::{
         configure_regtest_nu6_3_activation_height, configure_regtest_nu7_activation_height,
@@ -287,6 +287,20 @@ impl Fixture {
         }
     }
 
+    /// Reserves a payment of `amount` to [`someone`].
+    fn pay(&self, amount: u64) -> Result<ProposalResult, WalletFailure> {
+        let account = parse_account_uuid(&self.account).unwrap();
+        let payment = with_memo(&someone(), amount, "Lunch");
+        propose_payment(&self.path(), NETWORK, account, FLOW, payment)
+    }
+
+    /// The largest payment and its fee.
+    fn largest(&self) -> (u64, u64) {
+        let account = parse_account_uuid(&self.account).unwrap();
+        let max = estimate_largest_payment(&self.path(), NETWORK, account, &someone()).unwrap();
+        (max.amount_zatoshi, max.fee_zatoshi)
+    }
+
     /// Approves the reserved transaction `id` with the account's keys, and sends it.
     fn approve(
         &self,
@@ -306,9 +320,32 @@ impl Fixture {
     }
 }
 
-/// Switches the Orchard funds of an account. The reply to the transaction gets lost, so the next
-/// sync sends it again.
-async fn switch() {
+/// An address of the wallet with this `seed`.
+fn address_of(seed: u8) -> String {
+    let ufvk = usk(seed).to_unified_full_viewing_key();
+    let (address, _) = ufvk.default_address(receive_address_request()).unwrap();
+    address.encode(&NETWORK)
+}
+
+/// An address of another wallet.
+fn someone() -> String {
+    address_of(9)
+}
+
+/// A payment of `amount` to `address` that says `memo`.
+fn with_memo(address: &str, amount: u64, memo: &str) -> NotePayment {
+    let mut payment = NotePayment::to(address, amount).unwrap();
+    let (to, amount) = (address.parse().unwrap(), Zatoshis::const_from_u64(amount));
+    let memo = MemoBytes::from_bytes(memo.as_bytes()).unwrap();
+    payment.payments =
+        vec![Payment::new(to, Some(amount), Some(memo), None, None, vec![]).unwrap()];
+    payment
+}
+
+/// Switches the Orchard funds of an account and pays from its new keys. The reply to the first
+/// transaction gets lost, so the next sync sends it again. A block arrives while the account
+/// approves the second one.
+async fn switch_and_pay() {
     let mut f = Fixture::new(1).await;
     let path = f.path();
     let plan = |f: &Fixture, pool| get_plan(&path, NETWORK, &f.account, pool).unwrap();
@@ -358,11 +395,70 @@ async fn switch() {
     assert_eq!(f.balance().ironwood, 1_000_000 + value - fee);
     assert_eq!(plan(&f, OldPool::Orchard), []);
     assert_eq!(plan(&f, OldPool::Ironwood), [ironwood.clone()]);
+
+    let payment = f.pay(200_000).unwrap();
+    f.mine(None, 1);
+    let approved = f.approve(payment.proposal_id);
+    let scanned = async {
+        assert_eq!(f.pay(200_000).err().unwrap().message, MUST_SYNC);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        f.scan();
+    };
+    let (approved, ()) = tokio::join!(approved, scanned);
+    assert_eq!(approved.unwrap().status, "broadcasted");
+    f.mine(Some(&f.sent()), 3);
+    f.scan();
+    let left = value - fee - 200_000 - payment.fee_zatoshi;
+    assert_eq!(f.balance().ironwood, 1_000_000 + left);
 }
 
 #[test]
-fn a_software_account_switches() {
-    run(switch());
+fn a_software_account_switches_and_pays() {
+    run(switch_and_pay());
+}
+
+/// Pays someone from old notes, which moves the change to the account's new keys.
+async fn pay_from_old_keys() {
+    let mut f = Fixture::new(2).await;
+    let path = f.path();
+    // Never the Orchard note, whose amount would be public.
+    assert_eq!(f.spendable(), 2_000_000);
+    let (largest, fee) = f.largest();
+    assert_eq!(largest + fee, 2_000_000);
+    assert_eq!(f.pay(largest + 1).err().unwrap().message, INSUFFICIENT);
+
+    let moves = |f: &Fixture, amount| {
+        estimate_moved_by_payment(&path, NETWORK, &f.account, &someone(), amount).unwrap()
+    };
+    let estimate = moves(&f, 1_200_000);
+    let payment = f.pay(1_200_000).unwrap();
+    let left = 800_000 - payment.fee_zatoshi;
+    assert_eq!(estimate, Some(left));
+    assert_eq!(
+        moved_by_payment(payment.proposal_id, FLOW).unwrap(),
+        estimate
+    );
+    let result = f.approve(payment.proposal_id).await.unwrap();
+    assert_eq!(result.status, "pending_broadcast");
+    f.mine(Some(&f.sent()), 3);
+    f.scanned = ChainState::empty(0.into(), BlockHash([0; 32]));
+    f.scan();
+    assert_eq!(f.spendable(), left);
+    let progress = progress(&path, NETWORK, &f.account, OldPool::Ironwood).unwrap();
+    assert_eq!((progress.mined, progress.confirming), (1, false));
+
+    // The change pays the next one without a key switch, and only the Orchard note is left.
+    assert_eq!(moves(&f, 100_000), None);
+    let next = f.pay(100_000).unwrap();
+    assert_eq!(moved_by_payment(next.proposal_id, FLOW).unwrap(), None);
+    let plan = |pool| get_plan(&path, NETWORK, &f.account, pool).unwrap();
+    assert_eq!(plan(OldPool::Ironwood), []);
+    assert_eq!(plan(OldPool::Orchard)[0].input_zatoshi, 500_000);
+}
+
+#[test]
+fn a_software_account_pays_from_old_keys() {
+    run(pay_from_old_keys());
 }
 
 /// A wallet with more old notes than one key switch takes moves them in groups, and counts the
@@ -430,6 +526,17 @@ fn an_expired_key_switch_can_be_made_again() {
     });
 }
 
+/// A payment that the balance covers but one transaction doesn't says so. It isn't short of funds.
+#[test]
+fn a_payment_from_too_many_old_notes_takes_several_transactions() {
+    run(async {
+        let f = Fixture::new(25).await;
+        let refusal = |amount| f.pay(amount).err().unwrap().message;
+        assert!(refusal(22_000_000).starts_with("TX_LIMIT_EXCEEDED:"));
+        assert_eq!(refusal(25_000_000), INSUFFICIENT);
+    });
+}
+
 /// Key switches also move the notes at one-time addresses, each address with a transaction of its
 /// own. One address has three notes, since a compact block lists the third spend of a proof
 /// apart from its outputs.
@@ -445,9 +552,12 @@ fn key_switches_move_the_notes_at_one_time_addresses() {
             .map(|batch| (batch.input_zatoshi, batch.note_count))
             .collect();
         assert_eq!(moves, [(1_000_000, 1), (700_000, 3), (500_000, 1)]);
-        // The balance at old addresses is what the plan moves.
+        // The balance at old addresses is what the plan moves, and one payment reaches as far
+        // as one key switch.
         let old = f.balance().old_keys.unwrap();
         assert_eq!((old.spendable, old.pending), (2_200_000, 0));
+        let (largest, fee) = f.largest();
+        assert_eq!(largest + fee, 1_000_000);
 
         for batch in &plan {
             let (value, fee) = (batch.input_zatoshi, batch.fee_zatoshi);

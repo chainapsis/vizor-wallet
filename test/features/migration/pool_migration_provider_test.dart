@@ -142,6 +142,38 @@ void main() {
     expect(offer()?.plan?.accountUuid, _other);
   });
 
+  test('a payment takes Orchard funds only when it needs them', () {
+    final sync = SyncState(
+      accountUuid: _software,
+      ironwoodBalance: BigInt.from(500),
+      orchardBalance: BigInt.from(200),
+      oldKeys: rust_sync.OldKeysBalance(
+        spendable: BigInt.from(300),
+        pending: BigInt.zero,
+        switched: true,
+      ),
+    );
+    PoolCrossing before(int amount, SyncState sync) =>
+        PoolCrossing.keySwitchBefore(BigInt.from(amount), sync);
+
+    expect(before(400, sync), PoolCrossing.ironwoodToNewKeys);
+    expect(before(600, sync), PoolCrossing.orchardToNewKeys);
+    // Without old Ironwood funds only the Orchard ones are left to move.
+    expect(
+      before(
+        400,
+        sync.copyWith(
+          oldKeys: rust_sync.OldKeysBalance(
+            spendable: BigInt.zero,
+            pending: BigInt.zero,
+            switched: true,
+          ),
+        ),
+      ),
+      PoolCrossing.orchardToNewKeys,
+    );
+  });
+
   test(
     'an account that uses its new keys is not told that paying upgrades',
     () {

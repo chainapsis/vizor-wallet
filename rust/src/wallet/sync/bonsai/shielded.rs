@@ -1,4 +1,5 @@
 //! Cross-pool requests share the existing proposal lifecycle and durable SDK outbox.
+use super::super::key_switch;
 use super::*;
 use orchard::keys::{FullViewingKey, Scope};
 use zcash_client_backend::data_api::{MaxSpendMode, TargetValue};
@@ -153,8 +154,7 @@ pub(crate) fn quote(
     to: &str,
     amount: Option<u64>,
 ) -> Result<(u64, u64), WalletFailure> {
-    let (_, q) = quote_payment(path, uuid, to, amount, MaxScope::Signable)?;
-    Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
+    price(path, uuid, to, amount, MaxScope::Signable)
 }
 
 pub(super) fn quote_vault_max(
@@ -162,7 +162,30 @@ pub(super) fn quote_vault_max(
     uuid: &str,
     to: &str,
 ) -> Result<(u64, u64), WalletFailure> {
-    let (_, q) = quote_payment(path, uuid, to, None, MaxScope::Vault)?;
+    price(path, uuid, to, None, MaxScope::Vault)
+}
+
+/// The amount and the fee of a payment, or of the largest one for `None`. From NU9 on the
+/// account's new keys make it, since nodes no longer take the Ironwood actions of this module.
+fn price(
+    path: &str,
+    uuid: &str,
+    to: &str,
+    amount: Option<u64>,
+    max_scope: MaxScope,
+) -> Result<(u64, u64), WalletFailure> {
+    let network = bonsai_network();
+    if key_switch::pays_from_new_keys(path, network)? {
+        let id = keys::parse_account_uuid(uuid)?;
+        let Some(amount) = amount else {
+            let most = key_switch::estimate_largest_payment(path, network, id, to)?;
+            return Ok((most.amount_zatoshi, most.fee_zatoshi));
+        };
+        let payment = key_switch::NotePayment::to(to, amount)?;
+        let fee = key_switch::estimate_payment_fee(path, network, id, payment)?;
+        return Ok((amount, fee));
+    }
+    let (_, q) = quote_payment(path, uuid, to, amount, max_scope)?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
 
@@ -251,6 +274,12 @@ pub(crate) fn propose(
     amount: u64,
     flow: &str,
 ) -> Result<send::ProposalResult, WalletFailure> {
+    let network = bonsai_network();
+    if key_switch::pays_from_new_keys(path, network)? {
+        let id = keys::parse_account_uuid(uuid)?;
+        let payment = key_switch::NotePayment::to(to, amount)?;
+        return key_switch::propose_payment(path, network, id, flow, payment);
+    }
     with_wallet_db_write_lock("bonsai.ironwood.propose", || {
         proposal_locks::require_active_session()?;
         if flow.trim().is_empty() {

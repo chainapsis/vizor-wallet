@@ -9165,6 +9165,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendErrorNetwork => '网络错误。请检查网络连接后重试。';
 
   @override
+  String get sendErrorNewKeysAddress => '新密钥目前还不能向这类地址付款。请向收款方索取其他地址。';
+
+  @override
   String get sendErrorPartiallySent => '此交易的部分内容已发送。重试前，请在“活动记录”中查看已完成的部分。';
 
   @override
@@ -9380,6 +9383,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendMemoWhitespaceOnly => '仅含空白字符';
+
+  @override
+  String get sendMigrateOldKeysFirst => '请先升级旧资金';
+
+  @override
+  String sendMigrateOldKeysFirstOrLess(String amount) {
+    return '请先升级旧资金。现在最多可以发送 $amount。';
+  }
 
   @override
   String get sendOpenContacts => '打开联系人';
@@ -9646,6 +9657,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendReviewFinishingSyncButton => '正在完成钱包同步...';
 
   @override
+  String get sendReviewMovedToNewKeys => '转入新密钥';
+
+  @override
   String sendReviewRequestedAmount(String amount) {
     return '请求金额 $amount';
   }
@@ -9844,6 +9858,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendTxLimitExceededTooLarge => '此笔付款超出单笔交易限制。请分几次发送，每次发送较小的金额。';
+
+  @override
+  String sendUpToNow(String amount) {
+    return '现在最多可以发送 $amount。';
+  }
+
+  @override
+  String get sendUpgradeOldFunds => '升级旧资金';
 
   @override
   String get sendUseMax => '最大';
