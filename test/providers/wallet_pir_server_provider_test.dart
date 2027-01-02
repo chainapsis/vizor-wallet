@@ -1888,10 +1888,19 @@ void main() {
         'baseUrl': 'https://test.example',
       });
       await h.start();
-      expect(h.applied, [null]);
+      expect(h.applied, [kZcashNu9DevnetPirServer]);
+      expect(h.state.activeBaseUrl, kZcashNu9DevnetPirServer);
       expect(h.store.reads, isEmpty);
     });
   } else {
+    test('with no source there is no server', () async {
+      final h = _Harness(source: null);
+      await h.start();
+      expect(h.state.source, isNull);
+      expect(h.applied, [null]);
+      expect(walletPirServerStatusText(_en, h.state)!.warning, isTrue);
+    });
+
     test(
       'Testnet restores only its custom endpoint without probing Mainnet',
       () async {
@@ -1926,14 +1935,6 @@ void main() {
       },
     );
   }
-
-  test('with no source there is no server', () async {
-    final h = _Harness(source: null);
-    await h.start();
-    expect(h.state.source, isNull);
-    expect(h.applied, [null]);
-    expect(walletPirServerStatusText(_en, h.state)!.warning, isTrue);
-  });
 
   test('the transport URL drops only the pin', () {
     expect(

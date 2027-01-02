@@ -37,7 +37,7 @@ class WalletPirEndpointRow extends ConsumerWidget {
               ? l.settingsPirChooseServer
               : l.settingsPirCustomServer)
         : state.source == null
-        ? l.settingsPirUnavailable
+        ? state.activeBaseUrl ?? l.settingsPirUnavailable
         : state.automatic
         ? l.endpointAutomatic
         : state.customServer != null

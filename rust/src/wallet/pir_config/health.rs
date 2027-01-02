@@ -1,8 +1,10 @@
 //! Public metadata preflight. This checks the installed client's formats, not
 //! wallet-specific coverage. Only a real session can accept a chain anchor.
+use crate::wallet::network::private_lookup_chain;
 use std::sync::Mutex;
 use zakura_pir_client::{enhance, receiver, status, transparent};
-use zakura_pir_protocol::transparent::{filter::MAINNET_GENESIS_DISPLAY, shard::SCHEMA};
+use zakura_pir_protocol::transparent::shard::SCHEMA;
+use zcash_protocol::consensus::NetworkType;
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Rejection {
@@ -19,6 +21,12 @@ pub(crate) fn inspect(
     now_ms: u64,
 ) -> Result<(u32, u32, u32, u32), Rejection> {
     use Rejection::*;
+    let (network, genesis) = private_lookup_chain();
+    let network = match network {
+        NetworkType::Test => "test",
+        _ => "main",
+    };
+    let genesis_display = hex::encode(genesis.iter().rev().copied().collect::<Vec<_>>());
     // v12 can answer some pre-NU8 legacy reads but cannot serve the entire
     // wallet. A product's /v1 route says nothing about its published schema.
     #[derive(serde::Deserialize)]
@@ -30,8 +38,8 @@ pub(crate) fn inspect(
     }
     let header: Header = serde_json::from_slice(transparent).map_err(|_| Invalid)?;
     if header.schema != SCHEMA
-        || header.network != "main"
-        || header.genesis_hash.as_deref() != Some(MAINNET_GENESIS_DISPLAY)
+        || header.network != network
+        || header.genesis_hash != Some(genesis_display)
     {
         return Err(Incompatible);
     }
@@ -42,19 +50,18 @@ pub(crate) fn inspect(
     let manifest: enhance::Manifest = serde_json::from_slice(enhance).map_err(|_| Invalid)?;
     if manifest.schema_version != enhance::SCHEMA_VERSION
         || manifest.protocol_revision != enhance::PROTOCOL_REVISION
-        || manifest.network != "main"
+        || manifest.network != network
     {
         return Err(Incompatible);
     }
     manifest.validate().map_err(|_| Invalid)?;
     let head: receiver::inventory::Head = serde_json::from_slice(receiver).map_err(|_| Invalid)?;
-    head.validate(&receiver::MAINNET_GENESIS)
-        .map_err(|err| match err {
-            receiver::session::Error::Unsupported => Incompatible,
-            _ => Invalid,
-        })?;
+    head.validate(&genesis).map_err(|err| match err {
+        receiver::session::Error::Unsupported => Incompatible,
+        _ => Invalid,
+    })?;
     let snapshot: status::Manifest = serde_json::from_slice(status).map_err(|_| Invalid)?;
-    if snapshot.network != receiver::MAINNET_GENESIS {
+    if snapshot.network != genesis {
         return Err(Incompatible);
     }
     snapshot.fresh(now_ms).map_err(|err| match err {

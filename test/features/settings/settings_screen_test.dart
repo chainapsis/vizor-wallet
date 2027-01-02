@@ -52,6 +52,9 @@ import '../../support/test_l10n.dart';
 import 'orchard_settings_flow.dart';
 import 'pir_endpoint_flow.dart';
 
+// Regtest has no private lookups in any build. Testnet has them on the NU9 devnet.
+const _unsupportedNetwork = kZcashNu9Devnet ? 'regtest' : 'test';
+
 final _en = lookupAppLocalizations(const Locale('en'));
 
 void main() {
@@ -1536,7 +1539,7 @@ void main() {
 
   testWidgets('private queries are hidden off mainnet', (tester) async {
     await tester.pumpWidget(
-      _settingsHarness(network: 'test', enhancePirEnabled: true),
+      _settingsHarness(network: _unsupportedNetwork, enhancePirEnabled: true),
     );
     await tester.pump();
 
@@ -1551,7 +1554,7 @@ void main() {
     testWidgets('a public wallet shows no private queries control', (
       tester,
     ) async {
-      await tester.pumpWidget(_settingsHarness(network: 'test'));
+      await tester.pumpWidget(_settingsHarness(network: _unsupportedNetwork));
       await tester.pump();
       expect(
         find.byKey(const ValueKey('settings_enhance_pir_toggle')),

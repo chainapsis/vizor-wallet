@@ -171,7 +171,7 @@ impl PrivateAccountDiscovery {
                         // The caller chose the candidates; the script limit is
                         // theirs.
                         let limits = DiscoveryLimits {
-                            network: zcash_protocol::consensus::NetworkType::Main,
+                            network: crate::wallet::network::private_lookup_chain().0,
                             scripts: addresses.len(),
                             shards: MAX_SHARDS,
                             queries: MAX_QUERIES,
