@@ -16,9 +16,10 @@ class HybridEncryptionIndicator extends StatelessWidget {
 
   /// Only used after Rust validates the hybrid recipient. The devnet address
   /// prefix distinguishes a request for discovery tags from a scan-only address.
-  HybridEncryptionIndicator.forRecipient(String address, {super.key})
+  HybridEncryptionIndicator.forRecipient(String? address, {super.key})
     : discoveredByPir = false,
-      _requestsPir = address.trim().toLowerCase().startsWith('zpirtest1');
+      _requestsPir =
+          address?.trim().toLowerCase().startsWith('zpirtest1') ?? false;
 
   final bool discoveredByPir;
   final bool _requestsPir;

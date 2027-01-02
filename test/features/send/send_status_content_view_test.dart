@@ -23,6 +23,34 @@ const _texAddress = 'tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte';
 const _memo = 'Zcash is a privacy-focused ...';
 
 void main() {
+  testWidgets('PIR follows the recipient throughout the send', (tester) async {
+    for (final phase in SendStatusPhase.values) {
+      for (final (address, hybrid, pir) in [
+        ('zpirtest1example', true, true),
+        ('zutest1example', true, false),
+        ('zpirtest1invalid', false, false),
+      ]) {
+        await _pump(
+          tester,
+          SendStatusContentView(
+            amountText: '0.01 TAZ',
+            hybridEncryption: hybrid,
+            phase: phase,
+            recipient: SendReviewAddressRecipient(address: address),
+            feeText: '0.00064 TAZ',
+            timestampText: '2 Jan',
+            txIdText: null,
+          ),
+        );
+        expect(find.text('PIR'), pir ? findsOneWidget : findsNothing);
+        expect(
+          find.text('Post-quantum encryption'),
+          hybrid ? findsOneWidget : findsNothing,
+        );
+      }
+    }
+  });
+
   testWidgets('labels only payments with hybrid encryption', (tester) async {
     for (final enabled in [true, false]) {
       await _pump(

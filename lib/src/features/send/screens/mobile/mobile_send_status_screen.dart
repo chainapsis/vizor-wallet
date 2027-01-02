@@ -497,7 +497,7 @@ class _MobileSendStatusScreenState
               title: title,
               body: body,
               bodyFooter: usesHybridEncryption(widget.args.address)
-                  ? const HybridEncryptionIndicator()
+                  ? HybridEncryptionIndicator.forRecipient(widget.args.address)
                   : null,
               bodyMaxWidth: _phase == _MobileSendStatusPhase.pendingBroadcast
                   ? null

@@ -219,6 +219,9 @@ server is contacted. A saved choice is ignored, never deleted. It has no effect
 on other networks. `scripts/nu9-devnet/run-macos.sh` forwards the define. See
 "Hybrid payment discovery" in [docs/sync.md](docs/sync.md).
 
+For outgoing payments, derive the PIR badge from the validated recipient address
+regardless of the sender's Advanced discovery setting.
+
 ## Deep-link Host (VIZOR_DEEPLINK_BASE_URL)
 
 The HTTPS origin Vizor claims for incoming links has **one** knob on

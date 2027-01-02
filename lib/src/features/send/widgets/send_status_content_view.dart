@@ -135,7 +135,8 @@ class SendStatusContentView extends StatelessWidget {
           recipientRow: recipientRow,
           onShowFullAddress: onShowFullAddress,
         ),
-        if (hybridEncryption) const HybridEncryptionIndicator(),
+        if (hybridEncryption)
+          HybridEncryptionIndicator.forRecipient(recipient?.address),
         _statusCard(),
         if (noticeText != null)
           Builder(
