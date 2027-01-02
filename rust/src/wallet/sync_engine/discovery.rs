@@ -4,8 +4,8 @@
 //!
 //! - Scanning downloads everyone's payloads and tries each. This module does nothing then.
 //! - PIR asks the server for the wallet's own tags, privately, and scans ordinary blocks with the
-//!   payloads that it returned. It never downloads the others, also not when the server fails: the
-//!   blocks then count as not searched, and a later sync searches them.
+//!   payloads that it returned. Only required restore history gets full payloads. A server
+//!   failure leaves ordinary blocks unsearched until a later sync.
 //! - Both scans in full, and only compares that with what the server knows.
 //!
 //! What the server returns is untrusted. The scan checks it against the blocks.
@@ -13,7 +13,7 @@
 use std::{
     collections::BTreeSet,
     future::Future,
-    ops::RangeInclusive,
+    ops::{Range, RangeInclusive},
     sync::{
         atomic::{AtomicBool, AtomicU8, Ordering},
         Mutex as SyncMutex, PoisonError,
@@ -557,6 +557,97 @@ pub(super) fn note_restore(
         note_restore_in(&mut conn, tip)
             .map_err(|e| SyncError::db(format!("Note the height of a restore: {e}")))
     })
+}
+
+/// Full payloads are required to reconstruct payments sent before a restore.
+/// Keep the future part of the margin too, since the tip can advance during a sync.
+#[derive(Default)]
+pub(super) struct RestoreWindows(Vec<Range<BlockHeight>>);
+
+impl RestoreWindows {
+    pub(super) fn prepare(
+        network: WalletNetwork,
+        wallet: &str,
+        db: &mut WalletDatabase,
+    ) -> Result<Self, SyncError> {
+        let Some(activation) = network.activation_height(NetworkUpgrade::Nu9) else {
+            return Ok(Self::default());
+        };
+        with_wallet_db_write_lock("sync_engine.restore_windows", || {
+            let conn = open_conn(wallet).map_err(SyncError::db)?;
+            let (windows, missing) = Self::read(&conn, activation)
+                .map_err(|e| SyncError::db(format!("Read restore history: {e}")))?;
+            if let Some(ranges) = nonempty::NonEmpty::from_vec(missing) {
+                db.queue_rescans(
+                    ranges,
+                    zcash_client_backend::data_api::scanning::ScanPriority::Historic,
+                )
+                .map_err(|e| SyncError::db(format!("Queue restore history: {e}")))?;
+            }
+            Ok(windows)
+        })
+    }
+
+    fn read(
+        conn: &rusqlite::Connection,
+        activation: BlockHeight,
+    ) -> rusqlite::Result<(Self, Vec<Range<BlockHeight>>)> {
+        let mut accounts = conn.prepare(
+            "SELECT birthday_height, recover_until_height FROM accounts
+             WHERE recover_until_height IS NOT NULL ORDER BY birthday_height",
+        )?;
+        let mut windows = Self::default();
+        for row in
+            accounts.query_map([], |row| Ok((row.get::<_, u32>(0)?, row.get::<_, u32>(1)?)))?
+        {
+            let (birthday, restored) = row?;
+            let start = activation.max(birthday.into());
+            let end = BlockHeight::from(restored.saturating_add(RESTORE_SCAN_MARGIN));
+            if start >= end {
+                continue;
+            }
+            if let Some(last) = windows.0.last_mut().filter(|last| last.end >= start) {
+                last.end = last.end.max(end);
+            } else {
+                windows.0.push(start..end);
+            }
+        }
+
+        // New blocks already have scan work. Reopen only previously read blocks
+        // without a full scan of the same hash, including successful PIR lookups.
+        let mut gaps = conn.prepare(
+            "SELECT b.height FROM blocks b WHERE b.height >= ?1 AND b.height < ?2
+             AND NOT EXISTS (SELECT 1 FROM hybrid_scanned_blocks h
+                             WHERE h.height = b.height AND h.block_hash = b.hash)
+             ORDER BY b.height",
+        )?;
+        let mut missing: Vec<Range<BlockHeight>> = Vec::new();
+        for window in &windows.0 {
+            let bounds = [u32::from(window.start), u32::from(window.end)];
+            for height in gaps.query_map(bounds, |row| row.get::<_, u32>(0))? {
+                let height = BlockHeight::from(height?);
+                if let Some(last) = missing.last_mut().filter(|last| last.end == height) {
+                    last.end = height + 1;
+                } else {
+                    missing.push(height..height + 1);
+                }
+            }
+        }
+        Ok((windows, missing))
+    }
+
+    /// Keep the current download and its prefetch on one side of a policy change.
+    pub(super) fn batch(&self, start: BlockHeight, end: BlockHeight) -> (bool, BlockHeight) {
+        for window in &self.0 {
+            if start < window.start {
+                return (false, end.min(window.start));
+            }
+            if start < window.end {
+                return (true, end.min(window.end));
+            }
+        }
+        (false, end)
+    }
 }
 
 fn note_restore_in(conn: &mut rusqlite::Connection, tip: BlockHeight) -> rusqlite::Result<()> {

@@ -305,7 +305,7 @@ the wallet gets those payloads is a choice of the user
 - **Scanning** (default) downloads everyone's payloads with the blocks and tries
   each. It also queues blocks that were read without payloads before, so
   changing back to it recovers what a search missed.
-- **PIR** never asks for everyone's payloads. Before the scan, the wallet asks a
+- **PIR** downloads full payloads only for required restore history. Before the scan, the wallet asks a
   private lookup server for the tags that it expects (`Search::start`). The
   ordinary blocks then go through the ordinary scanner, with the payloads that
   the server returned put in place, and count as searched. A search is never
@@ -336,7 +336,9 @@ The rules in PIR mode:
   its history ends, before the first scan. The full scan must also cover the next
   122 blocks, about 50 minutes, since another copy of the seed may have sent
   something just before. An account whose birthday is in the last 122 blocks counts
-  as new.
+  as new. Each sync reopens any blocks in that window still missing a full
+  scan, even if PIR already searched them. New blocks use full payloads through
+  the margin and return to private lookup automatically.
 - A sync goes on downloading blocks in the mode in which it began. Lookups by
   transaction ID follow a new mode at once.
 - Gift Card and payment link claims always scan in full. They use a wallet of

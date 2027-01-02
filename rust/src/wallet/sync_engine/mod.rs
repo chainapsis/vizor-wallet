@@ -4360,6 +4360,7 @@ async fn run_sync_impl(
     // The user can change this during the sync, which goes on downloading as it began.
     let discovery_mode = discovery::Mode::current(network);
     let mut search = None;
+    let mut restore_windows = discovery::RestoreWindows::default();
     discovery::note_restore(network, db_data_path, tip_height)?;
     if lwd::hybrid_sync_enabled(network, tip_height) {
         if discovery_mode.scans() {
@@ -4369,6 +4370,7 @@ async fn run_sync_impl(
                     .map_err(|e| SyncError::db(format!("Queue missing Ironwood payloads: {e}")))
             })?;
         } else {
+            restore_windows = discovery::RestoreWindows::prepare(network, db_data_path, &mut db)?;
             let started = discovery::Search::start(&mut db, db_data_path, &should_exit);
             search = Some(Box::pin(started).await?);
             if should_exit() {
@@ -5356,7 +5358,8 @@ async fn run_sync_impl(
         }
 
         let start = range.block_range().start;
-        let range_end = range.block_range().end;
+        let (restoring, range_end) = restore_windows.batch(start, range.block_range().end);
+        let payloads = discovery_mode.scans() || restoring;
         let frontier_height = u32::from(start)
             .checked_sub(1)
             .ok_or_else(|| SyncError::other("scan range starts before a usable frontier"))?;
@@ -5389,7 +5392,9 @@ async fn run_sync_impl(
             );
             break;
         };
-        let (batch_size, end) = match queued_batch_extension(&prefetch, start, end, &ranges) {
+        let (batch_size, end) = match queued_batch_extension(&prefetch, start, end, &ranges)
+            .filter(|queued_end| *queued_end <= range_end)
+        {
             Some(queued_end) => (u32::from(queued_end) - u32::from(start), queued_end),
             None => (batch_size, end),
         };
@@ -5530,7 +5535,7 @@ async fn run_sync_impl(
                                 start,
                                 end - 1,
                                 network,
-                                discovery_mode.scans(),
+                                payloads,
                             )
                             .await
                         }
@@ -5610,7 +5615,7 @@ async fn run_sync_impl(
                                 prefetch_start,
                                 prefetch_end - 1,
                                 network,
-                                discovery_mode.scans(),
+                                payloads,
                             )
                             .await
                         }
@@ -5719,7 +5724,7 @@ async fn run_sync_impl(
             // The next batch's decryption starts inside the same call, so it
             // runs at this batch's scan power too.
             scan_power::install(power, || {
-                if let Some(search) = search.as_mut().filter(|search| search.has_answer()) {
+                if let Some(search) = search.as_mut().filter(|search| !payloads && search.has_answer()) {
                     return search.scan(
                         &network,
                         &block_source,

@@ -705,3 +705,88 @@ fn a_payment_from_before_the_birthday_is_no_difference() {
         Differences::default()
     );
 }
+
+#[tokio::test]
+async fn pir_repairs_only_the_missing_restore_blocks_once() {
+    let _turn = shared();
+    let mut wallet = wallet(NU9);
+    let restored = NU9 + 1;
+    let start = restored + 8;
+    let end = restored + RESTORE_SCAN_MARGIN;
+    let tip = end + 2;
+    wallet.db.update_chain_tip(tip.into()).unwrap();
+    let from = |h: u32| ChainState::empty((h - 1).into(), hash(h - 1));
+    let source = blocks(NU9..=tip);
+    let full_scan = |db: &mut WalletDatabase, first: u32, limit: u32| {
+        let full = MemoryBlockSource::new(
+            (first..limit)
+                .map(|h| {
+                    let mut block = source.block_at(h.into()).unwrap();
+                    block.ironwood_opaque_payloads_included = true;
+                    block
+                })
+                .collect(),
+        );
+        scan_cached_blocks(
+            &NETWORK,
+            &full,
+            db,
+            first.into(),
+            &from(first),
+            (limit - first) as usize,
+        )
+        .unwrap();
+    };
+    let prepare = |wallet: &mut Wallet| {
+        RestoreWindows::prepare(NETWORK, &wallet.path, &mut wallet.db).unwrap()
+    };
+    assert!(prepare(&mut wallet).0.is_empty());
+
+    // The user switched to PIR eight blocks into the restore margin.
+    open_conn(&wallet.path)
+        .unwrap()
+        .execute("UPDATE accounts SET recover_until_height = ?1", [restored])
+        .unwrap();
+    full_scan(&mut wallet.db, NU9, start);
+    let mut client = Server::client(Some(tip));
+    let mut search = ask(&mut client, &mut wallet.db).await;
+    assert!(search.has_answer());
+    search
+        .scan(
+            &NETWORK,
+            &blocks(start..=tip),
+            &mut wallet.db,
+            start.into(),
+            &from(start),
+            (tip + 1 - start) as usize,
+        )
+        .unwrap();
+    assert!(queued(&wallet.db).is_empty());
+
+    let account = wallet.db.get_account_ids().unwrap()[0];
+    let ready = |db: &WalletDatabase| {
+        hybrid_ironwood::WalletHistory::restore_for_discovery(
+            db,
+            NETWORK.hybrid_domain().unwrap(),
+            NU9.into(),
+        )
+        .unwrap()
+        .sender_ready(account)
+    };
+    assert!(!ready(&wallet.db));
+    let windows = prepare(&mut wallet);
+    assert_eq!(queued(&wallet.db), [(start, end)]);
+    assert_eq!(
+        windows.batch((NU9 - 1).into(), tip.into()),
+        (false, NU9.into())
+    );
+    assert_eq!(windows.batch(start.into(), tip.into()), (true, end.into()));
+    assert_eq!(windows.batch(end.into(), tip.into()), (false, tip.into()));
+
+    full_scan(&mut wallet.db, start, end);
+    assert!(ready(&wallet.db));
+    prepare(&mut wallet);
+    assert!(queued(&wallet.db).is_empty());
+    wallet.db.queue_blocks_without_payloads().unwrap();
+    assert_eq!(queued(&wallet.db), [(end, tip + 1)]);
+}
