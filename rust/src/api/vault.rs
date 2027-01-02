@@ -22,31 +22,36 @@ pub struct VaultAccountExport {
     pub display_name: Option<String>,
     /// How many Quantum-Safe keys the QR carries that this build will use.
     pub quantum_safe_keys: u32,
+    pub has_shielded_keys: bool,
 }
 
-fn account_to_api(account: vault::AccountExport) -> VaultAccountExport {
-    VaultAccountExport {
-        canonical_bytes: account.encode(),
+fn account_to_api(account: vault::AccountExport) -> Result<VaultAccountExport, vault::Error> {
+    let mut bytes = account.encode_zeroizing()?;
+    Ok(VaultAccountExport {
+        // Transfer the original buffer to the bridge without copying field 25.
+        canonical_bytes: std::mem::take(&mut *bytes),
         ufvk: account.ufvk().to_owned(),
         account_index: account.account_index(),
         seed_fingerprint: account.seed_fingerprint().to_vec(),
         account_commitment: account.commitment().to_vec(),
         display_name: account.display_name().map(str::to_owned),
+        has_shielded_keys: account.network() == WalletNetwork::Test && account.has_shielded_keys(),
         quantum_safe_keys: keys::vault_quantum_safe_keys(&account, account.network())
             .map_or(0, |keys| keys.len() as u32),
-    }
+    })
 }
 
 pub fn validate_vault_account_export(
     canonical_bytes: Vec<u8>,
     wallet_network: String,
 ) -> Result<VaultAccountExport, String> {
+    let canonical_bytes = zeroize::Zeroizing::new(canonical_bytes);
     let account =
         vault::AccountExport::decode(&canonical_bytes).map_err(|error| error.to_string())?;
     account
         .validate_identity(network(&wallet_network)?)
         .map_err(|error| error.to_string())?;
-    Ok(account_to_api(account))
+    account_to_api(account).map_err(|error| error.to_string())
 }
 
 pub struct VaultAccountScanResult {
@@ -122,7 +127,10 @@ fn account_scan_result(result: Result<vault::ScanStatus, vault::Error>) -> Vault
             unique_parts,
             source_parts,
         } => ("duplicate", unique_parts as u32, source_parts, None),
-        vault::ScanStatus::Complete(account) => ("complete", 0, 0, Some(account_to_api(account))),
+        vault::ScanStatus::Complete(account) => match account_to_api(account) {
+            Ok(account) => ("complete", 0, 0, Some(account)),
+            Err(_) => ("invalid_qr", 0, 0, None),
+        },
     };
     VaultAccountScanResult {
         status: status.to_string(),
@@ -147,6 +155,7 @@ pub fn import_vault_account(
     canonical_bytes: Vec<u8>,
     birthday_height: u64,
 ) -> Result<crate::api::wallet::AccountCreationResult, String> {
+    let canonical_bytes = zeroize::Zeroizing::new(canonical_bytes);
     let network = network(&wallet_network)?;
     let admitted = vault::AccountExport::decode(&canonical_bytes)
         .and_then(|account| account.admit(network))
@@ -172,6 +181,7 @@ pub fn find_existing_vault_account(
     wallet_network: String,
     canonical_bytes: Vec<u8>,
 ) -> Result<Option<VaultAccountMatch>, String> {
+    let canonical_bytes = zeroize::Zeroizing::new(canonical_bytes);
     let network = network(&wallet_network)?;
     let account = vault::AccountExport::decode(&canonical_bytes)
         .and_then(|account| account.admit(network))
@@ -186,25 +196,21 @@ pub fn find_existing_vault_account(
     )
 }
 
-/// What the QR's Quantum-Safe keys mean for the account the wallet already has
-/// for it: `add` when the account lacks them, `same` when it has them, `different`
-/// when it has other keys, and `none` when there is nothing to add.
+/// Compare the QR with the stored account. `add` includes a new public receiver,
+/// `add_shielded` only adds shielded viewing keys. Other results are `same`,
+/// `different` (conflicting keys) and `none` (no applicable keys or account).
 pub fn vault_account_quantum_safe_keys(
     db_path: String,
     wallet_network: String,
     canonical_bytes: Vec<u8>,
 ) -> Result<String, String> {
+    let canonical_bytes = zeroize::Zeroizing::new(canonical_bytes);
     let (network, account) = admitted(&wallet_network, &canonical_bytes)?;
-    #[cfg(not(feature = "bonsai-regtest"))]
-    {
-        let _ = (db_path, network, account);
-        Ok("none".to_owned())
-    }
-    #[cfg(feature = "bonsai-regtest")]
     Ok(
         match keys::vault_account_quantum_safe_keys(&db_path, network, &account, None)? {
             None => "none",
             Some((_, keys::VaultKeys::New)) => "add",
+            Some((_, keys::VaultKeys::NewShielded)) => "add_shielded",
             Some((_, keys::VaultKeys::Same)) => "same",
             Some((_, keys::VaultKeys::Different)) => "different",
         }
@@ -220,18 +226,14 @@ pub fn add_vault_account_quantum_safe_keys(
     wallet_network: String,
     canonical_bytes: Vec<u8>,
 ) -> Result<String, String> {
+    let canonical_bytes = zeroize::Zeroizing::new(canonical_bytes);
     let (network, account) = admitted(&wallet_network, &canonical_bytes)?;
-    #[cfg(not(feature = "bonsai-regtest"))]
-    {
-        let _ = (db_path, network, account, account_uuid);
-        Err("This build has no Quantum-Safe".into())
-    }
-    #[cfg(feature = "bonsai-regtest")]
     match keys::vault_account_quantum_safe_keys(&db_path, network, &account, Some(&account_uuid))? {
-        Some((uuid, keys::VaultKeys::New | keys::VaultKeys::Same)) => Ok(uuid),
-        Some((_, keys::VaultKeys::Different)) => {
-            Err("These Quantum-Safe keys don't match the ones Vizor has for this account".into())
-        }
+        Some((
+            uuid,
+            keys::VaultKeys::New | keys::VaultKeys::NewShielded | keys::VaultKeys::Same,
+        )) => Ok(uuid),
+        Some((_, keys::VaultKeys::Different)) => Err("vault_keys_differ".into()),
         None => Err("This account QR has no Quantum-Safe keys to add".into()),
     }
 }
@@ -245,6 +247,16 @@ fn admitted(
         .and_then(|account| account.admit(network))
         .map_err(|error| error.to_string())?;
     Ok((network, account))
+}
+
+/// Whether this Testnet Vault account needs another export with shielded keys.
+pub fn vault_new_keys_missing(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+) -> Result<bool, String> {
+    let network = super::sync::parse_network_and_migrate(&db_path, &network)?;
+    crate::wallet::sync::key_switch::vault_new_keys_missing(&db_path, network, &account_uuid)
 }
 
 pub fn vault_account_identity_matches(
@@ -333,6 +345,32 @@ mod tests {
                 Err(vault::Error::Closed)
             );
         }
+    }
+
+    #[test]
+    fn tag_25_round_trips_through_scan_and_validation() {
+        use vizor_vault_protocol::{Message, QrFrameEncoder};
+
+        let export = vault::synthetic_signer().account_export().unwrap();
+        assert!(export.shielded_pq_keys.is_some());
+        let message = Message::AccountExport(export);
+        let bytes = message.encode_zeroizing().unwrap();
+        let frame = QrFrameEncoder::for_account(&message)
+            .unwrap()
+            .next_frame()
+            .unwrap();
+        let now = Instant::now();
+        let mut sessions = AccountScanSessions::default();
+        let owner = sessions.open(WalletNetwork::Test, now).unwrap();
+        let result = account_scan_result(sessions.receive(owner, &frame, now));
+        assert_eq!(result.status, "complete");
+        let scanned = result.account.unwrap();
+        assert!(scanned.has_shielded_keys);
+        assert!(scanned.canonical_bytes == *bytes);
+        let validated =
+            validate_vault_account_export(scanned.canonical_bytes, "test".into()).unwrap();
+        assert!(validated.has_shielded_keys);
+        assert!(validated.canonical_bytes == *bytes);
     }
 
     #[test]

@@ -93,7 +93,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.11.1';
 
   @override
-  int get rustContentHash => -1220102129;
+  int get rustContentHash => 725013823;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -2267,6 +2267,12 @@ abstract class RustLibApi extends BaseApi {
     required String lightwalletdUrl,
     required String network,
     required String intentId,
+  });
+
+  Future<bool> crateApiVaultVaultNewKeysMissing({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
   });
 
   Future<VaultRoundTransport> crateApiVaultBatchVaultRoundTransport({
@@ -17084,6 +17090,43 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<bool> crateApiVaultVaultNewKeysMissing({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(dbPath, serializer);
+          sse_encode_String(network, serializer);
+          sse_encode_String(accountUuid, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 362,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiVaultVaultNewKeysMissingConstMeta,
+        argValues: [dbPath, network, accountUuid],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVaultVaultNewKeysMissingConstMeta =>
+      const TaskConstMeta(
+        debugName: "vault_new_keys_missing",
+        argNames: ["dbPath", "network", "accountUuid"],
+      );
+
+  @override
   Future<VaultRoundTransport> crateApiVaultBatchVaultRoundTransport({
     required List<int> request,
     required VaultRequestQrProfile qrProfile,
@@ -17097,7 +17140,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 362,
+            funcId: 363,
             port: port_,
           );
         },
@@ -17129,7 +17172,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 363,
+            funcId: 364,
           )!;
         },
         codec: SseCodec(
@@ -17158,7 +17201,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 364,
+            funcId: 365,
             port: port_,
           );
         },
@@ -17186,7 +17229,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 365,
+            funcId: 366,
           )!;
         },
         codec: SseCodec(
@@ -17215,7 +17258,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 366,
+            funcId: 367,
           )!;
         },
         codec: SseCodec(
@@ -17245,7 +17288,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 367,
+            funcId: 368,
           )!;
         },
         codec: SseCodec(
@@ -17274,7 +17317,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 368,
+            funcId: 369,
           )!;
         },
         codec: SseCodec(
@@ -17320,7 +17363,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 369,
+            funcId: 370,
             port: port_,
           );
         },
@@ -17368,7 +17411,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 370,
+            funcId: 371,
           )!;
         },
         codec: SseCodec(
@@ -17402,7 +17445,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 371,
+            funcId: 372,
             port: port_,
           );
         },
@@ -17439,7 +17482,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 372,
+            funcId: 373,
             port: port_,
           );
         },
@@ -22569,8 +22612,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   VaultAccountExport dco_decode_vault_account_export(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return VaultAccountExport(
       canonicalBytes: dco_decode_list_prim_u_8_strict(arr[0]),
       ufvk: dco_decode_String(arr[1]),
@@ -22579,6 +22622,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       accountCommitment: dco_decode_list_prim_u_8_strict(arr[4]),
       displayName: dco_decode_opt_String(arr[5]),
       quantumSafeKeys: dco_decode_u_32(arr[6]),
+      hasShieldedKeys: dco_decode_bool(arr[7]),
     );
   }
 
@@ -29533,6 +29577,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_accountCommitment = sse_decode_list_prim_u_8_strict(deserializer);
     var var_displayName = sse_decode_opt_String(deserializer);
     var var_quantumSafeKeys = sse_decode_u_32(deserializer);
+    var var_hasShieldedKeys = sse_decode_bool(deserializer);
     return VaultAccountExport(
       canonicalBytes: var_canonicalBytes,
       ufvk: var_ufvk,
@@ -29541,6 +29586,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       accountCommitment: var_accountCommitment,
       displayName: var_displayName,
       quantumSafeKeys: var_quantumSafeKeys,
+      hasShieldedKeys: var_hasShieldedKeys,
     );
   }
 
@@ -35570,6 +35616,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_prim_u_8_strict(self.accountCommitment, serializer);
     sse_encode_opt_String(self.displayName, serializer);
     sse_encode_u_32(self.quantumSafeKeys, serializer);
+    sse_encode_bool(self.hasShieldedKeys, serializer);
   }
 
   @protected

@@ -31,6 +31,7 @@ class VaultAccountDraft {
     this.walletNetwork,
     this.displayName,
     this.quantumSafeKeys,
+    this.hasShieldedKeys,
     Uint8List bytes,
   ) : _bytes = Uint8List.fromList(bytes);
 
@@ -46,6 +47,7 @@ class VaultAccountDraft {
       walletNetwork,
       _safeAccountName(account.displayName),
       account.quantumSafeKeys,
+      account.hasShieldedKeys,
       account.canonicalBytes,
     );
   }
@@ -67,10 +69,15 @@ class VaultAccountDraft {
   /// How many Quantum-Safe keys the QR carries that this build uses; 0 when the
   /// Vault shared the shielded account only.
   final int quantumSafeKeys;
+  final bool hasShieldedKeys;
 
   final Uint8List _bytes;
 
-  Uint8List get canonicalBytes => Uint8List.fromList(_bytes);
+  // Borrowed by the bridge. Every retained view is erased with the draft.
+  Uint8List get canonicalBytes => _bytes.asUnmodifiableView();
+
+  void clear() => _bytes.fillRange(0, _bytes.length, 0);
+
   bool matchesNetwork(String network) => walletNetwork == network;
 }
 
@@ -196,8 +203,16 @@ class VaultAccountScanController extends ChangeNotifier {
 
   void _publish(VaultAccountScanState value) {
     if (_disposed) return;
+    if (!identical(_state.draft, value.draft)) _state.draft?.clear();
     _state = value;
     notifyListeners();
+  }
+
+  /// Transfer the completed draft to the pairing routes before retiring the scan.
+  VaultAccountDraft takeDraft() {
+    final draft = _state.draft!;
+    _state = const VaultAccountScanState();
+    return draft;
   }
 
   Future<void> _serialize(Future<void> Function() operation) {
@@ -273,8 +288,10 @@ class VaultAccountScanController extends ChangeNotifier {
       () => _api.receive(owner, frame),
     );
     _receiving = operation;
+    Uint8List? received;
     try {
       final result = await operation;
+      received = result.account?.canonicalBytes;
       if (!_current(epoch) || _owner != owner) return;
       final failure = _scanFailureMessage(result.status);
       if (failure != null && result.account == null) {
@@ -316,6 +333,7 @@ class VaultAccountScanController extends ChangeNotifier {
         await _stop(VaultCopy.couldNotReadThisAccountQRStart);
       }
     } finally {
+      received?.fillRange(0, received.length, 0);
       if (identical(_receiving, operation)) _receiving = null;
     }
   }
@@ -373,6 +391,7 @@ class VaultAccountScanController extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     ++_epoch;
+    _state.draft?.clear();
     _state = const VaultAccountScanState();
     _network = null;
     if (_owner != null || _opening) {

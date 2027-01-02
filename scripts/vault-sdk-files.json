@@ -1,5 +1,5 @@
 {
-  "revision": "e97868ad17393bc47cd06e9432d05b66a5a9beb6",
+  "revision": "3fcd928084705ae48c1f0978e5d31473366039d6",
   "sha256": {
     "rust/src/wallet/vault/fixtures/hash-domains-v1/adapter-contracts/batch-review.json": "30329f4a3f83a4dbe1b80fe4aafcac90f83954c031674da6f610771ae643d881",
     "rust/src/wallet/vault/fixtures/hash-domains-v1/adapter-contracts/coin-round-review.json": "de6ee091d23a16c5247d9a80e6fc024dc39b919fc4897ca5a1fffbb826895f15",

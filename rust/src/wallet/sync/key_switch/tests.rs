@@ -95,7 +95,13 @@ fn hybrid_receive_address_uses_the_active_accounts_switched_key_only_on_nu9() {
         .unwrap()
         .unwrap();
     assert_ne!(tagged, address);
-    assert!(check_recipient(network, &tagged).unwrap().is_some());
+    assert!(check_recipient(network, &tagged, false).unwrap().is_some());
+    // Vault cannot review PIR discovery addresses on either network.
+    assert!(check_recipient(network, &tagged, true).is_err());
+    let mainnet_tagged = receiver(1)
+        .with_pir_discovery(true)
+        .encode(WalletNetwork::Main.network_type());
+    assert!(check_recipient(WalletNetwork::Main, &mainnet_tagged, true).is_err());
     let tagged = Address::parse(network.network_type(), &tagged).unwrap();
     assert!(tagged.pir_discovery());
     assert_eq!(tagged, receiver(1).with_pir_discovery(true));
@@ -103,9 +109,11 @@ fn hybrid_receive_address_uses_the_active_accounts_switched_key_only_on_nu9() {
     let count = open_wallet_db(&path, network).unwrap().hybrid_address_count(id);
     assert_eq!(count.unwrap(), 2);
     assert_ne!(standard, address);
-    assert!(check_recipient(network, &standard).unwrap().is_none());
-    assert!(check_recipient(network, &address).unwrap().is_some());
-    assert!(check_recipient(WalletNetwork::Main, &address).is_err());
+    assert!(check_recipient(network, &standard, false)
+        .unwrap()
+        .is_none());
+    assert!(check_recipient(network, &address, false).unwrap().is_some());
+    assert!(check_recipient(WalletNetwork::Main, &address, false).is_err());
     // The library never pays the transparent part of an address that has a Sapling one.
     let account =
         UnifiedSpendingKey::from_seed(&network, seed.expose_secret(), zip32::AccountId::ZERO);
@@ -115,7 +123,7 @@ fn hybrid_receive_address_uses_the_active_accounts_switched_key_only_on_nu9() {
     let partial = |sapling| {
         let to = all.transparent().copied();
         let ua = UnifiedAddress::from_receivers(None, sapling, to, None, None).unwrap();
-        check_recipient(network, &ua.encode(&network))
+        check_recipient(network, &ua.encode(&network), false)
     };
     assert!(partial(None).unwrap().is_none());
     let refused = partial(all.sapling().copied()).err().unwrap();
@@ -180,17 +188,19 @@ enum Signer {
     Keystone,
     /// Connected by a wallet or firmware that knew nothing of them.
     OldKeystone,
+    Vault,
 }
 
 /// An account and the chain that its server has.
-struct Fixture {
+pub(in crate::wallet) struct Fixture {
+    network: WalletNetwork,
     dir: tempfile::TempDir,
-    account: String,
+    pub(in crate::wallet) account: String,
     signer: Signer,
     chain: TestState<BlockCache, TestDb, LocalNetwork>,
     /// The chain after the last block that the wallet scanned.
     scanned: ChainState,
-    server: CapturingLwd,
+    pub(in crate::wallet) server: CapturingLwd,
 }
 
 impl Fixture {
@@ -254,6 +264,7 @@ impl Fixture {
             chain.generate_next_block(&old, external, Zatoshis::const_from_u64(1_000_000));
         }
         let mut fixture = Self {
+            network: NETWORK,
             dir,
             account,
             signer,
@@ -266,7 +277,7 @@ impl Fixture {
         fixture
     }
 
-    fn path(&self) -> String {
+    pub(in crate::wallet) fn path(&self) -> String {
         self.dir.path().join("wallet.db").display().to_string()
     }
 
@@ -275,10 +286,10 @@ impl Fixture {
     }
 
     fn balance(&self) -> WalletBalance {
-        get_wallet_balance(&self.path(), NETWORK, &self.account).unwrap()
+        get_wallet_balance(&self.path(), self.network, &self.account).unwrap()
     }
 
-    fn spendable(&self) -> u64 {
+    pub(in crate::wallet) fn spendable(&self) -> u64 {
         self.balance().spendable
     }
 
@@ -296,7 +307,7 @@ impl Fixture {
     }
 
     /// Mines `tx` and then `empty` blocks, which the wallet doesn't scan yet.
-    fn mine(&mut self, tx: Option<&Transaction>, empty: usize) {
+    pub(in crate::wallet) fn mine(&mut self, tx: Option<&Transaction>, empty: usize) {
         if let Some(tx) = tx {
             self.chain.generate_next_block_from_tx(1, tx);
         }
@@ -304,7 +315,7 @@ impl Fixture {
             self.chain.generate_empty_block();
         }
         self.server.set_blocks(self.blocks());
-        let mut db = open_wallet_db(&self.path(), NETWORK).unwrap();
+        let mut db = open_wallet_db(&self.path(), self.network).unwrap();
         db.update_chain_tip(self.tip().into()).unwrap();
     }
 
@@ -320,10 +331,18 @@ impl Fixture {
     }
 
     /// Scans the new blocks.
-    fn scan(&mut self) {
-        let mut db = open_wallet_db(&self.path(), NETWORK).unwrap();
+    pub(in crate::wallet) fn scan(&mut self) {
+        let mut db = open_wallet_db(&self.path(), self.network).unwrap();
         let (cache, from) = (self.chain.cache(), self.scanned.block_height() + 1);
-        scan_cached_blocks(&NETWORK, cache, &mut db, from, &self.scanned, 100).unwrap();
+        scan_cached_blocks(
+            &self.network,
+            cache,
+            &mut db,
+            from,
+            &self.scanned,
+            (self.tip() - u32::from(from) + 1) as usize,
+        )
+        .unwrap();
         let tip = self.chain.latest_cached_block().unwrap();
         self.scanned = tip.chain_state().clone();
     }
@@ -332,8 +351,10 @@ impl Fixture {
     /// one block, and answers the wallet's lookups with them. Scanning alone doesn't find the
     /// notes at one-time addresses.
     fn receive_one_time(&mut self, payments: &[(u64, u64)]) {
-        let parent = usk(7).to_unified_full_viewing_key();
-        let parent = parent.orchard().unwrap();
+        let account = parse_account_uuid(&self.account).unwrap();
+        let db = open_wallet_db_for_read(&self.path(), self.network).unwrap();
+        let owner = db.get_account(account).unwrap().unwrap();
+        let parent = owner.ufvk().unwrap().orchard().unwrap();
         let key = |(index, _): &_| KeyId::new(Purpose::Receive, *index).derive(parent).unwrap();
         let keys: Vec<_> = payments.iter().map(key).collect();
         let outputs = keys.iter().zip(payments).map(|(key, (_, value))| {
@@ -390,12 +411,14 @@ impl Fixture {
         let publication = RecoveryPublication {
             id: [1; 32],
             history_revision: 0,
-            start_height: NETWORK.activation_height(NetworkUpgrade::Nu6_3).unwrap(),
+            start_height: self
+                .network
+                .activation_height(NetworkUpgrade::Nu6_3)
+                .unwrap(),
             end,
         };
 
-        let account = parse_account_uuid(&self.account).unwrap();
-        let mut db = open_wallet_db(&self.path(), NETWORK).unwrap();
+        let mut db = open_wallet_db(&self.path(), self.network).unwrap();
         db.enable_one_time_recovery(account).unwrap();
         db.begin_one_time_recovery(account, publication, false)
             .unwrap();
@@ -454,7 +477,7 @@ impl Fixture {
                 Ok(())
             })
             .unwrap();
-        let mut db = open_wallet_db(&self.path(), NETWORK).unwrap();
+        let mut db = open_wallet_db(&self.path(), self.network).unwrap();
         scan_cached_blocks(
             &NETWORK,
             blocks.block_source(),
@@ -470,6 +493,18 @@ impl Fixture {
             .unwrap()
             .chain_state()
             .clone();
+    }
+
+    /// Reserves a payment to `to`.
+    pub(in crate::wallet) fn vault_pay(&self, to: &str) -> Result<ProposalResult, WalletFailure> {
+        let account = parse_account_uuid(&self.account).unwrap();
+        propose_payment(
+            &self.path(),
+            self.network,
+            account,
+            FLOW,
+            with_memo(to, 200_000, "Lunch"),
+        )
     }
 
     /// Reserves a payment of `amount` to [`someone`].
@@ -515,7 +550,7 @@ impl Fixture {
     }
 
     /// The last transaction that the server got.
-    fn sent(&self) -> Transaction {
+    pub(in crate::wallet) fn sent(&self) -> Transaction {
         let sent = self.server.sent_transactions();
         read_history_transaction(sent.last().unwrap(), BranchId::Nu9).unwrap()
     }
@@ -1269,3 +1304,138 @@ fn a_restored_wallet_finds_the_refund_address_of_a_swap() {
         assert_eq!(found, refund.to_be_bytes());
     });
 }
+
+#[test]
+fn mainnet_vault_pairing_never_offers_a_shielded_key_update() {
+    use crate::{api::vault, wallet::vault::synthetic_account_qr};
+    use vizor_vault_protocol::NetworkId;
+
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().to_str().unwrap();
+    let qr = synthetic_account_qr(NetworkId::Mainnet, false);
+    let draft = vault::validate_vault_account_export(qr.clone(), "main".into()).unwrap();
+    assert!(!draft.has_shielded_keys);
+    let account = vault::import_vault_account(
+        path.into(),
+        "main".into(),
+        "Vault".into(),
+        draft.canonical_bytes,
+        4_800_000,
+    )
+    .unwrap();
+    assert!(!vault_new_keys_missing(path, WalletNetwork::Main, &account.account_uuid).unwrap());
+    assert_eq!(
+        vault::vault_account_quantum_safe_keys(path.into(), "main".into(), qr).unwrap(),
+        "none"
+    );
+}
+
+#[test]
+fn vault_rescan_upgrades_in_place_and_finds_a_previously_scanned_switched_note() {
+    use crate::api::vault;
+    use crate::wallet::{
+        network::configure_testnet_nu9_activation_height, vault::synthetic_signer,
+    };
+    use vizor_vault_core::address_check::{verify_address, AddressVerdict};
+    let network = WalletNetwork::Test;
+    let height = 4_800_000u32;
+    configure_testnet_nu9_activation_height(height).unwrap();
+    let export = synthetic_signer().account_export().unwrap();
+    let context = vizor_vault_core::AccountContext::from_account_export(&export).unwrap();
+    let encode = |qr| {
+        vizor_vault_protocol::Message::AccountExport(qr)
+            .encode_zeroizing()
+            .unwrap()
+    };
+    let mut old = export.clone();
+    old.shielded_pq_keys = None;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().to_str().unwrap();
+    let account = vault::import_vault_account(
+        path.into(),
+        "test".into(),
+        "Vault".into(),
+        encode(old).to_vec(),
+        height.into(),
+    )
+    .unwrap();
+    let uuid = account.account_uuid;
+    let id = parse_account_uuid(&uuid).unwrap();
+    assert!(vault_new_keys_missing(path, network, &uuid).unwrap());
+    let seed = bip0039::Mnemonic::<bip0039::English>::from_entropy([0; 32])
+        .unwrap()
+        .to_seed("");
+    let new = SpendingKeys::from_seed(&network, &seed, zip32::AccountId::ZERO)
+        .unwrap()
+        .payment_viewing_key()
+        .unwrap();
+    let prior = ChainState::empty((height - 1).into(), BlockHash([0; 32]));
+    let mut chain = TestBuilder::new()
+        .with_network(local_network(network))
+        .with_data_store_factory(TestDbFactory::default())
+        .with_block_cache(BlockCache::new())
+        .with_initial_chain_state(|_, _| InitialChainState {
+            chain_state: prior.clone(),
+            prior_sapling_roots: vec![],
+            prior_orchard_roots: vec![],
+        })
+        .with_account_having_current_birthday()
+        .build();
+    chain.generate_next_block(
+        &IronwoodFvk(new.clone()),
+        AddressType::DefaultExternal,
+        Zatoshis::const_from_u64(500_000),
+    );
+    let mut db = open_wallet_db(path, network).unwrap();
+    db.update_chain_tip(height.into()).unwrap();
+    let scan = |db: &mut WalletDatabase| {
+        scan_cached_blocks(&network, chain.cache(), db, height.into(), &prior, 1).unwrap()
+    };
+    scan(&mut db);
+    assert!(!has_switched(path, network, id).unwrap());
+    let queued = |db: &WalletDatabase| {
+        db.suggest_scan_ranges()
+            .unwrap()
+            .iter()
+            .any(|range| range.block_range().contains(&height.into()))
+    };
+    assert!(!queued(&db));
+    let qr = encode(export);
+    let status =
+        || vault::vault_account_quantum_safe_keys(path.into(), "test".into(), qr.to_vec()).unwrap();
+    let add = |target| {
+        vault::add_vault_account_quantum_safe_keys(target, path.into(), "test".into(), qr.to_vec())
+    };
+    assert_eq!(status(), "add_shielded");
+    assert!(add(uuid::Uuid::new_v4().to_string()).is_err());
+    assert_eq!(
+        keys::get_address_from_db(path, network, Some(&uuid)).unwrap(),
+        account.unified_address
+    );
+    assert_eq!(add(uuid.clone()).unwrap(), uuid);
+    assert_eq!(status(), "same");
+    assert!(!vault_new_keys_missing(path, network, &uuid).unwrap());
+    assert_eq!(add(uuid.clone()).unwrap(), uuid);
+    assert_eq!(
+        keys::list_account_uuids_from_db(path).unwrap(),
+        vec![uuid.clone()]
+    );
+    assert!(db.get_switched_viewing_keys(id).unwrap().is_some());
+    assert_eq!(
+        db.get_switched_ironwood_keys().unwrap().get(&id),
+        Some(&new)
+    );
+    let receive = keys::get_address_from_db(path, network, Some(&uuid)).unwrap();
+    assert_ne!(receive, account.unified_address);
+    assert_eq!(
+        verify_address(&context, &receive, |_| true)
+            .unwrap()
+            .verdict(),
+        AddressVerdict::OwnedReceive
+    );
+    assert!(queued(&db));
+    scan(&mut db);
+    assert!(has_switched(path, network, id).unwrap());
+}
+
+pub(super) mod vault_rounds;

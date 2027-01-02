@@ -17,7 +17,7 @@ This is a draft. NU9 runs on test networks only, and its formats still change.
    upgraded". See [One switch at a time](#one-switch-at-a-time).
 2. **A switch** has the screens of the other one-step moves: an
    introduction, a review with the fee, one button, and a page that says it was
-   sent. A Keystone account scans in between, see below.
+   sent. Keystone and Vizor Vault accounts approve by QR.
 3. **Activity** shows one row for it, and the balance drops by the fee.
 4. **Receive** shows a new address after the first switch, or once nothing is
    left at the old ones. The old address keeps working.
@@ -75,6 +75,11 @@ Where the new viewing key comes from:
   again. Until then the balance leaves out what the new addresses hold. After
   it, Home says that it is finding the funds until the blocks since NU9 are
   scanned.
+- **A Vizor Vault account** gets its switched viewing key from field 25 of the
+  account QR, independently of the public Quantum-Safe receiver. Scan a new
+  export for an existing account to add the keys in place and rescan blocks
+  from NU9. Vizor verifies the binding to the account and its fingerprint
+  before storing the keys.
 
 Blocks before NU9 are not tried with the new key, so scanning them costs what
 it did before.
@@ -150,8 +155,30 @@ The sender's own viewing key still can.
   keeps the finished transaction and tries again. Sync sends it again if no
   server took it, so an unclear answer cannot lose it.
 
-A Ledger or a Vizor Vault can't approve any of these yet. The Vault signer doesn't
-know NU9 at all, so it refuses every transaction from then on.
+Ledger cannot approve a key switch yet.
+
+## A Vizor Vault account
+
+On Testnet, **Update Vault keys** on Home opens the account scanner when the
+paired account lacks field 25, even if it has no visible old funds. Scan a new
+export from the same account and confirm the update to return to Home.
+
+- **Upgrade without paying** (`SelfUpgrade`) uses the key switch review. Vault
+  proves the switch and returns a roughly 55 KB authorization proof.
+- **Pay and upgrade at once** (`PayAndUpgrade`) uses the same Vault approval
+  format. Wallet builds a `Request::KeySwitchPayment` draft that pays the
+  recipient and moves the change to the account's new keys.
+- **Send after upgrading** uses `PqShielded` (HWKS v16 kind 3). Vault returns
+  an 8,954-byte Bonsai Lite signature.
+
+The Vault signing page shows each request as animated QR frames, then scans
+the response. Wallet checks the network, account commitment, operation ID,
+round digest and authorization against the reserved transaction before it
+finalizes, stores and broadcasts it. Closing the page releases the reservation.
+Wallet only offers Vault key switches on Testnet. A Vault payment requires one
+shielded recipient. Recovered one-time notes stay in the account, but Vault
+cannot sign for them. Wallet skips those batches when it plans an upgrade or
+selects old notes for a payment.
 
 ## Gift Cards
 
@@ -205,6 +232,7 @@ is found by looking at the card's own history, as for a software account.
 | Making a Gift Card's address and following the card | `derive_new_gift_address` and `register_gift_card_observer` in `rust/src/wallet/keys.rs` |
 | Redeeming a Gift Card | `propose_card_claim` and `claim_card` in `key_switch.rs`, and `gift_card_claim` in `rust/src/wallet/sync_engine` |
 | Banner, screens and progress | `PoolCrossing.orchardToNewKeys` and `PoolCrossing.ironwoodToNewKeys` in `lib/src/features/migration`, with the words for each in `PoolCrossingFunds` |
+| Vault approvals | `wallet/vault/hwks.rs`, `wallet/sync/key_switch/vault.rs` and `vault_sign_dialog.dart` |
 | Keystone dialogs | `keystone_approval_dialog.dart` and `keystone_new_keys.dart` |
 
 ## Testing

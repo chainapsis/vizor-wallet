@@ -5,7 +5,9 @@ use crate::wallet::{
     keys,
     network::WalletNetwork,
     vault::{
-        qr_transport::VaultRequestQrProfile, signing::round_plan::OrdinaryRoundPlan, AccountExport,
+        qr_transport::VaultRequestQrProfile,
+        signing::round_plan::{OrdinaryRoundPlan, RoundPlanError},
+        AccountExport,
     },
 };
 use zcash_primitives::transaction::TxId;
@@ -15,6 +17,7 @@ pub(crate) mod deposit;
 
 pub(crate) enum Payment {
     Ordinary(Ordinary),
+    Hwks(Box<super::key_switch::VaultTransfer>),
     #[cfg(feature = "bonsai-regtest")]
     /// v7 spends retain the SDK reservation through signing, cancellation and broadcast.
     V7(Box<super::bonsai::vault::V7Round>),
@@ -46,6 +49,13 @@ fn identity(path: &str, network: WalletNetwork, uuid: &str) -> Result<AccountExp
 
 pub(super) mod transparent_keys;
 
+fn request_error(error: RoundPlanError) -> String {
+    match error {
+        RoundPlanError::TransportCapacity => "vault_request_too_large".to_string(),
+        _ => format!("Vault request refused: {error:?}"),
+    }
+}
+
 impl Payment {
     pub(crate) async fn prepare(
         path: String,
@@ -56,6 +66,22 @@ impl Payment {
         flow: String,
         profile: VaultRequestQrProfile,
     ) -> Result<Self, String> {
+        if let Some(transfer) = super::key_switch::claim(id, &flow)? {
+            let prepared = super::key_switch::VaultTransfer::prepare(
+                transfer,
+                &path,
+                url,
+                network_name,
+                &uuid,
+                id,
+                profile,
+            )
+            .await;
+            if prepared.is_err() {
+                super::discard_proposal(id, &flow)?;
+            }
+            return prepared.map(|p| Self::Hwks(Box::new(p)));
+        }
         #[cfg(feature = "bonsai-regtest")]
         if let Some(round) = super::bonsai::vault::V7Round::prepare_for_signing(
             &path,
@@ -108,7 +134,7 @@ impl Payment {
                 _ => return Err("Unsupported Vault proposal steps".into()),
             });
             let plan = OrdinaryRoundPlan::new(&source, &views(&originals), profile)
-                .map_err(|e| format!("Vault request refused: {e:?}"))?;
+                .map_err(request_error)?;
             let payment = Ordinary {
                 path,
                 network,
@@ -147,6 +173,7 @@ impl Payment {
 
     pub(crate) fn request(&self) -> Result<Vec<u8>, String> {
         match self {
+            Self::Hwks(p) => p.request(),
             Self::Ordinary(p) => p.request(),
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(p) => p.request(),
@@ -157,13 +184,14 @@ impl Payment {
         match self {
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(p) => p.requires_bonsai(),
-            Self::Ordinary(_) => Ok(false),
+            Self::Ordinary(_) | Self::Hwks(_) => Ok(false),
         }
     }
 
     /// One-based request number, total QR rounds and total original transactions.
     pub(crate) fn progress(&self) -> (u32, u32, u32) {
         match self {
+            Self::Hwks(_) => (1, 1, 1),
             Self::Ordinary(p) => (
                 (p.plan.round_index() + 1) as u32,
                 p.plan.round_count() as u32,
@@ -180,6 +208,7 @@ impl Payment {
                 p.accept(response)?;
                 Ok(p.plan.is_accepted())
             }
+            Self::Hwks(p) => p.accept(response).map(|()| true),
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(p) => p.accept(response).map(|()| true),
         }
@@ -200,6 +229,7 @@ impl Payment {
                     ))
                 })
                 .collect(),
+            Self::Hwks(p) => p.prepared_transactions(),
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(_) => Err("Quantum-Safe payments have no prepared transactions".into()),
         }
@@ -207,6 +237,7 @@ impl Payment {
 
     pub(crate) fn cancel(&self) -> Result<(), String> {
         match self {
+            Self::Hwks(p) => p.cancel(),
             Self::Ordinary(p) => p.cancel(),
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(p) => p.cancel(),
@@ -214,12 +245,13 @@ impl Payment {
     }
 
     pub(crate) async fn broadcast(
-        &self,
+        &mut self,
         url: &str,
         spend: Option<&str>,
         output: Option<&str>,
     ) -> Result<super::StoreAndBroadcastPcztsResult, WalletFailure> {
         match self {
+            Self::Hwks(p) => p.broadcast(url).await,
             Self::Ordinary(p) => p.broadcast(url, spend, output).await,
             #[cfg(feature = "bonsai-regtest")]
             // SQLite's PQ funding check borrows a connection across awaits.
@@ -240,6 +272,7 @@ impl Payment {
     ) -> Result<super::StoreAndBroadcastPcztsResult, WalletFailure> {
         match self {
             Self::Ordinary(p) => p.broadcast_deposit(url, spend, output, intent_id).await,
+            Self::Hwks(_) => Err("A shielded Vault transfer is not a deposit".into()),
             #[cfg(feature = "bonsai-regtest")]
             Self::V7(_) => Err("A Quantum-Safe payment is not a deposit".into()),
         }
@@ -500,6 +533,18 @@ pub(super) mod tests {
     use crate::wallet::sync::open_wallet_db_for_read;
     const ORIGINAL: &[u8] = include_bytes!("../vault/fixtures/independent/original.pczt");
     const RESPONSE: &[u8] = include_bytes!("../vault/fixtures/independent/response.pb");
+
+    #[test]
+    fn only_transport_capacity_reports_an_oversized_request() {
+        assert_eq!(
+            request_error(RoundPlanError::TransportCapacity),
+            "vault_request_too_large"
+        );
+        assert_eq!(
+            request_error(RoundPlanError::Original),
+            "Vault request refused: Original"
+        );
+    }
 
     // Only Wallet-produced PCZTs use the minimal encoding here. An imported
     // v2 PCZT can be valid even when the same transaction fits in v1.

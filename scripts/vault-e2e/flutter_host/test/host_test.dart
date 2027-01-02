@@ -87,6 +87,8 @@ class Host {
           if (env['HOME'] != null) 'HOME': env['HOME']!,
           if (env['SAPLING_PARAMS_DIR'] != null)
             'SAPLING_PARAMS_DIR': env['SAPLING_PARAMS_DIR']!,
+          if (env['VIZOR_VAULT_HWKS_FIXTURES'] != null)
+            'VIZOR_VAULT_HWKS_FIXTURES': env['VIZOR_VAULT_HWKS_FIXTURES']!,
         },
       );
       return Host(folder, server, child);

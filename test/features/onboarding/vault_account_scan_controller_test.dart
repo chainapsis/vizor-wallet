@@ -22,6 +22,7 @@ native.VaultAccountExport account({
   accountCommitment: Uint8List(32),
 
   quantumSafeKeys: 0,
+  hasShieldedKeys: false,
   displayName: name,
 );
 
@@ -406,14 +407,15 @@ void main() {
       api.receiveGate!.complete(complete(account(bytes: bytes)));
       await frame;
       final draft = controller.state.draft!;
-      bytes.fillRange(0, bytes.length, 0);
-      final copy = draft.canonicalBytes;
-      copy.fillRange(0, copy.length, 9);
+      expect(bytes, [0, 0, 0]);
+      final view = draft.canonicalBytes;
+      expect(() => view.fillRange(0, view.length, 9), throwsUnsupportedError);
       expect(draft.canonicalBytes, [1, 2, 3]);
       expect(draft.matchesNetwork('test'), isTrue);
       expect(draft.matchesNetwork('main'), isFalse);
       expect(api.closed, isEmpty);
       await controller.cancel();
+      expect(view, [0, 0, 0]);
       expect(controller.state.draft, isNull);
       expect(api.closed, isEmpty);
     },
@@ -506,8 +508,10 @@ void main() {
       await controller.start('test');
       final read = controller.receive(Uint8List.fromList([8]));
       final mainnet = controller.start('main');
-      api.receiveGate!.complete(complete());
+      final lateBytes = Uint8List.fromList([1, 2, 3]);
+      api.receiveGate!.complete(complete(account(bytes: lateBytes)));
       await Future.wait([read, mainnet]);
+      expect(lateBytes, [0, 0, 0]);
       expect(controller.state.draft, isNull);
       expect(controller.state.phase, VaultAccountScanPhase.scanning);
     },
@@ -637,9 +641,12 @@ void main() {
       expect(controller.state.phase, VaultAccountScanPhase.complete);
       final draft = controller.state.draft!;
       expect(draft.walletNetwork, 'main');
-      expect(draft.canonicalBytes, bytes);
-      bytes[0] = 0;
+      expect(bytes, [0, 0, 0, 0]);
+      expect(draft.canonicalBytes, [7, 6, 5, 4]);
+      bytes[0] = 9;
       expect(draft.canonicalBytes.first, 7);
+      await controller.start('test');
+      expect(draft.canonicalBytes, [0, 0, 0, 0]);
     },
   );
 
@@ -680,8 +687,10 @@ void main() {
     final read = controller.receive(Uint8List.fromList([5]));
     api.receiveGate!.complete(complete());
     await read;
-    expect(controller.state.draft, isNotNull);
+    final view = controller.state.draft!.canonicalBytes;
+    expect(view, [1, 2, 3]);
     controller.dispose();
+    expect(view, [0, 0, 0]);
     expect(controller.state.draft, isNull);
     expect(
       api.closed,

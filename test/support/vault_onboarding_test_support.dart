@@ -56,6 +56,7 @@ class ScanApi implements VaultAccountScanApi {
 native.VaultAccountScanResult complete({
   String? displayName,
   int quantumSafeKeys = 0,
+  bool hasShieldedKeys = false,
 }) => native.VaultAccountScanResult(
   status: 'complete',
   uniqueParts: 2,
@@ -67,6 +68,7 @@ native.VaultAccountScanResult complete({
     displayName: displayName,
     accountIndex: 0,
     quantumSafeKeys: quantumSafeKeys,
+    hasShieldedKeys: hasShieldedKeys,
 
     accountCommitment: Uint8List(32),
   ),

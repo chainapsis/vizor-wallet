@@ -81,7 +81,7 @@ impl AccountQrDecoder {
                 source_parts: expected_fragments,
             }),
             ReceiveStatus::Complete(message @ Message::AccountExport(_)) => {
-                let bytes = message.encode_sensitive().map_err(receive_error)?;
+                let bytes = message.encode_zeroizing().map_err(receive_error)?;
                 // Keep Companion's canonical UFVK/account admission in addition
                 // to structural SDK decoding. Network admission stays in session.
                 AccountExport::decode(&bytes).map(ScanStatus::Complete)

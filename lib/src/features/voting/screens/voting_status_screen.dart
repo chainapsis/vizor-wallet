@@ -299,7 +299,7 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
       final result = await signer(
         ref,
         accountUuid: key.accountUuid,
-        open: open,
+        open: (profile, _) => open(profile),
         valid: valid,
         guidance: guidance,
       );

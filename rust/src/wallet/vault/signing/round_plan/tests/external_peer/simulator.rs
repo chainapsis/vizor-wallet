@@ -157,7 +157,7 @@ pub(super) struct Review {
     member_count: usize,
     #[serde(rename = "review_binding")]
     pub(super) binding: String,
-    content: Value,
+    pub(super) content: Value,
 }
 
 impl Peer {
@@ -205,12 +205,20 @@ impl Peer {
         assert!(review.operation_id == hex::encode(request.operation_id().as_bytes()));
         assert!(review.request_digest == hex::encode(request.round_digest().as_bytes()));
         assert_eq!(review.member_count, request.children().len());
-        let members = review.content["members"].as_array().unwrap();
-        assert_eq!(members.len(), request.children().len());
-        for (member, child) in members.iter().zip(request.children()) {
-            let r = child.request();
-            assert!(member["review"]["request_id"] == hex::encode(r.request_id.as_bytes()));
-            assert!(member["review"]["request_digest"] == hex::encode(r.request_digest.as_bytes()));
+        assert!(review.account_commitment == hex::encode(request.account_commitment().as_bytes()));
+        if matches!(expected, "key_switch" | "pq_shielded") {
+            assert_eq!(review.member_count, 1);
+            assert!(review.content.get("members").is_none());
+        } else {
+            let members = review.content["members"].as_array().unwrap();
+            assert_eq!(members.len(), request.children().len());
+            for (member, child) in members.iter().zip(request.children()) {
+                let r = child.request();
+                assert!(member["review"]["request_id"] == hex::encode(r.request_id.as_bytes()));
+                assert!(
+                    member["review"]["request_digest"] == hex::encode(r.request_digest.as_bytes())
+                );
+            }
         }
         assert!(binding == review.binding && binding.len() == 64);
         assert!(self

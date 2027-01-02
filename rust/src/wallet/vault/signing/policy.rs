@@ -10,7 +10,14 @@ use vizor_vault_protocol::{signing_round::SigningRoundRequest, NetworkId, Signin
 pub fn branch(
     request: &SigningRequest,
 ) -> Result<SupportedConsensusBranch, vizor_vault_core::Error> {
-    SupportedConsensusBranch::from_pczt(request.pczt(), vizor_vault_core::MAX_PCZT_BYTES)
+    let branch = vizor_vault_core::TransactionBranch::from_pczt(
+        request.pczt(),
+        vizor_vault_core::MAX_PCZT_BYTES,
+    )?;
+    match branch.rules() {
+        SupportedConsensusBranch::Nu9 => Err(vizor_vault_core::Error::UnsupportedConsensusBranch),
+        rules => Ok(rules),
+    }
 }
 
 pub fn spend(request: &SigningRequest) -> Result<SpendPolicy, vizor_vault_core::Error> {

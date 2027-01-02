@@ -100,42 +100,6 @@ void main() {
     },
   );
 
-  testWidgets(
-    'network recovery notice is shown before opening a fresh scanner',
-    (tester) async {
-      final h = await mount(
-        tester,
-        scanLocation: '/onboarding/vault/scan?notice=network-changed',
-      );
-      expect(
-        find.text(
-          'The network changed. Scan the account QR on Vizor Vault again.',
-        ),
-        findsOneWidget,
-      );
-      expect(h.api.opened, isEmpty);
-      expect(h.cameras.single.retireCalls, 0);
-      await tester.tap(find.text('Start new scan'));
-      await settle(tester);
-      expect(h.api.opened, ['test']);
-      h.api.response = Completer()..complete(complete());
-      h.cameras.single.release();
-      h.cameras.single.stream.add(Uint8List.fromList([8, 1, 16, 1]));
-      await settle(tester);
-      expect(find.text('Account route'), findsOneWidget);
-      if (kAppFormFactor != AppFormFactor.mobile) return;
-      h.router.pop();
-      await settle(tester);
-      expect(h.api.opened, ['test', 'test']);
-      expect(
-        find.text(
-          'The network changed. Scan the account QR on Vizor Vault again.',
-        ),
-        findsNothing,
-      );
-    },
-  );
-
   for (final (status, message) in [
     ('update_required', 'Update Vizor to read this QR.'),
     (
@@ -178,6 +142,10 @@ void main() {
         existingAccountLookup: (draft) async {
           expect(draft.canonicalBytes, [1, 2, 3]);
           return _vaultMatch;
+        },
+        quantumSafeKeysLookup: (draft) async {
+          expect(draft.canonicalBytes, [1, 2, 3]);
+          return 'none';
         },
         openExistingAccount: (uuid) async => opened.add(uuid),
       );
@@ -502,6 +470,42 @@ const _vaultMatch = native.VaultAccountMatch(
 );
 
 void registerAccountRescanTests() {
+  testWidgets(
+    'network recovery notice is shown before opening a fresh scanner',
+    (tester) async {
+      final h = await mount(
+        tester,
+        scanLocation: '/onboarding/vault/scan?notice=network-changed',
+      );
+      expect(
+        find.text(
+          'The network changed. Scan the account QR on Vizor Vault again.',
+        ),
+        findsOneWidget,
+      );
+      expect(h.api.opened, isEmpty);
+      expect(h.cameras.single.retireCalls, 0);
+      await tester.tap(find.text('Start new scan'));
+      await settle(tester);
+      expect(h.api.opened, ['test']);
+      h.api.response = Completer()..complete(complete());
+      h.cameras.single.release();
+      h.cameras.single.stream.add(Uint8List.fromList([8, 1, 16, 1]));
+      await settle(tester);
+      expect(find.text('Account route'), findsOneWidget);
+      if (kAppFormFactor != AppFormFactor.mobile) return;
+      h.router.pop();
+      await settle(tester);
+      expect(h.api.opened, ['test', 'test']);
+      expect(
+        find.text(
+          'The network changed. Scan the account QR on Vizor Vault again.',
+        ),
+        findsNothing,
+      );
+    },
+  );
+
   for (final (signer, detail) in [
     (null, testL10n.vaultExistingSoftwareAccount),
     ('keystone', testL10n.vaultExistingHardwareAccount('Keystone')),
@@ -598,6 +602,54 @@ void registerAccountRescanTests() {
     });
   }
 
+  for (final entry in ['', '?entry=receive', '?entry=home']) {
+    testWidgets('Mainnet ignores shielded updates on rescan $entry', (
+      tester,
+    ) async {
+      final api = ScanApi()..response = Completer();
+      final h = await mount(
+        tester,
+        api: api,
+        network: 'main',
+        scanLocation: '/onboarding/vault/scan$entry',
+        existingAccountLookup: (_) async => _vaultMatch,
+        quantumSafeKeysLookup: (_) async => 'add_shielded',
+      );
+      h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));
+      api.response!.complete(complete(hasShieldedKeys: true));
+      h.cameras.first.stopped.complete(true);
+      await settle(tester);
+      expect(h.confirmation, isNull);
+      expect(
+        find.text(
+          entry == '?entry=home'
+              ? testL10n.vaultCouldNotConnectThisAccountTryAgain
+              : testL10n.vaultThisAccountIsAlreadyInVizor,
+        ),
+        findsOneWidget,
+      );
+    });
+  }
+
+  testWidgets(
+    'a Vault rescan checks for new shielded keys without public keys',
+    (tester) async {
+      final api = ScanApi()..response = Completer();
+      final h = await mount(
+        tester,
+        api: api,
+        existingAccountLookup: (_) async => _vaultMatch,
+        quantumSafeKeysLookup: (_) async => 'add_shielded',
+      );
+      h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));
+      api.response!.complete(complete());
+      h.cameras.first.stopped.complete(true);
+      await settle(tester);
+      expect(h.confirmation!.addQuantumSafeTo, 'existing');
+      expect(h.confirmation!.shieldedOnly, isTrue);
+    },
+  );
+
   testWidgets('a rescan of an account without Quantum-Safe offers to add it', (
     tester,
   ) async {
@@ -665,40 +717,71 @@ void registerAccountRescanTests() {
     });
   }
 
-  for (final existing in ['existing', 'other', null]) {
-    testWidgets(
-      'Receive rescan checks the selected account against $existing',
-      (tester) async {
-        final api = ScanApi()..response = Completer();
-        final h = await mount(
-          tester,
-          api: api,
-          pushScan: kAppFormFactor == AppFormFactor.mobile,
-          scanLocation: kVaultQuantumSafeScanLocation,
-          existingAccountLookup: (_) async => existing == null
-              ? null
-              : native.VaultAccountMatch(
-                  accountUuid: existing,
-                  hardwareSignerKind: 'vault',
-                ),
-          quantumSafeKeysLookup: (_) async => 'add',
-        );
-        h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));
-        api.response!.complete(complete(quantumSafeKeys: 2));
-        await settle(tester);
-        h.cameras.first.stopped.complete(true);
-        await settle(tester);
-        if (existing == 'existing') {
-          expect(h.confirmation?.addQuantumSafeTo, existing);
-        } else {
-          expect(h.confirmation, isNull);
-          expect(
-            find.text(testL10n.vaultQuantumSafeAccountMismatch),
-            findsOneWidget,
-          );
-          expect(find.text('Open account'), findsNothing);
-        }
-      },
+  testWidgets('Home rescan refuses an export without shielded keys', (
+    tester,
+  ) async {
+    final api = ScanApi()..response = Completer();
+    final h = await mount(
+      tester,
+      api: api,
+      pushScan: kAppFormFactor == AppFormFactor.mobile,
+      scanLocation: kVaultHomeScanLocation,
+      existingAccountLookup: (_) async => _vaultMatch,
+      quantumSafeKeysLookup: (_) async => 'add',
     );
+    h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));
+    api.response!.complete(complete(quantumSafeKeys: 2));
+    await settle(tester);
+    h.cameras.first.stopped.complete(true);
+    await settle(tester);
+    expect(h.confirmation, isNull);
+    expect(
+      find.text(testL10n.vaultCouldNotConnectThisAccountTryAgain),
+      findsOneWidget,
+    );
+  });
+
+  for (final home in [true, false]) {
+    for (final existing in ['existing', 'other', null]) {
+      testWidgets(
+        '${home ? 'Home' : 'Receive'} rescan checks the selected account against $existing',
+        (tester) async {
+          final api = ScanApi()..response = Completer();
+          final h = await mount(
+            tester,
+            api: api,
+            pushScan: kAppFormFactor == AppFormFactor.mobile,
+            scanLocation: home
+                ? kVaultHomeScanLocation
+                : kVaultQuantumSafeScanLocation,
+            existingAccountLookup: (_) async => existing == null
+                ? null
+                : native.VaultAccountMatch(
+                    accountUuid: existing,
+                    hardwareSignerKind: 'vault',
+                  ),
+            quantumSafeKeysLookup: (_) async => home ? 'add_shielded' : 'add',
+          );
+          h.cameras.first.stream.add(Uint8List.fromList([8, 1, 16, 1]));
+          api.response!.complete(
+            complete(quantumSafeKeys: 2, hasShieldedKeys: home),
+          );
+          await settle(tester);
+          h.cameras.first.stopped.complete(true);
+          await settle(tester);
+          if (existing == 'existing') {
+            expect(h.confirmation?.addQuantumSafeTo, existing);
+            expect(h.confirmation?.fromHome, home);
+          } else {
+            expect(h.confirmation, isNull);
+            expect(
+              find.text(testL10n.vaultQuantumSafeAccountMismatch),
+              findsOneWidget,
+            );
+            expect(find.text('Open account'), findsNothing);
+          }
+        },
+      );
+    }
   }
 }

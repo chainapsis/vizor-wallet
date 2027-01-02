@@ -10,13 +10,13 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 doctest = false
 
 [dependencies]
-vizor-vault-core = { git = "https://github.com/chainapsis/vizor-vault.git", rev = "e97868ad17393bc47cd06e9432d05b66a5a9beb6" }
-vizor-vault-protocol = { git = "https://github.com/chainapsis/vizor-vault.git", rev = "e97868ad17393bc47cd06e9432d05b66a5a9beb6" }
+vizor-vault-core = { git = "https://github.com/chainapsis/vizor-vault.git", rev = "3fcd928084705ae48c1f0978e5d31473366039d6" }
+vizor-vault-protocol = { git = "https://github.com/chainapsis/vizor-vault.git", rev = "3fcd928084705ae48c1f0978e5d31473366039d6" }
 postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
 blake2s_simd = { version = "1", optional = true }
 polyval = { version = "=0.6.2", features = ["zeroize"] }
 ghash = { version = "=0.5.1", features = ["zeroize"] }
-zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev = "402b11dd864b03ee5e500e0eb9309d25e6218914", optional = true }
+zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev = "402b11dd864b03ee5e500e0eb9309d25e6218914" }
 zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries", rev = "402b11dd864b03ee5e500e0eb9309d25e6218914", default-features = false, features = ["http-endpoint"] }
 zakura-pir-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "402b11dd864b03ee5e500e0eb9309d25e6218914" }
 zakura-service-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "402b11dd864b03ee5e500e0eb9309d25e6218914" }
@@ -233,7 +233,7 @@ security-framework = { version = "3.7", features = ["OSX_10_15"] }
 hidapi = { version = "2.6.1", default-features = false, features = ["linux-static-hidraw"] }
 
 [dev-dependencies]
-vizor-vault-store = { git = "https://github.com/chainapsis/vizor-vault.git", rev = "e97868ad17393bc47cd06e9432d05b66a5a9beb6", features = ["test-authorization"] }
+vizor-vault-store = { git = "https://github.com/chainapsis/vizor-vault.git", rev = "3fcd928084705ae48c1f0978e5d31473366039d6", features = ["test-authorization"] }
 # Structural checks are test-only and never linked into the wallet.
 vizor-rust-bridge-guard = { path = "../tools/rust-bridge-guard" }
 hyper = { version = "1", features = ["server", "http2"] }
@@ -344,7 +344,7 @@ debug = "line-tables-only"
 [features]
 default = ["bonsai-hardware"]
 bonsai-hardware = ["bonsai-regtest", "dep:blake2s_simd"]
-bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3", "dep:postcard"]
+bonsai-regtest = ["pczt/v3", "dep:postcard"]
 # Opt-in gate for `#[ignore]`d live-chain regtest integration binaries so normal
 # `cargo test` / `cargo nextest` skips compiling and linking 10 unused binaries.
 regtest-tests = []

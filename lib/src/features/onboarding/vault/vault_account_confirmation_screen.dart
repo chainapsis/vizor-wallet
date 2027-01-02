@@ -24,9 +24,10 @@ import '../shared/onboarding_flow_args.dart';
 import 'vault_account_scan_controller.dart';
 import 'vault_desktop_widgets.dart';
 import 'vault_account_scan_screen.dart';
+import 'vault_new_keys_provider.dart';
 
 /// The vault whose account QR was scanned, and what connecting it allows. For an
-/// account Vizor already has, it adds the QR's Quantum-Safe keys instead.
+/// existing account, confirm the keys to update from the QR.
 class VaultAccountConfirmationScreen extends ConsumerStatefulWidget {
   const VaultAccountConfirmationScreen({required this.args, super.key});
 
@@ -71,6 +72,16 @@ class _VaultAccountConfirmationScreenState
       );
       await ref.read(vaultExistingAccountOpenProvider)(account);
       if (!mounted) return;
+      ref.invalidate(vaultShieldedKeysMissingProvider(account));
+      if (args.fromHome) {
+        ref.invalidate(bonsaiReceiveAddressProvider(account));
+        context.go('/home');
+        return;
+      }
+      if (args.shieldedOnly) {
+        context.go('/receive');
+        return;
+      }
       // A Receive page left open under the scan still holds the old answer.
       ref.invalidate(bonsaiReceiveAddressProvider(account));
       showAppToast(context, l10n.vaultQuantumSafeAdded);
@@ -79,7 +90,7 @@ class _VaultAccountConfirmationScreenState
       if (!mounted) return;
       setState(() {
         _adding = false;
-        _error = '$error'.contains("don't match")
+        _error = error == 'vault_keys_differ'
             ? l10n.vaultQuantumSafeKeysDiffer
             : l10n.vaultCouldNotConnectThisAccountTryAgain;
       });
@@ -92,8 +103,29 @@ class _VaultAccountConfirmationScreenState
     final l10n = context.l10n;
     final adding = args.addQuantumSafeTo != null;
     final available = ref.watch(vaultQuantumSafeAvailableProvider);
-    final quantumSafe = args.draft.quantumSafeKeys > 0;
-    final title = adding ? l10n.vaultAddQuantumSafe : l10n.vaultFoundTitle;
+    final quantumSafe = !args.shieldedOnly && args.draft.quantumSafeKeys > 0;
+    final updatingShielded = adding && (args.shieldedOnly || args.fromHome);
+    final addingPublic = adding && quantumSafe;
+    final (title, actionLabel, hint) = switch ((
+      updatingShielded,
+      addingPublic,
+    )) {
+      (true, _) => (
+        l10n.vaultUpdateKeysTitle,
+        l10n.vaultUpdateKeysAction,
+        l10n.vaultUpdateKeysHint,
+      ),
+      (_, true) => (
+        l10n.vaultAddQuantumSafe,
+        l10n.vaultAddQuantumSafe,
+        l10n.vaultAddQuantumSafeHint,
+      ),
+      _ => (
+        l10n.vaultFoundTitle,
+        l10n.commonContinue,
+        adding || quantumSafe ? null : l10n.vaultQuantumSafeLaterHint,
+      ),
+    };
     final cards = [
       _VaultCard(args.draft),
       if (adding || available) ...[
@@ -101,11 +133,8 @@ class _VaultAccountConfirmationScreenState
         _Connected(
           adding: adding,
           quantumSafe: quantumSafe,
-          hint: adding
-              ? l10n.vaultAddQuantumSafeHint
-              : quantumSafe
-              ? null
-              : l10n.vaultQuantumSafeLaterHint,
+          updatingShielded: updatingShielded,
+          hint: hint,
         ),
       ],
       if (!adding) ...[
@@ -150,7 +179,7 @@ class _VaultAccountConfirmationScreenState
       trailing: mobile && !adding
           ? const AppIcon(AppIcons.chevronForward)
           : null,
-      child: Text(adding ? l10n.vaultAddQuantumSafe : l10n.commonContinue),
+      child: Text(actionLabel),
     );
     if (mobile) {
       return MobileOnboardingStepScaffold(
@@ -177,7 +206,9 @@ class _VaultAccountConfirmationScreenState
       overlay: const VaultDesktopBrandOverlay(),
       backTarget: OnboardingBackTarget.route(
         label: l10n.vaultScanAccountQR,
-        routePath: adding
+        routePath: args.fromHome
+            ? kVaultHomeScanLocation
+            : adding
             ? kVaultQuantumSafeScanLocation
             : desktopImportLocation(context, '/onboarding/vault/scan'),
       ),
@@ -209,11 +240,13 @@ class _Connected extends StatelessWidget {
   const _Connected({
     required this.adding,
     required this.quantumSafe,
+    required this.updatingShielded,
     required this.hint,
   });
 
   final bool adding;
   final bool quantumSafe;
+  final bool updatingShielded;
   final String? hint;
 
   @override
@@ -235,12 +268,22 @@ class _Connected extends StatelessWidget {
                       emphasized: true,
                       isShielded: !quantumSafe,
                       isQuantumSafe: quantumSafe,
-                      label: quantumSafe ? l10n.vaultQuantumSafeLabel : null,
+                      label: updatingShielded && !quantumSafe
+                          ? l10n.vaultShieldedKeysLabel
+                          : quantumSafe
+                          ? l10n.vaultQuantumSafeLabel
+                          : null,
                       maxLines: null,
                     ),
                   ),
                 ),
-                AppIcon(AppIcons.check, size: 20, color: colors.icon.accent),
+                AppIcon(
+                  AppIcons.check,
+                  size: 20,
+                  color: updatingShielded
+                      ? colors.icon.success
+                      : colors.icon.accent,
+                ),
               ],
             ),
             if (quantumSafe) ...[
@@ -261,7 +304,11 @@ class _Connected extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         MobileSection(
-          title: adding ? l10n.vaultAddingSection : l10n.vaultConnectedSection,
+          title: updatingShielded
+              ? l10n.vaultUpdatingSection
+              : adding
+              ? l10n.vaultAddingSection
+              : l10n.vaultConnectedSection,
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.sm + AppSpacing.xxs,
             vertical: AppSpacing.xs,
@@ -269,7 +316,8 @@ class _Connected extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (!adding) pool(quantumSafe: false),
+              if (!adding || !quantumSafe || updatingShielded)
+                pool(quantumSafe: false),
               if (quantumSafe) pool(quantumSafe: true),
             ],
           ),

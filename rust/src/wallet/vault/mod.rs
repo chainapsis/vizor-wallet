@@ -1,4 +1,5 @@
 mod account;
+pub(crate) mod hwks;
 mod qr;
 pub mod qr_transport;
 pub(crate) mod session;
@@ -42,9 +43,10 @@ pub(crate) fn synthetic_account_qr(
     let identity = signer.process_viewing_identity().unwrap();
     let keys = with_keys.then(|| signer.pq_account_keys(None, &identity).unwrap());
     let export = identity.account_export().unwrap().with_pq_keys(keys);
-    vizor_vault_protocol::Message::AccountExport(export)
-        .encode()
-        .unwrap()
+    let mut bytes = vizor_vault_protocol::Message::AccountExport(export)
+        .encode_zeroizing()
+        .unwrap();
+    std::mem::take(&mut *bytes)
 }
 
 #[cfg(test)]
@@ -64,15 +66,29 @@ pub(crate) fn sign_host_request_for(
     assert_eq!(policy.network, network);
     let signer = synthetic_signer_for(network);
     let identity = signer.process_viewing_identity().unwrap();
-    let prepared = identity
-        .prepare_signing_request(
-            policy,
-            request,
-            SigningRoundLimits::for_signing_request().unwrap(),
-        )
-        .unwrap();
+    let prepare = || {
+        identity
+            .prepare_signing_request(
+                policy,
+                request.clone(),
+                SigningRoundLimits::for_signing_request().unwrap(),
+            )
+            .unwrap()
+    };
+    let prepared = prepare();
     let binding = prepared.review().binding();
-    let operation = prepared.approve(binding).unwrap();
+    let operation = if prepared.requires_one_time_address_verification() {
+        // The pinned Vault disables live one-time signing. Check that boundary
+        // before exercising the SDK's synthetic-only signature round trip.
+        use vizor_vault_store::native_operation::SigningRoundApprovalError;
+        assert!(matches!(
+            prepare().approve(binding),
+            Err(SigningRoundApprovalError::OneTimeAddressVerificationDisabled)
+        ));
+        prepared.approve_one_time_fixture(binding).unwrap()
+    } else {
+        prepared.approve(binding).unwrap()
+    };
     let lease = *operation.lease_bytes();
     signer
         .finish_signing_round_authorized(operation, &lease, &identity)

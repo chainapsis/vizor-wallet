@@ -54,6 +54,7 @@ VaultAccountDraft _draft() => VaultAccountDraft.fromNative(
     seedFingerprint: Uint8List(32),
     accountCommitment: Uint8List(32),
     quantumSafeKeys: 0,
+    hasShieldedKeys: false,
   ),
 );
 

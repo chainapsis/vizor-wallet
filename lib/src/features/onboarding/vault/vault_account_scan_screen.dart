@@ -94,6 +94,9 @@ final vaultQuantumSafeAvailableProvider = Provider<bool>(
 /// Where Receive opens the scan to add Quantum-Safe to an existing account.
 const kVaultQuantumSafeScanLocation = '/onboarding/vault/scan?entry=receive';
 
+/// The Home key upgrade always rescans the selected account.
+const kVaultHomeScanLocation = '/onboarding/vault/scan?entry=home';
+
 /// Receive, on its Quantum-Safe address.
 const kQuantumSafeReceiveLocation = '/receive?pool=transparent';
 
@@ -278,17 +281,19 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
   bool get _visible => mounted && (ModalRoute.of(context)?.isCurrent ?? true);
   String get _network => ref.read(rpcEndpointProvider).networkName;
 
-  // Bind a Receive or Storage rescan to the account that opened it. Read
+  // Bind a Home, Receive or Storage rescan to the account that opened it. Read
   // the scanner's own route, including when pushed over another mobile page.
   bool _fromReceive = false;
+  bool _fromHome = false;
   String? _upgradeAccount;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _fromReceive =
-        GoRouterState.of(context).uri.queryParameters['entry'] == 'receive';
-    if (_fromReceive) {
+    final entry = GoRouterState.of(context).uri.queryParameters['entry'];
+    _fromReceive = entry == 'receive';
+    _fromHome = entry == 'home';
+    if (_fromReceive || _fromHome) {
       _upgradeAccount ??= ref.read(accountProvider).value?.activeAccountUuid;
     }
   }
@@ -452,6 +457,7 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
     String? detail,
   }) {
     if (!mounted) return;
+    _scan.state.draft?.clear();
     setState(() {
       _busy = false;
       _error = message;
@@ -461,13 +467,13 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
     });
   }
 
-  Future<bool> _stopCurrent() async {
+  Future<bool> _stopCurrent({bool keepDraft = false}) async {
     final camera = _camera;
     final frames = _frames;
     _camera = null;
     _frames = null;
     _acceptingFrames = false;
-    final cancel = _scan.cancel();
+    final cancel = keepDraft ? null : _scan.cancel();
     if (mounted) setState(() {});
     await frames?.cancel();
     if (camera != null) {
@@ -524,7 +530,9 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
       _checkingAccount = true;
     });
     await _serialize(() async {
-      final stopped = await _stopCurrent();
+      // Native completion already closed the owner. Keep the draft during
+      // preflight so cancellation or disposal can still erase it.
+      final stopped = await _stopCurrent(keepDraft: true);
       if (!_current(epoch) || !_foreground) return;
       if (!mounted) return;
       if (!stopped) {
@@ -549,12 +557,18 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
         _showError(l10n.vaultTheNetworkChangedScanTheAccountQR);
         return;
       }
-      if (_fromReceive &&
+      if ((_fromReceive || _fromHome) &&
           (existing == null || existing.accountUuid != _upgradeAccount)) {
         _showError(l10n.vaultQuantumSafeAccountMismatch);
         return;
       }
+      final testnet = draft.walletNetwork == ZcashNetwork.testnet.name;
+      if (_fromHome && (!testnet || !draft.hasShieldedKeys)) {
+        _showError(l10n.vaultCouldNotConnectThisAccountTryAgain);
+        return;
+      }
       String? addQuantumSafeTo;
+      var shieldedOnly = false;
       if (existing != null) {
         // Matching viewing keys do not imply that Vault signs for this account.
         final signer = HardwareSignerKind.fromJson(existing.hardwareSignerKind);
@@ -575,21 +589,19 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
           );
           return;
         }
-        // A rescan may add the Quantum-Safe keys the account lacks; it never
-        // replaces keys Vizor already has.
-        var status = 'none';
-        if (draft.quantumSafeKeys > 0) {
-          try {
-            status = await ref.read(vaultQuantumSafeKeysLookupProvider)(draft);
-          } catch (_) {
-            if (_current(epoch)) {
-              _showError(l10n.vaultCouldNotCheckThisAccountStartA);
-            }
-            return;
+        // Field 25 is independent of the number of public receivers.
+        final String status;
+        try {
+          status = await ref.read(vaultQuantumSafeKeysLookupProvider)(draft);
+        } catch (_) {
+          if (_current(epoch)) {
+            _showError(l10n.vaultCouldNotCheckThisAccountStartA);
           }
-          if (!_current(epoch) || !_foreground) return;
+          return;
         }
-        if (status != 'add') {
+        if (!_current(epoch) || !_foreground) return;
+        shieldedOnly = testnet && status == 'add_shielded';
+        if (status != 'add' && !shieldedOnly) {
           _showError(
             status == 'different'
                 ? l10n.vaultQuantumSafeKeysDiffer
@@ -603,8 +615,10 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
       if (!mounted) return;
       _leaving = true;
       final args = VaultBirthdayArgs(
-        draft: draft,
+        draft: _scan.takeDraft(),
         addQuantumSafeTo: addQuantumSafeTo,
+        shieldedOnly: shieldedOnly,
+        fromHome: _fromHome,
       );
       if (kAppFormFactor == AppFormFactor.mobile) {
         await context.pushOnboarding('/onboarding/vault/account', extra: args);
@@ -616,7 +630,9 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
         }
       } else {
         context.go(
-          addQuantumSafeTo != null
+          _fromHome
+              ? '/onboarding/vault/account?entry=home'
+              : addQuantumSafeTo != null
               ? '/onboarding/vault/account?entry=receive'
               : desktopImportLocation(context, '/onboarding/vault/account'),
           extra: args,
@@ -652,6 +668,8 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
     if (!mounted || !_visible || _routeOwner.navigationPending) return;
     if (kAppFormFactor == AppFormFactor.mobile && context.canPop()) {
       context.pop();
+    } else if (_fromHome) {
+      context.go('/home');
     } else if (_fromReceive) {
       context.go(kQuantumSafeReceiveLocation);
     } else {
@@ -928,7 +946,9 @@ class _VaultAccountScanScreenState extends ConsumerState<VaultAccountScanScreen>
     );
     return OnboardingPaneChrome(
       backTarget: OnboardingBackTarget.callback(
-        label: _fromReceive ? l.commonBack : l.keystoneStepHowToConnect,
+        label: _fromReceive || _fromHome
+            ? l.commonBack
+            : l.keystoneStepHowToConnect,
         onTap: () => unawaited(_back()),
       ),
       overlay: const VaultDesktopBrandOverlay(),

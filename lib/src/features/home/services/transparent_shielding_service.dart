@@ -115,7 +115,7 @@ Future<String?> shieldTransparentVaultBalance(
         ref,
         accountUuid: accountUuid,
         valid: current,
-        open: (profile) async {
+        open: (profile, _) async {
           final path = await getWalletDbPath();
           final ready = await failover.ensureReady();
           if (!current() || ready.networkName != network) {

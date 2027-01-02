@@ -60,9 +60,9 @@ Future<VaultAccountMatch?> findExistingVaultAccount({
   canonicalBytes: canonicalBytes,
 );
 
-/// What the QR's Quantum-Safe keys mean for the account the wallet already has
-/// for it: `add` when the account lacks them, `same` when it has them, `different`
-/// when it has other keys, and `none` when there is nothing to add.
+/// Compare the QR with the stored account. `add` includes a new public receiver,
+/// `add_shielded` only adds shielded viewing keys. Other results are `same`,
+/// `different` (conflicting keys) and `none` (no applicable keys or account).
 Future<String> vaultAccountQuantumSafeKeys({
   required String dbPath,
   required String walletNetwork,
@@ -85,6 +85,17 @@ Future<String> addVaultAccountQuantumSafeKeys({
   dbPath: dbPath,
   walletNetwork: walletNetwork,
   canonicalBytes: canonicalBytes,
+);
+
+/// Whether this Testnet Vault account needs another export with shielded keys.
+Future<bool> vaultNewKeysMissing({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+}) => RustLib.instance.api.crateApiVaultVaultNewKeysMissing(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
 );
 
 Future<bool> vaultAccountIdentityMatches({
@@ -113,6 +124,7 @@ class VaultAccountExport {
 
   /// How many Quantum-Safe keys the QR carries that this build will use.
   final int quantumSafeKeys;
+  final bool hasShieldedKeys;
 
   const VaultAccountExport({
     required this.canonicalBytes,
@@ -122,6 +134,7 @@ class VaultAccountExport {
     required this.accountCommitment,
     this.displayName,
     required this.quantumSafeKeys,
+    required this.hasShieldedKeys,
   });
 
   @override
@@ -132,7 +145,8 @@ class VaultAccountExport {
       seedFingerprint.hashCode ^
       accountCommitment.hashCode ^
       displayName.hashCode ^
-      quantumSafeKeys.hashCode;
+      quantumSafeKeys.hashCode ^
+      hasShieldedKeys.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -145,7 +159,8 @@ class VaultAccountExport {
           seedFingerprint == other.seedFingerprint &&
           accountCommitment == other.accountCommitment &&
           displayName == other.displayName &&
-          quantumSafeKeys == other.quantumSafeKeys;
+          quantumSafeKeys == other.quantumSafeKeys &&
+          hasShieldedKeys == other.hasShieldedKeys;
 }
 
 /// A match can belong to any signer. A software account has no hardware signer.

@@ -70,12 +70,33 @@ local bridge exchanges each frame as a JSON array of byte values. The optical
 helper uses length-prefixed binary packets. Sapling-funded cases require the
 standard proving parameters in SAPLING_PARAMS_DIR or ~/.zcash-params.
 
+### NU9 approvals
+
+The pinned simulator supports HWKS v16. Select the NU9 group explicitly
+to run it with the pinned simulator, optionally with native PNG checks.
+
+```sh
+scripts/vault-e2e/run.sh -- nu9
+scripts/vault-e2e/run.sh --png -- nu9
+```
+
+The scenarios import account frames, rescan a legacy account, check policy
+refusals and cancel a reserved transfer before retrying. Wallet builds
+separate Orchard and Ironwood key-switch drafts, a payment from the new keys
+and a payment that upgrades the change. The simulator approves each request.
+Wallet verifies the reply and broadcasts to a local Testnet server. The tests
+decrypt the recipient output and scan the switched change.
+
+### Additional checks
+
 simulator.sh runs the smaller account, fixed-vector and dynamic payment suite.
 --flutter renders the shared smoke set at 360 logical pixels and DPR 2 with
 Wallet's production whole-pixel encoder and painter and Vault's matrix painter.
 --ffi loads the Wallet Rust library from a host build and exchanges QR frames
 via a temporary loopback vault-sim serve process. It checks transport completion.
-The parity lane separately checks signature acceptance and mock broadcast.
+It also runs both signing layouts with 65 native QR frames from a deterministic
+test payload, a simulated camera and a completion callback. The external peer
+tests separately check cryptographic acceptance and mock broadcast.
 
 Local runs print MODE=LOCAL_DEV. The simulator cache uses HEAD, the combined
 tracked diff and non-ignored untracked content. Each source key gets its

@@ -1,3 +1,5 @@
+import '../../support/vault_ui_capture.dart';
+import 'package:zcash_wallet/src/features/onboarding/vault/vault_new_keys_provider.dart';
 import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart'
     show VaultSigningPage;
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
@@ -114,6 +116,45 @@ class _PreparationPreview extends Fake implements NoteConsolidationService {
 }
 
 void main() {
+  testWidgets('Home offers Update Vault keys for missing NU9 keys', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1080, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final state = _syncedSyncState.copyWith(
+      oldKeys: rust_sync.OldKeysBalance(
+        spendable: BigInt.zero,
+        pending: BigInt.zero,
+        switched: false,
+      ),
+    );
+    final overrides = [
+      vaultShieldedKeysMissingProvider(
+        'account-1',
+      ).overrideWith((_) async => true),
+    ];
+    const capture = ValueKey('vault_home_capture');
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: capture,
+        child: _appHarness(
+          '/home',
+          syncState: state,
+          hardwareSignerKind: HardwareSignerKind.vault,
+          overrides: overrides,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Update Vault keys'), findsOneWidget);
+    await saveVaultUiCapture(
+      tester,
+      find.byKey(capture),
+      'home-desktop',
+      settle: false,
+    );
+  });
+
   registerHomeKeystoneAddressChecks(
     (signer, active, funded, overrides) => _appHarness(
       '/home',

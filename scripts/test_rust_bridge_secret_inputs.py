@@ -29,7 +29,11 @@ def factories():
         args = ', '.join(f"{entry['parameter']}: {entry['rust_type']}" for entry in entries)
         result = 'Result<Vec<String>, Error>'
         output = result if entries[0].get('normal') else f'impl std::future::Future<Output = {result}>'
-        modules.setdefault(namespace, []).append(f'pub fn {name}({args}) -> {output} {{ async move {{ todo!() }} }}')
+        owner, _, function = name.rpartition('::')
+        if owner:
+            args = '&self, ' + args
+        item = f'pub fn {function}({args}) -> {output} {{ async move {{ todo!() }} }}'
+        modules.setdefault(namespace, []).append(f'impl {owner} {{ {item} }}' if owner else item)
     return 'mod api {\n' + '\n'.join('pub mod ' + ns + ' {\n' + '\n'.join(items) + '\n}' for ns, items in modules.items()) + '\n}'
 
 
@@ -44,9 +48,16 @@ def bindings():
         args = ['other'] * (max(e['index'] for e in entries) + 1)
         for e in entries:
             args[e['index']] = 'api_' + e['parameter']
+        # Model trailing non-secret arguments. A fictional one-argument call
+        # makes rustfmt insert a comma inside mem::take in the fake producer.
+        if (namespace, name) == ('vault', 'validate_vault_account_export'):
+            args.append('api_wallet_network')
+        if namespace == 'secret':
+            args.append('api_salt_base64')
         wrapper = 'wrap_normal' if normal else 'wrap_async'
         body = '' if normal else 'async move'
-        parts.append(f"""fn wire__crate__api__{namespace}__{name}_impl() {{
+        wire = name.replace('::', '_')
+        parts.append(f"""fn wire__crate__api__{namespace}__{wire}_impl() {{
     HANDLER.{wrapper}::<flutter_rust_bridge::for_generated::SseCodec, _, _>(move || {{
         {decoders}
             move |context| {body} {{
@@ -89,6 +100,22 @@ class SecretInputGenerationTests(unittest.TestCase):
         self.assertEqual(guarded.count("zeroize::Zeroizing::new("), len(registry()))
         self.assertEqual(guarded.count("std::mem::take("), len(registry()))
         self.assertNotIn("unimplemented!", guarded)
+
+    def test_response_methods_require_the_registered_receiver_and_lock_inputs(self):
+        for method in ('VaultPayment::accept', 'VaultVoting::accept',
+                       'VaultRoundTransport::receive_response_frame'):
+            target = 'let output = crate::api::' + next(
+                e['namespace'] for e in registry() if e['name'] == method
+            ) + '::' + method
+            lock = 'vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]'
+            raw = bindings().replace(target, f'let locks = {lock}; {target}')
+            check_generated_inputs(guard_generated_inputs(raw))
+            for changed in (raw.replace(target, target.replace('::' + method, '::other')),
+                            raw.replace('&api_that', '&api_response.clone()')):
+                with self.assertRaises(ValueError):
+                    guard_generated_inputs(changed)
+            with self.assertRaises(ValueError):
+                project_future_factories(factories().replace('impl ' + method.split('::')[0], 'impl Other'))
 
     def test_raw_capture_fails_validation(self):
         with self.assertRaises(ValueError):

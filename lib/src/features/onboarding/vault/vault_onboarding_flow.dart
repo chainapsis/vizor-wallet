@@ -50,6 +50,13 @@ String vaultPairingRecoveryLocation(
       .toString();
 }
 
+// Confirmation, birthday, customisation and password routes share one draft.
+// A route change can dispose one screen while its successor still needs it.
+final _pairingDraftLifetime = Provider.autoDispose
+    .family<void, VaultAccountDraft>(
+      (ref, draft) => ref.onDispose(draft.clear),
+    );
+
 class VaultPairingNetworkGuard extends ConsumerWidget {
   const VaultPairingNetworkGuard({
     required this.draft,
@@ -61,6 +68,7 @@ class VaultPairingNetworkGuard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(_pairingDraftLifetime(draft));
     final network = ref.watch(
       rpcEndpointProvider.select((value) => value.networkName),
     );
@@ -98,6 +106,7 @@ class VaultOnboardingShell extends StatelessWidget {
     required this.showPasswordStep,
     required this.child,
     this.addingQuantumSafe = false,
+    this.updatingKeys = false,
     super.key,
   });
 
@@ -108,6 +117,7 @@ class VaultOnboardingShell extends StatelessWidget {
   /// Receive opened the scan to add Quantum-Safe to an account Vizor has, so
   /// only the scan and the confirmation are steps.
   final bool addingQuantumSafe;
+  final bool updatingKeys;
 
   @override
   Widget build(BuildContext context) {
@@ -128,7 +138,7 @@ class VaultOnboardingShell extends StatelessWidget {
       sidebar: OnboardingSidebarChrome(
         steps: [
           for (final entry in [
-            if (addingQuantumSafe) ...[
+            if (addingQuantumSafe || updatingKeys) ...[
               (
                 VaultOnboardingStep.scan,
                 context.l10n.vaultScanAccountQR,
@@ -136,8 +146,10 @@ class VaultOnboardingShell extends StatelessWidget {
               ),
               (
                 VaultOnboardingStep.account,
-                context.l10n.vaultAddQuantumSafe,
-                AppIcons.transparentBalance,
+                updatingKeys
+                    ? context.l10n.vaultUpdateKeysTitle
+                    : context.l10n.vaultAddQuantumSafe,
+                updatingKeys ? AppIcons.lock : AppIcons.transparentBalance,
               ),
             ] else ...[
               // Title Case sidebar labels match the Keystone onboarding steps.
