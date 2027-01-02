@@ -5,6 +5,9 @@ pub fn greet(name: String) -> String {
 
 #[flutter_rust_bridge::frb(init)]
 pub fn init_app() {
+    #[cfg(target_arch = "x86_64")]
+    crate::cpu_features::exit_if_cpu_lacks_pasta_assembly_features();
+
     // Instead of `flutter_rust_bridge::setup_default_user_utils()`, which would
     // install an unredacted logger first: same backend and panic backtraces,
     // with identifiers masked.
