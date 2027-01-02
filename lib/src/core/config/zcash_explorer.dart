@@ -29,7 +29,8 @@ String defaultZcashExplorerHost(String networkName) {
   final network = zcashNetworkFromName(networkName);
   return switch (network) {
     ZcashNetwork.mainnet => 'zecblock.com',
-    ZcashNetwork.testnet => 'testnet.zecblock.com',
+    ZcashNetwork.testnet =>
+      kZcashNu9Devnet ? 'lab.zecblock.com' : 'testnet.zecblock.com',
     ZcashNetwork.regtest => 'testnet.zecblock.com',
   };
 }

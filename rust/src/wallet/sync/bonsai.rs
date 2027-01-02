@@ -18,6 +18,7 @@ use uuid::Uuid;
 use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, PqSignRequest, PqSigner, SeedPqSigner};
 use zcash_client_backend::{
     data_api::{
+        read_history_transaction,
         wallet::input_selection::{LockFilter, LockedInputPolicy},
         Account, CoinbaseFilter, InputSource, WalletRead,
     },
@@ -31,9 +32,9 @@ use zcash_client_sqlite::wallet::pq_transparent::{
     IssuedReceiver, PqTransparentSync as BonsaiSync,
 };
 use zcash_keys::keys::UnifiedSpendingKey;
-use zcash_primitives::transaction::{fees::zip317::FeeRule, Transaction};
+use zcash_primitives::transaction::{fees::zip317::FeeRule, Transaction, TransactionBranch};
 use zcash_protocol::{
-    consensus::{BlockHeight, NetworkConstants, Parameters},
+    consensus::{BlockHeight, BranchId, NetworkConstants, Parameters},
     value::Zatoshis,
     PoolType,
 };
@@ -275,8 +276,7 @@ fn waiting_receipts(
     while let Some(row) = rows.next().map_err(error)? {
         let txid: Vec<u8> = row.get(0).map_err(error)?;
         let raw: Vec<u8> = row.get(2).map_err(error)?;
-        let tx =
-            Transaction::read(&raw[..], zcash_protocol::consensus::BranchId::Nu8).map_err(error)?;
+        let tx = read_history_transaction(&raw, BranchId::Nu8).map_err(error)?;
         if tx.is_coinbase() || tx.txid().as_ref().as_slice() != txid {
             return Ok(Vec::new());
         }
@@ -915,7 +915,11 @@ async fn rebroadcast_pending(
             continue;
         }
         let raw = match db
-            .pq_transparent_payment_for_broadcast(proposal, channel)
+            .pq_transparent_payment_for_broadcast_on_branch(
+                proposal,
+                next_block_branch(&live),
+                channel,
+            )
             .await
         {
             Ok(raw) => raw,
@@ -2071,6 +2075,12 @@ pub(crate) fn discard(handle: u64, flow: &str) -> Result<(), String> {
 /// landed during its broadcast check, before it is left for rebroadcast.
 const BROADCAST_CHECK_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// The consensus branch of the block after `tip`, which a payment sent now has to match.
+fn next_block_branch(tip: &zcash_client_backend::proto::service::BlockId) -> TransactionBranch {
+    let next = BlockHeight::from_u32(tip.height as u32) + 1;
+    BranchId::for_height(&bonsai_network(), next).into()
+}
+
 /// Returns a signed payment's bytes once its broadcast check passes. That check
 /// needs the address index at the live tip, so a block that lands during it fails
 /// it. Then this waits for the app's own sync to index the new tip and checks
@@ -2087,7 +2097,11 @@ async fn checked_for_broadcast(
             .await
             .map_err(error)?;
         let failure = match open_wallet_db_for_read(path, bonsai_network())?
-            .pq_transparent_payment_for_broadcast(proposal, client)
+            .pq_transparent_payment_for_broadcast_on_branch(
+                proposal,
+                next_block_branch(&before),
+                client,
+            )
             .await
         {
             Ok(raw) => {
@@ -2445,6 +2459,7 @@ async fn execute_in_context(
         let reviewed =
             Pczt::parse(&r.envelope, &r.network, height).map_err(|_| "Invalid reviewed payment")?;
         check_reviewed_payment(&reviewed, &payment)?;
+        let branch = payment.branch();
         let (signed_pczt, payment) = sign(path, r, &db, index, height)?;
         with_wallet_db_write_lock("bonsai.store_signed", || {
             proposal_locks::require_active_session()?;
@@ -2474,8 +2489,13 @@ async fn execute_in_context(
             } else {
                 None
             };
-            db.store_signed_pq_transparent_payment(r.durable_id, &signed_pczt, &r.funding)
-                .map_err(error)?;
+            db.store_signed_pq_transparent_payment_on_branch(
+                r.durable_id,
+                branch,
+                &signed_pczt,
+                &r.funding,
+            )
+            .map_err(error)?;
             // Extraction creates a binding signature. Always use the first bytes
             // committed by the SDK, including on this initial network attempt.
             let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;

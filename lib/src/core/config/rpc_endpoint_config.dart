@@ -195,16 +195,19 @@ final kTestnetRpcEndpointPresets = List<RpcEndpointPreset>.unmodifiable([
   RpcEndpointPreset(
     id: 'default-testnet',
     region: RpcEndpointRegion.testnet,
-    label: 'FastZ Testnet', // l10n-ignore: provider name
+    label: kZcashNu9Devnet
+        ? 'NU9 devnet' // l10n-ignore: provider name
+        : 'FastZ Testnet', // l10n-ignore: provider name
     url: ZcashNetwork.testnet.lightwalletdUrl,
     isDefault: true,
   ),
-  const RpcEndpointPreset(
-    id: 'fastz-use-testnet',
-    region: RpcEndpointRegion.testnet,
-    label: 'FastZ Testnet US East', // l10n-ignore: provider name
-    url: 'https://use.testnet.fastz.cash:443',
-  ),
+  if (!kZcashNu9Devnet)
+    const RpcEndpointPreset(
+      id: 'fastz-use-testnet',
+      region: RpcEndpointRegion.testnet,
+      label: 'FastZ Testnet US East', // l10n-ignore: provider name
+      url: 'https://use.testnet.fastz.cash:443',
+    ),
 ]);
 
 final kRegtestRpcEndpointPresets = List<RpcEndpointPreset>.unmodifiable([
