@@ -38,18 +38,38 @@ final quantumSafeReceiveAvailableProvider = Provider<bool>((ref) {
       );
 });
 
+/// Whether this build has PQ addresses. Overridable in tests.
+final hybridReceiveAddressAvailableProvider = Provider<bool>((ref) {
+  final network = ref.watch(appBootstrapProvider.select((s) => s.network));
+  return isNu9Devnet(network);
+});
+
+/// Reads an account's PQ address from Rust. Overridable in tests.
+final hybridReceiveAddressReaderProvider =
+    Provider<
+      Future<String?> Function(
+        String account, {
+        required bool requestDiscoveryTags,
+      })
+    >(
+      (_) =>
+          (account, {required requestDiscoveryTags}) async =>
+              rust_wallet.getHybridReceiveAddress(
+                dbPath: await getWalletDbPath(),
+                network: 'test',
+                accountUuid: account,
+                requestDiscoveryTags: requestDiscoveryTags,
+              ),
+    );
+
 /// Keep this optional address separate from the QR, requests and standard copy.
 final hybridReceiveAddressProvider = FutureProvider.autoDispose
     .family<String?, String>((ref, account) async {
-      if (!kZcashNu9Devnet) return null;
-      final network = ref.watch(appBootstrapProvider.select((s) => s.network));
-      if (network.isNotEmpty && network != 'test') return null;
+      if (!ref.watch(hybridReceiveAddressAvailableProvider)) return null;
       ref.watch(syncProvider.select((s) => s.value?.isSyncComplete));
       final mode = ref.watch(pqDiscoveryProvider);
-      return rust_wallet.getHybridReceiveAddress(
-        dbPath: await getWalletDbPath(),
-        network: 'test',
-        accountUuid: account,
+      return ref.watch(hybridReceiveAddressReaderProvider)(
+        account,
         requestDiscoveryTags: mode.requestDiscoveryTags,
       );
     });

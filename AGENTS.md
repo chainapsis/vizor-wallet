@@ -209,6 +209,16 @@ attempts and a seven-day retry interval. Legacy history keeps its attempt budget
 and dates when the classification field is added. Blocked startup must not be
 classified as a new user; retry recovery supplies the successful snapshot.
 
+## PQ Payment Discovery (VIZOR_PQ_DISCOVERY)
+
+`--dart-define=VIZOR_PQ_DISCOVERY=true` lets NU9 devnet builds choose how the
+wallet finds PQ payments: Scanning, PIR or Both. It defaults to false, and
+`supportsPqDiscovery` is its only reader. Without it the wallet always scans,
+the setting is hidden, Copy PQ Address gives the scanning address, and no lookup
+server is contacted. A saved choice is ignored, never deleted. It has no effect
+on other networks. `scripts/nu9-devnet/run-macos.sh` forwards the define. See
+"Hybrid payment discovery" in [docs/sync.md](docs/sync.md).
+
 ## Deep-link Host (VIZOR_DEEPLINK_BASE_URL)
 
 The HTTPS origin Vizor claims for incoming links has **one** knob on

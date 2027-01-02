@@ -40,6 +40,7 @@ import '../../support/test_l10n.dart';
 import '../../fakes/fake_sync_notifier.dart';
 import '../../fixtures/orchard_receive_address.dart';
 import 'hardware_receive_cases.dart';
+import 'pq_discovery_receive_cases.dart';
 import 'receive_qr_bitmap_cases.dart';
 
 const _shielded = 'u1tvg2412a23kshieldedaddressk64123hhq6d';
@@ -273,6 +274,14 @@ final _priceProvider = NotifierProvider<_PriceNotifier, double?>(
 
 void main() {
   registerReceiveQrBitmapTests();
+  registerPqDiscoveryReceiveTests(
+    (tester, overrides) => _pumpReceive(
+      tester,
+      _FakeReceiveAddressService(),
+      extraOverrides: overrides,
+    ),
+    screen: find.byType(MobileReceiveScreen),
+  );
   registerHardwareReceiveTests((tester, ledger, address) async {
     await _pumpReceive(
       tester,
