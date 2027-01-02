@@ -22371,26 +22371,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TransactionDetail dco_decode_transaction_detail(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 16)
-      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
+    if (arr.length != 17)
+      throw Exception('unexpected arr length: expect 17 but see ${arr.length}');
     return TransactionDetail(
       hybridEncryption: dco_decode_opt_box_autoadd_bool(arr[0]),
-      txidHex: dco_decode_String(arr[1]),
-      txKind: dco_decode_String(arr[2]),
-      networkFee: dco_decode_opt_box_autoadd_u_64(arr[3]),
-      primaryAddress: dco_decode_opt_String(arr[4]),
-      sourceAddress: dco_decode_opt_String(arr[5]),
-      sourcePool: dco_decode_opt_String(arr[6]),
-      sourceAccountUuid: dco_decode_opt_String(arr[7]),
-      memo: dco_decode_opt_String(arr[8]),
-      outputs: dco_decode_list_transaction_detail_output(arr[9]),
-      detailsComplete: dco_decode_bool(arr[10]),
-      provisional: dco_decode_bool(arr[11]),
+      discoveredByPir: dco_decode_opt_box_autoadd_bool(arr[1]),
+      txidHex: dco_decode_String(arr[2]),
+      txKind: dco_decode_String(arr[3]),
+      networkFee: dco_decode_opt_box_autoadd_u_64(arr[4]),
+      primaryAddress: dco_decode_opt_String(arr[5]),
+      sourceAddress: dco_decode_opt_String(arr[6]),
+      sourcePool: dco_decode_opt_String(arr[7]),
+      sourceAccountUuid: dco_decode_opt_String(arr[8]),
+      memo: dco_decode_opt_String(arr[9]),
+      outputs: dco_decode_list_transaction_detail_output(arr[10]),
+      detailsComplete: dco_decode_bool(arr[11]),
+      provisional: dco_decode_bool(arr[12]),
       transparentDetailsState:
-          dco_decode_opt_box_autoadd_transparent_details_state(arr[12]),
-      transparentRecipients: dco_decode_list_transparent_recipient(arr[13]),
-      transparentOutputCount: dco_decode_opt_box_autoadd_u_32(arr[14]),
-      transparentOmissions: dco_decode_list_String(arr[15]),
+          dco_decode_opt_box_autoadd_transparent_details_state(arr[13]),
+      transparentRecipients: dco_decode_list_transparent_recipient(arr[14]),
+      transparentOutputCount: dco_decode_opt_box_autoadd_u_32(arr[15]),
+      transparentOmissions: dco_decode_list_String(arr[16]),
     );
   }
 
@@ -22419,33 +22420,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TransactionInfo dco_decode_transaction_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 24)
-      throw Exception('unexpected arr length: expect 24 but see ${arr.length}');
+    if (arr.length != 25)
+      throw Exception('unexpected arr length: expect 25 but see ${arr.length}');
     return TransactionInfo(
       hybridEncryption: dco_decode_opt_box_autoadd_bool(arr[0]),
-      txidHex: dco_decode_String(arr[1]),
-      minedHeight: dco_decode_u_64(arr[2]),
-      expiredUnmined: dco_decode_bool(arr[3]),
-      accountBalanceDelta: dco_decode_i_64(arr[4]),
-      fee: dco_decode_u_64(arr[5]),
-      feeState: dco_decode_transaction_fee_state(arr[6]),
-      blockTime: dco_decode_u_64(arr[7]),
-      isTransparent: dco_decode_bool(arr[8]),
-      txKind: dco_decode_String(arr[9]),
-      consolidationInputCount: dco_decode_opt_box_autoadd_u_32(arr[10]),
-      displayAmount: dco_decode_u_64(arr[11]),
-      displayPool: dco_decode_String(arr[12]),
-      activityPool: dco_decode_opt_String(arr[13]),
-      migrationSourcePool: dco_decode_opt_String(arr[14]),
-      fundingParentTxid: dco_decode_opt_String(arr[15]),
-      fundingParentMinedHeight: dco_decode_opt_box_autoadd_u_64(arr[16]),
-      fundingParentExpired: dco_decode_opt_box_autoadd_bool(arr[17]),
-      createdTime: dco_decode_u_64(arr[18]),
-      detailsComplete: dco_decode_bool(arr[19]),
-      provisional: dco_decode_bool(arr[20]),
-      awaitsPrivateCheck: dco_decode_bool(arr[21]),
-      effectsSettled: dco_decode_bool(arr[22]),
-      amountIncludesFee: dco_decode_bool(arr[23]),
+      discoveredByPir: dco_decode_opt_box_autoadd_bool(arr[1]),
+      txidHex: dco_decode_String(arr[2]),
+      minedHeight: dco_decode_u_64(arr[3]),
+      expiredUnmined: dco_decode_bool(arr[4]),
+      accountBalanceDelta: dco_decode_i_64(arr[5]),
+      fee: dco_decode_u_64(arr[6]),
+      feeState: dco_decode_transaction_fee_state(arr[7]),
+      blockTime: dco_decode_u_64(arr[8]),
+      isTransparent: dco_decode_bool(arr[9]),
+      txKind: dco_decode_String(arr[10]),
+      consolidationInputCount: dco_decode_opt_box_autoadd_u_32(arr[11]),
+      displayAmount: dco_decode_u_64(arr[12]),
+      displayPool: dco_decode_String(arr[13]),
+      activityPool: dco_decode_opt_String(arr[14]),
+      migrationSourcePool: dco_decode_opt_String(arr[15]),
+      fundingParentTxid: dco_decode_opt_String(arr[16]),
+      fundingParentMinedHeight: dco_decode_opt_box_autoadd_u_64(arr[17]),
+      fundingParentExpired: dco_decode_opt_box_autoadd_bool(arr[18]),
+      createdTime: dco_decode_u_64(arr[19]),
+      detailsComplete: dco_decode_bool(arr[20]),
+      provisional: dco_decode_bool(arr[21]),
+      awaitsPrivateCheck: dco_decode_bool(arr[22]),
+      effectsSettled: dco_decode_bool(arr[23]),
+      amountIncludesFee: dco_decode_bool(arr[24]),
     );
   }
 
@@ -29256,6 +29258,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_hybridEncryption = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_discoveredByPir = sse_decode_opt_box_autoadd_bool(deserializer);
     var var_txidHex = sse_decode_String(deserializer);
     var var_txKind = sse_decode_String(deserializer);
     var var_networkFee = sse_decode_opt_box_autoadd_u_64(deserializer);
@@ -29278,6 +29281,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_transparentOmissions = sse_decode_list_String(deserializer);
     return TransactionDetail(
       hybridEncryption: var_hybridEncryption,
+      discoveredByPir: var_discoveredByPir,
       txidHex: var_txidHex,
       txKind: var_txKind,
       networkFee: var_networkFee,
@@ -29328,6 +29332,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TransactionInfo sse_decode_transaction_info(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_hybridEncryption = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_discoveredByPir = sse_decode_opt_box_autoadd_bool(deserializer);
     var var_txidHex = sse_decode_String(deserializer);
     var var_minedHeight = sse_decode_u_64(deserializer);
     var var_expiredUnmined = sse_decode_bool(deserializer);
@@ -29359,6 +29364,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_amountIncludesFee = sse_decode_bool(deserializer);
     return TransactionInfo(
       hybridEncryption: var_hybridEncryption,
+      discoveredByPir: var_discoveredByPir,
       txidHex: var_txidHex,
       minedHeight: var_minedHeight,
       expiredUnmined: var_expiredUnmined,
@@ -35360,6 +35366,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_opt_box_autoadd_bool(self.hybridEncryption, serializer);
+    sse_encode_opt_box_autoadd_bool(self.discoveredByPir, serializer);
     sse_encode_String(self.txidHex, serializer);
     sse_encode_String(self.txKind, serializer);
     sse_encode_opt_box_autoadd_u_64(self.networkFee, serializer);
@@ -35412,6 +35419,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_opt_box_autoadd_bool(self.hybridEncryption, serializer);
+    sse_encode_opt_box_autoadd_bool(self.discoveredByPir, serializer);
     sse_encode_String(self.txidHex, serializer);
     sse_encode_u_64(self.minedHeight, serializer);
     sse_encode_bool(self.expiredUnmined, serializer);

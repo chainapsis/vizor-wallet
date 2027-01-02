@@ -14306,6 +14306,18 @@ abstract class AppLocalizations {
   /// **'This request link uses a feature Vizor doesn\'t support yet.'**
   String get paymentUriUnsupported;
 
+  /// Tooltip for the PIR badge on Review send when the address requests private discovery.
+  ///
+  /// In en, this message translates to:
+  /// **'The recipient can find this payment using private information retrieval (PIR).'**
+  String get pirDiscoveryRequestTooltip;
+
+  /// Tooltip for the PIR badge on a received payment.
+  ///
+  /// In en, this message translates to:
+  /// **'This wallet found this payment using private information retrieval (PIR).'**
+  String get pirDiscoveryTooltip;
+
   /// Home banner that opens the migration out of an older pool, on one line. {amount} is a ZEC amount with its ticker; {from} is the pool name, such as Sapling.
   ///
   /// In en, this message translates to:

@@ -4408,6 +4408,7 @@ class TexPcztPairResult {
 
 class TransactionDetail {
   final bool? hybridEncryption;
+  final bool? discoveredByPir;
   final String txidHex;
   final String txKind;
 
@@ -4453,6 +4454,7 @@ class TransactionDetail {
 
   const TransactionDetail({
     this.hybridEncryption,
+    this.discoveredByPir,
     required this.txidHex,
     required this.txKind,
     this.networkFee,
@@ -4473,6 +4475,7 @@ class TransactionDetail {
   @override
   int get hashCode =>
       hybridEncryption.hashCode ^
+      discoveredByPir.hashCode ^
       txidHex.hashCode ^
       txKind.hashCode ^
       networkFee.hashCode ^
@@ -4495,6 +4498,7 @@ class TransactionDetail {
       other is TransactionDetail &&
           runtimeType == other.runtimeType &&
           hybridEncryption == other.hybridEncryption &&
+          discoveredByPir == other.discoveredByPir &&
           txidHex == other.txidHex &&
           txKind == other.txKind &&
           networkFee == other.networkFee &&
@@ -4564,6 +4568,7 @@ enum TransactionFeeState {
 
 class TransactionInfo {
   final bool? hybridEncryption;
+  final bool? discoveredByPir;
   final String txidHex;
   final BigInt minedHeight;
   final bool expiredUnmined;
@@ -4624,6 +4629,7 @@ class TransactionInfo {
 
   const TransactionInfo({
     this.hybridEncryption,
+    this.discoveredByPir,
     required this.txidHex,
     required this.minedHeight,
     required this.expiredUnmined,
@@ -4652,6 +4658,7 @@ class TransactionInfo {
   @override
   int get hashCode =>
       hybridEncryption.hashCode ^
+      discoveredByPir.hashCode ^
       txidHex.hashCode ^
       minedHeight.hashCode ^
       expiredUnmined.hashCode ^
@@ -4682,6 +4689,7 @@ class TransactionInfo {
       other is TransactionInfo &&
           runtimeType == other.runtimeType &&
           hybridEncryption == other.hybridEncryption &&
+          discoveredByPir == other.discoveredByPir &&
           txidHex == other.txidHex &&
           minedHeight == other.minedHeight &&
           expiredUnmined == other.expiredUnmined &&

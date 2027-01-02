@@ -4068,6 +4068,7 @@ pub fn set_transaction_status(
 #[frb]
 pub struct TransactionInfo {
     pub hybrid_encryption: Option<bool>,
+    pub discovered_by_pir: Option<bool>,
     pub txid_hex: String,
     pub mined_height: u64,
     pub expired_unmined: bool,
@@ -4131,6 +4132,7 @@ pub enum TransactionFeeState {
 
 pub struct TransactionDetail {
     pub hybrid_encryption: Option<bool>,
+    pub discovered_by_pir: Option<bool>,
     pub txid_hex: String,
     pub tx_kind: String,
     /// Exact whole-transaction network fee. Display only; does not identify the payer
@@ -4347,6 +4349,7 @@ pub fn get_transaction_rows_for_txids(
 fn api_transaction_info(t: wallet_sync::TransactionInfo) -> TransactionInfo {
     TransactionInfo {
         hybrid_encryption: t.hybrid_encryption,
+        discovered_by_pir: t.discovered_by_pir,
         txid_hex: t.txid_hex,
         mined_height: t.mined_height,
         expired_unmined: t.expired_unmined,
@@ -4473,6 +4476,7 @@ pub fn get_transaction_detail(
         )?;
         Ok(TransactionDetail {
             hybrid_encryption: detail.hybrid_encryption,
+            discovered_by_pir: detail.discovered_by_pir,
             txid_hex: detail.txid_hex,
             tx_kind: detail.tx_kind,
             network_fee: detail.network_fee,

@@ -8726,6 +8726,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'This request link uses a feature Vizor doesn\'t support yet.';
 
   @override
+  String get pirDiscoveryRequestTooltip =>
+      'The recipient can find this payment using private information retrieval (PIR).';
+
+  @override
+  String get pirDiscoveryTooltip =>
+      'This wallet found this payment using private information retrieval (PIR).';
+
+  @override
   String poolMigrationBannerTitle(String amount, String from) {
     return 'Migrate $amount from $from';
   }

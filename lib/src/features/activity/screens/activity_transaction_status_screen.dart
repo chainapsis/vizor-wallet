@@ -325,6 +325,7 @@ class _ActivityTransactionStatusScreenState
     return _ReceiptContentColumn(
       child: ReceivedReceiptView(
         hybridEncryption: detail?.hybridEncryption == true,
+        discoveredByPir: detail?.discoveredByPir == true,
         status: _receivedStatusFor(tx),
         amountText: _amountText(tx, privacyModeEnabled: privacyModeEnabled),
         timestampText: _timestampText(tx),
@@ -609,6 +610,7 @@ class _ActivityTransactionStatusScreenState
   Widget _fallbackContent(
     rust_sync.TransactionInfo? tx, {
     required bool hybridEncryption,
+    required bool discoveredByPir,
     required bool privacyModeEnabled,
   }) {
     final colors = context.colors;
@@ -703,7 +705,7 @@ class _ActivityTransactionStatusScreenState
           ),
           const SizedBox(height: AppSpacing.base),
           if (hybridEncryption) ...[
-            const HybridEncryptionIndicator(),
+            HybridEncryptionIndicator(discoveredByPir: discoveredByPir),
             const SizedBox(height: AppSpacing.base),
           ],
           ReviewWrapCard(
@@ -856,6 +858,7 @@ class _ActivityTransactionStatusScreenState
         _fallbackContent(
           tx,
           hybridEncryption: detail?.hybridEncryption == true,
+          discoveredByPir: detail?.discoveredByPir == true,
           privacyModeEnabled: privacyModeEnabled,
         );
     if (tx != null &&
