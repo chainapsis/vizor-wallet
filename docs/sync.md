@@ -345,7 +345,9 @@ The rules in PIR mode:
 The setting is "PQ Payment Discovery" in the settings (`pqDiscoveryProvider`). It
 is stored per wallet and network, apart from the other PIR settings, and a wallet
 reset returns it to Scanning. A change restarts the sync and refreshes the PQ
-address, which asks senders for tags in PIR mode only. The settings row shows when
+address, which asks senders for tags in PIR mode only. The address of each kind is
+fixed and has its own index, 0 without and 1 with the request, so that nobody who
+sees both can link them. The settings row shows when
 the last search failed, when the server is more than five blocks behind the scan in
 PIR mode, or when the two ways disagree.
 
