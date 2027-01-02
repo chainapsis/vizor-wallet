@@ -18,16 +18,20 @@ class PoolMigrationOffer {
     required this.amount,
     required this.plan,
     this.paused = false,
-  });
+  }) : confirming = false;
 
-  PoolMigrationOffer.of(PoolMigrationPlan this.plan, {this.paused = false})
-    : amount = plan.inputZatoshi;
+  PoolMigrationOffer.of(PoolMigrationPlan plan, {this.paused = false})
+    : amount = plan.heldZatoshi,
+      confirming = plan.batches.isEmpty,
+      plan = plan.batches.isEmpty ? null : plan;
 
   /// What the pool still holds. Home shows it nowhere else.
   final BigInt amount;
 
-  /// The move it can make now, or null while a refused one holds the notes.
+  /// The move it can make now, or null while a refused one holds the notes or
+  /// the last key switch is [confirming].
   final PoolMigrationPlan? plan;
+  final bool confirming;
 
   /// Whether a node said the pool is frozen, and no move was mined since.
   final bool paused;
@@ -58,7 +62,7 @@ final poolMigrationOfferProvider =
       );
       if (held > BigInt.zero) {
         return PoolMigrationOffer(
-          amount: held + (plan?.inputZatoshi ?? BigInt.zero),
+          amount: held + (plan?.heldZatoshi ?? BigInt.zero),
           plan: null,
           paused: true,
         );
@@ -68,26 +72,27 @@ final poolMigrationOfferProvider =
           : PoolMigrationOffer.of(plan, paused: pause != null);
     });
 
-/// What a hardware account without Sapling signing support holds.
+/// What the active account holds in the source when its hardware wallet can't
+/// sign the move, so the funds can only be named.
 final unmovablePoolBalanceProvider = Provider.family<BigInt?, PoolCrossing>((
   ref,
   crossing,
 ) {
-  final hardwareAccount = ref.watch(
+  final holder = ref.watch(
     accountProvider.select((state) {
       final account = state.value?.activeAccount;
-      return account != null && account.isHardware && !account.isVaultSigner
-          ? account.uuid
-          : null;
+      return account == null
+          ? null
+          : (uuid: account.uuid, signer: account.hardwareSignerKind);
     }),
   );
-  if (hardwareAccount == null) return null;
+  if (holder == null) return null;
   final balance = ref.watch(
     syncProvider.select((value) {
-      final sync = (value.value ?? SyncState()).scopedToAccount(
-        hardwareAccount,
-      );
-      return crossing.spendable(sync) + crossing.pending(sync);
+      final sync = (value.value ?? SyncState()).scopedToAccount(holder.uuid);
+      return crossing.movableBy(holder.signer, sync)
+          ? BigInt.zero
+          : crossing.spendable(sync) + crossing.pending(sync);
     }),
   );
   return balance > BigInt.zero ? balance : null;
@@ -159,6 +164,10 @@ class _OfferedPlanNotifier extends AsyncNotifier<PoolMigrationPlan?> {
           loaded: sync.hasBalanceData,
           spendable: crossing.spendable(sync),
           pending: crossing.pending(sync),
+          // A key switch of one pool holds back the other's.
+          oldFunds: crossing.switchesKeys
+              ? (sync.orchardBalance, sync.oldKeys)
+              : null,
           // A first scan or a rescan can make spent notes look spendable.
           scanned: sync.isSyncComplete || sync.startedFromCompletedSync,
           syncing: sync.isSyncing,
@@ -175,7 +184,7 @@ class _OfferedPlanNotifier extends AsyncNotifier<PoolMigrationPlan?> {
     final plan = await ref
         .watch(poolMigrationServiceProvider)
         .readPlan(account, crossing);
-    if (plan.batches.isNotEmpty) return plan;
+    if (plan.batches.isNotEmpty || plan.keySwitches != null) return plan;
     return sync.syncing ? held : null;
   }
 }

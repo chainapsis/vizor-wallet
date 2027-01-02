@@ -37,6 +37,22 @@ class _Download extends NoteRecovery {
 
 class _Payment extends Fake implements VaultPayment {}
 
+/// A move of 3.50 ZEC, of which [public] zatoshis leave another pool.
+PoolMigrationPlan _planLeaving(int public, {bool recover = false}) =>
+    PoolMigrationPlan(
+      crossing: _crossing,
+      accountUuid: 'account',
+      batches: [
+        rust_pool.PoolMigrationBatch(
+          inputZatoshi: BigInt.from(350000000),
+          feeZatoshi: BigInt.from(188000),
+          noteCount: 2,
+          needsNoteRecovery: recover,
+          publicZatoshi: BigInt.from(public),
+        ),
+      ],
+    );
+
 void main() {
   final rust = PoolMigrationRustApi();
   late PoolMigrationHarness harness;
@@ -62,6 +78,7 @@ void main() {
     await harness.pump(tester, location: location);
   }
 
+  final next = find.byKey(const ValueKey('pool_migration_continue'));
   final confirm = find.byKey(const ValueKey('pool_migration_confirm'));
 
   testWidgets('waiting for paths refreshes review without proposing a spend', (
@@ -69,19 +86,7 @@ void main() {
   ) async {
     final job = _Download();
     harness.recovery = job;
-    harness.plan = PoolMigrationPlan(
-      crossing: _crossing,
-      accountUuid: 'account',
-      batches: [
-        rust_pool.PoolMigrationBatch(
-          inputZatoshi: BigInt.from(350000000),
-          feeZatoshi: BigInt.from(188000),
-          noteCount: 2,
-          needsNoteRecovery: true,
-          publicZatoshi: BigInt.from(100),
-        ),
-      ],
-    );
+    harness.plan = _planLeaving(100, recover: true);
     await pump(tester, location: _crossing.reviewRoute);
     job.counts.add(400);
     await tester.pumpAndSettle();
@@ -235,6 +240,57 @@ void main() {
     expect(harness.location, '/home');
   });
 
+  testWidgets('moves one group of old notes and leaves the rest', (
+    tester,
+  ) async {
+    const keys = PoolCrossing.ironwoodToNewKeys;
+    rust.harness = harness = PoolMigrationHarness(
+      crossing: keys,
+      intro: const PoolMigrationIntroScreen(crossing: keys),
+      review: (broadcast) =>
+          PoolMigrationReviewScreen(crossing: keys, broadcast: broadcast),
+    );
+    final all = poolMigrationTestPlan([200004000, 50004000]).batches;
+    harness
+      ..plan = PoolMigrationPlan.nextKeySwitch(
+        crossing: keys,
+        accountUuid: 'account',
+        all: all,
+        done: 1,
+        confirming: false,
+      )
+      ..outcomes = [PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded)];
+    await pump(tester);
+    await tester.tap(find.text('Ironwood: 1 of 3 upgraded'));
+    await tester.pumpAndSettle();
+    expect(find.text('Upgrade 2 of 3 moves 2.00004 ZEC now.'), findsOneWidget);
+    expect(find.textContaining('Your 2.50008 ZEC in Ironwood'), findsOneWidget);
+
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('2.00 ZEC'), findsOneWidget);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(harness.proposed, [all.first]);
+    expect(harness.location, '/home');
+  });
+
+  testWidgets('returns to the payment that waited for the move', (
+    tester,
+  ) async {
+    harness.outcomes = [
+      PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+    ];
+    await pump(tester);
+    await harness.openFromPayment(tester);
+    await tester.tap(find.byKey(const ValueKey('pool_migration_continue')));
+    await tester.pumpAndSettle();
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(harness.sent, 1);
+    expect(find.text('payment'), findsOneWidget);
+  });
+
   group('the review', () {
     Future<void> approve(WidgetTester tester) async {
       await pump(tester, location: _crossing.reviewRoute);
@@ -277,11 +333,32 @@ void main() {
 
     testWidgets('says what one transaction makes public', (tester) async {
       await pump(tester, location: _crossing.reviewRoute);
-      expect(find.text('The amount you move is public'), findsOneWidget);
       expect(
-        find.textContaining('3.00 ZEC and the time of the move'),
+        find.text(
+          '3.00004 ZEC leaves the Sapling pool, so that amount is public.',
+        ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('names only the amount that leaves another pool', (
+      tester,
+    ) async {
+      harness.plan = _planLeaving(150000000);
+      await pump(tester, location: _crossing.reviewRoute);
+      expect(
+        find.text(
+          '1.50 ZEC leaves the Sapling pool, so that amount is public.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('has no note when no amount becomes public', (tester) async {
+      harness.plan = _planLeaving(0);
+      await pump(tester, location: _crossing.reviewRoute);
+      expect(find.text('3.49812 ZEC'), findsOneWidget);
+      expect(find.textContaining('is public'), findsNothing);
     });
 
     testWidgets('shows which transaction it is on', (tester) async {
@@ -291,10 +368,6 @@ void main() {
           PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
         ];
       await approve(tester);
-      expect(
-        find.textContaining('amounts and times of 3 transactions'),
-        findsOneWidget,
-      );
       expect(find.text('Authorising… 2/3'), findsOneWidget);
       expect(tester.widget<AppButton>(confirm).onPressed, isNull);
     });

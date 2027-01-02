@@ -600,9 +600,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityTitleMigrated => '已迁移到 Ironwood';
 
   @override
-  String get activityTitleMigrating => '正在迁移到 Ironwood...';
-
-  @override
   String get activityTitleMigratingVerb => '正在迁移到 Ironwood';
 
   @override
@@ -2480,6 +2477,45 @@ class AppLocalizationsZh extends AppLocalizations {
   String get incomingLinkPaymentBusy => '请先完成或取消当前操作，再打开此收款请求。';
 
   @override
+  String keySwitchBody(String amount, String from) {
+    return '你在 $from 中的 $amount 仍由旧密钥持有。新的抗量子密钥来自同一助记词，无需重新备份。资金转移前，你会先查看迁移计划。';
+  }
+
+  @override
+  String get keySwitchConfirming => '正在等待升级的区块确认';
+
+  @override
+  String get keySwitchDone => '已迁移到新密钥';
+
+  @override
+  String get keySwitchFrom => '旧密钥';
+
+  @override
+  String keySwitchHomeFirst(String pool, String total) {
+    return '$pool：第 1/$total 次升级';
+  }
+
+  @override
+  String keySwitchHomeProgress(String done, String pool, String total) {
+    return '$pool：已完成 $done/$total 次升级';
+  }
+
+  @override
+  String get keySwitchIronwoodSwitchedTagline => '你的其他资金已在使用新密钥。';
+
+  @override
+  String get keySwitchIronwoodTagline => '可以现在升级，也可以在下次付款时一并完成。';
+
+  @override
+  String get keySwitchNewKeys => '新密钥';
+
+  @override
+  String get keySwitchOldKeys => '旧密钥';
+
+  @override
+  String get keySwitchPending => '正在迁移到新密钥';
+
+  @override
   String get keySwitchPublicRecoveryBody =>
       'Vizor 可以仅为本次交易改用公开查询。服务器将能看到你请求的区块范围。你可以取消，稍后再使用隐私查询重试。';
 
@@ -2488,6 +2524,24 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get keySwitchPublicRecoveryTitle => 'Ironwood 隐私恢复暂不可用';
+
+  @override
+  String keySwitchStepTagline(String amount, String step, String total) {
+    return '第 $step 次升级（共 $total 次）现在转移 $amount。';
+  }
+
+  @override
+  String keySwitchSubmittedBody(String amount) {
+    return '$amount 正在转移到你的新密钥。';
+  }
+
+  @override
+  String get keySwitchTitle => '升级你的旧资金';
+
+  @override
+  String keySwitchUpgradeIronwood(String amount) {
+    return '升级 Ironwood 中的 $amount';
+  }
 
   @override
   String get keyringLockedBody =>
@@ -6544,6 +6598,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingWelcomeImportWallet => '导入钱包';
 
   @override
+  String get orchardMigrationTitle => 'Orchard 资金池正在关闭';
+
+  @override
   String get passcodeConfirmTitle => '确认数字密码';
 
   @override
@@ -7998,17 +8055,14 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String poolMigrationPublicBody(String amount) {
-    return '$amount 和迁移时间会显示在区块链上，可能与你的钱包关联。';
-  }
-
-  @override
   String poolMigrationPublicBodyMany(String count) {
     return '$count 笔交易的金额和时间会显示在区块链上，可能与你的钱包关联。';
   }
 
   @override
-  String get poolMigrationPublicTitle => '迁移金额会公开';
+  String poolMigrationPublicNote(String amount, String pool) {
+    return '$amount 会离开 $pool 资金池，因此这笔金额会公开。';
+  }
 
   @override
   String get poolMigrationQueued => '尚未确认，Vizor 会继续尝试。';
