@@ -342,9 +342,9 @@ opt-level = 0
 debug = "line-tables-only"
 
 [features]
-default = ["bonsai-hardware", "x86_64-asm"]
-# Startup checks BMI2 and ADX before wallet use. Keep voting and wallet arithmetic in sync.
-x86_64-asm = ["pasta_curves/x86_64-asm", "voting-pasta/x86_64-asm"]
+default = ["bonsai-hardware", "x86_64-runtime"]
+# Generic x86-64 builds fall back to Rust when BMI2 or ADX is missing.
+x86_64-runtime = ["pasta_curves/x86_64-runtime", "voting-pasta/x86_64-runtime"]
 portable = ["pasta_curves/portable", "voting-pasta/portable"]
 bonsai-hardware = ["bonsai-regtest", "dep:blake2s_simd"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3", "dep:postcard"]
@@ -405,6 +405,7 @@ required-features = ["regtest-tests"]
 voting-pasta = { package = "zakura-pasta-curves", version = "=7.0.1-rc.3", default-features = false, optional = true }
 
 [patch.crates-io]
-# Voting still links Common 7.0.1-rc.3, whose Arm assembly symbols have the same names as the
-# newer Common's. This is that release with the three symbols renamed.
-zakura-pasta-curves-7 = { git = "https://github.com/zakura-core/common.git", rev = "f7fd8904dee54fc3276ef31b9323b5417994f895", package = "zakura-pasta-curves" }
+# Runtime field selection from Common #1533, retaining the separate ARM symbols.
+zakura-pasta-curves-7 = { git = "https://github.com/zakura-core/common.git", rev = "b6c03db466fa96f32d79cae19c2e091370bfa300", package = "zakura-pasta-curves" }
+# Common #1532 adds the same selection to the wallet's newer Pasta version.
+zakura-pasta-curves-8 = { git = "https://github.com/zakura-core/common.git", rev = "85a9cc55175a36aef8788b6897404f8124ef2510", package = "zakura-pasta-curves" }

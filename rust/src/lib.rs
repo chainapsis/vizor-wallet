@@ -2,8 +2,6 @@
 #![recursion_limit = "256"]
 
 pub mod api;
-#[cfg(target_arch = "x86_64")]
-mod cpu_features;
 pub mod ffi;
 mod frb_generated;
 mod log_redaction;
