@@ -1196,6 +1196,7 @@ class _NoAccounts extends AccountNotifier {
     required List<int> seedFingerprint,
     required int zip32Index,
     required int birthdayHeight,
+    List<int>? newKeys,
     String? profilePictureId,
   }) => importAccounts(name, profilePictureId);
 

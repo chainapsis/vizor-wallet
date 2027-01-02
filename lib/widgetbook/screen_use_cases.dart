@@ -4235,8 +4235,23 @@ Widget buildHomeCaptureScope({
   Widget? child,
   bool leavesOrchard = false,
   BigInt? saplingOnly,
+  bool keystone = false,
   List<Override> overrides = const [],
 }) {
+  final accounts = keystone
+      ? _accountsDesignState.copyWith(
+          accounts: const [
+            AccountInfo(
+              uuid: 'preview-account-1',
+              name: 'Account Name',
+              order: 0,
+              isHardware: true,
+              hardwareSignerKind: HardwareSignerKind.keystone,
+              profilePictureId: kDefaultProfilePictureId,
+            ),
+          ],
+        )
+      : _accountsDesignState;
   final sync = _homeSyncedState(
     saplingBalance: saplingOnly,
     orchardBalance: leavesOrchard ? BigInt.from(14_323_000_000) : null,
@@ -4254,7 +4269,7 @@ Widget buildHomeCaptureScope({
       : const IronwoodHomeMigrationCtaState.hidden();
   return kAppFormFactor == AppFormFactor.mobile
       ? _buildMobileHomeUseCase(
-          accountState: _accountsDesignState,
+          accountState: accounts,
           syncState: sync,
           migrationCta: migrationCta,
           votingVisible: false,
@@ -4262,7 +4277,7 @@ Widget buildHomeCaptureScope({
           overrides: overrides,
         )
       : _buildDesktopHomeUseCase(
-          accountState: _accountsDesignState,
+          accountState: accounts,
           syncState: sync,
           migrationCta: migrationCta,
           swapEnabled: true,

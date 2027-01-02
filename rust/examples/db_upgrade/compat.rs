@@ -50,6 +50,7 @@ pub fn import_hardware_account(
         Some(1),
         "ledger".to_string(),
         None,
+        None,
     )
     .expect("import hardware account");
 }

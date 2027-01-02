@@ -15,7 +15,10 @@ use crate::wallet::sync::{
     pool_migration::{one_step, PoolCrossing},
 };
 
-use super::{sync::parse_network_and_migrate, wallet::catch};
+use super::{
+    sync::{parse_network_and_migrate, ApiKeystoneSigningTime, KEY_SWITCH_TIME},
+    wallet::catch,
+};
 
 // Invalidate queued bridge calls as well as active downloads on wallet or route changes.
 static RECOVERY_GENERATION: LazyLock<watch::Sender<u32>> = LazyLock::new(|| watch::channel(0).0);
@@ -91,6 +94,8 @@ pub struct PoolMigrationBatch {
     pub public_zatoshi: u64,
     /// Only Orchard spends require these paths.
     pub needs_note_recovery: bool,
+    /// How long a Keystone account takes to approve it, or `None` if no Keystone can.
+    pub keystone_signing_time: Option<ApiKeystoneSigningTime>,
 }
 
 pub struct PoolMigrationBatchProposal {
@@ -116,7 +121,8 @@ pub fn get_pool_migration_plan(
 ) -> Result<Vec<PoolMigrationBatch>, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
-        let plan = if let Some(pool) = key_switch::old_pool(&crossing) {
+        let old_pool = key_switch::old_pool(&crossing);
+        let plan = if let Some(pool) = old_pool {
             key_switch::get_plan(&db_path, network, &account_uuid, pool)?
         } else {
             let crossing = PoolCrossing::from_stored(&crossing)?;
@@ -128,6 +134,7 @@ pub fn get_pool_migration_plan(
             note_count: batch.note_count,
             public_zatoshi: batch.public_zatoshi,
             needs_note_recovery: batch.needs_note_recovery,
+            keystone_signing_time: old_pool.map(|_| KEY_SWITCH_TIME),
         };
         Ok(plan.into_iter().map(batch).collect())
     })

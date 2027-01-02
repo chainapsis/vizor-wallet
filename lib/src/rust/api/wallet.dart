@@ -348,7 +348,8 @@ Future<bool> isSoftwareWalletLinkAccountImported({
   zip32AccountIndex: zip32AccountIndex,
 );
 
-/// Import a hardware wallet account using a UFVK (no mnemonic/seed needed).
+/// Import a hardware wallet account using a UFVK (no mnemonic/seed needed). A Keystone's
+/// connect code can also have the account's `keystone_new_keys`.
 Future<AccountCreationResult> importHardwareAccount({
   required String dbPath,
   required String network,
@@ -359,6 +360,7 @@ Future<AccountCreationResult> importHardwareAccount({
   BigInt? birthdayHeight,
   required String hardwareSignerKind,
   String? hardwareReceiveKey,
+  Uint8List? keystoneNewKeys,
 }) => RustLib.instance.api.crateApiWalletImportHardwareAccount(
   dbPath: dbPath,
   network: network,
@@ -369,6 +371,7 @@ Future<AccountCreationResult> importHardwareAccount({
   birthdayHeight: birthdayHeight,
   hardwareSignerKind: hardwareSignerKind,
   hardwareReceiveKey: hardwareReceiveKey,
+  keystoneNewKeys: keystoneNewKeys,
 );
 
 /// Backfill stored hardware accounts that predate authoritative Rust signer

@@ -164,6 +164,7 @@ fn run_desktop_smoke(config: Config) -> Result<(), String> {
         None,
         "ledger".into(),
         None,
+        None,
     )?;
     let pczt = transparent_smoke_pczt(&export.ufvk, &export.seed_fingerprint)?;
     let parsed = pczt::Pczt::parse(&pczt.bytes)
@@ -332,6 +333,7 @@ fn prepare_fixture_wallet(
         None,
         "ledger".into(),
         None,
+        None,
     )?;
     let pczt = transparent_smoke_pczt(ufvk, seed_fingerprint)?;
     let mut db = WalletDb::for_path(db_path, WalletNetwork::Main, SystemClock, OsRng)
@@ -487,6 +489,7 @@ fn run_smoke(config: Config) -> Result<(), String> {
         export.account_index,
         None,
         "ledger".into(),
+        None,
         None,
     )?;
     let pczt = transparent_smoke_pczt(&export.ufvk, &export.seed_fingerprint)?;

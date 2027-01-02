@@ -150,7 +150,8 @@ enum PoolCrossing {
     ironwoodToNewKeys => '$routeBase/review',
   };
 
-  /// Whether the move is a key switch.
+  /// Whether the move is a key switch. A Keystone approves one in a single
+  /// scan that also hands over its new keys.
   bool get switchesKeys =>
       this == orchardToNewKeys || this == ironwoodToNewKeys;
 
@@ -163,11 +164,12 @@ enum PoolCrossing {
 
   /// Whether an account in [sync] with this [signer], null for software, can
   /// sign the move. Before NU9 every device signs an Orchard spend. Only a
-  /// Vault signs a Sapling spend, and none approves a key switch.
+  /// Vault signs a Sapling spend, and only a Keystone approves a key switch.
   bool movableBy(HardwareSignerKind? signer, SyncState sync) => switch (this) {
     orchardToIronwood => signer != HardwareSignerKind.unavailable,
     saplingToIronwood => signer == null || signer == HardwareSignerKind.vault,
-    orchardToNewKeys || ironwoodToNewKeys => signer == null,
+    orchardToNewKeys || ironwoodToNewKeys =>
+      signer == null || signer == HardwareSignerKind.keystone,
   };
 
   BigInt spendable(SyncState sync) => switch (this) {

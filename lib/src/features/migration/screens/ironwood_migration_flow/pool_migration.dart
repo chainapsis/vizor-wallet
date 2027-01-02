@@ -219,6 +219,7 @@ class _PoolMigrationReviewScreenState
         amount: review.amount,
         fee: review.fee,
         completion: review.completion,
+        signingTime: review.signingTime,
         tradeoffTitle: review.tradeoffTitle,
         tradeoff: review.tradeoff,
         tradeoffNote: switch (privateWay) {

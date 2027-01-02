@@ -755,7 +755,12 @@ class _MobileHomeImportingProgress extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return _ImportingView(progress: ref.watch(syncDisplayPercentageProvider));
+    return _ImportingView(
+      progress: ref.watch(syncDisplayPercentageProvider),
+      findingFunds: ref
+          .watch(homeInitializationPresentationProvider)
+          .findingFunds,
+    );
   }
 }
 
@@ -1307,9 +1312,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                     ? MobileMigrationBannerMark.warning
                     : MobileMigrationBannerMark.pulse,
                 background: cta.background,
-                onTap: cta.route == null
-                    ? null
-                    : () => context.push(cta.route!),
+                onTap: cta.onTap(context, context.push),
               ),
             ],
             if (widget.ironwoodMigrationCta.visible) ...[
@@ -2750,7 +2753,7 @@ class _MobileRestImage extends StatelessWidget {
 
 /// Full-tab importing state — Figma `Importing` (4394:88886).
 class _ImportingView extends StatelessWidget {
-  const _ImportingView({required this.progress});
+  const _ImportingView({required this.progress, required this.findingFunds});
 
   static const _horizontalPadding = kMobilePageMargin;
   static const _topGap = AppSpacing.sm;
@@ -2773,6 +2776,7 @@ class _ImportingView extends StatelessWidget {
   );
 
   final double progress;
+  final bool findingFunds;
 
   @override
   Widget build(BuildContext context) {
@@ -2790,7 +2794,9 @@ class _ImportingView extends StatelessWidget {
         SizedBox(
           width: 246,
           child: Text(
-            context.l10n.homeImportingTitleMobile,
+            findingFunds
+                ? context.l10n.homeFindingFundsTitle
+                : context.l10n.homeImportingTitleMobile,
             textAlign: TextAlign.center,
             style: _titleStyle.copyWith(color: colors.text.accent),
           ),

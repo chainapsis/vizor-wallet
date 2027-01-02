@@ -1382,7 +1382,8 @@ pub(crate) async fn preview_transparent_balance_for_addresses(
     Ok(balance)
 }
 
-/// Import a hardware wallet account using a UFVK (no mnemonic/seed needed).
+/// Import a hardware wallet account using a UFVK (no mnemonic/seed needed). A Keystone's
+/// connect code can also have the account's `keystone_new_keys`.
 pub fn import_hardware_account(
     db_path: String,
     network: String,
@@ -1393,6 +1394,7 @@ pub fn import_hardware_account(
     birthday_height: Option<u64>,
     hardware_signer_kind: String,
     hardware_receive_key: Option<String>,
+    keystone_new_keys: Option<Vec<u8>>,
 ) -> Result<AccountCreationResult, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
@@ -1410,6 +1412,7 @@ pub fn import_hardware_account(
                     birthday_height,
                     hardware_signer_kind,
                     key,
+                    keystone_new_keys.as_deref(),
                 )
             })?;
         Ok(AccountCreationResult {
@@ -1968,6 +1971,7 @@ mod tests {
             0,
             Some(2_345_678),
             "keystone".into(),
+            None,
             None,
         )
         .unwrap();
