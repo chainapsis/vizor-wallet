@@ -533,6 +533,7 @@ impl CapturingLwd {
                                                 consensus_branch_id
                                             },
                                             pq_transparent_support: pq,
+                                            pq_shielded_support: true,
                                             ..Default::default()
                                         },
                                     )))
