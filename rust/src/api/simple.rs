@@ -5,9 +5,6 @@ pub fn greet(name: String) -> String {
 
 #[flutter_rust_bridge::frb(init)]
 pub fn init_app() {
-    #[cfg(target_arch = "x86_64")]
-    crate::cpu_features::exit_if_cpu_lacks_pasta_assembly_features();
-
     // Instead of `flutter_rust_bridge::setup_default_user_utils()`, which would
     // install an unredacted logger first: same backend and panic backtraces,
     // with identifiers masked.
@@ -15,6 +12,12 @@ pub fn init_app() {
 
     // Filter out verbose TLS/gRPC debug logs — only show our sync logs
     log::set_max_level(log::LevelFilter::Info);
+
+    #[cfg(all(target_arch = "x86_64", feature = "x86_64-runtime"))]
+    log::info!(
+        "Pasta x86-64 assembly enabled: {}",
+        pasta_curves::x86_64_asm_enabled()
+    );
 
     // Install the `ring` CryptoProvider as the process-wide default for
     // rustls 0.23+. Without this, the first TLS handshake panics with

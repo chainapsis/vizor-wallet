@@ -109,8 +109,12 @@ fn payment(source: ValuePool) -> (TransactionData<Unauthorized>, SpendAuthorizin
 }
 
 fn benchmark(source: ValuePool) {
-    // Check CPU support before touching Pasta arithmetic.
     rust_lib_zcash_wallet::api::simple::init_app();
+    #[cfg(feature = "x86_64-runtime")]
+    println!(
+        "Pasta x86-64 assembly enabled: {}",
+        pasta_curves::x86_64_asm_enabled()
+    );
     let (tx, ask) = payment(source);
     let digest = signature_hash(&tx, &SignableInput::Shielded, &tx.digest(TxIdDigester)).unwrap();
     let pk = cached_orchard_proving_key(BundleVersion::ironwood_v3().circuit_version()).unwrap();
@@ -144,9 +148,8 @@ fn benchmark(source: ValuePool) {
         let mut samples = [(); 5].map(|_| prove());
         samples.sort_unstable();
         println!(
-            "{source:?} to Ironwood, {pool:?} proof, 2 actions, arch={}, forced_x86_asm={}, prepared={prepared}, median={:.2?}, samples={samples:.2?}",
+            "{source:?} to Ironwood, {pool:?} proof, 2 actions, arch={}, prepared={prepared}, median={:.2?}, samples={samples:.2?}",
             std::env::consts::ARCH,
-            cfg!(all(target_arch = "x86_64", feature = "x86_64-asm", not(feature = "portable"))),
             samples[samples.len() / 2],
         );
     }

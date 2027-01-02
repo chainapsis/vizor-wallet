@@ -324,9 +324,9 @@ opt-level = 0
 debug = "line-tables-only"
 
 [features]
-default = ["bonsai-hardware", "x86_64-asm"]
-# Startup checks BMI2 and ADX before wallet use. Portable overrides forced assembly.
-x86_64-asm = ["pasta_curves/x86_64-asm"]
+default = ["bonsai-hardware", "x86_64-runtime"]
+# Generic x86-64 builds fall back to Rust when BMI2 or ADX is missing.
+x86_64-runtime = ["pasta_curves/x86_64-runtime"]
 portable = ["pasta_curves/portable"]
 bonsai-hardware = ["bonsai-regtest", "dep:blake2s_simd"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3", "dep:postcard"]
@@ -377,3 +377,7 @@ required-features = ["regtest-tests"]
 [[test]]
 name = "sapling_regtest_migration"
 required-features = ["regtest-tests"]
+
+[patch.crates-io]
+# Runtime field selection from Common #1533, retaining the separate ARM symbols.
+zakura-pasta-curves-7 = { git = "https://github.com/zakura-core/common.git", rev = "b6c03db466fa96f32d79cae19c2e091370bfa300", package = "zakura-pasta-curves" }
