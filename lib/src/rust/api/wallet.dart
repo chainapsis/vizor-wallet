@@ -182,10 +182,15 @@ Future<AccountCreationResult> addAccount({
 /// Generate a 12-word BIP-39 mnemonic and shielded address for Gift Card funding
 /// without touching the wallet DB. Regular wallets and Gift Card recipients
 /// continue using the 24-word [`keys::generate_mnemonic`] generator.
+///
+/// `new_keys` is that of the fee policy that the card is funded under, and picks which of its keys
+/// the address belongs to.
 Future<GeneratedSoftwareAccount> generateSoftwareAccount({
   required String network,
+  required bool newKeys,
 }) => RustLib.instance.api.crateApiWalletGenerateSoftwareAccount(
   network: network,
+  newKeys: newKeys,
 );
 
 /// Validate and recover original English BIP-39 entropy without deriving keys or doing I/O.
@@ -223,13 +228,25 @@ Future<void> validateGiftAddress({
   address: address,
 );
 
-/// Derive accepted Gift Card addresses once for matching retained receipts.
+/// Derive the addresses under a Gift Card's old keys once, for matching retained receipts. The
+/// first one names a card that is received from now on.
 Future<List<String>> getGiftAddressVariants({
   required String mnemonic,
   required String network,
 }) => RustLib.instance.api.crateApiWalletGetGiftAddressVariants(
   mnemonic: mnemonic,
   network: network,
+);
+
+/// Whether a Gift Card's claim wallet has to be made again to see funds at the card's new address.
+Future<bool> giftCardWalletNeedsReimport({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+}) => RustLib.instance.api.crateApiWalletGiftCardWalletNeedsReimport(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
 );
 
 /// Discover higher ZIP32 software accounts with transparent history that are

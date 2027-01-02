@@ -617,17 +617,59 @@ void main() {
       'new card reserves follow Rust and an old quote is rejected',
       () async {
         api.feePolicyRate = 5000;
-        expect(await service.claimFeeReserve(), BigInt.from(10000));
+        Future<void> validate(int reserve, int fundingFee) =>
+            service.validateFundingReserve(
+              BigInt.from(reserve),
+              fundingFeeZatoshi: BigInt.from(fundingFee),
+            );
+        final changed = throwsA(isA<PaymentLinkBatchQuoteChanged>());
+        await validate(10000, 200000);
         api.feePolicyRate = 1000;
-        expect(await service.claimFeeReserve(), BigInt.from(2000));
-        await expectLater(
-          service.validateFundingReserve(BigInt.from(10000)),
-          throwsA(isA<PaymentLinkBatchQuoteChanged>()),
-        );
-        await service.validateFundingReserve(BigInt.from(2000));
-        api.feePolicyRate = 5000;
+        await expectLater(validate(10000, 10000), changed);
+        await validate(2000, 10000);
+        // From new keys, funding from more than ten notes puts three on the
+        // card, which cost more to claim.
+        api.newKeys = true;
+        await expectLater(validate(2000, 10000), changed);
+        await validate(64000, 160000);
+        await expectLater(validate(64000, 224000), changed);
+        await validate(80000, 224000);
+        await validate(80000, 120000);
+        api
+          ..newKeys = false
+          ..feePolicyRate = 5000;
       },
     );
+
+    test('a card funded from many new notes sets more aside', () async {
+      addTearDown(() => api.newKeys = false);
+      api
+        ..newKeys = true
+        ..fundingFee = 224000;
+      final quote = await service.quoteFunding(
+        amountZatoshi: BigInt.from(3000000),
+        sourceAccountUuid: 'receiver',
+      );
+      expect(api.estimatedAmounts, [3064000, 3080000].map(BigInt.from));
+      expect(quote.claimFeeReserveZatoshi, BigInt.from(80000));
+      expect(quote.fundingFeeZatoshi, BigInt.from(224000));
+    });
+
+    test('a second quote that became a key switch is kept', () async {
+      addTearDown(() => api.newKeys = false);
+      api
+        ..newKeys = true
+        ..fundingFee = 224000
+        ..largerFundingFee = 120000
+        ..estimatedAmounts.clear();
+      addTearDown(() => api.largerFundingFee = null);
+      final quote = await service.quoteFunding(
+        amountZatoshi: BigInt.from(806000),
+        sourceAccountUuid: 'receiver',
+      );
+      expect(quote.claimFeeReserveZatoshi, BigInt.from(80000));
+      expect(quote.fundingFeeZatoshi, BigInt.from(120000));
+    });
 
     test('an upgrade hold while proposing a group drops its drafts', () async {
       accounts.select('account-1', 'u1account-1address');
@@ -2241,7 +2283,7 @@ void main() {
     );
   });
 
-  for (final reserve in [2000, 10000]) {
+  for (final reserve in [2000, 10000, 64000, 80000, 120000]) {
     test('external card with $reserve reserve remains recognizable', () {
       final tx = _transaction(
         txid: 'funding',
@@ -2579,6 +2621,7 @@ void main() {
       paymentLinkClaimableAmountZatoshi(
         recipientAmountZatoshi: recipientAmount,
         maxSpendableZatoshi: BigInt.from(100000000),
+        feeZatoshi: BigInt.from(10000),
       ),
       recipientAmount,
     );
@@ -2586,16 +2629,46 @@ void main() {
       paymentLinkClaimableAmountZatoshi(
         recipientAmountZatoshi: recipientAmount,
         maxSpendableZatoshi: BigInt.from(120000000),
+        feeZatoshi: BigInt.from(10000),
       ),
       recipientAmount,
     );
     expect(
       paymentLinkClaimableAmountZatoshi(
         recipientAmountZatoshi: recipientAmount,
-        maxSpendableZatoshi: BigInt.from(99999999),
+        maxSpendableZatoshi: BigInt.from(99989999),
+        feeZatoshi: BigInt.from(10000),
       ),
       BigInt.zero,
     );
+  });
+
+  test('a claim pays out a rest that could not pay another fee', () {
+    BigInt pays(int rest) => paymentLinkClaimableAmountZatoshi(
+      recipientAmountZatoshi: BigInt.from(1000000),
+      maxSpendableZatoshi: BigInt.from(1000000 + rest),
+      feeZatoshi: BigInt.from(64000),
+    );
+
+    expect(pays(16000), BigInt.from(1016000));
+    expect(pays(64000), BigInt.from(1064000));
+    expect(pays(64001), BigInt.from(1000000));
+  });
+
+  test('a card that set aside less than the fee pays what is left', () {
+    // The card holds its amount and the 10,000 that it set aside.
+    BigInt pays(int amount) {
+      final max = amount + 10000 - 120000;
+      return paymentLinkClaimableAmountZatoshi(
+        recipientAmountZatoshi: BigInt.from(amount),
+        maxSpendableZatoshi: BigInt.from(max > 0 ? max : 0),
+        feeZatoshi: BigInt.from(max > 0 ? 120000 : 0),
+      );
+    }
+
+    expect(pays(1000000), BigInt.from(890000));
+    expect(pays(110001), BigInt.one);
+    expect(pays(110000), BigInt.zero);
   });
 
   test('recognizes every accepted claim broadcast status', () {
@@ -3318,6 +3391,28 @@ class _DestinationValidated implements Exception {}
 
 class _ClaimDestinationRustApi implements RustLibApi {
   int feePolicyRate = 5000;
+  bool newKeys = false;
+  int fundingFee = 0;
+
+  /// The fee of every estimate after the first, if it differs.
+  int? largerFundingFee;
+  final estimatedAmounts = <BigInt>[];
+
+  @override
+  Future<BigInt> crateApiSyncEstimateFee({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+    required String toAddress,
+    required BigInt amountZatoshi,
+    String? memo,
+    String? fundingPool,
+  }) async {
+    estimatedAmounts.add(amountZatoshi);
+    final later = estimatedAmounts.length > 1 ? largerFundingFee : null;
+    return BigInt.from(later ?? fundingFee);
+  }
+
   @override
   Future<rust_sync.WalletFeePolicy> crateApiSyncGetWalletFeePolicy({
     required String dbPath,
@@ -3325,7 +3420,8 @@ class _ClaimDestinationRustApi implements RustLibApi {
   }) async => rust_sync.WalletFeePolicy(
     targetHeight: 3500001,
     marginalFeeZatoshi: BigInt.from(feePolicyRate),
-    minimumFeeZatoshi: BigInt.from(2 * feePolicyRate),
+    minimumFeeZatoshi: BigInt.from(newKeys ? 64000 : 2 * feePolicyRate),
+    newKeys: newKeys,
   );
 
   final requestedAccounts = <String>[];
@@ -3642,6 +3738,13 @@ class _ClaimDestinationRustApi implements RustLibApi {
   }
 
   String claimWalletAddress = _link().address;
+
+  @override
+  Future<bool> crateApiWalletGiftCardWalletNeedsReimport({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+  }) async => false;
 
   @override
   Future<String> crateApiWalletGetUnifiedAddress({

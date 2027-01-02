@@ -7,6 +7,8 @@
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashSet;
+
 use rusqlite::OptionalExtension;
 use zcash_client_backend::data_api::{Account, WalletRead, WalletWrite};
 use zcash_client_sqlite::AccountUuid;
@@ -261,7 +263,7 @@ pub(crate) fn legacy_default_address(
         .map_err(|e| format!("Failed to derive historical address: {e}"))
 }
 
-/// The default-address representations accepted for Gift Card identity.
+/// The default-address representations accepted for Gift Card identity, the current one first.
 pub(crate) fn gift_address_variants(
     ufvk: &UnifiedFullViewingKey,
     network: WalletNetwork,
@@ -272,8 +274,8 @@ pub(crate) fn gift_address_variants(
         legacy.encode(&network),
         orchard_projection(&legacy, network)?,
     ];
-    addresses.sort();
-    addresses.dedup();
+    let mut seen = HashSet::new();
+    addresses.retain(|address| seen.insert(address.clone()));
     Ok(addresses)
 }
 

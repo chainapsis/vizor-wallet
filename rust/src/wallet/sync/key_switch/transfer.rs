@@ -62,7 +62,7 @@ use crate::wallet::{
     failure::{FailureCode, WalletFailure},
     network::WalletNetwork,
     pir_config::selected_server_base,
-    sync_engine::{enhancement::RecoveryTransport, open_lwd_transport},
+    sync_engine::{enhancement::RecoveryTransport, gift_card_claim, open_lwd_transport},
 };
 
 /// How often work on a note tree runs when a new block or another writer gets in its way.
@@ -85,6 +85,8 @@ pub(in super::super) struct Transfer {
     /// How far a Keystone's approval is. `None` until [`sign_request`].
     pub(super) device: Option<Device>,
     pub(super) confirm_public: Option<ironwood::Prompt>,
+    /// Whether the wallet is a Gift Card's, which skips blocks.
+    pub(super) is_card: bool,
 }
 
 /// A transaction that a Keystone approves. Its scans and proofs take minutes, so nothing but the
@@ -135,6 +137,7 @@ impl Transfer {
             withdraws: None,
             device: None,
             confirm_public: None,
+            is_card: false,
         }
     }
 
@@ -298,6 +301,9 @@ pub(super) struct Trees<'a> {
     server: Ztreamer<'a>,
     /// Since when the server and the wallet don't have the same newest block.
     apart_since: Cell<Option<tokio::time::Instant>>,
+    /// The path of a Gift Card's wallet, and the server to scan the newest blocks from. No sync
+    /// does that for it.
+    card: Option<(String, Channel)>,
 }
 
 impl Trees<'_> {
@@ -313,6 +319,7 @@ impl Trees<'_> {
             recovery: ironwood::recovery(network, selected_server_base()),
             server: Ztreamer::new(channel, name, RootTrust::TrustedEndpoint),
             apart_since: Cell::new(None),
+            card: None,
         }
     }
 
@@ -371,6 +378,10 @@ impl Trees<'_> {
                 recovery = &ironwood::Recovery::Compact;
                 attempt = 1;
                 self.apart_since.set(None);
+            }
+            if let Some((path, server)) = &self.card {
+                let scan = gift_card_claim::scan_to_tip(db, path, self.network, server);
+                write_between_waits(scan).await?;
             }
             let updated = write_between_waits(async {
                 match (pool, recovery) {
@@ -717,7 +728,10 @@ impl Transfer {
         let db_path = db_path.to_owned();
         let drafted = tokio::task::spawn_blocking(move || {
             let mut db = open_wallet_db(&db_path, network)?;
-            let trees = Trees::new(network, channel);
+            let trees = Trees {
+                card: transfer.is_card.then(|| (db_path, channel.clone())),
+                ..Trees::new(network, channel)
+            };
             let prompt = transfer.confirm_public.as_ref();
             let ironwood = trees.newest(&mut db, Pool::Ironwood, prompt)?;
             let frozen = proposal.terms().released();

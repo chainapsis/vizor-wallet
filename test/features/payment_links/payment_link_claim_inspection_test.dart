@@ -320,6 +320,17 @@ void main() {
       );
     }
 
+    test('a card at a new address is named by its old one', () async {
+      final link = _link().withResolvedMetadata(address: 'u1newkeys');
+      final inspection = await service.inspectClaim(link);
+      expect(inspection.link.address, _link().address);
+      expect(api.importCalls, 1);
+      // An older version made this wallet, which can't see the funds.
+      api.walletLacksNewKeys = true;
+      await service.inspectClaim(link);
+      expect(api.importCalls, 2);
+    });
+
     test(
       'inspection needs no wallet, passcode, or receiving account',
       () async {
@@ -367,6 +378,32 @@ void main() {
           'other-account',
         );
         expect(receivedStorage.value, isNull);
+      },
+    );
+
+    test(
+      'a card that covers only part of the fee sends what is left',
+      () async {
+        accounts.select('receiver', 'u1receiveraddress');
+        api.maxClaimable = BigInt.from(80000);
+        api.fee = BigInt.from(30000);
+
+        final session = await service.prepareClaim(_link());
+        expect(session.canClaim, isTrue);
+        expect(session.paysOtherAmount, isTrue);
+        expect(session.claimableZatoshi, BigInt.from(80000));
+
+        await expectLater(
+          service.claimPreparedLink(session),
+          throwsA(isA<_ClaimProposed>()),
+        );
+        expect(api.proposedAmounts, [BigInt.from(80000)]);
+
+        // The fee rose after the amount was shown.
+        api.maxClaimable = BigInt.from(70000);
+        api.fee = BigInt.from(40000);
+        await expectLater(service.claimPreparedLink(session), throwsStateError);
+        expect(api.proposedAmounts, hasLength(1));
       },
     );
 
@@ -876,6 +913,9 @@ void main() {
   });
 }
 
+/// Stops a claim at the amount it would send.
+class _ClaimProposed implements Exception {}
+
 VizorPaymentLink _link() {
   return VizorPaymentLink(
     network: 'main',
@@ -992,6 +1032,7 @@ class _InspectRustApi implements RustLibApi {
   int tipHeight = 3_456_900;
   BigInt? maxClaimable;
   BigInt fee = BigInt.from(10000);
+  final proposedAmounts = <BigInt>[];
   BigInt total = BigInt.from(110000);
   final estimateDestinations = <String>[];
   int mainWalletLookups = 0;
@@ -1022,6 +1063,7 @@ class _InspectRustApi implements RustLibApi {
     estimateDestinations.clear();
     mainWalletLookups = 0;
     importCalls = 0;
+    walletLacksNewKeys = false;
     syncCalls = 0;
     cancelCalls = 0;
     failSync = false;
@@ -1067,6 +1109,22 @@ class _InspectRustApi implements RustLibApi {
     required String network,
     required String address,
   }) async {}
+
+  /// Whether the claim wallet is from before Gift Cards got new keys.
+  bool walletLacksNewKeys = false;
+
+  @override
+  Future<bool> crateApiWalletGiftCardWalletNeedsReimport({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+  }) async => walletLacksNewKeys;
+
+  @override
+  Future<List<String>> crateApiWalletGetGiftAddressVariants({
+    required String mnemonic,
+    required String network,
+  }) async => [_link().address, 'u1legacy'];
 
   @override
   Stream<rust_sync.ApiGiftCardCheckProgress>
@@ -1134,6 +1192,19 @@ class _InspectRustApi implements RustLibApi {
     locked: BigInt.zero,
     total: total,
   );
+
+  @override
+  Future<rust_sync.ProposalResult> crateApiSyncProposePaymentLinkClaim({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+    required String sendFlowId,
+    required String toAddress,
+    required BigInt amountZatoshi,
+  }) async {
+    proposedAmounts.add(amountZatoshi);
+    throw _ClaimProposed();
+  }
 
   @override
   Future<rust_sync.SendMaxEstimateResult>

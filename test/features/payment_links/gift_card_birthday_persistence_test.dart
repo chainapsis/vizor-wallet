@@ -479,10 +479,12 @@ class ReviewApi extends fixture.MockApi {
   @override
   Future<rust.GeneratedSoftwareAccount> crateApiWalletGenerateSoftwareAccount({
     required String network,
+    required bool newKeys,
   }) async {
     final index = generated;
     final account = await super.crateApiWalletGenerateSoftwareAccount(
       network: network,
+      newKeys: newKeys,
     );
     return rust.GeneratedSoftwareAccount(
       mnemonic: account.mnemonic,

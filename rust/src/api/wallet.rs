@@ -560,14 +560,24 @@ pub fn add_account(
 /// Generate a 12-word BIP-39 mnemonic and shielded address for Gift Card funding
 /// without touching the wallet DB. Regular wallets and Gift Card recipients
 /// continue using the 24-word [`keys::generate_mnemonic`] generator.
-pub fn generate_software_account(network: String) -> Result<GeneratedSoftwareAccount, String> {
+///
+/// `new_keys` is that of the fee policy that the card is funded under, and picks which of its keys
+/// the address belongs to.
+pub fn generate_software_account(
+    network: String,
+    new_keys: bool,
+) -> Result<GeneratedSoftwareAccount, String> {
     catch(|| {
         let network = keys::parse_network(&network)?;
         let mnemonic = Mnemonic::<English>::generate(Count::Words12)
             .phrase()
             .to_string();
         let seed = keys::mnemonic_to_seed(&mnemonic)?;
-        let unified_address = keys::derive_gift_address(network, &seed, 0)?;
+        let unified_address = if new_keys {
+            keys::derive_new_gift_address(network, &seed)?
+        } else {
+            keys::derive_gift_address(network, &seed, 0)?
+        };
 
         Ok(GeneratedSoftwareAccount {
             mnemonic,
@@ -618,7 +628,8 @@ pub fn validate_gift_address(
     validate().map_err(|_: String| "Gift address could not be verified".to_string())
 }
 
-/// Derive accepted Gift Card addresses once for matching retained receipts.
+/// Derive the addresses under a Gift Card's old keys once, for matching retained receipts. The
+/// first one names a card that is received from now on.
 pub fn get_gift_address_variants(mnemonic: String, network: String) -> Result<Vec<String>, String> {
     let mnemonic = Zeroizing::new(mnemonic);
     let derive = || {
@@ -628,6 +639,22 @@ pub fn get_gift_address_variants(mnemonic: String, network: String) -> Result<Ve
         keys::gift_address_variants(network, &seed)
     };
     derive().map_err(|_: String| "Gift address could not be verified".to_string())
+}
+
+/// Whether a Gift Card's claim wallet has to be made again to see funds at the card's new address.
+pub fn gift_card_wallet_needs_reimport(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+) -> Result<bool, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        crate::wallet::sync::key_switch::card_wallet_needs_reimport(
+            &db_path,
+            network,
+            &account_uuid,
+        )
+    })
 }
 
 /// Discover higher ZIP32 software accounts with transparent history that are
@@ -2133,7 +2160,7 @@ mod tests {
 
         for network in [WalletNetwork::Main, WalletNetwork::Regtest] {
             let network_name = network_name(network).to_string();
-            let account = generate_software_account(network_name.clone()).unwrap();
+            let account = generate_software_account(network_name.clone(), false).unwrap();
             assert_eq!(account.mnemonic.split_whitespace().count(), 12);
             assert!(validate_mnemonic(account.mnemonic.clone()));
 

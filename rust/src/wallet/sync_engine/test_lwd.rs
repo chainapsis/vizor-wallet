@@ -8,6 +8,8 @@ use std::sync::{
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::service::service_fn;
+use incrementalmerkletree::frontier::CommitmentTree;
+use orchard::{note::ExtractedNoteCommitment, tree::MerkleHashOrchard};
 use prost::Message;
 use tonic::transport::Channel;
 use zcash_client_backend::data_api::transparent_ledger::{
@@ -17,9 +19,11 @@ use zcash_client_backend::proto::compact_formats::{CompactBlock, CompactTx};
 use zcash_client_backend::proto::recovery::{self, block::Selector};
 use zcash_client_backend::proto::service::{
     compact_tx_streamer_client::CompactTxStreamerClient, BlockId, BlockRange, LightdInfo, PoolType,
-    RawTransaction, SendResponse, TxFilter,
+    RawTransaction, SendResponse, TreeState, TxFilter,
 };
 use zcash_client_backend::recovery::zakura_recovery_tree::{Leaf, Pool, RecoveryFrontier};
+
+use zcash_primitives::merkle_tree::{write_commitment_tree, HashSer};
 
 use crate::wallet::{db::open_wallet_db_with_timeout, network::WalletNetwork};
 
@@ -478,8 +482,10 @@ impl CapturingLwd {
                                 }
                                 let chain_rpc = path.rsplit('/').next().filter(|rpc| {
                                     [
+                                        "GetBlock",
                                         "GetBlockRange",
                                         "GetBlockRangeNullifiers",
+                                        "GetTreeState",
                                         "GetRecoveryTreeState",
                                     ]
                                     .contains(rpc)
@@ -498,6 +504,15 @@ impl CapturingLwd {
                                                 ..BlockRange::decode(body).unwrap()
                                             },
                                         ),
+                                        "GetBlock" => {
+                                            let height = BlockId::decode(body).unwrap().height;
+                                            let block = blocks.iter().find(|b| b.height == height);
+                                            grpc_frame(block.unwrap())
+                                        }
+                                        "GetTreeState" => grpc_frame(&chain_state(
+                                            &blocks,
+                                            BlockId::decode(body).unwrap(),
+                                        )),
                                         _ => {
                                             let block = recovery::Block::decode(body).unwrap();
                                             let block = block.selector.unwrap();
@@ -797,6 +812,13 @@ fn nullifiers(block: &CompactBlock) -> CompactBlock {
     block
 }
 
+/// `tree` as lightwalletd sends it.
+fn tree_hex<N: HashSer>(tree: &CommitmentTree<N, 32>) -> String {
+    let mut bytes = vec![];
+    write_commitment_tree(tree, &mut bytes).unwrap();
+    hex::encode(bytes)
+}
+
 pub(crate) fn ironwood_outputs(
     tx: &CompactTx,
 ) -> impl Iterator<Item = zcash_client_backend::proto::ironwood::IronwoodOutput<'_>> {
@@ -804,6 +826,58 @@ pub(crate) fn ironwood_outputs(
     tx.validated_ironwood(IronwoodProjection::Supplemental)
         .expect("valid fixture outputs")
         .outputs()
+}
+
+/// The note commitment trees after the one of `blocks` with this `id`, or before the first.
+fn chain_state(blocks: &[CompactBlock], id: BlockId) -> TreeState {
+    let display = |hash: &[u8]| hash.iter().rev().copied().collect::<Vec<_>>();
+    let last = blocks
+        .iter()
+        .position(|block| block.height == id.height || display(&block.hash) == id.hash);
+    let blocks_before = &blocks[..last.map_or(0, |last| last + 1)];
+    let tree = |ironwood: bool| {
+        let mut tree = CommitmentTree::<MerkleHashOrchard, 32>::empty();
+        for tx in blocks_before.iter().flat_map(|block| &block.vtx) {
+            let mut append = |bytes: &[u8]| {
+                let cmx = ExtractedNoteCommitment::from_bytes(bytes.try_into().unwrap());
+                tree.append(MerkleHashOrchard::from_cmx(&cmx.unwrap()))
+                    .unwrap();
+            };
+            if ironwood {
+                for output in ironwood_outputs(tx) {
+                    append(output.cmx);
+                }
+            } else {
+                for action in &tx.actions {
+                    append(&action.cmx);
+                }
+            }
+        }
+        tree_hex(&tree)
+    };
+    let mut sapling = CommitmentTree::<sapling_crypto::Node, 32>::empty();
+    for output in (blocks_before.iter().flat_map(|block| &block.vtx)).flat_map(|tx| &tx.outputs) {
+        let cmu = sapling_crypto::note::ExtractedNoteCommitment::from_bytes(
+            output.cmu[..].try_into().unwrap(),
+        )
+        .unwrap();
+        sapling
+            .append(sapling_crypto::Node::from_cmu(&cmu))
+            .unwrap();
+    }
+    let (height, hash) = blocks_before.last().map_or_else(
+        || (blocks[0].height - 1, &blocks[0].prev_hash),
+        |last| (last.height, &last.hash),
+    );
+    TreeState {
+        network: "regtest".into(),
+        height,
+        hash: hex::encode(display(hash)),
+        sapling_tree: tree_hex(&sapling),
+        orchard_tree: tree(false),
+        ironwood_tree: tree(true),
+        ..Default::default()
+    }
 }
 
 /// The note trees after the selected one of `blocks`.

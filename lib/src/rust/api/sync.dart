@@ -5057,17 +5057,22 @@ class WalletFeePolicy {
   final BigInt marginalFeeZatoshi;
   final BigInt minimumFeeZatoshi;
 
+  /// Whether NU9 is active at `target_height`, so new Gift Cards get addresses of new keys.
+  final bool newKeys;
+
   const WalletFeePolicy({
     required this.targetHeight,
     required this.marginalFeeZatoshi,
     required this.minimumFeeZatoshi,
+    required this.newKeys,
   });
 
   @override
   int get hashCode =>
       targetHeight.hashCode ^
       marginalFeeZatoshi.hashCode ^
-      minimumFeeZatoshi.hashCode;
+      minimumFeeZatoshi.hashCode ^
+      newKeys.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -5076,5 +5081,6 @@ class WalletFeePolicy {
           runtimeType == other.runtimeType &&
           targetHeight == other.targetHeight &&
           marginalFeeZatoshi == other.marginalFeeZatoshi &&
-          minimumFeeZatoshi == other.minimumFeeZatoshi;
+          minimumFeeZatoshi == other.minimumFeeZatoshi &&
+          newKeys == other.newKeys;
 }

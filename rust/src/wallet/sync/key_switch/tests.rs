@@ -49,6 +49,8 @@ use crate::wallet::{
     sync_engine::test_lwd::{assert_joinsplit_views, CapturingLwd},
 };
 
+mod gift_card;
+
 #[test]
 fn hybrid_receive_address_uses_the_active_accounts_switched_key_only_on_nu9() {
     use crate::wallet::network::configure_testnet_nu9_activation_height;

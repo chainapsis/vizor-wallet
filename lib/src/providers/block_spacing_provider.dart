@@ -56,7 +56,7 @@ final nu7ActiveAtWalletTipProvider = Provider<bool>((ref) {
 
 /// UI invalidation key only. Transaction fees themselves are quoted by Rust
 /// from the wallet DB's authoritative target, not from this display snapshot.
-typedef WalletFeePolicyEpoch = ({String network, bool nu7});
+typedef WalletFeePolicyEpoch = ({String network, bool nu7, bool nu9});
 final walletFeePolicyEpochProvider = Provider<WalletFeePolicyEpoch>((ref) {
   final network = ref.watch(
     rpcEndpointFailoverProvider.select((state) => state.current.networkName),
@@ -75,5 +75,7 @@ final walletFeePolicyEpochProvider = Provider<WalletFeePolicyEpoch>((ref) {
   return (
     network: network,
     nu7: activation != null && tip > 0 && tip + 1 >= activation,
+    // Rust reports funds at old addresses apart only from NU9 on.
+    nu9: ref.watch(syncProvider.select((s) => s.value?.oldKeys != null)),
   );
 });

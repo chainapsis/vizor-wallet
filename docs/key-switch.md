@@ -100,11 +100,14 @@ From NU9 on, what a send can pay depends on the notes it spends:
 | An Ironwood receiver | Yes | Yes |
 | A transparent or vault address | Yes, the change stays shielded | No, the upgrade comes first |
 | A post-quantum shielded address | Yes, the change goes to one too | No, the upgrade comes first |
+| Up to four Gift Cards at once | Yes, from at most five notes | No, the upgrade comes first |
 | A Sapling or TEX address | No | No |
 
 So shielded funds can go to the vault and fund a swap. The change of a swap
 deposit has the memo that lets a restored wallet find the refund address, also
 when nothing is left over.
+
+A Gift Card can be redeemed before and after NU9, see [Gift Cards](#gift-cards).
 
 A key switch takes up to ten notes from one pool, in one proof. The number of
 proofs is public, so a second one would show that the account held more. An
@@ -150,6 +153,48 @@ The sender's own viewing key still can.
 A Ledger or a Vizor Vault can't approve any of these yet. The Vault signer doesn't
 know NU9 at all, so it refuses every transaction from then on.
 
+## Gift Cards
+
+A Gift Card is a link with the keys of a small wallet. A card made from NU9 on
+holds its funds at that wallet's new address, so redeeming it is a payment. A
+card from before NU9 holds them at the old address, so redeeming it is a key
+switch that pays. The link doesn't say which it is, so a claim looks for both.
+Either way, three things differ from an ordinary payment:
+
+- **It spends the notes that the claim just checked**, after two confirmations.
+  The claim skips the blocks after the funding when it looks for a card, so it
+  scans them before it pays. A proof needs the note tree of a scanned block.
+- **The link's keys can't read who was paid.** The library's
+  `unreadable_by_sender` leaves out the copy that a sender normally keeps.
+  Everyone with the link has those keys.
+- **It leaves nothing on the card.** Only if someone added more than another fee
+  to it does a rest stay, which moves to the new keys of the link's own wallet.
+  The sender's wallet looks for it there too, whichever keys the card has.
+
+A new card sets aside the fee to redeem it, 64,000 zatoshi. Each proof of the
+funding puts its own note on the card, and one proof spends up to five notes. A
+card that is funded from more than ten notes therefore gets three, which cost
+80,000 to redeem. The app tells that from the funding fee, which is above 160,000
+only then, and quotes again with the larger reserve. A group is always funded
+with one proof.
+
+Redeeming a card from before NU9 costs 120,000 zatoshi. It set aside 10,000 or
+2,000, so it pays what the fee leaves, and the app says so before the user claims
+it. A card that holds no more than the fee can't be redeemed.
+
+One fee policy decides the keys of a card and its reserve, and the app checks it
+again just before funding. An upgrade in between makes the user review again. The
+card's old address names a received card in the app's records, even if its funds
+are at the new one. A claim wallet that an older version made can't see funds at
+the new address, so the app makes it again unless it already sent something.
+
+Two people who open the same link can both send a claim, and only one of them is
+mined. A person who comes later finds the notes spent and sends nothing.
+
+A Keystone funds a card with the same request and reply as a payment. Its
+transaction id is only known once it is sent, so a card whose funding was cut off
+is found by looking at the card's own history, as for a software account.
+
 ## Where the code is
 
 | Part | Place |
@@ -157,6 +202,8 @@ know NU9 at all, so it refuses every transaction from then on.
 | Choosing notes, building, proving and storing key switches and payments, and the Keystone request | The wallet library's `pq_shielded` module |
 | Reserving, broadcasting and sending them again | `key_switch` in `rust/src/wallet/sync` |
 | Merkle paths in the rehashed note trees | The wallet library's `recovery` module, updated from the server |
+| Making a Gift Card's address and following the card | `derive_new_gift_address` and `register_gift_card_observer` in `rust/src/wallet/keys.rs` |
+| Redeeming a Gift Card | `propose_card_claim` and `claim_card` in `key_switch.rs`, and `gift_card_claim` in `rust/src/wallet/sync_engine` |
 | Banner, screens and progress | `PoolCrossing.orchardToNewKeys` and `PoolCrossing.ironwoodToNewKeys` in `lib/src/features/migration`, with the words for each in `PoolCrossingFunds` |
 | Keystone dialogs | `keystone_approval_dialog.dart` and `keystone_new_keys.dart` |
 

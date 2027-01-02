@@ -2,15 +2,20 @@
 //! spendability is established by the card observer, not the wallet scan queue.
 use super::*;
 use crate::wallet::sync_engine::gift_card_claim;
-use zcash_client_backend::data_api::{wallet::input_selection::InputSelectorError, PoolMeta};
+use zcash_client_backend::{
+    data_api::{wallet::input_selection::InputSelectorError, PoolMeta},
+    pq_shielded::Spendable,
+};
 
-pub(super) struct CardInput {
+pub(in crate::wallet::sync) struct CardInput {
     account: AccountUuid,
     state: gift_card_claim::Snapshot,
     notes: Vec<ReceivedNote<ReceivedNoteId, orchard::Note>>,
+    /// The notes at the card's new address, which only transactions from NU9 on can spend.
+    new_notes: Vec<NoteId>,
 }
 impl CardInput {
-    pub(super) fn load(
+    pub(in crate::wallet::sync) fn load(
         db: &WalletDatabase,
         path: &str,
         account: AccountUuid,
@@ -34,12 +39,24 @@ impl CardInput {
         if !anchor_computable {
             return Err("Gift Card funding witnesses require another check".into());
         }
-        let mut query=c.prepare("SELECT t.txid,n.action_index FROM ironwood_received_notes n JOIN transactions t ON t.id_tx=n.transaction_id JOIN vizor_giftcard_check g ON t.txid=g.funding_txid WHERE n.value>0 AND NOT EXISTS(SELECT 1 FROM vizor_giftcard_spends s WHERE s.nf=n.nf)").map_err(|e|e.to_string())?;
-        let ids = query
-            .query_map([], |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, u16>(1)?)))
+        let mut query=c.prepare("SELECT t.txid,n.action_index,n.switched_recipient IS NOT NULL FROM ironwood_received_notes n JOIN transactions t ON t.id_tx=n.transaction_id JOIN vizor_giftcard_check g ON t.txid=g.funding_txid WHERE n.value>0 AND NOT EXISTS(SELECT 1 FROM vizor_giftcard_spends s WHERE s.nf=n.nf)").map_err(|e|e.to_string())?;
+        let rows = query
+            .query_map([], |r| {
+                Ok((r.get::<_, [u8; 32]>(0)?, r.get::<_, u16>(1)?, r.get(2)?))
+            })
             .map_err(|e| e.to_string())?
-            .collect::<rusqlite::Result<HashSet<_>>>()
+            .collect::<rusqlite::Result<Vec<(_, _, bool)>>>()
             .map_err(|e| e.to_string())?;
+        let mut ids = HashSet::new();
+        let mut new_notes = vec![];
+        for (txid, index, is_new) in rows {
+            if is_new {
+                let txid = TxId::from_bytes(txid);
+                new_notes.push(NoteId::new(txid, ShieldedPool::Ironwood, index));
+            } else {
+                ids.insert((txid, index));
+            }
+        }
         let target = BlockHeight::from_u32(state.checked_height + 1).into();
         let mut notes = vec![];
         for note in db
@@ -49,7 +66,7 @@ impl CardInput {
             )
             .map_err(|e| e.to_string())?
         {
-            if ids.contains(&(note.txid().as_ref().to_vec(), note.output_index()))
+            if ids.contains(&(*note.txid().as_ref(), note.output_index()))
                 && db
                     .get_spendable_note(
                         note.txid(),
@@ -68,7 +85,28 @@ impl CardInput {
             account,
             state,
             notes,
+            new_notes,
         }))
+    }
+    /// Whether the card's funds are at its new address, so an ordinary payment from NU9 on spends
+    /// them.
+    pub(in crate::wallet::sync) fn has_new_notes(&self) -> bool {
+        !self.new_notes.is_empty()
+    }
+    /// The card's unspent notes for a claim from NU9 on: those at its new address, or if it has
+    /// none, those at its old one.
+    pub(in crate::wallet::sync) fn spendable(&self) -> Spendable {
+        let id = |note: &ReceivedNote<_, _>| {
+            NoteId::new(*note.txid(), ShieldedPool::Ironwood, note.output_index())
+        };
+        Spendable::Checked {
+            notes: if self.has_new_notes() {
+                self.new_notes.clone()
+            } else {
+                self.notes.iter().map(id).collect()
+            },
+            through: self.state.checked_height.into(),
+        }
     }
     pub(super) fn propose(
         &self,

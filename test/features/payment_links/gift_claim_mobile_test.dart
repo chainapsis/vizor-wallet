@@ -564,6 +564,20 @@ void main() {
     },
   );
 
+  testWidgets('a found Card says what the fee leaves', (tester) async {
+    await pumpWelcome(
+      tester,
+      clipboard: paymentLinkNavigationLink.toUri().toString(),
+    );
+    operations.claimableZatoshi = BigInt.from(80000);
+    await tester.tap(keyed('mobile_welcome_redeem_card'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Paste card link'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Gift found: 0.0008 ZEC after the fee'), findsOneWidget);
+  });
+
   testWidgets('a pasted Card is checked and handed to an existing wallet', (
     tester,
   ) async {
@@ -2040,6 +2054,7 @@ class _GiftOperations extends PendingClaimPaymentLinkOperations {
   final claimedDestinations = <String>[];
   final retainedClaimAddresses = <String>[];
   bool waiting = false;
+  BigInt? claimableZatoshi;
   PaymentLinkAvailability inspectionAvailability =
       PaymentLinkAvailability.available;
   bool bindFails = false;
@@ -2148,7 +2163,7 @@ class _GiftOperations extends PendingClaimPaymentLinkOperations {
       claimableZatoshi:
           waiting || inspectionAvailability != PaymentLinkAvailability.available
           ? BigInt.zero
-          : link.amountZatoshi,
+          : claimableZatoshi ?? link.amountZatoshi,
       feeZatoshi: waiting ? BigInt.zero : BigInt.from(10000),
       fundingConfirmationCount: waiting ? 1 : 2,
       waitingForFundingConfirmations: waiting,

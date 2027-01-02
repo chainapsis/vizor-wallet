@@ -181,6 +181,7 @@ void main() {
       await _fundGift(link, confirmations: kPaymentLinkClaimConfirmationTarget);
       final recipient = await rust_wallet.generateSoftwareAccount(
         network: mobileE2eNetwork,
+        newKeys: false,
       );
       await _inspectGift(tester, link);
       await tapAppButton(
@@ -236,6 +237,7 @@ void main() {
       // become spendable or turn into an in-flight claim in this scenario.
       final other = await rust_wallet.generateSoftwareAccount(
         network: mobileE2eNetwork,
+        newKeys: false,
       );
       await openAddAccountFlow(tester);
       // Gift activation is also available when adding an account.
@@ -301,6 +303,7 @@ Future<VizorPaymentLink> _newGift() async {
   final tip = await zcashdRpc<int>('getblockcount');
   final gift = await rust_wallet.generateSoftwareAccount(
     network: mobileE2eNetwork,
+    newKeys: false,
   );
   expect(gift.mnemonic.split(' '), hasLength(12));
   return VizorPaymentLink(
