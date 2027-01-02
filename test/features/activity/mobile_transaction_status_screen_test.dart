@@ -139,10 +139,13 @@ rust_sync.TransactionDetail _detail({
   List<rust_sync.TransactionDetailOutput> outputs = const [],
   bool hasRecipient = true,
   BigInt? networkFee,
+  bool? discoveredByPir,
 }) {
   return rust_sync.TransactionDetail(
     txidHex: txid,
     networkFee: networkFee,
+    hybridEncryption: discoveredByPir != null,
+    discoveredByPir: discoveredByPir,
     detailsComplete: true,
     provisional: false,
     txKind: kind,
@@ -261,6 +264,26 @@ Widget _app(
 }
 
 void main() {
+  for (final pir in [true, false]) {
+    testWidgets(
+      'mobile receipts show PIR only for a private lookup (PIR $pir)',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(360, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          _app(
+            _tx(kind: 'received', fee: BigInt.zero),
+            detail: _detail(kind: 'received', discoveredByPir: pir),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Post-quantum encryption'), findsOneWidget);
+        expect(find.text('PIR'), pir ? findsOneWidget : findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'recovered mobile receipt shows known network fee without attribution',
     (tester) async {

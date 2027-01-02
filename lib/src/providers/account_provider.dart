@@ -47,6 +47,7 @@ import 'app_security_provider.dart';
 import 'hide_balance_on_unlock_provider.dart';
 import 'home_announcement_provider.dart';
 import 'enhance_pir_provider.dart';
+import 'pq_discovery_provider.dart';
 import 'public_details_loads_provider.dart';
 import 'network_privacy_provider.dart';
 import 'rpc_endpoint_failover_provider.dart';
@@ -2439,6 +2440,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     }
     try {
       await ref.read(enhancePirProvider.notifier).restoreAfterWalletReset();
+      ref.read(pqDiscoveryProvider.notifier).clearAfterWalletReset();
     } catch (e, st) {
       // The database is gone, but onboarding must wait until the old wallet's
       // runtime policy is replaced by the saved choice. A retry can finish it.

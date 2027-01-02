@@ -8081,6 +8081,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentUriUnsupported => '此收款链接使用了 Vizor 尚不支持的功能。';
 
   @override
+  String get pirDiscoveryTooltip => '此钱包通过隐私信息检索（PIR）发现了这笔付款。';
+
+  @override
   String poolMigrationBannerTitle(String amount, String from) {
     return '迁移 $from 中的 $amount';
   }
@@ -10411,6 +10414,64 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirUseCustomServer => '使用自定义服务器';
 
   @override
+  String get settingsPqDiscoveryBehind =>
+      'PIR 服务器尚未跟上最新区块，可能缺少最近的 PQ 付款。Vizor 会在下次同步时再次查询。';
+
+  @override
+  String get settingsPqDiscoveryBoth => '两种方式都用';
+
+  @override
+  String get settingsPqDiscoveryBothCopy => '同时使用完整扫描和 PIR，适合用过这两种方式的旧钱包。';
+
+  @override
+  String get settingsPqDiscoveryCopy => '选择此钱包查找收到的 PQ 付款的方式。';
+
+  @override
+  String get settingsPqDiscoveryDiffers => '上次 PIR 检查的结果与扫描不一致。余额以扫描结果为准。';
+
+  @override
+  String get settingsPqDiscoveryIncomplete =>
+      '上次 PIR 查询失败，可能缺少最近的 PQ 付款。Vizor 会在下次同步时重试。';
+
+  @override
+  String get settingsPqDiscoveryNotCompared => '上次 PIR 检查失败。扫描仍会找到所有付款。';
+
+  @override
+  String get settingsPqDiscoveryPir => 'PIR';
+
+  @override
+  String get settingsPqDiscoveryPirCopy => '节省流量。不获取收款备注，可能漏掉发往旧地址的付款。';
+
+  @override
+  String get settingsPqDiscoveryPrivateLookup => '隐私查询（PIR）';
+
+  @override
+  String get settingsPqDiscoveryRecommended => '推荐';
+
+  @override
+  String get settingsPqDiscoveryRestore =>
+      '恢复钱包后，请用完整扫描同步 122 个新区块（约一小时），然后再用 PIR 模式发送。';
+
+  @override
+  String get settingsPqDiscoveryScanning => '完整扫描';
+
+  @override
+  String get settingsPqDiscoveryScanningCopy => '下载并检查每笔 PQ 付款。';
+
+  @override
+  String get settingsPqDiscoveryShare => '从“接收”页面复制并分享新的 PQ 地址。';
+
+  @override
+  String get settingsPqDiscoveryTitle => 'PQ 付款查找';
+
+  @override
+  String get settingsPqDiscoveryUpdateFailed => '无法更新 PQ 付款查找设置。';
+
+  @override
+  String get settingsPqDiscoveryWarning =>
+      '建议这个钱包一直使用同一种方式。如果切换过方式，请选择“完整扫描”或“两种方式都用”，以检查发往旧地址的付款。';
+
+  @override
   String get settingsPrivacyTitle => '隐私';
 
   @override
@@ -10475,6 +10536,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsSectionAccount => '账户';
+
+  @override
+  String get settingsSectionAdvanced => '高级';
 
   @override
   String get settingsSectionDangerZone => '应用与数据删除';

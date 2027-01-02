@@ -829,7 +829,9 @@ class _MobileTransactionStatusScreenState
                           ),
                           const SizedBox(height: AppSpacing.md),
                           if (detail?.hybridEncryption == true) ...[
-                            const HybridEncryptionIndicator(),
+                            HybridEncryptionIndicator(
+                              discoveredByPir: detail?.discoveredByPir == true,
+                            ),
                             const SizedBox(height: AppSpacing.md),
                           ],
                           _DetailCard(

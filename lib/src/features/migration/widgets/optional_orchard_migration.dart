@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/config/network_config.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/privacy/privacy_mask.dart';
 import '../../../providers/account_provider.dart';
@@ -27,7 +28,7 @@ class OrchardSettingsEntry {
     return OrchardSettingsEntry(
       offer.account,
       hideAmountIfPrivacyMode(
-        '${formatZecAmount(offer.orchardBalance)} ZEC', // l10n-ignore: amount format
+        '${formatZecAmount(offer.orchardBalance)} $kZcashDefaultCurrencyTicker',
         privacyModeEnabled: ref.watch(privacyModeProvider),
       ),
     );

@@ -19,6 +19,7 @@ import '../features/quantum_safe/post_quantum_native.dart' as pq_native;
 import 'account_provider.dart';
 import 'app_security_provider.dart';
 import 'rpc_endpoint_provider.dart';
+import 'pq_discovery_provider.dart';
 import 'quantum_safe_discovery_provider.dart';
 
 /// Whether the active account can receive Quantum-Safe funds; see
@@ -44,10 +45,12 @@ final hybridReceiveAddressProvider = FutureProvider.autoDispose
       final network = ref.watch(appBootstrapProvider.select((s) => s.network));
       if (network.isNotEmpty && network != 'test') return null;
       ref.watch(syncProvider.select((s) => s.value?.isSyncComplete));
+      final mode = ref.watch(pqDiscoveryProvider);
       return rust_wallet.getHybridReceiveAddress(
         dbPath: await getWalletDbPath(),
         network: 'test',
         accountUuid: account,
+        requestDiscoveryTags: mode.requestDiscoveryTags,
       );
     });
 

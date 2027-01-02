@@ -54,7 +54,10 @@ mod gift_card;
 #[test]
 fn hybrid_receive_address_uses_the_active_accounts_switched_key_only_on_nu9() {
     use crate::wallet::network::configure_testnet_nu9_activation_height;
-    use zcash_client_backend::pq_shielded::hybrid_ironwood::{Address, ViewingKey};
+    use zcash_client_backend::{
+        data_api::HybridAddressStore as _,
+        pq_shielded::hybrid_ironwood::{Address, ViewingKey},
+    };
 
     let network = WalletNetwork::Test;
     let height = 4_795_153u32;
@@ -71,23 +74,34 @@ fn hybrid_receive_address_uses_the_active_accounts_switched_key_only_on_nu9() {
             .unwrap();
     };
     set_tip(height - 2);
-    assert!(hybrid_receive_address(&path, network, id)
+    assert!(hybrid_receive_address(&path, network, id, false)
         .unwrap()
         .is_none());
     set_tip(height);
     let standard = keys::get_address_from_db(&path, network, Some(&uuid)).unwrap();
-    let address = hybrid_receive_address(&path, network, id).unwrap().unwrap();
+    let address = hybrid_receive_address(&path, network, id, false).unwrap().unwrap();
     let key = SpendingKeys::from_seed(&network, seed.expose_secret(), zip32::AccountId::ZERO)
         .unwrap()
         .payment_viewing_key()
         .unwrap();
-    assert_eq!(
-        address,
-        ViewingKey::new(key)
-            .receiver_at(0u32, zip32::Scope::External)
-            .encode(network.network_type())
-    );
-    assert!(Address::parse(network.network_type(), &address).is_some());
+    let key = ViewingKey::new(key);
+    let receiver = |index: u32| key.receiver_at(index, zip32::Scope::External);
+    assert_eq!(address, receiver(0).encode(network.network_type()));
+    let scanning = Address::parse(network.network_type(), &address).unwrap();
+    assert!(!scanning.pir_discovery());
+    // The address that asks for a tag has other keys, so nobody can link the two. The wallet looks
+    // for payments to both.
+    let tagged = hybrid_receive_address(&path, network, id, true)
+        .unwrap()
+        .unwrap();
+    assert_ne!(tagged, address);
+    assert!(check_recipient(network, &tagged).unwrap().is_some());
+    let tagged = Address::parse(network.network_type(), &tagged).unwrap();
+    assert!(tagged.pir_discovery());
+    assert_eq!(tagged, receiver(1).with_pir_discovery(true));
+    assert_ne!(tagged.with_pir_discovery(false), scanning);
+    let count = open_wallet_db(&path, network).unwrap().hybrid_address_count(id);
+    assert_eq!(count.unwrap(), 2);
     assert_ne!(standard, address);
     assert!(check_recipient(network, &standard).unwrap().is_none());
     assert!(check_recipient(network, &address).unwrap().is_some());
@@ -115,7 +129,7 @@ fn hybrid_receive_address_uses_the_active_accounts_switched_key_only_on_nu9() {
         keys::get_address_from_db(&path, network, Some(&uuid)).unwrap(),
         standard
     );
-    assert!(hybrid_receive_address(&path, WalletNetwork::Main, id)
+    assert!(hybrid_receive_address(&path, WalletNetwork::Main, id, false)
         .unwrap()
         .is_none());
 }
@@ -622,6 +636,17 @@ async fn switch_and_pay(signer: Signer) {
     f.scan();
     let left = value - fee - 200_000 - payment.fee_zatoshi;
     assert_eq!(f.balance().ironwood, 1_000_000 + left);
+}
+
+#[test]
+fn a_block_scanned_while_the_history_is_read_is_retried() {
+    let mut replies = vec![
+        Ok(7),
+        Err(message(Error::<String>::Invalid("Chain changed during replay"))),
+    ];
+    assert_eq!(transfer::once_scanned(|| replies.pop().unwrap()), Ok(7));
+    let other = || Err::<u8, _>(message(Error::<String>::Invalid("Another problem")));
+    assert!(transfer::once_scanned(other).is_err_and(|error| error != MUST_SYNC));
 }
 
 #[test]

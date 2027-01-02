@@ -28,7 +28,9 @@ import '../../../providers/enhance_pir_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../core/l10n/app_language.dart';
 import '../../../providers/app_language_provider.dart';
+import '../../../providers/pq_discovery_provider.dart';
 import '../../../providers/theme_mode_provider.dart';
+import '../widgets/pq_discovery_setting.dart';
 import '../../../providers/wallet_pir_server_provider.dart'
     show walletPirCustomOnlyProvider;
 import '../settings_focus.dart';
@@ -74,6 +76,7 @@ enum _SettingsModalType {
   theme,
   language,
   updates,
+  pqDiscovery,
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
@@ -297,6 +300,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     : () => unawaited(_openGiftCards()),
                 onLinkMobile: () => context.push('/settings/link-mobile'),
                 onTheme: () => _showModal(_SettingsModalType.theme),
+                onPqDiscovery: () => _showModal(_SettingsModalType.pqDiscovery),
                 onLanguage: showLanguage
                     ? () => _showModal(_SettingsModalType.language)
                     : null,
@@ -362,6 +366,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     onCancel: _closeModal,
                     onUpdate: _updateLanguage,
                   ),
+                  _SettingsModalType.pqDiscovery => PqDiscoveryModal(
+                    current: ref.watch(pqDiscoveryProvider),
+                    onCancel: _closeModal,
+                    onUpdate: (mode) async {
+                      await ref.read(pqDiscoveryProvider.notifier).set(mode);
+                      if (mounted) _closeModal();
+                    },
+                  ),
                   _SettingsModalType.updates => _WindowsUpdateModal(
                     onCancel: _closeModal,
                   ),
@@ -426,6 +438,7 @@ class _SettingsPane extends StatelessWidget {
     required this.onGiftCards,
     required this.onLinkMobile,
     required this.onTheme,
+    required this.onPqDiscovery,
     required this.onLanguage,
     required this.onUpdates,
     required this.onAbout,
@@ -455,6 +468,7 @@ class _SettingsPane extends StatelessWidget {
   final VoidCallback? onGiftCards;
   final VoidCallback onLinkMobile;
   final VoidCallback onTheme;
+  final VoidCallback onPqDiscovery;
   final VoidCallback? onLanguage;
   final VoidCallback? onUpdates;
   final VoidCallback onAbout;
@@ -505,6 +519,7 @@ class _SettingsPane extends StatelessWidget {
                 onGiftCards: onGiftCards,
                 onLinkMobile: onLinkMobile,
                 onTheme: onTheme,
+                onPqDiscovery: onPqDiscovery,
                 onLanguage: onLanguage,
                 onUpdates: onUpdates,
                 onAbout: onAbout,
@@ -542,6 +557,7 @@ class _SettingsList extends ConsumerWidget {
     required this.onGiftCards,
     required this.onLinkMobile,
     required this.onTheme,
+    required this.onPqDiscovery,
     required this.onLanguage,
     required this.onUpdates,
     required this.onAbout,
@@ -571,6 +587,7 @@ class _SettingsList extends ConsumerWidget {
   final VoidCallback? onGiftCards;
   final VoidCallback onLinkMobile;
   final VoidCallback onTheme;
+  final VoidCallback onPqDiscovery;
   final VoidCallback? onLanguage;
   final VoidCallback? onUpdates;
   final VoidCallback onAbout;
@@ -771,6 +788,29 @@ class _SettingsList extends ConsumerWidget {
           rows: const [HideBalanceOnUnlockControl()],
         ),
         const SizedBox(height: AppSpacing.md),
+        if (ref.watch(pqDiscoveryAvailableProvider)) ...[
+          _SettingsBlock(
+            title: context.l10n.settingsSectionAdvanced,
+            rows: [
+              _SettingsRow(
+                key: const ValueKey('settings_pq_discovery_row'),
+                iconName: AppIcons.postQuantum,
+                label: context.l10n.settingsPqDiscoveryTitle,
+                value: pqDiscoveryModeLabel(
+                  context.l10n,
+                  ref.watch(pqDiscoveryProvider),
+                ),
+                onTap: onPqDiscovery,
+              ),
+              if (ref.watch(pqDiscoveryNoticeProvider) case final notice?)
+                Padding(
+                  padding: const EdgeInsets.all(AppSpacing.xxs),
+                  child: PqDiscoveryNoticeText(notice: notice),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
         _SettingsBlock(
           title: context.l10n.settingsSectionMisc,
           rows: [

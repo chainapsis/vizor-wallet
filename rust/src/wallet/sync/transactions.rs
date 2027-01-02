@@ -793,6 +793,7 @@ pub fn set_transaction_status(
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct TransactionInfo {
     pub hybrid_encryption: Option<bool>,
+    pub discovered_by_pir: Option<bool>,
     pub txid_hex: String,
     pub mined_height: u64,
     pub expired_unmined: bool,
@@ -851,6 +852,7 @@ pub(crate) enum TransactionFeeState {
 
 pub(crate) struct TransactionDetail {
     pub hybrid_encryption: Option<bool>,
+    pub discovered_by_pir: Option<bool>,
     pub txid_hex: String,
     pub tx_kind: String,
     pub primary_address: Option<String>,
@@ -1197,7 +1199,7 @@ impl HistoryCompleteness {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct TxOutput {
-    hybrid_received: Option<bool>,
+    hybrid_received: Option<super::hybrid_delivery::Receipt>,
     txid: Vec<u8>,
     output_pool: i64,
     output_index: i64,
@@ -1220,9 +1222,16 @@ impl TxOutput {
                 .detail_address(kind)
                 .as_deref()
                 .map(super::hybrid_delivery::recipient),
-            "received" | "receiving" => self.hybrid_received,
+            "received" | "receiving" => self.hybrid_received.map(|_| true),
             _ => None,
         }
+    }
+
+    fn discovered_by_pir(&self, kind: &str) -> Option<bool> {
+        if !matches!(kind, "received" | "receiving") {
+            return None;
+        }
+        self.hybrid_received.map(|receipt| receipt.by_pir)
     }
 
     fn check_received(&mut self, conn: &rusqlite::Connection, account: &[u8]) {
@@ -1620,10 +1629,10 @@ fn assemble_history(
         if let Some(outputs) = outputs_by_txid.get(&base.txid) {
             for row in &mut rows {
                 if let [key] = row.outputs.as_slice() {
-                    row.info.hybrid_encryption = outputs
-                        .iter()
-                        .find(|output| output.key() == *key)
-                        .and_then(|output| output.delivery(&row.info.tx_kind));
+                    if let Some(output) = outputs.iter().find(|output| output.key() == *key) {
+                        row.info.hybrid_encryption = output.delivery(&row.info.tx_kind);
+                        row.info.discovered_by_pir = output.discovered_by_pir(&row.info.tx_kind);
+                    }
                 }
             }
         }
@@ -2052,9 +2061,9 @@ fn read_transaction_detail(
     } else {
         None
     };
-    let hybrid_encryption = match visible_outputs.as_slice() {
-        [output] => output.delivery(tx_kind),
-        _ => None,
+    let (hybrid_encryption, discovered_by_pir) = match visible_outputs.as_slice() {
+        [output] => (output.delivery(tx_kind), output.discovered_by_pir(tx_kind)),
+        _ => (None, None),
     };
     let outputs = visible_outputs
         .into_iter()
@@ -2069,6 +2078,7 @@ fn read_transaction_detail(
 
     let mut detail = TransactionDetail {
         hybrid_encryption,
+        discovered_by_pir,
         txid_hex: hex::encode(&base.txid),
         tx_kind: tx_kind.to_string(),
         primary_address,
@@ -3246,6 +3256,7 @@ fn build_classified_tx_with_fee(
         outputs: Vec::new(),
         info: TransactionInfo {
             hybrid_encryption: None,
+            discovered_by_pir: None,
             txid_hex: hex::encode(&base.txid),
             mined_height: base.mined_height.unwrap_or(0) as u64,
             expired_unmined: base.expired_unmined,

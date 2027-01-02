@@ -23,6 +23,7 @@ use zcash_protocol::consensus::{BlockHeight, BranchId};
 use crate::wallet::{db::with_wallet_db_write_lock, network::WalletNetwork};
 
 use crate::wallet::sync_engine::{
+    discovery,
     enhancement::{auxiliary::fees::fill_missing_fee, transport::cancelable},
     SyncError, TransparentLookupGate, WalletDatabase,
 };
@@ -106,10 +107,21 @@ impl PublicPayloadExecutor {
             // Capture the scanned block before the lookup. A rewind or policy
             // change must leave the request pending, even for a local body.
             let mut context = None;
+            let mut withheld = false;
             if let Some(domain) = network.hybrid_domain() {
                 match db.public_context(txid) {
-                    Ok(Some(c)) if c.compact.is_some() => context = Some((domain, c)),
-                    Ok(Some(_)) => (),
+                    Ok(Some(c)) => {
+                        // Such a payment stays queued without its memo.
+                        let mode = discovery::Mode::current(network);
+                        withheld = match discovery::withholds_lookup(mode, db_path, txid, &c) {
+                            Ok(withheld) => withheld,
+                            Err(e) => {
+                                self.local_error = Some(e);
+                                return;
+                            }
+                        };
+                        context = Some((domain, c)).filter(|(_, c)| c.compact.is_some());
+                    }
                     Ok(None) => continue,
                     Err(e) => {
                         self.local_error =
@@ -130,6 +142,10 @@ impl PublicPayloadExecutor {
                         return;
                     }
                 }
+            }
+
+            if withheld {
+                continue;
             }
 
             // GetTransaction discloses the txid, so the gate authorizes each

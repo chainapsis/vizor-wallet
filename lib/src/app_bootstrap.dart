@@ -6,6 +6,7 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../main.dart' show log;
+import 'core/config/pq_discovery_mode.dart';
 import 'core/profile_pictures.dart';
 import 'core/config/rpc_endpoint_config.dart';
 import 'core/config/zcash_explorer.dart';
@@ -67,6 +68,7 @@ class AppBootstrapState {
     this.hideBalanceOnUnlockEnabled = false,
     this.enhancePirEnabled = false,
     this.nearSwapPrivacyEnabled = false,
+    this.pqDiscoveryMode = PqDiscoveryMode.scanning,
     this.failureKind,
     this.failureMessage,
   });
@@ -98,6 +100,12 @@ class AppBootstrapState {
   /// The saved NEAR swap privacy setting, or `null` when it could not be read
   /// (see `NearSwapPrivacyNotifier`).
   final bool? nearSwapPrivacyEnabled;
+
+  /// A new wallet scans all payloads by default.
+  /// Null when the wallet must ask again before starting sync.
+  final PqDiscoveryMode? pqDiscoveryMode;
+
+  bool get canStartDiscovery => !hasBlockingFailure && pqDiscoveryMode != null;
 
   /// Whether biometric unlock was enabled at startup, read synchronously from
   /// secure storage. The unlock screen uses this to paint the biometric
@@ -330,6 +338,9 @@ Future<AppBootstrapState> loadAppBootstrap({
     );
     final enhancePirEnabled = await readEnhancePirEnabledPreference(storage);
     final nearSwapPrivacyEnabled = await readNearSwapPrivacyPreference();
+    final pqDiscoveryMode = supportsPqDiscovery(network)
+        ? await readPqDiscoveryMode(storage)
+        : PqDiscoveryMode.scanning;
     var isPasswordConfigured = await storage.isPasswordConfigured();
     var isUnlocked = storage.hasSessionPassword;
     final dbPath = await _getDbPath();
@@ -536,6 +547,7 @@ Future<AppBootstrapState> loadAppBootstrap({
       flipToHideBalanceEnabled: flipToHideBalanceEnabled,
       enhancePirEnabled: enhancePirEnabled,
       nearSwapPrivacyEnabled: nearSwapPrivacyEnabled,
+      pqDiscoveryMode: pqDiscoveryMode,
       isPasswordConfigured: isPasswordConfigured,
       isUnlocked: isUnlocked,
       passwordRotationRecoveryFailed: passwordRotationRecoveryFailed,
@@ -689,6 +701,18 @@ Future<ThemeMode> _readThemeMode(AppSecureStore storage) async {
   } catch (e) {
     log('bootstrap: failed to read theme mode: $e');
     return ThemeMode.system;
+  }
+}
+
+/// A read failure must not turn a previous PIR choice into a full download.
+Future<PqDiscoveryMode?> readPqDiscoveryMode(AppSecureStore storage) async {
+  try {
+    return PqDiscoveryMode.decode(await storage.readPlain(kPqDiscoveryModeKey));
+  } on SecureStorageUnavailableException {
+    rethrow;
+  } catch (_) {
+    log('bootstrap: cannot read PQ discovery mode, waiting for user choice');
+    return null;
   }
 }
 

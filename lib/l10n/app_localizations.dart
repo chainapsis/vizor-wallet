@@ -14306,6 +14306,12 @@ abstract class AppLocalizations {
   /// **'This request link uses a feature Vizor doesn\'t support yet.'**
   String get paymentUriUnsupported;
 
+  /// Tooltip for the PIR badge on a received payment.
+  ///
+  /// In en, this message translates to:
+  /// **'This wallet found this payment using private information retrieval (PIR).'**
+  String get pirDiscoveryTooltip;
+
   /// Home banner that opens the migration out of an older pool, on one line. {amount} is a ZEC amount with its ticker; {from} is the pool name, such as Sapling.
   ///
   /// In en, this message translates to:
@@ -18389,6 +18395,114 @@ abstract class AppLocalizations {
   /// **'Use custom server'**
   String get settingsPirUseCustomServer;
 
+  /// Notice under the PQ Payment Discovery setting when PIR is chosen and its server answered but lacks the latest blocks.
+  ///
+  /// In en, this message translates to:
+  /// **'The PIR server is behind, so recent PQ payments may be missing. Vizor checks again on the next sync.'**
+  String get settingsPqDiscoveryBehind;
+
+  /// Settings option that compares private lookups with full scanning.
+  ///
+  /// In en, this message translates to:
+  /// **'Run both'**
+  String get settingsPqDiscoveryBoth;
+
+  /// Explains why someone who used both discovery modes might run them together.
+  ///
+  /// In en, this message translates to:
+  /// **'Runs full scan and PIR together. Helpful for legacy wallets who used both modes.'**
+  String get settingsPqDiscoveryBothCopy;
+
+  /// Prompt when the saved PQ payment discovery setting cannot be read.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose how this wallet finds incoming PQ payments.'**
+  String get settingsPqDiscoveryCopy;
+
+  /// Notice under the PQ Payment Discovery setting when Both is chosen and the two results differ.
+  ///
+  /// In en, this message translates to:
+  /// **'The last PIR check didn\'t match scanning. Your balance comes from scanning.'**
+  String get settingsPqDiscoveryDiffers;
+
+  /// Notice under the PQ Payment Discovery setting when PIR is chosen and its server did not answer.
+  ///
+  /// In en, this message translates to:
+  /// **'The last PIR lookup failed, so recent PQ payments may be missing. Vizor tries again on the next sync.'**
+  String get settingsPqDiscoveryIncomplete;
+
+  /// Notice under the PQ Payment Discovery setting when Both is chosen and the PIR server did not answer.
+  ///
+  /// In en, this message translates to:
+  /// **'The last PIR check failed. Scanning still finds all payments.'**
+  String get settingsPqDiscoveryNotCompared;
+
+  /// Short badge on a payment found by private information retrieval. Keep the acronym.
+  ///
+  /// In en, this message translates to:
+  /// **'PIR'**
+  String get settingsPqDiscoveryPir;
+
+  /// Tradeoff shown on the private lookup option before selection.
+  ///
+  /// In en, this message translates to:
+  /// **'Uses less data. Skips incoming memos and may miss payments to older addresses.'**
+  String get settingsPqDiscoveryPirCopy;
+
+  /// Settings option for private information retrieval. Keep PIR uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'Private lookup (PIR)'**
+  String get settingsPqDiscoveryPrivateLookup;
+
+  /// Short badge next to Full scan in the PQ payment discovery picker.
+  ///
+  /// In en, this message translates to:
+  /// **'Recommended'**
+  String get settingsPqDiscoveryRecommended;
+
+  /// Guidance for sending with private lookup after restoring a wallet. The time is an estimate for the blocks since restore.
+  ///
+  /// In en, this message translates to:
+  /// **'After restoring, use Full scan to sync 122 new blocks (about an hour) before sending with PIR.'**
+  String get settingsPqDiscoveryRestore;
+
+  /// Recommended setting for finding incoming PQ payments.
+  ///
+  /// In en, this message translates to:
+  /// **'Full scan'**
+  String get settingsPqDiscoveryScanning;
+
+  /// Explains the coverage of a full scan.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads and checks every PQ payment.'**
+  String get settingsPqDiscoveryScanningCopy;
+
+  /// Reminder to share the new PQ address when private lookup is selected.
+  ///
+  /// In en, this message translates to:
+  /// **'Share your new PQ address from Receive.'**
+  String get settingsPqDiscoveryShare;
+
+  /// Settings row and dialog title for finding incoming post-quantum payments. Keep PQ uppercase.
+  ///
+  /// In en, this message translates to:
+  /// **'PQ payment discovery'**
+  String get settingsPqDiscoveryTitle;
+
+  /// Error in the PQ Payment Discovery dialog when the choice can't be saved.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t update PQ payment discovery.'**
+  String get settingsPqDiscoveryUpdateFailed;
+
+  /// Warning below the discovery choices. Full scan and Run both each cover payments sent to older addresses.
+  ///
+  /// In en, this message translates to:
+  /// **'Try to use one mode for the life of this wallet. If you switch, use Full scan or Run both to check older addresses.'**
+  String get settingsPqDiscoveryWarning;
+
   /// Title of the Settings card or section that holds network privacy options such as Tor and private queries.
   ///
   /// In en, this message translates to:
@@ -18514,6 +18628,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Account'**
   String get settingsSectionAccount;
+
+  /// Heading of the Settings group with options for advanced users.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced'**
+  String get settingsSectionAdvanced;
 
   /// Heading of the Settings group that holds destructive actions such as uninstalling.
   ///

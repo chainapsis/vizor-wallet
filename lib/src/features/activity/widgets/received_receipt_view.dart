@@ -39,6 +39,7 @@ class ReceivedReceiptView extends StatelessWidget {
     required this.timestampText,
     required this.txIdText,
     this.hybridEncryption = false,
+    this.discoveredByPir = false,
     this.status = ReceivedReceiptStatus.completed,
     this.fromRecipient,
     this.fromAccount,
@@ -66,6 +67,7 @@ class ReceivedReceiptView extends StatelessWidget {
   final String txIdText;
 
   final bool hybridEncryption;
+  final bool discoveredByPir;
 
   /// Drives the title and the Status row (loader / check circle / cancel).
   final ReceivedReceiptStatus status;
@@ -236,7 +238,7 @@ class ReceivedReceiptView extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.base),
         if (hybridEncryption) ...[
-          const HybridEncryptionIndicator(),
+          HybridEncryptionIndicator(discoveredByPir: discoveredByPir),
           const SizedBox(height: AppSpacing.base),
         ],
         ReviewWrapCard(

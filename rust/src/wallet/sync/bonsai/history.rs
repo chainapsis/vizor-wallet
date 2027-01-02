@@ -227,6 +227,7 @@ pub(crate) fn rows_on(
             );
             Ok(TransactionInfo {
                 hybrid_encryption: None,
+                discovered_by_pir: None,
                 txid_hex: txid,
                 mined_height: height,
                 expired_unmined: height == 0
@@ -560,7 +561,12 @@ pub(crate) fn detail(
         }
     }
     Ok(Some(TransactionDetail {
-        hybrid_encryption: ordinary.as_ref().and_then(|detail| detail.hybrid_encryption),
+        hybrid_encryption: ordinary
+            .as_ref()
+            .and_then(|detail| detail.hybrid_encryption),
+        discovered_by_pir: ordinary
+            .as_ref()
+            .and_then(|detail| detail.discovered_by_pir),
         txid_hex: txid.into(),
         tx_kind: info.tx_kind,
         // An unverified net movement may contain only our own PQ change.

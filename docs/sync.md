@@ -295,6 +295,64 @@ still completes. The rules:
   queued parents through the existing public/private route policy, so no
   address-query or Tor gate is bypassed.
 
+### Hybrid payment discovery
+
+On NU9 devnet an Ironwood output can carry a 1,690-byte post-quantum payload,
+which the scanner needs to recognize a payment to the wallet's PQ address. How
+the wallet gets those payloads is a choice of the user
+(`sync_engine/discovery.rs`, `Mode`). Every other network always scans.
+
+- **Scanning** (default) downloads everyone's payloads with the blocks and tries
+  each. It also queues blocks that were read without payloads before, so
+  changing back to it recovers what a search missed.
+- **PIR** never asks for everyone's payloads. Before the scan, the wallet asks a
+  private lookup server for the tags that it expects (`Search::start`). The
+  ordinary blocks then go through the ordinary scanner, with the payloads that
+  the server returned put in place, and count as searched. A search is never
+  counted as a full scan.
+- **Both** scans in full, and after completion compares the result with the
+  server (`compare`). The comparison writes nothing to the wallet. The next sync
+  waits for it, so it gets 15 s, and pauses for 10 minutes after a failure. A
+  difference is reported until it is gone, and blocks are compared again when the
+  wallet's accounts change.
+
+The rules in PIR mode:
+
+- If the server fails, lags, or follows another chain, the sync completes for all
+  other funds and `state()` says so. Nothing is downloaded instead. The blocks
+  stay unsearched, and a later sync searches them.
+- What the server returns is untrusted. If it does not fit the blocks, the batch
+  is scanned without it and the next search asks for everything again.
+- One search takes at most 90 s of a sync attempt, and the next one goes on where
+  it stopped. Requests follow the user's network route.
+- A received payment is not fetched by its transaction ID, which would show whose
+  it is. Its amount shows, and its memo stays pending. This also holds after a
+  reorg removed the payment from its block (`withholds_lookup`). After a change to
+  Scanning or Both, the wallet fetches the pending memos by transaction ID, as
+  these modes do for every payment.
+- A restored wallet may have sent payments that a search doesn't show, so it can
+  send only after the blocks that it restored were scanned in full.
+  `note_restore` decides once per account whether it was restored and stores where
+  its history ends, before the first scan. The full scan must also cover the next
+  122 blocks, about 50 minutes, since another copy of the seed may have sent
+  something just before. An account whose birthday is in the last 122 blocks counts
+  as new.
+- A sync goes on downloading blocks in the mode in which it began. Lookups by
+  transaction ID follow a new mode at once.
+- Gift Card and payment link claims always scan in full. They use a wallet of
+  their own for a short time, and what they ask for is not specific to it.
+
+The setting is "PQ Payment Discovery" in the settings (`pqDiscoveryProvider`). It
+is stored per wallet and network, apart from the other PIR settings, and a wallet
+reset returns it to Scanning. A change restarts the sync and refreshes the PQ
+address, which asks senders for tags in PIR mode only. The address of each kind is
+fixed and has its own index, 0 without and 1 with the request, so that nobody who
+sees both can link them. The settings row shows when
+the last search failed, when the server is more than five blocks behind the scan in
+PIR mode, or when the two ways disagree.
+
+Debug builds can use another server with `VIZOR_DISCOVERY_PIR_URL`.
+
 ## When a balance can still change
 
 Block completion releases the scan as before. Each live account balance also

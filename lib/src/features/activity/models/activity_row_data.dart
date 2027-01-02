@@ -11,6 +11,7 @@ class ActivityRowData {
     this.labelMaxLines = 1,
     this.subtitle,
     this.hybridEncryption = false,
+    this.discoveredByPir = false,
     this.subtitleIconName,
     this.subtitleIconSemanticLabel,
     required this.amountText,
@@ -42,6 +43,7 @@ class ActivityRowData {
   final int labelMaxLines;
   final String? subtitle;
   final bool hybridEncryption;
+  final bool discoveredByPir;
   final String? subtitleIconName;
 
   /// Screen-reader text for [subtitleIconName] when the icon says something

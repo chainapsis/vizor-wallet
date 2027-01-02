@@ -2949,7 +2949,16 @@ class _HomeDesktopActivityRowContent extends StatelessWidget {
                               ),
                             ),
                           ),
-                          if (row.hybridEncryption) const HybridActivityTag(),
+                          if (row.hybridEncryption)
+                            Flexible(
+                              flex: 2,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: HybridActivityTag(
+                                  discoveredByPir: row.discoveredByPir,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ],

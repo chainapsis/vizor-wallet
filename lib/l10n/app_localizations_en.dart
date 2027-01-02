@@ -8726,6 +8726,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'This request link uses a feature Vizor doesn\'t support yet.';
 
   @override
+  String get pirDiscoveryTooltip =>
+      'This wallet found this payment using private information retrieval (PIR).';
+
+  @override
   String poolMigrationBannerTitle(String amount, String from) {
     return 'Migrate $amount from $from';
   }
@@ -11415,6 +11419,72 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsPirUseCustomServer => 'Use custom server';
 
   @override
+  String get settingsPqDiscoveryBehind =>
+      'The PIR server is behind, so recent PQ payments may be missing. Vizor checks again on the next sync.';
+
+  @override
+  String get settingsPqDiscoveryBoth => 'Run both';
+
+  @override
+  String get settingsPqDiscoveryBothCopy =>
+      'Runs full scan and PIR together. Helpful for legacy wallets who used both modes.';
+
+  @override
+  String get settingsPqDiscoveryCopy =>
+      'Choose how this wallet finds incoming PQ payments.';
+
+  @override
+  String get settingsPqDiscoveryDiffers =>
+      'The last PIR check didn\'t match scanning. Your balance comes from scanning.';
+
+  @override
+  String get settingsPqDiscoveryIncomplete =>
+      'The last PIR lookup failed, so recent PQ payments may be missing. Vizor tries again on the next sync.';
+
+  @override
+  String get settingsPqDiscoveryNotCompared =>
+      'The last PIR check failed. Scanning still finds all payments.';
+
+  @override
+  String get settingsPqDiscoveryPir => 'PIR';
+
+  @override
+  String get settingsPqDiscoveryPirCopy =>
+      'Uses less data. Skips incoming memos and may miss payments to older addresses.';
+
+  @override
+  String get settingsPqDiscoveryPrivateLookup => 'Private lookup (PIR)';
+
+  @override
+  String get settingsPqDiscoveryRecommended => 'Recommended';
+
+  @override
+  String get settingsPqDiscoveryRestore =>
+      'After restoring, use Full scan to sync 122 new blocks (about an hour) before sending with PIR.';
+
+  @override
+  String get settingsPqDiscoveryScanning => 'Full scan';
+
+  @override
+  String get settingsPqDiscoveryScanningCopy =>
+      'Downloads and checks every PQ payment.';
+
+  @override
+  String get settingsPqDiscoveryShare =>
+      'Share your new PQ address from Receive.';
+
+  @override
+  String get settingsPqDiscoveryTitle => 'PQ payment discovery';
+
+  @override
+  String get settingsPqDiscoveryUpdateFailed =>
+      'Couldn\'t update PQ payment discovery.';
+
+  @override
+  String get settingsPqDiscoveryWarning =>
+      'Try to use one mode for the life of this wallet. If you switch, use Full scan or Run both to check older addresses.';
+
+  @override
   String get settingsPrivacyTitle => 'Privacy';
 
   @override
@@ -11480,6 +11550,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSectionAccount => 'Account';
+
+  @override
+  String get settingsSectionAdvanced => 'Advanced';
 
   @override
   String get settingsSectionDangerZone => 'Danger zone';

@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
+import 'package:zcash_wallet/src/providers/pq_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 
 import 'package:flutter/foundation.dart'
@@ -23,8 +24,10 @@ import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_shell.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_tab_bar.dart';
 import 'package:zcash_wallet/src/core/profile_pictures.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/near_swap_privacy_info.dart';
+import 'package:zcash_wallet/src/features/settings/widgets/pq_discovery_setting.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/swap_history_check_control.dart';
 import 'package:zcash_wallet/src/core/widgets/app_profile_picture.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_list_row.dart';
@@ -37,6 +40,7 @@ import 'package:zcash_wallet/src/features/settings/settings_focus.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/hide_balance_on_unlock_provider.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
+import '../../fakes/fake_pq_discovery_notifier.dart';
 import '../../fakes/fake_hide_balance_on_unlock_notifier.dart';
 import 'package:zcash_wallet/src/providers/app_language_provider.dart';
 import 'package:zcash_wallet/src/providers/biometric_unlock_provider.dart';
@@ -420,6 +424,80 @@ void main() {
     const Size(393, 852),
   );
   runPirEndpointTests((overrides) => _routedApp(extraOverrides: overrides));
+  testWidgets('the PQ discovery recovery screen fades where it is cut', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        home: AppTheme(
+          data: AppThemeData.dark,
+          child: PqDiscoveryChoiceScreen(
+            onRetry: () async {},
+            onSave: (_) async {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final top = find.byKey(const ValueKey('mobile_scroll_edge_fade_top'));
+    final bottom = find.byKey(const ValueKey('mobile_scroll_edge_fade_bottom'));
+    expect(top, findsNothing);
+    expect(bottom, findsOneWidget);
+    await tester.ensureVisible(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(top, findsOneWidget);
+  });
+
+  testWidgets('PQ payment discovery changes in its sheet', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(393, 852));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _app(
+        extraOverrides: [
+          pqDiscoveryAvailableProvider.overrideWithValue(true),
+          pqDiscoveryProvider.overrideWith(FakePqDiscoveryNotifier.new),
+          pqDiscoveryNoticeProvider.overrideWith((_) => null),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('mobile_settings_pq_discovery'));
+    Finder inRow(String text) =>
+        find.descendant(of: row, matching: find.text(text));
+    await tester.scrollUntilVisible(row, 200);
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    expect(inRow('Full scan'), findsOneWidget);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final update = find.byKey(const ValueKey('pq_discovery_update'));
+    expect(tester.widget<AppButton>(update).onPressed, isNull);
+    await tester.tap(find.byKey(const ValueKey('pq_discovery_option_pir')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Share your new PQ address'), findsOneWidget);
+    expect(find.textContaining('Full scan or Run both'), findsOneWidget);
+    expect(tester.widget<AppButton>(update).onPressed, isNotNull);
+    final both = find.byKey(const ValueKey('pq_discovery_option_both'));
+    await tester.ensureVisible(both);
+    await tester.tap(both);
+    await tester.pump();
+    expect(find.textContaining('Share your new PQ address'), findsNothing);
+    expect(find.textContaining('Try to use one mode'), findsOneWidget);
+    expect(
+      find.textContaining('Runs full scan and PIR together'),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(update);
+    await tester.pumpAndSettle();
+    await tester.tap(update);
+    await tester.pumpAndSettle();
+    expect(update, findsNothing);
+    expect(inRow('Run both'), findsOneWidget);
+  });
+
   testWidgets(
     'hide on unlock toggles independently of current balance visibility',
     (tester) async {

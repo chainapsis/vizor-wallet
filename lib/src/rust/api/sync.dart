@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `active_sync_account`, `api_broadcast_notices`, `api_proposal_result`, `api_send_max_result`, `api_transaction_info`, `catch`, `enhance_pir_enabled`, `fetch_block_time`, `migration_status_from_balance`, `near_swap_privacy_enabled`, `parse_network_and_migrate`, `payment_link_batch_pairs`, `require_bonsai_funding`, `run_full_sync_internal`, `to_wallet_action_sigs`, `to_wallet_migration_schedule`, `to_wallet_signed_messages`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `MempoolObserverState`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Set the desired sync mode. 0=none, 1=foreground, 2=background.
 /// The running sync loop checks this each batch and exits if mismatched.
@@ -1587,6 +1587,14 @@ Future<EnhanceRecoveryStatus> getEnhanceRecoveryStatus({
 void setNearSwapPrivacyEnabled({required bool enabled}) => RustLib.instance.api
     .crateApiSyncSetNearSwapPrivacyEnabled(enabled: enabled);
 
+/// Sets how post-quantum payments are found. A sync that is running finishes as it began.
+void setPqDiscoveryMode({required ApiPqDiscoveryMode mode}) =>
+    RustLib.instance.api.crateApiSyncSetPqDiscoveryMode(mode: mode);
+
+/// In memory only. No wallet read or network request on the UI thread.
+ApiPqDiscoveryStatus pqDiscoveryStatus() =>
+    RustLib.instance.api.crateApiSyncPqDiscoveryStatus();
+
 /// Same software send lifecycle, with an authenticated refund record on change.
 Future<ProposalResult> proposeSwapFunding({
   required String dbPath,
@@ -2104,6 +2112,49 @@ class ApiPaymentKeySwitch {
           runtimeType == other.runtimeType &&
           movedZatoshi == other.movedZatoshi &&
           keystoneTime == other.keystoneTime;
+}
+
+/// How the wallet finds the post-quantum payments that it receives. Only devnet has them.
+enum ApiPqDiscoveryMode {
+  /// Downloads everyone's payment payloads and tries each.
+  scanning,
+
+  /// Looks the wallet's own payments up on a private server, and never downloads the others.
+  pir,
+
+  /// Scans, and compares the result with the private server.
+  both,
+}
+
+/// What the last private search for post-quantum payments came to.
+class ApiPqDiscoveryStatus {
+  /// The last block that the server answered for, if the last search worked.
+  final int? searchedTo;
+
+  /// Whether the last search failed, so newer payments can be missing in PIR mode.
+  final bool failed;
+
+  /// How many payments the server and the full scan disagree about, if both are used.
+  final int differences;
+
+  const ApiPqDiscoveryStatus({
+    this.searchedTo,
+    required this.failed,
+    required this.differences,
+  });
+
+  @override
+  int get hashCode =>
+      searchedTo.hashCode ^ failed.hashCode ^ differences.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ApiPqDiscoveryStatus &&
+          runtimeType == other.runtimeType &&
+          searchedTo == other.searchedTo &&
+          failed == other.failed &&
+          differences == other.differences;
 }
 
 /// How far a hardware wallet's limit on coins per Quantum-Safe payment falls
@@ -4357,6 +4408,7 @@ class TexPcztPairResult {
 
 class TransactionDetail {
   final bool? hybridEncryption;
+  final bool? discoveredByPir;
   final String txidHex;
   final String txKind;
 
@@ -4402,6 +4454,7 @@ class TransactionDetail {
 
   const TransactionDetail({
     this.hybridEncryption,
+    this.discoveredByPir,
     required this.txidHex,
     required this.txKind,
     this.networkFee,
@@ -4422,6 +4475,7 @@ class TransactionDetail {
   @override
   int get hashCode =>
       hybridEncryption.hashCode ^
+      discoveredByPir.hashCode ^
       txidHex.hashCode ^
       txKind.hashCode ^
       networkFee.hashCode ^
@@ -4444,6 +4498,7 @@ class TransactionDetail {
       other is TransactionDetail &&
           runtimeType == other.runtimeType &&
           hybridEncryption == other.hybridEncryption &&
+          discoveredByPir == other.discoveredByPir &&
           txidHex == other.txidHex &&
           txKind == other.txKind &&
           networkFee == other.networkFee &&
@@ -4513,6 +4568,7 @@ enum TransactionFeeState {
 
 class TransactionInfo {
   final bool? hybridEncryption;
+  final bool? discoveredByPir;
   final String txidHex;
   final BigInt minedHeight;
   final bool expiredUnmined;
@@ -4573,6 +4629,7 @@ class TransactionInfo {
 
   const TransactionInfo({
     this.hybridEncryption,
+    this.discoveredByPir,
     required this.txidHex,
     required this.minedHeight,
     required this.expiredUnmined,
@@ -4601,6 +4658,7 @@ class TransactionInfo {
   @override
   int get hashCode =>
       hybridEncryption.hashCode ^
+      discoveredByPir.hashCode ^
       txidHex.hashCode ^
       minedHeight.hashCode ^
       expiredUnmined.hashCode ^
@@ -4631,6 +4689,7 @@ class TransactionInfo {
       other is TransactionInfo &&
           runtimeType == other.runtimeType &&
           hybridEncryption == other.hybridEncryption &&
+          discoveredByPir == other.discoveredByPir &&
           txidHex == other.txidHex &&
           minedHeight == other.minedHeight &&
           expiredUnmined == other.expiredUnmined &&

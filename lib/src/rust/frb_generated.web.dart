@@ -301,6 +301,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiPirSnapshotResolution dco_decode_api_pir_snapshot_resolution(dynamic raw);
 
   @protected
+  ApiPqDiscoveryMode dco_decode_api_pq_discovery_mode(dynamic raw);
+
+  @protected
+  ApiPqDiscoveryStatus dco_decode_api_pq_discovery_status(dynamic raw);
+
+  @protected
   ApiProposalIdRange dco_decode_api_proposal_id_range(dynamic raw);
 
   @protected
@@ -2134,6 +2140,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiPirSnapshotResolution sse_decode_api_pir_snapshot_resolution(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ApiPqDiscoveryMode sse_decode_api_pq_discovery_mode(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ApiPqDiscoveryStatus sse_decode_api_pq_discovery_status(
     SseDeserializer deserializer,
   );
 
@@ -4498,6 +4514,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_api_pir_snapshot_resolution(
     ApiPirSnapshotResolution self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_api_pq_discovery_mode(
+    ApiPqDiscoveryMode self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_api_pq_discovery_status(
+    ApiPqDiscoveryStatus self,
     SseSerializer serializer,
   );
 

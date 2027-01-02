@@ -473,6 +473,7 @@ async fn run_inner(
                                 BlockHeight::from_u32(start),
                                 BlockHeight::from_u32(end),
                                 network,
+                                true,
                             )
                             .await
                             .map(|v| (start, end, v))
@@ -546,6 +547,7 @@ async fn run_inner(
             BlockHeight::from_u32(state.funding_height),
             BlockHeight::from_u32(state.funding_height),
             network,
+            true,
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -927,7 +929,7 @@ pub(crate) async fn scan_to_tip(
     db.update_chain_tip(tip.into()).map_err(|e| e.to_string())?;
     let start = BlockHeight::from_u32(tip.min(last + 1));
     let tip = BlockHeight::from_u32(tip);
-    let (source, from) = download_scan_batch(&mut client, start, tip, network)
+    let (source, from) = download_scan_batch(&mut client, start, tip, network, true)
         .await
         .map_err(|e| e.to_string())?;
     validate_scan_batch(&source, &from, start, tip + 1).map_err(|e| e.to_string())?;
